@@ -66,7 +66,11 @@ A game starts in either build. Do not gate Play on `crossOriginIsolated`. The en
 
 Where the page embeds frames from another site that you cannot change, send `Document-Isolation-Policy: isolate-and-credentialless` in place of the two headers. Chrome desktop 137+ and Android 146+ isolate the page; Firefox and Safari run single-threaded (`getting-started/hosting`).
 
-For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder in the site's static files and load it with `import(/* webpackIgnore: true */ '/scene/entry.js')`. Vite adds no tags to such a page, so add them at the site's build from `head['entry.js']` in the folder's `null3d-files.json`: the first file as `<script type="module" async src>`, each other file as `<link rel="modulepreload" href>`, all with the folder's address in front. Without them the core's download waits for every script. Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
+For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder. Put it in the site's static files. Load it with `import(/* webpackIgnore: true */ ENTRY)`, where `const ENTRY = '/scene/entry.js'`. An address written in the `import()` itself fails TypeScript's check with TS2307, which stops `next build`.
+
+Vite adds no tags to such a page, so add them at the site's build from `head['entry.js']` in the folder's `null3d-files.json`. The first file becomes `<script type="module" async src>`, and each other file `<link rel="modulepreload" href>`, all with the folder's address in front. In Next.js's App Router, a server component calls `preinitModule(early, { as: 'script' })` and `preloadModule(file)` from `react-dom`, not elements, which repeat each link. Without the tags, the core's download waits for every script.
+
+Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
 
 ## 2. Orbit camera around a model
 

@@ -226,12 +226,16 @@ for (const [where, isolated, otherOrigin] of [
 			expect(cores[0]?.startTime).toBeLessThan(result.importedAt);
 			expect(result.startFiles).toBe(folder + files[0]);
 
-			// The tags asked for each file before the page did, and nothing asked for one again.
+			// The tags asked for each file before the page did. The page's resource timing also counts
+			// a request that the browser's cache answers, so no file that the page loads came twice.
 			for (const file of files) {
 				const requests = result.files.filter(({ name }) => name === folder + file);
 				expect(requests, file).toHaveLength(1);
 				expect(requests[0]?.startTime, file).toBeLessThan(result.importedAt);
 			}
+			const loaded = result.files.map(({ name }) => name).filter((name) => name.startsWith(folder));
+			expect(loaded.toSorted()).toEqual([...new Set(loaded)].sort());
+			// The server sees the workers' requests too, but not one that the browser's cache answers.
 			const sent = new Set(site.sent);
 			expect(site.sent.toSorted()).toEqual([...sent].sort());
 			expect(site.lost).toEqual([]);

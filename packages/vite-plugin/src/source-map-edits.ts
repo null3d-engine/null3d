@@ -2,6 +2,8 @@
 // one long line, so a replacement of another length moves every later position on its line. The
 // map's columns move with it, or each position after the replacement names another function's
 // source: a profile of the build would then charge one function's work to its neighbour.
+import type { Rollup } from 'vite';
+import { contentHash } from './paragraphs.ts';
 
 /** A replacement on one line of a file: the columns where it starts and ends, and its change of length. */
 export interface LineEdit {
@@ -137,6 +139,95 @@ export function shiftedMapText(json: string, edits: readonly LineEdit[]): string
 /** The comment that carries a whole source map in base64, as a bundler ends a file with it. */
 const INLINE_MAP =
 	/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,([A-Za-z0-9+/]*=*)/y;
+
+/** Each comment of a text that carries a whole source map in base64, wherever it stands. */
+const INLINE_MAPS =
+	/(sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,)([A-Za-z0-9+/]*=*)/g;
+
+/**
+ * `text` after `edit`, with each source map that a comment of it carries in base64 after the same
+ * edit. Base64 holds no dot, so an edit of file names leaves the encoded text alone.
+ */
+export function editedWithInlineMaps(text: string, edit: (text: string) => string): string {
+	return inlineMapsEdited(edit(text), edit);
+}
+
+/** `text` with each source map that a comment of it carries in base64 after `edit`. */
+function inlineMapsEdited(text: string, edit: (json: string) => string): string {
+	return text.replace(INLINE_MAPS, (comment, start: string, data: string) => {
+		const json = Buffer.from(data, 'base64').toString('utf8');
+		const edited = edit(json);
+		return edited === json ? comment : `${start}${Buffer.from(edited, 'utf8').toString('base64')}`;
+	});
+}
+
+/** An asset's text in the bundle, as UTF-8. */
+export function sourceText(source: string | Uint8Array): string {
+	return typeof source === 'string' ? source : new TextDecoder().decode(source);
+}
+
+/**
+ * The expression by which a module names a file that the build emits, until the bundler puts in
+ * the file's address: the bundler's reference to the file, then, from Vite, the key of the
+ * address's query.
+ */
+const FILE_REFERENCE = /(import\.meta\.ROLL(?:UP|DOWN)_FILE_URL_)([\w$]{22})((?:_[a-f\d]{24})?)/g;
+
+/**
+ * Gives each reference to an emitted file in the source maps of a build's scripts a stand-in that
+ * follows the file alone. The bundler numbers its references in the order in which the build
+ * emits files, and that order can change from build to build. Its code holds addresses in their
+ * place, but its maps keep the expressions that held the references, among their names. The
+ * stand-in is the hash of the referenced file's name, at the length of what it replaces, so two
+ * builds of one input write the same maps, and no column of a map moves. A reference that
+ * `fileNameOf` does not know stays as it is. A build without source maps has nothing to edit.
+ */
+export function stableFileReferences(
+	bundle: Rollup.OutputBundle,
+	fileNameOf: (reference: string) => string,
+	build: {
+		readonly sourcemap: Rollup.NormalizedOutputOptions['sourcemap'];
+		readonly worker: boolean;
+	},
+): void {
+	if (!build.sourcemap) return;
+	const stable = (text: string) =>
+		text.includes('_FILE_URL_')
+			? text.replace(FILE_REFERENCE, (whole, start: string, reference: string, query: string) => {
+					let name: string;
+					try {
+						name = fileNameOf(reference);
+					} catch {
+						return whole;
+					}
+					return `${start}${contentHash(name, reference.length + query.length)}`;
+				})
+			: text;
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'chunk') continue;
+		const mapFile = file.sourcemapFileName === null ? undefined : bundle[file.sourcemapFileName];
+		if (mapFile?.type !== 'asset') {
+			const code = inlineMapsEdited(file.code, stable);
+			if (code !== file.code) file.code = code;
+			continue;
+		}
+		const text = sourceText(mapFile.source);
+		const edited = stable(text);
+		if (edited === text) continue;
+		mapFile.source = edited;
+		// The bundler writes the edited map file. Vite writes the map file of a worker's entry from
+		// the entry's map object instead, and the bundle keeps an edit of that object only once the
+		// script's map is set.
+		if (!build.worker || !file.isEntry) continue;
+		const map = file.map;
+		if (map === null) continue;
+		map.names = map.names.map(stable);
+		map.sourcesContent = map.sourcesContent?.map((text) =>
+			typeof text === 'string' ? stable(text) : text,
+		);
+		file.map = map;
+	}
+}
 
 /**
  * `text` with the source map that its last comment carries moved by `edits`, which `text` already

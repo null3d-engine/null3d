@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
 	copyFileSync,
 	existsSync,
@@ -72,8 +71,10 @@ import {
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
+	engineModulesOf,
 	FILES_LIST,
 	featuresOf,
+	fileDigest,
 	headFiles,
 	listedFiles,
 	missingWorkerAssets,
@@ -86,6 +87,7 @@ import {
 import { narrowShaderPack, ShaderPack, templateLiteral, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
+	contentHash,
 	emitParagraphTables,
 	rewriteCopyFile,
 	type TableModuleFile,
@@ -109,10 +111,13 @@ import {
 } from './shader-list.ts';
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
+	editedWithInlineMaps,
 	replaceOnLines,
 	shiftedInlineMap,
 	shiftedMappings,
 	shiftedMapText,
+	sourceText,
+	stableFileReferences,
 } from './source-map-edits.ts';
 import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
 import {
@@ -277,11 +282,6 @@ function copiedFileUrl(name: string): string {
 	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
 }
 
-/** An asset's text in the bundle, as UTF-8. */
-function sourceText(source: string | Uint8Array): string {
-	return typeof source === 'string' ? source : new TextDecoder().decode(source);
-}
-
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
 const WORKER_BEFORE = /new\s+(?:Shared)?Worker\(\s*$/;
 
@@ -343,6 +343,49 @@ export function earlyCoreTag(
 		attrs: { type: 'module', async: true, src },
 		injectTo: 'head-prepend',
 	};
+}
+
+/** A hash's place in the name that the bundler gives a file before it knows the file's bytes. */
+const HASH_STAND_IN = /!~\{[\w$]+\}~/g;
+
+/** The files that can name a page's script, besides its source map: pages and manifests. */
+const NAMING_FILE = /\.(?:html|json)$/;
+
+/** The module of an HTML page, which Vite builds with its tags. */
+const HTML_FILE = /\.html$/;
+
+/**
+ * Names a chunk by the hash of its code as the build left it, in each place where the project's
+ * naming pattern puts a hash and at that hash's length. The chunk's source map comment and inline
+ * map then take the new name, so without a source map the name holds the hash of the file's bytes.
+ * With one, the final bytes follow from the hashed code and the name. A chunk that the build
+ * changes after the bundler named it then keeps the rule that a name identifies its bytes, so a
+ * host may keep the file for good. Its source map takes the matching name, and each page and
+ * manifest of the bundle names the new file. A pattern without a hash keeps the name.
+ */
+function nameByFinalCode(chunk: Rollup.OutputChunk, bundle: Rollup.OutputBundle): void {
+	const to = chunk.preliminaryFileName.replace(HASH_STAND_IN, (standIn) =>
+		contentHash(chunk.code, standIn.length),
+	);
+	const from = chunk.fileName;
+	if (to === from) return;
+	// The whole path first, for a pattern that puts the hash in a folder's name, then the file's own
+	// name, as a file in the same folder names it.
+	const rename = (text: string) =>
+		text.replaceAll(from, to).replaceAll(posix.basename(from), posix.basename(to));
+	const map = chunk.sourcemapFileName === null ? undefined : bundle[chunk.sourcemapFileName];
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'asset' || (file !== map && !NAMING_FILE.test(file.fileName))) continue;
+		const text = sourceText(file.source);
+		const renamed = rename(text);
+		if (renamed !== text) file.source = renamed;
+	}
+	if (map !== undefined) {
+		map.fileName = rename(map.fileName);
+		chunk.sourcemapFileName = map.fileName;
+	}
+	chunk.code = editedWithInlineMaps(chunk.code, rename);
+	chunk.fileName = to;
 }
 
 /** The file in which each null3D package lists the third-party code that it ships, with licences. */
@@ -425,21 +468,29 @@ function isImportedModule(path: string): boolean {
  * so their lists go: an import still fetches its own file, as any worker's import does.
  */
 export function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void {
-	const seen = new Set<string>();
-	const stack = [...seeds];
-	while (stack.length > 0) {
-		const file = stack.pop() as string;
-		if (seen.has(file)) continue;
-		seen.add(file);
-		const chunk = bundle[file];
-		if (chunk?.type !== 'chunk') continue;
-		stack.push(...chunk.imports, ...chunk.dynamicImports);
-	}
-	for (const file of seen) {
+	for (const file of workerReach(seeds, bundle)) {
 		const chunk = bundle[file];
 		if (chunk?.type !== 'chunk' || !chunk.code.includes('__vite__mapDeps(')) continue;
 		chunk.code = chunk.code.replace(/__vite__mapDeps\(\s*\[[^\]]*\]\s*\)/g, '[]');
 	}
+}
+
+/**
+ * The chunks that a worker runs from the chunks that it imports by address: those chunks and every
+ * chunk that they import, at once or on demand. The names are the bundle's, or the ones that the
+ * bundler gives the chunks before it hashes them.
+ */
+function workerReach(
+	seeds: Iterable<string>,
+	chunks: Readonly<Record<string, Rollup.RenderedChunk | Rollup.OutputChunk | Rollup.OutputAsset>>,
+): Set<string> {
+	const seen = new Set(seeds);
+	for (const file of seen) {
+		const chunk = chunks[file];
+		if (chunk === undefined || !('imports' in chunk)) continue;
+		for (const next of [...chunk.imports, ...chunk.dynamicImports]) seen.add(next);
+	}
+	return seen;
 }
 
 /**
@@ -623,8 +674,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
 	let earlyCoreSought = false;
-	/** The entry chunk of each built HTML page, by the page's path in the build. */
-	const pageEntries = new Map<string, Rollup.OutputChunk>();
 	/** The early script's chunk in a build's bundle, when the build has one. */
 	const earlyCoreChunk = (bundle: Rollup.OutputBundle): Rollup.OutputChunk | undefined =>
 		earlyCoreId === undefined
@@ -649,32 +698,35 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerChunks = new Set<string>();
 	/** The modules of the scripts that a worker imports, which those chunks are built from. */
 	const workerModules = new Set<string>();
+	/** The chunks as the bundler renders them, by the names that it gives them before it hashes them. */
+	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
+	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
+	let workerRun: ReadonlySet<string> | undefined;
+	/** The hash of the bytes of each file that a build's list of files for offline play names. */
+	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
 	/**
-	 * The files for the head of a page that Vite does not build, by entry: each HTML page and each
-	 * entry script that loads the core. The plugin's own chunks are entries to the bundler too, but
-	 * no page loads them: the early script, and the scripts that a worker imports with the modules
-	 * that they share. Vite puts an entry that only imports other files into the page itself and
-	 * takes its file out of the bundle, so a list names only the files that the bundle still holds.
+	 * The files for the head of a page that Vite does not build, by entry script: each entry chunk
+	 * that loads the core. A page that Vite builds gets its tags from Vite, so its entry has no list.
+	 * The plugin's own chunks are entries to the bundler too, but no page names them as its entry:
+	 * the early script, and the scripts that a worker imports with the modules that they share.
 	 */
 	const headLists = (
 		early: Rollup.OutputChunk,
 		bundle: Rollup.OutputBundle,
 	): OfflineFiles['head'] => {
-		const entries = new Map(pageEntries);
-		const listed = new Set([early, ...pageEntries.values()].map((chunk) => chunk.fileName));
-		for (const file of Object.values(bundle)) {
-			if (file.type !== 'chunk' || !file.isEntry || listed.has(file.fileName)) continue;
-			const module = file.facadeModuleId;
-			if (module !== null && (workerModules.has(module) || sharedModules.separates(module)))
-				continue;
-			entries.set(file.fileName, file);
-		}
 		const head: OfflineFiles['head'] = {};
-		for (const [name, entry] of entries) {
-			const files = headFiles(early, entry, bundle)?.filter((file) => bundle[file] !== undefined);
-			if (files !== undefined) head[name] = files;
+		for (const file of Object.values(bundle)) {
+			if (file.type !== 'chunk' || !file.isEntry || file.fileName === early.fileName) continue;
+			const module = file.facadeModuleId;
+			if (
+				module !== null &&
+				(HTML_FILE.test(module) || workerModules.has(module) || sharedModules.separates(module))
+			)
+				continue;
+			const files = headFiles(early, file, bundle);
+			if (files !== undefined) head[file.fileName] = files;
 		}
 		return head;
 	};
@@ -703,7 +755,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** Writes the text of a narrowed copy, named by its hash, into this build's folder of them. */
 	const narrowedCopy = (stem: string, text: string, source?: string): ShaderCopy => {
 		narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-		const name = `${stem}-${createHash('sha256').update(text).digest('hex').slice(0, 8)}.js`;
+		const name = `${stem}-${contentHash(text)}.js`;
 		const bytes = join(narrowedFolder, name);
 		if (!existsSync(bytes)) writeFileSync(bytes, text);
 		return { name, stem, bytes, source: source ?? bytes };
@@ -898,6 +950,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						workerFilesPlugin(workerFiles),
 						workerPreloadPlugin(),
 						{
+							// Each worker build gives out references of its own.
+							name: 'null3d:stable-file-references',
+							generateBundle: {
+								order: 'post',
+								handler(options, bundle) {
+									stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+										sourcemap: options.sourcemap,
+										worker: true,
+									});
+								},
+							},
+						},
+						{
 							// A worker build keeps these plugins alone, so the engine's generated
 							// modules resolve here as they do on the page.
 							name: 'null3d:engine-generated',
@@ -959,7 +1024,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			shaderList = undefined;
 			earlyCoreId = undefined;
 			earlyCoreSought = false;
-			pageEntries.clear();
 			if (!building) return;
 			const list = options.shaders?.list;
 			if (list !== undefined) {
@@ -1031,10 +1095,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						},
 					];
 				if (!bundle || !chunk) return;
-				const page = path.replace(/^\//, '');
-				pageEntries.set(page, chunk);
 				const early = earlyCoreChunk(bundle);
-				const tag = early && earlyCoreTag(early, chunk, bundle, page, base);
+				const tag = early && earlyCoreTag(early, chunk, bundle, path.replace(/^\//, ''), base);
 				return tag ? { html, tags: [tag] } : html;
 			},
 		},
@@ -1268,19 +1330,43 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// A worker that imports a script by its address asks for the script's imports only once the
 		// script has arrived, so the script names them all. This runs before the build names the
 		// files, so each file's name follows its code.
+		renderStart() {
+			renderedChunks = undefined;
+			workerRun = undefined;
+		},
 		renderChunk(code, chunk, _options, meta) {
+			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
+			renderedChunks = chunks;
 			const module = chunk.facadeModuleId;
 			if (!chunk.isEntry || module === null || !workerModules.has(module)) return null;
-			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
 			if (!chunks) return null;
 			const edited = new MagicString(code);
 			if (!directImports(edited, chunk.fileName, chunks)) return null;
 			return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
 		},
+		// The preload lists of the chunks that a worker runs go once the bundler has named the
+		// chunks, so a chunk's name follows whether a worker runs it.
+		augmentChunkHash(chunk) {
+			const chunks = renderedChunks;
+			if (workerModules.size === 0 || chunks === undefined) return;
+			workerRun ??= workerReach(
+				Object.keys(chunks).filter((name) => {
+					const module = chunks[name]?.facadeModuleId;
+					return chunks[name]?.isEntry === true && module != null && workerModules.has(module);
+				}),
+				chunks,
+			);
+			return workerRun.has(chunk.fileName) ? 'worker' : undefined;
+		},
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
 		generateBundle: {
 			order: 'post',
-			handler(_options, bundle) {
+			handler(options, bundle) {
+				// First, so that each script's name and hash below follow its final map.
+				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+					sourcemap: options.sourcemap,
+					worker: false,
+				});
 				// The scripts that a worker imports run there, where the page's preload helper has no
 				// document to read.
 				if (workerChunks.size > 0)
@@ -1291,29 +1377,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				/** True for a build with a list that reached the engine's shader set. */
 				const listing =
 					shaderList !== undefined && [...copiedShaders.values()].some((copy) => !copy.custom);
-				// Each table takes its final content and name first, from every module that imports
-				// one: the copies that the streamed shader step made, and the bundle's own assets.
-				// Its name hashes that content, so a changed paragraph always has a new address.
+				// Each table takes its final content and name first, from every copy that the
+				// streamed shader step made. Its name hashes that content, so a changed paragraph
+				// always has a new address.
 				const moduleCopies: TableModuleFile[] = [...copiedShaders.values()].map((copy) => ({
 					file: copy.bytes,
 					source: copy.source,
-					folder: assetsDir,
 					module: projectPath(root, copy.source),
 				}));
-				const paragraphs = emitParagraphTables.call(this, bundle, {
-					root,
-					narrow: shaderList !== undefined,
-					workerFiles,
+				const paragraphs = emitParagraphTables.call(this, {
 					copies: moduleCopies,
+					folder: assetsDir,
+					narrow: shaderList !== undefined,
 				});
-				// A worker's copied file reaches this bundle without its build's records, so a
-				// renamed entry takes the record that the worker build kept for it.
-				for (const [from, to] of paragraphs.renamed) {
-					const worker = workerFiles.get(from);
-					if (worker === undefined) continue;
-					workerFiles.delete(from);
-					workerFiles.set(to, worker);
-				}
 				// A copied module that imports a table takes the name of its final bytes, after the
 				// table's new address replaces the old one. The import head is read once and rewritten,
 				// and the rest of the source streams to a temp file. A module that imports no table
@@ -1396,9 +1472,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						`null3D: the shader list ${shaderList?.file} names ${missing.map(wordText).join(', ')}, which no shader build of this project holds: none of the engine's shader set and none of its own shaders. Record the list again against this version of the engine with bunx @null3d/cli shaders record, or remove the word. A set that ${ENGINE_SHADERS_ENV} names must hold every listed word.`,
 					);
 				if (buildingPages) {
-					const listed = listedFiles(bundle, workerFiles, packageOf, root, paragraphs.files);
+					const listed = listedFiles(bundle, workerFiles, packageOf, root);
 					// The copied shader files are not in the bundle, so the list of files for offline
-					// play takes them here, by the module each one holds.
+					// play takes them here, by the module each one holds. A copy's name holds the hash
+					// of its bytes, so the name stands for them in the list's version. A copy's loads
+					// name the tables that it imports, so the tables join its feature's files and never
+					// the start's, which keeps a page's first download free of them.
 					for (const [name, copy] of copiedShaders) {
 						const module = engineModule(copy.source, packageOf);
 						listed.push({
@@ -1407,20 +1486,43 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							modules: module === undefined ? [] : [module],
 							imports: [],
 							loads: loads.get(name) ?? [],
+							digest: name,
 						});
 					}
+					// The tables that this step emits are not in the bundle yet, and each name holds the
+					// hash of the table's bytes too.
+					const held = new Set(listed.map((file) => file.fileName));
+					for (const [fileName, table] of paragraphs.tables)
+						if (!held.has(fileName))
+							listed.push({
+								fileName,
+								entry: false,
+								modules: [],
+								imports: [],
+								loads: [],
+								digest: table.name,
+							});
 					const early = earlyCoreChunk(bundle);
+					const manifest = startFilesManifest(listed);
+					if (early && Object.keys(manifest).length > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
+						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
+						// The list changes the script after the bundler named it, so the script takes the
+						// name of its code with the list before the list of files for offline play names it.
+						const named = listed.find((file) => file.fileName === early.fileName);
+						nameByFinalCode(early, bundle);
+						if (named) {
+							named.fileName = early.fileName;
+							named.digest = fileDigest(early.code);
+						}
+					}
 					const files = offlineFiles(listed, early && headLists(early, bundle));
+					listDigests = new Map(listed.map((file) => [file.fileName, file.digest]));
 					this.emitFile({
 						type: 'asset',
 						fileName: FILES_LIST,
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
-					const manifest = startFilesManifest(listed);
-					if (early && Object.keys(manifest).length > 0) {
-						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
-						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
-					}
 				}
 				if (notices) this.emitFile({ type: 'asset', fileName: NOTICES_FILE, source: notices });
 			},
@@ -1449,27 +1551,25 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
-				// A worker build names each source from the project's root.
+				// A worker build names each source from the project's root. A file that an earlier
+				// build left in a folder that this build did not empty is written again and listed too.
 				const recovered = missingWorkerAssets(bundle, workerFiles)
 					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
-					.filter(
-						({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
-					);
+					.filter(({ source }) => existsSync(source));
 				if (recovered.length === 0) return;
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
 					mkdirSync(dirname(path), { recursive: true });
-					writeFileSync(path, readFileSync(source));
+					const bytes = readFileSync(source);
+					writeFileSync(path, bytes);
+					listDigests.set(fileName, fileDigest(bytes));
 				}
 				const listPath = join(outDir, FILES_LIST);
-				if (!existsSync(listPath)) return;
+				if (!buildingPages || !existsSync(listPath)) return;
 				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
-					const feature = modules.flatMap((id) => {
-						const module = engineModule(id, packageOf);
-						return module === undefined ? [] : featuresOf(module);
-					})[0];
+					const feature = engineModulesOf(modules, root, packageOf).flatMap(featuresOf)[0];
 					if (feature === undefined) {
 						if (!list.start.includes(fileName)) list.start.push(fileName);
 						continue;
@@ -1480,7 +1580,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					files.sort();
 				}
 				list.start.sort();
-				writeFileSync(listPath, `${JSON.stringify(offlineList(list), null, '\t')}\n`);
+				writeFileSync(listPath, `${JSON.stringify(offlineList(list, listDigests), null, '\t')}\n`);
 			},
 		},
 		configureServer(server) {
