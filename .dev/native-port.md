@@ -1713,7 +1713,7 @@ build of `d9e44d9e5`.
 
 The Huawei Nova 11 SE failed the start line again. Its first picture took 10,356 ms against the
 10,000 ms limit; the earlier build of `d9e44d9e5` took 10,546 ms. Its picture passed. The limit
-stays, and the owner has been told of the gap.
+stays, and the gap is recorded for the owner.
 
 | Phone | Android | GPU | Where | First picture | Picture | Start line |
 | --- | --- | --- | --- | ---: | --- | --- |
@@ -1730,7 +1730,8 @@ limits are those of [a phone with no reference](#a-phone-with-no-reference), aga
 picture. One start for each phone gives no repeat, and these rows say nothing about a game.
 
 Creek at Low ran on the same GPU families in the live app on 20 December. Almost every figure rests
-on one start. The table here holds 16:9 pictures from the app:
+on one start. The table here holds 16:9 pictures from the app `creek-r11.apk`, SHA-256
+`4b469fa95df5650ef74668f9c5f51178c670a30b929cb7d5200016da22f3822a`:
 
 | Phone | Drawn pixels | Expected | Seen | GPU time of a picture |
 | --- | --- | --- | --- | --- |
@@ -1748,7 +1749,8 @@ X9a 5G it was 480 x 270. On the OnePlus Nord CE 3 it was 768 x 432. One start ra
 Creek whole and in pieces ran from 20:10 to 20:57 on 20 December. The owner ended the series at
 20:51. So the Vivo T1 5G has no whole run here, and no row has the repeats that a verdict needs.
 
-These runs drew the phone's own upright screen at commit `fa7b45d9b2e1`. Their pixel counts must
+These runs drew the phone's own upright screen with the app `creek-drawn.apk`, SHA-256
+`fa7b45d9b2e1952299fa0ebfd42eaf8740e5c1f3ced3873bb3b612cc4c06b1a6`. Their pixel counts must
 not stand beside the 16:9 table above. A start can lose the GPU several times, because the app
 starts again after a loss.
 

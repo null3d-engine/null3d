@@ -6,7 +6,7 @@
 - GPU: Adreno (TM) 619; WebGPU adapter: qualcomm adreno-6xx
 - GPU paths: WebGPU
 - Where: TestMu AI
-- Memory: 8 or 12 GB
+- Memory: 4, 6 or 8 GB
 
 ## Known issues
 
