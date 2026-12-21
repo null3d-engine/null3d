@@ -11,7 +11,7 @@
 //! The items are the shader's own text as naga writes it, for WebGPU and for WebGL2, so a piece
 //! joins a build of the same host and the same target as text, with no compiler.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -262,23 +262,129 @@ fn function_name(item: &str) -> Option<&str> {
 /// Each host function stays once, where the host's build puts it. A piece that held one again
 /// would define it twice, and the joined GLSL would call the functions after the chain before it
 /// defines them.
-fn added_items(host: &str, piece: &str) -> Vec<String> {
+fn added_items(host: &str, piece: &[String]) -> Vec<String> {
     let own_items = top_level_items(host);
     let own: HashSet<&str> = own_items.iter().map(String::as_str).collect();
     let own_functions: HashSet<&str> = own_items.iter().filter_map(|i| function_name(i)).collect();
-    top_level_items(piece)
-        .into_iter()
+    piece
+        .iter()
         .filter(|item| !own.contains(item.as_str()))
         .filter(|item| {
             !function_name(item)
                 .is_some_and(|name| HOOKS.contains(&name) || own_functions.contains(name))
         })
+        .cloned()
         .collect()
+}
+
+/// The names that naga's GLSL writer makes for what has no name of its own: a parameter or a local
+/// that the WebGL2 build splits out of a struct (`flatten.rs`), the flag of a loop with a
+/// `continuing` block, and the flag of a `continue` inside a switch. The writer numbers each of
+/// them across the whole shader, so a function's text would change with the functions before it.
+const GLSL_MADE_NAMES: [&str; 4] = ["param", "local", "loop_init", "should_continue"];
+
+/// The base of `name` when the GLSL writer made it: a base of `GLSL_MADE_NAMES` alone, or that
+/// base, `_` and a number.
+fn made_base(name: &str) -> Option<&'static str> {
+    GLSL_MADE_NAMES.into_iter().find(|base| {
+        name.strip_prefix(base).is_some_and(|rest| {
+            rest.is_empty()
+                || rest.strip_prefix('_').is_some_and(|number| {
+                    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+    })
+}
+
+/// The identifiers of GLSL text, each with its byte range and whether a `.` comes right before it,
+/// as before a member. A run of letters, digits and `_` that starts with a digit is a number.
+fn glsl_identifiers(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    let bytes = text.as_bytes();
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !word(bytes[at]) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && word(bytes[at]) {
+            at += 1;
+        }
+        if !bytes[start].is_ascii_digit() {
+            found.push((start..at, start > 0 && bytes[start - 1] == b'.'));
+        }
+    }
+    found
+}
+
+/// The names of a GLSL shader's items outside its function bodies: each function's name, each
+/// struct's name, and every identifier of the other items. A struct's members stay out, because a
+/// function names a member only after a `.`. A uniform block's members are names of the whole
+/// shader, so they count.
+fn glsl_outside_names(items: &[String]) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    for item in items {
+        if let Some(name) = function_name(item) {
+            names.insert(name);
+        } else if let Some(rest) = item.strip_prefix("struct ") {
+            let first = glsl_identifiers(rest).into_iter().next();
+            names.extend(first.map(|(range, _)| &rest[range]));
+        } else {
+            names.extend(
+                glsl_identifiers(item)
+                    .into_iter()
+                    .map(|(range, _)| &item[range]),
+            );
+        }
+    }
+    names
+}
+
+/// `function`, a GLSL function, with the names that the GLSL writer made numbered from the start of
+/// the function, for each base in the order of their first place: `param`, `param_1` and so on.
+/// The function's text then follows from the function alone, as the join of pieces needs. A name
+/// in `outside` belongs to the whole shader: it keeps its place, and no made name takes it.
+fn renumber_made_names(function: &str, outside: &HashSet<&str>) -> String {
+    let mut given: HashMap<&str, String> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut text = String::with_capacity(function.len());
+    let mut copied = 0;
+    for (range, member) in glsl_identifiers(function) {
+        let name = &function[range.clone()];
+        if member || outside.contains(name) {
+            continue;
+        }
+        let Some(base) = made_base(name) else {
+            continue;
+        };
+        let renamed = given.entry(name).or_insert_with(|| {
+            let count = counts.entry(base).or_default();
+            loop {
+                let candidate = match *count {
+                    0 => base.to_owned(),
+                    n => format!("{base}_{n}"),
+                };
+                *count += 1;
+                if !outside.contains(candidate.as_str()) {
+                    break candidate;
+                }
+            }
+        });
+        text.push_str(&function[copied..range.start]);
+        text.push_str(renamed);
+        copied = range.end;
+    }
+    text.push_str(&function[copied..]);
+    text
 }
 
 /// The piece that a build of the host with an effect or a curve adds to the host's own build of
 /// the same target, for the render pipeline `pipeline`. `run` is the name of the piece's function
-/// that the chain or the hook calls, which must be among its items.
+/// that the chain or the hook calls, which must be among its items. Each GLSL function of the
+/// piece numbers the names that the GLSL writer made from its own start, so a function reads the
+/// same in every piece that holds it.
 pub(crate) fn extract(
     host: &VariantOutput,
     piece: &VariantOutput,
@@ -288,7 +394,7 @@ pub(crate) fn extract(
     let has_run = |items: &[String]| items.iter().any(|item| item_name(item) == Some(run));
     let wgsl = match (&host.wgsl, &piece.wgsl) {
         (Some(host), Some(piece)) => {
-            let items = added_items(&host.source, &piece.source);
+            let items = added_items(&host.source, &top_level_items(&piece.source));
             if !has_run(&items) {
                 return Err(format!(
                     "the piece's WGSL lost its function `{run}`, which is a bug in the shader build"
@@ -307,7 +413,15 @@ pub(crate) fn extract(
                 return Err(format!("a host build has no GLSL program `{pipeline}`"));
             };
             let (host, piece) = (&host.fragment, &piece.fragment);
-            let items = added_items(&host.source, &piece.source);
+            let all = top_level_items(&piece.source);
+            let outside = glsl_outside_names(&all);
+            let items: Vec<String> = added_items(&host.source, &all)
+                .into_iter()
+                .map(|item| match function_name(&item) {
+                    Some(_) => renumber_made_names(&item, &outside),
+                    None => item,
+                })
+                .collect();
             if !has_run(&items) {
                 return Err(format!(
                     "the piece's GLSL lost its function `{run}`, which is a bug in the shader build"
@@ -395,6 +509,29 @@ fn effect(input: EffectInput) -> vec4f {
         assert_eq!(items.len(), 6, "{items:#?}");
         assert_eq!(item_name(&items[4]), Some("f"));
         assert_eq!(item_name(&items[5]), Some("main"));
+    }
+
+    #[test]
+    fn made_glsl_names_count_from_the_start_of_each_function() {
+        let items: Vec<String> = [
+            "struct S {\n    float local;\n};\n",
+            "layout(std140) uniform S_block_0Fragment { S param; };\n",
+            "float loop_init_10 = 0.0;\n",
+            "vec4 f(float param_2, float param_3) {\n    float local_4 = param_2;\n    bool loop_init_1 = true;\n    while(true) {\n        if (!loop_init_1) {\n        }\n        loop_init_1 = false;\n        local_4 = param.local + param_3 + loop_init_10;\n    }\n    return vec4(local_4);\n}\n",
+        ]
+        .map(str::to_owned)
+        .into();
+        let outside = glsl_outside_names(&items);
+        for name in ["S", "S_block_0Fragment", "param", "loop_init_10", "f"] {
+            assert!(outside.contains(name), "{name}: {outside:?}");
+        }
+        assert!(!outside.contains("local"), "a struct's member: {outside:?}");
+        // The block's member and the global keep their names, and no made name takes them. A
+        // member after `.` keeps its name too.
+        assert_eq!(
+            renumber_made_names(&items[3], &outside),
+            "vec4 f(float param_1, float param_2) {\n    float local = param_1;\n    bool loop_init = true;\n    while(true) {\n        if (!loop_init) {\n        }\n        loop_init = false;\n        local = param.local + param_2 + loop_init_10;\n    }\n    return vec4(local);\n}\n"
+        );
     }
 
     #[test]

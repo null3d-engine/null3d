@@ -13,7 +13,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A shader imports from a project module as it imports from the engine's library. A project module may import engine modules and other project modules.
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
-- Two custom effects or tone curves join into one valid shader on both GPU paths. This holds when they share a module, call the engine's functions of one name, or set different `#define` values.
+- Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. The tests read and validate the joined WGSL with naga. For the joined WebGL2 shader, they check that each function is defined once and before its calls, and that each call has the function's number of parameters. No GLSL compiler reads it in the tests.
 - On the dev server, an edit to a module updates every shader that reaches it, directly or through another module. It counts as an edit of each of those shaders. A shader that does not compile stops only its own update and shows only its own error.
 - The shader cache never serves a result of an older module. An edit of a module that a shader does not reach keeps that shader's cached result.
 - The engine's built shaders stay byte-identical, and a project that lists no modules sends the same compile requests as before.
@@ -25,10 +25,11 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files of the engine's shader set | 7,904 | 7,904 |
 | Files whose bytes differ | not applicable | 0 |
 | Files whose bytes differ after the names of joined items follow their final text | not applicable | 0 |
+| Files whose bytes differ after the GLSL of pieces counts its made names in each function | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
-The last row compares the set before and after the change of the names, in the same way. No file of the set holds a joined piece, so the change cannot reach it.
+The last two rows compare the set before and after each change of the names, in the same way. No file of the set holds a joined piece, so neither change can reach it.
 
 ## Look
 
@@ -54,6 +55,8 @@ The text of a module's item does not follow from the module's text alone. The sh
 - An item of an engine module whose tested `#define` values differ from the host's also takes a prefix. A hash of the module's name and those values gives it.
 
 Before this rule, the join failed in two cases. One effect set a `#define` that its module tests, and another effect did not, so one name had two texts. Two effects called the engine's `linear_to_srgb`, one of the color module and one of the half-precision module. The engine's own builds join no pieces, so their output stays byte-identical.
+
+On WebGL2, the join also failed when a shared function took, returned or held a struct, or had a loop. The WebGL2 build splits each struct value into values without names. naga's GLSL writer names those values, the flag of each loop with a continuing block, and the flag of a `continue` inside a switch. It counts these names across the whole shader, so a function's text changed with the functions before it. The engine's `fbm2` after `worley2`, which both loop, failed in the same way. Each GLSL function of a piece now numbers these names from its own start. A name of the shader's other items keeps its place, and no made name takes it. Only the items of pieces change, so the engine's own builds stay byte-identical.
 
 A module declares no uniforms, storage buffers, textures or samplers. The engine lays out the bindings of each kind of shader from the shader's own WGSL. A custom material's own rule refuses a texture with a binding of its own. The same line in a module compiled into a binding that the engine's layout does not have.
 
@@ -94,7 +97,7 @@ Options rejected:
 ## Consequences
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
-- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and `effect.rs` gives each piece build the names of its host's build.
+- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and `effect.rs` gives each piece build the names of its host's build. `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.
 - The [shader cache's key](D-175-vite-plugin-shader-cache.md) covers the modules that the WGSL reaches.
 - An add-on's shaders still cannot import another add-on's WGSL ([D-224](D-224-addon-namespaces.md), [D-265](D-265-wind-field-first-stage.md)).

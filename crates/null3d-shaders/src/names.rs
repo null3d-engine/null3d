@@ -8,7 +8,9 @@
 //! name must say everything that decides the item's text: the module, the values of the shader
 //! defs that the module and the modules it imports test, and the names of the items that it
 //! calls. A piece's build therefore names a library item from these alone, and never from the
-//! other items that its build happens to hold.
+//! other items that its build happens to hold. Inside a function, the GLSL writer also makes names
+//! of its own, which count across the whole shader; `pieces.rs` numbers those again from the start
+//! of each function.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -190,8 +192,10 @@ fn item_names(module: &Module) -> impl Iterator<Item = &str> {
 /// Gives each argument, local variable and named expression of each function and entry point a
 /// name that starts with its function's name. The writers make names unique across the whole
 /// module, in order, so without this an argument's name would depend on the functions before it.
-/// With it, each function's text depends on that function alone, which the pieces of joined
-/// effects need: a piece's items must read the same in every build that holds them.
+/// With it, each function's names depend on that function alone, which the pieces of joined
+/// effects need: a piece's items must read the same in every build that holds them. The GLSL
+/// writer still counts the names that it makes for values without a name across the module, and
+/// `pieces.rs` numbers those again in each function of a piece.
 pub(crate) fn tie_locals_to_functions(module: &mut Module) {
     let tie = |owner: &str, name: &mut Option<String>| {
         if let Some(own) = name.as_deref() {

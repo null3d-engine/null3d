@@ -627,6 +627,153 @@ fn an_effect_that_sets_a_define_of_an_engine_module_joins_beside_one_that_does_n
     assert_eq!(defined.count(), 2, "{wgsl}");
 }
 
+/// The definitions of functions whose names end with `_{name}` in joined WGSL and GLSL.
+fn definitions(wgsl: &str, glsl: &str, name: &str) -> [usize; 2] {
+    let tail = format!("_{name}");
+    let wgsl = wgsl.lines().filter(|line| {
+        line.strip_prefix("fn ")
+            .and_then(|rest| rest.split('(').next())
+            .is_some_and(|function| function.ends_with(&tail))
+    });
+    let glsl = glsl
+        .lines()
+        .filter(|line| glsl_function(line).is_some_and(|function| function.ends_with(&tail)));
+    [wgsl.count(), glsl.count()]
+}
+
+/// Two modules whose functions take, return and hold a struct, and loop. The WebGL2 build splits
+/// each struct value into parameters and locals that have no names (`flatten.rs`). naga's GLSL
+/// writer names those, the flag of each loop with a continuing block, and the flag of a `continue`
+/// inside a switch, with numbers that count across the whole shader. A function's text in an
+/// effect that calls the other module's function first must still read as in an effect that does
+/// not, or the join defines the function twice.
+#[test]
+fn module_functions_with_struct_values_and_loops_join_beside_others_of_their_kind() {
+    let modules = vec![
+        ModuleSource {
+            path: "shaders/shade.wgsl".to_owned(),
+            source: "#define_import_path site::shade
+struct Grade { gain: f32, bias: f32 }
+fn grade_of(gain: f32) -> Grade {
+    return Grade(gain, 0.125);
+}
+fn graded(g: Grade, c: vec4f) -> vec4f {
+    var held = g;
+    var total = vec4f(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        switch i {
+            default: {
+                if i == 1u {
+                    continue;
+                }
+            }
+        }
+        total += c * held.gain + vec4f(held.bias);
+        held.gain *= 0.5;
+    }
+    return total;
+}
+"
+            .to_owned(),
+        },
+        ModuleSource {
+            path: "shaders/other.wgsl".to_owned(),
+            source: "#define_import_path site::other
+struct Tint { r: f32, g: f32 }
+fn tinted(t: Tint, c: vec4f) -> vec4f {
+    var result = c;
+    for (var j = 0u; j < 2u; j++) {
+        result = vec4f(result.r * t.r, result.g * t.g, result.b, result.a);
+    }
+    return result;
+}
+"
+            .to_owned(),
+        },
+    ];
+    let first = compile_with(
+        "#import site::other
+#import site::shade
+fn effect(input: EffectInput) -> vec4f {
+    let t = other::tinted(other::Tint(0.5, 0.25), input.color);
+    return shade::graded(shade::grade_of(2.0), t);
+}
+",
+        modules.clone(),
+    );
+    let alone = compile_with(
+        "#import site::shade
+fn effect(input: EffectInput) -> vec4f {
+    return shade::graded(shade::grade_of(2.0), input.color);
+}
+",
+        modules,
+    );
+    // The WebGL2 piece holds each kind of name that the writer makes, so the join meets them all.
+    let items = first.pieces.group["webgl2"]
+        .glsl
+        .as_ref()
+        .unwrap()
+        .items
+        .join("\n");
+    for made in ["param", "local", "loop_init", "should_continue"] {
+        assert!(
+            holds_numbered(&items, made),
+            "the piece names no `{made}`:\n{items}"
+        );
+    }
+    let [wgsl, glsl] = join_group(&[&first, &alone]);
+    for name in ["graded", "grade_of", "tinted"] {
+        assert_eq!(definitions(&wgsl, &glsl, name), [1, 1], "{name}\n{glsl}");
+    }
+    // The effects fold into the final pass the same way.
+    let fold = host("final_effects");
+    let pieces = [&first.pieces.fold["webgl2"], &alone.pieces.fold["webgl2"]];
+    check_glsl(&join_glsl(&host_glsl(&fold, "webgl2"), &pieces, None));
+    let pieces = [&first.pieces.fold["webgpu"], &alone.pieces.fold["webgpu"]];
+    validate(&join_wgsl(
+        &fold["webgpu"].wgsl.as_ref().unwrap().source,
+        &pieces,
+        None,
+    ));
+}
+
+/// True when `text` holds `name`, or `name`, `_` and a number, as a whole word.
+fn holds_numbered(text: &str, name: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| {
+            word.strip_prefix(name).is_some_and(|rest| {
+                rest.is_empty()
+                    || rest
+                        .strip_prefix('_')
+                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
+        })
+}
+
+/// The engine's `fbm2` loops over its octaves, and `worley2` loops too. An effect that calls
+/// `worley2` before `fbm2` holds the same `fbm2` as an effect that calls `fbm2` alone, so the join
+/// defines it once on both paths.
+#[test]
+fn an_engine_function_with_a_loop_joins_once_after_another_loop() {
+    let calls = |body: &str| {
+        format!("#import null3d::noise\nfn effect(input: EffectInput) -> vec4f {{\n{body}\n}}\n")
+    };
+    let first = compile(&calls(
+        "    let w = noise::worley2(input.uv * 8.0);\n    return input.color * (w + noise::fbm2(input.uv * 4.0, 4u));",
+    ));
+    let alone = compile(&calls(
+        "    return input.color * noise::fbm2(input.uv * 4.0, 4u);",
+    ));
+    let [wgsl, glsl] = join_group(&[&first, &alone]);
+    let wgsl_fbm = wgsl.lines().filter(|l| l.starts_with("fn fbm2_(")).count();
+    let glsl_fbm = glsl
+        .lines()
+        .filter(|l| glsl_function(l) == Some("fbm2_"))
+        .count();
+    assert_eq!([wgsl_fbm, glsl_fbm], [1, 1], "{glsl}");
+}
+
 /// The hosts' chains take the input's members, in the order the structure declares them, because
 /// the WebGL2 build flattens the structure away (`flatten.rs`). The engine's joiner writes the
 /// same members in the same order (`GLSL_INPUT` in `packages/engine/src/gpu/effect-joiner.ts`),
