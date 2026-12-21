@@ -1012,6 +1012,24 @@ describe("CI's workflow", () => {
 		expect(missing).toEqual([]);
 	});
 
+	it("keys the Rust tests' built binaries on the files of their key that the build reads", () => {
+		// The join tests read the engine's effect joiner when they run, and no crate compiles it in,
+		// so a change to it alone runs the tests again on the binaries that the cache holds.
+		const joiner = 'packages/engine/src/gpu/effect-joiner.ts';
+		const hashes = passHashGlobs();
+		const workspace = hashes.get('rust-workspace') ?? [];
+		expect(workspace).toContain(joiner);
+		expect(hashes.get('rust-test-build')).toEqual(workspace.filter((glob) => glob !== joiner));
+		const compiled = filesBelow('crates').filter(
+			(path) =>
+				path.endsWith('.rs') &&
+				readFileSync(join(ROOT, path), 'utf8')
+					.split('\n')
+					.some((line) => /include_(?:str|bytes)!/.test(line) && line.includes('effect-joiner')),
+		);
+		expect(compiled).toEqual([]);
+	});
+
 	it('leaves the image references that a job does not read out of its checkout', () => {
 		// The references are most of a checkout. These jobs read every set, as the reference check
 		// does, or check out history, which a sparse checkout would leave without its files.

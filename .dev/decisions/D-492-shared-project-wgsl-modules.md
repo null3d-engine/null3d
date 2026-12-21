@@ -97,7 +97,9 @@ The build fails where such a name still meets another name of the module, as nag
 
 The engine's two hosts of joined effects are such builds, so their two files of the set change (see Data). No other file of the set holds a build of a joined shader.
 
-The crate's join tests run the engine's own joiner (`effect-joiner.ts`) through Bun, on the engine's built hosts and the pieces that the crate builds. Before, the tests held a copy of the joiner's rules in Rust, and the two copies could differ without a test that failed. With the joiner of the commit before the curve's fold fix, the two curve tests fail. CI's Rust test jobs install Bun for this, and their key covers the joiner's file.
+The crate's join tests run the engine's own joiner (`effect-joiner.ts`) through Bun, on the engine's built hosts and the pieces that the crate builds. Before, the tests held a copy of the joiner's rules in Rust, and the two copies could differ without a test that failed. With the joiner of the commit before the curve's fold fix, the two curve tests fail.
+
+CI's Rust test parts that run the workspace's tests install Bun to run the joiner, and their pass key covers its file. The tests read the joiner when they run, and no crate compiles it in. So the cache key of the built test binaries leaves it out. A change to the joiner alone then runs the tests again without a build.
 
 A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
 
@@ -191,7 +193,7 @@ Options rejected:
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
 - `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also gives each effect's run a function without parameters that sets the effect's private variables to their first values.
 - `crates/null3d-shaders/src/glsl.rs` numbers the WebGL2 build's helper arrays in each function.
-- The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test jobs install Bun.
+- The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test parts that run them install Bun.
 - `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.
 - The [shader cache's key](D-175-vite-plugin-shader-cache.md) covers the modules that the WGSL reaches.
