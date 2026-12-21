@@ -37,6 +37,9 @@ import {
 } from '../lib/preset-checks.ts';
 import { endRoutes, routeUntilEnded } from '../lib/routes.ts';
 
+// Each test opens its own page or context, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 /** The texture settings that the core holds. */
 interface CoreSettings {
 	uploadBudget: number;

@@ -14,6 +14,9 @@ import {
 } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 
+// Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 interface FailureResult {
 	codes: string[];
 	messages: string[];
