@@ -222,6 +222,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					built: () => replyToPage({ type: 'built' }),
 					settled: () => replyToPage({ type: 'settled' }),
+					workFailed: (detail) => replyToPage({ type: 'work-failed', detail }),
+					settledFailed: () => replyToPage({ type: 'settled-failed' }),
 					calibrating: (done, total, preset, waits) =>
 						replyToPage({ type: 'calibrating', done, total, preset, waits }),
 					textureStall: (error) =>
@@ -478,7 +480,7 @@ const PANORAMA_HOST = Symbol.for('null3d.panoramaWorkerHost');
  * the port through it.
  */
 function panoramaHost(): PanoramaWorkerHost | undefined {
-	// As for the glTF loader: the panorama loader loads on the first HDR file.
+	// As for the glTF loader: the panorama loader loads on the first HDR file or image of pixels.
 	return (globalThis as { [PANORAMA_HOST]?: PanoramaWorkerHost })[PANORAMA_HOST];
 }
 

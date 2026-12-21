@@ -68,7 +68,9 @@ function reach(
 
 /**
  * The path-specific start files of a build: its GPU paths' renderer chunks and their static
- * dependencies, by drawing role, and each device shader file by its fixed shader bits.
+ * dependencies, by drawing role, and each device shader file by its fixed shader bits. A device
+ * shader file brings the files that it imports, such as its tables of shared paragraphs, which
+ * must arrive before it runs, so the engine starts all of their downloads together.
  */
 export function startFilesManifest(files: readonly ListedFile[]): StartManifest {
 	const byName = new Map(files.map((file) => [file.fileName, file]));

@@ -224,7 +224,7 @@ How a file becomes a map:
 3. The worker projects each row onto the nine coefficients of diffuse light. It averages squares of texels while the image is wider than 2,048 texels, eight for each texel across a face of 256. Then it packs the panorama as shared-exponent texels.
 4. The panorama's texels move to the thread that draws, as an image does. The generator maps them onto the cube with a new step, `panorama`. Then it runs the room's chain and filter steps. All of it is one submit, before the first frame that uses the map.
 
-The `panorama` step averages 2 to 8 directions a side over each cube texel, by the tool's rule (`samples_per_texel`). It reads the panorama with the GPU's linear filter, as the tool's sampler does. The filter repeats across the width and clamps at the top and bottom rows. The map has faces of 256 and 6 levels, the tool's default. `loadEnvironment` takes no size option.
+The `panorama` step averages 2 to 8 directions a side over each cube texel, by the tool's rule (`samples_per_texel`). It reads the panorama with the GPU's linear filter, as the tool's sampler does. The filter repeats across the width and clamps at the top and bottom rows. The map has faces of 256 and 6 levels, the tool's default. `loadEnvironment` takes no size option. `assets.environmentFromData` enters at step 3 with pixels that the sketch computed ([D-493](D-493-environment-from-pixels.md)).
 
 #### Light past the format's limit
 

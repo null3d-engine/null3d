@@ -5,8 +5,9 @@
 // A join puts every member's items before the host's `effect_chain`, each item that two members
 // share once, and writes in the chain's place a chain that calls each member's run function with
 // the color that the member before it returned and the member's slot, the place of its uniform
-// block. A tone curve's items and a call to it take the place of the final pass's
-// `tone_curve_hook`. Only text moves, so a join takes about as long as copying the shader.
+// block. A tone curve's items that no member holds, and a call to it, take the place of the final
+// pass's `tone_curve_hook`, which follows the chain. Only text moves, so a join takes about as long
+// as copying the shader.
 
 import { PERMUTATION_DEPTH_MULTISAMPLED } from '../generated/gpu';
 import type { ShaderVariant, ShaderVariants } from '../generated/shaders';
@@ -28,8 +29,8 @@ const GLSL_COLOR = 'chain_color';
  * positional, so the chain's own names serve, and a piece's run takes the same members in the same
  * order, followed by the slot.
  * The members follow the structure: a member added there, moved or given another type must be
- * added, moved or retyped here too. `check_glsl` in the shader crate's `tests/pieces.rs` fails
- * when a chain's call does not fit the run function it calls.
+ * added, moved or retyped here too. The shader crate's join tests (`tests/pieces.rs`) run this
+ * joiner on the built hosts, and fail when a chain's call does not fit the run function it calls.
  */
 const GLSL_INPUT: readonly (readonly [type: string, name: string])[] = [
 	['vec4', GLSL_COLOR],
@@ -91,20 +92,13 @@ function joinWgsl(
 ): ShaderVariant {
 	const wgsl = build.wgsl as NonNullable<ShaderVariant['wgsl']>;
 	const pieces = members.map(({ piece, slot }) => ({ piece: piece.wgsl as WgslPiece, slot }));
-	let source = wgsl.source;
-	if (curve?.wgsl) {
-		const hook = `fn tone_curve_hook(color: vec3<f32>) -> vec3<f32> {\n    return saturate(${curve.wgsl.run}(color));\n}\n`;
-		source = replaceFunction(source, 'tone_curve_hook', curve.wgsl.items, hook);
-	}
 	let chain = 'fn effect_chain(start: EffectInput) -> vec4<f32> {\n    var link = start;\n';
 	for (const { piece, slot } of pieces) chain += `    link.color = ${piece.run}(link, ${slot}u);\n`;
 	chain += '    return link.color;\n}\n';
-	source = replaceFunction(
-		source,
-		'effect_chain',
-		pieces.flatMap(({ piece }) => piece.items),
-		chain,
-	);
+	const hook = (run: string) =>
+		`fn tone_curve_hook(color: vec3<f32>) -> vec3<f32> {\n    return saturate(${run}(color));\n}\n`;
+	const items = pieces.flatMap(({ piece }) => piece.items);
+	const source = withPieces(wgsl.source, items, chain, curve?.wgsl, hook);
 	return { permutation, wgsl: { source, pipelines: wgsl.pipelines }, glsl: null };
 }
 
@@ -118,13 +112,8 @@ function joinGlsl(
 	const program = programs.main;
 	if (!program) throw new Error("a host's GLSL build has no main program");
 	const pieces = members.map(({ piece, slot }) => ({ piece: piece.glsl as GlslPiece, slot }));
-	let source = program.fragment.source;
 	const added: GlslPiece[] = pieces.map(({ piece }) => piece);
-	if (curve?.glsl) {
-		const hook = `vec3 tone_curve_hook(vec3 color) {\n    return clamp(${curve.glsl.run}(color), vec3(0.0), vec3(1.0));\n}\n`;
-		source = replaceFunction(source, 'tone_curve_hook', curve.glsl.items, hook);
-		added.push(curve.glsl);
-	}
+	if (curve?.glsl) added.push(curve.glsl);
 	// The chain carries the input's members, not the structure: the WebGL2 build flattens the
 	// structure away, so a chain that named `EffectInput` would not build there.
 	const parameters = GLSL_INPUT.map(([type, name]) => `${type} ${name}`).join(', ');
@@ -135,18 +124,38 @@ function joinGlsl(
 	for (const { piece, slot } of pieces)
 		chain += `    link = ${piece.run}(link, ${unchanged}, ${slot}u);\n`;
 	chain += '    return link;\n}\n';
-	source = replaceFunction(
-		source,
-		'effect_chain',
-		pieces.flatMap(({ piece }) => piece.items),
-		chain,
-	);
+	const hook = (run: string) =>
+		`vec3 tone_curve_hook(vec3 color) {\n    return clamp(${run}(color), vec3(0.0), vec3(1.0));\n}\n`;
+	const items = pieces.flatMap(({ piece }) => piece.items);
+	const source = withPieces(program.fragment.source, items, chain, curve?.glsl, hook);
 	const fragment = {
 		source,
 		uniformBlocks: merged(program.fragment.uniformBlocks, added, (p) => p.uniformBlocks),
 		textures: merged(program.fragment.textures, added, (p) => p.textures),
 	};
 	return { permutation, wgsl: null, glsl: { main: { vertex: program.vertex, fragment } } };
+}
+
+/**
+ * A host's `source` with the members' `items` and `chain` in place of its `effect_chain`, and with
+ * the curve's items and the `hook` that calls its run function in place of its `tone_curve_hook`.
+ * Each item is written once: the final pass defines the chain before the hook, so an item that the
+ * curve shares with a member stays before the chain only, where the curve's own items after it can
+ * call it. The shader crate's join tests (`tests/pieces.rs`) run this joiner on the built final
+ * pass, and fail when the GLSL defines a function twice or calls it before its definition.
+ */
+function withPieces(
+	source: string,
+	items: readonly string[],
+	chain: string,
+	curve: WgslPiece | null | undefined,
+	hook: (run: string) => string,
+): string {
+	const chained = replaceFunction(source, 'effect_chain', items, chain);
+	if (!curve) return chained;
+	const written = new Set(items);
+	const own = curve.items.filter((item) => !written.has(item));
+	return replaceFunction(chained, 'tone_curve_hook', own, hook(curve.run));
 }
 
 /**

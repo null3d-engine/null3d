@@ -9,6 +9,8 @@ import {
 	engineModule,
 	FEATURE_MODULES,
 	featuresOf,
+	fileDigest,
+	headFiles,
 	type ListedFile,
 	listedFiles,
 	missingWorkerAssets,
@@ -20,7 +22,15 @@ import { null3dPackages } from './package-files';
 
 /** A file of a build with nothing in it but the given fields. */
 function file(fileName: string, fields: Partial<ListedFile> = {}): ListedFile {
-	return { fileName, entry: false, modules: [], imports: [], loads: [], ...fields };
+	return {
+		fileName,
+		entry: false,
+		modules: [],
+		imports: [],
+		loads: [],
+		digest: fileName,
+		...fields,
+	};
 }
 
 describe('featuresOf', () => {
@@ -247,12 +257,68 @@ describe('offlineFiles', () => {
 			for (const name of [...paths, shared]) expect(files).not.toContain(name);
 	});
 
-	it('gives a version that changes with the files', () => {
+	it('gives a version that changes with the names and the bytes of the files', () => {
 		const renamed = build.map((f) =>
 			f.fileName === 'assets/stray-j0.txt' ? { ...f, fileName: 'assets/stray-k1.txt' } : f,
 		);
+		const edited = build.map((f) =>
+			f.fileName === 'index.html' ? { ...f, digest: `${f.digest} edited` } : f,
+		);
 		expect(offlineFiles(build).version).toBe(offlineFiles(build).version);
 		expect(offlineFiles(renamed).version).not.toBe(offlineFiles(build).version);
+		expect(offlineFiles(edited).version).not.toBe(offlineFiles(build).version);
+	});
+
+	it('leaves out a module that a file loads from outside the build', () => {
+		const outside = [
+			file('index.html', { entry: true, text: '<script src="/assets/index-a1.js"></script>' }),
+			file('assets/index-a1.js', { loads: ['node:path', 'assets/later-b2.js'] }),
+			file('assets/later-b2.js'),
+		];
+		expect(offlineFiles(outside).start).toEqual([
+			'assets/index-a1.js',
+			'assets/later-b2.js',
+			'index.html',
+		]);
+	});
+
+	it("keeps the lists for a page's head, which name no file of their own for the version", () => {
+		const head = { 'index.html': ['assets/early-l2.js', 'assets/index-a1.js'] };
+		const list = offlineFiles(build, head);
+		expect(list.head).toEqual(head);
+		expect(list.version).toBe(offlineFiles(build).version);
+		expect(offlineFiles(build).head).toEqual({});
+	});
+});
+
+describe('headFiles', () => {
+	const chunk = (fileName: string, code: string, imports: string[] = []) =>
+		({ type: 'chunk', fileName, code, imports }) as unknown as Rollup.OutputChunk;
+	const core = { type: 'asset', fileName: 'assets/null3d_bg-Core0000.wasm' } as Rollup.OutputAsset;
+	const names = 'new URL("null3d_bg-Core0000.wasm",import.meta.url)';
+	const early = chunk('assets/early-core-AbCd1234.js', names);
+	const entry = chunk('entry.js', '', ['assets/page.js', 'assets/math.js']);
+	const bundle = (...files: (Rollup.OutputChunk | Rollup.OutputAsset)[]) =>
+		Object.fromEntries([early, entry, core, ...files].map((file) => [file.fileName, file]));
+
+	it('names the early script, the entry and each file that it imports, once', () => {
+		const files = bundle(
+			chunk('assets/page.js', '', ['assets/loader.js', 'assets/math.js']),
+			chunk('assets/math.js', ''),
+			chunk('assets/loader.js', names, ['assets/math.js', early.fileName, 'entry.js']),
+		);
+		expect(headFiles(early, entry, files)).toEqual([
+			'assets/early-core-AbCd1234.js',
+			'entry.js',
+			'assets/page.js',
+			'assets/math.js',
+			'assets/loader.js',
+		]);
+	});
+
+	it('names nothing for an entry whose files do not load the core', () => {
+		const files = bundle(chunk('assets/page.js', ''), chunk('assets/math.js', ''));
+		expect(headFiles(early, entry, files)).toBeUndefined();
 	});
 });
 
@@ -268,10 +334,40 @@ describe('listedFiles', () => {
 			moduleIds: [],
 			imports: [],
 			dynamicImports: [],
+			sourcemapFileName: null,
 			...fields,
 		}) as unknown as Rollup.OutputChunk;
 	const asset = (fileName: string, source: string, originalFileNames: string[] = []) =>
 		({ type: 'asset', fileName, source, originalFileNames }) as unknown as Rollup.OutputAsset;
+
+	it("records the map files of each worker build's script that the main bundle holds", () => {
+		const workerFiles = new Map<string, WorkerFile>();
+		const plugin = workerFilesPlugin(workerFiles);
+		(plugin.generateBundle as (o: object, b: object) => void)(
+			{},
+			{
+				'assets/w.js': chunk('assets/w.js', '', {
+					isEntry: true,
+					sourcemapFileName: 'maps/w-1.js.map',
+				}),
+				'assets/lazy.js': chunk('assets/lazy.js', '', { sourcemapFileName: 'maps/lazy-2.js.map' }),
+				'assets/same.js': chunk('assets/same.js', '', {
+					isEntry: true,
+					sourcemapFileName: 'assets/same.js.map',
+				}),
+				'assets/inline.js': chunk('assets/inline.js', ''),
+				'assets/a.wasm': asset('assets/a.wasm', ''),
+			},
+		);
+		expect(Object.fromEntries([...workerFiles].map(([name, file]) => [name, file.maps]))).toEqual({
+			// Vite writes a copy of the entry's map beside the entry.
+			'assets/w.js': ['maps/w-1.js.map', 'assets/w.js.map'],
+			'assets/lazy.js': ['maps/lazy-2.js.map'],
+			'assets/same.js': ['assets/same.js.map'],
+			'assets/inline.js': [],
+			'assets/a.wasm': [],
+		});
+	});
 
 	it("reads each worker build's record, and leaves out the list of files to fetch beside an import", () => {
 		const workerFiles = new Map<string, WorkerFile>();
@@ -283,11 +379,10 @@ describe('listedFiles', () => {
 			}),
 		};
 		(plugin.generateBundle as (o: object, b: object) => void)({}, workerBundle);
+		const worker =
+			'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/tasks-c.js"])))=>i.map(i=>d[i]);import("./ktx2-b.js")';
 		const bundle = {
-			'assets/sketch-worker-a.js': asset(
-				'assets/sketch-worker-a.js',
-				'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/tasks-c.js"])))=>i.map(i=>d[i]);import("./ktx2-b.js")',
-			),
+			'assets/sketch-worker-a.js': asset('assets/sketch-worker-a.js', worker),
 			'assets/shaders-wgsl-d.js': asset('assets/shaders-wgsl-d.js', 'const PART_0 = 1;', [
 				'node_modules/@null3d/engine/lib/generated/shaders-wgsl.js',
 			]),
@@ -301,6 +396,7 @@ describe('listedFiles', () => {
 				modules: ['workers/sketch-worker'],
 				imports: [],
 				loads: ['assets/ktx2-b.js'],
+				digest: fileDigest(worker),
 				text: 'import("./ktx2-b.js")',
 			},
 			{
@@ -309,6 +405,7 @@ describe('listedFiles', () => {
 				modules: ['generated/shaders-wgsl'],
 				imports: [],
 				loads: [],
+				digest: fileDigest('const PART_0 = 1;'),
 				text: undefined,
 			},
 			{
@@ -317,29 +414,9 @@ describe('listedFiles', () => {
 				modules: [],
 				imports: [],
 				loads: [],
+				digest: fileDigest('x'),
 				text: 'x',
 			},
-		]);
-	});
-
-	it('gives a copied module every shared table that it loads', () => {
-		const bundle = {
-			'assets/shaders-skinning-wgsl-d.js': asset(
-				'assets/shaders-skinning-wgsl-d.js',
-				'const PART_0 = 1;',
-				['node_modules/@null3d/engine/lib/generated/shaders-skinning-wgsl.js'],
-			),
-		} as Rollup.OutputBundle;
-		const tables = new Map([
-			[
-				'assets/shaders-skinning-wgsl-d.js',
-				['assets/shader-paragraphs-wgsl.js', 'assets/shader-paragraphs-wgsl-skinning.js'],
-			],
-		]);
-		const [file] = listedFiles(bundle, new Map(), null3dPackages(), root, tables);
-		expect(file?.loads).toEqual([
-			'assets/shader-paragraphs-wgsl.js',
-			'assets/shader-paragraphs-wgsl-skinning.js',
 		]);
 	});
 });
@@ -356,6 +433,7 @@ describe('missingWorkerAssets', () => {
 		imports: [],
 		loads: [],
 		chunk,
+		maps: [],
 	});
 
 	it('finds a worker asset that a file names but the bundle lacks', () => {

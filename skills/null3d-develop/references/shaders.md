@@ -34,7 +34,7 @@ A custom material takes one `wgsl` option: WGSL that the Vite plugin compiled, f
 The tagged literal has three traps:
 
 - No `${...}`: the plugin compiles the WGSL before any code runs. Write each value in the WGSL, or pass it as a uniform.
-- No shared functions: each literal compiles alone, and `#import` reaches only the engine's library. Two shaders that need one function, such as a water surface and an underwater effect that finds the same waterline, each hold a copy. Add a unit test that reads both copies from the source files and compares them.
+- No shared functions between literals: each literal compiles alone. Two shaders that need one function, such as a water surface and an underwater effect that finds the same waterline, import it from a shared module of the project (section 9). Do not paste copies.
 - No backquotes in WGSL comments: a backquote ends the literal.
 
 ## 2. Surface functions
@@ -118,7 +118,9 @@ Materials from the same WGSL share one shader and its pipelines. Make one WGSL p
 
 `SurfaceInput` also has `uv1`, `fragCoord` and `instance`. `uv1` is the second texture coordinates, or the first on a mesh with one set. `fragCoord` (`vec3f`) is the pixel from the top left, and its depth, 1 at the near plane. `instance` (`u32`) is the row in its batch, 0 for scene objects. `VertexInput` has `uv1`, `instance`, `colors`, `vertexRecord` and `tangent` too. `colors` is the mesh's vertex color, which a vertex offset reads as data, such as a branch index and a phase for wind. `vertexRecord` (`vec4f`) is the four numbers per vertex that `geometry.fromArrays({ targets })` gives, and `tangent` (`vec4f`) the mesh's tangent attribute. A mesh without the vertex colors, the vertex record or the tangent that the WGSL reads draws nothing with that material. Only WGSL that reads `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, `object.id` or the object's matrices pays for them. A read counts only from a value typed `SurfaceInput` or `VertexInput`. A field of your own struct with the same name, such as `tangent`, costs nothing.
 
-Names: your WGSL shares a file with the engine's standard material. Do not declare a name that the standard material declares or imports. The build stops at your line with a redefinition error. The names include `SurfaceInput`, `Surface`, `VertexInput`, `surface_place`, `defaultSurface`, `shade`, `light_surface`, `frame`, `camera`, `object`, `material`, `FrameValues`, `CameraValues`, `ObjectValues`, `fill_builtins`, `engine_frame`, `material_row`, `load_material_uniforms`, `custom_value`, `VertexIn`, `VertexOut`, `vs`, `fs`, `FLAT_SHADING`, `SHADOW_CATCHER_FLAG` and `shadow_catcher`. They also include the library items it imports, such as `Material`, `InstanceIn`, `find_instance`, `clip_of`, `relative_position`, `world_normal`, `finish_exposed_material`, `finish_material`, `fogged`, `fragment_color`, `material_of`, `PbrMaterial`, `pbr_material`, `with_specular`, `dfg_lut`, `direct_light`, `indirect_diffuse`, `multiscatter_compensation`, `clustered_light` and `sun_shadow`, and where the WGSL reads them, `object_ids`, `affine_matrix` and `affine_normal_matrix`. Other library names, such as `brdf_ggx` or `PI`, stay free. Import library items by name (`#import null3d::noise::{fbm2}`), because a whole-module import reserves the module's name. No `enable` directives.
+Names: your WGSL shares a file with the engine's standard material. Do not declare a name that the standard material declares or imports. The build stops at your line with an error. The names include `SurfaceInput`, `Surface`, `VertexInput`, `surface_place`, `defaultSurface`, `shade`, `light_surface`, `frame`, `camera`, `object`, `material`, `FrameValues`, `CameraValues`, `ObjectValues`, `fill_builtins`, `engine_frame`, `material_row`, `load_material_uniforms`, `custom_value`, `VertexIn`, `VertexOut`, `vs`, `fs`, `FLAT_SHADING`, `SHADOW_CATCHER_FLAG` and `shadow_catcher`. They also include the library items it imports, such as `Material`, `InstanceIn`, `find_instance`, `clip_of`, `relative_position`, `world_normal`, `finish_exposed_material`, `finish_material`, `fogged`, `fragment_color`, `material_of`, `PbrMaterial`, `pbr_material`, `with_specular`, `dfg_lut`, `direct_light`, `indirect_diffuse`, `multiscatter_compensation`, `clustered_light` and `sun_shadow`, and where the WGSL reads them, `object_ids`, `affine_matrix` and `affine_normal_matrix`. Other library names, such as `brdf_ggx` or `PI`, stay free. Import library items by name (`#import null3d::noise::{fbm2}`), because a whole-module import reserves the module's name. No `enable` directives.
+
+Imports: the engine adds WGSL after yours. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `custom_value`, `load_material_uniforms` or `custom_texture_layers`. Its parameter names, such as `id`, stay free. The `u` of its numbers, such as `0u`, does not: an import reads that letter as a name.
 
 ### Habits that keep custom shading cheap
 
@@ -212,7 +214,7 @@ const dissolve = materials.shader({
 
 - `set()` changes only the uniforms you pass, cheaply at any time, and the others keep their values. It takes standard values in the same call.
 - TypeScript types the `uniforms` option and `set()` from the struct. A misspelled name or a value of the wrong kind fails the type check, so run it after you edit the WGSL. For tagged WGSL, keep the literal in a `const` or write it in the call: a variable typed `string` hides the struct, and then any name passes. A `.wgsl` file gets its types from the `.wgsl.d.ts` declaration that the Vite plugin writes beside it, so commit that file. Type a list of values with `UniformValues<typeof wgsl>`, or `ShaderValues<typeof wgsl>` for `set()`, because a plain array literal widens `[0, 1]` to `number[]`. (`guides/custom-shaders`, Typed uniforms)
-- Field types: `f32`, `i32`, `u32` (numbers; whole numbers for the integers), `vec2f`, `vec3f`, `vec4f` (arrays). A `vec3f` also takes a color string or hex number, converted from sRGB to linear. Arrays are used as given.
+- Field types: `f32`, `i32`, `u32` (numbers; whole numbers for the integers), `vec2f`, `vec3f`, `vec4f` (arrays). A `vec3f` also takes a color string or hex number, converted from sRGB to linear. Arrays are used as given. Float numbers run from about -3.4e38 to 3.4e38 (finite as 32-bit floats); E1216 past that.
 - The fields fit in 32 numbers, less one for each texture; each `vec3f` and `vec4f` starts a group of four. The build rejects other types and fields past the limit.
 - No field may have the name of a standard value that `set()` changes, such as `color`, `opacity`, `metalness`, `roughness`, `emissive`, `ior`, `alphaCutoff` or `transmission`. The engine throws E1216 for one. A wrong name or value in `uniforms` or `set()` throws E1216.
 - Per-instance data: `createInstances(mesh, count, { material, values: true })` gives each row four floats in `batch.values`, which the WGSL reads as `object.values` in `vertexOffset` and `surface`. Objects and rows without values read zeros. `colors: true` tints each row through `input.vertexColor`, with no WGSL. (`concepts/instances`, Per-row values)
@@ -349,6 +351,7 @@ post.removeEffect(vignette);
 - Uniforms: `struct Uniforms`, read as `uniforms.name`, with the types and the 32-number limit of section 4. TypeScript types `uniforms` and `setEffectUniform` from the struct.
 - Textures: `var name: texture_2d<f32>;` with the `textures` option, sampled as `textureSampleLevel(name, nameSampler, uv, 0.0)`. Each takes one uniform number, at most 6. A render pass's texture holds its bottom row first: sample it at `effectPassUv(input.uv)`; a reflection pass's texture on the HDR WebGPU path starts at the top row, so sample it at `input.uv` (`api/post`). An effect with textures draws in a pass of its own.
 - Library imports work: `#import null3d::noise::{random2}`. Do not declare `uniforms`, or names that start with `effect`.
+- The engine adds WGSL after an effect or a tone curve. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `effect_value`, `effect_value_at`, `custom_texture_layers` or `EffectInput`. Its parameter names, such as `slot` or `color`, stay free, but not the `u` of its numbers, such as `0u`. Import the item with `as`, or import its module and call the item by the module's name.
 - `order` sets the run order, lowest first; ties run in the order added. At most 8 effects; a ninth throws E1213.
 - A full-screen pass reads and writes 8 bytes per pixel. An effect that reads only its own pixel joins the pass of the effect before it, at every render scale. The last pass folds into the final pass only while bloom, depth of field, FXAA and sharpening are off. A render scale that can drop below the whole canvas also stops the fold. An effect that calls `effectPixel` or `effectColor` starts a pass of its own, so put neighbor reads first in a chain. Add effects before the first frame. On WebGL2 in Chrome on Android, which cannot compile shaders in the background, effects added later draw a pass each.
 - Effects need HDR color, as bloom does. In compatibility mode with MSAA, the first effect moves the engine to HDR with FXAA. On a WebGL2 device with no float target they stay off, with a warning in development builds.
@@ -467,6 +470,37 @@ A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 give
 
 Importing a module whole reserves its name. After `#import null3d::color`, no variable, parameter or field can be called `color`. Import items by name, as above, to keep the name free.
 
+### Share WGSL between the project's own shaders
+
+Put functions, structs and constants that more than one shader needs in a `.wgsl` file of their own, and list it in the Vite plugin's `shaders.modules` option. (`guides/custom-shaders`, "Share functions between shaders")
+
+```wgsl
+// shaders/bump.wgsl
+#define_import_path site::bump
+#import null3d::noise::{fbm2}
+
+fn bump_height(uv: vec2f) -> f32 {
+    return fbm2(uv * 8.0, 4u);
+}
+```
+
+```ts
+// vite.config.ts: paths are relative to Vite's root
+null3d({ shaders: { modules: ['shaders/bump.wgsl'] } });
+```
+
+Each material, effect, tone curve, sky layer or full shader then writes `#import site::bump::{bump_height}`. The rules:
+
+- Put the `#define_import_path` line above the module's imports and code. Only blank lines, comments and WGSL directives such as `requires` go above it, and each directive must. Choose any path that does not start with `null3d::`, and give each file its own.
+- A module may import engine modules and other listed modules, but not in a circle.
+- A module declares no uniforms, storage buffers, textures or samplers: the compiler refuses each one at its line. Read or sample in the shader that draws, and pass the value to the module's function.
+- A module declares no `var<private>` either: effects and tone curves that import it join into one shader, where they would share the variable. Declare it in the shader that uses it, and pass a pointer (`ptr<private, T>`) to the module's function. It can start from the module's constant or have the module's struct as its type.
+- No `alias`, no double underscore in a name, and no struct field whose name ends in a digit or an underscore.
+- The engine adds WGSL after a material, an effect or a tone curve. That shader's `#import` lines cannot bind the name of an item that this WGSL declares or uses, such as `custom_value` or `effect_value`. The error names the import line and the module's line. A sky layer or a full shader gets nothing after its WGSL.
+- Do not import a listed module from TypeScript. Add `?raw` to read its text.
+- The error "no module has the import path" means that the path is misspelled or the file is not in `shaders.modules`.
+- An add-on that ships `.wgsl` files cannot use this: the installing project does not list the add-on's modules.
+
 ## 10. Debugging shaders
 
 - A shader error stops Vite with the file, line and column. It shows in Vite's overlay and the terminal on the dev server, and in the output of `vite build`. Fix the WGSL; never edit generated GLSL. (`guides/custom-shaders`)
@@ -474,5 +508,5 @@ Importing a module whole reserves its name. After `#import null3d::color`, no va
 - A surface function's error names its own line in your file. An error that says it is in the engine's standard material usually comes from a name clash or a whole-module import.
 - Output an intermediate value as color: `s.emissive = vec3f(n); s.baseColor = vec3f(0.0);` shows `n` directly.
 - `debug.view('normals')` and `debug.view('overdraw')` show normals and overdraw for the whole scene, in development builds. A debug view ignores custom shaders.
-- Shader hot reload: on the dev server, an edit to a `.wgsl` file reaches the running page without a reload. So does an edit to only the WGSL of tagged literals in a script. The old shader draws until the new one builds. A WGSL error shows in Vite's overlay and the page keeps the last shader that compiled. These changes reload the page: a material's uniforms, textures or vertex attributes, other code in the script, and a whole shader. So does a vertex offset that you add or remove, and a new or dropped read of the scene's depth, `s.alpha`, `instance` or `object.id`. So does an edit to a custom post effect or tone curve, and an edit to WGSL that compiles to the same shader as another file's or literal's, as both draw with one shader. A `.wgsl` file that several modules import is one place, and its edits still update live. (`guides/custom-shaders`)
+- Shader hot reload: on the dev server, an edit to a `.wgsl` file reaches the running page without a reload. So does an edit to only the WGSL of tagged literals in a script, and an edit to a shared module, which updates every shader that reaches it. The old shader draws until the new one builds. A WGSL error shows in Vite's overlay and the page keeps the last shader that compiled. A broken file stops only its own update, so the other shaders that reach an edited module still update. These changes go to Vite's own update, which reloads the page unless your code accepts it with `import.meta.hot.accept`: a material's uniforms, textures or vertex attributes, other code in the script, and a whole shader. So does a vertex offset that you add or remove, and a new or dropped read of the scene's depth, `s.alpha`, `instance` or `object.id`. So does an edit to a custom post effect or tone curve, and an edit to WGSL that compiles to the same shader as another file's or literal's, as both draw with one shader. A `.wgsl` file that several modules import is one place, and its edits still update live. (`guides/custom-shaders`)
 - Check both backends: `?gpu=webgl2` runs the translated shaders.

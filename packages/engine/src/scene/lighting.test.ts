@@ -312,6 +312,30 @@ describe('the lighting report', () => {
 		expect(report.warnings).toEqual([]);
 	});
 
+	test('counts a custom material as custom, also one whose WGSL reads object ids', async () => {
+		const { scene, materials, mesh } = lightingScene();
+		const compiled = {
+			kind: 'material',
+			functions: ['surface'],
+			variants: {},
+			uniforms: [],
+			textures: [],
+			locations: [0, 1, 2],
+			attributes: VERTEX_UV0,
+			baseColor: true,
+			sceneDepth: false,
+		} as const;
+		const plain = materials.shader({ wgsl: compiled });
+		// The flag of object ids is the shading code's highest bit, which makes the code negative.
+		const ids = materials.shader({ wgsl: { ...compiled, objectIds: true } });
+		expect(ids.shading).toBeLessThan(0);
+		scene.createMesh({ name: 'Water', mesh: mesh(1), material: plain });
+		scene.createMesh({ name: 'Picked', mesh: mesh(1), material: ids });
+		const report = await scene.lightingReport();
+		expect(report.materials.map((m) => m.kind)).toEqual(['custom', 'custom']);
+		expect(meshOf(report.meshes, 'Picked').paths).toEqual(meshOf(report.meshes, 'Water').paths);
+	});
+
 	test('gives a material with a black color no path and no warning', async () => {
 		const { scene, materials, mesh, lightMap, environment } = lightingScene();
 		const black = materials.standard({ color: '#000000' });

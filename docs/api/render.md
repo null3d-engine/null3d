@@ -59,7 +59,7 @@ A scene pass's texture on a material.
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers |
 | `every` | The pass draws in one frame of every `every`, from the first, and the texture keeps its last image between. | 1: every frame |
 | `reads` | The textures of other passes that the objects of this pass may show, by their `writes` names. | None |
-| `clearColor` | The color that the texture clears to before the pass draws. With it, the pass draws no background. | The scene's background, drawn |
+| `clearColor` | The color that the texture clears to before the pass draws. Its linear components run from 0 to 65504. With it, the pass draws no background. | The scene's background, drawn |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - A pass runs only while something shows its texture: a texture from `textures.fromPass`, or another running pass that names it in `reads`. A pass that nothing shows costs nothing, not even its texture's memory.
@@ -71,7 +71,9 @@ A scene pass's texture on a material.
 <details>
 <summary>Technical details: the pass texture's color and row order</summary>
 
-The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, gives the camera the same light that the pass saw. The final pass then maps it as it maps the rest of the scene.
+The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, multiplies it by the exposure again.
+
+So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, give an unlit material a `color` of 1 divided by the exposure, which may go past 1. The final pass then maps the light as it maps the rest of the scene. That `color` stops at 65504, so this works up to an EV100 of about 15.7 with `exposure` at 1 ([Lighting](../concepts/lighting.md#units-and-exposure)).
 
 Devices that draw 8-bit color tone map in each material's shader: compatibility mode with MSAA, and WebGL2 devices without float targets ([Color management](../concepts/color-management.md)). In compatibility mode the engine turns the pass's colors back to linear as it fills the texture. But they stay tone mapped, so the material that shows the texture applies the tone curve a second time.
 
@@ -155,7 +157,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 | `name` | The pass's name in `render.dumpGraph()` and errors. | `writes` |
 | `layers` | The layers of the objects that the pass draws, as a 32-bit mask. | The camera's layers, which it follows |
 | `reads` | The textures of other passes that the objects of this pass may show, as for a scene pass. | None |
-| `clearColor` | The color that the texture clears to, behind the scene's background. | The scene's background color |
+| `clearColor` | The color that the texture clears to, behind the scene's background, as for a scene pass. | The scene's background color |
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - The pass follows the active camera, its lens and the canvas's shape, so it needs no camera of its own. Its texture follows the render size: `RenderPass.width` and `height` are 0.
@@ -566,7 +568,7 @@ The causes of E1220:
 - **Reflection passes:** a plane without a point, a normal of no length, or a `scale` or `every` that it does not take.
 - **Full-screen passes:** an `input` other than `'sceneColor'` or `'outlineMask'`.
 - **Compute passes:** a compute pass on WebGL2 with no fallback, a workgroup size that a device cannot run, or a format that a compute pass does not write. A compute pass with `history` and an instance draw's buffers, `steps` above one without `history`, more than 128 layers with history, or more than 32 layers on WebGL2. A call to `render.setPassSteps` or `render.resetPass` on a pass of another kind, or more than one step of a pass without history.
-- **Compute pass shaders:** a `workgroupSize` other than the shader's `@workgroup_size`, or neither of them. A workgroup past 128 invocations, or past 128 along x or y or 64 along z. A dispatch count outside 1 to 65535, `steps` outside 0 to 65535, or a `history` that is not true or false. More than 32 `values`, a value that is not a finite number, or more than 6 `textures`.
+- **Compute pass shaders:** a `workgroupSize` other than the shader's `@workgroup_size`, or neither of them. A workgroup past 128 invocations, or past 128 along x or y or 64 along z. A dispatch count outside 1 to 65535, `steps` outside 0 to 65535, or a `history` that is not true or false. More than 32 `values`, a value that does not stay finite as a 32-bit float, or more than 6 `textures`.
 - **Compute passes with buffers:** buffers on WebGL2, buffers that are not the two of one instance draw, or the same buffer twice. A `format`, `size`, `scale` or `fallback` beside `buffers`, or a dispatch that is not three workgroup counts.
 - **`render.readPass`:** a region that is not whole texels from 0, larger than 64 each way, or past the pass's texture. A layer that is not a whole number, or a pass of another kind.
 - **A call given the wrong argument:** something that is not a render pass, given to `render.setPassEnabled`, `render.removePass`, `render.setPassUniform`, `render.setPassUniforms`, `render.setPassSteps`, `render.resetPass`, `render.readPass` or `textures.fromPass`, or a pass of another kind given to them.

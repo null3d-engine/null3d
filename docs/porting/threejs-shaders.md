@@ -75,6 +75,7 @@ A surface function keeps instancing, skinning, shadows, fog and both GPU paths. 
 | `#define NAME value` | `const NAME = value;` |
 | `#ifdef`, `#if` | `if` on a `const`, which the compiler removes, or two materials |
 | `#include <chunk>` | `#import null3d::...` from the [shader library](../shaders/library.md), or delete it |
+| A chunk of your own in `THREE.ShaderChunk` | [A shared module](../guides/custom-shaders.md#share-functions-between-shaders), which each shader imports |
 
 A custom material samples 2D textures, declared as `var name: texture_2d<f32>;`, and texture arrays, declared as `var name: texture_2d_array<f32>;`. A GLSL `samplerCube` has no equivalent in a material. Sample an equirectangular 2D texture instead, or let the scene's environment light the surface.
 

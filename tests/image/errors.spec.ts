@@ -46,7 +46,10 @@ const engineError = (code: ErrorCode, detail: string): Raised => ({
 	engineError: true,
 });
 
-const BAD_COLOR = engineError('E1204', 'setBackground() got the color "blue-ish".');
+/** The detail of the error that the background's bad color raises, with the range of the call. */
+const BAD_COLOR_DETAIL =
+	'setBackground() got the color "blue-ish". Its linear components run from 0 to 65504.';
+const BAD_COLOR = engineError('E1204', BAD_COLOR_DETAIL);
 
 for (const mode of ENGINE_MODES) {
 	test(`errors keep their code and full message, and the engine starts again, ${mode.name}`, async ({
@@ -84,7 +87,7 @@ for (const mode of ENGINE_MODES) {
 		// the sketch catches at once hold their code and detail, and the text then completes each
 		// message. The page's own threads had already loaded the text, so their messages are whole.
 		const bodies = [
-			['E1204', 'setBackground() got the color "blue-ish".'],
+			['E1204', BAD_COLOR_DETAIL],
 			['E1108', 'setActiveCount() got 11, above the limit of 10.'],
 			[
 				'E1206',

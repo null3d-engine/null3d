@@ -163,6 +163,8 @@ The overlay gives the feature a row of its own, such as `water  gpu not measured
 
 The null3D Vite plugin compiles each `.wgsl` file that the add-on imports, for WebGPU and for WebGL2. An add-on that draws has shader code that both paths run, or its README states the fallback. A shader file that fails to compile stops the build.
 
+A `.wgsl` file of an add-on imports only the engine's library. The modules of the plugin's `shaders.modules` option belong to the project that lists them, and the project that installs the add-on does not list yours. The check builds the add-on without the option, so it fails on such an import. An add-on that ships its shaders compiled can use [shared modules](custom-shaders.md#share-functions-between-shaders) in its own build.
+
 ## Keep the files that load after the start small
 
 The engine's start stays small, and so does an add-on's. The files that the add-on loads after the first frame hold to a budget in each of three columns: raw bytes, gzip and Brotli.

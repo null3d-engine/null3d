@@ -309,8 +309,9 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Environment light',
 		scene: 'Sphere gallery',
 		summary:
-			'Plastic and metal spheres, from rough to smooth, over a polished floor that reflects them, lit only by an environment. Every 4 seconds it changes: a sunset from an HDR file, a studio from an EXR file, then the light of the generated sky.',
-		assets: 'Shows how environment maps load from Radiance HDR and OpenEXR files.',
+			'Plastic and metal spheres, from rough to smooth, over a polished floor that reflects them, lit only by an environment. Every 4 seconds it changes: a sunset from an HDR file, a studio from an EXR file, the light of the generated sky, then a dusk sky that the sketch computes from pixels.',
+		assets:
+			'Shows how environment maps load from Radiance HDR and OpenEXR files, and how one is made from pixels that the sketch computes.',
 		hold: 1,
 		timeoutSeconds: 60,
 	},

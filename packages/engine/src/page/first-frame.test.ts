@@ -56,7 +56,7 @@ describe('TexturesResident', () => {
 	it('rejects with the stall error, and a later reached changes nothing', async () => {
 		const resident = new TexturesResident();
 		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
-		resident.stalled(failure);
+		resident.failed(failure);
 		resident.reached();
 		await expect(resident.promise).rejects.toBe(failure);
 	});
@@ -64,9 +64,7 @@ describe('TexturesResident', () => {
 	it('keeps its resolution when the textures reached the GPU before a later stall', async () => {
 		const resident = new TexturesResident();
 		resident.reached();
-		resident.stalled(
-			new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'),
-		);
+		resident.failed(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
 		await expect(resident.promise).resolves.toBeUndefined();
 	});
 
@@ -85,7 +83,7 @@ describe('SceneBuilt', () => {
 	it('resolves once the scene is built, and a later stall or stop changes nothing', async () => {
 		const built = new SceneBuilt();
 		built.reached();
-		built.stalled(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
+		built.failed(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
 		built.stopped(new EngineError('E1404', 'the render worker failed.'));
 		await expect(built.promise).resolves.toBeUndefined();
 	});
@@ -93,7 +91,7 @@ describe('SceneBuilt', () => {
 	it('rejects with the stall error, and a later report that the scene was built changes nothing', async () => {
 		const built = new SceneBuilt();
 		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
-		built.stalled(failure);
+		built.failed(failure);
 		built.reached();
 		await expect(built.promise).rejects.toBe(failure);
 	});
@@ -116,7 +114,7 @@ describe('SceneSettled', () => {
 	it('resolves once the scene settled, and a later stall or stop changes nothing', async () => {
 		const settled = new SceneSettled();
 		settled.reached();
-		settled.stalled(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
+		settled.failed(new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'));
 		settled.stopped(new EngineError('E1404', 'the render worker failed.'));
 		await expect(settled.promise).resolves.toBeUndefined();
 	});
@@ -124,7 +122,7 @@ describe('SceneSettled', () => {
 	it('rejects with the stall error, and a later report that the scene settled changes nothing', async () => {
 		const settled = new SceneSettled();
 		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
-		settled.stalled(failure);
+		settled.failed(failure);
 		settled.reached();
 		await expect(settled.promise).rejects.toBe(failure);
 	});

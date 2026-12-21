@@ -1,6 +1,7 @@
 // The preset check on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
 import { CHECK_SETTLE_FRAMES, type PresetCheck } from '../quality/check';
+import { checkMeasuresAt } from '../shared/metrics';
 import { fakeCheckHost as host } from './fake-check-host';
 import { type CheckStart, checkPreset, checkStart } from './preset-check';
 
@@ -21,6 +22,47 @@ test('a scene that never settles is measured once the settle limit passes', asyn
 	expect(result?.rounds).toHaveLength(1);
 	// The wait ends at the limit, and the warm-up, grace and window follow it.
 	expect(check.clock).toBeGreaterThan(3000 + 3000 + 500 + 1500);
+});
+
+test('a scene whose settling fails while the check waits for it ends the check with no result', async () => {
+	// Such a scene never settles, so the check stops at the failure, long before its settle limit.
+	const check = host({ settledAt: Number.POSITIVE_INFINITY, failedAt: 500 });
+	const result = await checkPreset(check);
+	expect(result).toBeUndefined();
+	expect(check.lowerCalls).toEqual([]);
+	expect(check.clock).toBeLessThan(500 + 100);
+});
+
+/**
+ * Runs a check, and gives the host's clock at the first frame that the check draws once the
+ * metrics header records that it measures, or undefined when no such frame comes.
+ */
+async function measuresFrom(check: ReturnType<typeof host>): Promise<number | undefined> {
+	const draw = check.drawFrame;
+	let from: number | undefined;
+	check.drawFrame = () => {
+		if (from === undefined && checkMeasuresAt(check.metrics) > 0) from = check.clock;
+		return draw();
+	};
+	await checkPreset(check);
+	return from;
+}
+
+test('the metrics header records when the check begins to measure, and nothing for a scene whose settling failed', async () => {
+	// The record comes at the end of the wait for the scene, before the first warm-up frame: after a
+	// second of settling and 300 ms of quiet, or once the settle limit passes.
+	const settles = host({ settledAt: 1000 });
+	expect(checkMeasuresAt(settles.metrics)).toBe(0);
+	const settledFrom = await measuresFrom(settles);
+	expect(settledFrom).toBeGreaterThanOrEqual(1000 + 300);
+	expect(settledFrom).toBeLessThan(1000 + 300 + 100);
+	const busy = host({ settledAt: Number.POSITIVE_INFINITY, timing: { settleLimitMs: 3000 } });
+	const limitFrom = await measuresFrom(busy);
+	expect(limitFrom).toBeGreaterThanOrEqual(3000);
+	expect(limitFrom).toBeLessThan(3000 + 100);
+	const fails = host({ settledAt: Number.POSITIVE_INFINITY, failedAt: 500 });
+	expect(await measuresFrom(fails)).toBeUndefined();
+	expect(checkMeasuresAt(fails.metrics)).toBe(0);
 });
 
 test('the first frame’s long finish stays inside the warm-up', async () => {

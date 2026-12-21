@@ -238,6 +238,8 @@ A shader imports a module in one of two ways:
 
 The build adds only the functions that the shader calls, and the functions that those call. An import therefore costs nothing when the shader does not use it.
 
+Your project can add modules of its own, which shaders import in the same two ways: [Share functions between shaders](../guides/custom-shaders.md#share-functions-between-shaders).
+
 Imported names follow two rules:
 
 - After \`#import null3d::color\`, the build reads the name \`color\` as the module. The shader cannot also give that name to a variable, a parameter or a struct field. This holds for each module that a shader imports whole, such as \`depth\`, \`fog\` and \`vertex\`. Import the items by name instead, or choose another name.

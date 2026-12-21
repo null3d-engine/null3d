@@ -33,7 +33,7 @@ bunx vite preview
 | File | What it is for |
 | --- | --- |
 | `null3d-third-party-notices.txt` | The licenses of the code that the engine ships. Publish it with the build, or show its text in your credits ([Third-party notices](../getting-started/third-party-notices.md)). |
-| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](offline-play.md)). The plugin writes it in [offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts). |
+| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](offline-play.md)). It also names the files for the head of a page that Vite does not build ([Start the downloads from the page's head](existing-websites.md#start-the-downloads-from-the-pages-head)). The plugin writes it in [offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts). |
 
 `bunx vite preview` serves the build with the same headers and caching as a well-set host. Test a start there, never on the dev server ([A fast start](start-time.md#test-a-production-build)).
 

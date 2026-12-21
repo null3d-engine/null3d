@@ -14,7 +14,7 @@ The engine downloads its own files from the address where the page serves them. 
 
 | File | When it loads |
 | --- | --- |
-| The core module | When a built page's HTML arrives, from the early script that the Vite plugin adds ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)), or at `createEngine` on the dev server and for a page that imports the engine with `import()` |
+| The core module | When a built page's HTML arrives, from the early script that the Vite plugin adds ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)). At `createEngine` on the dev server, for a page that imports the engine with `import()`, and for a page that another build makes [without the early script](../guides/existing-websites.md#start-the-downloads-from-the-pages-head) |
 | The worker scripts | At `createEngine` |
 | The chosen GPU path's renderer and start shader files | After the GPU probe, while the core downloads. The list comes from the early core script |
 | The sketch module that the page passes | At `createEngine` |

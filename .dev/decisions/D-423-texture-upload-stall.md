@@ -16,7 +16,12 @@ How does the engine report a stall that no single frame can see?
 
 - A stall is at least one texture waiting to upload, and every frame failing for engine memory, for 10 seconds of the scene's time.
 - A frame that records, a change in the count of waiting textures, or no waiting texture ends the stall and restarts its clock. The next stall reports again.
-- The engine reports a stall once through the sketch core. The page logs the error and rejects `engine.texturesResident` with it. A later `reached` changes nothing.
+- The engine reports a stall once through the sketch core, at once. The page logs the error and rejects `engine.texturesResident`, the waits of each residency group and `engine.sceneBuilt` with it. A later `reached` changes nothing. The frames' own failure for memory reaches `onSketchError` at once too.
+- `engine.settled` rejects with the stall too, by the rule for named work that fails ([D-494](D-494-named-work-failure-reaches-the-page.md)). While a preset check or a calibration measures, that rejection waits until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
+- A check or a calibration that still waits for the scene stops at the stall, with no result, and `engine.settled` rejects at once. The check would otherwise hold that rejection, and the frames fail for memory, so it has no play to measure.
+- For the page's signals, a stalled scene never settles: each signal that the stall rejected stays rejected. The engine keeps drawing, and once memory frees, the uploads finish.
+- The engine can then find the scene settled. It ends its record of the stall, and the canvas takes `data-null3d-scene-built` and `data-null3d-settled` where it lacks them. A calibration that the game starts after that measures the whole scene, as before the stall.
+- A stall that a frame finds after the page stopped the engine reports nothing.
 - The engine keeps running. Uploads resume when memory frees, and the frames draw again.
 - The supported maximum is 1024 MiB. The `memory` option accepts 256 to 4096 MiB, but a value above 1024 is a measurement on one device.
 
@@ -30,7 +35,9 @@ The browser test is `tests/image/memory-limit.spec.ts`, on the page `tests/pages
 
 The test expects `engine.texturesResident` to reject with E1109. It also expects the frame count to keep rising. The textures' pending uploads must reach zero once the page frees the heap. A second run frees the heap at 2 seconds, under the threshold, and the signal resolves as usual.
 
-The runner's unit tests are in `packages/engine/src/sketch/runner.test.ts`, and the signal's in `packages/engine/src/page/first-frame.test.ts`.
+The runner's unit tests are in `packages/engine/src/sketch/runner.test.ts`, and the signal's in `packages/engine/src/page/first-frame.test.ts`. They run with the engine running, as a page that started it, so a stall after a stop reports nothing. They cover a stall with no check, and a stall during the check during play and during a calibration. Each case runs while the check waits for the scene and while it measures.
+
+One more unit test lets the scene settle after the stall, then calibrates it on the game's call.
 
 ## Decision
 

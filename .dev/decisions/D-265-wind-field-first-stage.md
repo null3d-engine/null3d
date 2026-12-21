@@ -73,8 +73,9 @@ canopy cover, would add more divergence, not a new step.
   tests and a page's reads outside a frame. `crates/null3d-wind-wasm` holds the same formula, and
   the add-on's task runs it on the job workers for a frame's asks. A test compares the mirror and
   the module, and another holds the two shader copies equal.
-- **Why two shader copies:** the shader build resolves only the engine's `null3d::` library, so one
-  shader cannot import another of the same add-on. The copies exist for that alone. A test holds
+- **Why two shader copies:** the shader build resolves the engine's `null3d::` library and the modules
+  that a project lists (D-492). An add-on's `.wgsl` files compile in the project that installs it,
+  which lists no module of the add-on, so one shader cannot import another of the same add-on. The copies exist for that alone. A test holds
   them byte for byte equal, and a build that received an add-on's own modules would remove them.
 - **What the field does:** a gust travels from where a page sends it, and a wake lasts after the
   body that made it, because the advection carries both.
@@ -181,8 +182,8 @@ two above, which waits on M3-V13; V13 landed and the add-on builds on it.
   for places, so its cost gate measures the field's pass alone. The docs carry the caveat beside
   the promise that a sketch may call the add-on in every frame.
 
-- **The namespace part still waits.** D-224's addendum says the shader build resolves only the
-  engine's `null3d::` prefix. No add-on can import another add-on's WGSL module yet. The plan's
+- **The namespace part still waits.** D-224's addendum says the shader build resolves no prefix of
+  an add-on. A project's own modules (D-492) belong to the project that lists them. No add-on can import another add-on's WGSL module yet. The plan's
   RedGPU study line therefore accepts the copies for this task. It gives the add-on's own namespace
   to WGSL library modules from add-ons (the study's RES-1), which is not a task yet. This record
   keeps that reason, as hard rule 39 asks, rather than leaving the finding open without one.

@@ -170,6 +170,24 @@ export class HotState {
 		this.contents.set(key, shaderKey(shader));
 	}
 
+	/** True when the page runs `shader` under a key. */
+	holds(key: string, shader: CompiledWgsl): boolean {
+		return this.contents.get(key) === shaderKey(shader);
+	}
+
+	/**
+	 * Forgets the WGSL of a file that did not load, so the page that asked for it reloads once the
+	 * file compiles again.
+	 */
+	forget(path: string, file: string): void {
+		for (const key of [...this.contracts.keys()])
+			if (key === path || key.startsWith(`${path}#`)) {
+				this.contracts.delete(key);
+				this.contents.delete(key);
+			}
+		this.scripts.delete(file);
+	}
+
 	/**
 	 * True when the page can swap the WGSL under a key for `shader` without a reload: both are
 	 * custom materials with the same contract, and no WGSL under another key has the content of

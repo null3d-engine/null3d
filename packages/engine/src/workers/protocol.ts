@@ -216,8 +216,9 @@ export type WorkerReply =
 	 */
 	| { type: 'gltf-worker' }
 	/**
-	 * The sketch thread asks the page for a port to the panorama worker that reads its HDR files.
-	 * The page starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 * The sketch thread asks the page for a port to the panorama worker that reads its HDR files
+	 * and images of pixels. The page starts that worker and ends it, so it belongs to a thread that
+	 * outlives the engine.
 	 */
 	| { type: 'panorama-worker' }
 	/**
@@ -330,6 +331,10 @@ export type WorkerReply =
 	/** The scene is built, without waiting for the preset check. */
 	| { type: 'built' }
 	| { type: 'settled' }
+	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */
+	| { type: 'work-failed'; detail: string }
+	/** The settled signal fails, with the first failure of the scene's settling that came before. */
+	| { type: 'settled-failed' }
 	/**
 	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
 	 * one that waits for the scene to settle, and tests nothing yet.
@@ -417,10 +422,10 @@ export type SketchWorkerMessage =
 	/** The page's glTF worker did not start, so the loads that wait for a parse fail. */
 	| { type: 'gltf-failed'; message: string }
 	/**
-	 * The page starts the panorama worker that reads HDR files off the sketch's frames, and hands
-	 * this thread a port to it through `panorama-port`. That worker belongs to the page, which
-	 * outlives the engine: a worker that a worker starts can leave its parent attached when both
-	 * stop together.
+	 * The page starts the panorama worker that reads HDR files and images of pixels off the
+	 * sketch's frames, and hands this thread a port to it through `panorama-port`. That worker
+	 * belongs to the page, which outlives the engine: a worker that a worker starts can leave its
+	 * parent attached when both stop together.
 	 */
 	| { type: 'panorama-port'; port: MessagePort }
 	/** The page's panorama worker did not start, so the loads that wait for a read fail. */

@@ -12,11 +12,14 @@
 // and entry scripts name, directly or through other files, except a feature's own files. A feature
 // takes the files that its own files name, except the start's files and other features' files.
 // A file that nothing names goes to the start, so a list never leaves out a file a page may need.
+//
+// The list also names the files for the head of a page that Vite does not build, by entry.
 import { createHash } from 'node:crypto';
 import { posix, relative, resolve, sep } from 'node:path';
 import type { Plugin, Rollup } from 'vite';
 import { ENGINE_SHADERS_ENV, engineShadersRoot } from './engine-shaders.ts';
 import type { Null3dPackage } from './package-files.ts';
+import { contentHash } from './paragraphs.ts';
 
 /** The file that a production build writes beside the page, with the build's files by group. */
 export const FILES_LIST = 'null3d-files.json';
@@ -29,6 +32,40 @@ export interface OfflineFiles {
 	start: string[];
 	/** The files that each feature downloads on its first use, by the feature's name. */
 	features: Record<string, string[]>;
+	/**
+	 * The modules for the head of a page that Vite does not build, by the file of the entry script
+	 * that the page loads. The first is the early core script, which the page adds as
+	 * `<script type="module" async src>`. The entry and the files that it imports statically follow,
+	 * each for a `<link rel="modulepreload" href>`. An entry that does not load the engine core with
+	 * its static imports has no list.
+	 */
+	head: Record<string, string[]>;
+}
+
+/**
+ * Puts the groups of a build's files together, with a version that follows the names and the bytes
+ * of every file in them. `digests` gives the hash of each file's bytes, by the file's name. A
+ * `head` list names only files of the groups, so the version takes nothing from it.
+ */
+export function offlineList(
+	{ start, features, head }: Omit<OfflineFiles, 'version'>,
+	digests: ReadonlyMap<string, string>,
+): OfflineFiles {
+	const hash = createHash('sha256').update(JSON.stringify({ start, features }));
+	for (const name of [...new Set([...start, ...Object.values(features).flat()])].sort()) {
+		const digest = digests.get(name);
+		if (digest === undefined)
+			throw new Error(
+				`null3D: the list of files for offline play names ${name}, whose bytes the build did not read.`,
+			);
+		hash.update(`\n${name}\n${digest}`);
+	}
+	return { version: hash.digest('hex').slice(0, 16), start, features, head };
+}
+
+/** The hash of a file's bytes, as the list's version takes it in: every digit of SHA-256. */
+export function fileDigest(source: string | Uint8Array): string {
+	return contentHash(source, 64);
 }
 
 /**
@@ -118,6 +155,20 @@ export function engineModule(
 		.replace(/\.[cm]?[jt]s$/, '');
 }
 
+/**
+ * The engine modules that a file holds, from the ids that a build gives the file's modules. A build
+ * names a module's file from the project's root, which need not be the folder that runs the build.
+ */
+export function engineModulesOf(
+	ids: readonly string[],
+	root: string,
+	packageOf: (file: string) => Null3dPackage | undefined,
+): string[] {
+	return ids.flatMap(
+		(id) => engineModule(id.startsWith('\0') ? id : resolve(root, id), packageOf) ?? [],
+	);
+}
+
 /** One file of a build, as the list reads it. */
 export interface ListedFile {
 	fileName: string;
@@ -130,6 +181,11 @@ export interface ListedFile {
 	/** The files that the file imports on demand. */
 	loads: readonly string[];
 	/**
+	 * The hash of the file's bytes, which the list's version takes in. A file whose name the plugin
+	 * makes from the hash of its bytes may give its name.
+	 */
+	digest: string;
+	/**
 	 * The file's text, when it may name other files: a script, a page or a style sheet. A script's
 	 * text leaves out the list of the files that its imports on demand import, which Vite writes
 	 * for the browser to fetch beside them: those files load only with their importers.
@@ -140,8 +196,11 @@ export interface ListedFile {
 /** Files that no page loads: source maps. */
 const UNLISTED = /\.map$/;
 
-/** The list of the files of a build. */
-export function offlineFiles(files: readonly ListedFile[]): OfflineFiles {
+/** The list of the files of a build, with the `head` lists of its entries. */
+export function offlineFiles(
+	files: readonly ListedFile[],
+	head: OfflineFiles['head'] = {},
+): OfflineFiles {
 	const listed = files.filter((file) => !UNLISTED.test(file.fileName));
 	const byName = new Map(listed.map((file) => [file.fileName, file]));
 	const named = namedFiles(listed);
@@ -158,8 +217,11 @@ export function offlineFiles(files: readonly ListedFile[]): OfflineFiles {
 			const file = byName.get(name);
 			if (!file) continue;
 			for (const next of file.imports) if (byName.has(next)) seen.add(next);
+			// A module outside the build, such as one that the bundler leaves external, holds no
+			// file of the build for a page to fetch.
 			for (const next of named.get(name) ?? [])
-				if (!seen.has(next) && enters(fileFeatures.get(next) ?? new Set())) seen.add(next);
+				if (byName.has(next) && !seen.has(next) && enters(fileFeatures.get(next) ?? new Set()))
+					seen.add(next);
 		}
 		return seen;
 	};
@@ -180,9 +242,42 @@ export function offlineFiles(files: readonly ListedFile[]): OfflineFiles {
 		for (const name of own) grouped.add(name);
 	}
 	for (const file of listed) if (!grouped.has(file.fileName)) start.add(file.fileName);
-	const list = { start: [...start].sort(), features };
-	const version = createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 16);
-	return { version, ...list };
+	const digests = new Map(listed.map((file) => [file.fileName, file.digest]));
+	return offlineList({ start: [...start].sort(), features, head }, digests);
+}
+
+/** The entry chunk, then the chunks that it imports statically, directly or through others. */
+function staticChunks(
+	entry: Rollup.OutputChunk,
+	bundle: Rollup.OutputBundle,
+): Rollup.OutputChunk[] {
+	const seen = new Map<string, Rollup.OutputChunk>([[entry.fileName, entry]]);
+	for (const chunk of seen.values())
+		for (const name of chunk.imports) {
+			const imported = bundle[name];
+			if (imported?.type === 'chunk' && !seen.has(name)) seen.set(name, imported);
+		}
+	return [...seen.values()];
+}
+
+/**
+ * The files for the head of a page that loads `entry`: the early script, the entry and the chunks
+ * that it imports statically. Undefined when those chunks do not load the engine core, as such a
+ * page has no use for the early script. The core files are the WebAssembly files that the early
+ * script names, and a chunk loads the core when it names one of them too.
+ */
+export function headFiles(
+	early: Rollup.OutputChunk,
+	entry: Rollup.OutputChunk,
+	bundle: Rollup.OutputBundle,
+): string[] | undefined {
+	const cores = Object.values(bundle)
+		.filter((file) => file.type === 'asset' && file.fileName.endsWith('.wasm'))
+		.map((file) => posix.basename(file.fileName))
+		.filter((name) => early.code.includes(name));
+	const chunks = staticChunks(entry, bundle);
+	if (!chunks.some((chunk) => cores.some((name) => chunk.code.includes(name)))) return undefined;
+	return [...new Set([early, ...chunks].map((chunk) => chunk.fileName))];
 }
 
 /** The files that each file's text names by their file names, which hold the bundler's hashes. */
@@ -269,6 +364,12 @@ export interface WorkerFile {
 	loads: readonly string[];
 	/** True for a script that the worker bundle made, whose text can name other files. */
 	chunk: boolean;
+	/**
+	 * The map files that the main bundle holds for a script: the one that the worker build names by
+	 * its pattern, and for the worker's entry, the copy that Vite writes beside the script from the
+	 * entry's map object.
+	 */
+	maps: readonly string[];
 }
 
 /**
@@ -320,8 +421,20 @@ export function workerFilesPlugin(record: Map<string, WorkerFile>): Plugin {
 								imports: file.imports,
 								loads: file.dynamicImports,
 								chunk: true,
+								maps: [
+									...new Set([
+										...(file.sourcemapFileName === null ? [] : [file.sourcemapFileName]),
+										...(file.isEntry ? [`${file.fileName}.map`] : []),
+									]),
+								],
 							}
-						: { moduleIds: file.originalFileNames, imports: [], loads: [], chunk: false },
+						: {
+								moduleIds: file.originalFileNames,
+								imports: [],
+								loads: [],
+								chunk: false,
+								maps: [],
+							},
 				);
 		},
 	};
@@ -339,25 +452,21 @@ function textOf(fileName: string, source: string | Uint8Array): string | undefin
 
 /**
  * The files of a client build's bundle as the list reads them, with what the worker builds
- * recorded for the files that they made. A file copied from the engine's source, such as a shader
- * module, holds no script that names another file, so its text is left out; `tables` names the
- * files such a module does load, its kind's shared table of shader paragraphs and one for each
- * feature family whose paragraphs it holds. A module of a feature that loads on first use names
- * them, so the tables join that feature's files and never the start's, which is what keeps a
- * page's first download free of them.
+ * recorded for the files that they made. A file copied from the engine's source holds no script
+ * that names another file, so its text is left out.
  */
 export function listedFiles(
 	bundle: Rollup.OutputBundle,
 	workerFiles: ReadonlyMap<string, WorkerFile>,
 	packageOf: (file: string) => Null3dPackage | undefined,
 	root: string,
-	tables: ReadonlyMap<string, readonly string[]> = new Map(),
 ): ListedFile[] {
-	const modulesOf = (ids: readonly string[]) =>
-		ids.flatMap(
-			(id) => engineModule(id.startsWith('\0') ? id : resolve(root, id), packageOf) ?? [],
-		);
+	const modulesOf = (ids: readonly string[]) => engineModulesOf(ids, root, packageOf);
 	return Object.values(bundle).map((file): ListedFile => {
+		// No list names a source map, so its bytes go unread.
+		const digest = UNLISTED.test(file.fileName)
+			? ''
+			: fileDigest(file.type === 'chunk' ? file.code : file.source);
 		if (file.type === 'chunk')
 			return {
 				fileName: file.fileName,
@@ -365,6 +474,7 @@ export function listedFiles(
 				modules: modulesOf(file.moduleIds),
 				imports: file.imports,
 				loads: file.dynamicImports,
+				digest,
 				text: textOf(file.fileName, file.code),
 			};
 		const worker = workerFiles.get(file.fileName);
@@ -375,7 +485,8 @@ export function listedFiles(
 			entry: file.fileName.endsWith('.html'),
 			modules,
 			imports: worker?.imports ?? [],
-			loads: [...(worker?.loads ?? []), ...(tables.get(file.fileName) ?? [])],
+			loads: worker?.loads ?? [],
+			digest,
 			text: copied ? undefined : textOf(file.fileName, file.source),
 		};
 	});

@@ -23,7 +23,7 @@ use serde::Serialize;
 use crate::Problem;
 use crate::position::locate;
 use crate::scan::{Kind, Token, matching};
-use crate::uniforms::ROW_FLOATS;
+use crate::uniforms::{EFFECT_VALUE, MATERIAL_VALUE, ROW_FLOATS};
 use null3d_gpu::drawlist::sizes;
 
 /// The most textures a custom material or effect can declare. They take the first map slots of
@@ -110,11 +110,13 @@ pub struct Texture {
 }
 
 /// The textures of a custom material or effect, its WGSL with the declarations and calls
-/// rewritten, and the WGSL that the build adds after it.
+/// rewritten, the WGSL that the rewrite puts into its lines, and the WGSL that the build adds
+/// after it.
 #[derive(Debug)]
 pub(crate) struct Textures {
     pub fields: Vec<Texture>,
     pub source: String,
+    pub inserted: String,
     pub declarations: String,
 }
 
@@ -428,6 +430,11 @@ pub(crate) fn read(
             })
             .collect(),
         declarations: declarations(&names, owner),
+        inserted: edits
+            .iter()
+            .map(|edit| edit.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
         source: rewritten,
     })
 }
@@ -461,9 +468,9 @@ fn declarations(names: &[&str], owner: TextureOwner) -> String {
     let count = names.len();
     let effect = owner == TextureOwner::Effect;
     let (webgl2_group, signature, value) = if effect {
-        (1, "", "effect_value({part}u)")
+        (1, "", format!("{EFFECT_VALUE}({{part}}u)"))
     } else {
-        (3, "id: u32", "custom_value(id, {part}u)")
+        (3, "id: u32", format!("{MATERIAL_VALUE}(id, {{part}}u)"))
     };
     let mut code = format!(
         "\n// The textures, as layers of texture arrays in the slots of the maps' group.\n#ifdef WEBGL2\n{}#else\n{}#endif\n\n// The layer of each texture, or -1 while its image is not on the GPU.\nvar<private> {LAYERS}: array<i32, {count}>;\n\n// The layers of the textures, from the end of the values that the engine writes.\nfn {LOADER}({signature}) {{\n",

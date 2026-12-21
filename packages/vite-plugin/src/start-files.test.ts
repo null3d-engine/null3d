@@ -3,7 +3,15 @@ import type { ListedFile } from './offline.ts';
 import { deviceShaderOf, manifestRelativeTo, startFilesManifest } from './start-files.ts';
 
 function file(fileName: string, fields: Partial<ListedFile> = {}): ListedFile {
-	return { fileName, entry: false, modules: [], imports: [], loads: [], ...fields };
+	return {
+		fileName,
+		entry: false,
+		modules: [],
+		imports: [],
+		loads: [],
+		digest: fileName,
+		...fields,
+	};
 }
 
 describe('deviceShaderOf', () => {

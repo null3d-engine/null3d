@@ -532,8 +532,10 @@ export interface EngineOptions {
 	 * keeps drawing and presenting frames, so the error alone does not stop it: a frame whose update
 	 * failed is counted in `measure().updateErrors` and left out of `measure().updatedFps`. A
 	 * frame's failure that comes back after 30 frames in a row recorded, such as E1109 after the
-	 * scene freed memory, arrives again. `engine.onSketchError` adds more handlers once the engine
-	 * has started. Without a handler, the error also reaches the console.
+	 * scene freed memory, arrives again. It also receives the failure of work that the sketch named
+	 * with `ctx.engine.settleAfter`. `engine.onSketchError` adds more handlers once the engine
+	 * has started. Without a handler, the error also reaches the console. A handler that throws
+	 * reaches the console, and the other handlers, the start and the engine go on.
 	 */
 	onSketchError?: (error: Error) => void;
 	/**
@@ -1042,9 +1044,10 @@ export interface Engine {
 	 * `data-null3d-scene-built` readiness mark. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. If the preset check later lowers the
 	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
-	 * final picture waits for `settled`. It rejects as `settled` does: when the engine stops drawing
-	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
-	 * memory.
+	 * final picture waits for `settled`. It rejects for the same failures as `settled`: when the
+	 * engine stops drawing first, with E1448 when work that the sketch named fails, and with E1109
+	 * when a texture waits to upload while every frame fails for engine memory. It does not wait for
+	 * the preset check to reject.
 	 */
 	readonly sceneBuilt: Promise<void>;
 	/**
@@ -1060,7 +1063,13 @@ export interface Engine {
 	 * as the camera comes close, which may never load, or for a still camera's frames to blend. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. It rejects as `texturesResident` does:
 	 * when the engine stops drawing first, and with E1109 when a texture waits to upload while
-	 * every frame fails for engine memory.
+	 * every frame fails for engine memory. It also rejects with E1448 when work that the sketch
+	 * named with `ctx.engine.settleAfter` before the scene settled fails, such as a file that does
+	 * not load. The scene then misses a part, and the engine keeps drawing. A page that awaits it
+	 * must catch the rejection. While the preset check or a calibration measures, those two failures
+	 * reject it when that ends. Thus, a loading screen that leaves at the rejection does not show a
+	 * preset change. A check or a calibration that still waits for the scene to settle stops at the
+	 * failure, with no result, and the rejection comes at once.
 	 */
 	readonly settled: Promise<void>;
 	/**
@@ -1091,7 +1100,11 @@ export interface Engine {
 	 * and with the `presetCheck` option's `before-play`. When the engine stops drawing first, it
 	 * resolves then, and `mode.presetCheck` stays null. With `first-run`, a setup that names later
 	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
-	 * it, as `settled` does. It never resolves for a scene that never settles.
+	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. A
+	 * texture stall, or named work that fails, also ends a check or a calibration that still waits
+	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. With
+	 * `before-play`, named work that fails during the setup ends the check after its first frame,
+	 * with no result. It never resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
@@ -1160,8 +1173,10 @@ export interface Engine {
 	 * while the engine runs. The engine keeps drawing, so this error alone does not stop it: a frame
 	 * whose update failed is counted in `measure().updateErrors` and left out of
 	 * `measure().updatedFps`. A frame's failure that comes back after 30 frames in a row recorded
-	 * arrives again. The handler receives the errors reported after it was added. Returns a function
-	 * that removes the handler. Without a handler, the error also reaches the console.
+	 * arrives again. It also receives the failure of work that the sketch named with
+	 * `ctx.engine.settleAfter`. The handler receives the errors reported after it was added. Returns
+	 * a function that removes the handler. Without a handler, the error also reaches the console. A
+	 * handler that throws reaches the console, and the other handlers and the engine go on.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
 	/**
@@ -1540,8 +1555,9 @@ interface WorkerEvents {
 	 */
 	gltfWorker?(): void;
 	/**
-	 * The sketch thread asked for a port to the panorama worker that reads its HDR files. The page
-	 * starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 * The sketch thread asked for a port to the panorama worker that reads its HDR files and images
+	 * of pixels. The page starts that worker and ends it, so it belongs to a thread that outlives
+	 * the engine.
 	 */
 	panoramaWorker?(): void;
 	/**
@@ -1579,13 +1595,21 @@ interface WorkerEvents {
 	/** The scene settled: its loads, uploads, pipelines and the sketch's named work have ended. */
 	settled?(): void;
 	/**
+	 * Work that the sketch named failed before the scene settled, so the scene misses a part. The
+	 * engine keeps running, and the page fails its built signal at once.
+	 */
+	workFailed?(detail: string): void;
+	/** The settled signal fails, with the first failure of the scene's settling that came before. */
+	settledFailed?(): void;
+	/**
 	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
 	 * one that waits for the scene to settle, and tests nothing yet.
 	 */
 	calibrating?(done: number, total: number, preset: QualityPreset, waits?: boolean): void;
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
-	 * running, so the page fails its textures-ready signal and reports the error without stopping.
+	 * running, so the page fails its textures-ready, residency group and built signals at once, and
+	 * reports the error without stopping.
 	 */
 	textureStall?(error: EngineError): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
@@ -1848,6 +1872,12 @@ export class EngineWorker {
 						return;
 					case 'settled':
 						events.settled?.();
+						return;
+					case 'work-failed':
+						events.workFailed?.(reply.detail);
+						return;
+					case 'settled-failed':
+						events.settledFailed?.();
 						return;
 					case 'calibrating':
 						events.calibrating?.(reply.done, reply.total, reply.preset, reply.waits);
@@ -2918,6 +2948,13 @@ async function startEngine(
 	const sceneBuilt = new SceneBuilt();
 	/** Resolves `engine.settled`, once the scene's loads and builds have ended after the first frame. */
 	const sceneSettled = new SceneSettled();
+	/**
+	 * True once work that the sketch named has failed. The frame that hold mode or a replay shows
+	 * then leaves the canvas without the marks of a whole scene.
+	 */
+	let workFailed = false;
+	/** The first failure of the scene's settling, which `engine.settled` rejects with once told. */
+	let settleFailure: EngineError | undefined;
 	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
 	// A development build tells the sketch thread of each group that the page waits for, so the
 	// thread warns when no load names it.
@@ -2966,10 +3003,13 @@ async function startEngine(
 	let nextSwap = 1;
 	/** The swaps that wait for the one before them, so two calls run in order. */
 	let swapChain: Promise<void> = Promise.resolve();
-	/** Runs a stop handler. One that throws is the page's error, which the console shows. */
-	const runStopHandler = (handler: () => void) => {
+	/**
+	 * Runs a handler of the page with `value`. One that throws is the page's error, which the
+	 * console shows, and the engine, its start and the other handlers go on.
+	 */
+	const runHandler = <T>(handler: (value: T) => void, value: T) => {
 		try {
-			handler();
+			handler(value);
 		} catch (error) {
 			console.error(error);
 		}
@@ -2997,7 +3037,7 @@ async function startEngine(
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
-		for (const handler of handlers) runStopHandler(handler);
+		for (const handler of handlers) runHandler(handler, undefined);
 	};
 	const gpuWatch = new GpuWatch((error) => console.error(error));
 	/** Tells the page's handlers of the GPU's change, and the thread that runs the sketch. */
@@ -3014,7 +3054,7 @@ async function startEngine(
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
 	const onSketchError = (error: Error) => {
-		for (const handler of sketchErrorHandlers) handler(error);
+		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
 	/** Where a start that checks its preset keeps the check's result for later starts. */
@@ -3196,6 +3236,7 @@ async function startEngine(
 			texturesResident.reached();
 		},
 		built: () => {
+			if (workFailed) return;
 			marks.mark('scene-built', performance.now());
 			sceneBuilt.reached();
 		},
@@ -3203,16 +3244,29 @@ async function startEngine(
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
+			if (workFailed) return;
 			marks.mark('settled', performance.now());
 			pipelineProgress?.finish();
 			sceneSettled.reached();
 		},
+		workFailed: (detail) => {
+			workFailed = true;
+			// The scene never settles now, so no last report ends the count of pipeline builds. A
+			// texture stall leaves the scene free to settle once memory frees, and that ends it.
+			pipelineProgress?.stop();
+			const error = new EngineError('E1448', detail);
+			settleFailure ??= error;
+			sceneBuilt.failed(error);
+		},
 		textureStall: (error) => {
 			console.error(error);
-			texturesResident.stalled(error);
-			sceneBuilt.stalled(error);
-			sceneSettled.stalled(error);
-			residentGroups.stalled(error);
+			settleFailure ??= error;
+			texturesResident.failed(error);
+			sceneBuilt.failed(error);
+			residentGroups.failed(error);
+		},
+		settledFailed: () => {
+			if (settleFailure) sceneSettled.failed(settleFailure);
 		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
@@ -3476,8 +3530,8 @@ async function startEngine(
 	 */
 	let gltfHelper: Worker | undefined;
 	/**
-	 * The panorama worker that reads the sketch thread's HDR files. The page starts it and ends it
-	 * for the same reason as the glTF worker.
+	 * The panorama worker that reads the sketch thread's HDR files and images of pixels. The page
+	 * starts it and ends it for the same reason as the glTF worker.
 	 */
 	let panoramaHelper: Worker | undefined;
 	/**
@@ -4387,6 +4441,8 @@ async function startEngine(
 					texturesResident: () => events.texturesResident?.(),
 					built: () => events.built?.(),
 					settled: () => events.settled?.(),
+					workFailed: (detail) => events.workFailed?.(detail),
+					settledFailed: () => events.settledFailed?.(),
 					calibrating: (...report) => events.calibrating?.(...report),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -4752,7 +4808,7 @@ async function startEngine(
 			},
 			onStop(handler) {
 				if (drawingEnded) {
-					runStopHandler(handler);
+					runHandler(handler, undefined);
 					return () => {};
 				}
 				stopHandlers.add(handler);

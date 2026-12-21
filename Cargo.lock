@@ -351,6 +351,7 @@ dependencies = [
 name = "null3d-shaders"
 version = "0.3.3"
 dependencies = [
+ "indexmap",
  "naga",
  "naga_oil",
  "null3d-gpu",

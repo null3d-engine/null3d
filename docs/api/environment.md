@@ -37,7 +37,7 @@ The color set before a texture shows until the texture's texels are on the GPU, 
 
 `setBackground` also takes four backgrounds that surround the scene:
 
-- An environment from [`assets.loadEnvironment` or `assets.builtinEnvironment`](assets.md#environments). It can blur.
+- An environment from [`assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). It can blur.
 - A cube map of six images from [`assets.loadCubemap`](assets.md#cube-maps), a sky box.
 - The analytic sky: `{ sky: { sunPosition } }`, the Preetham daylight model with a sun disc and drifting clouds.
 - The physical sky: `{ atmosphere: { sunPosition } }`, the earth's air lit by the sun and the moon. The same air hazes distant objects ([The physical sky](#the-physical-sky)).
@@ -354,7 +354,7 @@ Until the first capture of a new layer lands, the scene keeps the core sky's own
 
 ## The environment
 
-`setEnvironment` lights the scene with an environment map from [`assets.loadEnvironment`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). Standard materials reflect it, sharply when smooth and blurred when rough, and take its diffuse light. `setEnvironment(null)` removes it. The background stays as `setBackground` set it.
+`setEnvironment` lights the scene with an environment map from [`assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). Standard materials reflect it, sharply when smooth and blurred when rough, and take its diffuse light. `setEnvironment(null)` removes it. The background stays as `setBackground` set it.
 
 ```ts
 const sunset = await assets.loadEnvironment('/env/sunset.ktx2');
@@ -368,7 +368,7 @@ scene.setEnvironment(sunset, { intensity: 0.8, rotation: [0, Math.PI / 2, 0] });
 
 Each call sets both options, and an option left out takes its default. The call allocates nothing, so a sketch can turn the environment in every frame. The engine's allocation benchmark checks it. A material's `envIntensity` scales the light on that material.
 
-The scene draws without a file's environment until its map is on the GPU. The built-in room's map and the sky's map are whole in the first frame that uses them. The sky's map follows the sky background. After a change that shows, the new light starts to blend in 20 frames later, and it is whole 20 frames after that. A smaller change waits for its next step. The scene draws without the environment again after `environment.destroy()`.
+The scene draws without a KTX2 file's environment until its map is on the GPU. Every other map is whole in the first frame that uses it: an HDR file's, one from pixels, the built-in room's and the sky's. The sky's map follows the sky background. After a change that shows, the new light starts to blend in 20 frames later, and it is whole 20 frames after that. A smaller change waits for its next step. The scene draws without the environment again after `environment.destroy()`.
 
 Development builds throw E1203, E1108 and E1213 for values that they refuse, and every build throws E1101 for an environment that was destroyed ([Errors](#errors)). [Sky, fog and environment light](../concepts/environment.md#environment-maps) says how the environment lights a surface, and what it costs.
 
@@ -523,7 +523,7 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 
 | Option | Curves | Default | What it sets |
 | --- | --- | --- | --- |
-| `color` | All | none | The fog's color, in any form that `setBackground` takes |
+| `color` | All | none | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
 | `curve` | All | `'exponential'` | How the fog thickens: `'exponential'`, `'exp2'` or `'linear'` |
 | `density` | Exponential and exp2 | 0.01 | How fast the fog thickens, 0 or more. At 0.01, exponential fog hides about two thirds of an object 100 units away |
 | `near` | Linear | 1 | The distance where the fog starts |
@@ -629,7 +629,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 | [E1101](../errors/E1101.md) | A call on a background, environment, probe or grid that was destroyed. |
 | [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
-| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read. |
+| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read, or a linear component outside 0 to 65504. |
 | [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, or a probe option that probes do not take. Development builds throw it. |
 | [E1215](../errors/E1215.md) | WGSL that `setSkyLayer` cannot draw with, such as a module that the null3D Vite plugin did not compile. |
 | [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |
@@ -650,7 +650,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
 - [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays in a pine wood at golden hour.
-- [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file and the built-in room.
+- [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 ## API reference
 

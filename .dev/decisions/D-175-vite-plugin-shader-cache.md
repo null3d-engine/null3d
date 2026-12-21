@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: the build-speed work. [D-177](D-177-build-cache-module.md) extends it: the plugin's cache stays in the project and repeats the repository's build-cache rules on its own.
 
-Summary: A project's `vite build` and `vite dev` run the engine's shader compiler over its WGSL. That covers every `.wgsl` file, every `/* wgsl */` literal, and every custom material and effect. The plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders`, keyed by the WGSL, the variant spec and the compiler's version. On a small project of eight shaders, a cold build takes 2.87 s and a warm one 0.30 s, about a tenth of the time.
+Summary: A project's `vite build` and `vite dev` run the engine's shader compiler over its WGSL. That covers every `.wgsl` file, every `/* wgsl */` literal, and every custom material and effect. The plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders`, keyed by the WGSL, the project's modules that it reaches, the variant spec and the compiler's version. On a small project of eight shaders, a cold build takes 2.87 s and a warm one 0.30 s, about a tenth of the time.
 
 ## Question
 
@@ -29,11 +29,12 @@ How the data was produced: `rm -rf node_modules/.cache/null3d-shaders dist` then
 
 ## Decision
 
-Keep the compiled shaders in `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own results in `node_modules/.cache/null3d-assets`. Key each entry by a hash of three things:
+Keep the compiled shaders in `node_modules/.cache/null3d-shaders`, as the asset tool keeps its own results in `node_modules/.cache/null3d-assets`. Key each entry by a hash of four things:
 
 1. the WGSL source, and the path it came from, so the messages name the right file;
 2. the variant spec that the compiler is given, which carries the targets and defines of each build;
-3. the compiler's version: the installed engine's version with the hash of the shader compiler module, so an engine or compiler upgrade misses every entry.
+3. the path and the text of each module of the project that the WGSL reaches, directly or through another module ([D-492](D-492-shared-project-wgsl-modules.md)). WGSL that reaches none has the key of a project that lists none;
+4. the compiler's version: the installed engine's version with the hash of the shader compiler module, so an engine or compiler upgrade misses every entry.
 
 Store the compiler's whole result, so a hit gives the same records that a fresh compile gives. The module that the plugin packs from them is then the same too. A result that a read cannot trust is a miss; it does not parse, or it holds no `ok` field. Write each entry whole or not at all, and ignore a write that fails.
 

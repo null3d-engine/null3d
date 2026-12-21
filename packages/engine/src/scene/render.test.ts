@@ -3,6 +3,7 @@ import { coreFailure } from '../errors/core-failure';
 import type { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { FORMAT_R32_FLOAT, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
+import { BRIGHTEST, type ColorInput } from './color';
 import { defineFeature } from './features';
 import type { CoreMemory } from './memory';
 import { Render } from './render';
@@ -268,6 +269,41 @@ describe('render passes', () => {
 		expect(preloads).toEqual([['views']]);
 		expect(render.takeNewPipelines()).toBe(true);
 		expect(render.takeNewPipelines()).toBe(false);
+	});
+
+	it('clears a pass to a color of light up to the largest half float, and refuses one outside it', () => {
+		const { render, calls } = setup();
+		const scene = (clearColor: ColorInput, writes: string) =>
+			render.addPass({
+				kind: 'scene',
+				camera: camera().camera,
+				writes,
+				size: [64, 64],
+				clearColor,
+			});
+		const mirror = (clearColor: ColorInput, writes: string) =>
+			render.addPass({
+				kind: 'reflection',
+				writes,
+				plane: { point: [0, 0, 0], normal: [0, 1, 0] },
+				scale: 0.5,
+				clearColor,
+			});
+		scene([0.5, 1, 1.6], 'a');
+		scene([0, 0, BRIGHTEST], 'b');
+		mirror([0.5, 1, 1.6], 'c');
+		expect(calls.map((call) => call.slice(8, 11))).toEqual([
+			[0.5, 1, 1.6],
+			[0, 0, BRIGHTEST],
+			[0.5, 1, 1.6],
+		]);
+		for (const bad of [BRIGHTEST + 1, -0.1, Number.NaN])
+			for (const add of [scene, mirror]) {
+				const error = thrown(() => add([bad, 0, 0], 'd'));
+				expect(error.code).toBe('E1204');
+				expect(error.message).toContain(`Its linear components run from 0 to ${BRIGHTEST}.`);
+			}
+		expect(calls).toHaveLength(3);
 	});
 
 	it('switches and removes passes, and destroys the textures of a removed pass', () => {
@@ -642,6 +678,11 @@ describe('render passes', () => {
 		const update = calls[1] as [string, number, number[]];
 		expect([update[0], update[1], update[2].slice(0, 2)]).toEqual(['compute-values', 1, [1, 3]]);
 		expect(thrown(() => render.setPassUniform(pass, 'time', 1)).code).toBe('E1220');
+		for (const value of [Number.NaN, 1e39, -1e39])
+			expect(thrown(() => render.setPassUniforms(pass, [0, value])).message).toContain(
+				`got the value ${value} at 1; values are numbers that stay finite as 32-bit floats.`,
+			);
+		render.setPassUniforms(pass, [3.4028235e38, -3.4028235e38]);
 	});
 
 	it('dispatches the workgroup counts that a compute pass gives', () => {

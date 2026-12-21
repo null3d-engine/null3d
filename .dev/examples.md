@@ -162,7 +162,8 @@ ended. So the viewer never sees the scene fill in. The card's bar counts that wo
 frame, and the stage takes `data-scene-ready` as the card closes, for the tools that wait for a
 finished scene ([D-449](decisions/D-449-loading-card-waits-for-settled-scene.md)). A scene that has not
 settled 30 s after its first frame shows as it is, with a warning in the console and no
-`data-scene-ready`. A texture that stalls for engine memory shows the drawn scene at once, and a
+`data-scene-ready`. A texture that stalls for engine memory, or named work that fails, shows
+the drawn scene at once, with no `data-scene-ready`. A
 failure after the first frame brings the card back with its error.
 
 Measure a start with a cold browser profile at `localhost` on this machine. Record the load average
@@ -585,10 +586,11 @@ and the link to the particles add-on for the splashes and steam that rain makes.
 its own material, its maps and its paint, and the add-on adds the water to the surface that the
 scene hands it.
 
-- **One block, copied by its readers.** A scene's material owns its surface function, and the
-  shader build resolves only the engine's library, so a shader cannot import another shader. The
-  add-on's water is one WGSL block in `wet.wgsl` between the markers `// <wet-surface>` and
-  `// </wet-surface>`. A reader copies it into its own WGSL and ends its surface function with
+- **One block, copied by its readers.** A scene's material owns its surface function. The shader
+  build resolves the engine's library and the modules that a project lists (D-492), and no module
+  of an add-on. The add-on's water is one WGSL block in `wet.wgsl` between the markers
+  `// <wet-surface>` and `// </wet-surface>`. A reader copies it into its own WGSL and ends its
+  surface function with
   `return wet_surface(s, input, depth, material.wet0, material.wet1, material.wet2);`. The wind
   add-on shares its field block the same way. `examples/addons/weather/wet.test.ts` compares every
   copy with the canonical block and fails when one is edited alone; a one-word edit to a copy fails
@@ -1260,7 +1262,7 @@ The owner's bar for every feature demo is the generators demo. Eight more demos 
 | security-camera | A wet yard at nightfall under a floodlight. The monitor shows the feed as a night camera does: gray, brightened, with scan lines and a band that rolls down, and its panel shows LCD stripes and dead cells up close |
 | gltf-model | The BoomBox turns on a turntable in a dark studio. The turntable's polished top mirrors it through a reflection pass. A key light casts its shadow, the room environment gives its reflections, the neutral tone curve keeps its colors true, and depth of field blurs the floor beyond it |
 | character | The Knight walks in a courtyard of cobblestones under the afternoon sun. A color map and a normal map made in code shape the stones. Plaster walls stand on three sides, with a stone pillar at each corner |
-| environment | The spheres stand over a polished floor that reflects them and the background. The cycle is the sunset from the HDR file, the studio from the EXR file, and the light of the generated sky, in place of the built-in room |
+| environment | The spheres stand over a polished floor that reflects them and the background. The cycle is the sunset from the HDR file, the studio from the EXR file, the light of the generated sky, in place of the built-in room, and a dusk sky that the sketch computes for `environmentFromData` (`dusk.ts`). The files show blurred behind the spheres. The dusk shows with no blur, and its clouds show as soft streaks. Its sun is a soft gold glow, low and to one side: in the first cycle its light shows on the metal spheres, and in later cycles it turns into view. Its calm sea mirrors the sky, so the metal spheres are gold below, as in the other steps. The studio and the dusk load after the first frame. In hold mode the setup waits for the dusk, so held frames show it, and the studio's held step shows the sunset |
 | post-effects | The crates stand at the dead end of a neon alley at night, on wet asphalt that mirrors the neon through screen-space reflections. Depth of field focuses on the outlined crate, an amber bar joins the pink and cyan neon, and a lens grade adds color fringes, an anamorphic streak and grain |
 
 The rules that these demos follow, and why:

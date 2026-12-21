@@ -23,7 +23,7 @@ use crate::material::MaterialTemplate;
 use crate::position::locate;
 use crate::scan::{find_function, tokenize};
 use crate::textures::resource_declarations;
-use crate::{BuildError, Compiler, Problem, VariantOutput, features};
+use crate::{BuildError, Compiler, ModuleSource, Problem, VariantOutput, features};
 
 /// The function that a layer's WGSL declares, and its signature as messages show it.
 const SKY_LAYER: &str = "skyLayer";
@@ -66,6 +66,9 @@ pub struct SkyLayerSource {
     pub path: String,
     /// The WGSL: `fn skyLayer`, and anything it uses.
     pub source: String,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// A layer built into every variant of both sky-layer templates.
@@ -112,6 +115,7 @@ impl Compiler {
         templates: &SkyLayerTemplates,
         layer: &SkyLayerSource,
     ) -> Result<SkyLayerOutput, BuildError> {
+        self.use_modules(&layer.modules)?;
         let path = layer.path.as_str();
         let tokens = tokenize(&layer.source);
         let at_start = Some(crate::Position { line: 1, column: 1 });
@@ -190,6 +194,7 @@ impl Compiler {
                 &source,
                 template.pipelines(),
                 &variants,
+                None,
                 None,
                 None,
                 &str::to_owned,

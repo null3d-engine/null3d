@@ -15,21 +15,23 @@ A game can play with no network after its first visit. Its own service worker ca
   "features": {
     "skinning": ["assets/shaders-skinning-wgsl-Ck2dJx81.js"],
     "ktx2": ["assets/basis_transcoder-D165VYSC.wasm"]
-  }
+  },
+  "head": {}
 }
 ```
 
 - `start` holds every file that a page may need to start. These are the pages and their scripts, the engine's workers, both engine builds, each GPU path's shaders and the files of your custom materials' builds (`material-*.js`).
 - The start holds the renderers of both GPU paths. A page downloads only its own path's renderers. But a cached game also starts offline on the other path, as on a device whose GPU or browser changed since its first visit. A page that switches paths, such as a benchmark page, downloads each path's renderers the first time it draws with that path. Later loads take them from the browser's cache.
 - `features` holds the files that each feature downloads on its first use, by the feature's name. A page that does not use a feature never downloads its files, so a game caches only the features that it uses.
-- `version` changes whenever a file of the build changes. Each address is relative to the list.
+- `head` holds the files for the head of a page that Vite does not build, by entry script. A page that Vite builds gets its tags from Vite, so this build's `head` is empty. A service worker needs no list of its own for them, because `start` holds each of them too. [Add null3D to an existing website](existing-websites.md#start-the-downloads-from-the-pages-head) shows the tags that they become.
+- `version` changes whenever a file of the list changes. Each address is relative to the list.
 
 | Feature | Files | The game uses it when it calls |
 | --- | --- | --- |
 | Every shader feature in [Shaders that load on first use](first-use-shaders.md), such as `skinning`, `bloom` or `color_copy` | The feature's shaders, and the code of sprites and lines | The call that the same page names for it |
 | `gltf` | The glTF loader, its worker, and the meshopt and Draco decoders | `assets.loadGltf` |
 | `ktx2` | The KTX2 loader and the Basis Universal transcoder | `assets.loadTexture` or `assets.loadGltf` with a KTX2 texture |
-| `environment` | The readers of environment maps, the built-in environments and the code that prefilters them | `assets.loadEnvironment` or `assets.builtinEnvironment` |
+| `environment` | The readers of environment maps, the built-in environments and the code that prefilters them | `assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment` |
 | `lut` | The readers and makers of color grading tables | `assets.loadLut` or `assets.lutFromData` |
 
 Read `features` in your build's own `null3d-files.json` to see every name that it holds.

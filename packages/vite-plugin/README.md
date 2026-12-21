@@ -48,14 +48,15 @@ of `.wgsl` and `?optimized` imports, add `@null3d/vite-plugin/client` to the `ty
   writes the builds of your custom materials, effects and tone curves beside the page too, in
   files that the bundler never reads.
 - Each built page that loads the engine gets a small script that starts the core's download at
-  once. The build also writes the third-party notices and a list of its files
-  (`null3d-files.json`) for offline play.
+  once. The build also writes the third-party notices and a list of its files,
+  `null3d-files.json`. The list serves offline play. Its `head` field names the files for the head
+  of a page that Vite does not build, such as a page of Gatsby, Next.js or a CMS.
 
 ## Options
 
 ```ts
 null3d({ https: true, certDir: 'certs', assets: { lod: true, maxTextureSize: 1024 } });
-null3d({ shaders: { list: 'shader-permutations.txt' } });
+null3d({ shaders: { list: 'shader-permutations.txt', modules: ['shaders/bump.wgsl'] } });
 ```
 
 - `https` serves HTTPS on your local network, from both `vite` and `vite preview`. A phone or
@@ -81,6 +82,11 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   and the value must include `webgpu` (the default is both paths). The dev server keeps both paths
   and warns when a page draws the one that a build drops, and the option combines with
   `shaders.list`.
+- `shaders.modules` names the files of WGSL that your own shaders share, relative to Vite's root.
+  Each file starts with `#define_import_path` and a path of your choice, such as `site::bump`. Your
+  custom materials, effects, tone curves, sky layers and whole shaders then import from it with
+  `#import site::bump::{bump_normal}`. A listed file may import the engine's modules and other
+  listed files. The dev server updates each shader that reaches a file that you edit.
 - `urlSwitches` lets the page's address set the engine's test switches, such as `?gpu=`, in a
   production build too. Leave it out for a shipped game. Development builds then read the
   switches and production builds do not, so a link cannot change how the game runs. Such a
@@ -100,6 +106,8 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   each job of the plugin, and the shader cache.
 - [Hosting](https://github.com/null3d-engine/null3d/blob/generated/docs/getting-started/hosting.md):
   the headers, and a certificate for HTTPS on a phone.
+- [Add null3D to an existing website](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/existing-websites.md):
+  the build for a site that makes its own pages, and the tags for a page's head.
 - [Custom shaders](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/custom-shaders.md)
   and [the asset pipeline](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/assets-pipeline.md).
 - [Ship only the shaders you draw with](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/shader-builds.md):

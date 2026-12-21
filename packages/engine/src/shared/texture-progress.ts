@@ -104,7 +104,8 @@ export type TextureWaitReason =
 export interface TextureProgressCurrent {
 	/**
 	 * A file's address, or a label such as `<gltf> image 3` for an image that a model embeds. A
-	 * load that waits with no texture named yet gives the address of its file.
+	 * load that waits with no texture named yet gives the address of its file. An environment made
+	 * from pixels gives the call's name, `assets.environmentFromData`.
 	 */
 	address: string;
 	/** What the item waits for. */

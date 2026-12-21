@@ -86,10 +86,11 @@ impl DepthBias {
 
     /// The bias of three.js's `polygonOffset` with a factor of `slope_scale` and `constant`
     /// units, whose positive values push a surface away from the camera. The constant rounds to a
-    /// whole number of steps, as WebGPU takes it.
+    /// whole number of steps, as WebGPU takes it, and stops at the ends of the 32-bit integers that
+    /// WebGPU's bias takes. So a constant of any size keeps its direction.
     pub fn from_polygon_offset(constant: f32, slope_scale: f32) -> Self {
         Self {
-            constant: -(constant.round() as i32),
+            constant: (constant.round() as i32).saturating_neg(),
             slope_bits: (-slope_scale + 0.0).to_bits(),
         }
     }
@@ -974,6 +975,24 @@ mod tests {
             DepthBias::NONE,
             "no offset is no bias, so its pipelines share keys with the default"
         );
+    }
+
+    #[test]
+    fn a_constant_past_the_32_bit_integers_stops_at_their_end_and_keeps_its_direction() {
+        for constant in [-3e9, f32::MIN, -2_147_483_648.0] {
+            assert_eq!(
+                DepthBias::from_polygon_offset(constant, 0.0).constant,
+                i32::MAX,
+                "a pull toward the camera of {constant} steps stays a pull"
+            );
+        }
+        for constant in [3e9, f32::MAX, 2_147_483_648.0] {
+            assert_eq!(
+                DepthBias::from_polygon_offset(constant, 0.0).constant,
+                -i32::MAX,
+                "a push away from the camera of {constant} steps stays a push"
+            );
+        }
     }
 
     #[test]

@@ -21,7 +21,7 @@ flowchart LR
 
 </details>
 
-Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the points straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md). A batch is one draw for the GPU, whatever its size. The engine culls each segment and sorts blended segments back to front, as it does for instance rows. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) draws a lit helix in world units and a ring of moving dashes.
+Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the points straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md). A batch is one draw for the GPU, whatever its size. The engine culls each segment and sorts blended segments back to front, as it does for instance rows. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) draws a helix in world units and a ring of moving dashes. Their material colors above 1 glow through bloom.
 
 The line calls are in [lines.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lines.ts).
 
@@ -76,7 +76,7 @@ export default defineSketch(async ({ scene, time }) => {
 | `dashScale` | 1 | A factor that divides the dash and gap sizes, so a larger value makes shorter dashes |
 | `dashOffset` | 0 | How far along the line the dashes start |
 | `lit` | `false` | `true` lights the lines as a standard material lights a surface that faces the camera |
-| `color` | White | A color that multiplies every point's color |
+| `color` | White | A color that multiplies every point's color. It may go [past 1](#the-point-arrays) on lines that are not `lit` |
 | `opacity` | 1 | An opacity that multiplies every segment's alpha |
 | `metalness`, `roughness` | 0, 1 | With `lit`, how metallic and how rough the lines' surface is |
 | `emissive`, `emissiveIntensity` | Black, 1 | With `lit`, the light that the lines give off |
@@ -118,9 +118,9 @@ A change of the dashes alone converts nothing, and the line keeps them in the en
 
 Point `i` starts at index `i * 3` in both arrays. Both are `Float32Array` views of engine memory, and the rules of [instance batches](../concepts/instances.md#the-row-arrays) apply. Read the arrays from the batch each time you use them, such as at the start of `onUpdate`. A view from before the engine's memory grew can be empty.
 
-A segment blends from the color of its first point to the color of its second. The engine stores each point's color with 8 bits for each channel, in sRGB. So colors from 0 to 1 draw, and colors given as sRGB hex strings come back exactly. A `color` on the material takes components from 0 to 1, as every color does. Convert an sRGB color, such as a hex string, with `color.fromHex` from the [math helpers](math.md).
+A segment blends from the color of its first point to the color of its second. The engine stores each point's color with 8 bits for each channel, in sRGB. So colors from 0 to 1 draw, and colors given as sRGB hex strings come back exactly. Convert an sRGB color, such as a hex string, with `color.fromHex` from the [math helpers](math.md).
 
-For a line brighter than 1, for [bloom](post.md), use a lit line with `emissive` and an `emissiveIntensity` above 1. Give it a black `color`, so the scene's lights add nothing.
+For a line brighter than white, for [bloom](post.md), give `color` linear components above 1, such as `[4, 1.2, 0.4]`. They run to 65504 and multiply every point's color. A lit line's `color` stops at 1, so there use `emissive` and `emissiveIntensity`.
 
 ## Static and dynamic batches
 

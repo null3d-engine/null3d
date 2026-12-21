@@ -141,8 +141,9 @@ const DOCS = {
 	E1204: {
 		title: 'Invalid color',
 		cause:
-			'A call received a color that is not a hex string, a number from 0 to 0xffffff, or three numbers from 0 to 1.',
-		example: 'E1204: setBackground() got the color "blue-ish".',
+			"A call received a color that is not a hex string, a number from 0 to 0xffffff, or three linear components in the call's range. Most colors take components from 0 to 1, such as a lit material's color, a light's color and an outline's color. A color that is light takes them from 0 to 65504. These are the fog and background colors, `emissive`, a pass's `clearColor`, and the color of unlit materials, sprites, points and unlit lines. A `specularColor` takes any number from 0 to the largest 32-bit float. Where the call holds components to a range, the message gives it.",
+		example:
+			'E1204: setBackground() got the color "blue-ish". Its linear components run from 0 to 65504.',
 	},
 	E1205: {
 		title: 'Unknown input name',
@@ -171,7 +172,7 @@ const DOCS = {
 	E1208: {
 		title: 'Invalid argument',
 		cause:
-			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
+			"A call received an argument or option it cannot use. A texture call can get an option the engine does not know, an image without pixels or larger than the device takes, data that does not fit the texture's size and format, or numbers that make no color grading table or environment. With a KTX2 file, it can be an option that the file cannot take, or an update of its texture. A glTF load can get a `decodedMemoryMiB` outside 64 to 16,384, or an `anisotropy` outside 1 to 16.",
 		example:
 			'E1208: textures.fromData() got 12 numbers for 2 x 2 x 1 texels, not 16: give four per texel.',
 		see: ['api/textures', 'api/assets'],
@@ -217,7 +218,7 @@ const DOCS = {
 		example:
 			"E1216: materials.shader.set() got speeed, which is not a uniform of the material's WGSL.",
 		fixDetails:
-			'| WGSL type | Give |\n| --- | --- |\n| `f32` | a number |\n| `i32` | a whole number |\n| `u32` | a whole number |\n| `vec2f` | an array of 2 numbers |\n| `vec3f` | an array of 3 numbers, or a color |\n| `vec4f` | an array of 4 numbers |\n| `texture_2d<f32>` | a texture of one layer |\n| `texture_2d_array<f32>` | a texture of one or more layers, from `textures.fromData()` with a depth or a KTX2 file of layers |',
+			'| WGSL type | Give |\n| --- | --- |\n| `f32` | a number from about -3.4e38 to 3.4e38, which stays finite as a 32-bit float |\n| `i32` | a whole number |\n| `u32` | a whole number |\n| `vec2f` | an array of 2 numbers from about -3.4e38 to 3.4e38 |\n| `vec3f` | a color, or an array of 3 numbers from about -3.4e38 to 3.4e38 |\n| `vec4f` | an array of 4 numbers from about -3.4e38 to 3.4e38 |\n| `texture_2d<f32>` | a texture of one layer |\n| `texture_2d_array<f32>` | a texture of one or more layers, from `textures.fromData()` with a depth or a KTX2 file of layers |',
 		fixDetailsSummary: 'the value that each WGSL type takes',
 		see: ['guides/custom-shaders'],
 	},
@@ -440,7 +441,7 @@ const DOCS = {
 	E1408: {
 		title: 'Hold failed',
 		cause:
-			'The sketch or the engine failed in hold mode, before the engine read the held frame back. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
+			'The sketch or the engine failed in hold mode, before the engine read the held frame back. Work that the sketch named with `ctx.engine.settleAfter` and that rejected stops it too. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
 		example:
 			'E1408: hold mode stopped at 0.75 seconds, in frame 46: TypeError: player is undefined.',
 	},
@@ -660,6 +661,14 @@ const DOCS = {
 		example:
 			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal, so it takes nothing from its light map, and no environment, probe or scene light reaches it. Give it an environment or a probe with an envIntensity above 0, a scene light that reaches it, a light map on a material with a diffuse color, or an emissive or unlit material.',
 		see: ['api/scene', 'api/sketch'],
+	},
+	E1448: {
+		title: 'Named work failed',
+		cause:
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
+		example:
+			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
+		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],
 	},
 	E1501: {
 		title: 'Render space full',

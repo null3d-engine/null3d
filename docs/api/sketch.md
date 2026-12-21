@@ -167,7 +167,7 @@ await engine.resident('props');
 for (const prefab of wave) scene.instantiate(prefab);
 ```
 
-`engine.settleAfter(work)` holds the page's [`engine.settled`](engine.md#wait-for-the-whole-scene) until `work` ends, whether it fulfils or rejects. Name the work that the engine cannot see on its own: plants that the sketch grows over many frames, a later group that it loads after the first frame, a `scene.warmUp()` of objects that show later, or an add-on's streamed content. Call it in the setup, or before the work's first wait, so the scene never settles in the gap before it. Work named after the scene has settled does not reopen it. A swap ends the holds of the scene that it replaces, so the new scene names its own work. A promise that never ends holds the signal for good, so name work that ends, or end it with a time limit of your own.
+`engine.settleAfter(work)` holds the page's [`engine.sceneBuilt` and `engine.settled`](engine.md#wait-for-the-whole-scene) until `work` ends. Name the work that the engine cannot see on its own: plants that the sketch grows over many frames, a later group that it loads after the first frame, a `scene.warmUp()` of objects that show later, or an add-on's streamed content. Call it in the setup, or before the work's first wait, so the scene never settles in the gap before it. Work named after the scene has settled does not reopen it. A swap ends the holds of the scene that it replaces, so the new scene names its own work. A promise that never ends holds the signal for good, so name work that ends, or end it with a time limit of your own.
 
 ```ts
 // sketch.ts, in the setup: the loading screen stays until the later group is in
@@ -176,7 +176,25 @@ engine.settleAfter(
 );
 ```
 
-Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A development build warns of this once, with the error. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
+When `work` rejects, the scene misses a part:
+
+- `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), whose message holds the work's own message. A signal that has resolved stays resolved.
+- [`onSketchError`](engine.md#failures-and-sketch-errors) receives the failure once, and so does the console. This is all that happens for work that the sketch named after the scene settled.
+- The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) gives no result, and the next start tries again. Only a calibration that has already switched the preset goes on to its end.
+- `onSketchError` hears of the failure and `engine.sceneBuilt` rejects at once, or when the setup ends for work that fails during the setup. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change. A check or a calibration that still waits for the scene to settle stops at the failure, with no result.
+- The engine keeps drawing.
+- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part. Its steps run with no wait, so the engine hears of the rejection at the held frame. With the motion debug view, it hears at the step before that frame, which draws too. For work that failed in the setup, it hears before the first step.
+
+Work that rejects after `destroy()` began, or after `engine.swapScene` replaced its scene, reports nothing. A setup that fails, for example because it awaits the work, reports only its own error: `createEngine` or `engine.swapScene` rejects. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it, and the engine takes the work as done:
+
+```ts
+// sketch.ts: the scene is whole without its birds
+engine.settleAfter(
+  engine.firstFrame.then(() => loadBirds(assets)).catch((error) => console.warn('no birds', error)),
+);
+```
+
+A sketch that catches the error only to log it must throw it again, or the engine takes the work as done.
 
 `engine.onGpuChange(handler)` calls the handler with `'lost'` when the GPU went away, and with `'ready'` once the GPU has finished the first frame after it, as `engine.onGpuChange` does on the page. The handler runs between frames, because no frame runs while the GPU is away. Save the game and stop its sound at `'lost'`. Do not wait for `'ready'`: it never comes when the GPU is gone for good, and only the page hears that. A handler that throws reports through the page's `onSketchError`, and the engine goes on. A scene swap removes the old scene's handlers. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) shows the sketch and the page together.
 

@@ -139,6 +139,19 @@ describe('the growth tables', () => {
 		expect(growthLines(changes, new Map())[1]).toEndWith('+3.6%  not explained');
 	});
 
+	it('mark a file that loads on a feature’s first use as one that needs no trailer', () => {
+		const grown = compareSizes(
+			record({ 'js/shaders-effect-groups-glsl.js': 6584 }),
+			record({ 'js/shaders-effect-groups-glsl.js': 6787 }),
+		);
+		expect(growthLines(grown, new Map())[1]).toEndWith(
+			'+3.1%  loads on first use, needs no trailer',
+		);
+		expect(growthSummary(grown, new Map(), '`5fefcdbe`')).toContain(
+			'| +3.1% | loads on first use, needs no trailer |',
+		);
+	});
+
 	it('give CI a Markdown table that names the base', () => {
 		const summary = growthSummary(
 			changes,

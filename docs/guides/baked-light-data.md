@@ -684,7 +684,6 @@ A development build raises W1440, W1441 and W1442, and so does any build for a l
 - A light map's radiance side is at most 4,096 texels, and its direction file's sides are at most 4,096 too. One payload is at most 256 MiB, as every texture file is.
 - The grid's texture takes about 32 bytes of GPU memory for each probe. A grid of 24 x 8 x 24 probes takes about 157 KiB.
 - A light map's texture takes 4 bytes for each radiance texel from `rgb8`, and 8 from `rgba16float`. A direction adds a quarter as many texels, in the same format. An `rgb8` map's `scale` does not change its format.
-- On WebGL2, a material's `lightMapIntensity` times its map's `scale` must stay from about 6.1e-5 to 65504. Some drivers keep the shader's copy at half precision. They read a smaller value as 0, so the map adds no light, and a larger one as 65504. Development builds warn once per material. Change the intensity, or bake the map with another scale.
 
 <details>
 <summary>Technical details: how the grid's texture is laid out</summary>
