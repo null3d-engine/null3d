@@ -14,8 +14,8 @@ Which colors may go above 1, how far, and through which call?
 
 - Above 1 only where the value is light. A reflectance above 1 gives off more light than it gets.
 - A light's color stays at 1. The light's `intensity` holds its amount, in lux, lumens or candela where the light has a unit, and the color only tints it. A color above 1 would make that amount untrue, and it would give a light a second way to be brighter (design principle 10).
-- The largest value must survive half precision on every path (hard rule 23). The scene's color target is `rgba16float`, and WebGL2 drivers may keep a struct's floats at half precision.
-- `specularColor` is the one exception. The shaders clamp its product with the reflectance to 1. Where a driver reads a value past 65504 as infinity, the clamp still gives 1 for any reflectance above 0. At a reflectance of 0, from an `ior` of 1, the tint is 0 (`with_specular` in `lib/lighting.wgsl`), because infinity times 0 is NaN.
+- The largest value must survive half precision on every path (hard rule 23), because the scene's color target is `rgba16float`.
+- `specularColor` is the one exception. The shaders clamp its product with the reflectance to 1.
 - The per-frame setters allocate nothing (hard rule 1).
 
 ## Data
@@ -51,17 +51,28 @@ Take five neighbors of (65472, 65472, 0) and four of (65472, 0, 0). A history of
 
 The resolve limits each color that it reads through `limit_hdr`. Those are the nine colors of its neighborhood (`color_at` in `taa.wgsl`) and the opaque-only copy's color. It limits the color that it writes in the same way. A value below the limit keeps its bits, so a scene within the limit draws as before.
 
+The read limit caps only the top. A custom material or effect can write a channel below -65504 into the 16-bit scene color, which stores negative infinity. The box's spread then turns that into NaN.
+
+Only the NaN test of the color that the resolve writes then keeps it out of the history. A compiler may fold that test away. So the guarantee that the history stays finite holds for scene colors of 0 or more.
+
 Rejected for the resolve:
 
 - **A test of the bits of the nine colors.** The neighborhood took its colors as read and kept the largest bits of their channels without the sign. Only where those bits passed the limit's bits did it make the box again from limited colors. It gave the same box with less work on WebGPU but more on WebGL2, and it takes more code and shader size.
-- **The center texel taken from the caller.** 574009b64's loop skipped the center's second read. With each read limited, that loop took 0.06 ms more of the WebGPU pass than the base's loop. On the thin scene at Low that was 2.256 against 2.197 ms.
-- **The colors kept in a list, then tested and limited in loops of their own.** The pass took 0.83 ms more than the base's.
-- **A box that closes on the pixel's own color where a channel passes the limit.** It drops the history of those pixels. It was also no cheaper than the bits test: 0.03 ms slower on WebGPU and the same on WebGL2.
+- **The center texel taken from the caller.** 574009b64's loop skipped the center's second read. With each read limited, its WebGPU pass took 0.06 ms more than the base's loop at Low, and 0.04 ms more at Medium. On the thin scene at Low, two runs each gave 2.251 and 2.261 against 2.195 and 2.199 ms.
+- **The colors kept in a list, then tested and limited in loops of their own.** Its pass took 0.84 ms more than the base's, two runs each (2.945 and 2.958 against 2.107 and 2.118 ms).
+- **A box that closes on the pixel's own color where a channel passes the limit.** It drops the history of those pixels. It was also no cheaper than the bits test. Its WebGPU pass took 0.03 ms more on the thin scene at Low.
+
+  On WebGL2 it added 0.02 to 0.06 ms less to the frame on the thin and grass scenes at Low. It added 0.03 to 0.08 ms more on the thin scene at Medium.
+- **A lower bound on each read as well**, at minus the limit after `limit_hdr`. It keeps a neighbor of negative infinity out of the box. It added 0.05 ms to the frame on WebGPU, where its pass span took 0.04 ms more, on the thin scene at Low. On WebGL2 it added 0.03 ms on the thin scene and 0.04 ms on the grass, at Low.
+
+  Each of its three runs was slower than each run of the chosen form, in turns. The load average was 2.0 to 5.4, and 12.8 at most in its last run.
 - **No limit on the reads, only on what the resolve writes.** An infinite neighbor then turns the history NaN. The output's NaN test reads a computed value, so it may fold away, and where it holds, the pixels around the texel draw black.
 
-The table gives the guard's cost on a Mac's GPU, in ms of GPU time per frame that the resolve adds. The base column is cc7032ace's resolve shader, before this record. The middle column is the chosen form, and the last column is the bits test.
+The table gives the guard's cost on a Mac's GPU. Each figure is the GPU time in ms that the resolve adds to the frame. That is the frame's GPU time with the resolve on, less that with it off.
 
-Each figure is the median of three runs. The three shaders ran in turns, and each run played the scene with the resolve off and on in turns. The WebGPU figures in brackets are the resolve pass's own time.
+The base column is cc7032ace's resolve shader, before this record. The middle column is the chosen form, and the last column is the bits test.
+
+Each figure is the median of three runs. The three shaders ran in turns, and each run played the scene with the resolve off and on in turns. The WebGPU figures in brackets are the span between the resolve pass's two timestamps, a median of the same three runs. On this GPU the spans of the passes next to it overlap that span, so compare the bracketed figures only between columns.
 
 | Path, scene, preset | Base | Each read limited (chosen) | Bits test |
 | --- | --- | --- | --- |
@@ -76,11 +87,15 @@ The chosen form costs 0.08 to 0.10 ms on WebGPU and 0.04 to 0.13 ms on WebGL2. T
 
 So the resolve limits each read. The bits test is not faster on both paths, and a limit of each read takes less code and shader size.
 
-An earlier run timed 574009b64's resolve against the base on the same cases. It cost 0.13 to 0.15 ms on WebGPU and 0.07 to 0.14 ms on WebGL2.
+An earlier run timed 574009b64's resolve against the base on the same cases. Each ran three times in turns, at a load average of 1.2 to 11.8. It added 0.13 to 0.15 ms more to the frame than the base on WebGPU, and 0.07 to 0.14 ms more on WebGL2.
 
 The grass scene at Medium is left out. On WebGL2 it varies by more than the resolve's cost, with base runs from -0.05 to 1.69 ms.
 
-How the data was produced: a short script opened the light-scene cost page, `tests/pages/taa-quality.html?mode=cost`, at 1920 x 1080 for each case. It ran in the job queue's quiet window, with the GPU timing switches of `GPU_TIMING_ARGS`, which turn Dawn's timestamp rounding off. Chrome for Testing 156.0.8078.80 drew on the Mac's GPU, an Apple M5 Max with 18 CPU cores. The load average was 1.4 to 9.8 before and after each case.
+How the data was produced: a short script opened the light-scene cost page, `tests/pages/taa-quality.html?mode=cost`, at 1920 x 1080 for each case. It ran in the job queue's quiet window, with the GPU timing switches of `GPU_TIMING_ARGS`, which turn Dawn's timestamp rounding off. Chrome for Testing 156.0.8078.80 drew on a Mac's GPU, an Apple M5 Max with 18 CPU cores. For the table, the load average was 1.4 to 9.8 before and after each case.
+
+The rejected forms' figures come from shorter runs with the same script and switches, each in a quiet window. The list form and the base ran twice each, at a load average of 1.5 to 3.8. The center texel from the caller and the base's loop ran twice each, at 2.0 to 4.9.
+
+The box that closes on the pixel's color ran twice on WebGL2 and once on WebGPU. The bits test ran once beside it. The load average was 1.5 to 4.2.
 
 The final pass limits each texel that it reads through `limit_hdr`. So on a Mac's GPU a clear past the limit draws white with or without the core's limit. The spec's brightest background passes either way. The core's limit keeps the clear in the range that every other reader of the scene color gets.
 
@@ -118,7 +133,9 @@ The inputs in the table's first two rows take components from 0 to 65504. An unl
 
 A light's color stops at 1 for the reason under Rule. So that a reader still finds one clear way (design principle 10), the docs name one way for a glow. The hue goes in `emissive`, from 0 to 1, and the strength in `emissiveIntensity`. glTF splits it the same way, with `emissiveFactor` and `KHR_materials_emissive_strength`.
 
-In a scene in real units, the nits go in `emissiveIntensity`. `docs/concepts/color-management.md` and `docs/api/materials.md` say so. The shaders keep the product of `emissive` and `emissiveIntensity` in a struct. Some WebGL2 drivers keep a struct's floats at half precision, and there emissive light stops at 65504 too, as `docs/concepts/lighting.md` states.
+In a scene in real units, the nits go in `emissiveIntensity`. `docs/concepts/color-management.md` and `docs/api/materials.md` say so. The shaders work out the product of `emissive` and `emissiveIntensity` in 32 bits on every path.
+
+The WebGL2 build splits each struct into plain values. The shader crate's build test fails on a local, parameter or result of a struct type in a built GLSL shader. So emissive light does not stop at 65504, and `docs/concepts/lighting.md` names it as the way to white above EV100 15.7.
 
 `specularColor` follows `KHR_materials_specular`: any number from 0 to the largest 32-bit float. Creation, `set`, `setUniform` and a track take the same range.
 
@@ -146,10 +163,11 @@ But the change would alter the look of every scene that uses the day cycle, and 
 
 ## Consequences
 
-- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. `UNBOUNDED` in `packages/engine/src/math/hex.ts`, the largest 32-bit float, sets no other upper limit. A larger number would reach the GPU as infinity, since the material rows and the track values are 32-bit. A component that is not a number throws E1204 in every color check, as NaN does.
+- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. `F32_MAX` in `packages/engine/src/math/hex.ts`, the largest 32-bit float, sets no other upper limit. A larger number would reach the GPU as infinity, since the material rows and the track values are 32-bit. The raycasts and the post-processing values take the same constant. A component that is not a number throws E1204 in every color check, as NaN does.
 - `writeHexColor` reads the hex form of a `vec3f` uniform.
 - The lighting report counts a custom material whose WGSL reads object ids as custom. It reads the shading code without its sign.
 - E1204's message states the range of the input that threw.
+- A material number that takes 0 or more, such as `emissiveIntensity`, and an `ior` or `iridescenceIor` stop at the largest 32-bit float. A larger number, infinity included, throws E1108, and a track holds such a number to that float.
 - A property track holds an `emissive` or unlit `color` to its range, `specularColor` to the largest 32-bit float, and a reflectance or light color to 1.
 - The inspector's color fields show the nearest hex color of a color above 1.
 - `docs/concepts/color-management.md` holds the table of ranges that the API pages link to. In a scene in real units, `docs/concepts/lighting.md` gives the EV100 above which 65504 no longer reaches white.

@@ -26,7 +26,7 @@ export type ColorInput = string | number | readonly [number, number, number];
 
 /**
  * The most that a component of a color that is light takes: the largest 16-bit float, which the
- * scene's color targets hold and which WebGL2 shaders on some drivers keep a struct's floats in.
+ * scene's color targets hold.
  */
 export const BRIGHTEST = 65504;
 
@@ -43,7 +43,7 @@ const LEVELS = Float64Array.from({ length: 256 }, (_, level) => srgbToLinear(lev
  * Writes the linear color of an input into `out`, from place `at` on, and returns `out`. A hex
  * string or number reads its levels from a table, and three components copy, so nothing allocates
  * and no fraction crosses a call: per-frame code converts a color into an array it keeps. Each
- * component runs from 0 to `most`, a whole number or `UNBOUNDED`, the largest 32-bit float.
+ * component runs from 0 to `most`, a whole number or the largest 32-bit float.
  * It throws E1204 for anything else.
  */
 export function writeLinearColor<T extends { [index: number]: number }>(

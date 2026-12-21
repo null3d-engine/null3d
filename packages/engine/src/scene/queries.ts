@@ -12,6 +12,7 @@
 import { checkLayers, type Described } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
+import { F32_MAX } from '../math/hex';
 import type { Vec2Like, Vec3Like } from '../math/types';
 import type { Ray } from './frame-cameras';
 import type { LineBatch } from './lines';
@@ -166,16 +167,12 @@ const MAX = described('the highest corner');
 
 const AXES = ['x', 'y', 'z'] as const;
 
-/**
- * The largest 32-bit float. The core holds query points and radii in 32 bits, where a number past
- * it becomes infinite. Directions become unit vectors in 64 bits first, so they take any finite
- * number.
- */
-const F32_MAX = 3.4028234663852886e38;
-
 // Every query checks its input in every build, not only in development builds: a query input
-// that is not finite in 32 bits would give the core's trees nothing to stand on. A check that
-// passes costs a few comparisons and allocates nothing; messages are built only on failure.
+// that is not finite in 32 bits would give the core's trees nothing to stand on. The core holds
+// query points and radii in 32 bits, where a number past the largest 32-bit float becomes
+// infinite. Directions become unit vectors in 64 bits first, so they take any finite number. A
+// check that passes costs a few comparisons and allocates nothing; messages are built only on
+// failure.
 
 /** Throws E1203 for a number that is not finite, and E1108 for a finite one past `F32_MAX`. */
 function badNumber(call: string, value: number, what: string): never {

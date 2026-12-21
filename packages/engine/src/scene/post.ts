@@ -15,7 +15,7 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import * as C from '../generated/core';
-import { hexValue, invalidColor } from '../math/hex';
+import { F32_MAX, hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
 import { importOnce } from '../shared/import-once';
 import type { Quality } from '../sketch/quality';
@@ -1173,12 +1173,10 @@ export class Post implements ViewHolder {
 }
 
 /**
- * The largest 32-bit float. The core keeps each post-processing value in one, so a larger value
- * would become infinite there, and an infinite exposure turns black pixels into NaN.
+ * Throws E1203 for a value that is not a finite number, and E1213 for one out of its range. The
+ * core keeps each post-processing value in 32 bits, so a value past the largest 32-bit float would
+ * become infinite there, and an infinite exposure turns black pixels into NaN.
  */
-const F32_MAX = 3.4028234663852886e38;
-
-/** Throws E1203 for a value that is not a finite number, and E1213 for one out of its range. */
 function checkNumber(name: string, value: number | undefined, max = F32_MAX) {
 	if (value === undefined) return;
 	if (!Number.isFinite(value))

@@ -566,7 +566,10 @@ describe('Material.set', () => {
 		for (const [options, message] of [
 			[{ metalness: 1.5 }, 'got the metalness 1.5, outside 0 to 1.'],
 			[{ roughness: -0.1 }, 'got the roughness -0.1, outside 0 to 1.'],
-			[{ emissiveIntensity: -1 }, 'got the emissive intensity -1; it takes 0 or more.'],
+			[
+				{ emissiveIntensity: -1 },
+				'got the emissive intensity -1, outside 0 to the largest 32-bit float, about 3.4e38.',
+			],
 		] as const) {
 			const error = thrown(() => materials.standard(options));
 			expect(error.code).toBe('E1108');
@@ -577,6 +580,34 @@ describe('Material.set', () => {
 		const before = [...(table[0] as number[])];
 		expect(thrown(() => paint.set({ metalness: 0.5, roughness: 2 })).code).toBe('E1108');
 		expect(thrown(() => paint.set({ color: 0x4a8cff, emissive: 'glow' })).code).toBe('E1204');
+		expect(table[0]).toEqual(before);
+	});
+
+	test('refuses a number with no upper limit past the largest 32-bit float, through every call', () => {
+		// The material rows are 32-bit, so a larger number would reach the GPU as infinity.
+		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
+		const { table, materials } = fakeCore();
+		const largest = Math.fround(3.4e38);
+		const paint = materials.standard({ emissiveIntensity: largest, ior: largest });
+		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(largest);
+		const before = [...(table[0] as number[])];
+		for (const bad of [Number.POSITIVE_INFINITY, 1e39]) {
+			const created = thrown(() => materials.standard({ emissiveIntensity: bad }));
+			expect(created.message).toStartWith(
+				`E1108: materials.standard() got the emissive intensity ${bad}, outside 0 to the largest 32-bit float, about 3.4e38.`,
+			);
+			for (const values of [
+				{ emissiveIntensity: bad },
+				{ envIntensity: bad },
+				{ thickness: bad },
+				{ ior: bad },
+				{ iridescenceIor: bad },
+			])
+				expect(thrown(() => paint.set(values)).code).toBe('E1108');
+		}
+		expect(thrown(() => paint.setUniform('emissiveIntensity', 1e39)).code).toBe('E1108');
+		expect(thrown(() => paint.setUniform('emissiveIntensity', Infinity)).code).toBe('E1203');
+		expect(table).toHaveLength(1);
 		expect(table[0]).toEqual(before);
 	});
 

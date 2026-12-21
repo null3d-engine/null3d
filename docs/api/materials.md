@@ -106,6 +106,8 @@ Roughness and metalness.
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
 
+A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. The material's values reach the GPU as 32-bit floats, so a larger number would be infinity there.
+
 The next page, [Material layers](material-layers.md), explains the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](environment.md#the-environment).
 
 ## Color

@@ -132,9 +132,9 @@ The `exposure` setting multiplies into the camera's exposure, so an `exposure` o
 
 Above EV100 15.7 these limits apply:
 
-- An emissive surface reaches white on WebGPU and on most WebGL2 devices, because `emissiveIntensity` has no upper limit. Some WebGL2 devices keep part of the shader's math at half precision. There, the product of `emissive` and `emissiveIntensity` stops at 65504 nits, so emissive light also stops below white.
+- An emissive surface reaches white, because `emissiveIntensity` goes up to the largest 32-bit float.
 - A background from a texture or a sky reaches white through its own `intensity`.
-- The fog, a background color, and the `color` of unlit materials, sprites, points and unlit lines cannot reach white. Show such a light on a lit material with `emissive` and `emissiveIntensity`, or give the camera an EV100 of 15.7 or less. A camera at EV100 15.7 or less is the only setting that reaches white on every device.
+- The fog, a background color, and the `color` of unlit materials, sprites, points and unlit lines cannot reach white. Show such a light on a lit material with `emissive` and `emissiveIntensity`, or give the camera an EV100 of 15.7 or less.
 
 ## Clustered forward shading
 

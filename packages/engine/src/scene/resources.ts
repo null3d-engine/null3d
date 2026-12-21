@@ -159,7 +159,7 @@ import {
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
-import { UNBOUNDED } from '../math/hex';
+import { F32_MAX } from '../math/hex';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
@@ -2899,23 +2899,26 @@ type Ranged =
 	| 'anisotropy'
 	| 'edgeFade';
 
-/** Each value that is a number, and the most it takes, or none above 0. */
+/**
+ * Each value that is a number, and the most it takes: 1, or the largest 32-bit float for a value
+ * with no other upper limit, since the material rows are 32-bit.
+ */
 const RANGED: readonly (readonly [Ranged, number])[] = [
 	['opacity', 1],
 	['alphaCutoff', 1],
 	['metalness', 1],
 	['roughness', 1],
-	['emissiveIntensity', Number.POSITIVE_INFINITY],
-	['aoMapIntensity', Number.POSITIVE_INFINITY],
-	['lightMapIntensity', Number.POSITIVE_INFINITY],
-	['lightMapMinRadiance', Number.POSITIVE_INFINITY],
+	['emissiveIntensity', F32_MAX],
+	['aoMapIntensity', F32_MAX],
+	['lightMapIntensity', F32_MAX],
+	['lightMapMinRadiance', F32_MAX],
 	['specularIntensity', 1],
-	['envIntensity', Number.POSITIVE_INFINITY],
+	['envIntensity', F32_MAX],
 	['transmission', 1],
-	['thickness', Number.POSITIVE_INFINITY],
-	['dispersion', Number.POSITIVE_INFINITY],
+	['thickness', F32_MAX],
+	['dispersion', F32_MAX],
 	['diffuseTransmission', 1],
-	['subsurfaceRadius', Number.POSITIVE_INFINITY],
+	['subsurfaceRadius', F32_MAX],
 	['clearcoat', 1],
 	['clearcoatRoughness', 1],
 	['sheenRoughness', 1],
@@ -3357,13 +3360,10 @@ function checkValues(values: AnyValues, call: string): void {
 		iridescenceThicknessRange?: readonly [number, number];
 		anisotropyRotation?: number;
 	};
-	if (
-		iridescenceIor !== undefined &&
-		!(iridescenceIor >= 1 && iridescenceIor < Number.POSITIVE_INFINITY)
-	)
+	if (iridescenceIor !== undefined && !(iridescenceIor >= 1 && iridescenceIor <= F32_MAX))
 		throw new EngineError(
 			'E1108',
-			`${call}() got the iridescenceIor ${iridescenceIor}; it takes a finite 1 or more.`,
+			`${call}() got the iridescenceIor ${iridescenceIor}; it takes 1 to the largest 32-bit float.`,
 		);
 	if (
 		iridescenceThicknessRange !== undefined &&
@@ -3396,8 +3396,11 @@ function checkValues(values: AnyValues, call: string): void {
 			'E1108',
 			`${call}() got the angleFade ${JSON.stringify(angleFade)}; it takes two angles from 0 to π, the first no larger than the second.`,
 		);
-	if (ior !== undefined && !(ior >= 1 && ior < Number.POSITIVE_INFINITY))
-		throw new EngineError('E1108', `${call}() got the ior ${ior}; it takes a finite 1 or more.`);
+	if (ior !== undefined && !(ior >= 1 && ior <= F32_MAX))
+		throw new EngineError(
+			'E1108',
+			`${call}() got the ior ${ior}; it takes 1 to the largest 32-bit float.`,
+		);
 	if (distance !== undefined && !(distance > 0))
 		throw new EngineError(
 			'E1108',
@@ -3407,16 +3410,18 @@ function checkValues(values: AnyValues, call: string): void {
 		const [key, most] = RANGED[k] as readonly [Ranged, number];
 		const value = values[key];
 		if (value === undefined) continue;
-		if (!(value >= 0 && value <= most)) {
-			const name = RANGED_NAMES[k] as string;
-			throw new EngineError(
-				'E1108',
-				most === 1
-					? `${call}() got the ${name} ${value}, outside 0 to 1.`
-					: `${call}() got the ${name} ${value}; it takes 0 or more.`,
-			);
-		}
+		if (!(value >= 0 && value <= most)) throw outOfRange(call, k, value);
 	}
+}
+
+/** The error E1108 for value `value` of the number at place `k` of `RANGED`, outside its range. */
+function outOfRange(call: string, k: number, value: number): EngineError {
+	const [, most] = RANGED[k] as readonly [Ranged, number];
+	const range = most === 1 ? '1' : 'the largest 32-bit float, about 3.4e38';
+	return new EngineError(
+		'E1108',
+		`${call}() got the ${RANGED_NAMES[k] as string} ${value}, outside 0 to ${range}.`,
+	);
 }
 
 /**
@@ -3868,15 +3873,7 @@ function sendOneNumber(
 		for (let k = 0; k < RANGED.length; k++) {
 			const [key, most] = RANGED[k] as readonly [string, number];
 			if (key !== name) continue;
-			if (value < 0 || value > most) {
-				const label = RANGED_NAMES[k] as string;
-				throw new EngineError(
-					'E1108',
-					most === 1
-						? `${call}() got the ${label} ${value}, outside 0 to 1.`
-						: `${call}() got the ${label} ${value}; it takes 0 or more.`,
-				);
-			}
+			if (value < 0 || value > most) throw outOfRange(call, k, value);
 			break;
 		}
 	}
@@ -4014,7 +4011,7 @@ const UNIFORM_COLOR = new Float64Array(3);
  */
 export function mostOf(name: string, shading: number): number {
 	if (name === 'emissive') return BRIGHTEST;
-	if (name === 'specularColor') return UNBOUNDED;
+	if (name === 'specularColor') return F32_MAX;
 	const unlit =
 		shading === SHADING_UNLIT ||
 		shading === SHADING_UNLIT_MAP ||
@@ -5258,7 +5255,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		this.noteLighting();
 		if (typeof value === 'number') {
-			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
+			const most = ONE_VALUE_MAX.get(name) ?? F32_MAX;
 			core.callValues()[0] = Math.max(0, Math.min(value, most));
 			sendOneNumber(core, this.id, this.oneCall, name, this);
 			return;

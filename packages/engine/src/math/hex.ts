@@ -5,11 +5,11 @@
 import { EngineError } from '../errors/engine-error';
 
 /**
- * The most that a component with no other upper limit takes, such as a specular color's: the
- * largest 32-bit float. The material rows and the track values that carry such a component are
- * 32-bit, so a larger number would reach the GPU as infinity.
+ * The largest 32-bit float. The core, the material rows and the track values keep numbers in 32
+ * bits, so a larger number would reach them as infinity. A number with no other upper limit, such
+ * as a component of a specular color, stops here.
  */
-export const UNBOUNDED = 3.4028234663852886e38;
+export const F32_MAX = 3.4028234663852886e38;
 
 /**
  * The error E1204 for a color that `call` cannot read. `most` is the most that each linear component
@@ -19,7 +19,7 @@ export function invalidColor(color: unknown, call: string, most?: number): Engin
 	const range =
 		most === undefined
 			? ''
-			: most === UNBOUNDED
+			: most === F32_MAX
 				? ' Its linear components run from 0 to the largest 32-bit float.'
 				: ` Its linear components run from 0 to ${most}.`;
 	return new EngineError('E1204', `${call}() got the color ${JSON.stringify(color)}.${range}`);
