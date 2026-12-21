@@ -170,6 +170,7 @@ But the change would alter the look of every scene that uses the day cycle, and 
 - The lighting report counts a custom material whose WGSL reads object ids as custom. It reads the shading code without its sign.
 - E1204's message states the range of the input that threw.
 - A material number that takes 0 or more, such as `emissiveIntensity`, and an `ior` or `iridescenceIor` stop at the largest 32-bit float. A larger number, infinity included, throws E1108, and a track holds such a number to that float.
+- The light map's strength times the bake's scale can pass the largest 32-bit float in the material row, and a texel of 0 times that infinity is NaN. The ambient light limits its irradiance with `limit_hdr` at full and at half precision, before the diffuse color multiplies it. So such a product draws at the limit, and a NaN draws black.
 - A property track holds an `emissive` or unlit `color` to its range, `specularColor` to the largest 32-bit float, and a reflectance or light color to 1.
 - The inspector's color fields show the nearest hex color of a color above 1.
 - `docs/concepts/color-management.md` holds the table of ranges that the API pages link to. In a scene in real units, `docs/concepts/lighting.md` gives the EV100 above which 65504 no longer reaches white.

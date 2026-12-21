@@ -2038,6 +2038,21 @@ fn the_half_builds_keep_roughness_to_the_fourth_power_a_normal_16_bit_float() {
 }
 
 #[test]
+fn the_ambient_light_limits_its_irradiance_at_both_precisions() {
+    // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
+    // times that infinity is NaN. The limit takes infinity below the largest 16-bit float and NaN
+    // to 0 before the diffuse color multiplies it, at full and at half precision.
+    for name in ["lighting", "half"] {
+        let module = library_module(name);
+        let ambient = function_text(&module, "indirect_diffuse");
+        assert!(
+            ambient.contains("limit_hdr(irradiance)"),
+            "{name}: {ambient}"
+        );
+    }
+}
+
+#[test]
 fn the_sun_shadow_loops_run_the_same_passes_at_every_pixel() {
     // Adreno 830 ran a loop the wrong number of times when its pass count differed between pixels.
     // The cascade count comes from the uniforms, so it is the same at every pixel of a draw. A
