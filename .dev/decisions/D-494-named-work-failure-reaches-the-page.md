@@ -19,7 +19,7 @@ No measurement decides this: the fault is in what the API says. The unit tests o
 The test `tests/image/failures.spec.ts` covers five cases through the page's API, in every thread mode:
 
 - work that fails before the scene is built, while the preset check during play waits for the scene;
-- work that fails after the scene was built, while the check measures;
+- work that fails after the scene was built, while the check measures. The page names the work once the metrics header records that the check began to measure, so the test waits for no fixed time;
 - work that fails in the setup of a start with the check before play;
 - a `destroy()` while named work runs;
 - work that fails in the setup while the page's `onSketchError` handler throws.

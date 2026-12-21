@@ -31,7 +31,14 @@ import {
 	raiseTarget,
 } from '../quality/check';
 import { lowered, presetAfterMiss, presetIndex, type QualityPreset } from '../quality/presets';
-import { RingSums, Role, refreshRate, SUM_INTERVAL_MS, SUM_RECORDS } from '../shared/metrics';
+import {
+	markCheckMeasures,
+	RingSums,
+	Role,
+	refreshRate,
+	SUM_INTERVAL_MS,
+	SUM_RECORDS,
+} from '../shared/metrics';
 
 /** What the check needs from the sketch runner. */
 export interface CheckHost {
@@ -100,8 +107,10 @@ export async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
 /**
  * Draws frames until the scene has settled for a quiet time, so a load which starts as soon as
  * the last one ends does not start the warm-up. Resolves false when the engine stopped, or once
- * the scene's settling failed, since such a scene never settles. A scene that has not settled
- * within `settleLimitMs` is measured anyway, so a busy page still gets a check.
+ * the scene's settling failed. Such a scene never settles for the page, whose settled signal fails
+ * as the check ends, and a stalled scene's frames fail for memory. A scene that has not settled
+ * within `settleLimitMs` is measured anyway, so a busy page still gets a check. When it resolves
+ * with true, it records the time in the metrics header: the start of the measurement.
  */
 export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
 	const deadline = host.now() + timing.settleLimitMs;
@@ -109,10 +118,12 @@ export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise
 	while (!host.failed() && host.now() < deadline) {
 		if (!host.settled()) quietSince = -1;
 		else if (quietSince < 0) quietSince = host.now();
-		else if (host.now() - quietSince >= timing.quietMs) return true;
+		else if (host.now() - quietSince >= timing.quietMs) break;
 		if (!(await host.drawFrame())) return false;
 	}
-	return !host.failed();
+	if (host.failed()) return false;
+	markCheckMeasures(host.metrics);
+	return true;
 }
 
 /**

@@ -206,8 +206,13 @@ export const DRAWING_STEPS = [
 
 export type DrawingStep = (typeof DRAWING_STEPS)[number];
 
+/**
+ * Float64 index of the epoch time, in ms, at which the latest preset check or calibration found the
+ * scene settled and began to measure it, or 0 before the first.
+ */
+const CHECK_MEASURES = TEXTURES_RESIDENT + 1;
 /** Float64 index of the epoch time of the first step of the start of the thread that draws. */
-const DRAWING_START = TEXTURES_RESIDENT + 1;
+const DRAWING_START = CHECK_MEASURES + 1;
 const HEADER_WORDS = 2 * (DRAWING_START + DRAWING_STEPS.length);
 const WRITTEN = HEADER_WORDS;
 
@@ -327,6 +332,20 @@ export class DrawingSteps {
 /** The display's refresh rate in hertz, as the thread that draws measured it, or 0 before then. */
 export function refreshRate(buffer: ArrayBufferLike): number {
 	return new Float64Array(buffer, 0, HEADER_WORDS / 2)[REFRESH_HZ] as number;
+}
+
+/**
+ * Records that a preset check or a calibration found the scene settled, and begins to measure it.
+ * A test page waits for it, to act while the check measures.
+ */
+export function markCheckMeasures(buffer: ArrayBufferLike): void {
+	new Float64Array(buffer, 0, HEADER_WORDS / 2)[CHECK_MEASURES] =
+		performance.timeOrigin + performance.now();
+}
+
+/** The epoch time at which the latest preset check or calibration began to measure, or 0 before. */
+export function checkMeasuresAt(buffer: ArrayBufferLike): number {
+	return new Float64Array(buffer, 0, HEADER_WORDS / 2)[CHECK_MEASURES] as number;
 }
 
 /** Writes one role's records. Only one thread writes a given ring. */

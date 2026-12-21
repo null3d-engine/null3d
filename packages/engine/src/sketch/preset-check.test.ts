@@ -1,6 +1,7 @@
 // The preset check on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
 import { CHECK_SETTLE_FRAMES, type PresetCheck } from '../quality/check';
+import { checkMeasuresAt } from '../shared/metrics';
 import { fakeCheckHost as host } from './fake-check-host';
 import { type CheckStart, checkPreset, checkStart } from './preset-check';
 
@@ -30,6 +31,16 @@ test('a scene whose settling fails while the check waits for it ends the check w
 	expect(result).toBeUndefined();
 	expect(check.lowerCalls).toEqual([]);
 	expect(check.clock).toBeLessThan(500 + 100);
+});
+
+test('the metrics header records when the check begins to measure, and nothing for a scene whose settling failed', async () => {
+	const settles = host({ settledAt: 1000 });
+	expect(checkMeasuresAt(settles.metrics)).toBe(0);
+	await checkPreset(settles);
+	expect(checkMeasuresAt(settles.metrics)).toBeGreaterThan(0);
+	const fails = host({ settledAt: Number.POSITIVE_INFINITY, failedAt: 500 });
+	await checkPreset(fails);
+	expect(checkMeasuresAt(fails.metrics)).toBe(0);
 });
 
 test('the first frame’s long finish stays inside the warm-up', async () => {

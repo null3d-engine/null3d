@@ -56,10 +56,11 @@
 //   the `onSketchError` option throws at each failure: the start must end, and the engine's own
 //   handler must hear the later failure. With &work=before-play, the setup names that failed work
 //   too, the preset check runs before play, and the page gives the time of the first frame and of
-//   the start's end. With &work=measuring, the sketch names its work once the scene is built,
-//   while the preset check measures, so the check keeps its result and the settled signal waits for
-//   the check's end.
+//   the start's end. With &work=measuring, the sketch names its work once the preset check has
+//   found the scene settled and measures it, so the check keeps its result and the settled signal
+//   waits for the check's end.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+import { checkMeasuresAt } from '../../packages/engine/src/shared/metrics';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
 import type { FailuresSketch } from './sketches/failures-sketch';
@@ -103,11 +104,23 @@ const ending = (promise: Promise<void>): Promise<{ code: string; message: string
 
 /** How long the page waits for the test to answer the held load after the stop began. */
 const HELD_ANSWER_MS = 5000;
+/** How long the page waits for the preset check to begin to measure. */
+const MEASURES_WAIT_MS = 30_000;
+
 /**
- * How long the page waits after the scene is built before the work that fails starts. The preset
- * check measures then: it starts its warm-up after a short quiet time, and warms up for seconds.
+ * Resolves once the preset check has found the scene settled and begins to measure it, as the
+ * engine's metrics header records. The check warms up for seconds after that, and a failure of the
+ * scene's settling from then on keeps its result.
  */
-const MEASURING_WAIT_MS = 1000;
+async function checkMeasures(): Promise<void> {
+	const until = performance.now() + MEASURES_WAIT_MS;
+	for (;;) {
+		const buffer = (globalThis as { __null3dMetrics?: ArrayBufferLike }).__null3dMetrics;
+		if (buffer !== undefined && checkMeasuresAt(buffer) > 0) return;
+		if (performance.now() > until) throw new Error('the preset check never began to measure');
+		await new Promise((resolve) => setTimeout(resolve, TICK_MS));
+	}
+}
 
 /** How the page and the test meet over the held load: the stop began, and the test answered. */
 interface HeldLoad {
@@ -181,7 +194,7 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 	} else {
 		if (measuring) {
 			await engine.sceneBuilt.catch(() => {});
-			await new Promise((resolve) => setTimeout(resolve, MEASURING_WAIT_MS));
+			await checkMeasures();
 		}
 		engine.postToSketch('load');
 	}
