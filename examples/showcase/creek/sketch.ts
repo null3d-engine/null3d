@@ -45,6 +45,7 @@ import {
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
+import { inTurns, pauses } from '../../lib/procedural';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
@@ -77,7 +78,7 @@ import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
 import { createStones, type Obstacle } from './stones';
-import { placeValley } from './valley';
+import { valleyParts } from './valley';
 
 // The camera route, which this scene's frames and the shared route check both read.
 export { SHOTS };
@@ -458,10 +459,14 @@ export default defineSketch(async (ctx) => {
 	/** A scratch place for the camera, which the gust control reads. */
 	const here: number[] = [0, 0, 0];
 
-	const land = createLand(ctx, detail.land, detail.texture);
-	createCliff(ctx, land.rim, detail.texture);
+	// The player can leave at any moment of the load. Between its parts the scene lets an app hear of it.
+	const pause = pauses();
+	const land = await createLand(ctx, detail.land, detail.texture);
+	await createCliff(ctx, land.rim, detail.texture);
+	await pause();
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
+	await pause();
 	page.post(
 		'loading',
 		grownFirst ? 'Setting the statue, the gate and the stones' : 'Setting the stones',
@@ -496,7 +501,9 @@ export default defineSketch(async (ctx) => {
 			}, failed),
 		);
 	}
+	await pause();
 	createSteps(ctx, detail.rock, detail.texture);
+	await pause();
 	const stones = createStones(
 		ctx,
 		detail.rock,
@@ -507,7 +514,7 @@ export default defineSketch(async (ctx) => {
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
-			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx));
+			plants = createPlants(ctx, wind, await inTurns(valleyParts()), await loadPlants(ctx));
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -515,8 +522,9 @@ export default defineSketch(async (ctx) => {
 					.then(async (models) => {
 						// The plants join hidden, so their pipelines and their group's textures are ready
 						// before they show in one frame.
+						const valley = await inTurns(valleyParts());
 						const collected = collectCreations(scene);
-						const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+						const made = createPlants(withScene(ctx, collected.scene), wind, valley, models);
 						collected.hide();
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
@@ -525,6 +533,7 @@ export default defineSketch(async (ctx) => {
 					}, failed),
 			);
 	}
+	await pause();
 	const water = WITHOUT.has('water')
 		? undefined
 		: createCreekWater(
@@ -537,7 +546,9 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
+	await pause();
 	const underwater = water && createUnderwater(ctx, camera, water);
+	await pause();
 	// A fall at each lip, where the creek's sheet ends: it leaves with the creek's own width, drops
 	// close to the rock under the lip and into the cloud. It lies past the water's edge, so the
 	// reflection leaves it out.
@@ -567,9 +578,12 @@ export default defineSketch(async (ctx) => {
 				}),
 			)
 		: [];
+	await pause();
 	const flora = await createFlora(ctx);
+	await pause();
 	// The bare garden has no crowns yet, so no leaves fall; the mist and the motes still drift.
 	const air = await createAir(ctx, [], wind.field);
+	await pause();
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
 	const fit = () => {
@@ -578,6 +592,7 @@ export default defineSketch(async (ctx) => {
 	};
 	fit();
 
+	await pause();
 	// The mood and the lens: from the address at the start, then from the HUD. The physical sky
 	// draws the real sun by day and the moon at night; Auto moves them across the sky.
 	const stage = createCreekStage(
@@ -602,6 +617,7 @@ export default defineSketch(async (ctx) => {
 	quality.onChange(() => {
 		fit();
 	});
+	await pause();
 	// The moods' own sky lights, which only dusk, dawn and golden hour turn up.
 	const moodSkies = createMoodSkies(scene);
 	/** Gives the scene a look: its fireflies, its air and its water's caustics. */
@@ -622,6 +638,7 @@ export default defineSketch(async (ctx) => {
 		// A fixed mood shows its own look, and Auto the look of the hour it starts from.
 		showLook(mood === 'Studio' ? STUDIO : moodMix(stage.hours, next));
 	};
+	await pause();
 	// The scene's controls: which effects its HUD offers, what each of its own does, and the state each
 	// starts in. The shared part, the sky, the fog, the environment light, the shadows and the lens,
 	// lives in `createShowcaseEffects`.

@@ -8,7 +8,7 @@
 // into is left out, so no pass crosses a crown.
 import { type LevelView, levelAt, levelDistances } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
-import { Noise, random } from '../../lib/procedural';
+import { Noise, type Parts, random, whole } from '../../lib/procedural';
 import { gardenPlaces, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
@@ -347,27 +347,35 @@ export interface Spot<Kind extends string = string> {
 	readonly width?: number;
 }
 
-/** The ground's measures that a rule reads, at one point. */
-interface Ground {
+/** A measure of the ground that a rule reads at one point, with the shade of the trees. */
+type Measure = (x: number, z: number, trees: readonly Spot[]) => number;
+
+const MEASURES = {
 	/** The distance from the water's edge, in meters. */
-	readonly water: number;
-	/** The rise over the run of the ground. */
-	readonly slope: number;
+	water: (x, z) => Math.max(0, Math.abs(z - streamZ(x)) - streamHalf(x)),
 	/** How deep in a crown's shade the point lies, from 0 in the open to 1 at a trunk. */
-	readonly shade: number;
+	shade: (x, z, trees) => {
+		let shade = 0;
+		for (const tree of trees) {
+			const across =
+				Math.hypot(x - tree.x, z - tree.z) / (SIZES[tree.kind as TreeKind].reach * tree.size);
+			shade = Math.max(shade, Math.min(1, Math.max(0, (1.05 - across) / 0.7)));
+		}
+		return shade;
+	},
 	/** A slow wave over the garden, from 0 to 1, whose crests gather a kind into patches. */
-	readonly patch: number;
+	patch: (x, z) => 0.5 + 0.5 * PATCHES.fbm2(x * 0.18, z * 0.18, 3),
 	/** The distance inside the rim, in meters. */
-	readonly rim: number;
+	rim: (x, z) => rimRadius(bearingOf(x, z)) - Math.hypot(x, z),
 	/** The ground's height over the water, in meters: the hill rises to about 5. */
-	readonly height: number;
-}
+	height: (x, z) => groundHeight(x, z) - WATER,
+} satisfies Record<string, Measure>;
 
 /**
  * A tolerance of one measure: no plant below `min` or above `max`, every plant from `best` to
  * `worst`, and fewer toward each end.
  */
-type Tolerance = readonly [keyof Ground, number, number, number, number];
+type Tolerance = readonly [keyof typeof MEASURES, number, number, number, number];
 
 /** A rule of the ground cover: what it places, how far apart, how large, and where. */
 interface Rule {
@@ -531,31 +539,6 @@ export function bare(x: number, z: number): boolean {
 	return stoneList.some((stone) => Math.hypot(x - stone.x, z - stone.z) < stone.r);
 }
 
-/** The ground's measures at a point, with the shade of the trees. */
-function groundAt(x: number, z: number, trees: readonly Spot[]): Ground {
-	const step = 0.5;
-	const slope =
-		Math.hypot(
-			groundHeight(x + step, z) - groundHeight(x - step, z),
-			groundHeight(x, z + step) - groundHeight(x, z - step),
-		) /
-		(2 * step);
-	let shade = 0;
-	for (const tree of trees) {
-		const across =
-			Math.hypot(x - tree.x, z - tree.z) / (SIZES[tree.kind as TreeKind].reach * tree.size);
-		shade = Math.max(shade, Math.min(1, Math.max(0, (1.05 - across) / 0.7)));
-	}
-	return {
-		water: Math.max(0, Math.abs(z - streamZ(x)) - streamHalf(x)),
-		slope,
-		shade,
-		patch: 0.5 + 0.5 * PATCHES.fbm2(x * 0.18, z * 0.18, 3),
-		rim: rimRadius(bearingOf(x, z)) - Math.hypot(x, z),
-		height: groundHeight(x, z) - WATER,
-	};
-}
-
 /** The camera's route as a list of places, finely enough that no bend slips between two points. */
 function routeSamples(): [number, number, number][] {
 	const route = routeTimeline(SHOTS);
@@ -647,6 +630,12 @@ export interface Valley {
 	readonly plants: readonly Spot<PlantKind>[];
 }
 
+/** The garden's models and walls, which no trunk stands in. */
+function gardenModels(): readonly { x: number; z: number; reach: number }[] {
+	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
+	return [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()];
+}
+
 /**
  * The nearest point to a tree's mapped place where its trunk stands on growing ground, clear of the
  * garden's models by its own reach, and where `fits` holds: the place itself when it does, else the
@@ -656,10 +645,9 @@ function growingNear(
 	x: number,
 	z: number,
 	trunk: number,
+	models: ReturnType<typeof gardenModels>,
 	fits: (x: number, z: number) => boolean,
 ): [number, number] | undefined {
-	const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
-	const models = [statue, gate, ...lanterns, ...rocks, ...ring, ...terraceStones()];
 	const clear = (px: number, pz: number) =>
 		!bare(px, pz) &&
 		models.every((m) => Math.hypot(px - m.x, pz - m.z) > m.reach + trunk) &&
@@ -682,6 +670,11 @@ function growingNear(
  * @returns The trees and the plants.
  */
 export function placeValley(): Valley {
+	return whole(valleyParts());
+}
+
+/** The work of {@link placeValley} in short parts. */
+export function* valleyParts(): Parts<Valley> {
 	const next = random(SEED);
 	const route = routeSamples();
 	const clearOfRoute = (spot: Spot) => {
@@ -701,6 +694,7 @@ export function placeValley(): Valley {
 	);
 	// Each maple stands at the nearest growing ground to its mapped place that keeps the camera's
 	// route clear, at its mapped width, or a little smaller where the route passes close.
+	const models = gardenModels();
 	const maples = MAPLE_SPOTS.flatMap(([, mx, mz, color, width]): Spot<TreeKind>[] => {
 		const yaw = next() * Math.PI * 2;
 		for (const share of [1, 0.9, 0.8, 0.7]) {
@@ -714,7 +708,7 @@ export function placeValley(): Valley {
 				size,
 				color,
 			});
-			const found = growingNear(mx, mz, TRUNK * size, (x, z) => clearOfRoute(at(x, z)));
+			const found = growingNear(mx, mz, TRUNK * size, models, (x, z) => clearOfRoute(at(x, z)));
 			if (found) return [at(found[0], found[1])];
 		}
 		return [];
@@ -723,13 +717,18 @@ export function placeValley(): Valley {
 	/** The rooms that the placed ground cover keeps, and the trunks, which nothing grows through. */
 	const taken: { x: number; z: number; r: number }[] = trees.map(({ x, z }) => ({ x, z, r: 0.8 }));
 	const plants: Spot<PlantKind>[] = [];
-	/** How well the ground at a point suits a rule, from 0 to 1, or 0 where nothing grows. */
-	const scoreAt = (rule: Rule, x: number, z: number): number => {
-		if (bare(x, z)) return 0;
-		const ground = groundAt(x, z, trees);
+	/**
+	 * True where the ground suits a rule better than `chance`, from 0 to 1. Each measure can only lower
+	 * the score, so a point that falls to its chance needs no further one, and the few points that stay
+	 * above it ask last whether anything grows there.
+	 */
+	const suits = (rule: Rule, x: number, z: number, chance: number): boolean => {
 		let score = 1;
-		for (const tolerance of rule.tolerances) score *= meets(ground[tolerance[0]], tolerance);
-		return score;
+		for (const tolerance of rule.tolerances) {
+			score *= meets(MEASURES[tolerance[0]](x, z, trees), tolerance);
+			if (score <= chance) return false;
+		}
+		return !bare(x, z);
 	};
 	/** Places a copy of a rule's kind where it keeps its room and misses the view and the route. */
 	const place = (rule: Rule, x: number, z: number, yaw: number, size: number): boolean => {
@@ -742,14 +741,14 @@ export function placeValley(): Valley {
 		return true;
 	};
 	for (const rule of RULES) {
-		for (let gx = -REACH; gx < REACH; gx += rule.spacing)
+		for (let gx = -REACH; gx < REACH; gx += rule.spacing) {
 			for (let gz = -REACH; gz < REACH; gz += rule.spacing) {
 				const x = gx + next() * rule.spacing;
 				const z = gz + next() * rule.spacing;
 				const chance = next();
 				const size = rule.scale[0] + (rule.scale[1] - rule.scale[0]) * next();
 				const yaw = next() * Math.PI * 2;
-				if (chance >= scoreAt(rule, x, z)) continue;
+				if (!suits(rule, x, z, chance)) continue;
 				if (!place(rule, x, z, yaw, size)) continue;
 				// The clump: copies that gather about this one, where the ground suits them too.
 				const [count, spread] = rule.clump;
@@ -760,9 +759,11 @@ export function placeValley(): Valley {
 					const cz = z + Math.sin(turn) * away;
 					const grown = size * (0.7 + 0.3 * next());
 					const cyaw = next() * Math.PI * 2;
-					if (next() < scoreAt(rule, cx, cz)) place(rule, cx, cz, cyaw, grown);
+					if (suits(rule, cx, cz, next())) place(rule, cx, cz, cyaw, grown);
 				}
 			}
+			yield;
+		}
 	}
 	return { trees, plants };
 }

@@ -3,6 +3,46 @@
 // on every run and its held frames stay the same. The generators run once, in a sketch's setup.
 import type { MeshArrays, SketchContext, Texture } from '@null3d/engine';
 
+/** Long work in parts. It stops after each part, so other work can have a turn between two parts. */
+export type Parts<T> = Generator<void, T, void>;
+
+/** Does all parts at once and returns the result. */
+export function whole<T>(parts: Parts<T>): T {
+	for (;;) {
+		const step = parts.next();
+		if (step.done) return step.value;
+	}
+}
+
+/** The milliseconds of work between two turns of the event loop. */
+const SLICE = 50;
+
+/**
+ * Makes a pause to ask for between two parts of long work. It returns a promise that gives the event
+ * loop a turn when the work since the last turn took a whole slice, and nothing before that.
+ */
+export function pauses(): () => Promise<void> | undefined {
+	let end = performance.now() + SLICE;
+	return () => {
+		if (performance.now() < end) return undefined;
+		// A timer gives every other task a turn. In an app, a message to a port of its own does not.
+		return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
+			end = performance.now() + SLICE;
+		});
+	};
+}
+
+/** Does the parts in short slices, so the page can answer the player while the work goes on. */
+export async function inTurns<T>(parts: Parts<T>): Promise<T> {
+	const pause = pauses();
+	for (;;) {
+		const step = parts.next();
+		if (step.done) return step.value;
+		const turn = pause();
+		if (turn) await turn;
+	}
+}
+
 /** A seeded generator of numbers from 0 to 1 (mulberry32). */
 export function random(seed: number): () => number {
 	let state = seed >>> 0;
@@ -144,8 +184,18 @@ export function textureSet(
 	textures: SketchContext['textures'],
 	size: number,
 	sample: (u: number, v: number, out: TexelSample) => void,
-	anisotropy = 8,
+	anisotropy?: number,
 ): TextureSet {
+	return whole(textureSetParts(textures, size, sample, anisotropy));
+}
+
+/** The work of {@link textureSet}, a row of texels in each part. */
+export function* textureSetParts(
+	textures: SketchContext['textures'],
+	size: number,
+	sample: (u: number, v: number, out: TexelSample) => void,
+	anisotropy = 8,
+): Parts<TextureSet> {
 	const texels = size * size;
 	const heights = new Float32Array(texels);
 	const color = new Uint8Array(texels * 4);
@@ -158,6 +208,7 @@ export function textureSet(
 		heights[i] = out.height;
 		color.set([byte(out.r), byte(out.g), byte(out.b), 255], i * 4);
 		packed.set([byte(out.occlusion), byte(out.roughness), 0, 255], i * 4);
+		if ((i + 1) % size === 0) yield;
 	}
 	// The normal from the slope of the height, across the texels on each side, which wrap around.
 	for (let i = 0; i < texels; i++) {
@@ -177,6 +228,7 @@ export function textureSet(
 			],
 			i * 4,
 		);
+		if (x === size - 1) yield;
 	}
 	const options = { width: size, height: size, wrap: 'repeat', mipmaps: true, anisotropy } as const;
 	return {
@@ -229,7 +281,12 @@ export function terrainEdge(quads: number): Uint32Array {
 }
 
 /** A square grid of quads that follows a height function, with a color at each vertex. */
-export function terrain({
+export function terrain(options: TerrainOptions): MeshArrays {
+	return whole(terrainParts(options));
+}
+
+/** The work of {@link terrain}, a row of vertices in each part. */
+export function* terrainParts({
 	size,
 	quads,
 	tile,
@@ -237,7 +294,7 @@ export function terrain({
 	color,
 	middle = 1,
 	outline,
-}: TerrainOptions): MeshArrays {
+}: TerrainOptions): Parts<MeshArrays> {
 	const row = quads + 1;
 	// A place from -1 to 1 across the grid: even for a middle of 1, denser in the middle below.
 	const pack = (s: number) => middle * s + (1 - middle) * s * s * s;
@@ -265,6 +322,7 @@ export function terrain({
 		positions.set([x, y, z], v * 3);
 		colors.set(rgb, v * 3);
 		uvs.set([x / tile, -z / tile], v * 2);
+		if (v % row === quads) yield;
 	}
 	// Two triangles per quad, counter-clockwise seen from above.
 	const indices = new Uint32Array(quads * quads * 6);

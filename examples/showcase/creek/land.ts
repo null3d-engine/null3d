@@ -5,8 +5,17 @@
 // patches, between shelves of bare rock, with darker moss in the hollows and gold lichen on the rock.
 // Everything that stands on the ground asks this module for its height, so the stones, the water
 // and the walls meet the ground where it is.
-import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
-import { Noise, type TexelSample, terrain, terrainEdge, textureSet } from '../../lib/procedural';
+import { type MeshArrays, math, type SketchContext, type Texture } from '@null3d/engine';
+import {
+	inTurns,
+	Noise,
+	type Parts,
+	type TexelSample,
+	terrainEdge,
+	terrainParts,
+	textureSetParts,
+	whole,
+} from '../../lib/procedural';
 
 /** The height of the water's surface. */
 export const WATER = 0;
@@ -738,11 +747,11 @@ const RAKE_BOX = { x: GRAVEL.from - 4, z: 4.5, size: GRAVEL.to - GRAVEL.from + 8
  * the distance across the band, which the long sweeps follow, and in alpha where the rings run.
  * Each phase is a smooth distance, so the map can be coarse and the shader draws the lines sharp.
  */
-function rakeMap(textures: SketchContext['textures']) {
+function* rakeMapParts(textures: SketchContext['textures']): Parts<Texture> {
 	const n = RAKE.texels;
 	const data = new Float32Array(n * n * 4);
 	const ringReach = RAKE.rings * RAKE.spacing;
-	for (let j = 0; j < n; j++)
+	for (let j = 0; j < n; j++) {
 		for (let i = 0; i < n; i++) {
 			const x = RAKE_BOX.x + ((i + 0.5) / n) * RAKE_BOX.size;
 			// Rows run from the bottom up, toward -z.
@@ -755,6 +764,8 @@ function rakeMap(textures: SketchContext['textures']) {
 			data[k + 2] = across;
 			data[k + 3] = ring < ringReach ? 1 : 0;
 		}
+		yield;
+	}
 	return textures.fromData({
 		width: n,
 		height: n,
@@ -819,9 +830,19 @@ export interface Land {
 	readonly rim: Float32Array;
 }
 
+/** The ground's arrays, and its rim's vertices in order up the bearings. */
+interface LandArrays extends Land {
+	readonly arrays: MeshArrays;
+}
+
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
-export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Array } {
-	const arrays = terrain({
+export function landArrays(quads: number): LandArrays {
+	return whole(landParts(quads));
+}
+
+/** The work of {@link landArrays} in short parts. */
+function* landParts(quads: number): Parts<LandArrays> {
+	const arrays = yield* terrainParts({
 		size: RIM * 2,
 		quads,
 		tile: TILE,
@@ -838,14 +859,18 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 	return { arrays, rim };
 }
 
-/** Makes the ground's mesh, whose detail grows with the preset, and its material. */
-export function createLand(
+/**
+ * Makes the ground's mesh, whose detail grows with the preset, and its material, in turns with other
+ * work.
+ */
+export async function createLand(
 	{ scene, geometry, materials, textures }: SketchContext,
 	quads: number,
 	textureSize: number,
-): Land {
-	const maps = textureSet(textures, textureSize, groundTexel);
-	const { arrays, rim } = landArrays(quads);
+): Promise<Land> {
+	const maps = await inTurns(textureSetParts(textures, textureSize, groundTexel));
+	const { arrays, rim } = await inTurns(landParts(quads));
+	const rake = await inTurns(rakeMapParts(textures));
 	scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
 		material: materials.shader({
@@ -862,7 +887,7 @@ export function createLand(
 				detail: maps.map,
 				detailNormal: maps.normalMap,
 				detailOrm: maps.metalnessRoughnessMap,
-				rake: rakeMap(textures),
+				rake,
 			},
 		}),
 		receiveShadows: true,
