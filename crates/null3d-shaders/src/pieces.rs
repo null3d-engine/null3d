@@ -176,79 +176,106 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
     text
 }
 
+/// The WGSL that a piece's build adds after an effect's own WGSL.
+#[derive(Default)]
+pub(crate) struct Glue {
+    /// The glue as the build adds it.
+    pub text: String,
+    /// The glue without the lines that it copies from the effect's WGSL, the values that the
+    /// private variables start from: the function that starts them has no body here. So it holds
+    /// only the names that the glue declares and uses as its own.
+    pub own: String,
+}
+
 /// The WGSL that a piece's build adds after an effect's own `source`: its loader, which reads the
 /// block at a slot, the private global that holds its uniforms, the function that starts the
 /// effect's private variables, and the run function. The run calls that function, fills the
 /// uniforms and calls the effect. An effect without private variables gets no such function. The
 /// build gives all of it the effect's prefix.
-pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> String {
-    let resets = private_resets(source);
-    let (start, call) = if resets.is_empty() {
-        (String::new(), String::new())
-    } else {
-        (
-            format!("\nfn {EFFECT_START}() {{\n{resets}}}\n"),
-            format!("    {EFFECT_START}();\n"),
-        )
+pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> Glue {
+    let tokens = crate::scan::tokenize(source);
+    let variables = private_variables(source, &tokens);
+    let glue = |resets: &str| {
+        let (start, call) = if variables.is_empty() {
+            (String::new(), String::new())
+        } else {
+            (
+                format!("\nfn {EFFECT_START}() {{\n{resets}}}\n"),
+                format!("    {EFFECT_START}();\n"),
+            )
+        };
+        match piece_loader {
+            Some(loader) => format!(
+                "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
+                struct_name = uniforms::STRUCT,
+                load = uniforms::EFFECT_PIECE_LOADER,
+            ),
+            None => format!(
+                "{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    return effect(input);\n}}\n"
+            ),
+        }
     };
-    match piece_loader {
-        Some(loader) => format!(
-            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
-            struct_name = uniforms::STRUCT,
-            load = uniforms::EFFECT_PIECE_LOADER,
-        ),
-        None => format!(
-            "{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    return effect(input);\n}}\n"
-        ),
+    Glue {
+        text: glue(&private_resets(source, &tokens, &variables)),
+        own: glue(""),
     }
 }
 
-/// WGSL lines that set each private variable that an effect's `source` declares to the value that
-/// it starts from: its first value, or else its type's zero value. The copies of one effect in a
-/// join share its items, its private variables among them, so each copy's run first runs these
-/// lines, and each copy then starts where a pass of its own starts. The preprocessor's lines that
-/// select a declaration select its line too.
-fn private_resets(source: &str) -> String {
-    let tokens = crate::scan::tokenize(source);
-    let mut conditions = conditional_lines(source, &tokens).into_iter().peekable();
-    // The preprocessor's open blocks, each with its lines so far: the line that opens it, and the
-    // line that starts each other branch.
-    let mut blocks: Vec<Vec<&str>> = Vec::new();
-    let mut resets = String::new();
+/// The private variables that `tokens` of `source` declare at module scope, each with the place of
+/// its `var`, its name, and the WGSL of the value that it starts from.
+fn private_variables<'a>(source: &'a str, tokens: &[Token<'a>]) -> Vec<(usize, &'a str, String)> {
+    let mut variables = Vec::new();
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate() {
         match token.text {
             "{" | "(" | "[" => depth += 1,
             "}" | ")" | "]" => depth = depth.saturating_sub(1),
-            "var" if depth == 0 => {
-                let Some((name, value)) = private_start(source, &tokens[index..]) else {
-                    continue;
-                };
-                while let Some((_, line, directive)) =
-                    conditions.next_if(|(at, _, _)| *at < token.start)
-                {
-                    match directive {
-                        Conditional::End => {
-                            blocks.pop();
-                        }
-                        Conditional::Branch => {
-                            if let Some(block) = blocks.last_mut() {
-                                block.push(line);
-                            }
-                        }
-                        Conditional::Open => blocks.push(vec![line]),
+            "var" if depth == 0 => variables.extend(
+                private_start(source, &tokens[index..])
+                    .map(|(name, value)| (token.start, name, value)),
+            ),
+            _ => {}
+        }
+    }
+    variables
+}
+
+/// WGSL lines that set each of an effect's private `variables` to the value that it starts from:
+/// its first value, or else its type's zero value. The copies of one effect in a join share its
+/// items, its private variables among them, so each copy's run first runs these lines, and each
+/// copy then starts where a pass of its own starts. The preprocessor's lines of `source` that
+/// select a declaration select its line too.
+fn private_resets<'a>(
+    source: &'a str,
+    tokens: &[Token<'a>],
+    variables: &[(usize, &str, String)],
+) -> String {
+    let mut conditions = conditional_lines(source, tokens).into_iter().peekable();
+    // The preprocessor's open blocks, each with its lines so far: the line that opens it, and the
+    // line that starts each other branch.
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    let mut resets = String::new();
+    for (start, name, value) in variables {
+        while let Some((_, line, directive)) = conditions.next_if(|(at, _, _)| at < start) {
+            match directive {
+                Conditional::End => {
+                    blocks.pop();
+                }
+                Conditional::Branch => {
+                    if let Some(block) = blocks.last_mut() {
+                        block.push(line);
                     }
                 }
-                for line in blocks.iter().flatten() {
-                    resets.push_str(line);
-                    resets.push('\n');
-                }
-                resets.push_str(&format!("    {name} = {value};\n"));
-                for _ in &blocks {
-                    resets.push_str("#endif\n");
-                }
+                Conditional::Open => blocks.push(vec![line]),
             }
-            _ => {}
+        }
+        for line in blocks.iter().flatten() {
+            resets.push_str(line);
+            resets.push('\n');
+        }
+        resets.push_str(&format!("    {name} = {value};\n"));
+        for _ in &blocks {
+            resets.push_str("#endif\n");
         }
     }
     resets
@@ -633,6 +660,12 @@ pub(crate) fn extract(
 mod tests {
     use super::*;
 
+    /// The lines that set the private variables of `source` to their start values.
+    fn resets(source: &str) -> String {
+        let tokens = crate::scan::tokenize(source);
+        private_resets(source, &tokens, &private_variables(source, &tokens))
+    }
+
     #[test]
     fn module_scope_names_take_the_prefix_and_fields_and_paths_do_not() {
         let source = "struct Uniforms { gain: f32, tint: vec3f }
@@ -663,7 +696,8 @@ fn effect(input: EffectInput) -> vec4f {
             Some(
                 "fn load_effect_piece_uniforms(slot: u32) -> Uniforms {\n    var u: Uniforms;\n    return u;\n}\n",
             ),
-        );
+        )
+        .text;
         let source = format!(
             "struct Uniforms {{ gain: f32 }}\nfn effect(input: EffectInput) -> vec4f {{ return input.color * uniforms.gain; }}\n{glue}"
         );
@@ -687,7 +721,7 @@ fn effect(input: EffectInput) -> vec4f {
         )
         .expect("the uniforms are valid")
         .expect("the effect has uniforms");
-        let glue = effect_glue(source, Some(&found.piece_loader));
+        let glue = effect_glue(source, Some(&found.piece_loader)).text;
         let tokens = crate::scan::tokenize(&glue);
         let own = declared_names(&tokens);
         let hosts: HashSet<&str> = [
@@ -741,7 +775,7 @@ fn effect(input: EffectInput) -> vec4f {
 }
 ";
         assert_eq!(
-            private_resets(source),
+            resets(source),
             "    calls = f32();
     tint = vec3f(0.5, 0.25, 1.0);
     m = mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
@@ -766,7 +800,7 @@ fn effect(input: EffectInput) -> vec4f {
 "
         );
         // The run's parameters hide no name of the effect in the function that sets the values.
-        let glue = effect_glue(source, None);
+        let glue = effect_glue(source, None).text;
         assert!(
             glue.starts_with("\nfn effect_piece_start() {\n    calls = f32();\n"),
             "{glue}"
@@ -776,7 +810,7 @@ fn effect(input: EffectInput) -> vec4f {
             "{glue}"
         );
         let plain = "fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n";
-        assert!(!effect_glue(plain, None).contains(EFFECT_START));
+        assert!(!effect_glue(plain, None).text.contains(EFFECT_START));
     }
 
     #[test]
@@ -793,14 +827,11 @@ fn effect(input: EffectInput) -> vec4f {
             .collect();
         assert!(leads.contains(&'\u{a0}') && leads.contains(&'\u{b}'));
         for lead in leads {
-            assert_eq!(private_resets(&source(lead)), selected, "{lead:?}");
+            assert_eq!(resets(&source(lead)), selected, "{lead:?}");
         }
         // The preprocessor does not skip a left-to-right mark, which WGSL reads as blank space,
         // so such a line is not one of the preprocessor's lines.
-        assert_eq!(
-            private_resets(&source('\u{200e}')),
-            "    n = 1.0;\n    n = 3.0;\n"
-        );
+        assert_eq!(resets(&source('\u{200e}')), "    n = 1.0;\n    n = 3.0;\n");
     }
 
     #[test]

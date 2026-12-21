@@ -607,10 +607,11 @@ pub(crate) fn import_statements(source: &str) -> Vec<ImportStatement> {
 /// loader of its uniforms, the bindings of its textures, or the glue and the hook's call of an
 /// effect's piece. The preprocessor puts an imported item in place of each later use of its name,
 /// in the added WGSL too, so no `#import` line of the user's WGSL can bind a name that the added
-/// WGSL uses.
+/// WGSL declares or reads at module scope.
 pub(crate) struct Added<'a> {
     /// The added WGSL that shares the names of the user's WGSL: an item that the user's WGSL
-    /// declares under a name that this WGSL declares takes its place.
+    /// declares under a name that this WGSL declares takes its place. It holds none of the text
+    /// that the build copies from the user's lines, whose names are the user's own.
     pub shared: String,
     /// The added WGSL that has names of its own, which only an import reaches.
     pub apart: &'a str,
@@ -625,9 +626,9 @@ impl Added<'_> {
     /// A problem for each name of the user's WGSL at `path`, `source`, that would take the place
     /// of a name of the added WGSL: a declaration that `own`, the WGSL that the build uses for the
     /// user's lines, keeps, of a name that the added WGSL declares or a template's item that it
-    /// uses, and each name that an `#import` line binds where the added WGSL uses it. A module of
-    /// the project that declares an imported item under that name gets a problem at its own line
-    /// too.
+    /// uses, and each name that an `#import` line binds where the added WGSL declares or reads it
+    /// at module scope. A module of the project that declares an imported item under that name
+    /// gets a problem at its own line too.
     pub fn clashes(
         &self,
         path: &str,
@@ -637,16 +638,9 @@ impl Added<'_> {
     ) -> Vec<Problem> {
         let what = self.what;
         let shared = tokenize(&self.shared);
-        let apart = tokenize(self.apart);
-        // Each name of the added WGSL but a field after `.`, which the preprocessor leaves as it is.
-        let used: HashSet<&str> = [&shared, &apart]
+        let used: HashSet<&str> = module_scope_names(&shared)
             .into_iter()
-            .flat_map(|tokens| {
-                tokens.iter().enumerate().filter(|&(index, token)| {
-                    token.kind == Kind::Ident && (index == 0 || tokens[index - 1].text != ".")
-                })
-            })
-            .map(|(_, token)| token.text)
+            .chain(module_scope_names(&tokenize(self.apart)))
             .collect();
         let mut taken = pieces::declared_names(&shared);
         taken.extend(
@@ -721,6 +715,103 @@ fn module_clash(
             "`{importer}` imports `{name}` from this module, and the build adds WGSL that uses that name to {what}. Give the item another name."
         ),
     ))
+}
+
+/// The names that `tokens` declare or read at module scope, which an `#import` line before them
+/// puts an imported item in place of. The preprocessor leaves a field after `.`, an attribute
+/// after `@` and a part of a path after `::` as they are. It gives a parameter or a local of a
+/// function the item's name together with each use of it, so where such a name is in scope it
+/// stays the function's own. A member that a struct declares is no item either. The preprocessor
+/// reads the letters of a number as a name too, such as the `u` of `0u`, in every scope.
+fn module_scope_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
+    let mut names = HashSet::new();
+    // The names that each open block of a function's body declares: the function's parameters for
+    // its outer block, then the locals so far.
+    let mut scopes: Vec<Vec<&str>> = Vec::new();
+    // The parameters of a function, from its `fn` to the brace that opens its body.
+    let mut head: Option<Vec<&str>> = None;
+    let mut parentheses = 0usize;
+    let mut in_struct = false;
+    // True from a `let`, `var` or `const` in a function's body to the name that it declares.
+    let mut declares = false;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.text {
+            "fn" if scopes.is_empty() => {
+                head = Some(Vec::new());
+                continue;
+            }
+            "let" | "var" | "const" if !scopes.is_empty() => {
+                declares = true;
+                continue;
+            }
+            "(" => parentheses += 1,
+            ")" => parentheses = parentheses.saturating_sub(1),
+            "{" => match head.take() {
+                Some(parameters) => scopes.push(parameters),
+                None if scopes.is_empty() => in_struct = true,
+                None => scopes.push(Vec::new()),
+            },
+            // A brace that closes no block of a function's body closes a struct's body.
+            "}" if scopes.pop().is_none() => in_struct = false,
+            _ => {}
+        }
+        if token.kind == Kind::Number {
+            names.extend(number_names(token.text));
+            continue;
+        }
+        if token.kind != Kind::Ident {
+            continue;
+        }
+        let before = index.checked_sub(1).map(|i| tokens[i].text);
+        let typed = tokens.get(index + 1).is_some_and(|next| next.text == ":");
+        if matches!(before, Some("." | "@" | "::")) || (in_struct && typed) {
+            continue;
+        }
+        if let Some(parameters) = &mut head
+            && parentheses == 1
+            && typed
+        {
+            parameters.push(token.text);
+            continue;
+        }
+        if declares {
+            // `var<function>` names its address space before its name.
+            if before != Some("<") {
+                declares = false;
+                if let Some(scope) = scopes.last_mut() {
+                    scope.push(token.text);
+                }
+            }
+            continue;
+        }
+        if !scopes.iter().flatten().any(|local| *local == token.text) {
+            names.insert(token.text);
+        }
+    }
+    names
+}
+
+/// The names that the preprocessor reads in the number `text`: each run of letters, digits and
+/// underscores from a letter, such as the `u` of `0u` or the `x1F` of `0x1F`, but for one right
+/// after a `.`, where it reads no name.
+fn number_names(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut names = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_alphabetic() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
+            at += 1;
+        }
+        if start == 0 || bytes[start - 1] != b'.' {
+            names.push(&text[start..at]);
+        }
+    }
+    names
 }
 
 /// True when the preprocessor reads `line`, with its comments taken out, as the start of an

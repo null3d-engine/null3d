@@ -247,7 +247,7 @@ fn source_problems(
 /// apart.
 struct PieceWgsl {
     prefix: String,
-    glue: String,
+    glue: pieces::Glue,
     hook: String,
 }
 
@@ -258,7 +258,7 @@ impl PieceWgsl {
         let prefix = pieces::prefix_of(&format!("{source}{modules}"));
         Self {
             glue: if curve {
-                String::new()
+                pieces::Glue::default()
             } else {
                 pieces::effect_glue(source, piece_loader)
             },
@@ -397,7 +397,7 @@ impl Compiler {
         let mut shared = format!("{inserted}{loader}{bindings}");
         let mut host_items = vec![uniforms::EFFECT_VALUE];
         if let Some(piece) = &piece {
-            shared.push_str(&piece.glue);
+            shared.push_str(&piece.glue.own);
             host_items.extend(pieces::HOST_ITEMS);
         }
         let added = Added {
@@ -495,7 +495,10 @@ impl Compiler {
         curve: bool,
         depth: bool,
     ) -> Result<EffectPieces, BuildError> {
-        let own = pieces::prefixed(&format!("{}{}", effect.source, wgsl.glue), &wgsl.prefix);
+        let own = pieces::prefixed(
+            &format!("{}{}", effect.source, wgsl.glue.text),
+            &wgsl.prefix,
+        );
         let added = format!("{own}{}", wgsl.hook);
         let run = if curve {
             format!("{}{TONE_CURVE}", wgsl.prefix)

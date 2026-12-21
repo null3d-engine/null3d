@@ -734,6 +734,151 @@ fn surface(input: SurfaceInput) -> Surface {
     assert!(paths_holding(&built.variants, VALUES_MARK).is_empty());
 }
 
+/// A module of the project with items named like a parameter or a local of the WGSL that the build
+/// adds, and like an item that the same added function reads at module scope: the hook of the final
+/// pass takes `color` and is `effect_piece_curve`, the loader of an effect's piece takes `slot` and
+/// calls `effect_value_at`, and the loader of a material takes `id`, keeps a value in `v0` and
+/// calls `custom_value` with numbers such as `0u`, whose `u` the preprocessor reads as a name.
+const LOCALS: &str = "#define_import_path site::locals
+
+fn color(c: vec3f) -> vec3f {
+    return c * 0.71875;
+}
+
+fn slot(x: f32) -> f32 {
+    return x * 0.59375;
+}
+
+fn id(x: f32) -> f32 {
+    return x * 0.40625;
+}
+
+fn effect_piece_curve(c: vec3f) -> vec3f {
+    return c;
+}
+
+fn effect_value_at(at: u32, part: u32) -> vec4f {
+    return vec4f(0.3125);
+}
+
+fn custom_value(at: u32, k: u32) -> vec4f {
+    return vec4f(0.3125);
+}
+
+fn u(x: f32) -> f32 {
+    return x;
+}
+
+fn v0(x: f32) -> f32 {
+    return x * 0.28125;
+}
+";
+
+/// The preprocessor gives a parameter or a local of the added WGSL the imported item's name
+/// together with each of its uses, so an import under such a name changes nothing there: it
+/// builds, and each path calls the module's function. An import of an item that the same added
+/// function reads at module scope would put the module's item in its place, so it gets a problem
+/// at the import line and at the module's line. So does an import of `u`, which the preprocessor
+/// reads in the loader's numbers, such as `0u`. Both ways that the problem gives to import the
+/// item build.
+#[test]
+fn an_import_named_like_a_parameter_or_a_local_of_the_added_wgsl_builds_and_its_items_do_not() {
+    const MODULE: &str = "shaders/locals.wgsl";
+    const EFFECT: &str = "src/grade.wgsl";
+    const MATERIAL: &str = "src/wall.wgsl";
+    // Each kind of WGSL, with `@` where it calls the imported function.
+    let curve = "fn toneCurve(c: vec3f) -> vec3f {\n    return @(c);\n}\n";
+    let effect_with = |call: &str| {
+        format!(
+            "struct Uniforms {{ gain: f32 }}\nfn effect(input: EffectInput) -> vec4f {{\n    return input.color * {call};\n}}\n"
+        )
+    };
+    let material_with = |call: &str| {
+        format!(
+            "struct Uniforms {{ gain: f32 }}\nfn surface(input: SurfaceInput) -> Surface {{\n    var s = defaultSurface(input);\n    s.roughness = {call};\n    return s;\n}}\n"
+        )
+    };
+    let mut compiler = compiler();
+    let mut build = |source: &str, file: &str| {
+        let modules = vec![module(MODULE, LOCALS)];
+        if file == MATERIAL {
+            material(&mut compiler, source, modules).map(|built| built.variants)
+        } else {
+            effect(source, modules).map(|built| built.variants)
+        }
+    };
+    let parameters = [
+        (curve.to_owned(), "color", "0.71875", EFFECT),
+        (effect_with("@(uniforms.gain)"), "slot", "0.59375", EFFECT),
+        (material_with("@(material.gain)"), "id", "0.40625", MATERIAL),
+        (material_with("@(material.gain)"), "v0", "0.28125", MATERIAL),
+    ];
+    // What each case gives that it should not, so that one run lists every case that fails.
+    let wrongs: Vec<String> = parameters
+        .iter()
+        .filter_map(|(body, name, mark, file)| {
+            let source = format!(
+                "#import site::locals::{{{name}}}\n{}",
+                body.replace('@', name)
+            );
+            match build(&source, file) {
+                Ok(built) if paths_holding(&built, mark) == ["WebGPU", "WebGL2"] => None,
+                Ok(built) => Some(format!(
+                    "{source}builds, and only {:?} call the module",
+                    paths_holding(&built, mark)
+                )),
+                Err(error) => Some(format!("{source}{error}")),
+            }
+        })
+        .collect();
+    assert!(wrongs.is_empty(), "{}", wrongs.join("\n\n"));
+    let items = [
+        (curve.to_owned(), "effect_piece_curve", 15, EFFECT),
+        (
+            effect_with("uniforms.gain * @(0u, 0u).x"),
+            "effect_value_at",
+            19,
+            EFFECT,
+        ),
+        (
+            material_with("material.gain * @(0u, 0u).x"),
+            "custom_value",
+            23,
+            MATERIAL,
+        ),
+        (material_with("@(material.gain)"), "u", 27, MATERIAL),
+    ];
+    for (body, name, line, file) in &items {
+        let source = format!(
+            "#import site::locals::{{{name}}}\n{}",
+            body.replace('@', name)
+        );
+        let error = build(&source, file).expect_err("the import should fail");
+        assert_eq!(
+            places(&error),
+            [(*file, 1), (MODULE, *line)],
+            "{source}{error}"
+        );
+        assert!(
+            error.problems[0]
+                .message
+                .contains("an `#import` line cannot bind"),
+            "{error}"
+        );
+        let renamed = format!(
+            "#import site::locals::{{{name} as renamed}}\n{}",
+            body.replace('@', "renamed")
+        );
+        let qualified = format!(
+            "#import site::locals\n{}",
+            body.replace('@', &format!("locals::{name}"))
+        );
+        for advised in [renamed, qualified] {
+            build(&advised, file).unwrap_or_else(|error| panic!("{advised}{error}"));
+        }
+    }
+}
+
 /// One compiler serves every request, so a request sees its own modules alone: an edit of a
 /// module takes effect, and a request without modules finds none.
 #[test]

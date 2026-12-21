@@ -94,7 +94,9 @@ An effect that calls one of the depth functions reads the scene's depth on every
 
 Effects import from the shader library as materials do, such as `#import null3d::noise::{random2}`. Do not declare `uniforms`, or a name that starts with `effect`: the engine's effect template uses them.
 
-The engine adds WGSL after an effect or a tone curve: the uniforms' loader, the textures' bindings and the code that joins effects. An `#import` line cannot bind a name that this WGSL uses, such as `effect_value`, `effect_value_at`, `custom_texture_layers` or `EffectInput`. The build gives an error at the import line, and at the line of your module that declares the item. Import the item under another name with `as`, or import its module and call the item by the module's name, such as `reader::effect_value`.
+The engine adds WGSL after an effect or a tone curve: the uniforms' loader, the textures' bindings and the code that joins effects. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `effect_value`, `effect_value_at`, `custom_texture_layers` or `EffectInput`. The build gives an error at the import line, and at the line of your module that declares the item. Import the item under another name with `as`, or import its module and call the item by the module's name, such as `reader::effect_value`.
+
+The names of the parameters of the added WGSL, such as `slot` or `color`, stay free for your imports.
 
 ### Uniforms
 
