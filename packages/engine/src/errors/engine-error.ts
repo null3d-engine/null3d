@@ -13,13 +13,7 @@
 // The docs address, the message's form and the mark live in engine-error-core.ts, which code that
 // may not load the fixes, such as a simulation's math, throws its errors from.
 
-import {
-	DOCS_BASE,
-	ENGINE_ERROR,
-	ERROR_DETAIL,
-	messageFor,
-	type WithDetail,
-} from './engine-error-core';
+import { DOCS_BASE, ENGINE_ERROR, keepDetail, messageFor } from './engine-error-core';
 import type { ErrorCode, ErrorFixes } from './fixes';
 
 /** The key of the thread's table of fixes on its global object. */
@@ -118,7 +112,7 @@ export class EngineError extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
-		(this as WithDetail)[ERROR_DETAIL] = detail;
+		keepDetail(this, detail);
 		// A message without the text of the fixes waits for the file, which loads now. A signal
 		// that a page never reports, such as a promise that a stop settles, passes false so that a
 		// page which throws nothing downloads no fixes.

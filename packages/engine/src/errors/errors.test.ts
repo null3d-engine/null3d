@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
+import { inspect } from 'node:util';
 import { LEVELS_MAX } from '../generated/core';
 import { failureError, startError } from '../page/engine';
 import { checkNumber, checkVector, DEV } from './checks';
 import { ERRORS } from './codes';
 import { type CoreErrors, coreFailure } from './core-failure';
 import { EngineError, isErrorCode, setErrorFixes } from './engine-error';
+import { EngineErrorWithFix, ERROR_DETAIL, type WithDetail } from './engine-error-core';
 import { ERROR_FIXES, type ErrorCode, type ErrorFixes } from './fixes';
 import { WARNINGS } from './warnings';
 
@@ -90,6 +92,21 @@ describe('EngineError', () => {
 		});
 		const values: unknown[] = [lookalike, { name: 'EngineError', code: 'E1108' }, null, 'E1108'];
 		for (const value of values) expect(value instanceof EngineError).toBe(false);
+	});
+
+	it('keeps its detail for a quote, out of a printed error and a copy of the error', () => {
+		const errors = [
+			new EngineError('E1109', 'texture upload stalled.', false),
+			new EngineErrorWithFix('E1213', 'the option is out of range.', 'Pass a value in range.'),
+		];
+		expect(errors.map((error) => (error as WithDetail)[ERROR_DETAIL])).toEqual([
+			'texture upload stalled.',
+			'the option is out of range.',
+		]);
+		for (const error of errors) {
+			expect(Object.getOwnPropertySymbols({ ...error })).toEqual([]);
+			expect(inspect(error)).not.toContain('null3d.errorDetail');
+		}
 	});
 
 	it('keeps the usual check for a subclass', () => {
