@@ -15,6 +15,29 @@ export const DOCS_BASE = 'https://github.com/null3d-engine/null3d/blob/generated
 /** The mark that every engine error carries, which every copy of EngineError reads. */
 export const ENGINE_ERROR = Symbol.for('null3d.engineError');
 
+/**
+ * The key of the detail that an engine error was made with, which another error's message quotes
+ * without the fix and the docs link.
+ */
+export const ERROR_DETAIL = Symbol.for('null3d.errorDetail');
+
+/** An error that may hold, under its key, the detail that it was made with. */
+export type WithDetail = { [ERROR_DETAIL]?: unknown };
+
+/**
+ * The descriptor of an error's detail, which every error shares. The field is not enumerable, so
+ * a printed error and a copy of an error leave the detail out, and no error makes an object for it.
+ * It stays writable and configurable, so a second write replaces the detail and never throws.
+ */
+const DETAIL: PropertyDescriptor = { value: undefined, writable: true, configurable: true };
+
+/** Keeps `detail` on `error` under its key, as a field that is not enumerable. */
+export function keepDetail(error: Error, detail: string): void {
+	DETAIL.value = detail;
+	Object.defineProperty(error, ERROR_DETAIL, DETAIL);
+	DETAIL.value = undefined;
+}
+
 /** Texts an error's message: its code and detail, the code's fix once loaded, and its docs page. */
 export function messageFor(code: ErrorCode, detail: string, fix: string | undefined): string {
 	// A message that came from another thread may hold its fix already.
@@ -38,6 +61,7 @@ export class EngineErrorWithFix extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
+		keepDetail(this, detail);
 	}
 
 	/** Marks the error as an engine error. */

@@ -44,9 +44,11 @@ A progressive texture's full chain follows its reduced first map, so the promise
 
 Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
-It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running. The uploads finish when memory frees.
+It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running, and the uploads finish when memory frees. The rejection comes at once, also while the preset check runs.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
+
+When work that the sketch named fails during the setup, the check before play draws the first frame and ends with no result.
 
 ### Wait for the whole scene
 
@@ -54,7 +56,7 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 
 `engine.sceneBuilt` resolves at the same point without waiting for the preset check. It takes the `data-null3d-scene-built` readiness mark.
 
-Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects as `engine.settled` does.
+Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects for the same failures as `engine.settled`, at once, also while the check runs.
 
 With `presetCheck: 'first-run'`, the calibration of a scene that names later work begins at this point. A game that hides its loader here starts the [calibration](../concepts/quality-presets.md#the-view-to-calibrate-with) itself.
 
@@ -63,11 +65,24 @@ Await `engine.settled` to hold a loading screen until nothing on the screen chan
 ```ts
 // main.ts: the loading screen covers the whole load
 const engine = await createEngine(canvas, { sketch: './sketch.ts' });
-await engine.settled;
+try {
+  await engine.settled;
+} catch (error) {
+  // The scene misses a part, or the engine stopped
+  showMessage(error instanceof Error ? error.message : String(error));
+}
 loader.remove();
 ```
 
 It does not wait for a model's levels that load as the camera comes close, which may never load, or for a still camera's frames to blend. A held frame settles with the first frame, and a replay with its last frame. It resolves once per start: a load after it, or a scene that `swapScene` brings in, does not reopen it. It rejects as `engine.texturesResident` does.
+
+It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` before the scene settled rejects. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure.
+
+`onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. For work that fails during the setup, both come when the setup ends. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
+
+A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule.
+
+After a stall, the engine can still find the scene settled once memory frees. The canvas then takes the two readiness marks, though `engine.sceneBuilt` and `engine.settled` stay rejected. A calibration that the game starts after that measures the scene.
 
 The quiet time counts the sketch's own clock, so a paused engine, or a page in a hidden tab, does not settle until it runs again. A promise given to `settleAfter` that never ends holds the signal for good. A page that must show its scene in the end can stop waiting after a limit of its own, and show what is drawn then.
 
@@ -325,7 +340,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `onProgress` | None | Reports each stage of the start, and a download stage's bytes |
 | `sketchData` | None | Start data that the sketch's setup reads as `ctx.data`, before the first frame and in hold mode. It takes plain JSON data, up to 64 KiB as JSON, and another value fails with [E1213](../errors/E1213.md). A recording keeps it: [Start data](page.md#start-data) |
 | `onSketchMessage` | None | Receives the sketch's messages from the start of its setup: [Messages](page.md) |
-| `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs: [The running engine](#the-running-engine) |
+| `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs, and the failure of work that the sketch named with `ctx.engine.settleAfter`: [The running engine](#the-running-engine) |
 | `debug` | None | The debug view and light-map switches that a development build starts with, before the sketch's setup: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. The `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=` switches win over the fields that they set, and a release build ignores the option: [The debug start option](debug.md#the-debug-start-option) |
 | `onWorkerRetry` | None | Called when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
 | `signal` | None | Cancels the start |
@@ -412,7 +427,8 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 - A page may start again once after E1404, whose cause can pass. E1438 and E1424 are deterministic: a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
 - `onStop(handler)` calls the handler once, when the engine stops drawing for good. That happens as `destroy()` begins, or at a failure after which it draws no new frames. At such a failure, the `onFailure` handlers hear it first.
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
-- `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start.
+- `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. It also receives the failure of work that the sketch named with [`ctx.engine.settleAfter`](sketch.md#the-engine-field). The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`.
+- Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start. A handler that throws reaches the console, and the other handlers and the engine go on.
 - `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again.
 
 ### Failures after the start

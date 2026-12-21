@@ -286,6 +286,11 @@ describe('the overlay when the scene cannot settle', () => {
 		expect(settleFailure('E1109', false)).toBe('show');
 	});
 
+	it('named work that fails shows the drawn scene without its part', () => {
+		expect(settleFailure('E1448', true)).toBe('show');
+		expect(settleFailure('E1448', false)).toBe('show');
+	});
+
 	it("a stop that no failure caused is the page's own, so the overlay ignores it", () => {
 		expect(settleFailure('E1420', true)).toBe('ignore');
 		expect(settleFailure('E1420', false)).toBe('ignore');

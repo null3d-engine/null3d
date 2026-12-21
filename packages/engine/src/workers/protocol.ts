@@ -328,6 +328,10 @@ export type WorkerReply =
 	/** The scene is built, without waiting for the preset check. */
 	| { type: 'built' }
 	| { type: 'settled' }
+	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */
+	| { type: 'work-failed'; detail: string }
+	/** The settled signal fails, with the first failure of the scene's settling that came before. */
+	| { type: 'settled-failed' }
 	/**
 	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
 	 * one that waits for the scene to settle, and tests nothing yet.

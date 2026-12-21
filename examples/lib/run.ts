@@ -137,23 +137,27 @@ const MAX_EARLY_MESSAGES = 256;
  * scene has settled, and the overlay covers it.
  */
 const SETTLE_LIMIT = 30_000;
-/** The codes of a texture stall, and of a stop that no failure caused, which `engine.settled` rejects with. */
-const STALL_CODE = 'E1109';
+/**
+ * The codes that `engine.settled` rejects with while the engine draws on: a texture stall, and work
+ * that the sketch named and that failed.
+ */
+const DRAWS_ON_CODES: readonly (string | undefined)[] = ['E1109', 'E1448'];
+/** The code that `engine.settled` rejects with for a stop that no failure caused. */
 const STOP_CODE = 'E1420';
 
 /**
  * What the loading overlay does when `engine.settled` rejects with the error code `code`, given
- * whether the first frame has drawn. A texture that stalls for engine memory leaves the engine
- * drawing though the scene may never settle, so the overlay shows the scene once it has a first
- * frame. A stop that no failure caused is the page's own, and a failure before the first frame
- * shows through the first frame's own handler, so the overlay ignores both. A failure after the
- * first frame stops a drawn scene, so the overlay comes back to say why.
+ * whether the first frame has drawn. A texture that stalls for engine memory, or named work that
+ * fails, leaves the engine drawing though the scene misses a part, so the overlay shows the scene
+ * once it has a first frame. A stop that no failure caused is the page's own, and a failure before
+ * the first frame shows through the first frame's own handler, so the overlay ignores both. A
+ * failure after the first frame stops a drawn scene, so the overlay comes back to say why.
  */
 export function settleFailure(
 	code: string | undefined,
 	firstFrame: boolean,
 ): 'show' | 'ignore' | 'fail' {
-	if (code === STALL_CODE) return 'show';
+	if (DRAWS_ON_CODES.includes(code)) return 'show';
 	if (code === STOP_CODE || !firstFrame) return 'ignore';
 	return 'fail';
 }

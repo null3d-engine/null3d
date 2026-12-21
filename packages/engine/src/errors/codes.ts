@@ -440,7 +440,7 @@ const DOCS = {
 	E1408: {
 		title: 'Hold failed',
 		cause:
-			'The sketch or the engine failed in hold mode, before the engine read the held frame back. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
+			'The sketch or the engine failed in hold mode, before the engine read the held frame back. Work that the sketch named with `ctx.engine.settleAfter` and that rejected stops it too. A live engine logs an error in the sketch and carries on. Hold mode stops at the first one, so a test fails at once.',
 		example:
 			'E1408: hold mode stopped at 0.75 seconds, in frame 46: TypeError: player is undefined.',
 	},
@@ -660,6 +660,14 @@ const DOCS = {
 		example:
 			'E1439: the scene\'s lighting check found W1446: the mesh "Lamp" (slot 12) with the material "Brass" draws black: no light reaches it. Its material is a metal, so it takes nothing from its light map, and no environment, probe or scene light reaches it. Give it an environment or a probe with an envIntensity above 0, a scene light that reaches it, a light map on a material with a diffuse color, or an emissive or unlit material.',
 		see: ['api/scene', 'api/sketch'],
+	},
+	E1448: {
+		title: 'Named work failed',
+		cause:
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
+		example:
+			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
+		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],
 	},
 	E1501: {
 		title: 'Render space full',
