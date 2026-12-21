@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { fromHex, fromHsl } from '../math/color';
-import { F32_MAX } from '../math/hex';
+import { F32_LIMIT } from '../math/hex';
 import { create } from '../math/vec3';
 import { BRIGHTEST, isComponent, linearColor, writeHexColor, writeLinearColor } from './color';
 
@@ -66,17 +66,17 @@ describe('linearColor', () => {
 
 	it('takes any component from 0 to the largest 32-bit float, and says so', () => {
 		const largest = Math.fround(3.4e38);
-		expect(linearColor([0.5, 1e30, largest], 'set', F32_MAX)).toEqual([0.5, 1e30, largest]);
+		expect(linearColor([0.5, 1e30, largest], 'set', F32_LIMIT)).toEqual([0.5, 1e30, largest]);
 		// A larger number is finite here but infinite in the 32-bit rows that carry it to the GPU.
 		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
 		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, 1e39])
-			expect(() => linearColor([0, bad, 0], 'set', F32_MAX)).toThrow(
+			expect(() => linearColor([0, bad, 0], 'set', F32_LIMIT)).toThrow(
 				'Its linear components run from 0 to the largest 32-bit float.',
 			);
 	});
 
 	it('refuses a component that is not a number, which a comparison would convert', () => {
-		for (const most of [1, BRIGHTEST, F32_MAX])
+		for (const most of [1, BRIGHTEST, F32_LIMIT])
 			for (const bad of [null, '0.5', true, [0.5]])
 				expect(() => linearColor([0, bad, 0] as never, 'setFog', most)).toThrow('E1204');
 	});

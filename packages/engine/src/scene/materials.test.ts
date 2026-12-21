@@ -122,7 +122,7 @@ import {
 	VERTEX_UV0,
 } from '../generated/gpu';
 import { fromHex } from '../math/color';
-import { F32_MAX } from '../math/hex';
+import { F32_LIMIT, fitsF32 } from '../math/hex';
 import type { CoreGlue } from '../shared/core';
 import type { CustomShader } from '../shared/images';
 import { BRIGHTEST, type ColorInput } from './color';
@@ -653,7 +653,7 @@ describe('Material.set', () => {
 		paint.writeUniform('emissiveIntensity', 1e39);
 		expect(table[0]?.[MATERIAL_PARAM_IRIDESCENCE_IOR]).toBe(1);
 		expect(table[0]?.[MATERIAL_PARAM_ANISOTROPY_ROTATION]).toBe(-0.5);
-		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(F32_MAX);
+		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(F32_LIMIT);
 	});
 
 	test('refuses each number of a pair, a transform, a scale or a depth bias past the largest 32-bit float with E1108, and one that is not finite with E1203', () => {
@@ -705,6 +705,59 @@ describe('Material.set', () => {
 			'E1108: materials.standard.set() got the uvTransform repeat 1e+39, outside minus the largest 32-bit float to the largest 32-bit float, about 3.4e38.',
 		);
 		expect(table.map((row) => [...row])).toEqual(before);
+	});
+
+	test('takes a number that rounds to the largest 32-bit float, and refuses one that becomes infinity, through every call', () => {
+		// Rust and numpy print the largest 32-bit float as the first, and C's FLT_MAX is the second.
+		const printed = [3.4028235e38, 3.40282347e38];
+		// The next number after the limit, the least one past it.
+		const bits = new Float64Array([F32_LIMIT]);
+		const words = new BigInt64Array(bits.buffer);
+		words[0] = (words[0] as bigint) + 1n;
+		const past = bits[0] as number;
+		for (const value of [...printed, F32_LIMIT, past, 1e39, Number.NaN, Number.POSITIVE_INFINITY])
+			for (const signed of [value, -value])
+				expect(fitsF32(signed)).toBe(Number.isFinite(Math.fround(signed)));
+		expect(Math.fround(F32_LIMIT)).toBe(Math.fround(printed[0] as number));
+		const { table, materials } = fakeCore();
+		for (const most of printed) {
+			const paint = materials.standard({
+				emissiveIntensity: most,
+				anisotropyRotation: -most,
+				iridescenceThicknessRange: [0, most],
+				attenuationDistance: most,
+				uvTransform: { repeat: [most, 1] },
+				specularColor: [0, most, 0],
+			});
+			paint.set({ ior: most, specularColor: [most, 0, 0] });
+			paint.setUniform('emissiveIntensity', most);
+			paint.setUniform('specularColor', [0, 0, most]);
+			const at = MATERIAL_PARAM_SPECULAR_COLOR;
+			expect(table.at(-1)?.slice(at, at + 3)).toEqual([0, 0, most]);
+		}
+		const paint = materials.standard();
+		for (const call of [
+			() => materials.standard({ emissiveIntensity: past }),
+			() => paint.set({ uvTransform: { repeat: [past, 1] } }),
+			() => paint.set({ attenuationDistance: past }),
+			() => paint.setUniform('anisotropyRotation', -past),
+		])
+			expect(thrown(call).code).toBe('E1108');
+		expect(thrown(() => paint.set({ specularColor: [0, past, 0] })).code).toBe('E1204');
+	});
+
+	test("refuses a decal's angle outside 0 to π, and says so", () => {
+		const { materials } = fakeCore();
+		const sticker = materials.decal({ angleFade: [0, Math.PI] });
+		sticker.set({ angleFade: [Math.PI, Math.PI] });
+		for (const [fade, bad] of [
+			[[0, 4], 4],
+			[[-1, 1], -1],
+			[[0, 1e39], 1e39],
+		] as const)
+			expect(thrown(() => sticker.set({ angleFade: fade })).message).toStartWith(
+				`E1108: materials.decal.set() got the angleFade ${bad}, outside 0 to π.`,
+			);
 	});
 
 	test('passes the features that the material fixes when it is created', () => {
@@ -2547,12 +2600,21 @@ describe('uniforms of materials.shader', () => {
 				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers.',
 			],
 			['speeed', 2, 'got speeed, which it does not take'],
+			['speed', 1e39, 'got 1e+39 for the f32 uniform speed; it takes a number.'],
+			[
+				'scale',
+				[1, -1e39],
+				'got [1,-1e+39] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
 		] as const) {
 			const error = thrown(() => water.setUniform(name as never, value as never));
 			expect(error.code).toBe('E1216');
 			expect(error.message).toStartWith(`E1216: materials.shader.setUniform() ${message}`);
 		}
 		expect(custom[0]).toEqual(before);
+		// A number that rounds to the largest 32-bit float stays finite on the GPU.
+		water.setUniform('speed', -3.4028235e38);
+		water.setUniform('scale', [3.4028235e38, 1]);
 	});
 
 	test('checks every value before it changes any', () => {
@@ -2566,6 +2628,7 @@ describe('uniforms of materials.shader', () => {
 			],
 			[{ speed: 'fast' }, 'got "fast" for the f32 uniform speed; it takes a number.'],
 			[{ count: 2.5 }, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
+			[{ speed: -1e39 }, 'got -1e+39 for the f32 uniform speed; it takes a number.'],
 			[
 				{ scale: [1, 2, 3] },
 				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',

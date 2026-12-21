@@ -678,6 +678,11 @@ describe('render passes', () => {
 		const update = calls[1] as [string, number, number[]];
 		expect([update[0], update[1], update[2].slice(0, 2)]).toEqual(['compute-values', 1, [1, 3]]);
 		expect(thrown(() => render.setPassUniform(pass, 'time', 1)).code).toBe('E1220');
+		for (const value of [Number.NaN, 1e39, -1e39])
+			expect(thrown(() => render.setPassUniforms(pass, [0, value])).message).toContain(
+				`got the value ${value} at 1; values are numbers that stay finite as 32-bit floats.`,
+			);
+		render.setPassUniforms(pass, [3.4028235e38, -3.4028235e38]);
 	});
 
 	it('dispatches the workgroup counts that a compute pass gives', () => {

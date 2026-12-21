@@ -5,11 +5,18 @@
 import { EngineError } from '../errors/engine-error';
 
 /**
- * The largest 32-bit float. The core, the material rows and the track values keep numbers in 32
- * bits, so a larger number would reach them as infinity. A number with no other upper limit, such
- * as a component of a specular color, stops here.
+ * The largest number that stays finite as a 32-bit float, about 3.4e38. The core, the material
+ * rows and the track values keep numbers in 32 bits. A number a little past the largest 32-bit
+ * float rounds to that float there, and only a number past this one becomes infinity. A number with
+ * no other upper limit, such as a component of a specular color, stops here, so a check compares
+ * against it and calls nothing.
  */
-export const F32_MAX = 3.4028234663852886e38;
+export const F32_LIMIT = 3.4028235677973362e38;
+
+/** True for a number that stays finite as a 32-bit float, on either side. NaN is false. */
+export function fitsF32(value: number): boolean {
+	return value >= -F32_LIMIT && value <= F32_LIMIT;
+}
 
 /**
  * The error E1204 for a color that `call` cannot read. `most` is the most that each linear component
@@ -19,7 +26,7 @@ export function invalidColor(color: unknown, call: string, most?: number): Engin
 	const range =
 		most === undefined
 			? ''
-			: most === F32_MAX
+			: most === F32_LIMIT
 				? ' Its linear components run from 0 to the largest 32-bit float.'
 				: ` Its linear components run from 0 to ${most}.`;
 	return new EngineError('E1204', `${call}() got the color ${JSON.stringify(color)}.${range}`);

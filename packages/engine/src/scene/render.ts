@@ -14,6 +14,7 @@ import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { FORMAT_R32_FLOAT, FORMAT_RGBA8_UNORM, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
+import { F32_LIMIT } from '../math/hex';
 import { BRIGHTEST, type ColorInput, linearColor } from './color';
 import {
 	type CompiledEffect,
@@ -1556,8 +1557,12 @@ function writeComputeValues(
 		);
 	for (let k = 0; k < given.length; k++) {
 		const value = given[k] as number;
-		if (typeof value !== 'number' || !Number.isFinite(value))
-			throw invalid(call, `got the value ${String(value)} at ${k}; values are finite numbers.`);
+		// Two comparisons, not a call, so a write in every frame makes no number object. NaN fails both.
+		if (typeof value !== 'number' || !(value >= -F32_LIMIT && value <= F32_LIMIT))
+			throw invalid(
+				call,
+				`got the value ${String(value)} at ${k}; values are numbers that stay finite as 32-bit floats.`,
+			);
 		values[k] = value;
 	}
 }

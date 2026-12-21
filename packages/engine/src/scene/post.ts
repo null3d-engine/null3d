@@ -15,7 +15,7 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import * as C from '../generated/core';
-import { F32_MAX, hexValue, invalidColor } from '../math/hex';
+import { F32_LIMIT, hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
 import { importOnce } from '../shared/import-once';
 import type { Quality } from '../sketch/quality';
@@ -1174,16 +1174,16 @@ export class Post implements ViewHolder {
 
 /**
  * Throws E1203 for a value that is not a finite number, and E1213 for one out of its range. The
- * core keeps each post-processing value in 32 bits, so a value past the largest 32-bit float would
- * become infinite there, and an infinite exposure turns black pixels into NaN.
+ * core keeps each post-processing value in 32 bits, so a value that rounds past the largest 32-bit
+ * float would become infinite there, and an infinite exposure turns black pixels into NaN.
  */
-function checkNumber(name: string, value: number | undefined, max = F32_MAX) {
+function checkNumber(name: string, value: number | undefined, max = F32_LIMIT) {
 	if (value === undefined) return;
 	if (!Number.isFinite(value))
 		throw new EngineError('E1203', `post.set() got ${value} for ${name}.`);
 	if (value < 0 || value > max) {
 		const range =
-			max === F32_MAX
+			max === F32_LIMIT
 				? 'outside 0 to the largest 32-bit float, about 3.4e38'
 				: `outside 0 to ${max}`;
 		throw new EngineError('E1213', `post.set() got ${value} for ${name}, ${range}.`);

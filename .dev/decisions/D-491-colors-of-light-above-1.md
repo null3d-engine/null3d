@@ -2,7 +2,7 @@
 
 Status: decided and built. The owner approved the API, and decided that the day cycle's fog keeps its brightest channel at 1.
 
-Summary: The fog's, background and emissive colors, a pass's clear color and the color of unlit surfaces take linear components from 0 to 65504. Reflectance and light colors stay at 0 to 1, and a `specularColor` takes any number from 0 to the largest 32-bit float, as glTF allows. A `vec3f` uniform keeps any three finite numbers.
+Summary: The fog's, background and emissive colors, a pass's clear color and the color of unlit surfaces take linear components from 0 to 65504. Reflectance and light colors stay at 0 to 1, and a `specularColor` takes any number from 0 to the largest 32-bit float, as glTF allows. A `vec3f` uniform keeps any three numbers that stay finite as 32-bit floats.
 
 ## Question
 
@@ -141,7 +141,7 @@ The development warning for a light map strength outside half precision's range 
 
 `specularColor` follows `KHR_materials_specular`: any number from 0 to the largest 32-bit float. Creation, `set`, `setUniform` and a track take the same range.
 
-A `vec3f` uniform takes a hex color, or an array of any three finite numbers, negative ones included. A uniform need not be a color, such as a direction of [-1, 0.5, 0]. Its shader decides what the numbers mean, so neither the range nor the exposure applies. The E1204 for a value that is neither form gives no range.
+A `vec3f` uniform takes a hex color, or an array of any three numbers that stay finite as 32-bit floats, negative ones included. A uniform need not be a color, such as a direction of [-1, 0.5, 0]. Its shader decides what the numbers mean, so neither the range nor the exposure applies. The E1204 for a value that is neither form gives no range.
 
 The approval names "a scene pass's `clearColor`" and "unlit". A reflection pass's `clearColor` takes the same range, and so do sprites, points and unlit lines. The same rule covers them: they are light that reaches the camera or that a surface gives off. On 2026-12-21 the owner kept these four kinds in that range. <!-- outside date -->
 
@@ -156,6 +156,9 @@ Rejected:
 - **A list of the lit shadings**, with every code from the first custom one up counted as lit. A custom material whose WGSL reads object ids sets the shading code's highest bit, which makes the code negative in JavaScript. Its base color would then take 65504.
 - **The range of a light for a `vec3f` uniform's array.** The approved API leaves custom uniforms as they are, and a uniform that is no color would then throw.
 - **`specularColor` held to 1.** glTF allows more, and a file that gives more would lose the brighter highlight that its author asked for.
+- **The largest 32-bit float as the bound.** A number a little past it rounds to it, so a check against it refused 3.4028235e38, the largest float as Rust and numpy print it.
+- **`Math.fround` in each check.** It gives the same answer as a comparison with the limit, but it is a call for each number, which per-frame code avoids.
+- **A depth bias's constant refused at the 32-bit whole numbers in the development check.** A release build would still turn a large pull into a push.
 
 ## Day-cycle fog
 
@@ -165,19 +168,24 @@ But the change would alter the look of every scene that uses the day cycle, and 
 
 ## Consequences
 
-- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. `F32_MAX` in `packages/engine/src/math/hex.ts`, the largest 32-bit float, sets no other upper limit. A larger number would reach the GPU as infinity, since the material rows and the track values are 32-bit. The raycasts and the post-processing values take the same constant. A component that is not a number throws E1204 in every color check, as NaN does.
+- `writeLinearColor` and `linearColor` in `packages/engine/src/scene/color.ts` take the largest component, 1 unless the caller gives another. A component that is not a number throws E1204 in every color check, as NaN does.
+- `F32_LIMIT` in `packages/engine/src/math/hex.ts` sets no other upper limit. It is the largest number that rounds to a finite 32-bit float, a little past the largest float. So 3.4028235e38 passes, which is how Rust and numpy print the largest float, and so does C's `FLT_MAX` of 3.40282347e38. Only a larger number reaches the GPU as infinity, since the material rows and the track values are 32-bit.
+- The raycasts, the post-processing values, the custom uniforms and a compute pass's values take the same limit, through comparisons or `fitsF32`. The color grading tables' reader tests the same with `Math.fround`. It loads on first use, and an import of the limit would split the limit's module out of the start's code.
 - `writeHexColor` reads the hex form of a `vec3f` uniform.
 - The lighting report counts a custom material whose WGSL reads object ids as custom. It reads the shading code without its sign.
 - E1204's message states the range of the input that threw.
 - A development build checks every material number at creation, in `set` and in `setUniform`, with one rule. That covers each number of a pair, a transform or a scale, the depth bias and a custom material's `swayDistance`. A number that is not finite, such as NaN or infinity, throws E1203, as in the rest of the engine. A finite number outside its range throws E1108.
-- A custom material's WGSL uniforms are the exception. Their own check runs in every build, and it throws E1216 for a value that is not a finite number of the uniform's type.
+- A custom material's WGSL uniforms are the exception. Their own check runs in every build. It throws E1216 for a value of another type. It also throws E1216 for a number that does not stay finite as a 32-bit float, such as 1e39 or infinity.
+- A custom effect's and a custom pass's uniforms take the same rule in development builds. A compute pass's values take it in every build, with E1220.
 - A number that takes 0 or more, such as `emissiveIntensity` or `swayDistance`, stops at the largest 32-bit float. So do `ior` and `iridescenceIor`, which take 1 or more. Each thickness of `iridescenceThicknessRange` and a finite `attenuationDistance` stop there too.
-- Every other number stays within that float on either side. These are `anisotropyRotation`, each number of a scale or a texture transform, the light map's offset and repeat, and the depth bias.
-- A track holds each number to its range. It reads both ends of the range from one table, so each number of a track takes one lookup in each frame.
+- Every other number stays within that float on either side. These are `anisotropyRotation`, each number of a scale or a texture transform, the light map's offset and repeat, and the depth bias. A decal's `angleFade` takes 0 to π, and its E1108 names that range.
+- The core takes the depth bias's constant as a 32-bit whole number, as WebGPU's bias does, and negates it for reversed depth. The negation saturates (`DepthBias::from_polygon_offset`). So a constant past the 32-bit whole numbers stops at their end, and a pull toward the camera of any size stays a pull.
+- A track holds each number to its range. One table (`ONE_NUMBERS` in `resources.ts`) gives the core's parameter and both ends of the range. So each number of a track takes one lookup in each frame.
 - A release build leaves these number checks out, as it leaves out the older material number checks. Such a number then reaches the GPU as it is. The color checks are different: they run in every build, in the conversion that each call makes. So a color outside its range throws E1204 in a release build too.
 - The light map's strength times the bake's scale can pass the largest 32-bit float in the material row. A texel of 0 times that infinity is NaN. A negative texel, which a filter can leave where the least radiance is off, gives negative infinity.
 - The ambient light limits its irradiance on both sides, at full and at half precision, before the diffuse color multiplies it. That is `limit_hdr`, then a `max` with minus the limit (`indirect_diffuse` in `lighting.wgsl` and `half.wgsl`). It takes infinity to 65,472, negative infinity to -65,472 and a NaN to 0, and keeps each value between. So such a product draws at the limit, or black for a NaN.
-- The lower side adds one `max` a pixel. A value within the limit keeps its bits, so no picture moves. The bright-colors and light-map regression pictures pass on a Mac's GPU and on SwiftShader. So do the 51 half-precision picture copies.
+- The lower side adds one `max` a pixel. A value within the limit keeps its bits, so no picture moves. The bright-colors and light-map regression pictures pass on a Mac's GPU and on SwiftShader.
+- So do the 20 half-precision copies, 7 tests on each of their tiers, on a Mac's GPU and on SwiftShader. On SwiftShader, WebGPU draws them at full precision, since that GPU has no `shader-f16`.
 - A property track holds an `emissive` or unlit `color` to its range, `specularColor` to the largest 32-bit float, and a reflectance or light color to 1.
 - The inspector's color fields show the nearest hex color of a color above 1.
 - `docs/concepts/color-management.md` holds the table of ranges that the API pages link to. In a scene in real units, `docs/concepts/lighting.md` gives the EV100 above which 65504 no longer reaches white.

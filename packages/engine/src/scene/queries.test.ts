@@ -631,11 +631,12 @@ describe('query errors', () => {
 		const { scene, calls } = fakeCore();
 		scene.raycast([0, 0, 0], [0, -1e-200, 0], undefined, hit);
 		scene.raycastAny([0, 0, 0], [1e300, 0, 0]);
-		scene.raycastBatch([3.4e38, 0, 0, 0, 0, -1e-300], undefined, {
+		// 3.4028235e38 is how Rust and numpy print the largest 32-bit float, which it rounds to.
+		scene.raycastBatch([3.4028235e38, 0, 0, 0, 0, -1e-300], undefined, {
 			distances: new Float32Array(1),
 		});
-		scene.overlapSphere([-3.4e38, 0, 0], 3.4e38, undefined, []);
-		scene.overlapBox([-3.4e38, 0, 0], [3.4e38, 1, 1], undefined, []);
+		scene.overlapSphere([-3.4028235e38, 0, 0], 3.4028235e38, undefined, []);
+		scene.overlapBox([-3.4028235e38, 0, 0], [3.4028235e38, 1, 1], undefined, []);
 		expect(calls.map((call) => call.name)).toEqual([
 			'raycast',
 			'raycast',

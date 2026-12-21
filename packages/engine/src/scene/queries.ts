@@ -12,7 +12,7 @@
 import { checkLayers, type Described } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
-import { F32_MAX } from '../math/hex';
+import { F32_LIMIT } from '../math/hex';
 import type { Vec2Like, Vec3Like } from '../math/types';
 import type { Ray } from './frame-cameras';
 import type { LineBatch } from './lines';
@@ -169,12 +169,12 @@ const AXES = ['x', 'y', 'z'] as const;
 
 // Every query checks its input in every build, not only in development builds: a query input
 // that is not finite in 32 bits would give the core's trees nothing to stand on. The core holds
-// query points and radii in 32 bits, where a number past the largest 32-bit float becomes
-// infinite. Directions become unit vectors in 64 bits first, so they take any finite number. A
-// check that passes costs a few comparisons and allocates nothing; messages are built only on
-// failure.
+// query points and radii in 32 bits, where a number that rounds past the largest 32-bit float
+// becomes infinite. Directions become unit vectors in 64 bits first, so they take any finite
+// number. A check that passes costs a few comparisons and allocates nothing; messages are built
+// only on failure.
 
-/** Throws E1203 for a number that is not finite, and E1108 for a finite one past `F32_MAX`. */
+/** Throws E1203 for a number that is not finite, and E1108 for a finite one past `F32_LIMIT`. */
 function badNumber(call: string, value: number, what: string): never {
 	if (!Number.isFinite(value))
 		throw new EngineError('E1203', `${call}() got ${value} for ${what}.`);
@@ -217,15 +217,15 @@ function checkOptions(call: string, options: RaycastOptions | undefined): void {
 	if (options.maxDistance !== undefined)
 		checkNotBelowZero(call, 'maxDistance', options.maxDistance, Infinity);
 	if (options.pointThreshold !== undefined)
-		checkNotBelowZero(call, 'pointThreshold', options.pointThreshold, F32_MAX);
+		checkNotBelowZero(call, 'pointThreshold', options.pointThreshold, F32_LIMIT);
 	if (options.lineThreshold !== undefined)
-		checkNotBelowZero(call, 'lineThreshold', options.lineThreshold, F32_MAX);
+		checkNotBelowZero(call, 'lineThreshold', options.lineThreshold, F32_LIMIT);
 	if (options.layers !== undefined) checkLayers(call, options.layers);
 }
 
 /** Checks a raycast's ray and options. */
 function checkRay(call: string, origin: Vec3Like, direction: Vec3Like, options?: RaycastOptions) {
-	checkPoint(call, ORIGIN, origin, F32_MAX);
+	checkPoint(call, ORIGIN, origin, F32_LIMIT);
 	checkPoint(call, DIRECTION, direction, Number.MAX_VALUE);
 	checkDirection(call, direction[0] as number, direction[1] as number, direction[2] as number, '');
 	checkOptions(call, options);
@@ -237,7 +237,7 @@ function checkRays(call: string, rays: ArrayLike<number>, count: number): void {
 		const at = i * C.QUERY_RAY_FLOATS;
 		for (let k = 0; k < C.QUERY_RAY_FLOATS; k++) {
 			const value = rays[at + k] as number;
-			const limit = k < 3 ? F32_MAX : Number.MAX_VALUE;
+			const limit = k < 3 ? F32_LIMIT : Number.MAX_VALUE;
 			if (!(Math.abs(value) <= limit)) badNumber(call, value, `index ${at + k} of its rays`);
 		}
 		const x = rays[at + 3] as number;
@@ -580,8 +580,8 @@ export class SceneQueries implements ViewHolder {
 		options: QueryOptions | undefined,
 		out: OverlapHit[],
 	): number {
-		checkPoint('overlapSphere', CENTER, center, F32_MAX);
-		checkNotBelowZero('overlapSphere', 'radius', radius, F32_MAX);
+		checkPoint('overlapSphere', CENTER, center, F32_LIMIT);
+		checkNotBelowZero('overlapSphere', 'radius', radius, F32_LIMIT);
 		checkOptions('overlapSphere', options);
 		this.settleWorld();
 		this.views();
@@ -597,8 +597,8 @@ export class SceneQueries implements ViewHolder {
 		options: QueryOptions | undefined,
 		out: OverlapHit[],
 	): number {
-		checkPoint('overlapBox', MIN, min, F32_MAX);
-		checkPoint('overlapBox', MAX, max, F32_MAX);
+		checkPoint('overlapBox', MIN, min, F32_LIMIT);
+		checkPoint('overlapBox', MAX, max, F32_LIMIT);
 		for (let k = 0; k < 3; k++)
 			if ((min[k] as number) > (max[k] as number))
 				throw new EngineError(

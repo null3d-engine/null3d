@@ -651,6 +651,14 @@ describe('post.set', () => {
 		expect(calls[1]).toEqual([C.TONE_MAPPING_AGX_PUNCHY, 1]);
 	});
 
+	it('takes a value that rounds to the largest 32-bit float, and refuses one that becomes infinity', () => {
+		const { post: output } = post();
+		output.set({ vignette: { size: 3.4028235e38 } });
+		expect(() => output.set({ vignette: { size: 3.4028236e38 } })).toThrow(
+			'post.set() got 3.4028236e+38 for vignette.size, outside 0 to the largest 32-bit float',
+		);
+	});
+
 	it('refuses a value that is not a finite number with E1203', () => {
 		const { post: output } = post();
 		for (const exposure of [Number.NaN, Number.POSITIVE_INFINITY])
