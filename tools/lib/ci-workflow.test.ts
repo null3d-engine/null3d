@@ -50,6 +50,7 @@ const workflow = Bun.YAML.parse(readFileSync(join(ROOT, '.github/workflows/ci.ym
 		workflow_dispatch?: { inputs?: Record<string, DispatchInput> };
 	};
 	concurrency: { group: string; 'cancel-in-progress': string };
+	env?: Record<string, string>;
 	jobs: Record<string, Job>;
 };
 const jobs = workflow.jobs;
@@ -110,6 +111,68 @@ function commandsOf(job: Job): Command[] {
 			return [{ text: expanded(text), env: { ...job.env, ...env }, entry }];
 		}),
 	);
+}
+
+/** True when `step` is a step of the cache action that does `kind`, at any version. */
+const isCacheStep = (step: Step, kind: 'save' | 'restore') =>
+	step.uses?.startsWith(`actions/cache/${kind}@`) === true;
+
+/**
+ * The key of a cache step of `job`, in one form for each way that the workflow can write it: an
+ * expression with or without spaces, a variable of the step, the job or the workflow's `env`, and
+ * the key that a restore step of the job gives as its `cache-primary-key` output.
+ */
+function keyOf(
+	step: Step,
+	job: Job,
+	env: Record<string, string>,
+	seen: ReadonlySet<Step> = new Set(),
+): string {
+	const variables: Record<string, string> = { ...env, ...job.env, ...step.env };
+	const resolve = (text: string, expanding: ReadonlySet<string>): string =>
+		text.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, inner: string) => {
+			const name = /^env\.(\w+)$/.exec(inner)?.[1];
+			if (name !== undefined && name in variables && !expanding.has(name))
+				return resolve(String(variables[name]), new Set([...expanding, name]));
+			const id = /^steps\.([\w-]+)\.outputs\.cache-primary-key$/.exec(inner)?.[1];
+			const restore = (job.steps ?? []).find(
+				(other) => id !== undefined && other.id === id && isCacheStep(other, 'restore'),
+			);
+			if (restore && !seen.has(restore)) return keyOf(restore, job, env, new Set([...seen, step]));
+			return expression(inner);
+		});
+	return resolve(String(step.with?.key ?? ''), new Set());
+}
+
+/**
+ * Each save of a cache under a key that a restore of its job may have found, without the rule that
+ * skips the save when the restore found the key. A key keeps its first save. A second save of the
+ * same key packs the files and then finds the key taken, which costs the time of the pack and saves
+ * nothing. A key of the run's own attempt is new in each run, so no restore finds it.
+ */
+function unguardedSaves(
+	workflowJobs: Record<string, Job>,
+	env: Record<string, string> = {},
+): string[] {
+	return Object.entries(workflowJobs).flatMap(([name, job]) => {
+		const steps = job.steps ?? [];
+		return steps
+			.filter((save) => isCacheStep(save, 'save'))
+			.flatMap((save) => {
+				const key = keyOf(save, job, env);
+				if (key.includes('github.run_attempt')) return [];
+				return steps
+					.filter(
+						(restore) =>
+							isCacheStep(restore, 'restore') &&
+							keyOf(restore, job, env) === key &&
+							!new RegExp(`steps\\.${restore.id}\\.outputs\\.cache-hit\\s*!=\\s*'true'`).test(
+								save.if ?? '',
+							),
+					)
+					.map((restore) => `${name}: ${save.name ?? key} after ${restore.id}`);
+			});
+	});
 }
 
 /** The browser jobs whose shards split their tests by time, and the job that checks their split. */
@@ -1034,26 +1097,33 @@ describe("CI's workflow", () => {
 	});
 
 	it('saves no cache under a key that a restore of its job found', () => {
-		// A key keeps its first save. A second save of the same key packs the files and then finds
-		// the key taken, which costs the time of the pack and saves nothing. A key of the run's own
-		// attempt is new in each run, so no restore finds it.
-		const unguarded = Object.entries(jobs).flatMap(([name, job]) => {
-			const steps = job.steps ?? [];
-			return steps
-				.filter(({ uses }) => uses === 'actions/cache/save@v4')
-				.filter((save) => !String(save.with?.key).includes('github.run_attempt'))
-				.flatMap((save) =>
-					steps
-						.filter(
-							(restore) =>
-								restore.uses === 'actions/cache/restore@v4' &&
-								restore.with?.key === save.with?.key &&
-								!save.if?.includes(`steps.${restore.id}.outputs.cache-hit != 'true'`),
-						)
-						.map((restore) => `${name}: ${save.name ?? save.with?.key} after ${restore.id}`),
-				);
-		});
-		expect(unguarded).toEqual([]);
+		expect(unguardedSaves(jobs, workflow.env)).toEqual([]);
+	});
+
+	it('pairs a save with the restore of its key in each form that the workflow writes a key', () => {
+		const key = `rust-test-target-${expression('needs.passes.outputs.rust-test-build')}-${expression('matrix.id')}`;
+		const forms = {
+			'the same text': key,
+			'the restore step output': expression('steps.target.outputs.cache-primary-key'),
+			'an expression without spaces': key.replaceAll('${{ ', '${{').replaceAll(' }}', '}}'),
+			'a variable of the job': expression('env.TARGET_KEY'),
+			'a variable of the workflow': expression('env.WORKFLOW_KEY'),
+		};
+		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
+		const run = (save: Step) =>
+			unguardedSaves(
+				{ tests: { env: { TARGET_KEY: key }, steps: [restore, save] } },
+				{ WORKFLOW_KEY: key },
+			);
+		for (const [form, written] of Object.entries(forms)) {
+			const save: Step = { name: 'Save', uses: 'actions/cache/save@v4', with: { key: written } };
+			expect(run(save), form).toEqual(['tests: Save after target']);
+			expect(run({ ...save, if: "steps.target.outputs.cache-hit != 'true'" }), form).toEqual([]);
+		}
+		const attempt = `${key}-${expression('github.run_attempt')}`;
+		expect(run({ name: 'Save', uses: 'actions/cache/save@v4', with: { key: attempt } })).toEqual(
+			[],
+		);
 	});
 
 	it('leaves the image references that a job does not read out of its checkout', () => {

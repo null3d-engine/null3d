@@ -109,6 +109,10 @@ CI's Rust test parts that run the workspace's tests install Bun to run the joine
 
 The part that saves the binaries then restores the tree under its own key, so it does not save it again. A workflow test fails when a Rust file other than the join tests names the joiner, or when the join tests include its text.
 
+Another workflow test checks each save of a cache under a key that a restore of its job may find. The save must skip when the restore found the key.
+
+The test reads a key in each form that the workflow writes one. A key can be the restore's key text or its `cache-primary-key` output. It can also be an expression with or without spaces, or a variable of the step, the job or the workflow.
+
 A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
 
 The final pass defines the chain before the hook. So the joiner writes each shared item before the chain only, and writes before the hook only the curve's items that no effect holds. On WebGL2, where GLSL needs a function's definition before its calls, the curve's items can then call the shared item.
