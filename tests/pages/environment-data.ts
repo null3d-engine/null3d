@@ -51,9 +51,11 @@ run('environment-data', async () => {
 	const four = await capture('four');
 	const mirrored = await capture('mirrored');
 	const { tier } = engine.capabilities;
+	const { mode } = engine;
 	await engine.destroy();
 	return {
 		tier,
+		mode,
 		failures,
 		pixels: difference(pixels, file),
 		four: difference(four, file),

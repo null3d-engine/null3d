@@ -322,7 +322,7 @@ export default defineSketch(async ({ assets, post }) => {
 
 The environments are in [environment.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/environment.ts), the file reader in [environment-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/environment-file.ts), and the panorama reader in [panorama.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/panorama.ts) and [panorama-files.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/panorama-files.ts).
 
-Prefer the tool's KTX2 file for maps that ship with a game; use an HDR file for maps that change, such as user uploads. The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows an HDR file's light, an EXR file's light and the built-in room.
+Prefer the tool's KTX2 file for maps that ship with a game; use an HDR file for maps that change, such as user uploads. The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 `builtinEnvironment('room')` makes a white room with six boxes, six glowing panels and one point light. It gives soft, neutral light. `skyEnvironment()` makes the light of the sky that [`scene.setBackground({ sky })`](environment.md#environments-cube-maps-and-the-sky) draws. The GPU draws each of them and filters it, so no file downloads. Give any of them to [`scene.setEnvironment`](environment.md#the-environment).
 
@@ -345,18 +345,20 @@ export default defineSketch(async ({ scene, assets }) => {
 - An `Environment` has its cube map's `size`, the width of the largest faces, its `levels`, its `format` and its GPU `bytes`.
 - The first room, sky, HDR or pixel call starts the download of the code and shaders that make the room, and each call resolves once they are ready.
 - A KTX2 file's cube map uploads in the frames after the load, and the scene draws without it until it is on the GPU. Load it while the scene loads.
-- The first HDR file loads its reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
+- The first HDR file or image of pixels loads the panorama reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files and pixels while the scene loads.
 - `builtinEnvironment` resolves once the code and the shaders that make the room are ready. The GPU then makes the whole map in the next frame, before that frame draws. Ask for the room while the scene loads. During play, the call makes one long frame.
 - `skyEnvironment` loads the same code and shaders as the room, and resolves once they are ready. The next frame makes the whole map. Until the scene's first sky background, the map shows the sky's defaults.
 - The sky's map follows the sky: a small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage. The map then blends into the new one over as many frames as the refresh took. It leaves out the sun's disc, whose light the scene's directional light gives.
 - `environment.destroy()` frees the cube map's GPU memory. The scene then draws without it.
 - Other KTX2 files, such as `loadTexture`'s, fail with E1412. So do supercompressed files.
-- An HDR or EXR file always makes a map whose faces are 256 texels, and an image wider than 2,048 texels is averaged down first. For a sharper map, make a KTX2 file with `bunx @null3d/cli assets env --size` ([The asset pipeline](../guides/assets-pipeline.md#environment-maps)). The HDR reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
+- An HDR or EXR file always makes a map whose faces are 256 texels, and an image wider than 2,048 texels is averaged down first. For a sharper map, make a KTX2 file with `bunx @null3d/cli assets env --size` ([The asset pipeline](../guides/assets-pipeline.md#environment-maps)). The panorama reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
 
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
 
-The first room, sky, HDR or pixel call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file or image of pixels loads a reader and its worker, about 6.5 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
+The first room, sky, HDR or pixel call downloads the code and shaders that make environment maps, 18 to 19 KB after Brotli. When the engine starts with volumetric clouds, the shaders that draw the clouds into the map come too. That is about 28 KB in all on WebGPU and 29 KB on WebGL2. The High and Ultra presets start with volumetric clouds, and the `cloudSteps` option turns them on at any preset.
+
+The first HDR file or image of pixels loads the panorama reader and its worker, about 7 KB after Brotli. The worker reads each one outside the sketch's frames. The sky refreshes in stages, one a frame.
 
 The first environment file loads the file reader, under 1 KB after Brotli. An unclipped sun, or other light beyond 65,408, keeps its share of the rough levels and the diffuse light. Only the sharpest level stops at 65,408, as in the tool's files.
 
@@ -406,9 +408,13 @@ export default defineSketch(async ({ scene, assets }) => {
 - The call copies the numbers once, and the copy moves to the worker. Leave the array's numbers as they are until the promise resolves. Then change it, and use it again.
 - A worker reads the pixels outside the sketch's frames. The GPU filters the whole map in the next frame, before that frame draws. Make environments while the scene loads, because a call during play makes one long frame.
 - The call takes no `group`. It counts as a load of the group `'first-view'`, so [`engine.settled`](engine.md) waits for it when the setup does not.
-- Each call makes a new environment. To replace one, give the new one to `scene.setEnvironment` and then call `destroy()` on the old one.
+- Each call makes a new environment. To replace one, give the new one to `scene.setEnvironment`, and to `scene.setBackground` where the old one shows. Then call `destroy()` on the old one.
 - For the sky that `scene.setBackground({ sky })` draws, use `skyEnvironment()`. It follows the sun with no pixels to compute.
-- Input that makes no image throws [E1208](../errors/E1208.md), and the message names the fault. That is a side out of range, an array that is not a `Float32Array`, or a wrong count of numbers.
+- Each texel of the map spans about a third of a degree. A small, bright sun disc then shows the texels' square shape, most of all in a background with no blur. Draw the sun as a soft glow a few degrees wide. Or leave its disc out, and give its light with a directional light.
+- Give the lower half of the image light too. Metal shows only what it reflects, so a ground or sea near black turns the lower half of every metal object black.
+- An environment that only a later view shows can wait for `engine.firstFrame`, and the first frame then does not wait for its pixels. It still counts in `'first-view'`, so `engine.settled` waits for it. When [`engine.held`](sketch.md#the-engine-field) is true, await it in the setup instead: a held frame then shows it.
+- The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) computes a dusk sky in [`dusk.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/environment/dusk.ts), with a soft sun and a sea that mirrors the sky. It makes the sky after the first frame, and shows it with no blur as its background.
+- Input that makes no image throws [E1208](../errors/E1208.md), and the message names the fault. That is a side that is not a whole number from 1 to 16,384, an array that is not a `Float32Array`, or a wrong count of numbers.
 
 ## Cube maps
 

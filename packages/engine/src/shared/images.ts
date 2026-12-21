@@ -24,7 +24,8 @@
 // So do the names of features whose shader files the sketch will need, such as skinning when a
 // glTF file with skins loads. The thread that draws starts to download each feature's file then,
 // before the objects that need it are drawn. A reserved name asks for the generators' code and
-// shaders the same way, while an HDR file still downloads.
+// shaders the same way, while an HDR file still downloads or the panorama worker reads an image's
+// pixels.
 
 import { messageOf } from '../errors/message';
 import { PERMUTATION_DRAW_INDEX, PERMUTATION_SKIN, PERMUTATION_TONE_MAP } from '../generated/gpu';
@@ -160,8 +161,9 @@ export interface CustomShader {
 
 /**
  * What a generator makes on the GPU: `room`, the built-in room, `sky`, a map of the scene's sky
- * that the engine core fills in stages, the environment map of a panorama from an HDR file, or
- * `probes`, the filters of reflection probes' maps, which the engine core runs on each capture.
+ * that the engine core fills in stages, the environment map of a panorama from an HDR file or from
+ * pixels, or `probes`, the filters of reflection probes' maps, which the engine core runs on each
+ * capture.
  */
 export type GeneratorSource = 'room' | 'sky' | 'probes' | Panorama;
 

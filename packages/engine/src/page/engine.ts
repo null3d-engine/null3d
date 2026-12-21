@@ -1521,8 +1521,9 @@ interface WorkerEvents {
 	 */
 	gltfWorker?(): void;
 	/**
-	 * The sketch thread asked for a port to the panorama worker that reads its HDR files. The page
-	 * starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 * The sketch thread asked for a port to the panorama worker that reads its HDR files and images
+	 * of pixels. The page starts that worker and ends it, so it belongs to a thread that outlives
+	 * the engine.
 	 */
 	panoramaWorker?(): void;
 	/**
@@ -3431,8 +3432,8 @@ async function startEngine(
 	 */
 	let gltfHelper: Worker | undefined;
 	/**
-	 * The panorama worker that reads the sketch thread's HDR files. The page starts it and ends it
-	 * for the same reason as the glTF worker.
+	 * The panorama worker that reads the sketch thread's HDR files and images of pixels. The page
+	 * starts it and ends it for the same reason as the glTF worker.
 	 */
 	let panoramaHelper: Worker | undefined;
 	/**

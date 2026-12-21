@@ -6,7 +6,7 @@ import { floatExr } from '../../../../tests/pages/lib/float-exr';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
 import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
-import { ERROR_FIXES } from '../errors/fixes';
+import { ERROR_FIXES, type ErrorCode } from '../errors/fixes';
 import {
 	BACKGROUND_VALUE_COUNT,
 	BACKGROUND_VALUE_SUN_POSITION,
@@ -17,14 +17,22 @@ import {
 	TEXTURE_STAT_TEXTURE_BYTES,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
-import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers';
+import {
+	hostHelperWorkers,
+	startHelperWorkers,
+	stopHelperWorkers,
+	unhostHelperWorkers,
+} from '../shared/helper-workers';
 import { GENERATORS_PRELOAD } from '../shared/images';
+import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
-import { Environment } from './environment';
+import { Environment, type EnvironmentData } from './environment';
 import { toHalfFloat } from './half-float';
 import { LightProbeGridData } from './light-probes';
 import { CoreMemory } from './memory';
+import { type PanoramaWorkerHost, readPanoramaPixels } from './panorama';
+import { panoramaFromPixels } from './panorama-files';
 import { ResidencyGroups } from './residency';
 import { ShaderPreloads } from './shader-preloads';
 import {
@@ -821,14 +829,15 @@ describe('environments', () => {
 			expect((await assets.environmentFromData({ ...image, data })).sh).toEqual(made.sh);
 		});
 
-		test('read a view of a larger buffer, and leave the rest of the buffer alone', async () => {
+		test('read a view of a larger buffer, and leave the whole buffer as it was', async () => {
 			const buffer = new Float32Array(40).fill(9);
 			buffer.set(pixels(), 8);
+			const before = buffer.slice();
 			const assets = new Assets(cubeTextures().textures, PAGE);
 			const part = await assets.environmentFromData({ ...image, data: buffer.subarray(8, 32) });
 			const whole = await assets.environmentFromData({ ...image, data: pixels() });
 			expect(part.sh).toEqual(whole.sh);
-			expect(buffer.length).toBe(40);
+			expect(buffer).toEqual(before);
 		});
 
 		test('count as a load of the first view until the environment is made or refused', async () => {
@@ -860,7 +869,7 @@ describe('environments', () => {
 				'E1208: assets.environmentFromData() got 9 numbers for an image of 4 x 2 pixels: give 24, three per pixel, or 32, four per pixel.',
 			);
 			expect(await refusal(4.5, 2, pixels())).toBe(
-				'E1208: assets.environmentFromData() got an image of 4.5 x 2 pixels; give whole numbers from 1 to 16384 for its width and height.',
+				'E1208: assets.environmentFromData() got an image of 4.5 x 2 pixels; give whole numbers from 1 to 16,384 for its width and height.',
 			);
 			const give = 'give the linear light of each pixel, three or four numbers per pixel.';
 			expect(await refusal(4, 2, [...pixels()])).toBe(
@@ -872,6 +881,67 @@ describe('environments', () => {
 			expect(await refusal(4, 2, moved)).toBe(
 				`E1208: assets.environmentFromData() got an empty Float32Array for data; ${give}`,
 			);
+		});
+
+		test('whose sides are not numbers give E1208, before any request goes to the worker', async () => {
+			const assets = new Assets(cubeTextures().textures, PAGE);
+			const refusal = (width: unknown, height: unknown) =>
+				codeOf(
+					assets.environmentFromData({
+						width: width as number,
+						height: height as number,
+						data: pixels(),
+					}),
+				);
+			const got = 'E1208: assets.environmentFromData() got';
+			const give = "give whole numbers from 1 to 16,384 for the image's width and height.";
+			// The browser cannot copy a function or a symbol to a worker.
+			expect(await refusal(() => 4, 2)).toBe(`${got} a function for the width; ${give}`);
+			expect(await refusal(4, Symbol('2'))).toBe(`${got} a symbol for the height; ${give}`);
+			expect(await refusal('4', 2)).toBe(`${got} the string "4" for the width; ${give}`);
+			expect(await refusal(undefined, 2)).toBe(`${got} nothing for the width; ${give}`);
+			expect(await refusal(null, 2)).toBe(`${got} null for the width; ${give}`);
+			expect(await refusal(4, [2])).toBe(`${got} an array for the height; ${give}`);
+		});
+
+		test('that the browser cannot copy to the worker fail alone, sent or queued', async () => {
+			const HOST = Symbol.for('null3d.panoramaWorkerHost');
+			const error = (code: ErrorCode, message: string) => new EngineError(code, message);
+			const call = 'assets.environmentFromData';
+			const uncopied = { width: (() => 4) as unknown as number, height: 2, data: pixels() };
+			const read = (source: typeof uncopied) => readPanoramaPixels(source, call, error);
+			const refused = `E1208: ${call}() got pixels that the browser could not send to the panorama worker (DataCloneError`;
+			// The worker that this thread starts, whose port is there at the first request.
+			expect(await codeOf(read(uncopied))).toStartWith(refused);
+			const made = (await read({ ...image, data: pixels() })).sh;
+			stopHelperWorkers();
+			startHelperWorkers();
+			// A page that hosts the worker: the requests wait for the port that the page sends.
+			const asked: unknown[] = [];
+			const postMessage = spyOn(globalThis, 'postMessage').mockImplementation((message) => {
+				asked.push(message);
+			});
+			const channel = new MessageChannel();
+			hostHelperWorkers();
+			try {
+				const first = codeOf(read({ ...uncopied, data: pixels() }));
+				const second = read({ ...image, data: pixels() });
+				expect(asked).toEqual([{ type: 'panorama-worker' }]);
+				channel.port1.onmessage = (event: MessageEvent<PanoramaRequest>) => {
+					const { id, source, maxSide } = event.data;
+					channel.port1.postMessage({
+						id,
+						read: panoramaFromPixels(source as EnvironmentData, maxSide),
+					} satisfies PanoramaAnswer);
+				};
+				(globalThis as { [HOST]?: PanoramaWorkerHost })[HOST]?.port(channel.port2);
+				expect(await first).toStartWith(refused);
+				expect((await second).sh).toEqual(made);
+			} finally {
+				unhostHelperWorkers();
+				postMessage.mockRestore();
+				channel.port1.close();
+			}
 		});
 
 		test('give E1420 when the engine stops before the environment is made', async () => {

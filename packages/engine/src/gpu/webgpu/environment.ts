@@ -1,12 +1,12 @@
 // Environment maps made on WebGPU (D-19), which the thread that draws loads with the first
 // generator that a sketch asks for: the built-in room, a map of the scene's sky, or a panorama from
-// an HDR file. Each step of environment-steps.ts draws a level's six faces, side by side, into an
-// rgba8unorm texture, as shared-exponent texels packed into its bytes. It copies the bytes into a
-// buffer, and from there each face's part into its face of the level of a shared-exponent cube
-// texture. Every step of the room or a panorama goes into one command buffer, which the generator
-// submits at once, before the frame's passes, so the map is whole before any frame reads it
-// (D-66). The textures and buffers of such a map go once that work has run, and the pipelines stay
-// for the next map on the device.
+// an HDR file or from pixels that the sketch computes. Each step of environment-steps.ts draws a
+// level's six faces, side by side, into an rgba8unorm texture, as shared-exponent texels packed
+// into its bytes. It copies the bytes into a buffer, and from there each face's part into its face
+// of the level of a shared-exponent cube texture. Every step of the room or a panorama goes into
+// one command buffer, which the generator submits at once, before the frame's passes, so the map is
+// whole before any frame reads it (D-66). The textures and buffers of such a map go once that work
+// has run, and the pipelines stay for the next map on the device.
 //
 // A sky map runs in stages that the frame's own command encoder records (D-118), each a few faces
 // of its draws, as `skyStages` plans them. Its filtered levels gather in a buffer, and the last

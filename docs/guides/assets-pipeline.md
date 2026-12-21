@@ -676,7 +676,7 @@ The output is one KTX2 file:
 - A cube map. Level 0 holds the image. Each smaller level holds the light that a rougher surface reflects, filtered with the GGX distribution of the engine's materials. The smallest level has faces of 8 x 8 texels. More levels go to low roughness, where reflections change fastest.
 - Nine spherical harmonics coefficients of the light, for diffuse surfaces, in the file's key-value data.
 
-The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file and the built-in room.
+The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
