@@ -14,7 +14,7 @@ Which colors may go above 1, how far, and through which call?
 
 - Above 1 only where the value is light. A reflectance above 1 gives off more light than it gets.
 - A light's color stays at 1. The light's `intensity` holds its amount, in lux, lumens or candela where the light has a unit, and the color only tints it. A color above 1 would make that amount untrue, and it would give a light a second way to be brighter (design principle 10).
-- The largest value must survive half precision on every path (hard rule 23), because the scene's color target is `rgba16float`.
+- The largest value must survive half precision on every path, because the scene's color target is `rgba16float`.
 - `specularColor` is the one exception. The shaders clamp its product with the reflectance to 1.
 - The per-frame setters allocate nothing (hard rule 1).
 
@@ -53,14 +53,14 @@ The resolve limits each color that it reads through `limit_hdr`. Those are the n
 
 The read limit caps only the top. A custom material or effect can write a channel below -65504 into the 16-bit scene color, which stores negative infinity. The box's spread then turns that into NaN.
 
-Only the NaN test of the color that the resolve writes then keeps it out of the history. A compiler may fold that test away. So the guarantee that the history stays finite holds for scene colors of 0 or more.
+Only the NaN test of the color that the resolve writes then keeps it out of the history. A compiler may fold that test away. So the guarantee that the history stays finite holds for each scene color that the 16-bit target holds as a finite number, -65504 or more.
 
 Rejected for the resolve:
 
 - **A test of the bits of the nine colors.** The neighborhood took its colors as read and kept the largest bits of their channels without the sign. Only where those bits passed the limit's bits did it make the box again from limited colors. It gave the same box with less work on WebGPU but more on WebGL2, and it takes more code and shader size.
 - **The center texel taken from the caller.** 574009b64's loop skipped the center's second read. With each read limited, its WebGPU pass took 0.06 ms more than the base's loop at Low, and 0.04 ms more at Medium. On the thin scene at Low, two runs each gave 2.251 and 2.261 against 2.195 and 2.199 ms.
 - **The colors kept in a list, then tested and limited in loops of their own.** Its pass took 0.84 ms more than the base's, two runs each (2.945 and 2.958 against 2.107 and 2.118 ms).
-- **A box that closes on the pixel's own color where a channel passes the limit.** It drops the history of those pixels. It was also no cheaper than the bits test. Its WebGPU pass took 0.03 ms more on the thin scene at Low.
+- **A box that closes on the pixel's own color where a channel passes the limit.** It drops the history of those pixels. Against the bits test, it cost more on WebGPU and at Medium, and less on WebGL2 at Low. Its WebGPU pass took 0.03 ms more on the thin scene at Low.
 
   On WebGL2 it added 0.02 to 0.06 ms less to the frame on the thin and grass scenes at Low. It added 0.03 to 0.08 ms more on the thin scene at Medium.
 - **A lower bound on each read as well**, at minus the limit after `limit_hdr`. It keeps a neighbor of negative infinity out of the box. It added 0.05 ms to the frame on WebGPU, where its pass span took 0.04 ms more, on the thin scene at Low. On WebGL2 it added 0.03 ms on the thin scene and 0.04 ms on the grass, at Low.
@@ -169,8 +169,10 @@ But the change would alter the look of every scene that uses the day cycle, and 
 - `writeHexColor` reads the hex form of a `vec3f` uniform.
 - The lighting report counts a custom material whose WGSL reads object ids as custom. It reads the shading code without its sign.
 - E1204's message states the range of the input that threw.
-- A material number that takes 0 or more, such as `emissiveIntensity`, and an `ior` or `iridescenceIor` stop at the largest 32-bit float. A larger number, infinity included, throws E1108, and a track holds such a number to that float.
-- The light map's strength times the bake's scale can pass the largest 32-bit float in the material row, and a texel of 0 times that infinity is NaN. The ambient light limits its irradiance with `limit_hdr` at full and at half precision, before the diffuse color multiplies it. So such a product draws at the limit, and a NaN draws black.
+- A development build checks each material number at creation, in `set` and in `setUniform`, with one rule. A number that is not finite, such as NaN or infinity, throws E1203, as in the rest of the engine. A finite number outside its range throws E1108.
+- A number that takes 0 or more, such as `emissiveIntensity`, stops at the largest 32-bit float. So do `ior` and `iridescenceIor`, which take 1 or more. An `anisotropyRotation` stays within that float on either side. A track holds each number to its range.
+- A release build leaves these number checks out, as it leaves out the older material number checks. Such a number then reaches the GPU as it is. The color checks are different: they run in every build, in the conversion that each call makes. So a color outside its range throws E1204 in a release build too.
+- The light map's strength times the bake's scale can pass the largest 32-bit float in the material row. A texel of 0 times that infinity is NaN. The ambient light limits its irradiance with `limit_hdr` at full and at half precision, before the diffuse color multiplies it. So such a product draws at the limit, and a NaN draws black.
 - A property track holds an `emissive` or unlit `color` to its range, `specularColor` to the largest 32-bit float, and a reflectance or light color to 1.
 - The inspector's color fields show the nearest hex color of a color above 1.
 - `docs/concepts/color-management.md` holds the table of ranges that the API pages link to. In a scene in real units, `docs/concepts/lighting.md` gives the EV100 above which 65504 no longer reaches white.

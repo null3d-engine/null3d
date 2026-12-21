@@ -2930,6 +2930,15 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 /** The highest value that each ranged value takes, by its name. */
 const ONE_VALUE_MAX: ReadonlyMap<string, number> = new Map(RANGED);
 
+/**
+ * The lowest value of each number that `setUniform` takes, where it is not 0: the thin film's
+ * index of refraction, and the stretch's direction, which takes any angle.
+ */
+const ONE_VALUE_LEAST: ReadonlyMap<string, number> = new Map([
+	['iridescenceIor', 1],
+	['anisotropyRotation', -F32_MAX],
+]);
+
 /** Each whole-number value's name, in `RANGED`'s order, for the development checks. */
 const RANGED_NAMES: readonly string[] = [
 	'opacity',
@@ -3297,7 +3306,7 @@ function hasLayers(options: StandardOptions): boolean {
 	);
 }
 
-/** Throws E1108 for a pair or a transform with a number that is not finite. */
+/** Throws E1203 for a pair, a transform or a scale with a number that is not finite. */
 function checkNumbers(values: AnyValues, call: string): void {
 	const {
 		normalScale,
@@ -3326,14 +3335,15 @@ function checkNumbers(values: AnyValues, call: string): void {
 			);
 	if (!numbers.every(Number.isFinite))
 		throw new EngineError(
-			'E1108',
+			'E1203',
 			`${call}() got a normalScale, clearcoatNormalScale, uvTransform, mapUvTransforms, bumpScale, displacementScale or displacementBias that is not finite.`,
 		);
 }
 
 /**
- * Throws E1108 for each number of `values` outside its range, and E1217 for a light map decode
- * that the engine does not know. Call it inside `if (DEV)`.
+ * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
+ * outside its range, and E1217 for a light map decode that the engine does not know. Call it
+ * inside `if (DEV)`.
  */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
@@ -3348,7 +3358,8 @@ function checkValues(values: AnyValues, call: string): void {
 		['lightMapRepeat', values.lightMapRepeat],
 	] as const) {
 		if (pair === undefined) continue;
-		if (!(pair.length === 2 && pair.every(Number.isFinite)))
+		checkPair(call, name, pair);
+		if (pair.length !== 2)
 			throw new EngineError(
 				'E1108',
 				`${call}() got the ${name} ${JSON.stringify(pair)}; it takes two finite numbers.`,
@@ -3360,68 +3371,97 @@ function checkValues(values: AnyValues, call: string): void {
 		iridescenceThicknessRange?: readonly [number, number];
 		anisotropyRotation?: number;
 	};
-	if (iridescenceIor !== undefined && !(iridescenceIor >= 1 && iridescenceIor <= F32_MAX))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the iridescenceIor ${iridescenceIor}; it takes 1 to the largest 32-bit float.`,
-		);
-	if (
-		iridescenceThicknessRange !== undefined &&
-		!(
-			iridescenceThicknessRange.length === 2 &&
-			iridescenceThicknessRange[0] >= 0 &&
-			iridescenceThicknessRange[0] <= iridescenceThicknessRange[1] &&
-			Number.isFinite(iridescenceThicknessRange[1])
+	if (iridescenceIor !== undefined) checkNumber(call, 'iridescenceIor', iridescenceIor, 1, F32_MAX);
+	if (iridescenceThicknessRange !== undefined) {
+		checkPair(call, 'iridescenceThicknessRange', iridescenceThicknessRange);
+		if (
+			!(
+				iridescenceThicknessRange.length === 2 &&
+				iridescenceThicknessRange[0] >= 0 &&
+				iridescenceThicknessRange[0] <= iridescenceThicknessRange[1]
+			)
 		)
-	)
-		throw new EngineError(
-			'E1108',
-			`${call}() got the iridescenceThicknessRange ${JSON.stringify(iridescenceThicknessRange)}; it takes two thicknesses in nanometers, the first no larger than the second.`,
-		);
-	if (anisotropyRotation !== undefined && !Number.isFinite(anisotropyRotation))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the anisotropyRotation ${anisotropyRotation}; it takes a finite number of radians.`,
-		);
-	if (
-		angleFade !== undefined &&
-		!(
-			angleFade.length === 2 &&
-			angleFade[0] >= 0 &&
-			angleFade[0] <= angleFade[1] &&
-			angleFade[1] <= Math.PI
+			throw new EngineError(
+				'E1108',
+				`${call}() got the iridescenceThicknessRange ${JSON.stringify(iridescenceThicknessRange)}; it takes two thicknesses in nanometers, the first no larger than the second.`,
+			);
+	}
+	if (anisotropyRotation !== undefined)
+		checkNumber(call, 'anisotropyRotation', anisotropyRotation, -F32_MAX, F32_MAX);
+	if (angleFade !== undefined) {
+		checkPair(call, 'angleFade', angleFade);
+		if (
+			!(
+				angleFade.length === 2 &&
+				angleFade[0] >= 0 &&
+				angleFade[0] <= angleFade[1] &&
+				angleFade[1] <= Math.PI
+			)
 		)
-	)
-		throw new EngineError(
-			'E1108',
-			`${call}() got the angleFade ${JSON.stringify(angleFade)}; it takes two angles from 0 to π, the first no larger than the second.`,
-		);
-	if (ior !== undefined && !(ior >= 1 && ior <= F32_MAX))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the ior ${ior}; it takes 1 to the largest 32-bit float.`,
-		);
-	if (distance !== undefined && !(distance > 0))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the attenuationDistance ${distance}; it takes more than 0, or Infinity.`,
-		);
+			throw new EngineError(
+				'E1108',
+				`${call}() got the angleFade ${JSON.stringify(angleFade)}; it takes two angles from 0 to π, the first no larger than the second.`,
+			);
+	}
+	if (ior !== undefined) checkNumber(call, 'ior', ior, 1, F32_MAX);
+	if (distance !== undefined && distance !== Number.POSITIVE_INFINITY) {
+		checkFinite(call, 'attenuationDistance', distance);
+		if (!(distance > 0))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the attenuationDistance ${distance}; it takes more than 0, or Infinity.`,
+			);
+	}
 	for (let k = 0; k < RANGED.length; k++) {
 		const [key, most] = RANGED[k] as readonly [Ranged, number];
 		const value = values[key];
-		if (value === undefined) continue;
-		if (!(value >= 0 && value <= most)) throw outOfRange(call, k, value);
+		if (value !== undefined) checkNumber(call, RANGED_NAMES[k] as string, value, 0, most);
 	}
 }
 
-/** The error E1108 for value `value` of the number at place `k` of `RANGED`, outside its range. */
-function outOfRange(call: string, k: number, value: number): EngineError {
-	const [, most] = RANGED[k] as readonly [Ranged, number];
-	const range = most === 1 ? '1' : 'the largest 32-bit float, about 3.4e38';
-	return new EngineError(
-		'E1108',
-		`${call}() got the ${RANGED_NAMES[k] as string} ${value}, outside 0 to ${range}.`,
-	);
+/** Throws E1203 for a number `value` of the material value `label` that is not finite. */
+function checkFinite(call: string, label: string, value: number): void {
+	if (!Number.isFinite(value))
+		throw new EngineError(
+			'E1203',
+			`${call}() got ${String(value)} for the ${label}, which takes a finite number.`,
+		);
+}
+
+/** Throws E1203 for a pair `pair` of the material value `name` with a number that is not finite. */
+function checkPair(call: string, name: string, pair: readonly number[]): void {
+	for (let k = 0; k < pair.length; k++)
+		if (!Number.isFinite(pair[k]))
+			throw new EngineError(
+				'E1203',
+				`${call}() got [${pair.join(', ')}] for the ${name}, which takes finite numbers.`,
+			);
+}
+
+/** How a message names `bound`, one end of a material number's range. */
+function boundName(bound: number): string {
+	if (bound === F32_MAX) return 'the largest 32-bit float, about 3.4e38';
+	if (bound === -F32_MAX) return 'minus the largest 32-bit float';
+	return String(bound);
+}
+
+/**
+ * Throws E1203 for a number `value` of the material value `label` that is not finite, and E1108
+ * for a finite one outside `least` to `most`.
+ */
+function checkNumber(
+	call: string,
+	label: string,
+	value: number,
+	least: number,
+	most: number,
+): void {
+	checkFinite(call, label, value);
+	if (value < least || value > most)
+		throw new EngineError(
+			'E1108',
+			`${call}() got the ${label} ${value}, outside ${boundName(least)} to ${boundName(most)}.`,
+		);
 }
 
 /**
@@ -3862,18 +3902,16 @@ function sendOneNumber(
 ): void {
 	const param = oneValueParam(name, call);
 	if (DEV) {
-		const value = core.callValues()[0] as number;
-		if (!Number.isFinite(value))
-			throw new EngineError(
-				'E1203',
-				`${call}() got ${String(value)} for ${name}, which takes a finite number.`,
-			);
-		for (let k = 0; k < RANGED.length; k++) {
-			const [key, most] = RANGED[k] as readonly [string, number];
-			if (key !== name) continue;
-			if (value < 0 || value > most) throw outOfRange(call, k, value);
-			break;
-		}
+		let label = name;
+		for (let k = 0; k < RANGED.length; k++)
+			if ((RANGED[k] as readonly [string, number])[0] === name) label = RANGED_NAMES[k] as string;
+		checkNumber(
+			call,
+			label,
+			core.callValues()[0] as number,
+			ONE_VALUE_LEAST.get(name) ?? 0,
+			ONE_VALUE_MAX.get(name) ?? F32_MAX,
+		);
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
 		const numbers = core.callValues();
@@ -5221,8 +5259,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		this.noteLighting();
 		if (typeof value === 'number') {
+			const least = ONE_VALUE_LEAST.get(name) ?? 0;
 			const most = ONE_VALUE_MAX.get(name) ?? F32_MAX;
-			core.callValues()[0] = Math.max(0, Math.min(value, most));
+			core.callValues()[0] = Math.max(least, Math.min(value, most));
 			sendOneNumber(core, this.id, this.oneCall, name, this);
 			return;
 		}

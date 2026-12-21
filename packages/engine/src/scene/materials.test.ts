@@ -122,6 +122,7 @@ import {
 	VERTEX_UV0,
 } from '../generated/gpu';
 import { fromHex } from '../math/color';
+import { F32_MAX } from '../math/hex';
 import type { CoreGlue } from '../shared/core';
 import type { CustomShader } from '../shared/images';
 import { BRIGHTEST, type ColorInput } from './color';
@@ -542,7 +543,7 @@ describe('Material.set', () => {
 		expect(opacity.message).toStartWith(
 			'E1108: materials.standard.set() got the opacity 2, outside 0 to 1.',
 		);
-		expect(thrown(() => paint.set({ opacity: Number.NaN })).code).toBe('E1108');
+		expect(thrown(() => paint.set({ opacity: Number.NaN })).code).toBe('E1203');
 		expect(table[0]).toEqual(before);
 	});
 
@@ -583,32 +584,75 @@ describe('Material.set', () => {
 		expect(table[0]).toEqual(before);
 	});
 
-	test('refuses a number with no upper limit past the largest 32-bit float, through every call', () => {
-		// The material rows are 32-bit, so a larger number would reach the GPU as infinity.
+	test('refuses a number that is not finite with E1203, and a finite one outside its range with E1108, through every call', () => {
+		// The material rows are 32-bit, so a number past the largest 32-bit float would reach the
+		// GPU as infinity.
 		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
 		const { table, materials } = fakeCore();
 		const largest = Math.fround(3.4e38);
-		const paint = materials.standard({ emissiveIntensity: largest, ior: largest });
+		const paint = materials.standard({
+			emissiveIntensity: largest,
+			ior: largest,
+			iridescenceIor: largest,
+		});
 		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(largest);
 		const before = [...(table[0] as number[])];
-		for (const bad of [Number.POSITIVE_INFINITY, 1e39]) {
-			const created = thrown(() => materials.standard({ emissiveIntensity: bad }));
-			expect(created.message).toStartWith(
-				`E1108: materials.standard() got the emissive intensity ${bad}, outside 0 to the largest 32-bit float, about 3.4e38.`,
-			);
-			for (const values of [
-				{ emissiveIntensity: bad },
-				{ envIntensity: bad },
-				{ thickness: bad },
-				{ ior: bad },
-				{ iridescenceIor: bad },
-			])
-				expect(thrown(() => paint.set(values)).code).toBe('E1108');
-		}
-		expect(thrown(() => paint.setUniform('emissiveIntensity', 1e39)).code).toBe('E1108');
-		expect(thrown(() => paint.setUniform('emissiveIntensity', Infinity)).code).toBe('E1203');
+		for (const [bad, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.POSITIVE_INFINITY, 'E1203'],
+			[Number.NEGATIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+		] as const)
+			for (const name of [
+				'emissiveIntensity',
+				'envIntensity',
+				'thickness',
+				'metalness',
+				'ior',
+				'iridescenceIor',
+				'anisotropyRotation',
+			] as const) {
+				expect(thrown(() => materials.standard({ [name]: bad })).code).toBe(code);
+				expect(thrown(() => paint.set({ [name]: bad })).code).toBe(code);
+				if (name !== 'ior') expect(thrown(() => paint.setUniform(name, bad)).code).toBe(code);
+			}
+		for (const [call, message] of [
+			[
+				() => materials.standard({ emissiveIntensity: Number.POSITIVE_INFINITY }),
+				'E1203: materials.standard() got Infinity for the emissive intensity, which takes a finite number.',
+			],
+			[
+				() => paint.setUniform('emissiveIntensity', 1e39),
+				'E1108: materials.standard.setUniform() got the emissive intensity 1e+39, outside 0 to the largest 32-bit float, about 3.4e38.',
+			],
+			[
+				() => paint.setUniform('iridescenceIor', 0.5),
+				'E1108: materials.standard.setUniform() got the iridescenceIor 0.5, outside 1 to the largest 32-bit float, about 3.4e38.',
+			],
+			[
+				() => paint.set({ ior: 0.5 }),
+				'E1108: materials.standard.set() got the ior 0.5, outside 1 to the largest 32-bit float, about 3.4e38.',
+			],
+		] as const)
+			expect(thrown(call).message).toStartWith(message);
+		for (const values of [
+			{ normalScale: [Number.NaN, 1] as const },
+			{ lightMapRepeat: [1, Number.POSITIVE_INFINITY] as const },
+			{ iridescenceThicknessRange: [100, Number.NaN] as const },
+			{ attenuationDistance: Number.NaN },
+		])
+			expect(thrown(() => paint.set(values)).code).toBe('E1203');
+		expect(thrown(() => paint.set({ attenuationDistance: -1 })).code).toBe('E1108');
 		expect(table).toHaveLength(1);
 		expect(table[0]).toEqual(before);
+		// A track holds each number to the range that its value takes, since a cubic key can
+		// overshoot.
+		paint.writeUniform('iridescenceIor', 0.5);
+		paint.writeUniform('anisotropyRotation', -0.5);
+		paint.writeUniform('emissiveIntensity', 1e39);
+		expect(table[0]?.[MATERIAL_PARAM_IRIDESCENCE_IOR]).toBe(1);
+		expect(table[0]?.[MATERIAL_PARAM_ANISOTROPY_ROTATION]).toBe(-0.5);
+		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(F32_MAX);
 	});
 
 	test('passes the features that the material fixes when it is created', () => {
@@ -1005,7 +1049,7 @@ describe('Material.set', () => {
 			'E1217: materials.standard() got parallax with diffuseTransmission;',
 		);
 		const bump = thrown(() => materials.standard({ bumpScale: Number.POSITIVE_INFINITY }));
-		expect(bump.code).toBe('E1108');
+		expect(bump.code).toBe('E1203');
 		expect(table).toHaveLength(0);
 	});
 
@@ -1445,12 +1489,9 @@ describe('Material.set', () => {
 		const { table, materials } = fakeCore();
 		const glass = materials.standard();
 		const before = [...(table[0] as number[])];
-		for (const values of [
-			{ ior: 0.5 },
-			{ ior: Number.POSITIVE_INFINITY },
-			{ specularIntensity: 2 },
-		])
+		for (const values of [{ ior: 0.5 }, { specularIntensity: 2 }])
 			expect(thrown(() => glass.set(values)).code).toBe('E1108');
+		expect(thrown(() => glass.set({ ior: Number.POSITIVE_INFINITY })).code).toBe('E1203');
 		expect(thrown(() => glass.set({ specularColor: [-1, 0, 0] })).code).toBe('E1204');
 		expect(table[0]).toEqual(before);
 	});
@@ -1485,7 +1526,7 @@ describe('Material.set', () => {
 		expect(row(1).slice(sheen, sheen + 3)).toEqual([1, 1, 1]);
 		for (const values of [{ clearcoat: 1.5 }, { clearcoatRoughness: -1 }, { sheenRoughness: 2 }])
 			expect(thrown(() => paint.set(values)).code).toBe('E1108');
-		expect(thrown(() => paint.set({ clearcoatNormalScale: [Number.NaN, 1] })).code).toBe('E1108');
+		expect(thrown(() => paint.set({ clearcoatNormalScale: [Number.NaN, 1] })).code).toBe('E1203');
 	});
 
 	test('puts the layer maps in their places, and refuses the maps whose slots they take', () => {
@@ -1573,9 +1614,9 @@ describe('Material.set', () => {
 			{ iridescenceIor: 0.5 },
 			{ anisotropy: -1 },
 			{ iridescenceThicknessRange: [500, 300] as const },
-			{ anisotropyRotation: Number.NaN },
 		])
 			expect(thrown(() => film.set(values)).code).toBe('E1108');
+		expect(thrown(() => film.set({ anisotropyRotation: Number.NaN })).code).toBe('E1203');
 		// The stretch needs no map: a material without one takes a frame square to the surface.
 		materials.standard({ anisotropy: 0.5 });
 		expect((features[3] ?? 0) & MATERIAL_FEATURE_ANISOTROPY).toBe(MATERIAL_FEATURE_ANISOTROPY);
@@ -1614,9 +1655,9 @@ describe('Material.set', () => {
 		expect(thrown(() => stone.set({ aoMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ lightMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ envIntensity: -0.5 })).code).toBe('E1108');
-		expect(thrown(() => stone.set({ normalScale: [Number.NaN, 1] })).code).toBe('E1108');
+		expect(thrown(() => stone.set({ normalScale: [Number.NaN, 1] })).code).toBe('E1203');
 		const turned = thrown(() => stone.set({ roughness: 0.5, uvTransform: { rotation: Infinity } }));
-		expect(turned.code).toBe('E1108');
+		expect(turned.code).toBe('E1203');
 		expect(table[0]).toEqual(before);
 	});
 
@@ -1989,7 +2030,7 @@ describe('values that set takes after creation', () => {
 		material.set({ lightMapOffset: [0.25, 0.75] });
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_SCALE)).toEqual([0.5, 0.5]);
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_OFFSET)).toEqual([0.25, 0.75]);
-		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1108');
+		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1203');
 	});
 });
 
