@@ -48,6 +48,15 @@ export function targetOfModule(name: string): ShaderTarget | null {
 	return null;
 }
 
+/**
+ * True for a generated shader module of the builds that do their color math at half precision, from
+ * its name. Only a page whose address asks for half precision loads one.
+ */
+export function isHalfPrecisionModule(name: string): boolean {
+	const base = name.slice(name.lastIndexOf('/') + 1).replace(/\.(?:[cm]?[jt]s)$/, '');
+	return targetOfModule(name) !== null && base.split('-').includes('half');
+}
+
 /** The shader targets that a project's build keeps. */
 export interface ShippedTargets {
 	readonly wgsl: boolean;
@@ -322,6 +331,12 @@ export function builtWords(text: string): number[] {
  * word.
  */
 export const UNLISTED_MODULE = `// The builds of a device module that the project's shader list leaves out.\nexport const SHADERS = {};\n`;
+
+/**
+ * The module that stands for every half precision file in an app that leaves them out. It stops the
+ * start with a message, because a module without builds would draw no picture and give no reason.
+ */
+export const NO_HALF_PRECISION_MODULE = `// The half precision builds that this app leaves out.\nconst leftOut = () => {\n\tthrow new Error("null3D: this app holds no half precision shaders, and its start asked for them. Build the app with the Vite plugin's urlSwitches option set to true, or start it without the half switch.");\n};\nexport const SHADERS = leftOut();\n`;
 
 /**
  * The generated marker module's text for a build: the listed words, or null for a build that copies

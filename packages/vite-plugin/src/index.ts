@@ -112,8 +112,10 @@ import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
 import {
 	builtWords,
 	holdWord,
+	isHalfPrecisionModule,
 	listedCompiler,
 	moduleWords,
+	NO_HALF_PRECISION_MODULE,
 	narrowShaderModule,
 	ShaderList,
 	type ShaderOptions,
@@ -200,7 +202,8 @@ export interface Null3dPluginOptions {
 	 * do not, so a link cannot change how a shipped game runs, and a production build warns in the
 	 * console when the address holds some. An explicit false turns them off in every build, the dev
 	 * server's and the `null3d` command's included, without the warning. Turn it on for builds of
-	 * test and benchmark pages.
+	 * test and benchmark pages. A native app holds the half precision shaders only with the switches
+	 * on, because only a switch asks for them.
 	 */
 	urlSwitches?: boolean;
 	/**
@@ -518,6 +521,9 @@ const LISTED_MODULE = /^shader-permutations\.[cm]?[jt]s$/;
 /** The start of the name of the module that stands for every device file a list leaves out. */
 const UNLISTED_STEM = 'shaders-unlisted';
 
+/** The start of the name of the module that stands for every half precision file an app leaves out. */
+const NO_HALF_STEM = 'shaders-no-half';
+
 /**
  * The module id that stands for a generated module of a GPU path that a build does not ship. The
  * names that the module exports follow it, so one stub serves every table that exports the same
@@ -718,6 +724,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const shipped = shippedTargets(
 		nativeEnabled ? { ...options.shaders, gpuPaths: ['webgpu'] } : options.shaders,
 	);
+	/**
+	 * Whether a build ships the shaders that do their color math at half precision. Only a switch in
+	 * the page's address asks for them, so an app that reads no switches leaves them out.
+	 */
+	let shipsHalf = true;
+	/** True when the build leaves out the generated shader module `name`. */
+	const leavesOut = (name: string): boolean => {
+		const target = targetOfModule(name);
+		return (target !== null && !shipped[target]) || (!shipsHalf && isHalfPrecisionModule(name));
+	};
 	/** The early script's module, once a build of pages that imports the engine has added it. */
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
@@ -771,20 +787,22 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		return { name, stem, bytes, source: source ?? bytes };
 	};
 	/**
-	 * The copy of a generated shader file. A file of a GPU path that this build does not ship gives
-	 * way to one module without builds, and the build copies it for every such file. With a list, a
+	 * The copy of a generated shader file. A file that this build leaves out gives way to one small
+	 * module, and the build copies it for every such file. With a list, a
 	 * file whose builds the list all names stays whole, a file of which it names some keeps only
 	 * those, and a file of which it names none gives way to one module without builds.
 	 */
 	const copyOf = async (file: string): Promise<ShaderCopy> => {
 		const stem = file.slice(file.lastIndexOf('/') + 1).replace(/\.js$/, '');
-		const target = targetOfModule(file);
-		if (target !== null && !shipped[target]) {
+		if (leavesOut(file)) {
 			// The words of a dropped file still answer the project's list, which may hold a word that
 			// only the other GPU path builds, such as a morph target's.
 			if (shaderList !== undefined)
 				for (const word of (await hasher.scan(file)).words) holdWord(heldWords, word);
-			return narrowedCopy(UNLISTED_STEM, UNLISTED_MODULE);
+			const target = targetOfModule(file);
+			return target !== null && !shipped[target]
+				? narrowedCopy(UNLISTED_STEM, UNLISTED_MODULE)
+				: narrowedCopy(NO_HALF_STEM, NO_HALF_PRECISION_MODULE);
 		}
 		const list = shaderList;
 		if (list === undefined)
@@ -935,6 +953,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				: undefined;
 			if (options.native) nativeState = nativeBuild(options.native, resolve(root));
 			const native = nativeState;
+			// An app reads the address's switches as the engine does: by the option, then by a constant
+			// that the build defines itself, then in development alone.
+			const defined: unknown = config.define?.__NULL3D_URL_SWITCHES__;
+			const readsSwitches =
+				options.urlSwitches ??
+				(defined === undefined ? mode !== 'production' : String(defined) === 'true');
+			shipsHalf = !nativeEnabled || readsSwitches;
 			const nativeBuildOptions = native
 				? {
 						assetsInlineLimit: () => false,
@@ -1849,19 +1874,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			if (out === undefined) return changed ? { code: text, map: null } : undefined;
 			return { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) };
 		},
-		// A generated module of a GPU path that this build does not ship, named by a module of the
+		// A generated module that this build leaves out, named by a module of the
 		// set itself, such as a table of builds that need several features, takes the place of one
 		// stub module. The stub exports the names of the module it stands for, so every import of it
 		// resolves, and the lookups find no build rather than failing to load the module.
 		resolveId: {
 			filter: { id: /^\.\/shaders(?:-[a-z0-9-]+)+$/ },
 			handler(source, importer) {
-				if (shipped.glsl || importer === undefined) return;
+				if ((shipped.glsl && shipsHalf) || importer === undefined) return;
 				const importerFile = importer.split('?')[0] ?? importer;
 				const importerName = importerFile.slice(importerFile.lastIndexOf('/') + 1);
 				if (!GENERATED_MODULE.test(importerName)) return;
 				if (!inShaderSet(dirname(importerFile))) return;
-				if (targetOfModule(source) !== 'glsl') return;
+				if (!leavesOut(source)) return;
 				const named = resolve(dirname(importerFile), source);
 				const file = [named, `${named}.ts`, `${named}.js`].find((path) => existsSync(path));
 				if (file === undefined) return;
@@ -1886,12 +1911,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							.split(',')
 							.filter((name) => name !== ''),
 					);
-				if (shipped.glsl) return;
+				if (shipped.glsl && shipsHalf) return;
 				const file = id.split('?')[0] ?? id;
 				const name = file.slice(file.lastIndexOf('/') + 1);
 				if (!GENERATED_MODULE.test(name)) return;
 				if (!inShaderSet(dirname(file))) return;
-				if (targetOfModule(name) !== 'glsl') return;
+				if (!leavesOut(name)) return;
 				const text = readFileSync(file, 'utf8');
 				if (shaderList !== undefined)
 					for (const word of moduleWords(text)) holdWord(heldWords, word);

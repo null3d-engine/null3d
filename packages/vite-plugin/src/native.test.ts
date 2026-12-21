@@ -413,6 +413,67 @@ export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);
 		}
 	});
 
+	/** A project whose shader set holds full and half precision files, in a start and in a table. */
+	const halfPrecisionFixture = () => {
+		const device = (word: number) =>
+			`export const SHADERS = { test: { a: { permutation: ${word}, wgsl: {} } } };\n`;
+		return fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'shader-permutations.ts':
+				"export const LISTED_PERMUTATIONS: readonly number[] | null = null;\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = null;\n",
+			'shaders.ts': `export const start = (bits: number) =>
+	bits & 8192
+		? new URL('./shaders-wgsl-half.js', import.meta.url)
+		: new URL('./shaders-wgsl.js', import.meta.url);
+export const combined = (bits: number) =>
+	bits & 8192 ? import('./shaders-wgsl-combos-bump-half') : import('./shaders-wgsl-combos-bump');
+`,
+			'shaders-wgsl.js': device(0),
+			'shaders-wgsl-half.js': device(8192),
+			'shaders-bump-wgsl.js': device(8),
+			'shaders-bump-wgsl-half.js': device(8200),
+			'shaders-wgsl-combos-bump.ts':
+				"export const FILES = { bump: () => new URL('./shaders-bump-wgsl.js', import.meta.url) };\n",
+			'shaders-wgsl-combos-bump-half.ts':
+				"export const FILES = { bump: () => new URL('./shaders-bump-wgsl-half.js', import.meta.url) };\n",
+			'src/sketch.ts':
+				"import { combined, start } from '../shaders';\nexport default () => [start(0), combined(0)];\n",
+		});
+	};
+
+	/** The names of the shader files in a build's output, without their hashes. */
+	const shaderFiles = (out: string) =>
+		filesIn(join(out, 'assets'))
+			.filter((name) => name.startsWith('shaders-'))
+			.map((name) => name.replace(/-[0-9a-f]{8}\.js$/, ''))
+			.sort();
+
+	it('leaves the half precision shaders out of an app, and says so to a start that asks for them', async () => {
+		const { out } = await buildNative(halfPrecisionFixture());
+		expect(shaderFiles(out)).toEqual(['shaders-bump-wgsl', 'shaders-no-half', 'shaders-wgsl']);
+		const name = filesIn(join(out, 'assets')).find((file) => file.startsWith('shaders-no-half-'));
+		const text = readFileSync(join(out, 'assets', name as string), 'utf8');
+		let factory: (() => unknown) | undefined;
+		const register = (_imports: unknown, made: () => unknown) => {
+			factory = made;
+		};
+		new Function('globalThis', text)({ __null3dRegister: register });
+		expect(factory).toThrow(/this app holds no half precision shaders/);
+	});
+
+	it('keeps the half precision shaders in an app that reads the switches of its address', async () => {
+		const whole = [
+			'shaders-bump-wgsl',
+			'shaders-bump-wgsl-half',
+			'shaders-wgsl',
+			'shaders-wgsl-half',
+		];
+		const { out } = await buildNative(halfPrecisionFixture(), { urlSwitches: true });
+		expect(shaderFiles(out)).toEqual(whole);
+		const { out: without } = await buildNative(halfPrecisionFixture(), { urlSwitches: false });
+		expect(shaderFiles(without)).not.toEqual(whole);
+	});
+
 	it('resolves host service imports to their native files for sketch and helper scripts', async () => {
 		const root = fixture({
 			'package.json': '{"name":"demo","private":true}',

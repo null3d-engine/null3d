@@ -28,6 +28,8 @@ The manifest's 106 entries compile 93,021 builds for both GPU paths, and 26,644 
 
 The cache shares the WebGPU half between the sets. A whole build after an app build compiles 66,377 builds, exactly the GLSL builds, in 742 s, and reuses 20 entries whole. An app build after a whole build compiles 0 entries and reuses 106, in 32 s. Each set then passes its freshness check with no build.
 
+The app set holds 941 files with `half` in the name, 179,292,539 bytes in all. An app that reads no address switches leaves those files out of its bundle, and keeps one stub module for them.
+
 Of the 1,954 app files, 1,948 equal the whole set's files of the same names, byte for byte. Six differ by design: `shader-permutations.ts` names the set's GPU paths and the words that only WebGL2 builds; `shaders.ts` holds no GLSL table; and the four GLSL modules for `environment`, `probe` and the two sky volumes are empty modules, because the engine imports each by name. No file in the app set holds GLSL text.
 
 How the data was produced: `bun run build`, `bun tools/shaders.ts --app` and `bun tools/shaders.ts` at this record's commit on an Apple M3 Max with 8 build jobs. The whole-set figures come from the build, which reused 0 entries. The other runs used an empty cache folder named by `NULL3D_BUILD_CACHE`. Builds, entries and times are the figures that the shader build prints.
@@ -41,6 +43,7 @@ How the data was produced: `bun run build`, `bun tools/shaders.ts --app` and `bu
 - **A build that ships WebGL2 refuses the small set.** The set says that it holds WebGPU alone in `SHIPPED_GPU_PATHS`. The plugin stops a web build that is pointed at it, and names the folder.
 - **The scene's record.** The record hashes the shader sources and not the modules. A changed shader therefore still makes a scene old, and a second build of the same modules does not.
 - **CI.** The `build` job writes the small set from the entries that it has just read, and hands it on as `app-shaders`. The `native-android` job takes it. Every other job takes the whole set.
+- **No half precision builds in an app that reads no switches.** The half precision builds of the app set serve only a page whose address asks for them ([D-09](D-09-half-precision.md)). A build that reads the address's switches keeps those files. An app that reads none leaves them out, and one stub module stops a start that asks for them. The tone map builds stay, as the section below says.
 
 ## Phones with the compatibility mode alone
 
@@ -58,5 +61,5 @@ The builds that map tones in the scene shaders stay too. A game loads them when 
 - TypeScript tests: `bun test` on the shader-module, CI-workflow, native-scene, shader-set and vite-plugin test files that this change touches passes, 218 tests. The whole `packages/vite-plugin/src` folder passes, 313 tests with 47 skipped. `bun run typecheck` passes 42 projects.
 - Repository checks: biome on the changed files, each script of `bun run check`, `bun run docs:check` and `bun run docs:style` pass. `bun run limits` holds every row except the commit gates row, which names the older native branch commit ba4574b0 outside this change. `bun tools/hooks/check-trailers.ts ce2d49c18..HEAD` and commitlint pass.
 - Sets: a cold app set compiles 26,644 of the 93,021 builds in 235 s. A whole set on the app set's cache compiles only the 66,377 WebGL2 builds, in 742 s. An app set on the whole set's cache compiles no entry, in 32 s. All 1,947 WGSL files equal the whole set's files, byte for byte. No file of the app set holds GLSL text.
-- Native scene: `bun tools/native/build-sketch.ts` builds Creek with the app set in 114 s, from a native library already built in the repository's target folder. The output has 227 files, 168 of them shader files with 18.2 MB, 3 workers, 1 task and 2 native modules. Its assets hold no GLSL text.
+- Native scene: `bun tools/native/build-sketch.ts` builds Creek with the app set in 114 s, from a native library already built in the repository's target folder. The output has 227 files, 168 of them shader files with 18.2 MB, 3 workers, 1 task and 2 native modules. Its assets hold no GLSL text, and the half precision files give way to one stub module.
 - Not run here: the Android library, APK and emulator run of the `native-android` CI job, which takes the `app-shaders` artifact.
