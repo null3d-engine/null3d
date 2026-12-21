@@ -830,8 +830,14 @@ fn an_effect_and_a_curve_that_share_an_engine_function_fold_with_one_copy() {
 
 /// An effect that keeps private variables, with and without first values, one of them a helper's
 /// and one that a define selects. Each call changes them, so a copy that started from the values
-/// that the copy before it left would draw another picture than in a pass of its own.
+/// that the copy before it left would draw another picture than in a pass of its own. The
+/// preprocessor reads no line inside a comment, so the `#ifdef` lines in comments select nothing.
 const COUNTER: &str = "#define GRAIN
+/* A block that no define opens:
+/* a nested comment */
+#ifdef NEVER_SET
+*/
+// #ifdef NEVER_SET
 var<private> calls: f32;
 var<private> tint = vec3f(0.5, 0.25, 1.0);
 var<private> weights: array<f32, 2> = array<f32, 2>(0.75, 0.25);

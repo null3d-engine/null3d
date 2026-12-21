@@ -246,6 +246,37 @@ fn effect(input: EffectInput) -> vec4f {
     );
 }
 
+/// The piece of an effect that joins others adds functions after the effect's WGSL: the uniforms'
+/// loader, the function that starts the private variables, and the run that the chain calls.
+#[test]
+fn a_name_that_clashes_with_a_joined_effects_own_items_names_the_effects_line() {
+    for name in [
+        "load_effect_piece_uniforms",
+        "effect_piece_start",
+        "effect_piece_main",
+    ] {
+        let problem = only_problem(&format!(
+            "struct Uniforms {{ gain: f32 }}
+var<private> n: f32 = 1.0;
+fn {name}() -> f32 {{
+    return 2.0;
+}}
+
+fn effect(input: EffectInput) -> vec4f {{
+    n += {name}() * uniforms.gain;
+    return input.color * n;
+}}
+"
+        ));
+        assert_eq!(problem.line, Some(3), "{name}: {problem:?}");
+        assert!(
+            problem.message.contains(&format!("`{name}`")),
+            "{}",
+            problem.message
+        );
+    }
+}
+
 #[test]
 fn effects_and_curves_import_from_the_shader_library() {
     let grain = "#import null3d::noise::{random2}

@@ -35,6 +35,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after each variable's name ends with letters that its function's name sets | not applicable | 2 |
 | Files whose bytes differ after each copy of an effect sets its private variables first | not applicable | 0 |
 | Files whose bytes differ after the private variables are set in a function of their own and each WebGL2 function numbers its helper arrays | not applicable | 0 |
+| Files whose bytes differ after the copied preprocessor lines skip comments and a joined effect's clash shows at its line | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -46,7 +47,9 @@ Each file holds the same tokens in the same order as before. Each token that dif
 
 The next row compares the set at 11da30d44 with the set after the change of the effects' run functions. That build compiled all 106 entries again and reused none. No file of the set holds an effect's piece, so all 7,904 files are byte-identical.
 
-The last row compares the set at f3ba98386 with the set after the two changes that it names. That build also compiled all 106 entries again, and all 7,904 files are byte-identical. No file of the set holds an effect's piece. Each of the 2,164 files with a helper array names only `_n3d_array1`, so no count of a function changes.
+The row of the function that sets the private variables compares the set at f3ba98386 with the set after the two changes that it names. That build also compiled all 106 entries again, and all 7,904 files are byte-identical. No file of the set holds an effect's piece. Each of the 2,164 files with a helper array names only `_n3d_array1`, so no count of a function changes.
+
+The last row compares the set at 70d1a6412 with the set after the two changes that it names. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
 ## Look
 
@@ -132,7 +135,11 @@ The run takes the input and the slot as `input` and `slot`. The build gives the 
 
 Lines in the run itself would then set the slot number in place of a constant `slot`, with no error. They would fail to compile for a private variable `input`. The function that sets the variables takes no parameters, so each name in it is the effect's own.
 
-The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them, also with spaces after `#`. The preprocessor reads each `#define` of the file before it reads the blocks, and it has no `#undef`. So a `#define` after a declaration selects the declaration and its line in the same way.
+The piece's build adds the uniforms' loader, the function that sets the variables and the run after the effect's WGSL. An effect that declares one of their names gets an error at its own line. Before, the build failed on a name declared twice, at a line past the end of the file.
+
+The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them: with spaces after `#` too, and with the comments taken out. So a line inside a comment selects nothing, and a comment after a line stays out of its copy. The build's own scanner of WGSL finds the comments, and it nests block comments as WGSL does.
+
+The preprocessor reads each `#define` of the file before it reads the blocks, and it has no `#undef`. So a `#define` after a declaration selects the declaration and its line in the same way.
 
 Each host calls the chain once for each pixel. So each copy starts where a pass of its own starts, and the copies still join.
 
@@ -142,9 +149,9 @@ Three other ways were rejected:
 - No join for a group that holds two copies of such an effect. The build would have to mark such effects, and the engine's plan of groups would have to compare their pieces. The copies would then draw a pass each.
 - A refusal, as for a module. Effects that keep a value across their own functions work today, and a refusal would break them.
 
-A join test puts two copies of one effect into both hosts on both GPU paths. The effect has four private variables: one without a first value, one with an inferred type, an array, and one that a `#define` selects.
+A join test puts two copies of one effect into both hosts on both GPU paths. The effect has four private variables: one without a first value, one with an inferred type, an array, and one that a `#define` selects. Before them, `#ifdef` lines inside a block comment and a line comment open no block.
 
-The test checks that the joined shader holds each variable once. It also checks that the run sets each variable to its first value before it calls the effect. naga validates each joined WGSL. Without the change, the test fails on each GPU path.
+The test checks that the joined shader holds each variable once. It also checks that the run sets each variable to its first value before it calls the effect. naga validates each joined WGSL. Without the change, the test fails on each GPU path. With a scan that reads the lines inside comments, the run sets no variable, so the test fails too.
 
 A second join test gives an effect's names the names of the run's parameters. One effect has a private variable that starts from a constant `slot`, and a private variable `input`. Another has a private variable `slot` beside its uniforms. A variable of the first is in a block that opens with a space after `#`, and a `#define` after the block selects it.
 
@@ -191,7 +198,7 @@ Options rejected:
 ## Consequences
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
-- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also gives each effect's run a function without parameters that sets the effect's private variables to their first values.
+- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build, and refuses an effect that declares a name that its piece adds. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also gives each effect's run a function without parameters that sets the effect's private variables to their first values.
 - `crates/null3d-shaders/src/glsl.rs` numbers the WebGL2 build's helper arrays in each function.
 - The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test parts that run them install Bun.
 - `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.

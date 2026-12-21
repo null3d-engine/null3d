@@ -90,7 +90,12 @@ pub(crate) fn fnv1a(text: &str) -> u32 {
 /// The names that the WGSL declares at module scope: functions, structs, constants, globals,
 /// aliases and overrides.
 pub(crate) fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
-    let mut names = HashSet::new();
+    declarations(tokens).map(|name| name.text).collect()
+}
+
+/// The tokens that name what the WGSL declares at module scope, in the order of the text.
+pub(crate) fn declarations<'t, 'a>(tokens: &'t [Token<'a>]) -> impl Iterator<Item = &'t Token<'a>> {
+    let mut names = Vec::new();
     let mut depth = 0usize;
     let mut index = 0;
     while index < tokens.len() {
@@ -108,14 +113,14 @@ pub(crate) fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
                     next += 1;
                 }
                 if let Some(name) = tokens.get(next).filter(|t| t.kind == Kind::Ident) {
-                    names.insert(name.text);
+                    names.push(name);
                 }
             }
             _ => {}
         }
         index += 1;
     }
-    names
+    names.into_iter()
 }
 
 /// The WGSL with each name that it declares at module scope given `prefix`, in every place that
@@ -199,7 +204,7 @@ pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> String {
 /// select a declaration select its line too.
 fn private_resets(source: &str) -> String {
     let tokens = crate::scan::tokenize(source);
-    let mut conditions = conditional_lines(source).peekable();
+    let mut conditions = conditional_lines(source, &tokens).into_iter().peekable();
     // The preprocessor's open blocks, each with its lines so far: the line that opens it, and the
     // line that starts each other branch.
     let mut blocks: Vec<Vec<&str>> = Vec::new();
@@ -253,8 +258,8 @@ enum Conditional {
     End,
 }
 
-/// What `line`, trimmed, does to the preprocessor's conditional blocks. The preprocessor reads
-/// spaces between `#` and the word, so this does too.
+/// What `line`, from its `#`, does to the preprocessor's conditional blocks. The preprocessor
+/// reads spaces between `#` and the word, so this does too.
 fn conditional(line: &str) -> Option<Conditional> {
     let word = line.strip_prefix('#')?.trim_start();
     let opens = ["ifdef", "ifndef", "if"].iter().any(|open| {
@@ -273,16 +278,33 @@ fn conditional(line: &str) -> Option<Conditional> {
 }
 
 /// The preprocessor's lines of `source` that open a conditional block, start another branch of
-/// one or close one, each with the place where it starts and what it does.
-fn conditional_lines(source: &str) -> impl Iterator<Item = (usize, &str, Conditional)> {
-    source
-        .split_inclusive('\n')
-        .scan(0, |at, line| {
-            let start = *at;
-            *at += line.len();
-            Some((start, line.trim()))
-        })
-        .filter_map(|(start, line)| conditional(line).map(|directive| (start, line, directive)))
+/// one or close one, each with the place of its `#`, its text and what it does. The preprocessor
+/// reads its lines with the comments taken out, so a line counts when the first of its `tokens`
+/// is `#`, and its text ends at its last token, before a comment.
+fn conditional_lines<'a>(
+    source: &'a str,
+    tokens: &[Token<'a>],
+) -> Vec<(usize, &'a str, Conditional)> {
+    let end = |token: &Token| token.start + token.text.len();
+    // No token holds a line break, so a token starts a line where one comes before it.
+    let starts_line = |index: usize| {
+        index == 0 || source[end(&tokens[index - 1])..tokens[index].start].contains('\n')
+    };
+    let mut found = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if token.text != "#" || !starts_line(index) {
+            continue;
+        }
+        let last = (index + 1..tokens.len())
+            .take_while(|&next| !starts_line(next))
+            .last()
+            .unwrap_or(index);
+        let line = &source[token.start..end(&tokens[last])];
+        if let Some(directive) = conditional(line) {
+            found.push((token.start, line, directive));
+        }
+    }
+    found
 }
 
 /// The name of the private variable that `tokens` declare from their first, `var`, and the WGSL
@@ -642,11 +664,16 @@ fn effect(input: EffectInput) -> vec4f {
 
     #[test]
     fn the_run_starts_each_private_variable_where_a_pass_of_its_own_starts() {
-        let source = "var<private> calls: f32;
+        let source = "/* The preprocessor reads no line inside a comment:
+/* a nested comment */
+#ifdef NEVER_SET
+*/
+// #ifdef NEVER_SET
+var<private> calls: f32;
 var<private> tint = vec3f(0.5, 0.25, 1.0);
 var<private> m: mat2x2<f32>= mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
 @group(1) @binding(0) var<uniform> shared_block: vec4f;
-#ifdef A
+#ifdef A // a comment after a line stays out of the copy
 #ifndef B
 var<private> a: i32 = 2;
 #else

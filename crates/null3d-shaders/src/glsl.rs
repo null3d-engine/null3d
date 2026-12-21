@@ -440,9 +440,10 @@ fn is_whole_word(source: &str, at: usize, len: usize) -> bool {
 
 /// The name of the parameter through which a function that returns an array gives its result.
 const ARRAY_RESULT: &str = "_n3d_result";
-/// The start of the names of the arrays that take array constructors' values. naga's namer never
-/// gives a user's name a leading underscore, and naga's own names start with `_e`, `_group` and
-/// the stage prefixes.
+/// The start of the names of the arrays that take array constructors' values. A number follows
+/// it in each name. naga's namer writes no name of that form: it adds `_` to a name that ends
+/// with a digit, and `_` and a count to a name that it gave before. naga's own names start with
+/// `_e`, `_group` and the stage prefixes.
 const ARRAY_TEMPORARY: &str = "_n3d_array";
 
 /// Rewrites the GLSL of a stage so that no line inside a function names a sized array type, such

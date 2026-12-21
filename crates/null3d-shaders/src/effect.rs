@@ -241,6 +241,26 @@ fn source_problems(
     problems
 }
 
+/// A problem for each name that an effect's WGSL declares where `glue`, the WGSL that its piece's
+/// build adds after it, declares the same name.
+fn glue_clashes(effect: &EffectSource, glue: &str) -> Vec<Problem> {
+    let glue_names = pieces::declared_names(&tokenize(glue));
+    let tokens = tokenize(&effect.source);
+    pieces::declarations(&tokens)
+        .filter(|name| glue_names.contains(name.text))
+        .map(|name| {
+            Problem::at(
+                &effect.path,
+                Some(locate(&effect.source, &effect.source, name.start)),
+                format!(
+                    "the build adds an item named `{}` to an effect that joins other effects in one pass, so the effect's WGSL cannot declare that name. Give the item another name.",
+                    name.text
+                ),
+            )
+        })
+        .collect()
+}
+
 impl Compiler {
     /// Builds an effect's WGSL into every variant of the effect template, or a tone curve's into
     /// every variant of the final pass but its HALF and UPSCALE builds.
@@ -457,12 +477,12 @@ impl Compiler {
         let own = if curve {
             pieces::prefixed(&effect.source, &prefix)
         } else {
-            let glued = format!(
-                "{}{}",
-                effect.source,
-                pieces::effect_glue(&effect.source, piece_loader)
-            );
-            pieces::prefixed(&glued, &prefix)
+            let glue = pieces::effect_glue(&effect.source, piece_loader);
+            let clashes = glue_clashes(effect, &glue);
+            if !clashes.is_empty() {
+                return Err(clashes.into_iter().collect());
+            }
+            pieces::prefixed(&format!("{}{glue}", effect.source), &prefix)
         };
         let added = format!("{own}{}", pieces::hook_call(&prefix, curve));
         let run = if curve {
@@ -472,6 +492,7 @@ impl Compiler {
         };
         let piece = Piece {
             path: &effect.path,
+            source: &effect.source,
             added: &added,
             run: &run,
             curve,
@@ -521,7 +542,7 @@ impl Compiler {
                 pieces.insert(build.name, extracted);
             }
         }
-        host.place_problems(&mut errors, piece.path, piece.added, PIECE_NOTE);
+        host.place_problems(&mut errors, piece.path, piece.source, PIECE_NOTE);
         errors.or(())?;
         Ok(pieces)
     }
@@ -531,6 +552,8 @@ impl Compiler {
 struct Piece<'a> {
     /// The file the WGSL comes from, as messages name it.
     path: &'a str,
+    /// The WGSL of the file, whose lines start `added` with the prefix in place.
+    source: &'a str,
     /// The prefixed WGSL with its glue and its hook's call.
     added: &'a str,
     /// The name of the function that the chain or the hook calls.
