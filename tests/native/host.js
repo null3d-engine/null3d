@@ -5023,6 +5023,37 @@ async function runWebGpuTests() {
 	check(view !== null && typeof view === 'object', 'texture.createView returned no view');
 	texture.destroy();
 
+	// A six-layer texture made with a cube binding dimension can bind a cube view in compat mode.
+	const cubeLayout = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.FRAGMENT,
+				texture: { sampleType: 'unfilterable-float', viewDimension: 'cube' },
+			},
+		],
+	});
+	device.pushErrorScope('validation');
+	const cubeTexture = device.createTexture({
+		label: 'cube binding texture',
+		size: [2, 2, 6],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.TEXTURE_BINDING,
+		textureBindingViewDimension: 'cube',
+	});
+	const cubeView = cubeTexture.createView({ dimension: 'cube' });
+	const cubeGroup = device.createBindGroup({
+		layout: cubeLayout,
+		entries: [{ binding: 0, resource: cubeView }],
+	});
+	const cubeError = await device.popErrorScope();
+	check(cubeGroup !== null && typeof cubeGroup === 'object', 'the cube bind group was not created');
+	check(
+		cubeError === null,
+		`a cube texture binding view dimension was ignored: ${cubeError?.message}`,
+	);
+	cubeTexture.destroy();
+
 	const shader = device.createShaderModule({
 		label: 'test shader',
 		code: `@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {

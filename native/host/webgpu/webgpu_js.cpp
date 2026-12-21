@@ -1976,6 +1976,20 @@ bool ParseTextureDescriptor(
 			return false;
 		}
 	}
+	JSValueRef binding_dimension = nullptr;
+	if (!GetProperty(context, object, "textureBindingViewDimension", &binding_dimension, exception)) {
+		return false;
+	}
+	if (!IsUndefinedOrNull(context, binding_dimension)) {
+		std::string name;
+		if (!ReadString(context, binding_dimension, &name, exception)) return false;
+		WGPUTextureViewDimension parsed = WGPUTextureViewDimension_Undefined;
+		if (!TextureViewDimensionFromString(name, &parsed)) {
+			ThrowTypeError(context, exception, "unknown texture binding view dimension " + name);
+			return false;
+		}
+		descriptor->texture_binding_view_dimension = parsed;
+	}
 	if (!ReadPropertyString(context, object, "label", &descriptor->label, exception)) return false;
 	return true;
 }
