@@ -661,6 +661,40 @@ describe('NativeWebGPUBackend', () => {
 		expect(session.callbacks.generatorSetup?.(123, [])).toBe(false);
 	});
 
+	it('keeps sky map layers and light captures on the JS callback path', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		let nativeSkyCalls = 0;
+		const holder = backend as unknown as {
+			images: { generatorCodeFor: () => unknown };
+		};
+		holder.images.generatorCodeFor = () => ({
+			environment: {
+				run() {},
+				skyStage() {},
+				release() {},
+				nativeSky() {
+					nativeSkyCalls++;
+					return {
+						resources: {},
+						created: false,
+						textureBytes: 0,
+						bufferBytes: 0,
+					};
+				},
+			},
+			probes: { run() {} },
+		});
+		const plain = new Array(31).fill(0);
+		const layer = plain.slice();
+		layer[20] = 5;
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, layer)).toBe(false);
+		const capture = plain.slice();
+		capture[28] = 9;
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, capture)).toBe(false);
+		expect(nativeSkyCalls).toBe(0);
+	});
+
 	it('drives the native GPU timer and records each finished result', () => {
 		const session = new FakeSession();
 		const { backend } = createBackend(session);

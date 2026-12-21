@@ -3425,6 +3425,44 @@ fn fs() -> @location(0) vec4<f32> {
 		'registered no draws',
 	);
 	emptyProbeSession.destroy();
+	const skyFallbackSeen = { setups: 0, generators: 0 };
+	const skyFallbackSession = replay.create(device, null, 'rgba8unorm');
+	skyFallbackSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_SKY_MAP_STEP) {
+				skyFallbackSeen.setups++;
+				return false;
+			}
+			return true;
+		},
+		generator(op) {
+			if (op === OP_SKY_MAP_STEP) skyFallbackSeen.generators++;
+		},
+	});
+	const skyFallbackList = [];
+	const skyLayer = new Array(31).fill(0);
+	skyLayer[0] = 73;
+	skyLayer[20] = 5;
+	add(skyFallbackList, OP_SKY_MAP_STEP, skyLayer);
+	const skyCapture = new Array(31).fill(0);
+	skyCapture[0] = 73;
+	skyCapture[28] = 9;
+	add(skyFallbackList, OP_SKY_MAP_STEP, skyCapture);
+	add(skyFallbackList, OP_SUBMIT, []);
+	skyFallbackSession.execute(
+		Uint32Array.from(skyFallbackList),
+		0,
+		skyFallbackList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		skyFallbackSeen.setups === 2 && skyFallbackSeen.generators === 2,
+		'a sky layer or light capture setup fallback did not reach the generator callback',
+	);
+	skyFallbackSession.destroy();
 
 	// A native generator session holds handles until destroy; a reopened session starts at zero.
 	const samplerShader = device.createShaderModule({

@@ -87,16 +87,20 @@ work items are in [the native port plan](../native-port.md).
 
 Native hosts run the replay generator bodies in the C++ WebGPU bridge, not in TypeScript and not in
 the Rust replay crate. These
-bodies are the mipmap chain, the copy into an image, the reflection probe filter and the sky map
-stages. The web and WebGL2 paths keep their TypeScript bodies.
+bodies are the mipmap chain, the copy into an image, the reflection probe filter and the plain
+analytic sky-map stages. The copy into an image and the probe filter have positive host readback
+tests, and the mipmap chain and plain sky map match the web captures. A sky-map command that names
+a layer or a light capture stays on the TypeScript callback path until it has positive output
+proof. The web and WebGL2 paths keep their TypeScript bodies.
 
 The host still builds the generator pipelines, shaders, samplers and first-use resources in
 TypeScript. It registers those handles with the replay session once. The session then records each
 later stage, draw, copy and blend through the shared bridge.
 
 A sky map stage refreshes or blends on steady frames. Its map's resources register only when the
-panorama, layer, noise field or light capture changes. The steady frame then makes no JavaScript
-call for a generator. The public API, the draw-list format and the web replay stay the same.
+panorama, noise field, layer or light capture changes. A plain sky-map stage on a steady frame then
+makes no JavaScript generator callback; a sky layer or light capture keeps the callback path. The
+public API, the draw-list format and the web replay stay the same.
 
 A custom or unknown generator stays on the existing JavaScript callback path. If its setup
 declines to register native handles, the session records the command through the generator

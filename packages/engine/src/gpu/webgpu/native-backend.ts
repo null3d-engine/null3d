@@ -19,7 +19,6 @@ import {
 	LAYER_WORD,
 	LIGHT_BUFFER_WORD,
 } from '../environment-words';
-import { variantFor } from '../variants';
 import { WebGPUBackend } from './backend';
 import { type FrameTimer, NativeReplayTimer } from './gpu-timer';
 import type { Generators } from './probes';
@@ -299,28 +298,23 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			case G.OP_SKY_MAP_STEP: {
 				const targetId = operands[0] as number;
 				const code = this.images.generatorCodeFor<Generators>(operands[1] as number).environment;
-				this.generators = code;
 				if (!code.nativeSky) return false;
 				const panoramaId = operands[3] as number;
-				const layerId = operands[LAYER_WORD] as number;
 				const cloudSteps = operands[CLOUD_STEPS_WORD] as number;
 				const noiseId = cloudSteps > 0 ? (operands[CLOUD_FIELD_WORD] as number) : 0;
-				const capture = operands[LIGHT_BUFFER_WORD] as number;
-				const lightId = capture !== 0 && this.canvasTarget === undefined ? capture : 0;
-				const layer =
-					layerId === 0
-						? undefined
-						: variantFor(this.images.shaders.get(layerId)?.variants ?? {}, 0, 'wgsl');
+				if ((operands[LAYER_WORD] as number) !== 0 || (operands[LIGHT_BUFFER_WORD] as number) !== 0)
+					return false;
+				this.generators = code;
 				const result = code.nativeSky(this.device, this.cachedTexture(targetId), {
 					panoramaId,
 					noiseId,
-					layerId,
-					lightId,
+					layerId: 0,
+					lightId: 0,
 					cloudSteps,
 					panorama: panoramaId === 0 ? undefined : this.cachedTexture(panoramaId),
 					noise: noiseId === 0 ? undefined : this.cachedTexture(noiseId),
-					layer,
-					capture: lightId !== 0 && layer !== undefined && layerId !== 0,
+					layer: undefined,
+					capture: false,
 				});
 				if (result.created) {
 					this.gpuMemory.addTextures(result.textureBytes);

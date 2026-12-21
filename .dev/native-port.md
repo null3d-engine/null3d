@@ -1529,8 +1529,9 @@ and resource ownership into Rust:
   existing JavaScript wrappers through their C++ owners.
 - Pipeline construction and custom and joined shaders stay in TypeScript behind synchronous
   callbacks. The environment, probe and texture generator bodies run in the C++ WebGPU bridge of
-  the native host; the host registers their pipelines and first-use resources once, and custom or
-  unknown generators stay on the TypeScript callback path. The TypeScript adapter loads only when
+  the native host; the host registers their pipelines and first-use resources once. Sky-map
+  commands that name a layer or a light capture, and custom or unknown generators, stay on the
+  TypeScript callback path. The TypeScript adapter loads only when
   the native host advertises the replay hook, and a switch keeps the TypeScript backend for parity
   runs and rollback.
 - Web replay code, browser workarounds and the web start and glTF-worker size budgets stay
