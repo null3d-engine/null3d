@@ -4,8 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use indexmap::IndexMap;
 use naga::Handle;
 use naga::valid::Capabilities;
+use naga_oil::compose::comment_strip_iter::CommentReplaceExt;
+use naga_oil::compose::parse_imports::parse_imports;
 use naga_oil::compose::preprocess::Preprocessor;
 use naga_oil::compose::{
     ComposableModuleDescriptor, Composer, ShaderDefValue, get_preprocessor_data,
@@ -553,31 +556,60 @@ pub(crate) fn owner<'v, 'a>(views: &'v [View<'a>], name: &'v str) -> (&'v View<'
         .unwrap_or((&views[0], name))
 }
 
-/// The byte ranges of the `#import` statements of `source`, each from its `#import` to the end of
-/// its line, or to the line that closes its braces.
-fn import_statements(source: &str) -> Vec<std::ops::Range<usize>> {
+/// One `#import` statement, as the composer's preprocessor reads it.
+pub(crate) struct ImportStatement {
+    /// Its bytes in the source: from the start of its first line to the end of the line that
+    /// closes its braces.
+    pub range: std::ops::Range<usize>,
+    /// Each name that the statement binds, with the path of each item or module that it stands
+    /// for. The preprocessor puts the item in place of each later use of the name.
+    pub names: Vec<(String, Vec<String>)>,
+}
+
+/// The `#import` statements of `source`, as the composer's preprocessor reads them: with the
+/// comments taken out, each line that starts with `#` and `import` after any white space, to the
+/// line that closes its braces. A statement in each branch of a conditional block counts. A
+/// statement that the preprocessor cannot read binds no names here: the build then fails on it
+/// with the preprocessor's own message.
+pub(crate) fn import_statements(source: &str) -> Vec<ImportStatement> {
+    let start = |line: &str| line.as_ptr() as usize - source.as_ptr() as usize;
+    let mut lines = source.lines();
+    let mut lines = lines.replace_comments().zip(source.lines()).peekable();
     let mut statements = Vec::new();
-    let mut open: Option<(usize, usize)> = None;
-    let mut start = 0;
-    for line in source.split_inclusive('\n') {
-        let end = start + line.len();
-        let braces = |depth: usize| {
-            let opened = depth + line.matches('{').count();
-            opened.saturating_sub(line.matches('}').count())
-        };
-        open = match open {
-            Some((from, depth)) => Some((from, braces(depth))),
-            None if line.trim_start().starts_with("#import") => Some((start, braces(0))),
-            None => None,
-        };
-        if let Some((from, 0)) = open {
-            statements.push(from..end);
-            open = None;
+    while let Some((mut line, first)) = lines.next() {
+        if !is_import(&line) {
+            continue;
         }
-        start = end;
+        let mut text = String::new();
+        let mut last = first;
+        let mut open = 0usize;
+        loop {
+            open += line.matches('{').count();
+            open = open.saturating_sub(line.matches('}').count());
+            text.push_str(&line);
+            text.push('\n');
+            match lines.next_if(|_| open > 0) {
+                Some((next, original)) => (line, last) = (next, original),
+                None => break,
+            }
+        }
+        let mut names = IndexMap::new();
+        let _ = parse_imports(&text, &mut names);
+        statements.push(ImportStatement {
+            range: start(first)..start(last) + last.len(),
+            names: names.into_iter().collect(),
+        });
     }
-    statements.extend(open.map(|(from, _)| from..source.len()));
     statements
+}
+
+/// True when the preprocessor reads `line`, with its comments taken out, as the start of an
+/// `#import` statement.
+fn is_import(line: &str) -> bool {
+    let directive = line.trim_start().strip_prefix('#').map(str::trim_start);
+    directive
+        .and_then(|rest| rest.strip_prefix("import"))
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
 }
 
 /// The place in `source` where its `#import` statements name the module `import`: the last part of
@@ -594,7 +626,7 @@ fn import_position(source: &str, import: &str) -> Position {
                 && pair[1].text == last
                 && statements
                     .iter()
-                    .any(|range| range.contains(&pair[1].start))
+                    .any(|statement| statement.range.contains(&pair[1].start))
         })
         .map_or(0, |pair| pair[1].start);
     locate(source, source, at)

@@ -37,6 +37,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after the private variables are set in a function of their own and each WebGL2 function numbers its helper arrays | not applicable | 0 |
 | Files whose bytes differ after the copied preprocessor lines skip comments and a joined effect's clash shows at its line | not applicable | 0 |
 | Files whose bytes differ after the preprocessor lines count after any white space and an effect cannot take a host item's name | not applicable | 0 |
+| Files whose bytes differ after an effect's imports cannot bind a name of its added WGSL | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -52,7 +53,9 @@ The row of the function that sets the private variables compares the set at f3ba
 
 The next row compares the set at 70d1a6412 with the set after the two changes that it names. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
-The last row compares the set at a24ec8aa4 with the set after the two changes that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+The next row compares the set at a24ec8aa4 with the set after the two changes that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+
+The last row compares the set at baabae14f with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
 ## Look
 
@@ -149,6 +152,14 @@ The piece's build adds the uniforms' loader, the function that sets the variable
 The loader also calls the host's function that reads the uniform block at a slot, and the run takes the host's input type. The build gives the prefix to each name that the effect declares, in the loader too. So a function of the effect with the reader's name took the reader's place in each joined copy, with no error. A pass of its own read the real block.
 
 An effect that declares a name of a host's item that the added WGSL uses now gets the same error at its own line. A unit test checks that the added WGSL uses no other item of the two hosts.
+
+The preprocessor puts an imported item in place of each later use of its name, in the added WGSL too. So an `#import` line that bound the reader's name to a module's function took the reader's place in each joined copy, with no error. An import of the run's name or the loader's name failed with a message that named no line.
+
+The build now refuses each name that an `#import` line binds where the added WGSL uses it. The added WGSL includes the hook's call of the piece, for an effect and a tone curve. The error names the import line. When the item comes from a project module under that name, a second error names the module's line.
+
+The scan reads the import lines as the preprocessor does, and it gets the bound names from the preprocessor's own reader. The check runs before the effect's own build, so an import that its own code also uses gets the same error.
+
+A module test imports such names from a project module and from an engine module: by name, over lines with a comment, and with `as`. Without the check, the first effect builds, and its joined loader calls the module's function.
 
 The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them: with spaces after `#` too, and with the comments taken out. So a line inside a comment selects nothing, and a comment after a line stays out of its copy. The build's own scanner of WGSL finds the comments, and it nests block comments as WGSL does.
 

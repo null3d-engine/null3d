@@ -445,6 +445,111 @@ fn a_problem_in_a_module_names_the_modules_own_file_and_line() {
     }
 }
 
+/// A module of the project with items named like those that the build of a piece uses after an
+/// effect's or a tone curve's WGSL: the host's slot reader, the glue's run and the hook of the
+/// final pass.
+const READER: &str = "#define_import_path site::reader
+
+fn effect_value_at(slot: u32, part: u32) -> vec4f {
+    return vec4f(0.25);
+}
+
+fn effect_piece_main() -> f32 {
+    return 0.5;
+}
+
+fn effect_piece_curve(color: vec3f) -> vec3f {
+    return color;
+}
+
+fn other_value(slot: u32, part: u32) -> vec4f {
+    return vec4f(0.5);
+}
+";
+
+/// The preprocessor puts an imported item in place of each later use of its name, the uses in the
+/// WGSL that the build adds after the effect's too. So a joined copy would call the module's
+/// function in place of the host's slot reader, or fail with no line.
+#[test]
+fn an_import_of_a_name_that_the_pieces_use_names_the_import_and_the_modules_line() {
+    const EFFECT: &str = "src/grade.wgsl";
+    const MODULE: &str = "shaders/reader.wgsl";
+    let gain = "struct Uniforms { gain: f32 }
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * uniforms.gain;
+}
+";
+    let cases: [(String, &[(&str, u32)]); 6] = [
+        (
+            format!("#import site::reader::{{effect_value_at}}\n{gain}"),
+            &[(EFFECT, 1), (MODULE, 3)],
+        ),
+        (
+            format!(
+                "#import site::reader::{{\n    // the host's reader\n    effect_value_at,\n}}\n{gain}"
+            ),
+            &[(EFFECT, 3), (MODULE, 3)],
+        ),
+        (
+            format!(
+                "struct Kept {{ x: f32 }}\n#import site::reader::{{effect_piece_main}}\n{gain}"
+            ),
+            &[(EFFECT, 2), (MODULE, 7)],
+        ),
+        (
+            format!("#import site::reader::{{other_value as effect_value_at}}\n{gain}"),
+            &[(EFFECT, 1)],
+        ),
+        (
+            "#import null3d::color::{luminance as EffectInput}
+fn effect(input: EffectInput) -> vec4f {
+    return input.color;
+}
+"
+            .to_owned(),
+            &[(EFFECT, 1)],
+        ),
+        (
+            "#import site::reader::{effect_piece_curve}
+fn toneCurve(color: vec3f) -> vec3f {
+    return effect_piece_curve(color);
+}
+"
+            .to_owned(),
+            &[(EFFECT, 1), (MODULE, 11)],
+        ),
+    ];
+    for (source, places) in cases {
+        let error =
+            effect(&source, vec![module(MODULE, READER)]).expect_err("the import should fail");
+        let found: Vec<(&str, u32)> = error
+            .problems
+            .iter()
+            .map(|problem| {
+                (
+                    problem.file.as_deref().unwrap_or(""),
+                    problem.line.unwrap_or(0),
+                )
+            })
+            .collect();
+        assert_eq!(found, places, "{source}{error}");
+        assert!(
+            error.problems[0]
+                .message
+                .contains("an `#import` line cannot bind"),
+            "{error}"
+        );
+    }
+    let qualified = format!(
+        "#import site::reader\n{}",
+        gain.replace(
+            "uniforms.gain",
+            "uniforms.gain * reader::effect_value_at(0u, 0u).x"
+        )
+    );
+    effect(&qualified, vec![module(MODULE, READER)]).expect("a call by the module's name builds");
+}
+
 /// One compiler serves every request, so a request sees its own modules alone: an edit of a
 /// module takes effect, and a request without modules finds none.
 #[test]

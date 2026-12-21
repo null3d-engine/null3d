@@ -31,15 +31,16 @@
 //!
 //! Problems in the WGSL name its own lines; problems in a template's lines say so.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::library::{LibraryModule, import_statements};
 use crate::manifest::{Target, Variant};
 use crate::material::MaterialTemplate;
 use crate::pieces::{self, PieceOutput};
 use crate::position::locate;
-use crate::scan::{Token, find_function, tokenize};
+use crate::scan::{Kind, Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner, resource_declarations};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
@@ -241,11 +242,51 @@ fn source_problems(
     problems
 }
 
-/// A problem for each name that an effect's WGSL declares where `glue`, the WGSL that its piece's
-/// build adds after it, uses the same name: for an item that the glue declares, or for one of the
-/// host's items.
-fn glue_clashes(effect: &EffectSource, glue: &str) -> Vec<Problem> {
-    let glue_tokens = tokenize(glue);
+/// The WGSL that the build of a piece adds after an effect's or a tone curve's own: the glue that
+/// an effect's chain calls, and the call from the host's hook. `prefix` sets the piece's names
+/// apart.
+struct PieceWgsl {
+    prefix: String,
+    glue: String,
+    hook: String,
+}
+
+impl PieceWgsl {
+    /// The WGSL that the build of the pieces of `source` adds, with the uniforms' `piece_loader`
+    /// of an effect that has uniforms. `modules` are the prefixes of the project's modules.
+    fn new(source: &str, curve: bool, piece_loader: Option<&str>, modules: &str) -> Self {
+        let prefix = pieces::prefix_of(&format!("{source}{modules}"));
+        Self {
+            glue: if curve {
+                String::new()
+            } else {
+                pieces::effect_glue(source, piece_loader)
+            },
+            hook: pieces::hook_call(&prefix, curve),
+            prefix,
+        }
+    }
+}
+
+/// A problem for each name of an effect's or a tone curve's WGSL that would take the place of a
+/// name that `piece`, the WGSL that the build adds after it, uses. The build gives the prefix to
+/// each name that the WGSL declares, in the glue too, so the WGSL cannot declare a name that the
+/// glue declares, or a host's item that the glue uses. The preprocessor puts an imported item in
+/// place of each later use of its name, in the added WGSL too, so no `#import` line can bind a
+/// name that the glue or the hook uses. A module of the project that declares such an item under
+/// that name gets a problem at its own line too.
+fn glue_clashes(
+    effect: &EffectSource,
+    piece: &PieceWgsl,
+    curve: bool,
+    modules: &[LibraryModule],
+) -> Vec<Problem> {
+    let what = if curve {
+        "a tone curve that the final pass joins"
+    } else {
+        "an effect that joins other effects in one pass"
+    };
+    let glue_tokens = tokenize(&piece.glue);
     let mut glue_names = pieces::declared_names(&glue_tokens);
     glue_names.extend(
         glue_tokens
@@ -254,19 +295,80 @@ fn glue_clashes(effect: &EffectSource, glue: &str) -> Vec<Problem> {
             .filter(|name| pieces::HOST_ITEMS.contains(name)),
     );
     let tokens = tokenize(&effect.source);
-    pieces::declarations(&tokens)
+    let at = |source: &str, offset: usize| Some(locate(source, source, offset));
+    let mut problems: Vec<Problem> = pieces::declarations(&tokens)
         .filter(|name| glue_names.contains(name.text))
         .map(|name| {
             Problem::at(
                 &effect.path,
-                Some(locate(&effect.source, &effect.source, name.start)),
+                at(&effect.source, name.start),
                 format!(
-                    "the build adds WGSL that uses the name `{}` to an effect that joins other effects in one pass, so the effect's WGSL cannot declare that name. Give the item another name.",
+                    "the build adds WGSL that uses the name `{}` to {what}, so the WGSL cannot declare that name. Give the item another name.",
                     name.text
                 ),
             )
         })
-        .collect()
+        .collect();
+    let added = format!("{}{}", piece.glue, piece.hook);
+    let added_tokens = tokenize(&added);
+    // Each name of the added WGSL but a field after `.`, which the preprocessor leaves as it is.
+    let used: HashSet<&str> = added_tokens
+        .iter()
+        .enumerate()
+        .filter(|&(index, token)| {
+            token.kind == Kind::Ident && (index == 0 || added_tokens[index - 1].text != ".")
+        })
+        .map(|(_, token)| token.text)
+        .collect();
+    for statement in import_statements(&effect.source) {
+        for (name, paths) in &statement.names {
+            if !used.contains(name.as_str()) {
+                continue;
+            }
+            let bound = tokens
+                .iter()
+                .rfind(|token| token.text == name && statement.range.contains(&token.start))
+                .map_or(statement.range.start, |token| token.start);
+            problems.push(Problem::at(
+                &effect.path,
+                at(&effect.source, bound),
+                format!(
+                    "the build adds WGSL that uses the name `{name}` to {what}, so an `#import` line cannot bind that name. Import the item under another name with `as`, or import its module and call the item by the module's name."
+                ),
+            ));
+            problems.extend(
+                paths
+                    .iter()
+                    .filter_map(|path| module_clash(modules, path, name, &effect.path, what)),
+            );
+        }
+    }
+    problems
+}
+
+/// The problem at the line of the project's module that declares the item at `path`, which the
+/// WGSL at `importer` imports under the item's own name, `name`, where the WGSL that the build
+/// adds uses that name. `None` for an item of an engine module, or one that takes another name.
+fn module_clash(
+    modules: &[LibraryModule],
+    path: &str,
+    name: &str,
+    importer: &str,
+    what: &str,
+) -> Option<Problem> {
+    let (import, item) = path.rsplit_once("::").filter(|&(_, item)| item == name)?;
+    let module = modules
+        .iter()
+        .find(|module| module.prefix.is_some() && module.name == import)?;
+    let tokens = tokenize(&module.source);
+    let declared = pieces::declarations(&tokens).find(|token| token.text == item)?;
+    Some(Problem::at(
+        &module.path,
+        Some(locate(&module.source, &module.source, declared.start)),
+        format!(
+            "`{importer}` imports `{name}` from this module, and the build adds WGSL that uses that name to {what}. Give the item another name."
+        ),
+    ))
 }
 
 impl Compiler {
@@ -379,6 +481,17 @@ impl Compiler {
         let bloom = function == EFFECT && calls_any(&BLOOM_FUNCTIONS);
         let joins =
             function == EFFECT && !calls_any(&NEIGHBOR_FUNCTIONS) && texture_count == 0 && !bloom;
+        let piece = (texture_count == 0 && !bloom).then(|| {
+            let piece_loader = uniforms.as_ref().map(|found| found.piece_loader.as_str());
+            let modules = self.library.piece_prefixes();
+            PieceWgsl::new(&effect.source, curve, piece_loader, &modules)
+        });
+        if let Some(piece) = &piece {
+            let clashes = glue_clashes(effect, piece, curve, self.library.modules());
+            if !clashes.is_empty() {
+                return Err(clashes.into_iter().collect());
+            }
+        }
         let variants: BTreeMap<String, Variant> = template
             .variants()
             .iter()
@@ -444,16 +557,9 @@ impl Compiler {
         );
         template.place_problems(&mut errors, path, &effect.source, note);
         errors.or(())?;
-        let pieces = if texture_count > 0 || bloom {
-            EffectPieces::default()
-        } else {
-            self.effect_pieces(
-                templates,
-                effect,
-                curve,
-                uniforms.as_ref().map(|found| found.piece_loader.as_str()),
-                depth,
-            )?
+        let pieces = match &piece {
+            Some(piece) => self.effect_pieces(templates, effect, piece, curve, depth)?,
+            None => EffectPieces::default(),
         };
         Ok(EffectOutput {
             function: function.to_owned(),
@@ -467,36 +573,22 @@ impl Compiler {
         })
     }
 
-    /// Builds the pieces of an effect's or a tone curve's WGSL: its names take a prefix of its
-    /// own, an effect gets the glue that its chain calls, and each host's hook calls it.
+    /// Builds the pieces of an effect's or a tone curve's WGSL: its names take the prefix of
+    /// `wgsl`, an effect gets the glue that its chain calls, and each host's hook calls it.
     fn effect_pieces(
         &mut self,
         templates: &PostTemplates,
         effect: &EffectSource,
+        wgsl: &PieceWgsl,
         curve: bool,
-        piece_loader: Option<&str>,
         depth: bool,
     ) -> Result<EffectPieces, BuildError> {
-        let prefix = pieces::prefix_of(&format!(
-            "{}{}",
-            effect.source,
-            self.library.piece_prefixes()
-        ));
-        let own = if curve {
-            pieces::prefixed(&effect.source, &prefix)
-        } else {
-            let glue = pieces::effect_glue(&effect.source, piece_loader);
-            let clashes = glue_clashes(effect, &glue);
-            if !clashes.is_empty() {
-                return Err(clashes.into_iter().collect());
-            }
-            pieces::prefixed(&format!("{}{glue}", effect.source), &prefix)
-        };
-        let added = format!("{own}{}", pieces::hook_call(&prefix, curve));
+        let own = pieces::prefixed(&format!("{}{}", effect.source, wgsl.glue), &wgsl.prefix);
+        let added = format!("{own}{}", wgsl.hook);
         let run = if curve {
-            format!("{prefix}{TONE_CURVE}")
+            format!("{}{TONE_CURVE}", wgsl.prefix)
         } else {
-            format!("{prefix}{}", pieces::EFFECT_RUN)
+            format!("{}{}", wgsl.prefix, pieces::EFFECT_RUN)
         };
         let piece = Piece {
             path: &effect.path,
