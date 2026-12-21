@@ -151,6 +151,46 @@ at once saw the old game close in 0.45 s, the new screen at 1.27 s and its first
 again 5 s later, the old game closed in 0.38 s, the new screen came at 6.59 s and its first picture at
 15.17 s.
 
+### A stop during a load after a lost GPU
+
+On 21 December the real too-heavy path ran on a Galaxy Tab A9+ (Adreno 619). With the first app
+(`reopen22.apk`, `487cf3f69cee`), a normal Low start with no extra options lost the GPU at 10:38:05 and
+recovered at the lowest quality level. The first frame came at 10:38:28 and Creek posted `too-heavy` at
+10:38:42 while the load was still active (texture-upload 41 of 42, pipelines 36 of 54). The close heard
+of its end after 3 ms and its save ended after 25 ms; the step "the GPU to give the window back" then
+took 2001 ms and logged `[error] the window surface was not destroyed when the WebGPU bridge stopped`,
+and the close ended after 2287 ms. The 2.0 s wait was `WindowSurface::Destroy` waiting for its queue-work
+mark behind GPU work on the recovered, live device: the old surface had already been released during
+recovery and the new device had presented 6 frames. Any stop with a long GPU queue could meet it; an
+attempt to force-loss the device at the stop hid the wait and left released surfaces with the reaper
+without a fault, and was reverted.
+
+The repair bounds the upload queue in the native WebGPU device and makes the wait honest. Before a
+write that would take the queued upload bytes past 2 MB or the queued write calls past 64, the device
+waits on the oldest unreached queue mark; it stops posting loading work once the host says the app is
+leaving.
+`WaitForWork` checks its deadline before each tick and never ticks a device that is being destroyed;
+the wait and its fault line therefore end at the 2.0 s bound when the surface is still held. The window
+is released once at a stop, and a surface whose wait ran out stays recorded until the reaper ends its
+device; a new surface on the same window waits for that release. The window test `CheckHeldSurfaceWaits`
+covers an attached stop and an early release, and `CheckDestroyStaysBounded` keeps queued work ahead of
+the release past the bound: the wait ends at 2 s, the surface stays held, and the next owner waits.
+
+With the fixed app (`reopen24.apk`, `4d56e6f1fdba`; smoke `smoke24.apk`, `67d7c44f743a`) the Android 16
+and Android 10 emulator self tests pass. On the same tablet the post-recovery idle BACK close in the
+High steady run heard in 1137 ms, spent 1254 ms in the window step and 0 ms in the device step, and
+ended after 2769 ms with no fault line. The Low too-heavy-during-load stop heard in 19 ms, saved in
+29 ms, spent 1545 ms in the window step and 1 ms in the device step, and ended after 1974 ms with no
+fault line. The High scene was ready in 120 s against 99 s with the old app; earlier runs took 104 to
+117 s.
+
+With the fixed measuring app (`gap-reopen24.apk`, `14f5f1c36de3`) the five leaves on the Pixel 9 passed:
+closes 0.54, 0.63, 0.42, 0.50 and 0.55 s; closes 1 and 2 held 219.0 MB and closes 4 and 5 held
+227.9 MB against 240.9; 25 threads after the first and last close, 136 files, no GPU library thread;
+reaper waits 2.80 to 5.91 s and purge 13 to 20 ms. Three runs of the fixed reopen app on the Pixel 9
+closed all 24 cases in 0.09 to 0.79 s, none passed 2.0 s, with no crash, script error or hang, and the
+scene code started usual in every run.
+
 How the data was produced: `tools/native/window-stress-android.ts` and the close lines in the log of
 Creek, on phones of a device service. The host test and the Android smoke test check each rule.
 
@@ -190,6 +230,11 @@ One clock for the whole close, with the times in the last row of the first table
   device and get the answer that the library gives on a lost device: success with an invalid pipeline.
   The device destroy runs on the reaper thread after the last answer was delivered. A device with no
   build in work ends at once, as before.
+- **A stop bounds the queued GPU work it abandons.** The native device keeps at most 2 MB of upload
+  bytes or 64 write calls ahead of its oldest unreached mark and stops posting loading work when the app
+  leaves. The window-release wait ticks no device that is ending and ends at its 2.0 s bound, so its
+  fault line means the surface is still held; a new surface on the same window waits for the reaper to
+  release that surface.
 - **A script that was broken off never saves.** Its step ended in the middle, so its game state can be
   half changed. A save of that state would be worse than no save. The host starts none of its listeners,
   timers or message handlers any more.

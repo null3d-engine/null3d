@@ -41,6 +41,8 @@ public:
 	// True once the GPU has reached the device's mark, waiting at most this long.
 	virtual bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) = 0;
+	// Waits until a surface that an earlier stop could not destroy has let go of the window.
+	virtual void WaitForPreviousRelease() {}
 };
 
 // Owns the one graphics surface of the platform's window.

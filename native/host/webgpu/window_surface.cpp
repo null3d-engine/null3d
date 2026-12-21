@@ -24,6 +24,7 @@ WGPUSurface WindowSurface::Ensure(WGPUDevice device) {
 	if (generation != generation_ || other_device) Release();
 	if (surface_ != nullptr) return surface_;
 	if (!WaitUntilDestroyed(kWorkWait)) return nullptr;
+	system_.WaitForPreviousRelease();
 	surface_ = system_.CreateSurface();
 	generation_ = generation;
 	return surface_;
@@ -62,15 +63,25 @@ bool WindowSurface::Destroy() {
 }
 
 bool WindowSurface::WaitUntilDestroyed(std::chrono::milliseconds limit) {
+	const auto deadline = Clock::now() + limit;
+	const bool probe = limit <= std::chrono::milliseconds::zero();
 	while (released_end_ != nullptr) {
-		if (!system_.WaitForWork(released_device_, released_end_, limit)) return false;
-		if (released_end_->cleaned) {
-			ForgetReleased();
-		} else {
+		if (released_end_->reached) {
+			if (released_end_->cleaned) {
+				ForgetReleased();
+				continue;
+			}
+			if (probe || Clock::now() >= deadline) return false;
 			// Another call saw the end of the work first. The device then destroys the surface only when
 			// later work ends.
 			released_end_ = system_.SubmitMark(released_device_);
+			continue;
 		}
+		const auto now = Clock::now();
+		if (!probe && now >= deadline) return false;
+		const auto remaining = probe ? std::chrono::milliseconds::zero()
+									 : std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+		if (!system_.WaitForWork(released_device_, released_end_, remaining)) return false;
 	}
 	return true;
 }

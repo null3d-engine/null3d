@@ -52,6 +52,11 @@ public:
 	int window_frame = 0;
 	// True when a configuration freed images that the GPU still drew to.
 	bool freed_in_use = false;
+	// True while a surface from an earlier stop waits for the reaper to end its device.
+	bool held_surface = false;
+	int previous_release_waits = 0;
+	// A GPU whose marks reach but never clean, so a release wait runs to its limit.
+	bool never_cleans = false;
 
 	uint64_t WindowGeneration() const override { return generation; }
 
@@ -95,8 +100,20 @@ public:
 		// A GPU that hangs must not hold the script for long.
 		Check(limit >= milliseconds(0) && limit <= milliseconds(2000), "a wait has no short limit");
 		if (mark->reached) return true;
+		if (never_cleans) {
+			mark->reached = true;
+			return true;
+		}
 		End(1, true);
 		return mark->reached;
+	}
+
+	void WaitForPreviousRelease() override {
+		++previous_release_waits;
+		if (!held_surface) return;
+		// The reaper ended the device and destroyed the released surface it held.
+		held_surface = false;
+		End(frames, true);
 	}
 
 	// The GPU ends submissions. The call that sees it destroys what they used, or leaves that to the
@@ -310,6 +327,51 @@ void CheckRefusals() {
 	Check(window.RefusalIsLasting(start + std::chrono::seconds(186)), "a lasting refusal is no fault");
 }
 
+void CheckHeldSurfaceWaits(bool preReleased) {
+	FakeSystem system;
+	WindowSurface window(system);
+	Draw(system, window, "before a stop");
+	// A mark stays pending past the wait, so the surface still holds the window while the reaper owns it.
+	system.frames = 5;
+	if (preReleased) {
+		++system.generation;
+		window.Release();
+	}
+	Check(!window.Destroy(), preReleased ? "an early release was called destroyed while held"
+										 : "an attached surface was called destroyed while held");
+	system.held_surface = true;
+	system.previous_release_waits = 0;
+	WindowSurface next(system);
+	Draw(system, next, preReleased ? "for the next owner after an early release"
+								   : "for the next owner after an attached stop");
+	Check(system.previous_release_waits == 1,
+		"a new surface did not wait for the held surface's release");
+	Check(!system.refused, "the old surface still held the window after the reaper let it go");
+}
+
+void CheckDestroyStaysBounded() {
+	FakeSystem system;
+	WindowSurface window(system);
+	Draw(system, window, "before a bounded stop");
+	// Queued work stays ahead of the release mark past the whole bound.
+	system.never_cleans = true;
+	const auto began = WindowSurface::Clock::now();
+	Check(!window.Destroy(), "a surface still held after the bound was called destroyed");
+	const auto took = std::chrono::duration_cast<milliseconds>(
+		WindowSurface::Clock::now() - began)
+						  .count();
+	Check(took >= 1900 && took <= 2600,
+		"the release wait was not bounded to 2 s: " + std::to_string(took) + " ms");
+	system.never_cleans = false;
+	system.held_surface = true;
+	system.previous_release_waits = 0;
+	WindowSurface next(system);
+	Draw(system, next, "for the next owner after a bounded stop");
+	Check(system.previous_release_waits == 1,
+		"a new surface did not wait after a bounded stop");
+	Check(!system.refused, "the held surface still held the window after its release");
+}
+
 void CheckGate() {
 	WindowGate gate;
 	const uint64_t first = gate.generation();
@@ -412,6 +474,9 @@ int main() {
 	CheckStaleSurface();
 	CheckMissingWindow();
 	CheckRefusals();
+	CheckHeldSurfaceWaits(false);
+	CheckHeldSurfaceWaits(true);
+	CheckDestroyStaysBounded();
 	CheckGate();
 	if (g_failures > 0) return 1;
 	std::printf("the window keeps to one surface at a time\n");

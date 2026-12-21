@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -402,6 +403,8 @@ public:
 	void WaitForContextRelease();
 	// True once Stop has handed the bridge to the reaper.
 	bool handedOff() const;
+	// True when the stop left a surface that the reaper still owns.
+	bool surface_release_pending() const { return surface_release_pending_; }
 	// Hands one device handle that still has builds in work to the reaper: it is destroyed after the
 	// script context is gone. Used by a device that is destroyed while its builds run.
 	void RetireEndingHandle(WGPUDevice handle);
@@ -416,6 +419,7 @@ public:
 	// that script starts. Its wait then stops at once, so the script can save, and the stop of the
 	// bridge waits for the window instead.
 	void SetMustEnd(std::function<bool()> must_end) { must_end_ = std::move(must_end); }
+	bool EndRequested() const { return must_end_ && must_end_(); }
 	// Sets the question whether the library may get more pipeline builds now. Without it, it always may.
 	void SetBuildsMayStart(std::function<bool()> may) { builds_may_start_ = std::move(may); }
 	bool BuildsMayStart() const { return !builds_may_start_ || builds_may_start_(); }
@@ -455,6 +459,7 @@ public:
 		std::function<void(std::shared_ptr<Adapter>, std::string)> done);
 
 private:
+	friend class Device;
 	uint64_t WindowGeneration() const override;
 	WGPUSurface CreateSurface() override;
 	void ReleaseSurface(WGPUSurface surface) override;
@@ -464,6 +469,8 @@ private:
 	bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark,
 		std::chrono::milliseconds limit) override;
+	void WaitForPreviousRelease() override;
+	bool DeviceCanTick(const DeviceReference& device) const;
 	// True while a frame holds the canvas's texture.
 	bool HasPendingCanvas() const;
 
@@ -479,6 +486,8 @@ private:
 	std::mutex state_mutex_;
 	std::condition_variable state_cv_;
 	bool stop_entered_ = false;
+	std::atomic<bool> window_released_{false};
+	bool surface_release_pending_ = false;
 	std::atomic<bool> handed_off_{false};
 	bool context_released_ = false;
 	std::mutex boxes_mutex_;
@@ -624,6 +633,14 @@ public:
 		const Extent3DDesc& write_size, std::string* error);
 	void Submit(const std::vector<std::shared_ptr<CommandBuffer>>& commands, std::string* error);
 	void Submit(const std::shared_ptr<CommandBuffer>& command, std::string* error);
+	// True while the device can receive another GPU submission.
+	bool QueueWorkAllowed() const;
+	// Waits until the queue has room for another batch of the given size. False when no work may go.
+	bool ReserveQueueWork(size_t bytes, bool submit);
+	// Notes a submitted queue operation, with its upload bytes, for the in-flight bound.
+	void NoteQueueWork(size_t bytes, bool submit);
+	// True while the library may process events for this device without a device end running.
+	bool CanTick() const { return !destroyed_ && !destroy_pending_; }
 	void PushErrorScope(WGPUErrorFilter filter, std::string* error);
 	void PopErrorScope(
 		std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done,
@@ -635,6 +652,11 @@ public:
 	void RequestWorkDoneNotification(std::string* error);
 
 private:
+	struct PendingBatch {
+		WorkMark mark;
+		size_t bytes = 0;
+		bool submit = false;
+	};
 	void SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands);
 	void AddBuild(std::function<void()> build);
 
@@ -647,6 +669,9 @@ private:
 	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
 	std::shared_ptr<QueueWorkDoneChannel> work_done_;
+	std::deque<PendingBatch> pending_batches_;
+	size_t pending_batch_bytes_ = 0;
+	size_t pending_writes_ = 0;
 	BuildQueue builds_;
 	// Keeps the device while builds wait, as a build that runs does. The end of the bridge lets go.
 	std::shared_ptr<Device> held_by_builds_;
