@@ -5248,6 +5248,20 @@
 		},
 		{
 			"project": "chromium-swiftshader",
+			"file": "demo-interaction.spec.ts",
+			"title": "the instances demo draws with WebGL2 after the GPU refused its shaders, and shows no failure",
+			"seconds": 780,
+			"reason": "The WebGL2 fallback waits for the next context after the GPU refuses its shaders, bounded by the test's 780 s limit. It took 9.9 min in shard 54 of run 50918386775 against about 1 to 2 min recorded before the wait. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-interaction.spec.ts",
+			"title": "the replay demo draws with WebGL2 after the GPU refused its shaders, and shows no failure",
+			"seconds": 780,
+			"reason": "The WebGL2 fallback waits for the next context after the GPU refuses its shaders, bounded by the test's 780 s limit. It took 10.4 min in shard 55 of run 50918386775 against about 1 to 2 min recorded before the wait. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
 			"file": "demo-sky.spec.ts",
 			"title": "the ocean demo draws its sky live, on webgl2",
 			"seconds": 600,
