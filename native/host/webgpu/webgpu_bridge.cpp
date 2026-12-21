@@ -1436,6 +1436,7 @@ bool Bridge::Initialize(std::string* error) {
 }
 
 void Bridge::ReleaseWindow() {
+	if (window_released_.exchange(true, std::memory_order_acq_rel)) return;
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		pending_present_.reset();
@@ -1757,6 +1758,10 @@ WGPUSurface Bridge::CreateSurface() {
 void Bridge::ReleaseSurface(WGPUSurface surface) { wgpuSurfaceRelease(surface); }
 
 bool Bridge::FreesImagesInUse() const { return platform_.FreesWindowImagesInUse(); }
+
+void Bridge::EndWorkForStop() {
+	for (const std::shared_ptr<Device>& device : LiveDevices()) device->EndWorkForStop();
+}
 
 WorkMark Bridge::MarkWork(const DeviceReference& device) {
 	auto mark = std::make_shared<WorkEnd>();
@@ -2087,6 +2092,16 @@ void Device::Silence() {
 	SetErrorHandler({});
 	SetWorkDoneHandler({});
 	held_by_builds_.reset();
+}
+
+void Device::EndWorkForStop() {
+	if (!silenced_.load(std::memory_order_acquire) || destroyed_ || destroy_pending_ ||
+		handle_ == nullptr || work_ended_) {
+		return;
+	}
+	work_ended_ = true;
+	wgpuDeviceForceLoss(
+		handle_, WGPUDeviceLostReason_Destroyed, ToStringView("Device was destroyed."));
 }
 
 void Device::AddBuild(std::function<void()> build) {

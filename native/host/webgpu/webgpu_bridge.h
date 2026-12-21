@@ -460,6 +460,7 @@ private:
 	void ReleaseSurface(WGPUSurface surface) override;
 	bool FreesImagesInUse() const override;
 	WorkMark MarkWork(const DeviceReference& device) override;
+	void EndWorkForStop() override;
 	WorkMark SubmitMark(const DeviceReference& device) override;
 	bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark,
@@ -479,6 +480,7 @@ private:
 	std::mutex state_mutex_;
 	std::condition_variable state_cv_;
 	bool stop_entered_ = false;
+	std::atomic<bool> window_released_{false};
 	std::atomic<bool> handed_off_{false};
 	bool context_released_ = false;
 	std::mutex boxes_mutex_;
@@ -574,6 +576,8 @@ public:
 	void NotifyLost(WGPUDeviceLostReason reason, const std::string& message);
 	void NotifyError(WGPUErrorType type, const std::string& message);
 	void Destroy();
+	// Ends the GPU work that a stopping host abandons, once this device is silenced.
+	void EndWorkForStop();
 	// Drops the builds that wait, and tells the script nothing more.
 	void Silence();
 	// Hands waiting pipeline builds to the library, as far as the bridge and the queue allow.
@@ -652,6 +656,8 @@ private:
 	std::shared_ptr<Device> held_by_builds_;
 	// Set by Silence at a close: no handler runs and the reaper owns the device's end.
 	std::atomic<bool> silenced_{false};
+	// Set once a stop has ended the device's queued work.
+	bool work_ended_ = false;
 	// Script thread only. A destroy that waits for the builds handed over to answer.
 	bool destroy_pending_ = false;
 	bool destroyed_ = false;
