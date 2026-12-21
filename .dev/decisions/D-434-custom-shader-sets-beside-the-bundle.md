@@ -63,7 +63,9 @@ So a production build writes each set as a file of its own. The plugin packs a s
 
 The build writes that address into each finished file that imports a set, as it does for the engine's copies. The new address has another length than the mark it replaces, and a finished file is mostly one line.
 
-So the build moves the columns of the file's source map by the same edits. It moves each copy of the map that the build writes. That is the map file beside the file, or the map inside the file's last comment when the build inlines its maps.
+So the build moves the columns of the file's source map by the same edits. It moves each copy of the map that the build writes. That is each map file of the file, or the map inside the file's last comment when the build inlines its maps.
+
+A map file has the name that the bundler gives it, which a project can set with a pattern of its own. When a worker build's pattern gives its entry's map another name, the entry has two map files. One is the worker build's own, and Vite writes the other beside the entry.
 
 Without this, a profile of the build charges a function's work to its neighbour on the line. The allocation check then fails a function whose budget it does not know.
 
@@ -89,5 +91,7 @@ Options rejected:
 - `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
 - A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds a random part, so two builds never share one, even with the same host name and process id.
 - A fetch removes any such file that has not changed for an hour. No build can see the builds in other containers, but a fetch takes seconds. A long unpack also marks its files as changed every minute, so a live build's files never look an hour old. A download that gets no byte for five minutes fails and falls back, so a stalled one never looks an hour old either.
-- `source-map-edits.ts` gives the edits of each rewritten address. The build moves by them the columns of the map file beside each file and of the map in its last comment. A script's map object keeps the bundler's columns, because the bundler writes no file from it ([D-102](D-102-offline-play.md)). A unit test checks that `rewriteWithMaps`, which the step calls, moves both copies and leaves that object unread.
+- `source-map-edits.ts` gives the edits of each rewritten address. The build moves by them the columns of each map file of a file and of the map in its last comment. A script's map object keeps the bundler's columns, because the bundler writes no file from it ([D-102](D-102-offline-play.md)). A unit test checks that `rewriteWithMaps`, which the step calls, moves each copy and leaves that object unread.
+- A page script's map file has the name in the bundler's record of the script. The page build holds a worker build's scripts as plain files, so each worker build records the map files of its scripts (`workerFilesPlugin` in `offline.ts`). A unit test checks that record.
+- `packages/vite-plugin/src/index.test.ts` builds a page, a worker and a script that the worker imports on demand, each with an address. It checks the source line of a text after each address, in every map of the script. It does so with `true`, `'hidden'` and `'inline'`, and with a pattern for the names of the map files in the page and worker builds. Without the map names from the bundler, the pattern cases fail: the page's map gives the line of the shader module.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

@@ -1457,7 +1457,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
-					rewriteWithMaps(bundle, file, rewritten, edits);
+					rewriteWithMaps(bundle, file, rewritten, edits, workerFiles.get(file.fileName)?.maps);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.

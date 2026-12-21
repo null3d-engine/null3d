@@ -247,22 +247,34 @@ function filesIn(folder: string): string[] {
 	});
 }
 
-/** The source map that a built script holds inline, or else the map file beside it. */
-function mapOf(script: string, code: string): { sources: string[]; mappings: string } {
+/** A source map as a test reads it. */
+interface ReadMap {
+	readonly file?: string;
+	readonly sources: string[];
+	readonly mappings: string;
+}
+
+/**
+ * The source maps of a built script under `out`: the one that it holds inline, or else each map
+ * file under `out` that names the script, whatever the pattern of its name.
+ */
+function mapsOf(out: string, script: string, code: string): ReadMap[] {
 	const inline = code.match(
 		/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/,
 	);
-	const text = inline
-		? Buffer.from(inline[1] as string, 'base64').toString('utf8')
-		: readFileSync(`${script}.map`, 'utf8');
-	return JSON.parse(text);
+	if (inline) return [JSON.parse(Buffer.from(inline[1] as string, 'base64').toString('utf8'))];
+	const name = script.slice(script.lastIndexOf(sep) + 1);
+	return filesIn(out)
+		.filter((path) => path.endsWith('.map'))
+		.map((path) => JSON.parse(readFileSync(path, 'utf8')) as ReadMap)
+		.filter((map) => map.file === name);
 }
 
 /**
  * The code of the built script under `out` that holds `text`, and the source file and line, from 1,
- * that the script's map gives the character before `text`.
+ * that each of the script's maps gives the character before `text`.
  */
-function sourceOf(out: string, text: string): { code: string; source: string } {
+function sourceOf(out: string, text: string): { code: string; sources: string[] } {
 	const script = filesIn(out).find(
 		(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
 	) as string;
@@ -270,11 +282,15 @@ function sourceOf(out: string, text: string): { code: string; source: string } {
 	const at = code.indexOf(text) - 1;
 	const line = code.slice(0, at).split('\n').length - 1;
 	const column = at - (code.lastIndexOf('\n', at) + 1);
-	const map = mapOf(script, code);
-	const segment = decodeMappings(map.mappings)
-		[line]?.filter((found) => found[0] <= column)
-		.at(-1);
-	return { code, source: `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}` };
+	const maps = mapsOf(out, script, code);
+	if (maps.length === 0) throw new Error(`no source map names ${script}`);
+	const sources = maps.map((map) => {
+		const segment = decodeMappings(map.mappings)
+			[line]?.filter((found) => found[0] <= column)
+			.at(-1);
+		return `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`;
+	});
+	return { code, sources };
 }
 
 describe('the early core script', () => {
@@ -1258,36 +1274,51 @@ describe('the streamed shader files', () => {
 		expect(listed).toContain(`assets/${table}`);
 	});
 
-	it.each([true, 'hidden', 'inline'] as const)(
-		'keeps the source maps of the files whose shader addresses it rewrites, with sourcemap %p',
-		async (sourcemap) => {
+	it.each([
+		[true, undefined],
+		['hidden', undefined],
+		['inline', undefined],
+		[true, 'maps/[name]-[chunkhash].js.map'],
+		['hidden', 'maps/[name]-[chunkhash].js.map'],
+	] as const)(
+		'keeps the source maps of the files whose shader addresses it rewrites, with sourcemap %p and the map file pattern %p',
+		async (sourcemap, sourcemapFileNames) => {
 			const root = fixture({
 				'package.json': '{"name":"demo","private":true}',
 				'index.html': '<script type="module" src="/main.js"></script>',
 				'shaders.ts': "export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);\n",
 				'shaders-glsl.js': 'export const value = 1;\n',
+				'lazy/shaders.ts':
+					"export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);\n",
+				'lazy/shaders-wgsl.js': 'export const value = 2;\n',
+				'lazy.ts':
+					"import { wgsl } from './lazy/shaders.ts';\nexport const lazy = () => {\n\tconsole.log(wgsl());\n\tconsole.log('after in a lazy worker script');\n};\n",
 				'worker.ts':
-					"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\n",
+					"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\nimport('./lazy.ts').then((module) => module.lazy());\n",
 				'main.js':
 					"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\n",
 			});
+			const output = { sourcemap, sourcemapFileNames };
 			await build({
 				root,
 				logLevel: 'silent',
 				configFile: false,
-				build: { sourcemap },
-				worker: { rollupOptions: { output: { sourcemap } } },
+				build: { sourcemap, rolldownOptions: { output } },
+				worker: { rollupOptions: { output } },
 				plugins: [null3d()],
 			});
-			for (const [text, source] of [
-				['after in the page', /main\.js:4$/],
-				['after in the worker', /worker\.ts:3$/],
+			for (const [text, source, copy] of [
+				['after in the page', /main\.js:4$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after in the worker', /worker\.ts:3$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after in a lazy worker script', /lazy\.ts:4$/, /shaders-wgsl-[0-9a-f]{8}\.js/],
 			] as const) {
 				const found = sourceOf(join(root, 'dist'), text);
 				// The address was rewritten in this script.
 				expect(found.code).not.toContain('__null3d_shader__');
-				expect(found.code).toMatch(/shaders-glsl-[0-9a-f]{8}\.js/);
-				expect(found.source).toMatch(source);
+				expect(found.code).toMatch(copy);
+				// Each map of the script, such as the worker build's map file of its entry and Vite's
+				// copy of it, names the line of the text.
+				expect(found.sources.filter((given) => !source.test(given))).toEqual([]);
 			}
 		},
 	);
@@ -1958,7 +1989,7 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 			// before it.
 			expect(found.code).toMatch(/import\([^)]*lazy-[^)]*\),\[\][^\n]*after the list/);
 			expect(found.code).not.toContain('__vite__mapDeps([');
-			expect(found.source).toMatch(/sketch\.js:4$/);
+			expect(found.sources.filter((given) => !/sketch\.js:4$/.test(given))).toEqual([]);
 		},
 	);
 });

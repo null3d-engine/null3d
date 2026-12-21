@@ -251,19 +251,31 @@ export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): stri
 
 /**
  * Gives a file of the bundle its `text`, which already holds `edits`, and moves by the same edits
- * the copies of its source map that the bundler writes: the map inside its last comment and the
- * map file beside it. A script's map object stays as the bundler made it, because the bundler
- * writes no file from it.
+ * the copies of its source map that the build writes: the map inside its last comment and each of
+ * its map files. A script's map file has the name that the bundler gave it, by the project's
+ * pattern. A file that the bundle holds as an asset, such as a worker build's script, has the map
+ * files that `assetMaps` names. A script's map object stays as the bundler made it, because the
+ * bundler writes no file from it.
  */
 export function rewriteWithMaps(
 	bundle: Rollup.OutputBundle,
 	file: Rollup.OutputChunk | Rollup.OutputAsset,
 	text: string,
 	edits: readonly LineEdit[],
+	assetMaps: readonly string[] = [],
 ): void {
 	const moved = shiftedInlineMap(text, edits);
 	if (file.type === 'chunk') file.code = moved;
 	else file.source = moved;
-	const mapFile = bundle[`${file.fileName}.map`];
-	if (mapFile?.type === 'asset') mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+	const maps =
+		file.type === 'asset'
+			? assetMaps
+			: file.sourcemapFileName === null
+				? []
+				: [file.sourcemapFileName];
+	for (const name of maps) {
+		const mapFile = bundle[name];
+		if (mapFile?.type === 'asset')
+			mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+	}
 }
