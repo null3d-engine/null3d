@@ -21,6 +21,8 @@ The workflow's `release`, `publish-npm` and `notify-website` jobs have longer li
 
 A release can be made at any time (decided by the owner). Every change that reaches main goes into the next release's notes, and no step waits on a set of features. The version type is the only choice: `minor` and `major` mark a roadmap release, and a hand-started release with nothing to list still releases a patch.
 
+One check on a phone is a recommendation and no condition. When the plants' shader that cuts out and fades leaves has changed since a phone last accepted it, build it on an Adreno 619 and a 642L phone before the release, with the `fading-leaves` plan ([Driver bug reports](driver-bugs.md#adreno-619-and-642l-a-cut-out-that-also-fades-is-refused-when-two-discards-follow-each-other-after-the-light)).
+
 ### When a release fails partway
 
 The workflow lands the version on main, then tags, then publishes. Each step is safe to repeat:
