@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -312,32 +313,92 @@ void CheckRefusals() {
 void CheckGate() {
 	WindowGate gate;
 	const uint64_t first = gate.generation();
-	Check(gate.Enter(first).owns_lock(), "a call could not use the current window");
-	std::atomic<bool> entered{false};
-	std::atomic<bool> finished{false};
-	std::thread call([&] {
+	{
 		const WindowGate::Entry entry = gate.Enter(first);
-		entered = entry.owns_lock();
-		std::this_thread::sleep_for(milliseconds(50));
-		finished = true;
-	});
-	while (!entered) std::this_thread::yield();
-	Check(gate.Change(milliseconds(5000)) && finished, "a change did not wait for a running call");
-	call.join();
-	Check(!gate.Enter(first).owns_lock(), "a call used a window that went away");
+		Check(entry.owns_lock(), "a call could not use the current window");
+	}
+	Check(!gate.Enter(first + 1).owns_lock(), "a stale generation entered the gate");
+	std::vector<int> ran;
+	int releases = 0;
+	const auto note = [&](int which) {
+		ran.push_back(which);
+		++releases;
+	};
 
-	const uint64_t second = gate.generation();
+	// A change with no call inside runs its release at once.
+	gate.Change([&] { note(0); });
+	Check(ran.size() == 1 && ran[0] == 0, "a release on a free gate did not run at once");
+
+	// A call inside the gate: the change returns at once, the old window is released when the call
+	// leaves, and no later call enters the old window.
+	const uint64_t busy = gate.generation();
+	std::atomic<bool> entered{false};
 	std::atomic<bool> leave{false};
-	entered = false;
-	std::thread stuck([&] {
-		const WindowGate::Entry entry = gate.Enter(second);
+	std::thread call([&] {
+		const WindowGate::Entry entry = gate.Enter(busy);
 		entered = entry.owns_lock();
 		while (!leave) std::this_thread::sleep_for(milliseconds(1));
 	});
 	while (!entered) std::this_thread::yield();
-	Check(!gate.Change(milliseconds(20)), "a change did not report a call that still runs");
+	const auto before = std::chrono::steady_clock::now();
+	gate.Change([&] { note(1); });
+	const auto took = std::chrono::duration_cast<milliseconds>(
+		std::chrono::steady_clock::now() - before)
+						  .count();
+	Check(took < 5, "a window change waited for a running call: " + std::to_string(took) + " ms");
+	Check(releases == 1, "a window was released under a running call");
 	leave = true;
-	stuck.join();
+	call.join();
+	Check(releases == 2 && ran.back() == 1, "the release did not run when the call left");
+	Check(!gate.Enter(busy).owns_lock(), "a call used a window that went away");
+
+	// Two changes while a call runs queue both releases in order.
+	const uint64_t again = gate.generation();
+	entered = false;
+	leave = false;
+	std::thread inside([&] {
+		const WindowGate::Entry entry = gate.Enter(again);
+		entered = entry.owns_lock();
+		while (!leave) std::this_thread::sleep_for(milliseconds(1));
+	});
+	while (!entered) std::this_thread::yield();
+	gate.Change([&] { note(2); });
+	gate.Change([&] { note(3); });
+	Check(releases == 2, "a queued release ran under a call");
+	leave = true;
+	inside.join();
+	Check(releases == 4 && ran.size() == 4 && ran[2] == 2 && ran[3] == 3,
+		"two releases did not run in order");
+	Check(!gate.Enter(again).owns_lock(), "a call used a window that went away");
+
+	// A call and changes that race: every release runs once.
+	constexpr int kMost = 200000;
+	std::vector<std::atomic<int>> seen(kMost);
+	for (std::atomic<int>& one : seen) one = 0;
+	std::atomic<bool> stop{false};
+	std::thread caller([&] {
+		while (!stop) {
+			const WindowGate::Entry entry = gate.Enter(gate.generation());
+			if (entry.owns_lock()) std::this_thread::yield();
+		}
+	});
+	int next = 0;
+	const auto stressBegan = std::chrono::steady_clock::now();
+	while (next < kMost && std::chrono::steady_clock::now() - stressBegan < milliseconds(300)) {
+		const int which = next++;
+		gate.Change([&, which] { seen[which].fetch_add(1); });
+	}
+	stop = true;
+	caller.join();
+	int ranTotal = 0;
+	int ranTwice = 0;
+	for (int i = 0; i < next; ++i) {
+		const int times = seen[i].load();
+		if (times > 0) ++ranTotal;
+		if (times > 1) ++ranTwice;
+	}
+	Check(ranTotal == next && ranTwice == 0,
+		"releases got lost or ran twice while a call raced with changes");
 }
 
 } // namespace

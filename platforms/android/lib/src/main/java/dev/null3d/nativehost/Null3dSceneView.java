@@ -243,6 +243,7 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
     private NativeHost lastHost;
     private volatile long uiGeneration;
     private boolean uiDetached;
+    private boolean hostClosing;
     private boolean sketchStopped;
     private int bindingEpoch;
     private int bindingOrder;
@@ -327,6 +328,39 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
         cancelStart("the scene view detached");
         sceneView.unbindHost();
         host = null;
+    }
+
+    /**
+     * Ends the sketch and closes its host off the UI thread. Then it unbinds the host and runs the
+     * callback on the UI thread. Until the host has closed, the messages of the sketch still reach
+     * their listeners, also when the view has left its window, so a game can save when the player
+     * leaves. An activity that finishes calls this from its last pause, because Android can send
+     * onDestroy ten seconds later, and a new opening of the game waits for the close.
+     */
+    public void closeHost(NativeHost closing, Runnable closed) {
+        requireMainThread();
+        if (closing == null || closed == null) {
+            throw new IllegalArgumentException("a host and a callback are required");
+        }
+        if (hostClosing) throw new IllegalStateException("the host is already closing");
+        hostClosing = true;
+        closing.leave();
+        cancelStart("the scene closed");
+        sceneView.releaseInput();
+        // The system may take the window back before the script has ended.
+        closing.releaseSurface();
+        new Thread(
+                        () -> {
+                            closing.close();
+                            main.post(
+                                    () -> {
+                                        hostClosing = false;
+                                        if (host == closing) unbindHost();
+                                        closed.run();
+                                    });
+                        },
+                        "null3d-close-host")
+                .start();
     }
 
     /** Stops accepting UI messages, such as when a sketch start fails or stops. */
@@ -1217,11 +1251,13 @@ public final class Null3dSceneView extends FrameLayout implements NativeUiBridge
 
     @Override
     protected void onDetachedFromWindow() {
-        uiDetached = true;
-        cancelStart("the scene view detached");
         cancelOwnedPointers();
-        final NativeHost current = host;
-        if (current != null) clearUiState(current, true);
+        if (!hostClosing) {
+            uiDetached = true;
+            cancelStart("the scene view detached");
+            final NativeHost current = host;
+            if (current != null) clearUiState(current, true);
+        }
         super.onDetachedFromWindow();
     }
 

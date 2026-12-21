@@ -2,8 +2,10 @@
 // services and the job control words after it ends.
 //
 // Usage: null3d-host <script.js>
+//        null3d-host --closing <asset-dir>  Close the built closing game while the engine works.
 //        null3d-host --live <asset-dir>  Run the built live sketch and boot path headlessly.
 
+#include "close_log.h"
 #include "event_loop.h"
 #include "headless_platform.h"
 #include "host.h"
@@ -20,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -31,6 +34,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#include <mach/mach.h>
 
 #ifndef NULL3D_EXPECTED_CORE_CALLS
 #error "build tools/native/build-host.ts so NULL3D_EXPECTED_CORE_CALLS comes from null3d.h"
@@ -310,6 +315,1105 @@ globalThis.__livesOff = __null3dHost.lifecycle.observe((event) => {
 	return true;
 }
 
+// Restarts the script context while a script works in small steps, as a load does. The restart must
+// break the script off, and the new context must work.
+bool RestartBreaksOffAScript(null3d::host::Host& host) {
+	using Clock = std::chrono::steady_clock;
+	const auto script_time = std::chrono::seconds(30);
+	for (const char* step : {"__null3dHost.now()", "glue.lastErrorCode()"}) {
+		std::string error;
+		if (!host.RunScript(
+				std::string("__null3dHost.setTimeout(() => { const end = Date.now() + 30000;"
+							" while (Date.now() < end) ") + step + "; }, 0);",
+				"long-load.js", &error)) {
+			std::fprintf(stderr, "the long load did not start: %s\n", error.c_str());
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		const auto start = Clock::now();
+		host.EndScripts();
+		if (!host.RestartScriptContext(&error) || !host.RunScript("1;", "after.js", &error)) {
+			std::fprintf(stderr, "the restart during a load failed: %s\n", error.c_str());
+			return false;
+		}
+		if (Clock::now() - start > script_time / 3) {
+			std::fprintf(stderr, "the restart waited for a script that calls %s\n", step);
+			return false;
+		}
+	}
+	return true;
+}
+
+// Begins a close in the moment in which the one before it ends. The end must not wait for the new one.
+bool ACloseEndsBesideTheNext() {
+	for (int round = 0; round < 200; ++round) {
+		std::thread next;
+		bool begun = false;
+		null3d::host::CloseLog* address = nullptr;
+		null3d::host::CloseLog log([&](const std::string& line) {
+			if (begun || line.find("ended after") == std::string::npos) return;
+			begun = true;
+			next = std::thread([&] { address->Step("the next close"); });
+			// The log is locked here, so the next close waits for the lock before the watcher does.
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		});
+		address = &log;
+		log.Step("the first close");
+		std::atomic<bool> ended{false};
+		std::thread end([&] {
+			log.End();
+			ended.store(true);
+		});
+		if (!WaitUntil([&] { return ended.load(); }, 5000)) {
+			std::fprintf(stderr, "the end of a close waits for the next one, round %d\n", round);
+			std::_Exit(1);
+		}
+		end.join();
+		next.join();
+		log.End();
+	}
+	return true;
+}
+
+// Closes a host and looks for each step of the close in its log, in order. A step that takes long
+// must be named while it still runs.
+bool CloseNamesItsSteps(null3d::host::HeadlessPlatform& platform) {
+	std::mutex mutex;
+	std::string lines;
+	const auto all = [&] {
+		std::lock_guard<std::mutex> lock(mutex);
+		return lines;
+	};
+	const auto write = [&](const std::string& line) {
+		std::lock_guard<std::mutex> lock(mutex);
+		lines += line + "\n";
+	};
+	std::string error;
+	size_t at = 0;
+	{
+		null3d::host::CloseLog log(write);
+		null3d::host::Host host(platform, &log);
+		if (!host.Initialize(&error)) {
+			std::fprintf(stderr, "the host with a close log did not start: %s\n", error.c_str());
+			return false;
+		}
+		// A restart after one that failed has no old script to end, and must still end the log.
+		host.FailNextScriptStartForTest("no start");
+		for (const bool starts : {false, true}) {
+			host.EndScripts();
+			const std::string before = all();
+			if (host.RestartScriptContext(&error) != starts ||
+				all().find("ended after", before.size()) == std::string::npos) {
+				std::fprintf(stderr, "a restart left the log of the close open:\n%s", all().c_str());
+				return false;
+			}
+		}
+		at = all().size();
+		host.EndScripts();
+	}
+	for (const char* step :
+		 {"for the script that runs", "for the worker scripts", "for the GPU to give the window back",
+		  "for the GPU device", "for the job threads", "for the memory of the engine",
+		  "for the script context", "for the sound", "for the threads of the platform", "ended after"}) {
+		at = all().find(step, at);
+		if (at == std::string::npos) {
+			std::fprintf(stderr, "the close did not name a step, %s:\n%s", step, all().c_str());
+			return false;
+		}
+	}
+	null3d::host::CloseLog log(write);
+	log.Step("a long step");
+	if (!WaitUntil(
+			[&] { return all().find("more than 2000 ms for a long step") != std::string::npos; },
+			5000)) {
+		std::fprintf(stderr, "the close log did not name a long step\n");
+		return false;
+	}
+	log.End();
+	return true;
+}
+
+// Closes a host while its script is busy and a listener then saves for a while before it returns. The
+// host must say that the script has heard of the close as soon as that listener runs, and must keep the
+// close open until it returns.
+bool AListenerCanSaveWhileItRuns(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::LifecycleEvent;
+	using Clock = std::chrono::steady_clock;
+	for (const char* saves_at : {"closing", "hidden"}) {
+		platform.EmitLifecycle(LifecycleEvent::Shown);
+		std::string error;
+		null3d::host::Host host(platform);
+		if (!host.Initialize(&error) ||
+			!host.RunScript(
+				std::string("const work = (ms) => { const end = Date.now() + ms; while (Date.now() < end); };\n"
+							"__null3dHost.lifecycle.observe((event) => { if (event === '") +
+					saves_at +
+					"') { work(400); globalThis.__saved = true; } });\n"
+					"__null3dHost.setTimeout(() => work(1000), 0);",
+				"busy-save.js", &error)) {
+			std::fprintf(stderr, "the host with a busy script did not start: %s\n", error.c_str());
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		platform.EmitLifecycle(LifecycleEvent::Hidden);
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		const bool early = host.close_heard();
+		if (early || !WaitUntil([&] { return host.close_heard(); }, 5000)) {
+			std::fprintf(stderr, "a busy script heard of the close %s\n", early ? "at once" : "never");
+			return false;
+		}
+		const auto heard = Clock::now();
+		const bool open = !host.saves_ended();
+		const bool ended = WaitUntil([&] { return host.saves_ended(); }, 5000);
+		const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - heard);
+		if (!open || !ended || time < std::chrono::milliseconds(200) ||
+			!host.RunScript("if (!globalThis.__saved) throw new Error('not saved');", "saved.js", &error)) {
+			std::fprintf(
+				stderr, "a save inside the listener for %s: open %d, ended %d, %lld ms after it began\n",
+				saves_at, open, ended, static_cast<long long>(time.count()));
+			return false;
+		}
+	}
+	platform.EmitLifecycle(LifecycleEvent::Shown);
+	return true;
+}
+
+// Closes the closing game (tests/native/closing) while the engine plans the levels of its meshes. The
+// plans stop, so the task that packs the save gets its time in the same worker, and the save is complete.
+// A restart of the script stops them the same way, and the new script's plan must give its levels.
+bool ASaveOvertakesTheEnginesPlans(const std::string& game) {
+	using null3d::host::LifecycleEvent;
+	using Clock = std::chrono::steady_clock;
+	constexpr int kPlans = 6;
+	null3d::host::HeadlessPlatformOptions options;
+	options.asset_root = game;
+	null3d::host::HeadlessPlatform platform(options);
+	null3d::host::Host host(platform);
+	std::string error;
+	const auto fail = [&](const char* what) {
+		std::fprintf(stderr, "a save beside level plans: %s: %s\n", what, error.c_str());
+		return false;
+	};
+	std::vector<uint8_t> sketch;
+	if (!host.Initialize(&error) || !platform.ReadAsset("sketch.js", &sketch, &error)) {
+		return fail("the host did not start");
+	}
+	const auto open = [&](int plans) {
+		return host.RunScript(std::string(sketch.begin(), sketch.end()), "sketch.js", &error) &&
+			host.RunScript("plan(" + std::to_string(plans) + ", 160);", "plan.js", &error) &&
+			WaitForScript(
+				   host,
+				   "if (globalThis.planError) throw new Error(planError);\n"
+				   "if (plansAnswered < 1) throw new Error('no plan has answered');",
+				   60000, &error);
+	};
+	for (const bool closes : {false, true}) {
+		platform.EmitLifecycle(LifecycleEvent::Shown);
+		const auto begun = Clock::now();
+		if (!open(kPlans)) return fail("the first plan did not answer");
+		const auto plan = Clock::now() - begun;
+		const auto left = Clock::now();
+		host.Leave(closes);
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitUntil([&] { return host.close_heard() && host.saves_ended(); }, 60000)) {
+			return fail("the save did not end");
+		}
+		const auto save = Clock::now() - left;
+		const auto ms = [](Clock::duration time) {
+			return static_cast<long long>(
+				std::chrono::duration_cast<std::chrono::milliseconds>(time).count());
+		};
+		std::printf("a save beside level plans: %lld ms, one plan %lld ms\n", ms(save), ms(plan));
+		if (!host.RunScript(
+				"if (save !== '100000 numbers, checksum 2222728016')\n"
+				"  throw new Error('the save is ' + globalThis.save);\n"
+				"if (plansAnswered !== 1 || globalThis.planError)\n"
+				"  throw new Error(plansAnswered + ' plans answered, ' + globalThis.planError);",
+				"saved.js", &error)) {
+			return fail("the save is not complete, or the plans went on");
+		}
+		host.EndScripts();
+		if (host.RestartScriptContext(&error) == closes) return fail("the restart differs");
+	}
+	return true;
+}
+
+// Closes a host while its script is in a long step. During that step a frame, a timer and a message of a
+// worker become due, the message first. The script must hear of the close before any of them, and no
+// frame comes after it.
+// Without a close the same three all arrive, so they did wait behind the step.
+bool TheCloseOvertakesWhatWaits(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::LifecycleEvent;
+	for (const bool closes : {false, true}) {
+		platform.EmitLifecycle(LifecycleEvent::Shown);
+		std::string error;
+		null3d::host::Host host(platform);
+		const auto fail = [&](const char* what) {
+			std::fprintf(stderr, "the close beside waiting work, %s: %s: %s\n",
+				closes ? "with a close" : "without a close", what, error.c_str());
+			return false;
+		};
+		if (!host.Initialize(&error) ||
+			!host.RunScript(
+				R"JS(globalThis.order = [];
+globalThis.unheard = [];
+const host = __null3dHost;
+host.lifecycle.observe((event) => {
+  if (event !== 'closing') return;
+  order.push(event);
+  unheard.push(host.lifecycle.unheard());
+});
+globalThis.worker = host.startWorker('close-saver', (data) => void order.push(data.kind), () => {}, false);)JS",
+				"waiting.js", &error) ||
+			!WaitForScript(
+				host, "if (order[0] !== 'ready') throw new Error('the worker is not ready');", 5000,
+				&error)) {
+			return fail("the host did not start");
+		}
+		if (!host.RunScript(
+				R"JS(order.length = 0;
+__null3dHost.setTimeout(() => {
+  const began = Date.now();
+  const end = began + 600;
+  __null3dHost.postToWorker(worker, { kind: 'save', ms: 1 });
+  while (Date.now() < began + 150);
+  __null3dHost.requestFrame(() => void order.push('frame'));
+  __null3dHost.setTimeout(() => void order.push('timer'), 1);
+  unheard.push(__null3dHost.lifecycle.unheard());
+  while (Date.now() < end);
+  unheard.push(__null3dHost.lifecycle.unheard());
+}, 0);)JS",
+				"step.js", &error)) {
+			return fail("the long step did not start");
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		if (closes) {
+			host.Leave(true);
+			platform.EmitLifecycle(LifecycleEvent::Hidden);
+			platform.EmitLifecycle(LifecycleEvent::Closing);
+		}
+		const char* expected = closes
+			? "if (order[0] !== 'closing' || !order.includes('timer') || !order.includes('saved'))\n"
+			  "  throw new Error('the order is ' + order);"
+			: "if (!order.includes('frame') || !order.includes('timer') || !order.includes('saved'))\n"
+			  "  throw new Error('the order is ' + order);";
+		if (!WaitForScript(host, expected, 5000, &error)) return fail("the order differs");
+		// The step can ask and learns that the player has left. Inside the listener the script has heard.
+		if (!host.RunScript(
+				std::string("if (String(unheard) !== '") + (closes ? "false,true,false" : "false,false") +
+					"') throw new Error('unheard is ' + unheard);",
+				"unheard.js", &error)) {
+			return fail("the script asks whether it has heard, and the answer is wrong");
+		}
+		if (closes &&
+			!host.RunScript(
+				"if (order.includes('frame')) throw new Error('a frame came: ' + order);", "frame.js",
+				&error)) {
+			return fail("a frame ran after the player had left");
+		}
+	}
+	platform.EmitLifecycle(LifecycleEvent::Shown);
+	return true;
+}
+
+// Breaks off a long step while the close waits behind it. The step is a timer first and then a listener
+// of the leave itself. No listener of that script may start afterwards, also not one that calls nothing
+// of the host and that the host could therefore not break off.
+bool ABrokenScriptHearsNothing(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::LifecycleEvent;
+	using Clock = std::chrono::steady_clock;
+	const auto listener_time = std::chrono::seconds(8);
+	for (const char* step : {"timer", "listener"}) {
+		const bool in_listener = std::string(step) == "listener";
+		platform.EmitLifecycle(LifecycleEvent::Shown);
+		std::string error;
+		bool heard = false;
+		Clock::time_point ended;
+		{
+			null3d::host::Host host(platform);
+			if (!host.Initialize(&error) ||
+				!host.RunScript(
+					std::string("globalThis.step = '") + step + R"JS(';
+const host = __null3dHost;
+const work = () => {
+  const end = Date.now() + 30000;
+  while (Date.now() < end) host.now();
+};
+if (step === 'timer') host.setTimeout(work, 0);
+else host.lifecycle.observe((event) => void (event === 'hidden' && work()));
+host.lifecycle.observe(() => {
+  const end = Date.now() + 8000;
+  while (Date.now() < end);
+});)JS",
+					"broken-step.js", &error)) {
+				std::fprintf(
+					stderr, "the long %s before a close did not start: %s\n", step, error.c_str());
+				return false;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+			host.Leave(true);
+			platform.EmitLifecycle(LifecycleEvent::Hidden);
+			platform.EmitLifecycle(LifecycleEvent::Closing);
+			std::this_thread::sleep_for(std::chrono::milliseconds(300));
+			if (host.close_heard() != in_listener) {
+				std::fprintf(
+					stderr, "the script heard of the close at the wrong time, %s\n", step);
+				return false;
+			}
+			ended = Clock::now();
+			host.EndScripts();
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			heard = host.close_heard();
+		}
+		const auto took = Clock::now() - ended;
+		platform.EmitLifecycle(LifecycleEvent::Shown);
+		if (heard != in_listener || took > listener_time * 3 / 4) {
+			std::fprintf(
+				stderr,
+				"a listener ran in a script that was broken off in a %s: heard %d, closed after %lld ms\n",
+				step, heard, static_cast<long long>(
+					std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
+			return false;
+		}
+	}
+	return true;
+}
+
+// The library gets only as many builds as it works on, the rest keeps its order, and a lost device takes
+// them all.
+bool BuildsWaitForTheirTurn() {
+	constexpr size_t kAtOnce = null3d::host::webgpu::BuildQueue::kAtOnce;
+	null3d::host::webgpu::BuildQueue builds;
+	std::vector<size_t> handed;
+	const auto add = [&](size_t count) {
+		for (size_t i = 0; i < count; ++i) {
+			const size_t number = handed.size() + builds.waiting();
+			builds.Add([&handed, number] { handed.push_back(number); });
+		}
+	};
+	const auto expect = [&](const char* when, size_t given, size_t waiting) {
+		bool ordered = handed.size() == given && builds.waiting() == waiting;
+		for (size_t i = 0; ordered && i < handed.size(); ++i) ordered = handed[i] == i;
+		if (!ordered) {
+			std::fprintf(stderr, "%s, %zu builds were handed over and %zu wait\n", when,
+				handed.size(), builds.waiting());
+		}
+		return ordered;
+	};
+	add(kAtOnce + 3);
+	if (!expect("before a start", 0, kAtOnce + 3)) return false;
+	builds.Start();
+	builds.Start();
+	if (!expect("with no answer", kAtOnce, 3)) return false;
+	builds.Answered();
+	builds.Start();
+	if (!expect("after one answer", kAtOnce + 1, 2)) return false;
+	builds.Lose();
+	builds.Start();
+	if (!expect("after a loss", kAtOnce + 3, 0)) return false;
+	null3d::host::webgpu::BuildQueue ends;
+	handed.clear();
+	ends.Add([&] { handed.push_back(0); });
+	ends.Drop();
+	ends.Start();
+	if (!handed.empty()) {
+		std::fprintf(stderr, "a dropped build was handed over\n");
+		return false;
+	}
+	return true;
+}
+
+// Asks for pipeline builds from a `device` in scope, and gives a promise for all of them. No cache knows
+// the shaders, and each is long enough to keep a thread of the library busy. `length` is the number of
+// random lines in each shader, which sets the time of a build.
+constexpr const char* kBuilds = R"JS(const build = (count, length = 3000) => {
+    const builds = [];
+    for (let n = 0; n < count; n++) {
+      let lines = '';
+      for (let i = 0; i < length; i++) lines += `value = value * ${(Math.random() * 1e9) | 1}u + (value >> ${(i % 13) + 1}u);\n`;
+      const built = device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: {
+          module: device.createShaderModule({ code: `
+@group(0) @binding(0) var<storage, read_write> store: array<u32, 4>;
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+  var value = id.x;
+  ${lines}
+  store[0] = value;
+}` }),
+          entryPoint: 'main',
+        },
+      });
+      const end = globalThis.noteBuild?.();
+      builds.push(built.then(() => { end?.(); globalThis.answered = (globalThis.answered ?? 0) + 1; }, () => {}));
+    }
+    return Promise.all(builds);
+  };
+)JS";
+
+// Leaves a game while many pipeline builds wait. The library gets none of them while the script has not
+// heard of it. Afterwards they go on, so a save that draws a picture ends whole.
+bool BuildsFollowTheClose(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::LifecycleEvent;
+	platform.EmitLifecycle(LifecycleEvent::Shown);
+	std::string error;
+	null3d::host::Host host(platform);
+	const auto fail = [&](const char* what) {
+		std::fprintf(stderr, "pipeline builds beside a close: %s: %s\n", what, error.c_str());
+		return false;
+	};
+	const std::string source = std::string(R"JS(globalThis.state = 'the device is not here';
+globalThis.answered = 0;
+const gpu = __null3dHost.gpu;
+const say = () => { const { running, waiting } = gpu.buildStats(); return running + ' and ' + waiting; };
+// The times of each build. The line keeps its order, so its length tells which builds the library has.
+const now = () => __null3dHost.now();
+const times = [];
+globalThis.noteBuild = () => {
+  const one = { asked: now() };
+  times.push(one);
+  return () => { one.answered = now(); };
+};
+let handed = 0;
+const look = () => {
+  for (const { waiting } = gpu.buildStats(); handed < times.length - waiting; handed++) times[handed].handed = now();
+  __null3dHost.setTimeout(look, 1);
+};
+look();
+// Each build from `from` on as asked/handed over/answered, in ms after `zero`, then how long the line
+// stood still between an answer and the next build.
+globalThis.timesOf = (from, to, zero) => {
+  const ms = (time) => (Number.isFinite(time) ? Math.round(time - zero) : '-');
+  const some = times.slice(from, to);
+  const still = some.slice(2).map(({ handed }) =>
+    ms(zero + handed - Math.max(...some.map((one) => (one.answered <= handed ? one.answered : 0)))));
+  const took = some.map(({ handed, answered }) => ms(zero + answered - handed));
+  return some.map((one) => [one.asked, one.handed, one.answered].map(ms).join('/')).join(' ') +
+    '; each took ' + took.join(' ') + '; the line stood still for ' + still.join(' ');
+};
+(async () => {
+  const device = await (await gpu.requestAdapter()).requestDevice();
+)JS") + kBuilds + R"JS(
+  // A pipeline that nobody built before, behind others in the line, then a picture and its way back.
+  // These builds are short, so that the time limit of a save tests the host and not the compiler.
+  const inSave = 300;
+  const picture = async () => {
+    build(3, inSave);
+    const module = device.createShaderModule({ code: `
+@vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(i % 2u) * 4.0 - 1.0, f32(i / 2u) * 4.0 - 1.0, ${Math.random()}, 1.0);
+}
+@fragment fn green() -> @location(0) vec4f { return vec4f(0.0, 1.0, 0.0, 1.0); }` });
+    const built = device.createRenderPipelineAsync({
+      layout: 'auto',
+      vertex: { module, entryPoint: 'corner' },
+      fragment: { module, entryPoint: 'green', targets: [{ format: 'rgba8unorm' }] },
+    });
+    const end = noteBuild();
+    const pipeline = await built;
+    end();
+    const texture = device.createTexture({
+      size: [4, 4],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+    const pixels = device.createBuffer({
+      size: 4 * 256,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        { view: texture.createView(), clearValue: [1, 0, 0, 1], loadOp: 'clear', storeOp: 'store' },
+      ],
+    });
+    pass.setPipeline(pipeline);
+    pass.draw(3);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture }, { buffer: pixels, bytesPerRow: 256 }, [4, 4]);
+    device.queue.submit([encoder.finish()]);
+    await pixels.mapAsync(GPUMapMode.READ);
+    globalThis.pictureAt = now();
+    return [...new Uint8Array(pixels.getMappedRange()).slice(0, 4)].join();
+  };
+  const { lifecycle } = __null3dHost;
+  lifecycle.observe((event) => {
+    if (event !== 'closing') return;
+    globalThis.heardAt = now();
+    lifecycle.beginSave();
+    picture()
+      .then((pixel) => { globalThis.saved = pixel; }, (error) => { globalThis.saved = 'failed: ' + error; })
+      .then(() => lifecycle.endSave());
+  });
+  build(6);
+  globalThis.first = say();
+  // A step of the game that asks for a build after the player has left.
+  globalThis.step = () => __null3dHost.setTimeout(() => {
+    state = 'the step runs';
+    while (!__null3dHost.lifecycle.unheard());
+    build(1, inSave);
+    globalThis.unheard = say();
+  }, 0);
+  state = 'the builds run';
+})().catch((error) => { state = 'failed: ' + error; });)JS";
+	if (!host.Initialize(&error) || !host.RunScript(source, "builds.js", &error) ||
+		!WaitForScript(
+			host, "if (answered !== 6) throw new Error(state + ', answered ' + answered);", 30'000,
+			&error)) {
+		return fail("the first builds did not end");
+	}
+	constexpr size_t kAtOnce = null3d::host::webgpu::BuildQueue::kAtOnce;
+	if (!host.RunScript(
+			"if (first !== '" + std::to_string(kAtOnce) + " and " + std::to_string(6 - kAtOnce) +
+				"') throw new Error('running and waiting: ' + first);\nstep();",
+			"limit.js", &error)) {
+		return fail("the library got another number");
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	const auto left = std::chrono::steady_clock::now();
+	const auto since_left = [left] {
+		return static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - left)
+				.count());
+	};
+	host.Leave(true);
+	platform.EmitLifecycle(LifecycleEvent::Hidden);
+	platform.EmitLifecycle(LifecycleEvent::Closing);
+	if (!WaitUntil([&] { return host.close_heard(); }, 4000)) return fail("the script did not hear");
+	// The app gives a save one second from here, and ends it at the latest at a fixed time after the leave.
+	const int heard_at = since_left();
+	const int save_ends = std::min(heard_at + 1000, 4250);
+	const bool saved = WaitUntil([&] { return host.saves_ended(); }, save_ends - heard_at);
+	const int save_took = since_left() - heard_at;
+	if (!host.RunScript(
+			"if (globalThis.unheard !== '0 and 1')\n"
+			"  throw new Error(state + ', running and waiting: ' + globalThis.unheard);",
+			"unheard.js", &error)) {
+		return fail("a build started before the script had heard");
+	}
+	double load = 0;
+	getloadavg(&load, 1);
+	std::printf("a save that draws a picture: heard after %d ms, %s after %d ms more, load %.1f\n",
+		heard_at, saved ? "ended" : "still open", save_took, load);
+	std::string missed;
+	if (!saved) {
+		// Tells a busy machine, where builds still run, from a host that starts none for a save.
+		host.RunScript(
+			"const { running, waiting } = __null3dHost.gpu.buildStats();\n"
+			"throw new Error(running + ' builds run and ' + waiting + ' wait');",
+			"missed.js", &missed);
+		// The save has failed. The builds go on only for their times.
+		WaitUntil([&] { return host.saves_ended(); }, 20'000);
+	}
+	for (const auto& [part, range] :
+		{std::pair("before the leave", "0, 6, times[0].asked"), std::pair("in the save", "6, 11, heardAt")}) {
+		std::string report;
+		host.RunScript(
+			std::string("throw new Error(timesOf(") + range + "));", "times.js", &report);
+		std::printf("builds %s, asked/handed over/answered in ms: %s\n", part, report.c_str());
+	}
+	std::string picture;
+	host.RunScript("throw new Error(globalThis.pictureAt === undefined ? 'no picture' :\n"
+				   "  'back ' + Math.round(pictureAt - heardAt) + ' ms after the script heard');",
+		"picture.js", &picture);
+	std::printf("the picture of the save: %s\n", picture.c_str());
+	std::fflush(stdout);
+	if (!saved) {
+		error = missed;
+		return fail("the save did not end");
+	}
+	if (!host.RunScript(
+			"if (saved !== '0,255,0,255') throw new Error('the picture holds ' + saved);", "saved.js",
+			&error)) {
+		return fail("the save is not whole");
+	}
+	host.EndScripts();
+	platform.EmitLifecycle(LifecycleEvent::Shown);
+	return true;
+}
+
+// Stops the GPU part while many builds wait. The library answers those that it holds, and gets no other.
+bool TheEndDropsWaitingBuilds(null3d::host::HeadlessPlatform& platform) {
+	namespace webgpu = null3d::host::webgpu;
+	constexpr size_t kBuildCount = 8;
+	constexpr size_t kAtOnce = webgpu::BuildQueue::kAtOnce;
+	auto bridge = std::make_shared<webgpu::Bridge>(platform);
+	std::string error;
+	const auto fail = [&](const char* what) {
+		std::fprintf(stderr, "waiting builds at the end: %s: %s\n", what, error.c_str());
+		return false;
+	};
+	if (!bridge->Initialize(&error)) return fail("no library");
+	std::shared_ptr<webgpu::Device> device;
+	bridge->RequestAdapter({}, [&](std::shared_ptr<webgpu::Adapter> adapter, std::string message) {
+		error = std::move(message);
+		if (!adapter) return;
+		adapter->RequestDevice({}, [&](std::shared_ptr<webgpu::Device> made, std::string reason) {
+			error = std::move(reason);
+			device = std::move(made);
+		});
+	});
+	if (!WaitUntil(
+			[&] {
+				bridge->ProcessEvents();
+				return device != nullptr || !error.empty();
+			},
+			10'000) ||
+		!device) {
+		return fail("no device");
+	}
+	size_t answered = 0;
+	for (size_t i = 0; i < kBuildCount; ++i) {
+		webgpu::ComputePipelineDesc build;
+		build.module = device->CreateShaderModule(
+			"", "@compute @workgroup_size(" + std::to_string(i + 1) + ") fn main() {}", &error);
+		if (!build.module) return fail("no shader");
+		build.entry_point = "main";
+		device->CreateComputePipelineAsync(
+			build, [&](std::shared_ptr<webgpu::ComputePipeline>, WGPUCreatePipelineAsyncStatus,
+					   std::string) { ++answered; });
+	}
+	if (device->builds().running() != kAtOnce ||
+		device->builds().waiting() != kBuildCount - kAtOnce) {
+		return fail("the library did not get its first builds alone");
+	}
+	const std::weak_ptr<webgpu::Device> left = device;
+	device.reset();
+	bridge->Stop();
+	bridge->ScriptContextReleased();
+	const bool ended = WaitUntil([&] { return left.expired(); }, 15'000);
+	// The silenced device tells no script: the answers of the builds it held are not delivered.
+	(void)kAtOnce;
+	if (answered != 0 || !ended) {
+		std::fprintf(stderr, "waiting builds at the end: %zu of %zu answered, the device is %s\n",
+			answered, kBuildCount, ended ? "gone" : "still there");
+		return false;
+	}
+	return true;
+}
+
+// A device that ends while builds run must not hold the script: destroy returns at once, the builds
+// settle as the library answers a lost device (success with an invalid pipeline), and the device ends
+// after the last answer. A new device then works.
+bool DestroyWithBuildsInWork() {
+	using null3d::host::HeadlessPlatform;
+	using null3d::host::Host;
+	HeadlessPlatform platform;
+	std::string error;
+	Host host(platform);
+	const std::string source = std::string(R"JS(globalThis.state = 'start';
+globalThis.ok = 0; globalThis.failed = 0;
+(async () => {
+  const adapter = await __null3dHost.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+)JS") + kBuilds + R"JS(
+  const track = (promise) => { promise.then(() => { ok++; }, () => { failed++; }); return promise; };
+  globalThis.go = () => {
+    const before = __null3dHost.now();
+    device.destroy();
+    globalThis.destroyMs = __null3dHost.now() - before;
+  };
+  globalThis.eight = () => {
+    for (let n = 0; n < 8; n++) {
+      let lines = '';
+      for (let i = 0; i < 3000; i++) lines += `value = value * ${(Math.random() * 1e9) | 1}u + (value >> ${(i % 13) + 1}u);\n`;
+      track(device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code: `
+@group(0) @binding(0) var<storage, read_write> store: array<u32, 4>;
+@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {
+  var value = id.x;
+  ${lines}
+  store[0] = value;
+}` }), entryPoint: 'main' },
+      }));
+    }
+  };
+  globalThis.next = async () => {
+    try {
+      const nextAdapter = await __null3dHost.gpu.requestAdapter();
+      const next = await nextAdapter.requestDevice();
+      const module = next.createShaderModule({ code: '@compute @workgroup_size(1) fn main() {}' });
+      const pipeline = next.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+      if (!pipeline) throw new Error('no pipeline on the next device');
+      globalThis.nextOk = true;
+    } catch (error) {
+      state = 'next failed: ' + (error && error.message ? error.message : error);
+    }
+  };
+  state = 'ready';
+})().catch((error) => { state = 'failed: ' + error; });)JS";
+	const auto fail = [&](const char* what) {
+		std::fprintf(stderr, "a destroy with builds in work: %s: %s\n", what, error.c_str());
+		return false;
+	};
+	if (!host.Initialize(&error) || !host.RunScript(source, "destroy.js", &error) ||
+		!WaitForScript(host, "if (state !== 'ready') throw new Error(state);", 20'000, &error)) {
+		return fail("the script did not start");
+	}
+	if (!host.RunScript("eight();", "eight.js", &error)) return fail("no builds asked");
+	std::string waiting;
+	if (!WaitForScript(
+			host,
+			"if (__null3dHost.gpu.buildStats().running < 1) throw new Error('no build handed over'); go();",
+			5000, &waiting)) {
+		error = waiting;
+		return fail("no build was handed over before the destroy");
+	}
+	if (!WaitForScript(
+			host,
+			"if (typeof destroyMs !== 'number') throw new Error('the destroy gave no time'); "
+			"if (destroyMs > 100) throw new Error('destroy took ' + destroyMs + ' ms');",
+			3000, &error)) {
+		return fail("destroy waited for a build");
+	}
+	if (!WaitForScript(
+			host,
+			"if (ok + failed !== 8) throw new Error('settled ' + ok + ' ok, ' + failed + ' failed'); "
+			"if (ok !== 8) throw new Error('answers ' + ok + ' ok, ' + failed + ' failed');",
+			30'000, &error)) {
+		return fail("the builds did not get the lost-device answer");
+	}
+	if (!host.RunScript("next();", "next.js", &error) ||
+		!WaitForScript(
+			host,
+			"if (state !== 'ready') throw new Error(state); "
+			"if (!globalThis.nextOk) throw new Error('no next device yet');",
+			10'000, &error)) {
+		return fail("the next device did not work");
+	}
+	host.EndScripts();
+	return true;
+}
+
+size_t ProcessThreads() {
+	thread_act_array_t threads = nullptr;
+	mach_msg_type_number_t count = 0;
+	if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
+	for (mach_msg_type_number_t i = 0; i < count; ++i) {
+		mach_port_deallocate(mach_task_self(), threads[i]);
+	}
+	vm_deallocate(
+		mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_act_t));
+	return count;
+}
+
+// A host closed with a long build in work, while its platform is destroyed at once: the reaper ends
+// the device and the library without touching the platform object, and its threads go.
+bool RetiredDeviceEndsAfterPlatformGone() {
+	using null3d::host::HeadlessPlatform;
+	using null3d::host::HeadlessPlatformOptions;
+	using null3d::host::Host;
+	const size_t baseline = ProcessThreads();
+	auto* platform = new HeadlessPlatform(HeadlessPlatformOptions{});
+	std::string error;
+	bool ok = false;
+	{
+		Host host(*platform);
+		const std::string source = std::string(R"JS(globalThis.ready = 'pending';
+(async () => {
+  const adapter = await __null3dHost.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+)JS") + kBuilds + R"JS(
+  build(8);
+  ready = 'ok';
+})().catch((error) => { ready = 'failed: ' + error; });)JS";
+		if (host.Initialize(&error) && host.RunScript(source, "retire.js", &error) &&
+			WaitForScript(
+				host,
+				"if (ready !== 'ok') throw new Error(ready); "
+				"if (__null3dHost.gpu.buildStats().running < 1) throw new Error('no build handed over');",
+				20'000, &error)) {
+			host.Leave(true);
+			host.EndScripts();
+			ok = true;
+		} else {
+			std::fprintf(stderr, "the host with a build at its close did not start: %s\n",
+				error.c_str());
+		}
+	}
+	delete platform;
+	if (!ok) return false;
+	if (!WaitUntil([&] { return ProcessThreads() <= baseline; }, 30'000)) {
+		std::fprintf(stderr, "retired devices: %zu threads more after the platform was gone\n",
+			ProcessThreads() - baseline);
+		return false;
+	}
+	return true;
+}
+
+// The main loop tells its bridge once that the context is released, also when its setup fails. An
+// inline worker loop never does.
+bool ContextReleaseRunsOnceOnFailure(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::EventLoop;
+	using null3d::host::Host;
+	Host host(platform);
+	for (const bool setup_ok : {false, true}) {
+		auto loop = std::make_shared<EventLoop>(host, setup_ok ? "released" : "failed");
+		int calls = 0;
+		loop->SetContextReleased([&] { ++calls; });
+		std::string error;
+		const bool ok = loop->Start(
+			[setup_ok](std::string* message) {
+				if (!setup_ok && message != nullptr) *message = "planned setup failure";
+				return setup_ok;
+			},
+			&error);
+		if (ok != setup_ok) {
+			std::fprintf(stderr, "a loop setup returned %s: %s\n", ok ? "true" : "false",
+				error.c_str());
+			return false;
+		}
+		if (setup_ok) {
+			if (calls != 0) {
+				std::fprintf(stderr, "the context release ran %d times before the stop\n", calls);
+				return false;
+			}
+			loop->Stop();
+		} else if (!WaitUntil([&] { return calls == 1; }, 5000)) {
+			loop->Stop();
+			std::fprintf(stderr, "the failed setup ran the context release %d times\n", calls);
+			return false;
+		} else {
+			loop->Stop();
+		}
+		if (calls != 1) {
+			std::fprintf(stderr, "the context release ran %d times (setup %s)\n", calls,
+				setup_ok ? "ok" : "failed");
+			return false;
+		}
+	}
+	auto inline_loop = std::make_shared<EventLoop>(host, "inline");
+	int inline_calls = 0;
+	inline_loop->SetContextReleased([&] { ++inline_calls; });
+	std::string error;
+	if (!inline_loop->StartInline([](std::string*) { return true; }, &error)) {
+		std::fprintf(stderr, "an inline loop did not start: %s\n", error.c_str());
+		return false;
+	}
+	inline_loop->Stop();
+	if (inline_calls != 0) {
+		std::fprintf(stderr, "an inline loop ran the context release %d times\n", inline_calls);
+		return false;
+	}
+	return true;
+}
+
+// Closes hosts whose script still has a request open at the GPU. Each host must reach the end of its
+// device, and says so in the log when it does not. The threads of the library must go as well, also where
+// no object of the host holds the device. The library starts them at the first build in the background, so
+// each host lets one such build end first.
+bool OpenRequestsLetTheDeviceGo(
+	null3d::host::HeadlessPlatform& platform, std::ostringstream& log) {
+	const struct {
+		const char* name;
+		const char* script;
+	} cases[] = {
+		{"no request", ""},
+		{"a read-back",
+		 R"JS(slow();
+const target = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+const copy = device.createCommandEncoder();
+copy.copyBufferToBuffer(store, 0, target, 0, 16);
+device.queue.submit([copy.finish()]);
+target.mapAsync(GPUMapMode.READ);)JS"},
+		{"a question for the end of the work", "slow(); device.queue.onSubmittedWorkDone();"},
+		{"one pipeline build", "build(1);"},
+		{"many pipeline builds", "build(8);"},
+		{"an error scope and a build in work", "device.pushErrorScope('validation');\n  build(8);"},
+		{"an adapter request", "globalThis.pendingAdapter = __null3dHost.gpu.requestAdapter();"},
+	};
+	constexpr int kHosts = 10;
+	bool gone = true;
+	size_t threads_before = 0;
+	for (const auto& request : cases) {
+		std::string error;
+		log.str("");
+		for (int number = 0; number < kHosts; ++number) {
+			null3d::host::Host host(platform);
+			const std::string source = std::string(
+				R"JS(globalThis.ready = 'pending';
+(async () => {
+  const adapter = await __null3dHost.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+  const store = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  // Work that runs long enough for the close to find it open.
+  const spin = device.createComputePipeline({
+    layout: 'auto',
+    compute: {
+      module: device.createShaderModule({ code: `
+@group(0) @binding(0) var<storage, read_write> store: array<u32, 4>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
+  var value = id.x + 1u;
+  for (var i = 0u; i < 4000000u; i++) { value = value * 1664525u + (value >> 3u) + i; }
+  if (value == 7u) { store[0] = value; }
+}` }),
+      entryPoint: 'main',
+    },
+  });
+  const group = device.createBindGroup({
+    layout: spin.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: store } }],
+  });
+  const slow = () => {
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(spin);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(64);
+    pass.end();
+    device.queue.submit([encoder.finish()]);
+  };
+)JS") + kBuilds + "\n  await build(1);\n  " + request.script +
+				"\n  ready = 'ok';\n})().catch((error) => { ready = 'failed: ' + error; });";
+			if (!host.Initialize(&error) || !host.RunScript(source, "open-request.js", &error) ||
+				!WaitForScript(
+					host, "if (ready !== 'ok') throw new Error(ready);", 20'000, &error)) {
+				std::fprintf(stderr, "a script with %s open did not start: %s\n", request.name,
+					error.c_str());
+				return false;
+			}
+			host.Leave(true);
+			host.EndScripts();
+		}
+		if (log.str().find("[error]") != std::string::npos) {
+			std::fprintf(stderr, "a close with %s open: %s\n", request.name, log.str().c_str());
+			gone = false;
+		}
+		// The system ends its own idle threads only after some seconds.
+		if (threads_before == 0) {
+			std::this_thread::sleep_for(std::chrono::seconds(10));
+			threads_before = ProcessThreads();
+		} else if (!WaitUntil([&] { return ProcessThreads() <= threads_before; }, 60'000)) {
+			// The reaper ends the ten hosts' devices one after another, and each waits for the builds in
+			// work; a busy Mac stretches that queue. A thread that never goes still fails this wait.
+			const size_t now = ProcessThreads();
+			std::fprintf(stderr, "a close with %s open: %zu threads more after %d hosts\n", request.name,
+				now - threads_before, kHosts);
+			// The next case starts from what this one left.
+			threads_before = now;
+			gone = false;
+		}
+	}
+	return gone;
+}
+
+
+// A setup failure after the bridge is made, and a main loop whose thread never starts, must not hold
+// the one reaper thread: a later host with builds at its close still ends and its threads go.
+bool FailedSetupsLeaveTheReaperFree(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::HeadlessPlatform;
+	using null3d::host::HeadlessPlatformOptions;
+	using null3d::host::Host;
+	{
+		Host failing(platform);
+		failing.FailSetupAfterBridgeForTest("planned failure after the bridge");
+		std::string error;
+		if (failing.Initialize(&error)) {
+			std::fprintf(stderr, "a setup failure after the bridge reported success\n");
+			return false;
+		}
+		if (error.find("planned failure after the bridge") == std::string::npos) {
+			std::fprintf(stderr, "the setup failure error differs: %s\n", error.c_str());
+			return false;
+		}
+	}
+	{
+		HeadlessPlatformOptions options;
+		options.refuse_helper_threads = true;
+		HeadlessPlatform refusing(options);
+		Host failing(refusing);
+		std::string error;
+		if (failing.Initialize(&error)) {
+			std::fprintf(stderr, "a main loop without a thread reported success\n");
+			return false;
+		}
+		if (error.find("cannot start helper thread") == std::string::npos) {
+			std::fprintf(stderr, "the thread failure error differs: %s\n", error.c_str());
+			return false;
+		}
+	}
+	const size_t baseline = ProcessThreads();
+	{
+		Host host(platform);
+		const std::string source = std::string(R"JS(globalThis.ready = 'pending';
+(async () => {
+  const adapter = await __null3dHost.gpu.requestAdapter();
+  const device = await adapter.requestDevice();
+)JS") + kBuilds + R"JS(
+  build(8);
+  ready = 'ok';
+})().catch((error) => { ready = 'failed: ' + error; });)JS";
+		std::string error;
+		if (!host.Initialize(&error) || !host.RunScript(source, "reaper-free.js", &error) ||
+			!WaitForScript(
+				host,
+				"if (ready !== 'ok') throw new Error(ready); "
+				"if (__null3dHost.gpu.buildStats().running < 1) throw new Error('no build handed over');",
+				20'000, &error)) {
+			std::fprintf(stderr, "the host after failed setups did not start: %s\n", error.c_str());
+			return false;
+		}
+		host.Leave(true);
+		host.EndScripts();
+	}
+	if (!WaitUntil([&] { return ProcessThreads() <= baseline; }, 60'000)) {
+		std::fprintf(stderr, "the reaper stayed busy: %zu threads more after the later host closed\n",
+			ProcessThreads() - baseline);
+		return false;
+	}
+	return true;
+}
+
+// Opens hosts one after another in this process, each with an engine, job workers and sound. Two
+// hosts may never be open at once.
+bool LaterHostsWork(null3d::host::HeadlessPlatform& platform) {
+	for (int opening = 0; opening < 5; ++opening) {
+		std::string error;
+		null3d::host::Host host(platform);
+		if (!host.Initialize(&error)) {
+			std::fprintf(stderr, "later host %d did not start: %s\n", opening, error.c_str());
+			return false;
+		}
+		std::string refusal;
+		if (null3d::host::Host second(platform); second.Initialize(&refusal)) {
+			std::fprintf(stderr, "two hosts were open at once\n");
+			return false;
+		}
+		if (refusal.find("another host is active") == std::string::npos) {
+			std::fprintf(stderr, "the refusal of a second host differs: %s\n", refusal.c_str());
+			return false;
+		}
+		if (!host.RunScript(
+				R"JS(const code = glue.initEngine(2, 0, 64, 4096, 0, true, 8 | 65536, 4096, 10, true, 1,
+  false, true, false, 0, 1, false, false, false, false, 16);
+if (code !== 0) throw new Error('initEngine returned ' + code);
+if (!(memory.buffer.byteLength > 0)) throw new Error('the core memory is empty');
+__null3dHost.audio.start();
+if (!__null3dHost.audio.stats().running) throw new Error('the sound did not start');
+const origin = 'https://later.test';
+for (let number = 1; number < 1000; number++) {
+  if (__null3dHost.blobUrlRead('blob:' + origin + '/' + number) !== null)
+    throw new Error('an object address outlived its host');
+}
+const left = __null3dHost.blobUrlCreate(new Uint8Array([1, 2, 3]).buffer, 'text/plain', origin);
+if (__null3dHost.blobUrlRead(left)?.bytes.byteLength !== 3)
+  throw new Error('a new object address does not read: ' + left);
+)JS",
+				"later-host.js", &error)) {
+			std::fprintf(stderr, "later host %d failed: %s\n", opening, error.c_str());
+			return false;
+		}
+		// The core asks for its workers through a callback, which must reach this host.
+		if (host.peak_job_workers() != 2) {
+			std::fprintf(
+				stderr, "later host %d started %u job workers\n", opening, host.peak_job_workers());
+			return false;
+		}
+	}
+	return true;
+}
+
 bool RunLiveHost(const std::string& asset_dir) {
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_dir;
@@ -378,6 +1482,9 @@ bool RunLiveHost(const std::string& asset_dir) {
 int main(int argc, char** argv) {
 	if (argc == 3 && std::string(argv[1]) == "--live") {
 		return RunLiveHost(argv[2]) ? 0 : 1;
+	}
+	if (argc == 3 && std::string(argv[1]) == "--closing") {
+		return ASaveOvertakesTheEnginesPlans(argv[2]) ? 0 : 1;
 	}
 	if (argc != 2) {
 		std::fprintf(stderr, "usage: null3d-host <script.js>\n");
@@ -1827,6 +2934,112 @@ if (hooks.lifecycle.hidden() !== false) throw new Error('lifecycle.hidden starts
 			std::fprintf(stderr, "lifecycle unsubscribe check failed: %s\n", error.c_str());
 			return 1;
 		}
+		// A close goes on once the script has heard of it and no save is open.
+		using null3d::host::LifecycleEvent;
+		if (!host.RunScript(
+				"const life = globalThis.__null3dHost.lifecycle;\n"
+				"globalThis.__saveOff = life.observe((event) => {\n"
+				"  if (event === 'closing') { life.beginSave(); life.beginSave(); globalThis.__closing = true; }\n"
+				"});\n"
+				"life.endSave();",
+				"save-observer.js", &error)) {
+			std::fprintf(stderr, "the save observer failed: %s\n", error.c_str());
+			return 1;
+		}
+		const bool early = host.saves_ended() || host.close_heard();
+		platform.EmitLifecycle(LifecycleEvent::Closing);
+		if (!WaitForScript(
+				host, "if (globalThis.__closing !== true) throw new Error('pending');", 2000, &error)) {
+			std::fprintf(stderr, "the script did not hear of the close: %s\n", error.c_str());
+			return 1;
+		}
+		const bool both_open = host.saves_ended() || !host.close_heard();
+		if (!host.RunScript("__null3dHost.lifecycle.endSave();", "save-one.js", &error)) return 1;
+		const bool one_open = host.saves_ended();
+		if (!host.RunScript(
+				"__null3dHost.lifecycle.endSave(); __saveOff();", "save-two.js", &error)) return 1;
+		// A write on another thread holds the close as well, and a hold outlives its host.
+		std::shared_ptr<void> write = host.HoldForSave();
+		const bool writing = host.saves_ended();
+		std::thread([held = std::move(write)]() mutable { held.reset(); }).join();
+		std::shared_ptr<void> late;
+		{
+			null3d::host::HeadlessPlatform other_platform;
+			null3d::host::Host other(other_platform);
+			late = other.HoldForSave();
+		}
+		late.reset();
+		if (writing) {
+			std::fprintf(stderr, "a write on another thread did not hold the close\n");
+			return 1;
+		}
+		if (early || both_open || one_open || !host.saves_ended()) {
+			std::fprintf(stderr, "the host counts the open saves wrongly: %d %d %d %d\n", early,
+				both_open, one_open, host.saves_ended());
+			return 1;
+		}
+		// A worker of the game packs what the script sends it at the close, or at the end of a save of
+		// its own. The script returns at once, and its work on the worker's answer is part of the save.
+		// The close waits for all of that, but not for a worker that never saves.
+		enum class Sender { Close, Save, Helper };
+		for (const Sender sender : {Sender::Close, Sender::Save, Sender::Helper}) {
+			const std::string setup = "globalThis.__fromSave = " +
+				std::string(sender == Sender::Save ? "true" : "false") + "; globalThis.__helper = " +
+				std::string(sender == Sender::Helper ? "true" : "false") + ";";
+			if (!host.RunScript(
+					setup + R"JS(
+{
+  const host = globalThis.__null3dHost;
+  const { lifecycle } = host;
+  globalThis.__workerReady = false;
+  globalThis.__workerSaved = false;
+  globalThis.__closeSent = false;
+  const id = host.startWorker('close-saver', (data) => {
+    if (data.kind === 'ready') globalThis.__workerReady = true;
+    if (data.kind !== 'saved') return;
+    const until = Date.now() + 50;
+    while (Date.now() < until);
+    lifecycle.beginSave();
+    host.setTimeout(() => { globalThis.__workerSaved = true; lifecycle.endSave(); }, 50);
+  }, () => {}, globalThis.__helper);
+  const send = () => { host.postToWorker(id, { kind: 'save', ms: 150 }); globalThis.__closeSent = true; };
+  const off = lifecycle.observe((event) => {
+    if (event !== 'closing') return;
+    if (!globalThis.__fromSave) { send(); return; }
+    lifecycle.beginSave();
+    host.setTimeout(() => { send(); lifecycle.endSave(); }, 20);
+  });
+  globalThis.__saverOff = () => { off(); host.terminateWorker(id); };
+})JS",
+					"worker-save.js", &error) ||
+				!WaitForScript(
+					host, "if (!globalThis.__workerReady) throw new Error('the worker is not ready');",
+					5000, &error)) {
+				std::fprintf(stderr, "the saving worker did not start: %s\n", error.c_str());
+				return 1;
+			}
+			platform.EmitLifecycle(LifecycleEvent::Closing);
+			if (!WaitForScript(
+					host, "if (!globalThis.__closeSent) throw new Error('nothing sent');", 2000, &error)) {
+				std::fprintf(stderr, "the script sent its worker nothing: %s\n", error.c_str());
+				return 1;
+			}
+			const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+			while (!host.saves_ended() && std::chrono::steady_clock::now() < limit)
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			const bool ended = host.saves_ended();
+			const char* expected = sender == Sender::Helper
+				? "if (globalThis.__workerSaved) throw new Error('the close waited for a helper');\n"
+				: "if (!globalThis.__workerSaved) throw new Error('the close did not wait');\n";
+			if (!ended ||
+				!host.RunScript(
+					std::string(expected) + "globalThis.__saverOff();", "worker-saved.js", &error)) {
+				std::fprintf(stderr, "a close with a worker, case %d, went wrong: %s\n",
+					static_cast<int>(sender), error.c_str());
+				return 1;
+			}
+		}
+		platform.EmitLifecycle(LifecycleEvent::FocusLost);
 	}
 
 	{
@@ -3305,6 +4518,22 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 		"%u worker threads started and stopped, %u yields, %u worker calls\n",
 		host.glue_function_count(), host.memory_wrap_count(), host.peak_job_workers(),
 		host.worker_threads_started(), host.worker_yields(), host.worker_calls_completed());
+	if (!RestartBreaksOffAScript(host)) return 1;
 	host_holder.reset();
-	return 0;
+	if (!ACloseEndsBesideTheNext() || !CloseNamesItsSteps(platform) ||
+		!AListenerCanSaveWhileItRuns(platform) || !TheCloseOvertakesWhatWaits(platform) ||
+		!ABrokenScriptHearsNothing(platform)) {
+		return 1;
+	}
+	// Each of these runs and reports, also when one before it fails.
+	bool builds_end = OpenRequestsLetTheDeviceGo(platform, captured_log);
+	builds_end = BuildsWaitForTheirTurn() && builds_end;
+	builds_end = BuildsFollowTheClose(platform) && builds_end;
+	builds_end = TheEndDropsWaitingBuilds(platform) && builds_end;
+	if (!builds_end) return 1;
+	if (!RetiredDeviceEndsAfterPlatformGone()) return 1;
+	if (!DestroyWithBuildsInWork()) return 1;
+	if (!ContextReleaseRunsOnceOnFailure(platform)) return 1;
+	if (!FailedSetupsLeaveTheReaperFree(platform)) return 1;
+	return LaterHostsWork(platform) ? 0 : 1;
 }

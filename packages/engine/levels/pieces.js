@@ -4,7 +4,7 @@
 // outside the view, or whose every triangle faces away from the eye, draws nothing, while the
 // copy's other pieces draw.
 //
-// The planner reads plain typed arrays and imports nothing, so the asset tool runs it in Node on a
+// The planner reads plain typed arrays and imports only its stop, so the asset tool runs it in Node on a
 // glTF file's accessors, and the engine runs it on a job worker on a mesh made in code. It moves triangles only: every vertex stays where it is, so the list
 // keeps sharing its vertex streams with the levels and the base mesh beside it.
 //
@@ -31,9 +31,11 @@
 //
 // The pieces of a list of a few thousand triangles or more split into groups of up to 128
 // triangles each (`planGroups`), which meshoptimizer's clusterizer makes and which the caller
-// hands in, since the planner imports nothing. A group lies inside one piece and takes the same
+// hands in, since the planner imports no decoder. A group lies inside one piece and takes the same
 // kind of bounds. A viewer that draws a few near copies of a list at a fine level culls those
 // copies group by group, while every other copy culls piece by piece.
+
+import { checkStop, STOP_STEPS } from './level-stop.js';
 
 /**
  * The fewest triangles of one list for it to get pieces whatever draws it. The view cuts such a
@@ -383,6 +385,7 @@ export function coneShare(plan) {
  * @returns {{ kept: Uint32Array, left: number[] }}
  */
 function tightCone(group, facing, area) {
+	checkStop();
 	const axis = [0, 0, 0];
 	for (const t of group)
 		for (let k = 0; k < 3; k++) axis[k] = at(axis, k) + at(area, t) * at(facing, t * 3 + k);
@@ -472,6 +475,7 @@ export function piecesInOrder(indices, plan, cacheOrder) {
 	const sorted = new Uint32Array(plan.order.length * 3);
 	let first = 0;
 	for (const triangles of plan.counts) {
+		checkStop();
 		const piece = new Uint32Array(triangles * 3);
 		for (let k = 0; k < triangles; k++) {
 			const from = at(plan.order, first + k) * 3;
@@ -538,6 +542,7 @@ function triangleFacings(positions, indices) {
 	const e2 = [0, 0, 0];
 	let total = 0;
 	for (let t = 0; t < triangles; t++) {
+		if (t % STOP_STEPS === 0) checkStop();
 		const a = at(indices, t * 3) * 3;
 		const b = at(indices, t * 3 + 1) * 3;
 		const c = at(indices, t * 3 + 2) * 3;
@@ -617,6 +622,7 @@ function facingGroups(facing, area, total, facings, start) {
 	const assign = () => {
 		sums.fill(0);
 		for (let t = 0; t < triangles; t++) {
+			if (t % STOP_STEPS === 0) checkStop();
 			let best = 0;
 			let bestDot = -Infinity;
 			for (let g = 0; g < facings; g++) {
@@ -683,18 +689,23 @@ function splitBySpace(group, middle, count, out) {
 	}
 	const low = [Infinity, Infinity, Infinity];
 	const high = [-Infinity, -Infinity, -Infinity];
-	for (const t of group)
+	for (let i = 0; i < group.length; i++) {
+		if (i % STOP_STEPS === 0) checkStop();
+		const t = at(group, i);
 		for (let k = 0; k < 3; k++) {
 			low[k] = Math.min(at(low, k), at(middle, t * 3 + k));
 			high[k] = Math.max(at(high, k), at(middle, t * 3 + k));
 		}
+	}
 	const spans = [0, 1, 2].map((k) => at(high, k) - at(low, k));
 	const axis = spans.indexOf(Math.max(...spans));
 	// The triangles in order along the axis, with ties kept in list order, so the split is the same
 	// on every machine.
-	const sorted = Array.from(group).sort(
-		(a, b) => at(middle, a * 3 + axis) - at(middle, b * 3 + axis) || a - b,
-	);
+	let compared = 0;
+	const sorted = Array.from(group).sort((a, b) => {
+		if (compared++ % STOP_STEPS === 0) checkStop();
+		return at(middle, a * 3 + axis) - at(middle, b * 3 + axis) || a - b;
+	});
 	const first = Math.floor(count / 2);
 	const cut = Math.round((sorted.length * first) / count);
 	splitBySpace(Uint32Array.from(sorted.slice(0, cut)).sort(), middle, first, out);
@@ -730,7 +741,9 @@ function pieceBounds(piece, positions, indices, facing, area) {
 	const low = [Infinity, Infinity, Infinity];
 	const high = [-Infinity, -Infinity, -Infinity];
 	const sum = [0, 0, 0];
-	for (const t of piece) {
+	for (let i = 0; i < piece.length; i++) {
+		if (i % STOP_STEPS === 0) checkStop();
+		const t = at(piece, i);
 		for (let c = 0; c < 3; c++) {
 			const v = at(indices, t * 3 + c) * 3;
 			for (let k = 0; k < 3; k++) {
@@ -742,12 +755,15 @@ function pieceBounds(piece, positions, indices, facing, area) {
 	}
 	const centre = [0, 1, 2].map((k) => Math.fround((at(low, k) + at(high, k)) / 2));
 	let reach = 0;
-	for (const t of piece)
+	for (let i = 0; i < piece.length; i++) {
+		if (i % STOP_STEPS === 0) checkStop();
+		const t = at(piece, i);
 		for (let c = 0; c < 3; c++) {
 			const v = at(indices, t * 3 + c) * 3;
 			const d = [0, 1, 2].map((k) => at(positions, v + k) - at(centre, k));
 			reach = Math.max(reach, Math.hypot(at(d, 0), at(d, 1), at(d, 2)));
 		}
+	}
 	const length = Math.hypot(at(sum, 0), at(sum, 1), at(sum, 2));
 	const axis = sum.map((v) => Math.fround(length > 0 ? v / length : 0));
 	// The widest facing about the axis as it is stored, so rounding the axis widens the cone.

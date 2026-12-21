@@ -15,7 +15,9 @@ import {
 import { createNativeHost } from './native.ts';
 import { nativeHostHooks } from './native-hooks.ts';
 import { createObjectUrl, revokeObjectUrl } from './services/blob.native.ts';
+import { log } from './services/log.native.ts';
 import { mapHookLogs } from './source-map-hooks.ts';
+import { runningTasks, watchTasks } from './task-watch.ts';
 import type { Host, HostCanvasLike, HostImageSource, HostViewInfo } from './types.ts';
 import { HostURL, HostURLSearchParams } from './url.ts';
 
@@ -41,12 +43,30 @@ interface NativePageEventTarget {
 	dispatchEvent(event: EventLike): boolean;
 }
 
+/** Writes what a listener threw into the host's log, as a browser's console does. */
+function logFailedListener(type: string, error: unknown): void {
+	log('error', `A listener of "${type}" failed:`, error);
+}
+
 function eventTarget(): NativePageEventTarget & {
 	readonly listeners: Map<string, Set<(event: unknown) => void>>;
+	/** Calls the listeners of an event type and returns their answers. */
+	answersTo(type: string, event?: EventLike): unknown[];
 } {
 	const listeners = new Map<string, Set<(event: unknown) => void>>();
+	const answersTo = (type: string, event: EventLike = new NativePageEvent(type)): unknown[] =>
+		[...(listeners.get(type) ?? [])].map((listener): unknown => {
+			try {
+				return listener(event);
+			} catch (error) {
+				// A listener that throws does not stop the others, as with a browser event.
+				logFailedListener(type, error);
+				return undefined;
+			}
+		});
 	return {
 		listeners,
+		answersTo,
 		addEventListener(type, listener, options) {
 			if (typeof listener !== 'function')
 				throw new TypeError('An event listener must be a function.');
@@ -73,14 +93,7 @@ function eventTarget(): NativePageEventTarget & {
 		},
 		dispatchEvent(event) {
 			const type = typeof event?.type === 'string' ? event.type : '';
-			if (type !== '')
-				for (const listener of [...(listeners.get(type) ?? [])]) {
-					try {
-						listener(event);
-					} catch {
-						// A listener that throws does not stop the others, as with a browser event.
-					}
-				}
+			if (type !== '') answersTo(type, event);
 			return true;
 		},
 	};
@@ -768,15 +781,54 @@ export function installNativePageScope(options: NativePageScopeOptions = {}): Ho
 		});
 
 		const documentEvents = eventTarget();
+		const lifecycle = hooks?.lifecycle;
+		/** Ends a save once the game's own code for the answer has run. */
+		const endSave = (): void => void hooks?.setTimeout(() => lifecycle?.endSave?.(), 0);
+		/**
+		 * Keeps the host open until an answer has settled and the game's own code for it has run, or up
+		 * to the host's limit. An answer that is no promise needs no time. The log names the `event`
+		 * whose listener failed.
+		 */
+		const holdForSave = (answer: unknown, event: string): void => {
+			if (typeof (answer as PromiseLike<unknown> | undefined)?.then !== 'function') return;
+			lifecycle?.beginSave?.();
+			Promise.resolve(answer).then(endSave, (error) => {
+				logFailedListener(event, error);
+				endSave();
+			});
+		};
+		let pageEnds = false;
+		let tasksHold = false;
+		/**
+		 * Keeps the host open while the game runs a task after its player left. Each task can be part
+		 * of a save, also one that began before that, or whose promise no listener returned.
+		 */
+		const holdForTasks = (): void => {
+			const holds = (pageHidden || pageEnds) && runningTasks() > 0;
+			if (holds === tasksHold) return;
+			tasksHold = holds;
+			if (holds) lifecycle?.beginSave?.();
+			else endSave();
+		};
 		const applyHidden = (hidden: boolean): void => {
 			if (hidden === pageHidden) return;
 			pageHidden = hidden;
-			documentEvents.dispatchEvent(new NativePageEvent('visibilitychange'));
+			holdForTasks();
+			const answers = documentEvents.answersTo('visibilitychange');
+			if (hidden) for (const answer of answers) holdForSave(answer, 'visibilitychange');
 		};
+		watchTasks(holdForTasks);
 		if (typeof hooks?.lifecycle?.observe === 'function') {
 			hooks.lifecycle.observe((event) => {
 				if (event === 'hidden') applyHidden(true);
 				else if (event === 'shown') applyHidden(false);
+				else if (event === 'closing') {
+					// A browser hides a page before it leaves it.
+					applyHidden(true);
+					pageEnds = true;
+					holdForTasks();
+					for (const answer of events.answersTo('pagehide')) holdForSave(answer, 'pagehide');
+				}
 			});
 		}
 		const document = {

@@ -1357,7 +1357,7 @@ export class WebGPUBackend {
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
 	 * group's or a fold's shader is joined then too, once its host's file has arrived.
 	 */
-	private templateReady(template: number, permutation: number): boolean {
+	protected templateReady(template: number, permutation: number): boolean {
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
@@ -1504,7 +1504,7 @@ export class WebGPUBackend {
 	}
 
 	/** True when a compute template's shader is loaded: one that loads on first use, once its file arrives. */
-	private computeReady(template: number, permutation: number): boolean {
+	protected computeReady(template: number, permutation: number): boolean {
 		// An add-on's compute pass brings its own whole shader, which the sketch sent before the
 		// frame that first creates its pipeline. The template is defined once that shader arrives,
 		// and until then its pipeline waits.

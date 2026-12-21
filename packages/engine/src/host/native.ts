@@ -68,6 +68,14 @@ import type {
 	NativeHostHooks,
 } from './types.ts';
 
+/** The engine's own workers that a native host starts. They load and unpack, and save nothing. */
+const NEVER_SAVE: ReadonlySet<string | undefined> = new Set([
+	'null3d-gltf',
+	'null3d-panorama',
+	'null3d-probe',
+	'null3d-tasks',
+]);
+
 function textCodec(): TextCodec {
 	return {
 		encode(text: string): Uint8Array {
@@ -258,7 +266,7 @@ export function createNativeHost(): Host {
 		createImageData(dataOrWidth, widthOrHeight, height?) {
 			return createNativeImageData(dataOrWidth, widthOrHeight, height);
 		},
-		createWorker(script: string | URL, _options?: { type?: string; name?: string }) {
+		createWorker(script: string | URL, options?: { type?: string; name?: string }) {
 			const hooks = requireNativeHostHooks();
 			if (
 				typeof hooks.startWorker !== 'function' ||
@@ -273,7 +281,7 @@ export function createNativeHost(): Host {
 				throw new Error(
 					`null3D: the native Worker script URL has no worker key: ${workerUrl.href}`,
 				);
-			return new NativeWorker(key, hooks);
+			return new NativeWorker(key, hooks, NEVER_SAVE.has(options?.name));
 		},
 		createMessageChannel() {
 			return createLocalMessageChannel(runtime);

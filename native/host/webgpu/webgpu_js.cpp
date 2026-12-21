@@ -686,6 +686,10 @@ bool GetHolder(
 	JSContextRef context, JSObjectRef object, HolderKind kind,
 	std::shared_ptr<T>* out, JSValueRef* exception) {
 	out->reset();
+	if (EventLoop::ScriptMustEnd()) {
+		ThrowError(context, exception, "the null3D host is not active");
+		return false;
+	}
 	if (object == nullptr) {
 		ThrowTypeError(context, exception, "the method requires a WebGPU object");
 		return false;
@@ -713,6 +717,9 @@ JSValueRef GpuGetPreferredCanvasFormat(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
 JSValueRef GpuPresentStats(
+	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
+
+JSValueRef GpuBuildStats(
 	JSContextRef, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*);
 
 JSValueRef GpuSetPresentAfterWork(
@@ -940,6 +947,7 @@ JSClassRef GpuClass() {
 		{"requestAdapter", &GpuRequestAdapter, kJSPropertyAttributeNone},
 		{"getPreferredCanvasFormat", &GpuGetPreferredCanvasFormat, kJSPropertyAttributeNone},
 		{"presentStats", &GpuPresentStats, kJSPropertyAttributeNone},
+		{"buildStats", &GpuBuildStats, kJSPropertyAttributeNone},
 		{"setPresentAfterWork", &GpuSetPresentAfterWork, kJSPropertyAttributeNone},
 		{"setReplayProfile", &GpuSetReplayProfile, kJSPropertyAttributeNone},
 		{"replayProfile", &GpuReplayProfile, kJSPropertyAttributeNone},
@@ -3535,9 +3543,11 @@ JSValueRef GpuRequestAdapter(
 					 std::shared_ptr<Adapter> adapter, std::string error) {
 			// The script gets null whatever the reason, as on the web, so only the log holds it.
 			if (std::shared_ptr<Bridge> bridge = adapter ? nullptr : weak_bridge.lock()) {
-				const std::string line =
-					"WebGPU: no adapter: " + (error.empty() ? "no reason given" : error);
-				bridge->platform().Log(line.data(), line.size());
+				if (!bridge->handedOff()) {
+					const std::string line =
+						"WebGPU: no adapter: " + (error.empty() ? "no reason given" : error);
+					bridge->platform().Log(line.data(), line.size());
+				}
 			}
 			std::shared_ptr<EventLoop> target = weak_loop.lock();
 			if (!target) return;
@@ -3603,6 +3613,33 @@ JSValueRef GpuPresentStats(
 			static_cast<double>(holder->bridge->canvas_surface_present_failures()), exception)) {
 		return JSValueMakeUndefined(context);
 	}
+	return result;
+}
+
+// Counts the background pipeline builds of every device: those that the library holds, and those that
+// wait for their turn.
+JSValueRef GpuBuildStats(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	std::shared_ptr<GpuHolder> holder;
+	if (!GetHolder(context, this_object, HolderKind::Gpu, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	size_t running = 0;
+	size_t waiting = 0;
+	if (holder->bridge) {
+		for (const std::shared_ptr<Device>& device : holder->bridge->LiveDevices()) {
+			running += device->builds().running();
+			waiting += device->builds().waiting();
+		}
+	}
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the build stats object");
+		return JSValueMakeUndefined(context);
+	}
+	SetNumberProperty(context, result, "running", static_cast<double>(running), exception);
+	SetNumberProperty(context, result, "waiting", static_cast<double>(waiting), exception);
 	return result;
 }
 

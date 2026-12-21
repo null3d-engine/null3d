@@ -1328,8 +1328,8 @@ jobs:
           --library target/x86_64-linux-android/release/libnull3d_native.so
       - name: Stage the CI sketch in the live app
         run: bun tools/native/stage-android-sketch.ts --source target/native/ci
-      - name: Build the x86_64 Android library and apps
-        run: bun tools/native/build-android-lib.ts --abi x86_64 --live --reuse-native
+      - name: Build the x86_64 Android library and apps, and run the Java tests
+        run: bun tools/native/build-android-lib.ts --abi x86_64 --live --reuse-native --test
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

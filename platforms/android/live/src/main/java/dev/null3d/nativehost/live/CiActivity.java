@@ -22,7 +22,6 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -42,7 +41,6 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private static final int CAPTURE_HOLD_SECONDS = 1;
     private static final String CAPTURE_FILE = "ci-live.png";
     private static final long TIMEOUT_MS = 90_000;
-    private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Object hostLock = new Object();
@@ -53,6 +51,10 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private int surfaceWidth;
     private int surfaceHeight;
     private boolean destroyed;
+    /** Whether this activity has started its scene, which it does once. */
+    private boolean sceneStarted;
+    /** The thread that opens the host and starts the scene. */
+    private Thread starting;
     private boolean activityPaused;
     private boolean hostPaused;
     private boolean surfaceAttached;
@@ -125,6 +127,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     protected void onPause() {
         handlePause();
         super.onPause();
+        if (isFinishing()) closeScene();
     }
 
     private void handlePause() {
@@ -189,8 +192,19 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     protected void onDestroy() {
+        closeScene();
+        super.onDestroy();
+    }
+
+    /**
+     * Ends the sketch and closes its host, once. An activity that finishes calls this from its last
+     * pause, because Android can send onDestroy ten seconds later. Until the host has closed, a new
+     * opening of the game waits, and Android may stop the process in the background.
+     */
+    private void closeScene() {
         final NativeHost closing;
         synchronized (hostLock) {
+            if (destroyed) return;
             destroyed = true;
             stopping = true;
             handler.removeCallbacks(startCi);
@@ -200,36 +214,10 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
             hostPaused = true;
             surfaceAttached = false;
         }
-        super.onDestroy();
-        // The system may take the window back now, and the sketch still runs until its stop is done.
-        if (closing != null) closing.releaseSurface();
-        if (sceneView != null && closing != null) {
-            sceneView.stopSketch(new Null3dSceneView.StopCallback() {
-                @Override
-                public void onStopped() {
-                    finishDestroy(closing);
-                }
-
-                @Override
-                public void onError(String message) {
-                    finishDestroy(closing);
-                }
-            });
-        } else {
-            finishDestroy(closing);
-        }
-    }
-
-    private void finishDestroy(NativeHost closing) {
-        if (sceneView != null) sceneView.unbindHost();
+        // A start that still waits for the last game ends here.
+        if (closing == null && starting != null) starting.interrupt();
         if (closing != null) {
-            new Thread(() -> {
-                try {
-                    closing.close();
-                } catch (Throwable failure) {
-                    Log.w(TAG, "NULL3D_CI_CLOSE_FAIL: " + Log.getStackTraceString(failure));
-                }
-            }, "null3d-ci-close").start();
+            sceneView.closeHost(closing, () -> Log.i(TAG, "NULL3D_CI_CLOSED"));
         }
     }
 
@@ -381,9 +369,11 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     private void startPendingCi() {
         synchronized (hostLock) {
             if (destroyed || activityPaused || surface == null || !surface.isValid()) return;
-            if (!STARTED.compareAndSet(false, true)) return;
+            if (sceneStarted) return;
+            sceneStarted = true;
         }
-        new Thread(this::runCi, "null3d-ci").start();
+        starting = new Thread(this::runCi, "null3d-ci");
+        starting.start();
     }
 
     private void runCi() {
@@ -393,7 +383,7 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
         try {
             synchronized (hostLock) {
                 if (destroyed || activityPaused || surface == null || !surface.isValid()) {
-                    if (!destroyed) STARTED.compareAndSet(true, false);
+                    sceneStarted = false;
                     return;
                 }
             }

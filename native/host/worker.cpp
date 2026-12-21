@@ -166,6 +166,11 @@ public:
 		return true;
 	}
 
+	// Breaks off the script of the worker and does not wait for it.
+	void EndScript() {
+		if (loop_) loop_->Abandon();
+	}
+
 	void Stop() {
 		if (loop_) loop_->Stop();
 	}
@@ -177,6 +182,15 @@ public:
 			if (std::shared_ptr<WorkerRuntime> runtime = weak.lock()) {
 				runtime->DeliverMessage(std::move(message));
 			}
+		});
+	}
+
+	// Keeps a hold until the worker has handled each message that it has now, and the main script
+	// each answer that the worker sent to them. A loop that has ended drops the hold with its tasks.
+	void KeepBehindMessages(std::shared_ptr<void> hold) {
+		if (!loop_ || failed()) return;
+		loop_->Post([host = &host_, hold = std::move(hold)]() mutable {
+			host->ReleaseBehindMessages(std::move(hold));
 		});
 	}
 
@@ -346,6 +360,8 @@ private:
 struct WorkerHandle {
 	uint64_t id = 0;
 	std::shared_ptr<WorkerRuntime> runtime;
+	// Whether the worker may save for the game. The engine's own workers never do.
+	bool may_save = true;
 	JSObjectRef on_message = nullptr;
 	JSObjectRef on_error = nullptr;
 };
@@ -443,6 +459,7 @@ JSValueRef Host::StartWorkerHook(
 	const uint64_t id = next_worker_id_++;
 	auto handle = std::make_shared<WorkerHandle>();
 	handle->id = id;
+	handle->may_save = !JSValueToBoolean(context, Arg(context, argc, argv, 3));
 	handle->on_message = on_message;
 	handle->on_error = on_error;
 	loop->ProtectTracked(on_message);
@@ -689,6 +706,17 @@ void Host::PostToMainFromWorker(
 	});
 }
 
+void Host::HoldForWorkerMessages() {
+	for (const auto& entry : workers_) {
+		const WorkerHandle& worker = *entry.second;
+		if (worker.runtime && worker.may_save) worker.runtime->KeepBehindMessages(HoldForSave());
+	}
+}
+
+void Host::ReleaseBehindMessages(std::shared_ptr<void> hold) {
+	if (main_loop_) main_loop_->Post([hold = std::move(hold)]() mutable { hold.reset(); });
+}
+
 void Host::PostWorkerErrorFromWorker(uint64_t id, std::string message) {
 	if (!main_loop_) return;
 	std::weak_ptr<EventLoop> weak = main_loop_;
@@ -712,6 +740,10 @@ void Host::ShutdownWorkersOnMainThread() {
 	for (const auto& entry : workers_) handles.push_back(entry.second);
 	workers_.clear();
 	if (!handles.empty()) active_workers_.fetch_sub(handles.size(), std::memory_order_acq_rel);
+	// Every worker hears of the end before the first wait, so they all end at the same time.
+	for (const std::shared_ptr<WorkerHandle>& handle : handles) {
+		if (handle->runtime) handle->runtime->EndScript();
+	}
 	for (const std::shared_ptr<WorkerHandle>& handle : handles) {
 		if (handle->runtime) handle->runtime->Stop();
 		if (main_loop_) {

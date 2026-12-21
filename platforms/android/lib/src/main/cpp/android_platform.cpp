@@ -1,16 +1,14 @@
 #include "android_platform.h"
 
+#include "frame_clock.h"
 #include "image_decode.h"
 
 #include <android/api-level.h>
 #include <android/asset_manager.h>
-#include <android/choreographer.h>
 #include <android/log.h>
-#include <android/looper.h>
 #include <android/native_window.h>
 #include <android/thermal.h>
 #include <dlfcn.h>
-#include <sys/eventfd.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -29,10 +27,6 @@ namespace null3d::host {
 namespace {
 
 constexpr const char* kLogTag = "null3d";
-
-// The longest that the main thread waits for a graphics call on a window that goes away. One call
-// takes a few display frames at most; the system reports an app that blocks for several seconds.
-constexpr std::chrono::milliseconds kWindowChangeLimit{500};
 
 void SetError(std::string* error, const std::string& message) {
 	if (error != nullptr) *error = message;
@@ -78,8 +72,9 @@ AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm)
 			thermal_manager_ = thermal_acquire_();
 		}
 	}
-	wake_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-	frame_thread_ = std::thread([this] { FrameThreadMain(); });
+	frame_clock_id_ = FrameClock::Shared().Attach(
+		[this] { return TakeFrameRequest(); },
+		[this](int64_t frame_time_nanos) { OnFrame(frame_time_nanos); });
 }
 
 AndroidPlatform::~AndroidPlatform() {
@@ -105,13 +100,7 @@ AndroidPlatform::~AndroidPlatform() {
 		network_callbacks_.clear();
 	}
 	decode_pool_.Shutdown();
-	stopping_.store(true, std::memory_order_release);
-	WakeFrameThread();
-	if (frame_thread_.joinable()) frame_thread_.join();
-	if (wake_fd_ >= 0) {
-		close(wake_fd_);
-		wake_fd_ = -1;
-	}
+	FrameClock::Shared().Detach(frame_clock_id_);
 	ReleaseSurface();
 	if (thermal_manager_ != nullptr && thermal_release_ != nullptr) {
 		thermal_release_(thermal_manager_);
@@ -138,9 +127,18 @@ void AndroidPlatform::ReplaceWindow(ANativeWindow* window) {
 		}
 	}
 	// A window that takes the place of itself keeps its graphics surface: a window takes only one.
-	if (window != previous && !window_gate_.Change(kWindowChangeLimit))
-		LogFault("a graphics call still used the window when the window changed");
-	if (previous != nullptr) ANativeWindow_release(previous);
+	// The caller gives the platform a reference to the window that it passes. On this path the platform
+	// keeps that new reference in place of the old one, so the old reference goes back here.
+	if (window == previous) {
+		if (previous != nullptr) ANativeWindow_release(previous);
+		return;
+	}
+	// The generation moves at once, so no later graphics call enters the old window. The reference that
+	// the platform holds goes when the last call that already uses the old window leaves the gate, or now
+	// when no call runs. The thread that changes the window never waits.
+	window_gate_.Change([previous] {
+		if (previous != nullptr) ANativeWindow_release(previous);
+	});
 }
 
 double AndroidPlatform::NowMs() const {
@@ -284,7 +282,7 @@ void AndroidPlatform::SetFrameCallback(std::function<void(double time_ms)> callb
 		frame_callback_ = std::move(callback);
 		if (!frame_callback_) frame_requested_ = false;
 	}
-	WakeFrameThread();
+	FrameClock::Shared().Wake();
 }
 
 void AndroidPlatform::RequestFrame() {
@@ -293,7 +291,7 @@ void AndroidPlatform::RequestFrame() {
 		if (paused_.load(std::memory_order_acquire) || !frame_callback_) return;
 		frame_requested_ = true;
 	}
-	WakeFrameThread();
+	FrameClock::Shared().Wake();
 }
 
 bool AndroidPlatform::frame_clock_paused() const {
@@ -305,58 +303,14 @@ bool AndroidPlatform::frame_posted() const {
 	return frame_posted_;
 }
 
-void AndroidPlatform::WakeFrameThread() {
-	if (wake_fd_ < 0) return;
-	const uint64_t one = 1;
-	ssize_t ignored = write(wake_fd_, &one, sizeof one);
-	(void)ignored;
-}
-
-void AndroidPlatform::FrameThreadMain() {
-	ALooper* looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
-	if (looper == nullptr) return;
-	bool wake_registered = false;
-	if (wake_fd_ >= 0) {
-		wake_registered =
-			ALooper_addFd(looper, wake_fd_, 0, ALOOPER_EVENT_INPUT, nullptr, nullptr) != -1;
-	}
-	AChoreographer* choreographer = AChoreographer_getInstance();
-	for (;;) {
-		if (stopping_.load(std::memory_order_acquire)) return;
-		if (!paused_.load(std::memory_order_acquire)) {
-			bool post = false;
-			{
-				std::lock_guard<std::mutex> lock(frame_mutex_);
-				if (!frame_callback_) {
-					frame_requested_ = false;
-				} else if (frame_requested_ && !frame_posted_ && choreographer != nullptr) {
-					frame_requested_ = false;
-					frame_posted_ = true;
-					post = true;
-				}
-			}
-			if (post) {
-				AChoreographer_postFrameCallback64(
-					choreographer, &AndroidPlatform::OnChoreographerFrame, this);
-			}
-		}
-		int out_fd = -1;
-		int out_events = 0;
-		void* out_data = nullptr;
-		const int timeout = (wake_registered && choreographer != nullptr) ? -1 : 16;
-		const int result = ALooper_pollOnce(timeout, &out_fd, &out_events, &out_data);
-		if (wake_registered && (out_fd == wake_fd_ || result == ALOOPER_POLL_WAKE)) {
-			uint64_t drained = 0;
-			while (read(wake_fd_, &drained, sizeof drained) == static_cast<ssize_t>(sizeof drained)) {
-			}
-		}
-		(void)out_events;
-		(void)out_data;
-	}
-}
-
-void AndroidPlatform::OnChoreographerFrame(int64_t frame_time_nanos, void* data) {
-	static_cast<AndroidPlatform*>(data)->OnFrame(frame_time_nanos);
+bool AndroidPlatform::TakeFrameRequest() {
+	if (paused_.load(std::memory_order_acquire)) return false;
+	std::lock_guard<std::mutex> lock(frame_mutex_);
+	if (!frame_callback_) frame_requested_ = false;
+	if (!frame_requested_ || frame_posted_) return false;
+	frame_requested_ = false;
+	frame_posted_ = true;
+	return true;
 }
 
 void AndroidPlatform::OnFrame(int64_t frame_time_nanos) {
@@ -1338,13 +1292,13 @@ void AndroidPlatform::Pause() {
 		frame_requested_ = false;
 		if (frame_posted_) frame_posted_stale_ = true;
 	}
-	WakeFrameThread();
+	FrameClock::Shared().Wake();
 }
 
 void AndroidPlatform::Resume() {
 	if (!paused_.exchange(false, std::memory_order_acq_rel)) return;
 	lifecycle_hidden_.store(false, std::memory_order_release);
-	WakeFrameThread();
+	FrameClock::Shared().Wake();
 }
 
 bool AndroidPlatform::paused() const {

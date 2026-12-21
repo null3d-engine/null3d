@@ -9,6 +9,7 @@ import {
 } from '../../levels/pieces.js';
 import type { Meshopt, SimplifierFlag } from '../../levels/planner.js';
 import { requireNativeHostHooks } from '../host/native-hooks';
+import { appEnds } from '../host/services/app-end.native';
 import { requireDecoderHook } from '../host/services/decoders.native';
 
 /** The simplifier's option bits, by the names that the package's script takes. */
@@ -30,15 +31,26 @@ export interface LevelMeshopt extends Meshopt {
 	heapBytes(): number;
 }
 
+/**
+ * Makes a hook that ends the plan, by an error, when the app ends. A plan of a large mesh makes many
+ * calls, and the close of the app waits for the plan.
+ */
+const stoppable =
+	<Args extends unknown[], Result>(hook: (...args: Args) => Result) =>
+	(...args: Args): Result => {
+		if (appEnds()) throw new Error('the app ends');
+		return hook(...args);
+	};
+
 /** The planner's calls of meshoptimizer, from the native hooks. */
 export async function levelMeshopt(
 	_simplifierModule?: unknown,
 	_encoderModule?: unknown,
 	_clusterizerModule?: unknown,
 ): Promise<LevelMeshopt> {
-	const simplify = requireDecoderHook('meshoptSimplify');
-	const cacheOrder = requireDecoderHook('meshoptCacheOrder');
-	const buildMeshlets = requireDecoderHook('meshoptBuildMeshlets');
+	const simplify = stoppable(requireDecoderHook('meshoptSimplify'));
+	const cacheOrder = stoppable(requireDecoderHook('meshoptCacheOrder'));
+	const buildMeshlets = stoppable(requireDecoderHook('meshoptBuildMeshlets'));
 	const heapBytes = requireNativeHostHooks().heapBytes;
 	return {
 		heapBytes: () => (typeof heapBytes === 'function' ? heapBytes() : 0),

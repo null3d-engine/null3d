@@ -4,7 +4,8 @@
 
 import { messageOf } from '../../errors/message';
 import * as G from '../../generated/gpu';
-import type { DeviceShaders } from '../../generated/shaders';
+import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
+import { appEnds, leaveUnheard } from '../../host/services/app-end.native';
 import type {
 	NativeGpuReplayHooks,
 	NativeGpuReplaySession,
@@ -103,6 +104,26 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		return metrics
 			? NativeReplayTimer.create(this.device, this.session, metrics, this.gpuMemory)
 			: undefined;
+	}
+
+	/**
+	 * The native GPU library translates a shader on the thread that asks, and one frame can need many.
+	 * A player who leaves during such a frame would wait for all of them before the game hears of it.
+	 * So a pipeline that comes after the leave waits, as one does whose shader has not arrived. It
+	 * builds once the game has heard, when a capture for a save needs it.
+	 */
+	protected override templateReady(template: number, permutation: number): boolean {
+		return !leaveUnheard() && super.templateReady(template, permutation);
+	}
+
+	/** As for a render pipeline, a compute pipeline waits while the game has yet to hear of a leave. */
+	protected override computeReady(template: number, permutation: number): boolean {
+		return !leaveUnheard() && super.computeReady(template, permutation);
+	}
+
+	/** Prepares nothing more once the player has left: a save builds what it needs itself. */
+	override precompile(features: readonly string[], module: FirstUseShaders): void {
+		if (!appEnds()) super.precompile(features, module);
 	}
 
 	/** Builds the pipeline that a replayed create command names and mirrors its slot. */

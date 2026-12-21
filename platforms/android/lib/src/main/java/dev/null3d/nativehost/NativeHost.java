@@ -7,16 +7,28 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntSupplier;
 
 /**
- * The Java side of the shared native host. It owns one AndroidPlatform and JavaScriptCore context
- * for the process. A second NativeHost cannot start after this one is created or closed, because the
- * core keeps its host callbacks for the life of the process.
+ * The Java side of the shared native host. It owns one AndroidPlatform and one JavaScriptCore
+ * context. A process holds one open host at a time and may open a new one after each close, so a
+ * player can leave a game and open it again.
+ *
+ * <p>The constructor waits for the host that came before to close, because Android can create a new
+ * activity before it destroys the old one. It waits for as long as that host closes, and for up to 15
+ * seconds when nothing closes it. It belongs on a worker thread. An interrupt of that thread ends the
+ * wait, for a player who leaves before the game has opened. On the UI thread, which must be free to
+ * close the old host, the constructor throws at once when a host is still open.
  *
  * <p>The host reads the app's files through the application's AssetManager, which it keeps until
  * close() and which lives as long as the process.
@@ -47,9 +59,21 @@ public final class NativeHost implements AutoCloseable {
     public static final int LIFECYCLE_FOCUS_LOST = 5;
     public static final int LIFECYCLE_FOCUS_GAINED = 6;
 
+    /** The script is about to end. Only the host itself sends this. */
+    private static final int LIFECYCLE_CLOSING = 7;
+
     private static final String CLOSED = "the native host is closed";
 
+    private static final String TAG = "null3d";
+    /** Covers the ten seconds after which Android can destroy an activity, and a close after that. */
+    private static final long PLACE_LIMIT_MS = 15_000;
+    /** The time that a close should take at most. */
+    private static final long CLOSE_LIMIT_MS = 5_000;
+    private static final HostPlace PLACE = new HostPlace(CLOSE_LIMIT_MS, line -> Log.e(TAG, line));
+
     private final AssetManager assets;
+    private final AtomicBoolean closing = new AtomicBoolean();
+    private final AtomicLong leftAt = new AtomicLong();
     private final float devicePixelRatioOverride;
     private final float initialDevicePixelRatio;
     private final HostHandle handle;
@@ -84,17 +108,23 @@ public final class NativeHost implements AutoCloseable {
                                 Configuration.UI_MODE_NIGHT_YES
                         ? "dark"
                         : "light";
-        final long created = nativeCreate(
-                assets,
-                userAgent,
-                cores,
-                ratio,
-                ScreenFacts.cssPixels(metrics.widthPixels, metrics.density),
-                ScreenFacts.cssPixels(metrics.heightPixels, metrics.density),
-                ScreenFacts.deviceMemoryGb(totalMemoryBytes(application)),
-                pointerCoarse,
-                prefersReducedMotion,
-                colorScheme);
+        PLACE.take(Looper.getMainLooper().isCurrentThread() ? 0 : PLACE_LIMIT_MS);
+        long created = 0;
+        try {
+            created = nativeCreate(
+                    assets,
+                    userAgent,
+                    cores,
+                    ratio,
+                    ScreenFacts.cssPixels(metrics.widthPixels, metrics.density),
+                    ScreenFacts.cssPixels(metrics.heightPixels, metrics.density),
+                    ScreenFacts.deviceMemoryGb(totalMemoryBytes(application)),
+                    pointerCoarse,
+                    prefersReducedMotion,
+                    colorScheme);
+        } finally {
+            if (created == 0) PLACE.leave();
+        }
         if (created == 0) throw new IllegalStateException("the null3D native host did not start");
         handle = new HostHandle(created);
         network = new NativeNetwork(created);
@@ -159,8 +189,9 @@ public final class NativeHost implements AutoCloseable {
     }
 
     /**
-     * Lets go of the window. No graphics call uses the window after this returns. The wait for a call
-     * that already runs has a limit of half a second.
+     * Lets go of the window at once. No graphics call starts on the old window after this returns. A
+     * call that already runs keeps its own reference to the window until it ends, and the reference
+     * that the platform holds goes then. The caller does not wait.
      */
     public void releaseSurface() {
         handle.send(open -> nativeReleaseSurface(open));
@@ -182,8 +213,16 @@ public final class NativeHost implements AutoCloseable {
         handle.send(open -> nativeSetSoundMuted(open, muted));
     }
 
-    /** Starts a fresh script context and scene canvas token. Returns null on success, or the error text. */
+    /**
+     * Starts a fresh script context and scene canvas token. Returns null on success, or the error
+     * text. The old script first has the same time to save as in {@link #close}. Then it is broken off at
+     * its next call into the host.
+     */
     public String restartScriptContext() {
+        final long start = SystemClock.elapsedRealtime();
+        tellOfTheEnd(false);
+        letScriptSave(start);
+        handle.send(open -> nativeEndScripts(open));
         return handle.runScript(open -> nativeRestartScriptContext(open), CLOSED);
     }
 
@@ -553,14 +592,55 @@ public final class NativeHost implements AutoCloseable {
     }
 
     /**
-     * Lets go of the window, ends the sketch and frees the native host. The wait lasts until the
-     * script that runs has ended, so call this from a worker thread. Later calls do nothing.
+     * Says that the player leaves the game, before the close. The clock of the close starts here, the
+     * engine stops its own work, and the script hears that it ends. A later host waits until this one has
+     * closed. The UI thread may call this. Later calls do nothing.
+     */
+    void leave() {
+        if (!leftAt.compareAndSet(0, SystemClock.elapsedRealtime())) return;
+        PLACE.closing();
+        tellOfTheEnd(true);
+    }
+
+    /** Stops the engine's own work, and lets the script hear that it ends. This waits for nothing. */
+    private void tellOfTheEnd(boolean closes) {
+        handle.send(open -> nativeLeave(open, closes));
+        emitLifecycle(LIFECYCLE_CLOSING);
+    }
+
+    /**
+     * Lets go of the window, ends the sketch and frees the native host. The script first hears that
+     * it ends and can save, as {@link SaveWait} says. Then a script that still runs is broken off at
+     * its next call into the host. The wait lasts until then, so call this from a worker thread. The
+     * script gets no time to save on the UI thread, or once the calling thread has an interrupt. Later
+     * calls do nothing.
      */
     @Override
     public void close() {
+        if (!closing.compareAndSet(false, true)) return;
+        leave();
+        releaseSurface();
+        letScriptSave(leftAt.get());
         network.close();
-        handle.close(NativeHost::nativeReleaseSurface, NativeHost::nativeDestroy);
+        handle.close(
+                NativeHost::nativeEndScripts,
+                open -> {
+                    nativeDestroy(open);
+                    PLACE.leave();
+                });
         // assets stays strongly referenced until the native host has released it.
+    }
+
+    /** Waits until the script has saved, as SaveWait says. The log gives the times since the start. */
+    private void letScriptSave(long start) {
+        if (Looper.getMainLooper().isCurrentThread()) return;
+        final IntSupplier script =
+                () -> {
+                    final int[] state = {SaveWait.ENDED};
+                    handle.send(open -> state[0] = nativeSaveState(open));
+                    return state[0];
+                };
+        Log.i(TAG, new SaveWait(script, SystemClock::elapsedRealtime, Thread::sleep).run(start));
     }
 
     /** Turns the missing answer of a closed host into the error that callers of a read expect. */
@@ -593,6 +673,12 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativeResume(long handle);
 
     private static native void nativeSetSoundMuted(long handle, boolean muted);
+
+    private static native int nativeSaveState(long handle);
+
+    private static native void nativeLeave(long handle, boolean closes);
+
+    private static native void nativeEndScripts(long handle);
 
     private static native String nativeRestartScriptContext(long handle);
 

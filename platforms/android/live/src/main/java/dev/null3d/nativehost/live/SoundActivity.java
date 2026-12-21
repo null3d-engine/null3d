@@ -21,6 +21,8 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
 
     private Null3dSceneView scene;
     private NativeHost host;
+    /** The thread that opens the host. */
+    private Thread starting;
     private Surface surface;
     private int width;
     private int height;
@@ -37,19 +39,23 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
         setContentView(scene);
         Log.i(TAG, "NULL3D_SOUND_DEVICE " + Build.MODEL + ", API " + Build.VERSION.SDK_INT);
         final boolean silent = getIntent().getBooleanExtra("silent", false);
-        new Thread(() -> createHost(silent), "null3d-sound-start").start();
+        starting = new Thread(() -> createHost(silent), "null3d-sound-start");
+        starting.start();
     }
 
     private void createHost(boolean silent) {
+        NativeHost created = null;
         try {
-            final NativeHost created = new NativeHost(SoundActivity.this);
+            created = new NativeHost(this);
             final String error =
                     created.runScript(
                             "globalThis.__null3dSoundSilent = " + silent + ";", "sound-setup.js");
             if (error != null) throw new IllegalStateException(error);
-            runOnUiThread(() -> bind(created));
+            final NativeHost ready = created;
+            runOnUiThread(() -> bind(ready));
         } catch (RuntimeException failure) {
-            fail(Log.getStackTraceString(failure));
+            if (created != null) created.close();
+            if (!isDestroyed()) fail(Log.getStackTraceString(failure));
         }
     }
 
@@ -148,5 +154,7 @@ public final class SoundActivity extends Activity implements SurfaceHolder.Callb
             host = null;
         }
         super.onDestroy();
+        // A start that still waits for the last game ends here.
+        starting.interrupt();
     }
 }

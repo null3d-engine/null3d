@@ -981,6 +981,34 @@ JSValueRef HostLifecycleHidden(
 	return loop->host().LifecycleHiddenHook(context);
 }
 
+JSValueRef HostLifecycleLeaving(
+	JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[], JSValueRef*) {
+	return JSValueMakeBoolean(context, EventLoop::WorkEnds());
+}
+
+JSValueRef HostLifecycleUnheard(
+	JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	const Host& host = loop->host();
+	return JSValueMakeBoolean(context, host.leaving() && !host.close_heard());
+}
+
+JSValueRef HostLifecycleBeginSave(
+	JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	if (EventLoop* loop = CurrentLoop(context, exception)) loop->host().BeginScriptSave();
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef HostLifecycleEndSave(
+	JSContextRef context, JSObjectRef, JSObjectRef, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	if (EventLoop* loop = CurrentLoop(context, exception)) loop->host().EndScriptSave();
+	return JSValueMakeUndefined(context);
+}
+
 JSValueRef HostLifecycleObserve(
 	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
 	const JSValueRef argv[], JSValueRef* exception) {
@@ -1261,8 +1289,16 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		return false;
 	}
 	if (!InstallJsFunction(context, lifecycle, "hidden", &HostLifecycleHidden, exception) ||
+		!InstallJsFunction(context, lifecycle, "leaving", &HostLifecycleLeaving, exception) ||
+		!InstallJsFunction(context, lifecycle, "unheard", &HostLifecycleUnheard, exception) ||
 		!InstallJsFunction(context, lifecycle, "observe", &HostLifecycleObserve, exception) ||
 		!SetJsProperty(context, controls, "lifecycle", lifecycle, exception)) {
+		return false;
+	}
+	// The host counts these saves on the main thread alone.
+	if (loop.host().main_loop() == &loop &&
+		(!InstallJsFunction(context, lifecycle, "beginSave", &HostLifecycleBeginSave, exception) ||
+			!InstallJsFunction(context, lifecycle, "endSave", &HostLifecycleEndSave, exception))) {
 		return false;
 	}
 	JSObjectRef input = JSObjectMake(context, nullptr, nullptr);

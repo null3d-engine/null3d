@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -40,15 +41,18 @@ struct PendingUiMessage {
 };
 
 // One JavaScriptCore context that runs the core's calls through the glue object and wraps the core's
-// memory as the memory object's buffer. The core takes the host's callbacks once per process
-// through `null3d_set_host`, so only the first Host in a process can Initialize; a later Host fails
-// even after the first is destroyed. The platform must outlive the host.
+// memory as the memory object's buffer. A process holds one host at a time: Initialize fails while
+// another host lives, and works again once that host is destroyed. The platform must outlive the
+// host.
 //
 // The glue holds the 322 calls from null3d.h and no WebAssembly loader export (`initSync`). A native
 // TypeScript host replaces the WebAssembly loader and its required-export check with these calls.
+class CloseLog;
+
 class Host {
 public:
-	explicit Host(Platform& platform);
+	// The log of the close is optional. It must outlive the host.
+	explicit Host(Platform& platform, CloseLog* close_log = nullptr);
 	~Host();
 
 	Host(const Host&) = delete;
@@ -217,6 +221,37 @@ public:
 	// Replaces the JavaScript context and its host hooks for a new script context generation.
 	// Must run outside the main JavaScript thread. The core host registration and platform live on.
 	bool RestartScriptContext(std::string* error);
+	// Notes that the script is about to end, and starts the clock of its end. The engine's own work stops
+	// from now on, while the game may still save. With `closes` the host closes, so no other script starts
+	// after this one. Any thread may call it, and it waits for nothing.
+	void Leave(bool closes);
+	// Whether the script is about to end. Any thread may ask.
+	bool leaving() const { return leaving_.load(std::memory_order_acquire); }
+	// Once the player has left, gives the main script the input and changes that wait, in their order.
+	// The main loop asks before each timer, poll and task, so the close overtakes all that waits.
+	void DeliverLeave(EventLoop& loop);
+	// Breaks off the script that runs, so a close or a restart that follows need not wait for the
+	// rest of a load. Only those two may follow. Any thread but the script's own may call it.
+	void EndScripts();
+	// Holds a close open for a save, up to the limit of the close's caller, until the last copy of
+	// the answer is gone. Any thread may call this and may let go, also after the host has ended.
+	std::shared_ptr<void> HoldForSave();
+	// The same for a save that the main script counts itself. Its context takes them along.
+	void BeginScriptSave();
+	void EndScriptSave();
+	// Lets go of a hold once the main script has handled the messages that it has now.
+	void ReleaseBehindMessages(std::shared_ptr<void> hold);
+	// Whether the script has heard that its host closes, the game's workers have handled what it sent
+	// them, and no save is open.
+	bool saves_ended() const {
+		return close_heard() && open_saves_->load(std::memory_order_acquire) == 0;
+	}
+	// Whether the script has heard that its host closes. A script in a long step hears nothing.
+	// The first listener that runs after the close has begun hears of it, also one for a page that
+	// hides, because a listener can save while it runs.
+	bool close_heard() const { return close_heard_.load(std::memory_order_acquire); }
+	// True from EndScripts until a new script context starts. The scripts of the workers end too.
+	bool scripts_ended() const { return scripts_ended_.load(std::memory_order_acquire); }
 
 	// Evaluates a native sketch entry on the main loop and starts its engine. The result arrives
 	// later through the reportStart hook and Platform::ReportStartResult.
@@ -228,6 +263,11 @@ public:
 	// Test builds can make the next main-loop start fail to exercise restart recovery.
 	void FailNextScriptStartForTest(std::string reason) {
 		next_start_failure_ = std::move(reason);
+	}
+	// Test builds can make the next start fail after the GPU bridge is made, when the close already
+	// gave its devices and instance to the reaper thread.
+	void FailSetupAfterBridgeForTest(std::string reason) {
+		setup_failure_after_bridge_ = std::move(reason);
 	}
 #endif
 
@@ -334,9 +374,17 @@ private:
 	void ClearObservers();
 	bool RunScriptOnMain(
 		const std::string& source, const std::string& filename, std::string* error);
+	// Names the next step of a close in its log.
+	void CloseStep(std::string_view name);
 	void CleanupMainJs();
+	// Lets go of the GPU library once the script context has ended, and reports a device that stays.
+	void FreeGpu();
+	// Ends the script context and all that belongs to it, as the first half of a restart.
+	bool EndScriptContext(std::string* error);
 	bool StartMainLoop(std::string* error);
 	void ShutdownWorkersOnMainThread();
+	// Holds a close open until each worker of the game has handled the messages that it has now.
+	void HoldForWorkerMessages();
 	void WorkerLoop(uint32_t index);
 	void* JobWordPointer(uint32_t address, size_t bytes, size_t alignment) const;
 
@@ -365,8 +413,17 @@ private:
 	JSObjectRef memory_object_ = nullptr;
 	std::unique_ptr<MemoryBridge> memory_;
 	std::shared_ptr<webgpu::Bridge> webgpu_;
+	CloseLog* const close_log_;
+	std::atomic<bool> scripts_ended_{false};
+	// One thread can leave while another starts a script. Each writes one of these marks and then reads
+	// the other, so both keep the strict default order.
+	std::atomic<bool> leaving_{false};
+	std::atomic<bool> closes_{false};
+	std::atomic<bool> close_heard_{false};
+	// A hold can outlive the host, so each one shares the number.
+	std::shared_ptr<std::atomic<int>> open_saves_ = std::make_shared<std::atomic<int>>(0);
+	std::vector<std::shared_ptr<void>> script_saves_;
 	size_t glue_function_count_ = 0;
-	bool core_host_set_ = false;
 	std::atomic<bool> engine_active_{false};
 	std::atomic<uint32_t> job_worker_count_{0};
 	mutable std::mutex workers_mutex_;
@@ -435,6 +492,7 @@ private:
 	std::atomic<bool> lifecycle_notified_hidden_{false};
 #ifdef NULL3D_HOST_TEST_FAILURE
 	std::string next_start_failure_;
+	std::string setup_failure_after_bridge_;
 #endif
 };
 

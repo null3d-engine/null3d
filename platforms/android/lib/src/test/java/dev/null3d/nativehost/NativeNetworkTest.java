@@ -751,6 +751,37 @@ public final class NativeNetworkTest {
     }
 
     @Test
+    public void closesAtOnceWhileARequestWaitsForItsConnection() throws Exception {
+        final List<NativeNetwork.Outcome> outcomes = Collections.synchronizedList(new ArrayList<>());
+        final List<Socket> held = new ArrayList<>();
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            // A server whose queue is full leaves the next connection without an answer.
+            for (boolean full = false; !full; ) {
+                final Socket socket = new Socket();
+                held.add(socket);
+                try {
+                    socket.connect(server.getLocalSocketAddress(), 200);
+                } catch (IOException failure) {
+                    full = true;
+                }
+            }
+            final NativeNetwork network = new NativeNetwork(outcomes::add);
+            network.fetch(
+                    1, "GET", "http://127.0.0.1:" + server.getLocalPort() + "/", new String[0]);
+            Thread.sleep(300);
+            assertTrue("the request must still be open", outcomes.isEmpty());
+            final long start = System.nanoTime();
+            network.close();
+            final long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue("the close took " + took + " ms", took < 500);
+        } finally {
+            for (Socket socket : held) socket.close();
+        }
+        Thread.sleep(300);
+        assertTrue("an answer came after the close", outcomes.isEmpty());
+    }
+
+    @Test
     public void rejectsInvalidRequestsAndTlsFailures() throws Exception {
         final OutcomeQueue sink = new OutcomeQueue();
         final NativeNetwork network = new NativeNetwork(sink);

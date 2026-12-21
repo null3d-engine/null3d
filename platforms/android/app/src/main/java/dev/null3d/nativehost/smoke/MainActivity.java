@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -17,14 +19,21 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 
 import dev.null3d.nativehost.NativeHost;
+import dev.null3d.nativehost.NativeUiBridge;
 import dev.null3d.nativehost.SceneInput;
 import dev.null3d.nativehost.SceneSurfaceView;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -44,13 +53,21 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static final int TOUCH_POINTER = 2;
     /** The longest wait for one step, which a busy machine can stretch far beyond its usual time. */
     private static final long WAIT_LIMIT_MS = 20_000;
-    private static final AtomicBoolean STARTED = new AtomicBoolean();
+    /** What the start script sets once each service of the host has answered. */
+    private static final String STARTED_CONDITION =
+            "globalThis.__smokeMicrotask === true && globalThis.__smokeTimer === true && "
+                    + "globalThis.__smokeFrame === true && globalThis.__smokeWorkerReady === true && "
+                    + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4' && "
+                    + "globalThis.__smokeImageReady === true && "
+                    + "globalThis.__smokeGpuReady === true";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SceneSurfaceView view;
     private Surface pendingSurface;
     private int pendingWidth;
     private int pendingHeight;
+    /** Whether this activity has started its test, which it does once. */
+    private boolean testStarted;
     private final Runnable startSmoke = this::startPendingSmoke;
 
     @Override
@@ -81,7 +98,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         final int width = pendingWidth;
         final int height = pendingHeight;
         if (surface == null || width <= 0 || height <= 0 || !surface.isValid()) return;
-        if (!STARTED.compareAndSet(false, true)) return;
+        if (testStarted) return;
+        testStarted = true;
         new Thread(() -> runSmoke(surface, width, height), "null3d-smoke").start();
     }
 
@@ -127,7 +145,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private void runSmoke(Surface surface, int width, int height) {
         NativeHost host = null;
         try {
-            host = new NativeHost(this, 1.5f);
+            host = newHost();
             checkJniText(host);
             check(!host.configureSurface(width, height, false), "configure succeeded before attach");
             check(!host.attachSurface(null), "attach accepted a null surface");
@@ -173,14 +191,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             String error = host.runAssetScript(startScript);
             check(error == null, "the start script failed: " + error);
             checkDeviceFacts(host);
-            waitFor(
-                    host,
-                    "globalThis.__smokeMicrotask === true && globalThis.__smokeTimer === true && "
-                            + "globalThis.__smokeFrame === true && globalThis.__smokeWorkerReady === true && "
-                            + "globalThis.__smokeWorkerEcho === true && globalThis.__smokeWorkerBuffer === '1,2,3,4' && "
-                            + "globalThis.__smokeImageReady === true && "
-                            + "globalThis.__smokeGpuReady === true",
-                    WAIT_LIMIT_MS);
+            waitFor(host, STARTED_CONDITION, WAIT_LIMIT_MS);
 
             String hookSetup =
                     "globalThis.__smokeViewEvents = [];\n"
@@ -196,7 +207,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             + "  if (__smokeViewEvents.length < 2 || __smokeLifecycle.length !== 1 || "
                             + "__smokeGamepadChanges !== 1 || __smokeInput.length !== 1) return false;\n"
                             + "  const initialView = __smokeViewEvents[0];\n"
-                            + "  if (initialView.viewToken !== 1 || !(initialView.width > 0) || "
+                            + "  if (!(initialView.viewToken >= 1) || !(initialView.width > 0) || "
                             + "!(initialView.height > 0) || Math.abs(initialView.pixelRatio - 1.5) > 0.001 || "
                             + "initialView.visible !== true) throw new Error('REALVIEWERR ' + JSON.stringify(initialView));\n"
                             + "  const view = __smokeViewEvents[__smokeViewEvents.length - 1];\n"
@@ -897,7 +908,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                     WAIT_LIMIT_MS);
 
             checkEventsDuringScript(host, surface, width, height);
-            checkEventsAfterClose(host, surface, width, height);
+            checkNextHost(host, surface, width, height);
+            checkTimeToSave(surface, width, height);
+            checkClosedHostsLeaveNothing(surface, width, height);
 
             Log.i(TAG, "NULL3D_ANDROID_SMOKE_OK width=" + width + " height=" + height);
         } catch (Throwable failure) {
@@ -1020,6 +1033,269 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             return;
         }
         throw new IllegalStateException("a closed host read an asset");
+    }
+
+    /**
+     * Asks for the next host while the first one is open, as a new activity does when a player leaves
+     * a game and opens it again. The next host must wait for the first to close, and then work.
+     */
+    private void checkNextHost(
+            NativeHost first, Surface surface, int width, int height) throws Exception {
+        onMain(() -> {
+            try {
+                newHost().close();
+            } catch (IllegalStateException expected) {
+                return;
+            }
+            throw new IllegalStateException("two hosts were open at once");
+        });
+        final ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            final Future<NativeHost> opening = worker.submit(this::newHost);
+            Thread.sleep(300);
+            check(!opening.isDone(), "the next host did not wait for the open one");
+            checkEventsAfterClose(first, surface, width, height);
+            useAndClose(opening.get(WAIT_LIMIT_MS, TimeUnit.MILLISECONDS), surface, width, height);
+        } finally {
+            worker.shutdown();
+        }
+    }
+
+    /**
+     * A script saves in several steps when the app pauses, and the host closes at once. The steps
+     * that fit in the time to save must reach the app, and a step that comes too late must not hold
+     * the close.
+     */
+    private void checkTimeToSave(Surface surface, int width, int height) throws Exception {
+        final long lateMs = 15_000;
+        final Queue<String> messages = new ConcurrentLinkedQueue<>();
+        final NativeHost host = newHost();
+        final long start;
+        try (host) {
+            check(host.attachSurface(surface), "the saving host took no window");
+            check(host.configureSurface(width, height, false), "the saving host took no size");
+            host.setUiBridge(new NativeUiBridge() {
+                @Override
+                public void onUiMessage(String name, String json) {
+                    messages.add(name);
+                }
+
+                @Override
+                public void onLabelFrame(
+                        int viewToken, int bindingEpoch, int presentedFrame, byte[] bytes) {}
+
+                @Override
+                public void clearLabels(int viewToken) {}
+
+                @Override
+                public void onStartResult(int token, boolean ok, String error) {}
+
+                @Override
+                public void onSketchStopped(String failure, boolean tooHeavy) {}
+            });
+            final String error = host.runScript(
+                    "const send = (name) => __null3dHost.ui.sendMessage(name, '{}');\n"
+                            + "const wait = (ms) =>\n"
+                            + "  new Promise((done) => { __null3dHost.setTimeout(done, ms); });\n"
+                            + "__null3dHost.lifecycle.observe(async (event) => {\n"
+                            + "  if (event === 'closing') send('closing');\n"
+                            + "  if (event !== 'hidden') return;\n"
+                            + "  __null3dHost.lifecycle.beginSave();\n"
+                            + "  send('begun');\n"
+                            + "  await wait(300);\n"
+                            + "  send('saved');\n"
+                            + "  await wait(" + lateMs + ");\n"
+                            + "  send('late');\n"
+                            + "});",
+                    "save.js");
+            check(error == null, "the saving script failed: " + error);
+            host.pause();
+            start = SystemClock.elapsedRealtime();
+        }
+        final long closeMs = SystemClock.elapsedRealtime() - start;
+        Log.i(TAG, "NULL3D_ANDROID_SMOKE_SAVE " + messages + ", closed after " + closeMs + " ms");
+        check(messages.toString().equals("[begun, closing, saved]"), "the save ended wrongly: " + messages);
+        check(closeMs < lateMs, "a late save held the close for " + closeMs + " ms");
+
+        // No save, one that ends at once, one of half a second, and one that never ends.
+        final long[] saves = {-1, 0, 500, 60_000};
+        final StringBuilder times = new StringBuilder();
+        for (final long saveMs : saves) {
+            final NativeHost saving = newHost();
+            final long left;
+            try (saving) {
+                final String failure = saving.runScript(
+                        "const life = __null3dHost.lifecycle;\n"
+                                + "life.observe((event) => {\n"
+                                + "  if (event !== 'closing' || " + saveMs + " < 0) return;\n"
+                                + "  life.beginSave();\n"
+                                + "  if (" + saveMs + " === 0) life.endSave();\n"
+                                + "  else __null3dHost.setTimeout(() => life.endSave(), " + saveMs + ");\n"
+                                + "});",
+                        "timed-save.js");
+                check(failure == null, "the timed save failed: " + failure);
+                saving.pause();
+                left = SystemClock.elapsedRealtime();
+            }
+            final long closed = SystemClock.elapsedRealtime() - left;
+            times.append(' ').append(saveMs).append(':').append(closed);
+            final long least = Math.min(Math.max(saveMs, 0), 1_000);
+            check(
+                    closed >= least && closed < least + 500,
+                    "a close with a save of " + saveMs + " ms took " + closed + " ms");
+        }
+        Log.i(TAG, "NULL3D_ANDROID_SMOKE_SAVE_TIMES" + times);
+        checkTimeToSaveWhenBusy(1_500, false, "closing", 500, false, true);
+        checkTimeToSaveWhenBusy(1_500, false, "closing", 300, true, true);
+        checkTimeToSaveWhenBusy(1_500, false, "closing", 700, true, true);
+        checkTimeToSaveWhenBusy(3_000, false, "hidden", 700, true, true);
+        checkTimeToSaveWhenBusy(3_700, false, "closing", 200, false, true);
+        checkTimeToSaveWhenBusy(1_000, false, "closing", 2_000, false, false);
+        checkTimeToSaveWhenBusy(3_600, false, "closing", 2_000, false, false);
+        checkTimeToSaveWhenBusy(10_000, true, "closing", 0, true, false);
+    }
+
+    /**
+     * A script in a long step hears late that the player leaves. It must still have its time to save,
+     * also when its listener for the event does the work of the save before it returns. A save that takes
+     * too long must not hold the close, and neither must a step that calls the host. Such a step is
+     * broken off, and the script may not save after that, also when it catches the error: its state can
+     * be half changed.
+     */
+    private void checkTimeToSaveWhenBusy(
+            long busyMs, boolean calls, String event, long saveMs, boolean inListener, boolean saves)
+            throws Exception {
+        final String save =
+                "ui.sendMessage('saved', '{}');\n"
+                        + "lifecycle.endSave();\n";
+        final CountDownLatch busy = new CountDownLatch(1);
+        final AtomicBoolean saved = new AtomicBoolean();
+        final NativeHost host = newHost();
+        final long left;
+        try (host) {
+            host.setUiBridge(new NativeUiBridge() {
+                @Override
+                public void onUiMessage(String name, String json) {
+                    if ("busy".equals(name)) busy.countDown();
+                    else saved.set(true);
+                }
+
+                @Override
+                public void onLabelFrame(
+                        int viewToken, int bindingEpoch, int presentedFrame, byte[] bytes) {}
+
+                @Override
+                public void clearLabels(int viewToken) {}
+
+                @Override
+                public void onStartResult(int token, boolean ok, String error) {}
+
+                @Override
+                public void onSketchStopped(String failure, boolean tooHeavy) {}
+            });
+            final String failure = host.runScript(
+                    "const { lifecycle, setTimeout, ui } = __null3dHost;\n"
+                            + "const work = (ms) => {\n"
+                            + "  const end = Date.now() + ms;\n"
+                            + "  while (Date.now() < end);\n"
+                            + "};\n"
+                            + "const call = (ms) => {\n"
+                            + "  const end = Date.now() + ms;\n"
+                            + "  try { while (Date.now() < end) lifecycle.hidden(); } catch {}\n"
+                            + "};\n"
+                            + "lifecycle.observe((event) => {\n"
+                            + "  if (event !== '" + event + "') return;\n"
+                            + "  lifecycle.beginSave();\n"
+                            + (inListener
+                                    ? "  work(" + saveMs + ");\n" + save
+                                    : "  setTimeout(() => {\n" + save + "}, " + saveMs + ");\n")
+                            + "});\n"
+                            + "setTimeout(() => {\n"
+                            + "  ui.sendMessage('busy', '{}');\n"
+                            + "  " + (calls ? "call" : "work") + "(" + busyMs + ");\n"
+                            + "}, 0);",
+                    "busy-save.js");
+            check(failure == null, "the busy script failed: " + failure);
+            check(busy.await(10, TimeUnit.SECONDS), "the busy script did not start");
+            left = SystemClock.elapsedRealtime();
+            host.pause();
+        }
+        final long closed = SystemClock.elapsedRealtime() - left;
+        final String kind =
+                "busy " + busyMs + " ms" + (calls ? " with calls" : "") + ", " + event + " " + saveMs
+                        + " ms" + (inListener ? " in the listener" : "");
+        Log.i(
+                TAG,
+                "NULL3D_ANDROID_SMOKE_SAVE_BUSY " + kind + ": " + saved.get() + " after " + closed + " ms");
+        check(saved.get() == saves, "a script that was busy when the player left saved wrongly: " + kind);
+        check(closed < 5_000, "a close with a busy script took " + closed + " ms: " + kind);
+    }
+
+    /** Runs every service of a host once, with a worker, an image and the GPU, and closes the host. */
+    private void useAndClose(
+            NativeHost host, Surface surface, int width, int height) throws Exception {
+        try (host) {
+            check(host.attachSurface(surface), "a later host took no window");
+            check(host.configureSurface(width, height, false), "a later host took no size");
+            final String error = host.runAssetScript("smoke-start.js");
+            check(error == null, "the start script failed in a later host: " + error);
+            waitFor(host, STARTED_CONDITION, WAIT_LIMIT_MS);
+        }
+    }
+
+    /**
+     * Opens and closes hosts, and counts the threads and the open files of the process after some of
+     * them. The first hosts fill pools that the system keeps. After that, the allowance is smaller
+     * than the number of hosts, so one file or thread left by each host fails the test.
+     */
+    private void checkClosedHostsLeaveNothing(
+            Surface surface, int width, int height) throws Exception {
+        final int hosts = 10;
+        final int allowance = 5;
+        for (int opening = 0; opening < 3; opening++) useAndClose(newHost(), surface, width, height);
+        final int threads = settledCount("task");
+        final int files = settledCount("fd");
+        for (int opening = 0; opening < hosts; opening++) {
+            useAndClose(newHost(), surface, width, height);
+        }
+        final int lastThreads = settledCount("task");
+        final int lastFiles = settledCount("fd");
+        final String counts =
+                "threads " + threads + " to " + lastThreads + ", files " + files + " to " + lastFiles;
+        Log.i(TAG, "NULL3D_ANDROID_SMOKE_HOSTS " + hosts + ": " + counts);
+        check(
+                lastThreads <= threads + allowance && lastFiles <= files + allowance,
+                "closed hosts left something open: " + counts);
+    }
+
+    /**
+     * The fewest entries of a folder of this process in one second, as short work comes and goes. Two
+     * kinds of files do not count: the fences of the last frames, which Android keeps with the window
+     * up to a fixed number, and the pipes of the emulator's graphics driver.
+     */
+    private static int settledCount(String folder) throws InterruptedException {
+        int fewest = Integer.MAX_VALUE;
+        for (int look = 0; look < 10; look++) {
+            final File[] entries = new File("/proc/self/" + folder).listFiles();
+            check(entries != null, "cannot list /proc/self/" + folder);
+            int count = 0;
+            for (final File entry : entries) {
+                String target = "";
+                try {
+                    target = Os.readlink(entry.getPath());
+                } catch (ErrnoException notALink) {
+                    // A thread has no target, and a file can close between the list and this look.
+                }
+                if (!target.contains("sync_file") && !target.contains("goldfish_pipe")) count++;
+            }
+            fewest = Math.min(fewest, count);
+            Thread.sleep(100);
+        }
+        return fewest;
+    }
+
+    private NativeHost newHost() {
+        return new NativeHost(this, 1.5f);
     }
 
     private static final class Record {

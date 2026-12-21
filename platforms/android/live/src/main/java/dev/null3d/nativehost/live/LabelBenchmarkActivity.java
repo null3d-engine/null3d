@@ -88,23 +88,24 @@ public final class LabelBenchmarkActivity extends Activity {
                             try {
                                 final NativeHost created = new NativeHost(LabelBenchmarkActivity.this);
                                 main.post(
-                                        () ->
-                                                run(
-                                                        () -> {
-                                                            host = created;
-                                                            blackhole += created.hashCode();
-                                                            scene.bindHost(created);
-                                                            calibrateAllocationCounter();
-                                                            main.postDelayed(
-                                                                    () -> run(this::startSketch),
-                                                                    300);
-                                                        }));
+                                        () -> {
+                                            if (finished || isDestroyed()) close(created);
+                                            else run(() -> begin(created));
+                                        });
                             } catch (Throwable failure) {
                                 fail("host create: " + Log.getStackTraceString(failure));
                             }
                         },
                         "label-bench-host")
                 .start();
+    }
+
+    private void begin(NativeHost created) {
+        host = created;
+        blackhole += created.hashCode();
+        scene.bindHost(created);
+        calibrateAllocationCounter();
+        main.postDelayed(() -> run(this::startSketch), 300);
     }
 
     @Override
@@ -119,8 +120,12 @@ public final class LabelBenchmarkActivity extends Activity {
         if (scene != null) scene.unbindHost();
         final NativeHost current = host;
         host = null;
-        if (current != null) new Thread(current::close, "label-bench-close").start();
+        if (current != null) close(current);
         super.onDestroy();
+    }
+
+    private static void close(NativeHost closing) {
+        new Thread(closing::close, "label-bench-close").start();
     }
 
     private void startSketch() {

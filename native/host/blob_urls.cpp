@@ -27,7 +27,7 @@ struct BlobTable {
 	uint64_t next = 1;
 };
 
-// The process's table, which outlives every host and context.
+// The process's table. Its numbers go on after a host ends, so no address ever names other bytes.
 BlobTable& Table() {
 	static BlobTable* table = new BlobTable();
 	return *table;
@@ -125,6 +125,12 @@ bool InstallBlobUrlHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exce
 	return InstallJsFunction(context, controls, "blobUrlCreate", &HostBlobUrlCreate, exception) &&
 		InstallJsFunction(context, controls, "blobUrlRevoke", &HostBlobUrlRevoke, exception) &&
 		InstallJsFunction(context, controls, "blobUrlRead", &HostBlobUrlRead, exception);
+}
+
+void ClearBlobUrls() {
+	BlobTable& table = Table();
+	std::lock_guard<std::mutex> lock(table.mutex);
+	table.entries.clear();
 }
 
 } // namespace null3d::host

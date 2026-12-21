@@ -150,10 +150,8 @@ public:
 	void RecordLabelStaleDropped(uint64_t count = 1);
 
 private:
-	void FrameThreadMain();
+	bool TakeFrameRequest();
 	void OnFrame(int64_t frame_time_nanos);
-	static void OnChoreographerFrame(int64_t frame_time_nanos, void* data);
-	void WakeFrameThread();
 	bool ResolveAssetPath(
 		const std::string& path, std::string* resolved, std::string* error) const;
 
@@ -174,9 +172,7 @@ private:
 
 	std::atomic<bool> paused_{false};
 	std::atomic<double> display_interval_ms_{1000.0 / 60.0};
-	std::thread frame_thread_;
-	std::atomic<bool> stopping_{false};
-	int wake_fd_ = -1;
+	uint64_t frame_clock_id_ = 0;
 	mutable std::mutex frame_mutex_;
 	std::function<void(double time_ms)> frame_callback_;
 	bool frame_requested_ = false;

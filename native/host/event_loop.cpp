@@ -51,7 +51,41 @@ EventLoop::~EventLoop() {
 }
 
 EventLoop* EventLoop::Current() {
-	return tls_loop;
+	return ScriptMustEnd() ? nullptr : tls_loop;
+}
+
+bool EventLoop::Ended() const {
+	return !cleaning_ && (abandoned_.load(std::memory_order_acquire) || host_.scripts_ended());
+}
+
+bool EventLoop::ScriptMustEnd() {
+	EventLoop* loop = tls_loop;
+	if (loop == nullptr || !loop->Ended()) return false;
+	if (!std::exchange(loop->break_noted_, true)) {
+		const std::string note = "a script was broken off, because its host ends: " + loop->name_;
+		loop->host_.Report(note.data(), note.size());
+	}
+	return true;
+}
+
+bool EventLoop::WorkEnds() {
+	const EventLoop* loop = tls_loop;
+	if (loop == nullptr) return false;
+	return loop->abandoned_.load(std::memory_order_acquire) || loop->host_.scripts_ended() ||
+		loop->host_.leaving();
+}
+
+void EventLoop::Abandon() {
+	abandoned_.store(true, std::memory_order_release);
+	{
+		std::lock_guard<std::mutex> lock(inline_mutex_);
+		for (const std::weak_ptr<EventLoop>& weak : inline_loops_) {
+			if (std::shared_ptr<EventLoop> loop = weak.lock()) {
+				loop->abandoned_.store(true, std::memory_order_release);
+			}
+		}
+	}
+	RequestStop();
 }
 
 bool EventLoop::OnThread() const {
@@ -154,6 +188,14 @@ bool EventLoop::StartInline(std::function<bool(std::string*)> setup, std::string
 }
 
 void EventLoop::Cleanup() {
+	cleaning_ = true;
+	// Nothing may post to this loop from here on, also on a setup that failed before a stop request.
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		stopping_state_ = true;
+		stopping_flag_.store(true, std::memory_order_release);
+	}
+	state_condition_.notify_all();
 	timers_.clear();
 	frame_callbacks_.clear();
 	if (cleanup_) {
@@ -181,6 +223,16 @@ void EventLoop::Cleanup() {
 	if (group_ != nullptr) {
 		JSContextGroupRelease(group_);
 		group_ = nullptr;
+	}
+	// Runs once, after the context and its objects are gone or when none was ever made. Inline worker
+	// loops never call it: only the main loop gives the GPU bridge its turn.
+	auto released = std::move(context_released_);
+	context_released_ = nullptr;
+	if (released && !inline_mode_) {
+		try {
+			released();
+		} catch (...) {
+		}
 	}
 }
 
@@ -230,8 +282,8 @@ void EventLoop::Stop() {
 		RequestStop();
 		return;
 	}
+	Abandon();
 	std::lock_guard<std::mutex> lock(thread_mutex_);
-	RequestStop();
 	if (thread_.joinable()) thread_.join();
 }
 
@@ -348,14 +400,18 @@ bool EventLoop::PopTask(std::function<void()>& task) {
 bool EventLoop::RunOneTask() {
 	std::function<void()> task;
 	if (!PopTask(task)) return false;
-	try {
-		if (task) task();
-	} catch (const std::exception& failure) {
-		ReportUncaught(std::string("event loop task failed: ") + failure.what());
-	} catch (...) {
-		ReportUncaught("event loop task failed");
-	}
+	if (task) RunGuarded("event loop task", task);
 	return true;
+}
+
+void EventLoop::RunGuarded(const char* what, const std::function<void()>& work) {
+	try {
+		work();
+	} catch (const std::exception& failure) {
+		ReportUncaught(std::string(what) + " failed: " + failure.what());
+	} catch (...) {
+		ReportUncaught(std::string(what) + " failed");
+	}
 }
 
 void EventLoop::SetPoller(std::function<void()> poller, std::chrono::milliseconds interval) {
@@ -367,21 +423,21 @@ void EventLoop::SetPoller(std::function<void()> poller, std::chrono::millisecond
 }
 
 bool EventLoop::RunTurn() {
-	bool ran = RunDueTimer();
-	if (!stopping_flag_.load(std::memory_order_acquire) && RunDuePoller()) ran = true;
-	if (!stopping_flag_.load(std::memory_order_acquire) && RunOneTask()) ran = true;
+	bool ran = false;
+	for (const auto step :
+		 {&EventLoop::RunDueTimer, &EventLoop::RunDuePoller, &EventLoop::RunOneTask}) {
+		if (stopping_flag_.load(std::memory_order_acquire)) break;
+		// A script whose player has left hears of it before any timer, message or frame that waits.
+		RunGuarded("event delivery", [this] { host_.DeliverLeave(*this); });
+		if (stopping_flag_.load(std::memory_order_acquire)) break;
+		if ((this->*step)()) ran = true;
+	}
 	return ran;
 }
 
 bool EventLoop::RunDuePoller() {
 	if (!poller_ || std::chrono::steady_clock::now() < next_poll_) return false;
-	try {
-		poller_();
-	} catch (const std::exception& failure) {
-		ReportUncaught(std::string("event loop poller failed: ") + failure.what());
-	} catch (...) {
-		ReportUncaught("event loop poller failed");
-	}
+	RunGuarded("event loop poller", poller_);
 	next_poll_ = std::chrono::steady_clock::now() + poller_interval_;
 	return true;
 }
@@ -529,7 +585,7 @@ bool EventLoop::RunDueTimer() {
 
 void EventLoop::InvokeCallback(
 	JSObjectRef function, size_t argc, const JSValueRef argv[], const std::string& label) {
-	if (function == nullptr || context_ == nullptr) return;
+	if (function == nullptr || context_ == nullptr || Ended()) return;
 	JSValueRef exception = nullptr;
 	try {
 		JSObjectCallAsFunction(context_, function, nullptr, argc, argv, &exception);
@@ -601,6 +657,8 @@ void EventLoop::NoteHostLog() {
 }
 
 void EventLoop::ReportUncaught(const std::string& text) {
+	// An abandoned script fails by design, and no one may take that for a fault of the game.
+	if (ScriptMustEnd()) return;
 	const bool logged = ReportThroughLogHook(text);
 	if (uncaught_handler_) {
 		uncaught_handler_(text);
@@ -717,6 +775,8 @@ void EventLoop::DeliverFrame(double time_ms) {
 	ids.reserve(frame_callbacks_.size());
 	for (const auto& entry : frame_callbacks_) ids.push_back(entry.first);
 	for (uint64_t id : ids) {
+		// A player who has left sees no frame, and the script must soon hear of it.
+		if (host_.leaving()) return;
 		auto it = frame_callbacks_.find(id);
 		if (it == frame_callbacks_.end()) continue;
 		JSObjectRef callback = it->second;

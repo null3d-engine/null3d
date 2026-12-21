@@ -205,6 +205,12 @@ function handle(message) {
 			}, 5);
 			break;
 		}
+		case 'save': {
+			const until = Date.now() + message.ms;
+			while (Date.now() < until);
+			host.postToMain({ kind: 'saved' });
+			break;
+		}
 		case 'endless': {
 			let count = 0;
 			host.setInterval(() => {

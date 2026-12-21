@@ -665,6 +665,10 @@ void HeadlessPlatform::DecodeImage(
 
 std::thread HeadlessPlatform::StartHelperThread(std::function<void()> entry, std::string* error) {
 	if (error != nullptr) error->clear();
+	if (options_.refuse_helper_threads) {
+		SetError(error, "cannot start helper thread: refused for the test");
+		return std::thread();
+	}
 	if (!entry) {
 		SetError(error, "helper thread entry is empty");
 		return std::thread();
@@ -715,6 +719,7 @@ AudioOutputState HeadlessPlatform::AudioState() {
 
 void HeadlessPlatform::Pause() {
 	if (paused_.exchange(true, std::memory_order_acq_rel)) return;
+	lifecycle_hidden_.store(true, std::memory_order_release);
 	ReleaseSurface();
 	{
 		std::lock_guard<std::mutex> lock(clock_mutex_);
@@ -726,6 +731,7 @@ void HeadlessPlatform::Pause() {
 
 void HeadlessPlatform::Resume() {
 	if (!paused_.exchange(false, std::memory_order_acq_rel)) return;
+	lifecycle_hidden_.store(false, std::memory_order_release);
 	{
 		std::lock_guard<std::mutex> lock(clock_mutex_);
 		next_tick_ = std::chrono::steady_clock::now();
@@ -860,7 +866,6 @@ std::vector<HeadlessPlatform::StartResult> HeadlessPlatform::StartResults() cons
 }
 
 void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
-	std::function<void(LifecycleEvent)> notify;
 	bool pending = false;
 	LifecycleEvent event = LifecycleEvent::Hidden;
 	{
@@ -871,9 +876,8 @@ void HeadlessPlatform::SetLifecycleListener(std::function<void(LifecycleEvent)> 
 			event = lifecycle_on_listen_;
 			has_lifecycle_on_listen_ = false;
 		}
-		notify = lifecycle_listener_;
 	}
-	if (pending && notify) notify(event);
+	if (pending) EmitLifecycle(event);
 }
 
 void HeadlessPlatform::SetLifecycleOnListen(LifecycleEvent event) {
@@ -893,6 +897,11 @@ void HeadlessPlatform::SetViewInfo(const ViewInfo& info) {
 }
 
 void HeadlessPlatform::EmitLifecycle(LifecycleEvent event) {
+	if (event == LifecycleEvent::Hidden || event == LifecycleEvent::FocusLost) {
+		lifecycle_hidden_.store(true, std::memory_order_release);
+	} else if (event == LifecycleEvent::Shown || event == LifecycleEvent::FocusGained) {
+		lifecycle_hidden_.store(false, std::memory_order_release);
+	}
 	std::function<void(LifecycleEvent)> listener;
 	{
 		std::lock_guard<std::mutex> lock(view_mutex_);

@@ -7,11 +7,14 @@
 
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { build } from 'vite';
+import null3d from '../../packages/vite-plugin/src/index.ts';
 import { checkDecoderParity } from '../../tests/native/decoders.ts';
 import { buildNative, run } from '../build-native';
 import { prepareDawn } from '../lib/native-dawn.ts';
 import { buildNativeDecoders } from '../lib/native-decoders.ts';
 import { buildNativeReplay } from '../lib/native-replay.ts';
+import { sourceResolve } from '../lib/source-condition.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-host');
@@ -39,6 +42,31 @@ async function coreCallCount(): Promise<number> {
 		throw new Error(`${path} has a missing or duplicate NULL3D_FUNCTIONS entry`);
 	}
 	return names.length;
+}
+
+/**
+ * Builds the game whose player leaves during a level plan, with the engine's own page, loader, worker
+ * and planner, and returns its folder. The game opens no scene, so the build needs no shaders.
+ */
+async function buildClosingGame(): Promise<string> {
+	const game = join(ROOT, 'tests/native/closing');
+	const out = join(OUT, 'closing');
+	const engine = { find: /^@null3d\/engine$/, replacement: join(game, 'engine.ts') };
+	await build({
+		root: game,
+		configFile: false,
+		logLevel: 'warn',
+		publicDir: false,
+		resolve: { ...sourceResolve, alias: [engine] },
+		plugins: [null3d({ native: { sketch: 'sketch.ts' } })],
+		build: {
+			outDir: out,
+			emptyOutDir: true,
+			minify: false,
+			rollupOptions: { output: { codeSplitting: false } },
+		},
+	});
+	return out;
 }
 
 const expectedCalls = await coreCallCount();
@@ -69,6 +97,7 @@ const command = [
 	join(ROOT, 'native/host/event_loop.cpp'),
 	join(ROOT, 'native/host/host_hooks.cpp'),
 	join(ROOT, 'native/host/blob_urls.cpp'),
+	join(ROOT, 'native/host/close_log.cpp'),
 	join(ROOT, 'native/host/decoder_hooks.cpp'),
 	join(ROOT, 'native/host/image_decode.cpp'),
 	join(ROOT, 'native/host/audio_nodes.cpp'),
@@ -131,6 +160,7 @@ await run([
 await run([windowCheck]);
 await run(command);
 await run([binary, join(ROOT, 'tests/native/host.js')]);
+await run([binary, '--closing', await buildClosingGame()]);
 if (decoders.cli === undefined) throw new Error('the host decoder build wrote no test driver');
 const checks = await checkDecoderParity(decoders.cli);
 console.log(`native meshopt and Basis: ${checks} checks match WebAssembly`);

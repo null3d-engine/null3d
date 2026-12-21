@@ -158,11 +158,12 @@ const SCRIPT_FILE = /\.[cm]?[jt]sx?(?:[?#].*)?$/;
 const HELPER_WORKER = /\/workers\/(?:gltf|panorama|task)-worker\.[cm]?[jt]sx?$/;
 
 /**
- * A module whose native sibling replaces it in a native build: a host service or a decoder
- * wrapper, which calls the native decoder hooks instead of its WebAssembly module.
+ * A module whose native sibling replaces it in a native build: a host service, the public task hook, a
+ * decoder wrapper, which calls the native decoder hooks instead of its WebAssembly module, or the stop of
+ * the level planner.
  */
 export const HOST_SERVICE_IMPORT =
-	/(?:^|\/)(?:host\/services\/[a-z][a-z0-9-]*|gltf-meshopt|ktx2-transcode|level-meshopt)(?:\.[cm]?[jt]s)?$/;
+	/(?:^|\/)(?:host\/services\/[a-z][a-z0-9-]*|shared\/run-task|gltf-meshopt|ktx2-transcode|level-meshopt|level-stop)(?:\.[cm]?[jt]s)?$/;
 
 /** Resolves a native-substituted module import to its native file. */
 export async function resolveNativeHostService(

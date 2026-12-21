@@ -180,12 +180,16 @@ globalThis.__smokeImageError = '';
 		const p3None = await hooks.decodeImage(hooks.readAsset('images/p3.png'), {
 			colorSpaceConversion: 'none',
 		});
-		if (
-			p3None.format !== 'rgba8' ||
-			new Uint8Array(p3None.pixels).join(',') !== new Uint8Array(p3Default.pixels).join(',')
-		) {
+		// Android converts a wide-gamut profile to sRGB for both settings, and its two routes can round
+		// one level apart (Android 10). A wrong color space differs by 15 levels or more.
+		const p3DefaultPixels = new Uint8Array(p3Default.pixels);
+		const p3NonePixels = new Uint8Array(p3None.pixels);
+		const p3Near =
+			p3NonePixels.length === p3DefaultPixels.length &&
+			p3NonePixels.every((value, at) => Math.abs(value - p3DefaultPixels[at]) <= 1);
+		if (p3None.format !== 'rgba8' || !p3Near) {
 			throw new Error(
-				`the Android P3 none pixels differ: ${new Uint8Array(p3None.pixels).join(',')}`,
+				`the Android P3 none pixels differ: ${p3NonePixels.join(',')} against default ${p3DefaultPixels.join(',')}`,
 			);
 		}
 		let rejected = false;

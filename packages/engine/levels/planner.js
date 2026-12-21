@@ -5,9 +5,11 @@
 // dozen triangles, until a level saves too little. Each level keeps its error as a distance in the units the
 // mesh draws in, which the engine compares with the screen.
 //
-// The module reads plain arrays and imports nothing, so the asset tool runs it in Node on a glTF
+// The module reads plain arrays and imports only its stop, so the asset tool runs it in Node on a glTF
 // file's accessors, and the engine runs it on a job worker on a mesh made in code. Both hand it
 // meshoptimizer's simplifier of one pinned version, so the same arrays give the same levels.
+
+import { checkStop, STOP_STEPS } from './level-stop.js';
 
 /**
  * The calls of meshoptimizer's simplifier that the planner makes, with the arguments of the
@@ -156,6 +158,7 @@ function sameValues(streams, sizes, count) {
 	/** @type {Map<number, number[]>} */
 	const buckets = new Map();
 	for (let v = 0; v < count; v++) {
+		if (v % STOP_STEPS === 0) checkStop();
 		let hash = 0x811c9dc5;
 		for (let s = 0; s < streams.length; s++) {
 			const stream = /** @type {Float32Array} */ (streams[s]);
@@ -232,6 +235,7 @@ export function weldList(streams, posed = false, side = 0) {
 	const remap = new Uint32Array(count);
 	const sums = new Float64Array(count * 3);
 	for (let v = 0; v < count; v++) {
+		if (v % STOP_STEPS === 0) checkStop();
 		const place = /** @type {number} */ (places[v]);
 		const look = /** @type {number} */ (looks[v]);
 		const seen = /** @type {number} */ (placeLook[place]);
@@ -257,6 +261,7 @@ export function weldList(streams, posed = false, side = 0) {
 				sums[first * 3 + k] =
 					/** @type {number} */ (sums[first * 3 + k]) + /** @type {number} */ (n[v * 3 + k]);
 	}
+	checkStop();
 	const welded = new Float32Array(count * 3);
 	for (let v = 0; v < count; v++) {
 		const x = /** @type {number} */ (sums[v * 3]);
@@ -265,6 +270,7 @@ export function weldList(streams, posed = false, side = 0) {
 		const length = Math.hypot(x, y, z) || 1;
 		welded.set([x / length, y / length, z / length], v * 3);
 	}
+	checkStop();
 	/**
 	 * The values that the simplifier keeps near the base mesh's, and their weights. The simplifier
 	 * scales the list's points into a box of side 1 before it weighs them, so each weight is a

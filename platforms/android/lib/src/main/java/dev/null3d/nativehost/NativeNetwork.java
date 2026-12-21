@@ -23,7 +23,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -362,8 +361,8 @@ public final class NativeNetwork {
     }
 
     /**
-     * Stops the worker threads and suppresses any result that has not yet been delivered. It waits
-     * briefly for the workers to stop, so call it off the UI thread when requests may be active.
+     * Ends every request, and no result reaches the host after this returns. A worker that still looks
+     * for its server cannot be woken. It ends by itself, and the close of the game does not wait for it.
      */
     public void close() {
         final List<HttpURLConnection> connections = new ArrayList<>();
@@ -393,7 +392,6 @@ public final class NativeNetwork {
         }
         workers.shutdownNow();
         cancellations.shutdownNow();
-        awaitExecutor(workers, cancellations);
     }
 
     private void completeTransient(Outcome outcome) {
@@ -444,21 +442,6 @@ public final class NativeNetwork {
             }
             if (interrupted) Thread.currentThread().interrupt();
         }
-    }
-
-    private static void awaitExecutor(ExecutorService... executors) {
-        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        boolean interrupted = false;
-        for (ExecutorService executor : executors) {
-            final long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) break;
-            try {
-                if (executor.awaitTermination(remaining, TimeUnit.NANOSECONDS)) continue;
-            } catch (InterruptedException failure) {
-                interrupted = true;
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt();
     }
 
     private boolean isFinished(RequestState state) {

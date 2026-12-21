@@ -781,8 +781,7 @@ These parts are stubs or open in this slice:
 - the native target replaces the five mapped decoder WebAssembly files (meshopt decode, Basis
   transcode, simplifier, encoder and clusterizer) with the native decoder hooks. Draco's decoder and
   the add-ons' own WebAssembly files stay WebAssembly work for A3.
-- the core host accepts one host in a process, so an app keeps one `NativeHost` for the life of its
-  process.
+- a process holds one open `NativeHost` at a time. Section 7 gives the rules for the next one.
 - the `native-android` CI job builds the x86_64 library and live app, then draws the 320 x 180 CI
   sketch on a SwiftShader emulator. The `native-jsc` job builds and caches the x86_64
   JavaScriptCore library, keyed by its pinned inputs. Both ABIs build; no phone has run the x86_64
@@ -881,7 +880,9 @@ Each service is one part of the host interface:
   `rgba8-srgb` for color space conversion Default and `rgba8` for None. The macOS host converts
   non-sRGB profiles to sRGB for Default and keeps source profile values for None. Android decodes
   wide-gamut profiles to sRGB for both settings, so None reports `rgba8` while carrying sRGB
-  values there. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
+  values there. The two Android routes can round one level apart (seen on Android 10); the smoke
+  test allows one level per channel between None and Default, while a wrong colour space differs by
+  15 levels or more. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
 - **Compression.** The `zlibInflate` and `zlibDeflate` hooks read and write gzip, deflate and
   deflate-raw with the platform's zlib, in every context. The native streams service answers the
@@ -1028,29 +1029,32 @@ connected until later GPU work ends, so a new surface that is made too early fai
   first and reports afterwards. A submission does the same. An end that `wgpuInstanceProcessEvents`
   sees first proves nothing, so it needs a new mark. Only the JavaScript thread waits, for at most two
   seconds at each try. The next try goes on with the same mark, so the frames that a slow GPU draws
-  off screen meanwhile do not lengthen the wait.
+  off screen meanwhile do not lengthen the wait. A script's wait ends at once when the player leaves,
+  so the game can still save. The close then waits for the window itself.
 - A new canvas size replaces the window's images, at a turn of the phone, in split screen or after a
   change of quality. Android 11 and older free the old images at once, even while the GPU still draws
   to them, and the Mali GPU of the Galaxy M32 is then lost
   (`OrphanSwapchain` in Android's `vulkan/libvulkan/swapchain.cpp`). There the JavaScript thread
   first waits until the GPU has ended its frames. A frame with a new size tries twice, at the new size
   and when it asks for its texture, so it can hold the script for four seconds. When both tries run
-  out, the frame draws off screen. Android 12 and later keep an image until its frame ends, so they
-  need no wait. A configuration that changes nothing keeps the images. During the wait the window
-  shows its last frame, which Android stretches to the new shape.
+  out, the frame draws off screen. This wait ends when the player leaves too. Android 12 and later keep
+  an image until its frame ends, so they need no wait. A configuration that changes nothing keeps the
+  images. During the wait the window shows its last frame, which Android stretches to the new shape.
 - A frame whose window is missing, changing or refused, or whose wait ran out, draws off screen, and
   the log gives the reason. The next frame tries the window again. When a window that is there
   refuses every frame for five seconds, the canvas reports the error to the engine, and the app
   learns that its scene failed. A pause or a new window starts these five seconds again.
 - `WindowGate` (`native/host/window_gate.h`) guards each call that touches the window: the
-  configuration, the acquire and the present. `releaseSurface` first turns away later calls, then
-  waits for the one that runs. Scripts, shader compiles and GPU work run outside the gate. The wait
-  has a limit of half a second, because Dawn sets no limit on an acquire.
+  configuration, the acquire and the present. `releaseSurface` turns away later calls at once and
+  never waits: a call that already runs keeps its reference to the window, and the platform's
+  reference to the old window goes when that last call leaves the gate, or at once when no call
+  runs. Scripts, shader compiles and GPU work run outside the gate.
 
 `bun tools/native/window-stress-android.ts --serial <device>` changes the window of the live Creek
 app again and again, while the scene loads and afterwards. It opens a system dialog, goes home and
-returns, turns and resizes the screen, opens the notification shade, and locks the phone. A launch
-fails when its process ends, when the log names a refused window or an app that does not respond, or
+returns, turns and resizes the screen, starts the app from outside the launcher, opens the
+notification shade, and locks the phone. A launch fails when its process ends, when the app opens a
+second screen, when the log names a refused window or an app that does not respond, or
 when the picture stands still. `tests/native/window.cpp` checks the rules without a device, as part
 of `bun tools/native/build-host.ts`.
 
@@ -1063,7 +1067,8 @@ The UI thread never waits for a script. `HostHandle` keeps the rule with two loc
 - A script call (`runScript`, `restartScriptContext`, an asset read, a platform check) holds the script
   lock until the JavaScript thread has done its work, which can take as long as a scene load. It
   belongs on a worker thread. `close()` takes this lock last.
-- The one wait of the UI thread is the release of the window, with the limit above.
+- The UI thread never waits for the graphics calls that use the window: a window change turns later
+  calls away at once and releases the old window when the calls that already run have left the gate.
 
 The host delivers touches, keys, lifecycle changes and view changes in the order in which they came
 (`Host::PostInOrder`). Events that come during a long script wait for its end. The input queue then
@@ -1078,6 +1083,151 @@ Android still sends events to a view whose scene has failed or stopped. `HostHan
 address of the native host: after `NativeHost.close()` an event does nothing, and a script call
 returns an error text. `close()` lets go of the window before it ends the sketch. The app learns of
 a failed scene from the `onError` callback of its start, not from a later event.
+
+### Opening a game again
+
+A player can leave a game with the back key and open it again while Android keeps the process. Android
+decides whether the key closes the game:
+
+- **Android 12 and 13 keep it.** The key puts a screen that the launcher starts into the background,
+  however the player opened it. Measured on a Galaxy S22: the same process still ran after 86 seconds.
+- **Android 14 and later keep it only when the home screen opened it.** This is how we read Android's
+  source (`ActivityClientController`). After a start from a notification, a link or another app, the key
+  closes the game. By the same rule it does so after the store's Open button, which we have not measured.
+  Measured on a Pixel 9 with Android 17: a game that a command started closed each time.
+
+So a game must save when its page is hidden, in `visibilitychange`, and not only at a close. Android can
+end the process of a hidden game without a word.
+
+Each opening gets its own `NativeHost`, with a new script context and a new engine:
+
+- The core keeps one set of callbacks for the life of the process. They look up the host that is open
+  at the time of the call, so one set serves every host.
+- Android can create the new activity before it destroys the old one, and two hosts never run at the
+  same time. So the constructor of `NativeHost` waits while the old host closes, without a limit
+  (`HostPlace`). The player who returns then waits longer, and the game does not fail. Create the host
+  on a worker thread. On the UI thread, which must be free to close the old host, the constructor throws
+  at once when a host is still open.
+- When another host is open and nothing closes it, the constructor waits 15 seconds and then throws.
+  Interrupt the thread that waits when its own screen goes away. Then the wait ends, and no host opens
+  for a screen that is gone.
+- An activity must close its host on each path, also after a failed start. A host that stays open
+  blocks every later one. Call `Null3dSceneView.closeHost` in `onPause` when `isFinishing()` is true,
+  and make sure of it in `onDestroy`. Android can send `onDestroy` ten seconds after the back key, and
+  the player would wait for it on a black screen.
+
+One clock rules a close. It starts when the player leaves (`NativeHost.leave`), and every limit and
+every time in the log counts from there:
+
+| Time | What ends |
+| --- | --- |
+| 0 | The engine's level plans, and its textures and model files that have not begun |
+| 4.0 s | The wait until the script hears that the player left |
+| 4.25 s | The save, or earlier: a save has one second from the moment that the script hears |
+| 5.0 s | The whole close |
+
+The whole close takes two seconds at most when the script is free to hear and no worker or task of the
+game computes. [D-490](decisions/D-490-one-clock-for-a-close.md) gives the measurements behind these
+times.
+
+- **Shaders.** The GPU library translates a shader on the thread that asks, and one frame can need
+  many of them. Once the player has left, the engine puts off each pipeline that the frame has yet
+  to build, until the script has heard. The objects of such a pipeline are missing from that frame,
+  which nobody sees. A capture for a save waits for these pipelines, so it can fail for lack of
+  time, but it gives no incomplete picture. A pipeline that a save asks for also stands behind those
+  that already wait, so during a load such a picture can come too late. Such a wait can also take the
+  time of every other save. So take the picture while the game runs, for example at each checkpoint,
+  and store it in the save. If the save itself must capture, save the state of the game before the
+  picture, and do not wait for the picture first. GPU calls in the code of a game stay as they are.
+- **The engine's own work.** The level planner asks at each of its parts whether the player leaves, and
+  stops. Work that has not begun is dropped. A texture or a model file that a worker already reads runs
+  to its end. Stopped work gives no answer, so the game sees no error. A save must
+  therefore not wait for a load.
+- **How the script hears.** It hears `visibilitychange` and `pagehide`, as a web page does when the
+  player leaves it. A script in a long step hears after that step, and before any timer, message or
+  frame that became due in the meantime. No frame callback runs after the player has left. The
+  moment is the start of the first listener, so a listener that saves before it returns has its
+  second too.
+- **How a save holds the close.** A listener that needs time returns a promise, as an `async`
+  function does. The close goes on as soon as each of these promises has settled, and at once when
+  there is none. A save that is already under way when the player leaves needs this too: the
+  listener must return its promise, or the close can cut it off. A listener can also send data to a
+  worker that the game itself started. The close then waits until that worker has handled the
+  messages that it has, and the main script the answers to them. A worker that needs longer, for a
+  timer or any other wait, sends an answer, and the listener returns a promise that settles at that
+  answer.
+- **Tasks of the game.** Each task that the game runs with `runTask` holds the close until the game's
+  own code for its answer has run, also a task that began before the player left. It needs no promise.
+  So a game whose task is no save can make a close up to one second longer.
+- **What can be lost.** A listener that fails writes an error into the log. Other work that no promise
+  covers can be cut off. Keep a save in one message: a message arrives whole or not at all. A script
+  whose step runs past the four seconds is broken off in the middle of that step. It never saves after
+  that, because its game state can be half changed. The host starts none of its listeners, timers
+  or message handlers any more.
+- **Services of the host.** `Host::HoldForSave` holds the close in the same way. It is not for games:
+  each service that writes or sends data for a game takes a hold when it gets the data, and lets go when
+  its work has ended. Any thread may do this, so a save from a worker counts too.
+- **The end of the scripts.** After the save the close breaks off a script that still runs. Each later
+  call of that script into the host, the core or the GPU throws, so the script ends at its next step
+  (`Host::EndScripts`). The log gets one line about it, also when the script catches the error. Neither
+  the page nor the app hears of an error. The close still waits for the script's one native call that
+  runs, such as a shader translation on the script thread. It does not wait for GPU work that is under
+  way: a background host thread does. A restart of the script context follows the same steps.
+- **What can still take longer.** Only a script can hold a close longer: one long step. The host
+  cannot end a script that computes without a call into the host. That can be a main script in one long step, a worker of the game, or a task of the game. Such a
+  step holds the close until it ends, and a save is lost when the script does not hear in time. We saw a
+  step of 5.5 seconds in Creek's own code, on a slow core of a Pixel 9. That is longer than the whole
+  close may take. The step is shorter now, but other games and slower phones can have such steps too. The
+  game holds its memory for that time, and a new opening waits. The player who left does not see it. A
+  single pipeline build on the phone's shader compiler does not hold the close: the reaper thread waits
+  for it after the close (see the next points).
+- **The GPU library gets two pipelines at a time.** When a device ends, the library waits until its
+  threads have compiled each pipeline that they were given. A close ends its device, and the engine
+  ends a device that the phone took away. With no limit, that wait took 23.75 seconds on an Oppo A96
+  (Adreno 610), whose compiler is slow. So `BuildQueue` hands over as many pipelines as the library has
+  threads and keeps the rest. From the leave until the script has heard, it hands over none. Then they
+  go on, because a save can need a picture. The close drops those that still wait when the scripts have
+  ended. The limit costs no measurable start time: in 24 rounds on a Pixel 9 the median pair ratio of
+  2 at once against no limit was 1.012 for the first picture and 1.009 for the scene ready. A single
+  build can take longer than 1.0 s: the longest that we measured were 6227 ms on a
+  Pixel 9, 7815 ms on a Galaxy S21 and 6867 ms on an Oppo A96 in earlier runs, and 7118 ms, 11152 ms
+  and 7056 ms in the leaf and load runs of the final measuring app. Of the counted builds, 29 of 289, 78
+  of 276 and 160 of 462 took over 1.0 s in the earlier runs, and 32 of 287, 78 of 283 and 160 of 462
+  in the new ones. No script, UI or close thread waits for such a build. That time remains a property of
+  the phone's shader compiler; shorter builds need engine work on the heavy shaders or the shader
+  store.
+- **A close gives each GPU device to one background thread.** A read-back, a pipeline build or a
+  question for the end of the GPU's work holds its device until the library has answered. Nobody asks
+  the library for answers after the close, so `Bridge::Stop` hands every device, and the library
+  instance, to a single process-wide host thread named `null3d-reaper`. That thread waits inside the
+  device destroy for the builds that the device has begun, ends the device, releases the instance, lets
+  go of the objects that the bridge kept for its callbacks, and gives freed memory back to Android. It
+  touches no platform object and no window after the hand-off. It is the one thread that waits for a
+  build. Without it, each close leaves two threads of the library and the memory of the device until
+  the process ends.
+- **A device that ends with builds in work becomes lost at once.** `Device::Destroy` marks such a device
+  lost and tells the engine, so the script does not wait for the builds in work. Its waiting builds go
+  to the lost device and get the answer that the library gives on a lost device: success with an
+  invalid pipeline. The device destroy runs after the last answer was delivered. A device with no build
+  in work ends at once, as before. A device that the close hands to the reaper becomes quiet first: its
+  waiting builds are dropped and its callbacks no longer reach the script.
+- **The log.** It gives the wait for the save in a line of its own, and then each step of the close with
+  its time, its processor time and the time on the clock. It names a step that takes more than two
+  seconds while the step still runs. At five seconds it writes an error with the step that holds the
+  close (`CloseLog`), and a new opening that waits writes one too.
+- The activity of a game needs `android:launchMode="singleTask"`. A process runs one game, but with
+  the normal mode Android opens a second screen when a notification, a link or another app starts the
+  game. The open game keeps its place, so that second screen would stay empty. With `singleTask`,
+  the open game comes to the front. It gets the new start in `onNewIntent`, and `getIntent` still
+  gives the first one. The running game does not get options of the new start, such as a level in a
+  link, and the live Creek app writes a line to the log when it drops some.
+- The object addresses of a host end when it closes. One thread for the process
+  receives the frame times (`FrameClock`), because Android keeps the event loop and the sockets of
+  such a thread after the thread ends.
+
+`HostPlaceTest`, `SaveWaitTest`, the host test and the Android smoke test check these rules. `bun
+tools/native/window-stress-android.ts --serial <device> --openings 10` opens Creek ten times in one
+process and compares the memory, threads and open files of the openings.
 
 ### The native host API
 

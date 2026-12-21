@@ -9,6 +9,7 @@ import { compileShaders } from '../../../tools/lib/packages';
 import { sourceResolve } from '../../../tools/lib/source-condition';
 import { log as nativeLog } from '../../engine/src/host/services/log.native.ts';
 import { SourceMapRemapper } from '../../engine/src/host/source-map.ts';
+import { runningTasks } from '../../engine/src/host/task-watch.ts';
 import type { HostLogLevel, NativeHostHooks } from '../../engine/src/host/types.ts';
 import null3d from './index';
 import { NATIVE_MANIFEST, type NativeManifest, unsupportedApi } from './native';
@@ -545,6 +546,41 @@ export const enqueue = queueMicrotask;
 		expect(webText).toContain('globalThis.setTimeout');
 		expect(webText).not.toContain('setTimeout expects a function');
 		expect(webText).not.toContain('queueMicrotask expects a function');
+	});
+
+	it('shows the tasks of a native sketch to the page, with the task hook of the web underneath', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'node_modules/@null3d/engine/package.json': JSON.stringify({
+				name: '@null3d/engine',
+				type: 'module',
+				exports: ENGINE_EXPORTS,
+			}),
+			'node_modules/@null3d/engine/src/index.ts': `export function createEngine() { return {}; }
+export { runTask } from './shared/run-task';
+`,
+			'node_modules/@null3d/engine/src/shared/run-task.ts':
+				"export const runTask = async (task: unknown, input: unknown) => ['ran', task, input];\n",
+			'node_modules/@null3d/engine/src/shared/run-task.native.ts': engineText(
+				'src/shared/run-task.native.ts',
+			),
+			'node_modules/@null3d/engine/src/host/task-watch.ts': engineText('src/host/task-watch.ts'),
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': 'export const core = 1;\n',
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': 'export const core = 1;\n',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'src/sketch.ts': "import { runTask } from '@null3d/engine';\nexport default { runTask };\n",
+		});
+		const { sketch } = await buildNative(root);
+		const { runTask } = (
+			new Function(`${sketch}\nreturn Null3dSketch;`) as () => {
+				default: { runTask: (task: unknown, input: unknown) => Promise<unknown> };
+			}
+		)().default;
+		const answer = runTask('pack', 1);
+		expect(runningTasks()).toBe(1);
+		expect(await answer).toEqual(['ran', 'pack', 1]);
+		expect(runningTasks()).toBe(0);
 	});
 
 	it('substitutes native decoder wrappers and routes decoder wasm addresses to hooks', async () => {

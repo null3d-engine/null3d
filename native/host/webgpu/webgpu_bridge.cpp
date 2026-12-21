@@ -3,12 +3,22 @@
 #include <chrono>
 #include <cctype>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#if defined(__ANDROID__)
+#include <malloc.h>
+#include <sys/prctl.h>
+#elif defined(__linux__)
+#include <sys/prctl.h>
+#elif defined(__APPLE__)
+#include <pthread.h>
+#endif
 
 namespace null3d::host::webgpu {
 
@@ -626,6 +636,12 @@ void RequestAdapterCallback(
 	(void)userdata2;
 	std::unique_ptr<AdapterRequest> request(static_cast<AdapterRequest*>(userdata1));
 	if (!request) return;
+	// After the close has handed the bridge to the reaper, no platform stands behind it and no script
+	// reads an answer. Let the adapter go here, without a log, a new request or a script callback.
+	if (request->bridge->handedOff()) {
+		if (adapter != nullptr) wgpuAdapterRelease(adapter);
+		return;
+	}
 	if (status != WGPURequestAdapterStatus_Success) {
 		if (adapter != nullptr) wgpuAdapterRelease(adapter);
 		if (request->done) {
@@ -729,10 +745,18 @@ void RequestDeviceCallback(
 	auto wrapped = std::make_shared<Device>(
 		request->bridge, request->adapter, device, request->features, limits,
 		compatibility_limits, request->callbacks);
+	// A device that arrives after the bridge was handed to the reaper belongs to nobody: end it here,
+	// on the thread that answers the request (the script thread, or the reaper at the library end).
+	if (request->bridge->handedOff()) {
+		wrapped->Silence();
+		wrapped->EndOnReaper();
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> lock(request->callbacks->mutex);
 		request->callbacks->device = wrapped;
 	}
+	request->bridge->AddDevice(wrapped);
 	if (request->done) request->done(std::move(wrapped), {});
 }
 
@@ -765,16 +789,26 @@ void RenderPipelineCallback(
 	(void)userdata2;
 	std::unique_ptr<PipelineRequest> request(static_cast<PipelineRequest*>(userdata1));
 	if (!request) return;
+	std::shared_ptr<Device> device = request->device;
+	// A silenced device ends on the reaper thread: the script context is gone, so nothing is told and
+	// the build queue is not touched there.
+	if (device->silenced()) {
+		if (pipeline != nullptr) wgpuRenderPipelineRelease(pipeline);
+		return;
+	}
+	device->BuildAnswered();
 	if (status != WGPUCreatePipelineAsyncStatus_Success || pipeline == nullptr) {
 		if (pipeline != nullptr) wgpuRenderPipelineRelease(pipeline);
 		if (request->done) {
 			request->done(nullptr, status, FromStringView(message));
 		}
-		return;
+	} else {
+		auto wrapped = std::make_shared<RenderPipeline>(
+			device, pipeline, request->storage ? request->storage->label : std::string());
+		if (request->done) request->done(std::move(wrapped), status, {});
 	}
-	auto wrapped = std::make_shared<RenderPipeline>(
-		request->device, pipeline, request->storage ? request->storage->label : std::string());
-	if (request->done) request->done(std::move(wrapped), status, {});
+	// After the answer was delivered: the device end of a destroy that waited for this build.
+	device->AfterBuildAnswer();
 }
 
 struct ComputePipelineRequest {
@@ -791,16 +825,23 @@ void ComputePipelineCallback(
 	std::unique_ptr<ComputePipelineRequest> request(
 		static_cast<ComputePipelineRequest*>(userdata1));
 	if (!request) return;
+	std::shared_ptr<Device> device = request->device;
+	if (device->silenced()) {
+		if (pipeline != nullptr) wgpuComputePipelineRelease(pipeline);
+		return;
+	}
+	device->BuildAnswered();
 	if (status != WGPUCreatePipelineAsyncStatus_Success || pipeline == nullptr) {
 		if (pipeline != nullptr) wgpuComputePipelineRelease(pipeline);
 		if (request->done) {
 			request->done(nullptr, status, FromStringView(message));
 		}
-		return;
+	} else {
+		auto wrapped = std::make_shared<ComputePipeline>(
+			device, pipeline, request->storage ? request->storage->label : std::string());
+		if (request->done) request->done(std::move(wrapped), status, {});
 	}
-	auto wrapped = std::make_shared<ComputePipeline>(
-		request->device, pipeline, request->storage ? request->storage->label : std::string());
-	if (request->done) request->done(std::move(wrapped), status, {});
+	device->AfterBuildAnswer();
 }
 
 struct ErrorScopeRequest {
@@ -1264,6 +1305,105 @@ void SubmitToQueue(WGPUQueue queue, size_t count, const WGPUCommandBuffer* comma
 
 } // namespace
 
+namespace {
+
+// Returns the freed pages of the C++ allocator to the system. It needs no platform object: the host
+// and its platform may already be gone when the reaper runs.
+void ReturnFreedMemory() {
+#if defined(__ANDROID__)
+	mallopt(M_PURGE, 0);
+#endif
+}
+
+// One batch of work for the process-wide reaper thread: the devices of a bridge that ended, the
+// library instance, and the boxes that bridge kept for its callbacks.
+struct ReaperJob {
+	std::shared_ptr<Bridge> bridge;
+	bool wait_for_release = false;
+	std::vector<std::shared_ptr<Device>> devices;
+	std::vector<WGPUDevice> raw_devices;
+	WGPUInstance instance = nullptr;
+	std::vector<std::shared_ptr<void>> boxes;
+	bool purge = true;
+};
+
+// One thread for the whole process ends devices. It waits inside the library for the pipeline builds
+// that a device has begun and destroys the device when they finish, so no script, UI or close thread
+// ever waits for a build. It touches no Platform and no window after the hand-off.
+class DeviceReaper {
+public:
+	static DeviceReaper& Shared() {
+		static DeviceReaper* reaper = new DeviceReaper();
+		return *reaper;
+	}
+
+	void Enqueue(ReaperJob job) {
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			jobs_.push_back(std::move(job));
+			if (!started_) {
+				started_ = true;
+				std::thread([this] { Loop(); }).detach();
+			}
+		}
+		cv_.notify_one();
+	}
+
+private:
+	DeviceReaper() = default;
+
+	void Loop() {
+#if defined(__APPLE__)
+		pthread_setname_np("null3d-reaper");
+#elif defined(__linux__) || defined(__ANDROID__)
+		prctl(PR_SET_NAME, "null3d-reaper", 0, 0, 0);
+#endif
+		for (;;) {
+			ReaperJob job;
+			{
+				std::unique_lock<std::mutex> lock(mutex_);
+				cv_.wait(lock, [this] { return !jobs_.empty(); });
+				job = std::move(jobs_.front());
+				jobs_.pop_front();
+			}
+			Run(job);
+		}
+	}
+
+	static void Run(ReaperJob& job) {
+		if (job.wait_for_release && job.bridge) job.bridge->WaitForContextRelease();
+		for (std::shared_ptr<Device>& device : job.devices) {
+			if (device) device->EndOnReaper();
+		}
+		// Deliver what the library has for the ended devices before their handles go, as the stop of
+		// the bridge once did on the script thread. Callbacks here touch no script and no platform.
+		if (job.instance != nullptr) wgpuInstanceProcessEvents(job.instance);
+		job.devices.clear();
+		for (WGPUDevice& handle : job.raw_devices) {
+			if (handle != nullptr) {
+				wgpuDeviceDestroy(handle);
+				wgpuDeviceRelease(handle);
+			}
+		}
+		job.raw_devices.clear();
+		if (job.instance != nullptr) {
+			wgpuInstanceProcessEvents(job.instance);
+			wgpuInstanceRelease(job.instance);
+			job.instance = nullptr;
+		}
+		job.boxes.clear();
+		job.bridge.reset();
+		if (job.purge) ReturnFreedMemory();
+	}
+
+	std::mutex mutex_;
+	std::condition_variable cv_;
+	std::deque<ReaperJob> jobs_;
+	bool started_ = false;
+};
+
+} // namespace
+
 Bridge::Bridge(Platform& platform) : platform_(platform) {}
 
 Bridge::~Bridge() {
@@ -1295,7 +1435,7 @@ bool Bridge::Initialize(std::string* error) {
 	return true;
 }
 
-void Bridge::Stop() {
+void Bridge::ReleaseWindow() {
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		pending_present_.reset();
@@ -1304,13 +1444,77 @@ void Bridge::Stop() {
 		present_task_ = nullptr;
 	}
 	if (instance_ == nullptr) return;
+	for (const std::shared_ptr<Device>& device : LiveDevices()) device->Silence();
 	wgpuInstanceProcessEvents(instance_);
 	// The next bridge draws to the same window, so this surface is destroyed before the bridge ends.
+	// No script waits for this, so the wait keeps its whole limit.
+	must_end_ = nullptr;
 	if (!window_surface_.Destroy()) {
 		platform_.LogFault("the window surface was not destroyed when the WebGPU bridge stopped");
 	}
-	wgpuInstanceRelease(instance_);
-	instance_ = nullptr;
+}
+
+void Bridge::Stop() {
+	std::lock_guard<std::mutex> stop_lock(stop_mutex_);
+	if (stop_entered_) return;
+	stop_entered_ = true;
+	// The window goes back while the platform and the script thread still live.
+	ReleaseWindow();
+	std::vector<std::shared_ptr<Device>> retiring;
+	std::vector<std::shared_ptr<void>> boxes;
+	WGPUInstance instance = nullptr;
+	std::shared_ptr<Bridge> self;
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		handed_off_ = true;
+		instance = std::exchange(instance_, nullptr);
+		for (const std::weak_ptr<Device>& entry : devices_) {
+			if (std::shared_ptr<Device> device = entry.lock()) retiring.push_back(std::move(device));
+		}
+		devices_.clear();
+		std::lock_guard<std::mutex> box_lock(boxes_mutex_);
+		boxes.swap(boxes_);
+		if (instance != nullptr) self = shared_from_this();
+	}
+	if (instance == nullptr) {
+		boxes.clear();
+		return;
+	}
+	ReaperJob job;
+	job.bridge = std::move(self);
+	job.wait_for_release = true;
+	job.devices = std::move(retiring);
+	job.instance = instance;
+	job.boxes = std::move(boxes);
+	job.purge = true;
+	DeviceReaper::Shared().Enqueue(std::move(job));
+}
+
+void Bridge::ScriptContextReleased() {
+	{
+		std::lock_guard<std::mutex> lock(state_mutex_);
+		context_released_ = true;
+	}
+	state_cv_.notify_all();
+}
+
+void Bridge::WaitForContextRelease() {
+	std::unique_lock<std::mutex> lock(state_mutex_);
+	state_cv_.wait(lock, [this] { return context_released_; });
+}
+
+bool Bridge::handedOff() const {
+	return handed_off_.load();
+}
+
+void Bridge::RetireEndingHandle(WGPUDevice handle) {
+	if (handle == nullptr) return;
+	ReaperJob job;
+	job.bridge = shared_from_this();
+	job.wait_for_release = true;
+	job.raw_devices.push_back(handle);
+	job.purge = false;
+	DeviceReaper::Shared().Enqueue(std::move(job));
 }
 
 void Bridge::ProcessEvents() {
@@ -1320,13 +1524,29 @@ void Bridge::ProcessEvents() {
 	if (platform_.paused()) window_surface_.NotePause();
 	if (!replay_profile_enabled()) {
 		wgpuInstanceProcessEvents(instance_);
-		return;
+	} else {
+		const auto start = std::chrono::steady_clock::now();
+		wgpuInstanceProcessEvents(instance_);
+		const auto elapsed = std::chrono::duration<double, std::milli>(
+			std::chrono::steady_clock::now() - start);
+		RecordReplayProcessEvents(elapsed.count());
 	}
-	const auto start = std::chrono::steady_clock::now();
-	wgpuInstanceProcessEvents(instance_);
-	const auto elapsed = std::chrono::duration<double, std::milli>(
-		std::chrono::steady_clock::now() - start);
-	RecordReplayProcessEvents(elapsed.count());
+	for (const std::weak_ptr<Device>& entry : devices_) {
+		if (const std::shared_ptr<Device> device = entry.lock()) device->StartBuilds();
+	}
+}
+
+void Bridge::AddDevice(const std::shared_ptr<Device>& device) {
+	std::erase_if(devices_, [](const std::weak_ptr<Device>& entry) { return entry.expired(); });
+	devices_.push_back(device);
+}
+
+std::vector<std::shared_ptr<Device>> Bridge::LiveDevices() const {
+	std::vector<std::shared_ptr<Device>> live;
+	for (const std::weak_ptr<Device>& entry : devices_) {
+		if (std::shared_ptr<Device> device = entry.lock()) live.push_back(std::move(device));
+	}
+	return live;
 }
 
 void Bridge::KeepAlive(std::shared_ptr<void> box) {
@@ -1573,6 +1793,7 @@ bool Bridge::WaitForWork(
 	while (!mark->reached) {
 		TickDevice(device.get());
 		if (mark->reached) break;
+		if (must_end_ && must_end_()) return false;
 		if (std::chrono::steady_clock::now() >= deadline) return false;
 		std::this_thread::sleep_for(kWorkPollInterval);
 	}
@@ -1753,8 +1974,20 @@ Device::~Device() {
 		queue_ = nullptr;
 	}
 	if (handle_ != nullptr) {
-		wgpuDeviceRelease(handle_);
-		handle_ = nullptr;
+		WGPUDevice handle = std::exchange(handle_, nullptr);
+		// A destroyed device has already had its one destroy (on the script thread or by the reaper);
+		// its reference alone goes here. Only a device that still lives goes to the reaper to end.
+		if (!destroyed_ && (destroy_pending_ || builds_.running() > 0)) {
+			// The device still has builds in work: the reaper ends it once the script context is gone.
+			if (auto bridge = bridge_) {
+				bridge->RetireEndingHandle(handle);
+			} else {
+				wgpuDeviceDestroy(handle);
+				wgpuDeviceRelease(handle);
+			}
+		} else {
+			wgpuDeviceRelease(handle);
+		}
 	}
 }
 
@@ -1780,6 +2013,11 @@ void Device::SetErrorHandler(ErrorHandler handler) {
 }
 
 void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message) {
+	// The reaper may report the end of a silenced device on its own thread. It touches no build queue
+	// and calls no handler.
+	if (silenced_.load(std::memory_order_acquire)) return;
+	builds_.Lose();
+	StartBuilds();
 	LostHandler handler;
 	{
 		std::lock_guard<std::mutex> lock(handler_mutex_);
@@ -1789,6 +2027,7 @@ void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message)
 }
 
 void Device::NotifyError(WGPUErrorType type, const std::string& message) {
+	if (silenced_.load(std::memory_order_acquire)) return;
 	ErrorHandler handler;
 	{
 		std::lock_guard<std::mutex> lock(handler_mutex_);
@@ -1798,10 +2037,70 @@ void Device::NotifyError(WGPUErrorType type, const std::string& message) {
 }
 
 void Device::Destroy() {
-	if (handle_ != nullptr) {
-		wgpuDeviceDestroy(handle_);
+	if (destroyed_ || destroy_pending_) return;
+	if (handle_ == nullptr) {
+		destroyed_ = true;
+		return;
 	}
+	if (builds_.running() == 0 && builds_.waiting() == 0) {
+		destroyed_ = true;
+		wgpuDeviceDestroy(handle_);
+		NotifyLost(WGPUDeviceLostReason_Destroyed, "Device was destroyed.");
+		return;
+	}
+	// The device must not hold the script for the builds that it has begun. It becomes lost at once,
+	// so the builds still waiting get the answer that the library gives on a lost device: success with
+	// an invalid pipeline, at once and with no compile. The end waits for the handed builds to answer,
+	// and runs after the last answer was delivered.
+	destroy_pending_ = true;
+	wgpuDeviceForceLoss(
+		handle_, WGPUDeviceLostReason_Destroyed, ToStringView("Device was destroyed."));
 	NotifyLost(WGPUDeviceLostReason_Destroyed, "Device was destroyed.");
+}
+
+void Device::BuildAnswered() {
+	builds_.Answered();
+}
+
+void Device::AfterBuildAnswer() {
+	if (!destroy_pending_ || destroyed_) return;
+	if (builds_.running() != 0) return;
+	destroy_pending_ = false;
+	destroyed_ = true;
+	if (handle_ != nullptr) wgpuDeviceDestroy(handle_);
+}
+
+void Device::EndOnReaper() {
+	destroy_pending_ = false;
+	if (destroyed_ || handle_ == nullptr) {
+		destroyed_ = true;
+		return;
+	}
+	destroyed_ = true;
+	wgpuDeviceDestroy(handle_);
+}
+
+void Device::Silence() {
+	silenced_.store(true, std::memory_order_release);
+	builds_.Drop();
+	SetLostHandler({});
+	SetErrorHandler({});
+	SetWorkDoneHandler({});
+	held_by_builds_.reset();
+}
+
+void Device::AddBuild(std::function<void()> build) {
+	if (silenced_.load(std::memory_order_acquire) || destroy_pending_ || destroyed_) return;
+	builds_.Add(std::move(build));
+	StartBuilds();
+}
+
+void Device::StartBuilds() {
+	if (silenced_.load(std::memory_order_acquire)) return;
+	if (builds_.waiting() == 0) return;
+	if (bridge_->BuildsMayStart()) builds_.Start();
+	// The last line, because the device can end when it lets go of itself.
+	held_by_builds_ = builds_.waiting() > 0 ? shared_from_this() : nullptr;
 }
 
 std::shared_ptr<Buffer> Device::CreateBuffer(
@@ -1906,24 +2205,26 @@ void Device::CreateRenderPipelineAsync(
 	std::function<void(
 		std::shared_ptr<RenderPipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 		done) {
-	if (handle_ == nullptr || !descriptor.vertex_module) {
+	if (handle_ == nullptr || destroy_pending_ || destroyed_ || !descriptor.vertex_module) {
 		if (done) {
 			done(
 				nullptr, WGPUCreatePipelineAsyncStatus_ValidationError,
-				handle_ == nullptr ? "the device is released"
-								   : "a render pipeline needs a vertex shader module");
+				(handle_ == nullptr || destroy_pending_ || destroyed_)
+					? "the device is released"
+					: "a render pipeline needs a vertex shader module");
 		}
 		return;
 	}
 	auto storage = std::make_shared<PipelineStorage>();
 	FillPipelineStorage(descriptor, storage.get());
-	WGPUCreateRenderPipelineAsyncCallbackInfo callback =
-		WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowProcessEvents;
-	callback.callback = &RenderPipelineCallback;
-	auto* request = new PipelineRequest{shared_from_this(), storage, std::move(done)};
-	callback.userdata1 = request;
-	wgpuDeviceCreateRenderPipelineAsync(handle_, &storage->descriptor, callback);
+	AddBuild([this, storage, done = std::move(done)] {
+		WGPUCreateRenderPipelineAsyncCallbackInfo callback =
+			WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		callback.mode = WGPUCallbackMode_AllowProcessEvents;
+		callback.callback = &RenderPipelineCallback;
+		callback.userdata1 = new PipelineRequest{shared_from_this(), storage, done};
+		wgpuDeviceCreateRenderPipelineAsync(handle_, &storage->descriptor, callback);
+	});
 }
 
 void Device::WriteBuffer(
@@ -2118,24 +2419,26 @@ void Device::CreateComputePipelineAsync(
 	std::function<void(
 		std::shared_ptr<ComputePipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 		done) {
-	if (handle_ == nullptr || !descriptor.module) {
+	if (handle_ == nullptr || destroy_pending_ || destroyed_ || !descriptor.module) {
 		if (done) {
 			done(
 				nullptr, WGPUCreatePipelineAsyncStatus_ValidationError,
-				handle_ == nullptr ? "the device is released"
-								   : "a compute pipeline needs a shader module");
+				(handle_ == nullptr || destroy_pending_ || destroyed_)
+					? "the device is released"
+					: "a compute pipeline needs a shader module");
 		}
 		return;
 	}
 	auto storage = std::make_shared<ComputePipelineStorage>();
 	FillComputePipelineStorage(descriptor, storage.get());
-	WGPUCreateComputePipelineAsyncCallbackInfo callback =
-		WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
-	callback.mode = WGPUCallbackMode_AllowProcessEvents;
-	callback.callback = &ComputePipelineCallback;
-	auto* request = new ComputePipelineRequest{shared_from_this(), storage, std::move(done)};
-	callback.userdata1 = request;
-	wgpuDeviceCreateComputePipelineAsync(handle_, &storage->descriptor, callback);
+	AddBuild([this, storage, done = std::move(done)] {
+		WGPUCreateComputePipelineAsyncCallbackInfo callback =
+			WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		callback.mode = WGPUCallbackMode_AllowProcessEvents;
+		callback.callback = &ComputePipelineCallback;
+		callback.userdata1 = new ComputePipelineRequest{shared_from_this(), storage, done};
+		wgpuDeviceCreateComputePipelineAsync(handle_, &storage->descriptor, callback);
+	});
 }
 
 std::shared_ptr<QuerySet> Device::CreateQuerySet(

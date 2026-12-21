@@ -4,11 +4,16 @@ import {
 	type GivenBytesScope,
 	readGivenBytes,
 } from '../../../../tests/lib/given-bytes';
+import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers.ts';
+import { runTask } from '../shared/run-task.native.ts';
+import { jobAsker, setJobTasks } from '../shared/task-host.ts';
 import { compileWasm } from '../shared/wasm';
+import type { TaskRequest } from '../workers/tasks.ts';
 import { installNativePageScope, type NativePageScopeOptions } from './page.ts';
 import { createBlob } from './services/blob.native.ts';
 import { createOwnedBlob } from './services/owned-blob.native.ts';
 import { adoptSceneCanvas } from './services/scene-canvas.native.ts';
+import { watchTasks } from './task-watch.ts';
 import type {
 	HostCanvasLike,
 	NativeDeviceFacts,
@@ -284,6 +289,170 @@ describe('native page bootstrap', () => {
 		expect(events).toEqual(['false:visible', 'true:hidden']);
 		handler?.('memory-warning');
 		expect(events).toEqual(['false:visible', 'true:hidden']);
+	});
+
+	it('hides the page and then leaves it when the host closes', () => {
+		let handler: ((event: string) => void) | undefined;
+		const { target } = install({}, {}, false, {
+			lifecycle: {
+				hidden: () => false,
+				observe(next: (event: string) => void) {
+					handler = next;
+					return () => {};
+				},
+			},
+		});
+		const events: string[] = [];
+		const page = target as unknown as {
+			addEventListener(type: string, listener: () => void): void;
+		};
+		const document = target.document as typeof page & { readonly visibilityState: string };
+		document.addEventListener('visibilitychange', () => {
+			events.push(document.visibilityState);
+		});
+		page.addEventListener('pagehide', () => {
+			events.push('pagehide');
+		});
+		handler?.('closing');
+		expect(events).toEqual(['hidden', 'pagehide']);
+	});
+
+	describe('a close that waits for saves', () => {
+		type Page = { addEventListener(type: string, listener: () => unknown): void };
+		let handler: (event: string) => void = () => {};
+		let open = 0;
+		const start = (hiddenAtStart = false) => {
+			open = 0;
+			const { target, logs } = install({}, {}, false, {
+				setTimeout: (callback: () => void, delay: number) => Number(setTimeout(callback, delay)),
+				lifecycle: {
+					hidden: () => hiddenAtStart,
+					observe(next: (event: string) => void) {
+						handler = next;
+						return () => {};
+					},
+					beginSave: () => void open++,
+					endSave: () => void open--,
+				},
+			});
+			return { page: target as unknown as Page, document: target.document as Page, logs };
+		};
+		afterEach(() => {
+			watchTasks();
+			stopHelperWorkers();
+			startHelperWorkers();
+		});
+		/** Waits until `count` holds keep the host open. */
+		const expectOpen = async (count: number) => {
+			const limit = performance.now() + 4000;
+			while (open !== count && performance.now() < limit) await Bun.sleep(1);
+			expect(open).toBe(count);
+		};
+
+		it('holds a close for the promise of each listener that saves, and for nothing else', async () => {
+			start();
+			handler('closing');
+			expect(open).toBe(0);
+
+			start().page.addEventListener('pagehide', () => 'saved');
+			handler('closing');
+			expect(open).toBe(0);
+
+			// Both events get the time, and a save that fails ends like one that works.
+			let done: () => void = () => {};
+			let fail: (error: Error) => void = () => {};
+			const { page, document } = start();
+			document.addEventListener('visibilitychange', () => new Promise<void>((end) => (done = end)));
+			page.addEventListener('pagehide', () => new Promise((_, refuse) => (fail = refuse)));
+			handler('hidden');
+			expect(open).toBe(1);
+			handler('closing');
+			expect(open).toBe(2);
+			done();
+			await expectOpen(1);
+			fail(new Error('the disk is full'));
+			await expectOpen(0);
+
+			// A page that shows again is no reason to save.
+			start().document.addEventListener('visibilitychange', () => new Promise(() => {}));
+			handler('hidden');
+			handler('shown');
+			expect(open).toBe(1);
+		});
+
+		it('writes a save that fails into the log', async () => {
+			const { page, document, logs } = start();
+			page.addEventListener('pagehide', async () => {
+				throw new Error('the disk is full');
+			});
+			document.addEventListener('visibilitychange', () => {
+				throw new Error('no such folder');
+			});
+			handler('closing');
+			await expectOpen(0);
+			expect(logs.map(([level]) => level)).toEqual(['error', 'error']);
+			expect(logs[0]?.[1]).toMatch(/"visibilitychange".*no such folder/s);
+			expect(logs[1]?.[1]).toMatch(/"pagehide".*the disk is full/s);
+		});
+
+		it('holds the close of a page that was hidden from its start for a task', async () => {
+			start(true).page.addEventListener('pagehide', () => {
+				runTask({ name: 'pack' }, 1).catch(() => {});
+			});
+			handler('closing');
+			expect(open).toBe(1);
+			stopHelperWorkers();
+			await expectOpen(0);
+		});
+
+		it('holds a close for the tasks that the game runs when the player leaves, without their promises', async () => {
+			const channel = new MessageChannel();
+			const requests: TaskRequest[] = [];
+			channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => requests.push(event.data);
+			const answer = () => {
+				for (const [id] of requests.splice(0)) channel.port1.postMessage([id, 'packed']);
+			};
+			setJobTasks({
+				ports: [channel.port2],
+				running: [0],
+				call: () => {},
+				want: jobAsker(1, () => {}),
+			});
+			try {
+				const { page } = start();
+				// A task that runs already can be part of a save too, and both hold the host once.
+				const early = runTask({ name: 'pack' }, 0);
+				expect(open).toBe(0);
+				let openAtSave = -1;
+				page.addEventListener('pagehide', () => {
+					runTask({ name: 'pack' }, 1).then(() => (openAtSave = open));
+				});
+				handler('hidden');
+				expect(open).toBe(1);
+				handler('closing');
+				expect(open).toBe(1);
+				while (openAtSave < 0) {
+					expect(open).toBe(1);
+					answer();
+					await Bun.sleep(1);
+				}
+				await early;
+				// The game's own code for the answer ran while the close still waited.
+				expect(openAtSave).toBe(1);
+				await expectOpen(0);
+
+				start();
+				handler('hidden');
+				handler('shown');
+				const later = runTask({ name: 'play' }, 2);
+				expect(open).toBe(0);
+				while (requests.length === 0) await Bun.sleep(1);
+				answer();
+				await later;
+			} finally {
+				channel.port1.close();
+			}
+		});
 	});
 
 	it('follows the native view size through the scene canvas, document and resizing observers', () => {

@@ -1,8 +1,10 @@
 #include "android_platform.h"
+#include "close_log.h"
 #include "host.h"
 #include "text.h"
 
 #include <android/asset_manager_jni.h>
+#include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
 
@@ -40,11 +42,17 @@ int64_t ElapsedNanos(
 
 struct AndroidHost {
 	AAssetManager* assets = nullptr;
+	// The log ends last, so it also times the end of the platform's threads.
+	null3d::host::CloseLog close_log;
 	null3d::host::AndroidPlatform platform;
 	null3d::host::Host host;
 
 	AndroidHost(AAssetManager* assets, JavaVM* vm)
-		: assets(assets), platform(assets, vm), host(platform) {}
+		: assets(assets),
+		  close_log([](const std::string& line) {
+			  __android_log_write(ANDROID_LOG_INFO, "null3d", line.c_str());
+		  }),
+		  platform(assets, vm), host(platform, &close_log) {}
 };
 
 struct PointerLockBridge {
@@ -647,6 +655,7 @@ std::string PauseRaceCheck(AAssetManager* assets) {
 	});
 	int checked = 0;
 	for (int attempt = 0; attempt < 60 && checked < 4; ++attempt) {
+		const int delivered = frames.load(std::memory_order_relaxed);
 		platform.RequestFrame();
 		bool posted = false;
 		const auto deadline = std::chrono::steady_clock::now() + kStepLimit;
@@ -655,8 +664,11 @@ std::string PauseRaceCheck(AAssetManager* assets) {
 				posted = true;
 				break;
 			}
+			if (frames.load(std::memory_order_relaxed) != delivered) break;
 			std::this_thread::sleep_for(std::chrono::microseconds(200));
 		}
+		// On a busy device the frame can come between two looks.
+		if (!posted && frames.load(std::memory_order_relaxed) != delivered) continue;
 		if (!posted) return "the frame clock did not post a frame";
 		platform.Pause();
 		if (!platform.frame_posted()) {
@@ -834,6 +846,27 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetSoundMuted(
 	JNIEnv*, jclass, jlong handle, jboolean muted) {
 	AndroidHost* host = FromHandle(handle);
 	if (host != nullptr) host->host.sound().SetMuted(muted == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeLeave(
+	JNIEnv*, jclass, jlong handle, jboolean closes) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.Leave(closes == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeEndScripts(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.EndScripts();
+}
+
+// The numbers are the states of SaveWait.java.
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeSaveState(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host == nullptr || host->host.scripts_ended() || host->host.saves_ended()) return 2;
+	return host->host.close_heard() ? 1 : 0;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -1050,7 +1083,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeEmitLifecycle(
 	JNIEnv* env, jclass, jlong handle, jint event) {
 	AndroidHost* host = FromHandle(handle);
 	if (host == nullptr) return;
-	if (event < 0 || event > 6) {
+	if (event < 0 || event > static_cast<jint>(null3d::host::LifecycleEvent::Closing)) {
 		ThrowIllegalArgument(env, "the lifecycle event is not one of the known kinds");
 		return;
 	}

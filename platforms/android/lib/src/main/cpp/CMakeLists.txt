@@ -94,6 +94,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/event_loop.cpp"
     "${NULL3D_ROOT}/native/host/host_hooks.cpp"
     "${NULL3D_ROOT}/native/host/blob_urls.cpp"
+    "${NULL3D_ROOT}/native/host/close_log.cpp"
     "${NULL3D_ROOT}/native/host/decoder_hooks.cpp"
     "${NULL3D_ROOT}/native/host/image_decode.cpp"
     "${NULL3D_ROOT}/native/host/audio_nodes.cpp"
@@ -112,6 +113,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/jsc_glue.cpp"
     android_audio.cpp
     android_platform.cpp
+    frame_clock.cpp
     jni_host.cpp
 )
 

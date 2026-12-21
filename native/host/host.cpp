@@ -1,5 +1,7 @@
 #include "host.h"
 
+#include "blob_urls.h"
+#include "close_log.h"
 #include "event_loop.h"
 #include "host_hooks.h"
 #include "js_util.h"
@@ -221,7 +223,25 @@ extern "C" void Null3dHostReportCallback(const char* bytes, size_t length) {
 	if (host != nullptr) host->Report(bytes, length);
 }
 
-Host::Host(Platform& platform) : platform_(platform), sound_(platform) {}
+namespace {
+
+// The core keeps one set of callbacks for the life of the process. Each callback looks up the host
+// that is open at the time of the call, so one set serves every host.
+bool SetCoreCallbacks() {
+	static const bool set = [] {
+		Null3dHost callbacks{};
+		callbacks.now = &Null3dHostNowCallback;
+		callbacks.wantJobWorkers = &Null3dHostWantJobWorkersCallback;
+		callbacks.report = &Null3dHostReportCallback;
+		return null3d_set_host(callbacks);
+	}();
+	return set;
+}
+
+} // namespace
+
+Host::Host(Platform& platform, CloseLog* close_log)
+	: platform_(platform), sound_(platform), close_log_(close_log) {}
 
 Host::~Host() {
 	platform_.SetViewListener({});
@@ -238,6 +258,7 @@ Host::~Host() {
 		main_loop_->Stop();
 		SetMainLoop(nullptr);
 	}
+	CloseStep("the sound");
 	sound_.Close();
 	pending_ui_messages_.clear();
 	pending_label_frames_.clear();
@@ -245,7 +266,8 @@ Host::~Host() {
 		std::lock_guard<std::mutex> lock(label_binding_mutex_);
 		pending_label_bindings_.clear();
 	}
-	webgpu_.reset();
+	FreeGpu();
+	CloseStep("the threads of the platform");
 	frame_hub_.reset();
 	memory_.reset();
 	memory_object_ = nullptr;
@@ -470,6 +492,24 @@ void Host::ApplyLifecycleHidden(LifecycleEvent event) {
 	}
 }
 
+std::shared_ptr<void> Host::HoldForSave() {
+	open_saves_->fetch_add(1, std::memory_order_acq_rel);
+	return std::shared_ptr<void>(open_saves_.get(), [open = open_saves_](void*) {
+		open->fetch_sub(1, std::memory_order_acq_rel);
+	});
+}
+
+void Host::BeginScriptSave() {
+	script_saves_.push_back(HoldForSave());
+}
+
+void Host::EndScriptSave() {
+	if (script_saves_.empty()) return;
+	// The work that ends here can have sent a worker something to save.
+	if (close_heard()) HoldForWorkerMessages();
+	script_saves_.pop_back();
+}
+
 void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	bool visibility = false;
 	bool hidden = false;
@@ -500,7 +540,9 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 	case LifecycleEvent::SurfaceLost: name = "surface-lost"; break;
 	case LifecycleEvent::SurfaceRestored: name = "surface-restored"; break;
 	case LifecycleEvent::MemoryWarning: name = "memory-warning"; break;
+	case LifecycleEvent::Closing: name = "closing"; break;
 	}
+	if (leaving()) close_heard_.store(true, std::memory_order_release);
 	JSContextRef context = main_loop_->context();
 	JSValueRef argument = MakeJsStringValue(context, name, std::strlen(name));
 	if (argument == nullptr) {
@@ -517,6 +559,7 @@ void Host::NotifyLifecycleObservers(LifecycleEvent event) {
 		main_loop_->InvokeCallback(found->second.handler, 1, &argument, "lifecycle observer");
 	}
 	main_loop_->UnprotectTracked(argument);
+	if (event == LifecycleEvent::Closing) HoldForWorkerMessages();
 }
 
 JSValueRef Host::MakeInputEventValue(
@@ -2000,7 +2043,7 @@ bool Host::TakeEvent(InputEvent* input, std::function<void()>* change) {
 void Host::DeliverEvents(EventLoop& loop) {
 	InputEvent input;
 	std::function<void()> change;
-	while (TakeEvent(&input, &change)) {
+	while (!scripts_ended() && TakeEvent(&input, &change)) {
 		if (change) {
 			change();
 			change = nullptr;
@@ -2008,6 +2051,10 @@ void Host::DeliverEvents(EventLoop& loop) {
 			DeliverInputEvent(loop, input);
 		}
 	}
+}
+
+void Host::DeliverLeave(EventLoop& loop) {
+	if (leaving() && SharedMainLoop().get() == &loop) DeliverEvents(loop);
 }
 
 void Host::DrainInput(
@@ -2153,22 +2200,16 @@ bool Host::Initialize(std::string* error) {
 		if (error != nullptr) *error = "the host is already initialized";
 		return false;
 	}
-	if (g_host.load(std::memory_order_acquire) != nullptr) {
+	Host* expected = nullptr;
+	if (!g_host.compare_exchange_strong(expected, this, std::memory_order_acq_rel)) {
 		if (error != nullptr) *error = "another host is active in this process";
 		return false;
 	}
-	g_host.store(this, std::memory_order_release);
-
-	Null3dHost core_host{};
-	core_host.now = &Null3dHostNowCallback;
-	core_host.wantJobWorkers = &Null3dHostWantJobWorkersCallback;
-	core_host.report = &Null3dHostReportCallback;
-	if (!null3d_set_host(core_host)) {
+	if (!SetCoreCallbacks()) {
 		ClearHostPointer(this);
-		if (error != nullptr) *error = "the core already has a host";
+		if (error != nullptr) *error = "the core already has the callbacks of another program";
 		return false;
 	}
-	core_host_set_ = true;
 
 	frame_hub_ = std::make_shared<FrameHub>(&platform_);
 	platform_.SetFrameCallback(
@@ -2197,6 +2238,12 @@ bool Host::StartMainLoop(std::string* error) {
 		std::lock_guard<std::mutex> lock(changes_mutex_);
 		changes_.clear();
 	}
+	scripts_ended_.store(false, std::memory_order_release);
+	leaving_.store(false);
+	// The player can leave while a script starts.
+	if (closes_.load()) leaving_.store(true);
+	close_heard_.store(false, std::memory_order_release);
+	script_saves_.clear();
 	SetMainLoop(std::make_shared<EventLoop>(*this, "main"));
 	std::weak_ptr<EventLoop> weak_loop = main_loop_;
 	auto setup = [this](std::string* setup_error) -> bool {
@@ -2250,10 +2297,22 @@ bool Host::StartMainLoop(std::string* error) {
 			return fail("cannot bind the worker controls: " + JsExceptionText(context, exception));
 		}
 		webgpu_ = std::make_shared<webgpu::Bridge>(platform_);
+		// The bridge learns when the script context is gone on every path, also when a setup step fails
+		// and the host lets go of the bridge before the loop ends.
+		// The callback holds the bridge so it lives until the release call, also when the host lets go
+		// of it as soon as the start reports the setup failure.
+		loop.SetContextReleased([bridge = webgpu_] { bridge->ScriptContextReleased(); });
 		std::string webgpu_error;
 		if (!webgpu_->Initialize(&webgpu_error)) {
 			return fail("cannot initialize WebGPU: " + webgpu_error);
 		}
+#ifdef NULL3D_HOST_TEST_FAILURE
+		if (!setup_failure_after_bridge_.empty()) {
+			std::string message = setup_failure_after_bridge_;
+			setup_failure_after_bridge_.clear();
+			return fail(message);
+		}
+#endif
 		exception = nullptr;
 		if (!InstallWebGpuHooks(loop, controls, webgpu_, &exception)) {
 			return fail("cannot bind WebGPU: " + JsExceptionText(context, exception));
@@ -2264,6 +2323,11 @@ bool Host::StartMainLoop(std::string* error) {
 			if (!target) return false;
 			return target->Post(task);
 		});
+		webgpu_->SetMustEnd(&EventLoop::WorkEnds);
+		// A player who leaves waits for the builds that run, so no new one starts until the script has
+		// heard of it. A save can need builds for a picture, so they go on then, until the scripts end.
+		webgpu_->SetBuildsMayStart(
+			[this] { return !scripts_ended() && (!leaving() || close_heard()); });
 		loop.SetPoller([this] {
 			if (webgpu_) webgpu_->ProcessEvents();
 		}, std::chrono::milliseconds(4));
@@ -2279,6 +2343,9 @@ bool Host::StartMainLoop(std::string* error) {
 		platform_.SetLifecycleListener({});
 		platform_.SetInputNotify({});
 		platform_.SetGamepadChangeListener({});
+		// A loop whose thread never started will run no cleanup and send no context release. Its
+		// bridge, when one was made, must not leave the reaper thread waiting for that release.
+		if (webgpu_ && !main_loop_->HasThread()) webgpu_->ScriptContextReleased();
 		webgpu_.reset();
 		SetMainLoop(nullptr);
 		if (error != nullptr) *error = start_error;
@@ -2293,19 +2360,29 @@ bool Host::StartMainLoop(std::string* error) {
 			});
 		}
 	});
-	// The listener may bring a newer state at once, so the first state goes in before it.
-	const bool hidden = platform_.LifecycleHidden();
-	lifecycle_hidden_.store(hidden, std::memory_order_release);
-	lifecycle_notified_hidden_.store(hidden, std::memory_order_release);
 	platform_.SetLifecycleListener([weak_loop](LifecycleEvent event) {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->host().ApplyLifecycleHidden(event);
-			loop->host().PostInOrder(loop, [weak_loop, event]() {
+			// The close stays open until every listener has returned.
+			std::shared_ptr<void> hold;
+			if (event == LifecycleEvent::Closing) {
+				hold = loop->host().HoldForSave();
+				loop->host().leaving_.store(true, std::memory_order_release);
+			}
+			loop->host().PostInOrder(loop, [weak_loop, event, hold = std::move(hold)]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
 					target->host().NotifyLifecycleObservers(event);
 			});
 		}
 	});
+	// The listener may bring a newer state between the read and the write, so a second read must
+	// agree with the first.
+	bool hidden = false;
+	do {
+		hidden = platform_.LifecycleHidden();
+		lifecycle_hidden_.store(hidden, std::memory_order_release);
+		lifecycle_notified_hidden_.store(hidden, std::memory_order_release);
+	} while (platform_.LifecycleHidden() != hidden);
 	platform_.SetGamepadChangeListener([weak_loop]() {
 		if (std::shared_ptr<EventLoop> loop = weak_loop.lock()) {
 			loop->Post([weak_loop]() {
@@ -2349,7 +2426,41 @@ bool Host::StartMainLoop(std::string* error) {
 	return true;
 }
 
+void Host::Leave(bool closes) {
+	if (closes) closes_.store(true);
+	if (!leaving_.exchange(true)) CloseStep("the script to save");
+}
+
+void Host::EndScripts() {
+	CloseStep("the script that runs");
+	scripts_ended_.store(true, std::memory_order_release);
+	if (const std::shared_ptr<EventLoop> loop = SharedMainLoop()) loop->Abandon();
+}
+
 bool Host::RestartScriptContext(std::string* error) {
+	const bool ended = EndScriptContext(error);
+	// Each return ends the log, also when no script runs after a start that failed.
+	if (close_log_ != nullptr) close_log_->End();
+	if (!ended) return false;
+	if (closes_.load(std::memory_order_acquire)) {
+		if (error != nullptr) *error = "the host closes";
+		return false;
+	}
+	platform_.OnScriptContextRestart();
+	if (scene_canvas_token_ == 0xffffffffu) scene_canvas_token_ = 1;
+	else ++scene_canvas_token_;
+	std::string start_error;
+	if (!StartMainLoop(&start_error)) {
+		platform_.SetFrameCallback(nullptr);
+		if (error != nullptr) *error = start_error;
+		return false;
+	}
+	platform_.SetFrameCallback(
+		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
+	return true;
+}
+
+bool Host::EndScriptContext(std::string* error) {
 	if (!frame_hub_) {
 		if (error != nullptr) *error = "the host is not initialized";
 		return false;
@@ -2369,20 +2480,19 @@ bool Host::RestartScriptContext(std::string* error) {
 		ClearPendingUiMessages();
 		ClearPendingLabelBindings();
 		ClearPendingLabelFrames();
-		webgpu_.reset();
+		FreeGpu();
 	}
-	platform_.OnScriptContextRestart();
-	if (scene_canvas_token_ == 0xffffffffu) scene_canvas_token_ = 1;
-	else ++scene_canvas_token_;
-	std::string start_error;
-	if (!StartMainLoop(&start_error)) {
-		platform_.SetFrameCallback(nullptr);
-		if (error != nullptr) *error = start_error;
-		return false;
-	}
-	platform_.SetFrameCallback(
-		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });
 	return true;
+}
+
+void Host::FreeGpu() {
+	if (!webgpu_) return;
+	// The script context has ended, so its objects hold no device any more.
+	if (const size_t left = webgpu_->LiveDevices().size(); left > 0) {
+		platform_.LogFault(
+			"a script context that ended left " + std::to_string(left) + " GPU devices in memory");
+	}
+	webgpu_.reset();
 }
 
 bool Host::StartSketchAsync(
@@ -2559,19 +2669,30 @@ void Host::CleanupMainJs() {
 	ClearObservers();
 	label_binding_observers_count_.store(0, std::memory_order_release);
 	if (main_loop_) CloseBroadcastEndpointsForLoop(*main_loop_);
+	CloseStep("the worker scripts");
 	ShutdownWorkersOnMainThread();
+	ClearBlobUrls();
 	if (main_loop_) main_loop_->SetPoller(nullptr, std::chrono::milliseconds(0));
+	CloseStep("the GPU to give the window back");
+	if (webgpu_) webgpu_->ReleaseWindow();
+	CloseStep("the GPU device");
 	if (webgpu_) webgpu_->Stop();
-	if (core_host_set_) {
-		const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
-		StopJobWorkers();
-		if (had_engine) null3d_destroyEngine();
-		job_worker_count_.store(0, std::memory_order_relaxed);
-	}
+	CloseStep("the job threads of the engine");
+	const bool had_engine = engine_active_.exchange(false, std::memory_order_acq_rel);
+	StopJobWorkers();
+	CloseStep("the memory of the engine");
+	if (had_engine) null3d_destroyEngine();
+	job_worker_count_.store(0, std::memory_order_relaxed);
 	memory_.reset();
 	memory_object_ = nullptr;
 	glue_object_ = nullptr;
 	context_ = nullptr;
+	// The event loop frees the script context next, with every GPU object that the script held.
+	CloseStep("the script context and its GPU objects");
+}
+
+void Host::CloseStep(std::string_view name) {
+	if (close_log_ != nullptr) close_log_->Step(name);
 }
 
 bool Host::RunScriptOnMain(

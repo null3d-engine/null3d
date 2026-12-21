@@ -9,6 +9,7 @@
 // A file it refuses comes back as an error with the engine's code, so no load ever waits for an
 // answer that does not come.
 
+import { appEnds } from '../host/services/app-end';
 import { createImageBitmap } from '../host/services/images';
 import { setWorkerMessageHandler } from '../host/services/messaging';
 import { createOwnedBlob } from '../host/services/owned-blob';
@@ -131,6 +132,8 @@ let port: MessagePort | undefined;
 
 /** Handles the loader's requests, which arrive through the port that the start delivered. */
 const handle = (event: MessageEvent<GltfRequest>) => {
+	// A file that comes while the app ends gets no answer, because no game uses it any more.
+	if (appEnds()) return;
 	const request = event.data;
 	const { id } = request;
 	try {

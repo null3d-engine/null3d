@@ -1,7 +1,7 @@
 // Builds the Android library (AAR) and the smoke app (APK), with the Rust core, the chosen
-// JavaScriptCore library and the shared C++ host. Pass --live to build the live app's APK too.
-// Run from the repository root:
-//   bun tools/native/build-android-lib.ts [--live]
+// JavaScriptCore library and the shared C++ host. Pass --live to build the live app's APK too, and
+// --test to run the unit tests of the Java code as well. Run from the repository root:
+//   bun tools/native/build-android-lib.ts [--live] [--test]
 //
 // libjsc.so comes from bench/native-h2/jsc-choice/scripts/build-webkit.sh and is not in git. The
 // script checks its pinned SHA-256, the packaged libraries' hashes and contents, and Google Play's
@@ -36,6 +36,7 @@ import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 const ROOT = join(import.meta.dir, '../..');
 const ANDROID = join(ROOT, 'platforms/android');
 const WITH_LIVE = process.argv.includes('--live');
+const WITH_TESTS = process.argv.includes('--test');
 const WITH_LABEL_TIMING = process.argv.includes('--label-timing');
 const PREPARE_ONLY = process.argv.includes('--prepare-only');
 const REUSE_NATIVE = process.argv.includes('--reuse-native');
@@ -165,6 +166,8 @@ await run([
 	':lib:assembleDebug',
 	':app:assembleDebug',
 	...(WITH_LIVE ? [':live:assembleDebug'] : []),
+	...(WITH_TESTS ? [':lib:testDebugUnitTest'] : []),
+	...(WITH_TESTS && WITH_LIVE ? [':live:testDebugUnitTest'] : []),
 ]);
 
 requireFile(AAR, 'the Gradle build wrote no AAR');

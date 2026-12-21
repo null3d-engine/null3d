@@ -3,9 +3,12 @@
     <application
         android:label="null3D live"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- One process runs one game, so a start from another app or a notification brings the open
+             game to the front. -->
         <activity
             android:name=".CreekActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

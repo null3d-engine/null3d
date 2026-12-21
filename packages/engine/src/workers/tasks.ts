@@ -5,6 +5,7 @@
 // output or the reason it failed. The engine's own tasks are imported by name below; an add-on's
 // task comes by the address of its module.
 
+import { appEnds } from '../host/services/app-end';
 import { now } from '../host/services/timers';
 import { createInstance } from '../host/services/wasm';
 import { resolveWorkerModule } from '../host/services/worker-wasm';
@@ -156,6 +157,9 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 		}
 		return module;
 	};
+	// When the app ends, the worker drops the engine's own tasks, so a task that packs a save need not
+	// wait behind them. They get no answer, because a game must not take their end for a failure.
+	const dropped = (script: string | undefined) => script === undefined && appEnds();
 	const run = async (request: TaskRequest) => {
 		const id = request[0];
 		const script = request[3];
@@ -165,11 +169,13 @@ export function serveTasks(source: TaskSource, finished: () => void = () => {}):
 			if (added)
 				for (const [key, module] of added) modules.set(key, await resolveWorkerModule(module));
 			const task = await load(request[1], script);
+			if (dropped(script)) return;
 			stage = 'run';
 			const started = now();
 			const { output, transfer = [] } = await task.run(request[2], wasmOf(script), taskHost);
 			source.postMessage([id, output, now() - started], transfer);
 		} catch (error) {
+			if (dropped(script)) return;
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';
 			source.postMessage([id, undefined, stage, message], []);

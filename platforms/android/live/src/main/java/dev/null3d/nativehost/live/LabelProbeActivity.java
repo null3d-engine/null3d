@@ -74,6 +74,10 @@ public final class LabelProbeActivity extends Activity {
                                 final NativeHost created = new NativeHost(LabelProbeActivity.this);
                                 main.post(
                                         () -> {
+                                            if (finished || isDestroyed()) {
+                                                close(created);
+                                                return;
+                                            }
                                             host = created;
                                             scene.bindHost(created);
                                             main.postDelayed(this::startProbeSketch, 500);
@@ -91,8 +95,12 @@ public final class LabelProbeActivity extends Activity {
         if (scene != null) scene.unbindHost();
         final NativeHost current = host;
         host = null;
-        if (current != null) new Thread(current::close, "label-probe-close").start();
+        if (current != null) close(current);
         super.onDestroy();
+    }
+
+    private static void close(NativeHost closing) {
+        new Thread(closing::close, "label-probe-close").start();
     }
 
     private View makeView(int width, int height, boolean touchable) {

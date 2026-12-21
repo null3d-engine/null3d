@@ -310,9 +310,9 @@ The second library ships only when all of these hold. No limit changes after a r
    did not write the patch accepts it before it goes into an app that is measured. The clean arm64
    build from the pinned sources gives exactly the tested file. If it does not, every test runs
    again on the file that it gives.
-6. **It takes no save away.** No script of the game ends before its time to save is over. That holds
-   for the main script and for each worker. A test closes the game while a worker packs a save, and
-   the save arrives.
+6. **It takes no save away.** No script of the game ends before its time to save is over. That time
+   counts from the moment that the script hears of the close. That holds for the main script and for
+   each worker. A test closes the game while a worker packs a save, and the save arrives.
 
 ## Consequences
 

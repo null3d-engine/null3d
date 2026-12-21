@@ -154,6 +154,7 @@ enum class LifecycleEvent : uint8_t {
 	MemoryWarning,
 	FocusLost,
 	FocusGained,
+	Closing,
 };
 
 struct UiCounters {
@@ -415,8 +416,9 @@ public:
 	virtual void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) {
 		(void)listener;
 	}
-	// True when the platform already knows the view is hidden, so a late listener starts current.
-	virtual bool LifecycleHidden() const { return false; }
+	// True while the view is hidden. The platform keeps this state before it calls the listener, so a
+	// host that reads it after it has set its listener starts current.
+	virtual bool LifecycleHidden() const = 0;
 	// Clears platform state tied to the old script context when the host replaces it.
 	virtual void OnScriptContextRestart() {}
 

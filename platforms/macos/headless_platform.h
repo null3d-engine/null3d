@@ -57,6 +57,8 @@ struct HeadlessPlatformOptions {
 	bool silent_audio = false;
 	// Total bytes that the image decode pool may hold across queued inputs and active decodes.
 	uint64_t image_decode_bytes = kMaxImageDecodeBytes;
+	// Tests: refuse to start helper threads, to exercise a main loop whose thread never starts.
+	bool refuse_helper_threads = false;
 };
 
 // A windowless platform for CI and headless tests: no native window, surface, or audio output.
@@ -121,6 +123,7 @@ public:
 	ViewInfo View() const override;
 	void SetViewListener(std::function<void(const ViewInfo&)> listener) override;
 	void SetLifecycleListener(std::function<void(LifecycleEvent)> listener) override;
+	bool LifecycleHidden() const override { return lifecycle_hidden_.load(std::memory_order_acquire); }
 	UiCounters UiStats() const override;
 	void PostUiMessage(const std::string& name, const std::string& json) override;
 	void SetUiMessageListener(
@@ -221,6 +224,7 @@ private:
 	ViewInfo view_info_;
 	std::function<void(const ViewInfo&)> view_listener_;
 	std::function<void(LifecycleEvent)> lifecycle_listener_;
+	std::atomic<bool> lifecycle_hidden_{false};
 	bool has_lifecycle_on_listen_ = false;
 	LifecycleEvent lifecycle_on_listen_ = LifecycleEvent::Hidden;
 	InputQueue input_queue_;

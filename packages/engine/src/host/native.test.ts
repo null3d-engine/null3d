@@ -25,6 +25,7 @@ interface StartedWorker {
 	readonly key: string;
 	readonly onMessage: (data: unknown) => void;
 	readonly onError: (message: string) => void;
+	neverSaves?: boolean;
 }
 
 function createMock(overrides: Partial<NativeHostHooks> = {}) {
@@ -113,9 +114,9 @@ function createMock(overrides: Partial<NativeHostHooks> = {}) {
 				pixels: new Uint8ClampedArray([1, 2, 3, 4, 5, 6, 7, 8]).buffer as ArrayBuffer,
 			};
 		},
-		startWorker(key, onMessage, onError) {
+		startWorker(key, onMessage, onError, neverSaves) {
 			const id = nextId++;
-			startedWorkers.push({ id, key, onMessage, onError });
+			startedWorkers.push({ id, key, onMessage, onError, neverSaves });
 			return id;
 		},
 		postToWorker(id, data, transfer) {
@@ -986,6 +987,18 @@ describe('native workers and messages', () => {
 			expect(() => api.createWorker('https://appassets.androidplatform.net/worker.js')).toThrow(
 				/worker key.*worker\.js/,
 			);
+		});
+	});
+
+	it('tells the host which workers belong to the engine and never save', async () => {
+		await withMock(async (mock, api) => {
+			api.createWorker('worker.js?worker=gltf', { type: 'module', name: 'null3d-gltf' });
+			api.createWorker('worker.js?worker=save', { type: 'module', name: 'save' });
+			api.createWorker('worker.js?worker=save');
+			// This one runs the code of the game itself.
+			api.createWorker('worker.js?worker=sketch', { type: 'module', name: 'null3d-sketch' });
+			const never = mock.startedWorkers.map((worker) => worker.neverSaves);
+			expect(never).toEqual([true, false, false, false]);
 		});
 	});
 

@@ -53,6 +53,9 @@ const EMPTY_STATS: NativeGpuReplayStats = {
 	textureBytes: 0,
 };
 
+/** The words that a create command of a render pipeline holds after its header. */
+const RENDER_PIPELINE_OPERANDS = 10;
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 interface FakeTexture {
@@ -435,6 +438,90 @@ describe('NativeWebGPUBackend', () => {
 		session.callbacks.pipeline?.(G.OP_DESTROY_PIPELINE, [1]);
 		expect(session.computePipelines.has(1)).toBe(false);
 		await settle();
+	});
+
+	it('puts off the shaders of a frame that the player leaves, until the game has heard', async () => {
+		let unheard = false;
+		scope.__null3dHost = { lifecycle: { unheard: () => unheard } };
+		const session = new FakeSession();
+		const device = fakeDevice() as unknown as { createShaderModule: () => unknown };
+		let translated = 0;
+		device.createShaderModule = () => {
+			translated++;
+			return {};
+		};
+		const { backend } = createBackend(session, device as unknown as GPUDevice);
+		const create = (op: number, length: number, ...first: number[]) => [
+			((length + 1) << 8) | op,
+			...first,
+			...new Array(length - first.length).fill(0),
+		];
+		const render = (id: number, template: number) =>
+			create(
+				G.OP_CREATE_RENDER_PIPELINE,
+				RENDER_PIPELINE_OPERANDS,
+				id,
+				template,
+				0,
+				G.FORMAT_RGBA8_UNORM,
+			);
+		try {
+			await settle();
+			const before = translated;
+			const drawn = Uint32Array.from(render(1, G.TEMPLATE_INSTANCED_LIT));
+			const rest = Uint32Array.from([
+				...render(2, G.TEMPLATE_INSTANCED_LIT + 1),
+				...create(G.OP_CREATE_COMPUTE_PIPELINE, 3, 3, G.TEMPLATE_CULL),
+			]);
+			backend.prepare(drawn, 0, drawn.length);
+			expect(translated).toBe(before + 1);
+			// The player leaves before the frame comes to its other pipelines.
+			unheard = true;
+			backend.prepare(rest, 0, rest.length);
+			await settle();
+			expect(translated).toBe(before + 1);
+			expect(session.renderPipelines.get(1)).toBeTruthy();
+			expect(session.renderPipelines.get(2)).toBeNull();
+			expect(session.computePipelines.get(3)).toBeNull();
+			// A capture waits while a pipeline is missing, so it can give no incomplete picture.
+			expect(backend.building).toBe(true);
+			expect(translated).toBe(before + 1);
+			unheard = false;
+			expect(backend.building).toBe(true);
+			await settle();
+			// The fake shader set has one shader, which both builds share.
+			expect(translated).toBe(before + 2);
+			expect(session.renderPipelines.get(2)).toBeTruthy();
+			expect(session.computePipelines.get(3)).toBeTruthy();
+			expect(backend.building).toBe(false);
+		} finally {
+			Reflect.deleteProperty(scope, '__null3dHost');
+		}
+	});
+
+	it('prepares no shader of a preload that arrives after the player left', async () => {
+		let leaving = false;
+		scope.__null3dHost = { lifecycle: { leaving: () => leaving } };
+		const device = fakeDevice() as unknown as { createShaderModule: () => unknown };
+		let translated = 0;
+		device.createShaderModule = () => {
+			translated++;
+			return {};
+		};
+		const { backend } = createBackend(new FakeSession(), device as unknown as GPUDevice);
+		const module = (source: string) =>
+			({ bloom: { main: { ...SHADER.main, wgsl: { ...SHADER.main.wgsl, source } } } }) as never;
+		try {
+			await settle();
+			const before = translated;
+			backend.precompile(['bloom'], module('one'));
+			expect(translated).toBe(before + 1);
+			leaving = true;
+			backend.precompile(['bloom'], module('two'));
+			expect(translated).toBe(before + 1);
+		} finally {
+			Reflect.deleteProperty(scope, '__null3dHost');
+		}
 	});
 
 	it('passes the native canvas context beneath the page wrapper to the session', () => {

@@ -1,5 +1,6 @@
 #include "jsc_glue.h"
 
+#include "event_loop.h"
 #include "host.h"
 #include "null3d.h"
 #include "text.h"
@@ -280,7 +281,9 @@ JSValueRef CallCore(
 	using Info = FunctionInfo<Function>;
 	using Result = typename Info::Return;
 	Host* host = Host::Current();
-	if (host == nullptr) return ThrowError(context, exception, "the null3D host is not active");
+	if (host == nullptr || EventLoop::ScriptMustEnd()) {
+		return ThrowError(context, exception, "the null3D host is not active");
+	}
 	if (argc != Info::JsArgs) {
 		return ThrowError(
 			context, exception,

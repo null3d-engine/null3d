@@ -2,10 +2,13 @@ package dev.null3d.nativehost.live;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.content.Intent;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
@@ -23,7 +26,6 @@ import dev.null3d.nativehost.SceneSurfaceView;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Runs the built Creek sketch in the native host on the window's surface. The shared native page
@@ -46,6 +48,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final String TAG = "Null3DCreek";
     private static final long FIRST_FRAME_TIMEOUT_MS = 300_000;
     private static final long SETTLED_TIMEOUT_MS = 600_000;
+    private static final long REST_AFTER_CLOSE_MS = 20_000;
     private static final int CAPTURE_WIDTH = 960;
     private static final int CAPTURE_HEIGHT = 540;
     private static final int CAPTURE_HOLD_SECONDS = 1;
@@ -57,7 +60,6 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static final long MEMORY_INTERVAL_MS = 10_000;
     /** How often such a run logs the memory while the game loads, when it changes fast. */
     private static final long LOAD_MEMORY_INTERVAL_MS = 1_000;
-    private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Object hostLock = new Object();
@@ -69,6 +71,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private int surfaceHeight;
     private boolean activityPaused;
     private boolean destroyed;
+    /** Whether this activity has started its scene, which it does once. */
+    private boolean sceneStarted;
+    /** The thread that opens the host and starts the scene. */
+    private Thread starting;
     private boolean hostPaused;
     private boolean surfaceAttached;
     private volatile boolean stopping;
@@ -164,6 +170,18 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         Log.i(TAG, "NULL3D_CREEK_START");
     }
 
+    /** Hears of a start from outside while the game is open. The game comes to the front as it is. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getData() != null || intent.getExtras() != null) {
+            Log.w(
+                    TAG,
+                    "NULL3D_CREEK_OPTIONS_IGNORED: the game is already open, so it does not get the"
+                            + " options of this new start");
+        }
+    }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
@@ -204,6 +222,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         super.onPause();
         final CreekInteractionProbe current = probe;
         if (current != null) current.onPaused();
+        if (isFinishing()) closeScene();
     }
 
     @Override
@@ -258,8 +277,19 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             removeMessageListener.run();
             removeMessageListener = null;
         }
+        closeScene();
+        super.onDestroy();
+    }
+
+    /**
+     * Ends the sketch and closes its host, once. An activity that finishes calls this from its last
+     * pause, because Android can send onDestroy ten seconds later. Until the host has closed, a new
+     * opening of the game waits, and Android may stop the process in the background.
+     */
+    private void closeScene() {
         final NativeHost closing;
         synchronized (hostLock) {
+            if (destroyed) return;
             destroyed = true;
             stopping = true;
             handler.removeCallbacks(startLive);
@@ -269,36 +299,18 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             hostPaused = true;
             surfaceAttached = false;
         }
-        super.onDestroy();
-        // The system may take the window back now, and the sketch still runs until its stop is done.
-        if (closing != null) closing.releaseSurface();
-        if (sceneView != null && closing != null) {
-            sceneView.stopSketch(new Null3dSceneView.StopCallback() {
-                @Override
-                public void onStopped() {
-                    finishDestroy(closing);
-                }
-
-                @Override
-                public void onError(String message) {
-                    finishDestroy(closing);
-                }
-            });
-        } else {
-            finishDestroy(closing);
-        }
-    }
-
-    private void finishDestroy(NativeHost closing) {
-        if (sceneView != null) sceneView.unbindHost();
+        Log.i(TAG, "NULL3D_CREEK_LEAVE");
+        // A start that still waits for the last game ends here.
+        if (closing == null && starting != null) starting.interrupt();
         if (closing != null) {
-            new Thread(() -> {
-                try {
-                    closing.close();
-                } catch (Throwable failure) {
-                    Log.w(TAG, "NULL3D_CREEK_CLOSE_FAIL: " + Log.getStackTraceString(failure));
-                }
-            }, "null3d-live-close").start();
+            sceneView.closeHost(closing, () -> {
+                Log.i(TAG, "NULL3D_CREEK_CLOSED");
+                Log.i(TAG, "NULL3D_CREEK_HOLDS closed " + ProcessMetrics.holdings());
+                // What the process still holds once everything of the closed game had time to end.
+                handler.postDelayed(
+                        () -> Log.i(TAG, "NULL3D_CREEK_HOLDS rested " + ProcessMetrics.holdings()),
+                        REST_AFTER_CLOSE_MS);
+            });
         }
     }
 
@@ -398,9 +410,11 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     || surfaceWidth <= 0 || surfaceHeight <= 0) {
                 return;
             }
-            if (!STARTED.compareAndSet(false, true)) return;
+            if (sceneStarted) return;
+            sceneStarted = true;
         }
-        new Thread(this::runLive, "null3d-live").start();
+        starting = new Thread(this::runLive, "null3d-live");
+        starting.start();
     }
 
     private void runLive() {
@@ -411,7 +425,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
             synchronized (hostLock) {
                 if (destroyed || activityPaused || surface == null || !surface.isValid()
                         || surfaceWidth <= 0 || surfaceHeight <= 0) {
-                    if (!destroyed) STARTED.compareAndSet(true, false);
+                    sceneStarted = false;
                     return;
                 }
             }
@@ -551,6 +565,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
                     SETTLED_TIMEOUT_MS,
                     "Creek did not settle");
             Log.i(TAG, "NULL3D_CREEK_SCENE_OK");
+            Log.i(TAG, "NULL3D_CREEK_HOLDS ready " + ProcessMetrics.holdings() + heat());
             final boolean tooHeavy = getIntent().getBooleanExtra("too_heavy", false);
             if (getIntent().getBooleanExtra("scene_stopped", false)) {
                 created.runScript(
@@ -759,6 +774,14 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
     private static void sleepUntil(long elapsedRealtimeMs) throws InterruptedException {
         final long wait = elapsedRealtimeMs - SystemClock.elapsedRealtime();
         if (wait > 0) Thread.sleep(wait);
+    }
+
+    /** Returns how hot the phone is, as Android tells every app: 0 is no heat, and a headroom of 1 slows it. */
+    private String heat() {
+        final PowerManager power = getSystemService(PowerManager.class);
+        return " heat="
+                + power.getCurrentThermalStatus()
+                + (Build.VERSION.SDK_INT >= 30 ? " headroom=" + power.getThermalHeadroom(0) : "");
     }
 
     private void logMemory(String marker, long second) {

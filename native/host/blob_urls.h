@@ -13,4 +13,7 @@ class EventLoop;
  */
 bool InstallBlobUrlHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception);
 
+/** Drops every address and its bytes, as a browser does when a page ends. */
+void ClearBlobUrls();
+
 } // namespace null3d::host

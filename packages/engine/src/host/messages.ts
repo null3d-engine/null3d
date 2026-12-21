@@ -482,6 +482,7 @@ export class NativeWorker implements HostWorkerLike {
 	constructor(
 		key: string,
 		private readonly hooks: NativeHostHooks,
+		neverSaves = false,
 	) {
 		if (
 			typeof hooks.startWorker !== 'function' ||
@@ -514,6 +515,7 @@ export class NativeWorker implements HostWorkerLike {
 			key,
 			(data) => this.receive(data),
 			(message) => this.fail(message),
+			neverSaves,
 		);
 	}
 

@@ -36,6 +36,9 @@ public:
 	// Starts the thread, creates the context and runs setup on the JavaScript thread. Returns once
 	// the context is ready or setup failed.
 	bool Start(std::function<bool(std::string*)> setup, std::string* error);
+	// True when Start made a helper thread, also when its setup then failed. False when no thread was
+	// made, so no Cleanup will run and no context release will come from a thread.
+	bool HasThread() const { return thread_.joinable(); }
 	// Creates the context on the calling thread and runs setup there. Tasks and timers run when the
 	// driver loop pumps this loop, so work on an inline worker shares the driver's thread.
 	bool StartInline(std::function<bool(std::string*)> setup, std::string* error);
@@ -43,6 +46,9 @@ public:
 	void Stop();
 	// Requests a stop without joining.
 	void RequestStop();
+	// Requests a stop from another thread and breaks off the script that runs: each of its later
+	// calls into the host, the core or the GPU throws.
+	void Abandon();
 	// Makes `driver` pump this inline loop and wakes it when work arrives.
 	void SetInlineDriver(const std::weak_ptr<EventLoop>& driver);
 	// Registers an inline loop that this loop pumps, or removes it again.
@@ -63,7 +69,14 @@ public:
 	bool OnThread() const;
 	bool stopping() const { return stopping_flag_.load(std::memory_order_acquire); }
 
+	// The loop of this thread. It is null while an abandoned script still runs.
 	static EventLoop* Current();
+	// Whether the script on this thread must end, as its loop was abandoned. Each call that asks this
+	// then refuses its work, so the first one notes in the log that the script did not end by itself.
+	static bool ScriptMustEnd();
+	// Whether the engine should stop its own work on this thread, because the player leaves or the
+	// script context ends. A script may ask this at any time, also once the host refuses its calls.
+	static bool WorkEnds();
 	JSContextRef context() const { return context_; }
 	JSObjectRef global() const { return global_; }
 	Host& host() { return host_; }
@@ -86,7 +99,8 @@ public:
 	void ProtectTracked(JSValueRef value);
 	void UnprotectTracked(JSValueRef value);
 
-	// Calls a JavaScript function from the event loop and reports any exception.
+	// Calls a JavaScript function from the event loop and reports any exception. Does nothing once the
+	// script of this loop has been broken off.
 	void InvokeCallback(
 		JSObjectRef function, size_t argc, const JSValueRef argv[], const std::string& label);
 	// Reports an exception through the log hook and any installed uncaught handler.
@@ -107,12 +121,20 @@ public:
 
 	// Runs on the JavaScript thread before the context is released.
 	void SetCleanup(std::function<void()> cleanup) { cleanup_ = std::move(cleanup); }
+	// Runs once on the JavaScript thread after the context is released, also when no context was made.
+	// Only the main loop is given one; worker loops have none.
+	void SetContextReleased(std::function<void()> released) {
+		context_released_ = std::move(released);
+	}
 
 	// Runs a native poller on the JavaScript thread at the given interval while the loop waits.
 	// Call with an empty function to remove it.
 	void SetPoller(std::function<void()> poller, std::chrono::milliseconds interval);
 
 private:
+	// Whether the script of this loop is over. Asked on the JavaScript thread.
+	bool Ended() const;
+
 	struct Timer {
 		JSObjectRef callback = nullptr;
 		std::chrono::steady_clock::time_point due{};
@@ -148,6 +170,8 @@ private:
 	std::chrono::steady_clock::time_point NextInlineDeadline();
 	bool PopTask(std::function<void()>& task);
 	bool RunOneTask();
+	// Runs host work and reports an exception that leaves it.
+	void RunGuarded(const char* what, const std::function<void()>& work);
 	bool ReportThroughLogHook(const std::string& text);
 	void ReportUncaught(const std::string& text);
 
@@ -167,12 +191,16 @@ private:
 	JSObjectRef global_ = nullptr;
 	JSObjectRef helpers_ = nullptr;
 	std::function<void()> cleanup_;
+	std::function<void()> context_released_;
 	std::function<void(const std::string&)> uncaught_handler_;
 	bool log_hook_active_ = false;
 	bool log_hook_logged_ = false;
 	std::unordered_map<JSValueRef, size_t> protected_values_;
 
 	std::atomic<bool> stopping_flag_{false};
+	std::atomic<bool> abandoned_{false};
+	bool cleaning_ = false;
+	bool break_noted_ = false;
 	std::mutex state_mutex_;
 	std::condition_variable state_condition_;
 	std::deque<std::function<void()>> tasks_;

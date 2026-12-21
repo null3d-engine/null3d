@@ -139,7 +139,6 @@ describe('the native part of the app', () => {
 		// The call that gives the line its level must hold the text, or take it from the line before.
 		for (const text of [
 			'the window surface was not destroyed',
-			'a graphics call still used the window when the window changed',
 			'ANativeWindow_fromSurface returned null',
 			'null3D host could not start its job workers',
 			'null3D host job worker call failed',

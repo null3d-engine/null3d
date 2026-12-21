@@ -288,10 +288,12 @@ export interface NativeHostHooks {
 	utf8Decode(bytes: ArrayBuffer, fatal?: boolean): string;
 	deviceFacts(): NativeDeviceFacts;
 	decodeImage(bytes: ArrayBuffer, options?: NativeImageDecodeOptions): Promise<NativeDecodedImage>;
+	/** Starts a worker. A host that closes does not wait for one that never saves. */
 	startWorker?(
 		key: string,
 		onMessage: (data: unknown) => void,
 		onError: (message: string) => void,
+		neverSaves?: boolean,
 	): number;
 	postToWorker?(id: number, data: unknown, transfer?: HostTransferable[]): void;
 	/**
@@ -412,11 +414,29 @@ export type HostLifecycleEvent =
 	| 'shown'
 	| 'surface-lost'
 	| 'surface-restored'
-	| 'memory-warning';
+	| 'memory-warning'
+	| 'closing';
 
 export interface NativeLifecycleHooks {
 	hidden(): boolean;
 	observe(handler: (event: HostLifecycleEvent) => void): () => void;
+	/**
+	 * True once the app ends. The engine then stops its own work, so that a save need not wait behind it.
+	 * Any worker may ask.
+	 */
+	leaving?(): boolean;
+	/**
+	 * True from the moment the player leaves until the script hears of it. The engine then puts off
+	 * long work of the step that runs, because the script hears at the end of that step.
+	 */
+	unheard?(): boolean;
+	/**
+	 * Says that a save has begun. A host that closes waits until each one has ended, up to its time
+	 * limit for saves. Each call needs one `endSave`, also after an error. The native page calls these
+	 * for the promises of a game's listeners. A game needs no call of its own, and a worker has none.
+	 */
+	beginSave?(): void;
+	endSave?(): void;
 }
 
 export interface NativeUiHooks {

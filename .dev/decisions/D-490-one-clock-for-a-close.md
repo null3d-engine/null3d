@@ -1,0 +1,236 @@
+# D-490: A native game closes by one clock, and the engine's own work stops first
+
+Status: decided. Built for Android: the clock, the stop of the engine's own work, the wait of a new
+opening, the end of each GPU device on one background host thread, and the return of freed memory to
+Android. Not built: the end of a script that computes without a call into the host, and a shorter
+pipeline build on the phone's shader compiler.
+
+Summary: A close of an Android game has 5.0 seconds from the moment that the player leaves. The script
+has until 4.0 seconds to hear of it, and then one second to save, up to 4.25 seconds. The engine's level
+plans stop at once, because they held a close for up to 33 seconds. The GPU library gets two pipelines at
+a time, because it ends a device only after it has compiled each one that it was given. The close gives
+each device to one background host thread, which waits for the builds that the device has begun. No
+script, UI or close thread waits for a build. Two things can still
+take longer around a close: a script that computes for longer without a call into the host holds the
+close, and a single pipeline build on the phone's shader compiler keeps the device and the reaper
+thread busy after it.
+
+## Question
+
+A player leaves a game while its script works. How long may the close wait for a save, and what happens
+to the work that runs at that moment?
+
+## Rule
+
+- A save that the game starts when it hears of the close, and that ends within its time, is complete.
+- Every counted close of Creek on a Pixel 9 ends in 5.0 seconds, at each point of its load and its play.
+  A close with a script that is free to hear ends in 2 seconds.
+- A player who returns gets the game as soon as the old one has closed. That needs an old script that
+  ends. A long close only delays the new game.
+
+## Data
+
+The limits changed three times. Each time the measurement showed why.
+
+| Limits | What the measurement showed |
+| --- | --- |
+| One second from the close, to hear and to save together | On a Mac, a script in a step of 1.3 s lost its save in 10 of 10 closes. With two seconds it kept 10 of 10 |
+| Two seconds to hear, then one to save | When the time to hear ended with the last listener, a save of 0.7 s inside a listener was lost in 20 of 20 closes. Now it ends with the start of the first listener, and 60 of 60 arrived. But in 4 of 21 closes of Creek on a Pixel 9 the script did not hear in time. Its steps took 2.2, 2.2, 3.2 and 3.6 s |
+| Four seconds to hear, then one to save, then the clean-up | No limit held the whole close, so nothing said when it must be over |
+| One clock: hear until 4.0 s, save until 4.25 s at the latest, all over at 5.0 s | With the engine's tasks stopped, 21 of 21 closes ended within 5.0 s. But in 2 of 21 the script did not hear within 4.0 s, and lost its save. Both players left 3 s after the start |
+| The same clock. The close comes before waiting timers, messages and frames, the engine puts off new shaders, and Creek builds its land in parts | Three runs of reopen21.apk on a Pixel 9 (8 closes each): all 24 closes ended within 1.7 s (0.15 to 1.61 s), none passed 2.0 s, and the scene code started in 2.7 to 3.2 s, usual in every run |
+
+A Pixel 9 with Android 17 opened Creek by a command and pressed the back key at seven moments, in three
+sessions. The times run from the key to the end of the close, before the engine's tasks could stop:
+
+| Moment of the key | Session 1 | Session 2 | Session 3, a slow phone |
+| --- | --- | --- | --- |
+| At the first picture | 0.85 s | 0.88 s | 0.85 s |
+| The same, opened again | 0.96 s | 1.07 s | 0.81 s |
+| 3 s after the start | 2.88 s | 2.55 s | 3.69 s |
+| 7 s | 14.19 s | 7.92 s | 3.08 s |
+| 12 s | 0.46 s | 0.48 s | 21.39 s |
+| 18 s | 0.92 s | 1.05 s | 3.70 s |
+| 26 s | 0.79 s | 0.94 s | 0.57 s |
+
+Two closes in the middle of a load, the first load after the install, took 2.79 and 6.99 s. Another build
+took 33 s at 7 s. A sampler that read the stack of the worker found the cause: the plan of the levels of
+detail, in 27 of 27 samples. Its work for one mesh took 1.35 s for 51,200 triangles and 4.44 s for
+122,880. Android moves a hidden app to the slow processor cores, which makes it longer still.
+
+A Mac shows what the questions change. The host test closes a game while the worker plans the levels of
+six meshes of 51,200 triangles each. Other builds ran on that computer at the same time, with a load
+average of 23 to 36 over one minute. So the times are long, and they are no phone times:
+
+| Planner | Time until the save was complete |
+| --- | --- |
+| Asks whether the app ends | 0.25 s and 0.11 s |
+| Does not ask | 13.1 s |
+
+Long steps of the main script caused both failed closes. A measuring app, on a Pixel 9 in the slow cores, gave
+the longest steps of the main script in a load:
+
+| Step | Time | What it did |
+| --- | --- | --- |
+| The first drawn frame | 3.27, 3.61 and 3.65 s | The GPU library translated 12 or 13 shader texts, about 90 per cent of the time. The longest single one took 0.71 s |
+| The plants of Creek | 5.53 s, and 1.8 and 2.4 s after a first repair | Creek's own code, in one step |
+| The land and the cliff of Creek | 1.1 s to more than 1.4 s | Creek's own code, in one step |
+| From the cliff of Creek to its stones | 1.35, 1.58 and 2.27 s, after the land, the cliff and the plants had their parts | Creek's own code and the uploads of its textures, with no pause between the parts. These are times to the next check. The next real turn of the longest one came after 2.5 s |
+
+The frame was due before the close could reach the script, so a player who left during the land waited for
+the frame too. Creek now builds its land, cliff and plants in parts of 50 ms, and it pauses between the
+other parts of its setup.
+
+On the slow cores of a Pixel 9, six loads left by HOME with the measuring app after these changes gave a
+longest main-script step of 1469 ms (1298 ms of work, at the end of a timer callback during the setup),
+and a second of 1138 ms while the shaders were translated for a save. The longest step of one setup part
+was 1138 ms, for the falls part. A worker of the levels went 887 ms between two questions.
+
+The GPU library can hold a script and a close too. When a device ends, the library waits until its threads
+have compiled each pipeline that they were given. After an Oppo A96 (Adreno 610) took the GPU away, the
+engine destroyed the lost device on the script's thread, and that held the script for 23.75 s. A player who
+leaves in that time is not heard. In 31 closes on the Pixel 9 the steps that end the GPU objects and the
+device took 0.58 s at most.
+
+A question to the library without an answer keeps its device. The close stopped asking for answers, so each
+close kept a device, two threads of the library and their memory until the process ended. Five leaves on the
+Pixel 9, each 12 s after the start, in one process:
+
+| Host | Memory 20 s after each close | Threads of the library |
+| --- | --- | --- |
+| Before | 345, 417, 555, 704, 732 MB | 2, 4, 6, 8, 10 |
+| Two pipelines at a time, the close ends the device on the reaper | 207, 217, 218, 223, 220 MB | 0, 0, 0, 0, 0 |
+
+With the final measuring app from the landing tree of this repair (branch 56cf0579e plus these
+three commits; the later branch commits 76745c63e and 14367e02d are a header comment and test routes
+only; `gap-reopen21.apk`, `ded4df3d9f68`), the closes took 0.71, 0.71, 0.54,
+0.55 and 0.64 s, and the rule held: closes 1 and 2 held 211.8 MB, closes 4 and 5 held 221.5 MB,
+limit 232.9. The reaper waited 2.8 to 5.9 s inside each device destroy for the two builds in
+work, and gave freed memory back to Android in 15 to 32 ms. The smaps totals after that return were
+277, 285, 286, 292 and 291 MB. On the S21 the same five leaves at 22 s closed in 0.95, 0.92, 1.02, 0.98
+and 0.99 s. Their 20 s readings were 260.0 MB after the first two closes and 268.9 MB after the last
+two (limit 286.0), and the S21 rule after the heap's free-memory return gave 265.2 and 270.5 MB
+against 278.4; the smaps totals were 262, 264, 267, 268 and 273 MB.
+
+On a Pixel 9 the start comparison ran 24 rounds with cleared app data and a 20 s rest before each
+start (limit19.apk `9d5649622be9`, start option builds 0, 2, 4; all six orders, every start its own
+process; the fixes since then leave the start path unchanged). All 24 rounds judge together:
+first-picture medians were no limit 16.68 s, 2 16.65 s and 4 16.60 s, with median pair ratios of 2
+and 4 against no limit of 1.012 (0.654 to 1.377) and 1.005 (0.544 to 1.343); scene-ready medians
+were no limit 30.65 s, 2 31.02 s and 4 30.46 s, with ratios 1.009 (0.716 to 1.195) and 1.009 (0.597
+to 1.265). Both ratios for 2 keep the 1.02 limit. The first 12 rounds gave 1.030 and 1.034, so the
+24-round rule applied: rounds 1 to 12 were one session (heat 0 in rounds 1 and 2, 1 from round 4),
+rounds 13 to 17 another (heat 0 through round 14 and the first two starts of round 15). A service break
+after round 17 was repeated once: the broken log was kept with round 17 counted whole, and the run
+resumed at round 18; heat was 1 from the third start of round 15 on. PR #891 changes the app's shader
+set and build tooling, not the hand-over limit or the start path, so this comparison stands on
+limit19.apk `9d5649622be9`. The spread is wide (round 12 with 2 took 23.11 s against 16.79 s).
+
+The workers of the engine ask between the parts of their work. In nine loads on the slow cores, the longest
+time between two questions was 0.86 s in the worker that plans the levels, and 0.10 s in the one that reads
+the models.
+
+Three runs of the final app from the same landing tree (`reopen21.apk`, `9b3bf312f9bf`) on a
+Pixel 9 pressed the key at eight moments, from the first picture to a load that
+was left 1.5 s after the start. The times run from the key to the end of the close:
+
+| Moment of the key | Run 1 | Run 2 | Run 3 |
+| --- | --- | --- | --- |
+| At the first picture | 0.72 s | 0.80 s | 0.74 s |
+| The same, opened again in the same process | 0.78 s | 0.75 s | 0.71 s |
+| 3 s after the start | 0.68 s | 0.40 s | 1.61 s |
+| 7 s | 0.33 s | 0.42 s | 0.35 s |
+| 12 s | 0.70 s | 0.46 s | 0.48 s |
+| 18 s | 0.72 s | 0.66 s | 0.80 s |
+| 26 s | 0.69 s | 0.84 s | 0.76 s |
+| 1.5 s | 0.20 s | 0.15 s | 0.16 s |
+
+All 24 closes ended within 1.7 s and none passed 2.0 s. No log had a crash, a script error or a hang, and
+the scene code started in 2.7 to 3.2 s in every run. A player who left at 7 s and opened the game again
+at once saw the old game close in 0.45 s, the new screen at 1.27 s and its first picture at 10.02 s. Opened
+again 5 s later, the old game closed in 0.38 s, the new screen came at 6.59 s and its first picture at
+15.17 s.
+
+How the data was produced: `tools/native/window-stress-android.ts` and the close lines in the log of
+Creek, on phones of a device service. The host test and the Android smoke test check each rule.
+
+## Look
+
+The options draw the same picture. They differ only after the player has left.
+
+## Decision
+
+One clock for the whole close, with the times in the last row of the first table.
+
+- **The engine's own tasks stop at 0 s.** The worker drops those that have not begun. The level planner
+  asks between its parts. A texture or a model file that a worker already reads runs to its end. A task
+  that stops gives no answer, so the game sees no failed promise.
+- **The worker stays alive.** A game can pack its save in a task, and the same worker runs it. A test
+  starts such a task while a plan runs, and the save is complete. It fails when the close ends the
+  whole worker at 0 s.
+- **The close comes before waiting work.** The main script hears of it as soon as its step ends. Timers,
+  messages and frames that became due in that step run after it. No frame is drawn after the leave.
+- **The engine puts off new shaders.** When the player leaves in the first frame, the shader in hand is
+  translated to its end. The engine then treats each later one as a shader that has not arrived: its
+  objects are left out of that frame, which nobody sees. They are built once the script has heard, if a
+  capture for a save needs them.
+- **The GPU library gets two pipelines at a time.** The others wait in the host. From the leave until the
+  script has heard, the library gets none. After that they go on, because a save can need a picture. A
+  pipeline that a save asks for stands behind those that already wait, so during a load such a picture
+  can come too late. The close drops the rest when the scripts have ended, and no build starts after
+  that. The limit costs no measurable start time: in 24 rounds on a Pixel 9 the median pair ratio of
+  2 at once against no limit was 1.012 for the first picture and 1.009 for the scene ready (4 gave
+  1.005 and 1.009).
+- **One background thread ends the GPU devices.** The close hands each device to a single process-wide
+  thread of the host, named `null3d-reaper`. That thread waits inside the library until the builds that
+  the device has begun have finished, then ends the device, releases the library instance, lets go of
+  the objects that the bridge kept for its callbacks, and gives freed memory back to Android. It uses
+  no platform object and no window after the hand-off. It is the only thread that waits for a build.
+- **A device that ends with builds in work becomes lost at once.** Its waiting builds go to the lost
+  device and get the answer that the library gives on a lost device: success with an invalid pipeline.
+  The device destroy runs on the reaper thread after the last answer was delivered. A device with no
+  build in work ends at once, as before.
+- **A script that was broken off never saves.** Its step ended in the middle, so its game state can be
+  half changed. A save of that state would be worse than no save. The host starts none of its listeners,
+  timers or message handlers any more.
+- **A new opening waits for a close without a limit.** Before, it failed after a minute.
+
+Rejected: a longer time to hear. Each second more is a second that a returning player waits, and no limit
+covers every step. The longest one that we saw took 5.5 s, in Creek's own code, on a slow core of a Pixel
+9. Long steps need parts instead, and that step of Creek is shorter now.
+
+Rejected: to leave out the translation inside the GPU library and give the engine an empty pipeline. A
+picture that a save captures at that moment could then miss objects, and nothing would say so.
+
+Rejected: to open the new game while the old one still closes. Two games in one process would share the
+core's callbacks and the memory of the phone.
+
+## Consequences
+
+- `NativeHost.leave` starts the clock. `Null3dSceneView.closeHost` calls it first, on the UI thread.
+- `lifecycle.leaving()` is a question of the native host, and `checkStop` asks it in the planner. A web
+  build has an empty function there.
+- Only a script can hold a close longer: a main script or a task of the game computes in one step
+  without a call into the host. It holds the close until the step ends.
+  [D-477](D-477-android-javascriptcore-build.md) has the rules for a build of the script engine that can
+  end such a script.
+- The GPU library does not hold the close. A single pipeline build on a phone's shader compiler can
+  take longer than 1.0 s. In earlier runs the longest single builds were 6227 ms on a Pixel 9, 7815 ms
+  on a Galaxy S21 and 6867 ms on an Oppo A96, with 29 of 289, 78 of 276 and 160 of 462 counted builds
+  over 1.0 s. In the leaf and load runs of the final measuring app, 32 of 287 builds on the Pixel 9 and
+  78 of 283 on the S21 took over 1.0 s, with longest builds of 7118 ms and 11152 ms; a later load on the
+  Oppo A96 gave 160 of 462 over 1.0 s and 7056 ms. No script, UI or close thread waits for such a
+  build now: the close gives the device to the reaper thread, the one background thread that waits
+  inside the device destroy. On the S21 it waited 4.0 to 9.2 s while each close took 0.87 to 1.10 s. A
+  build over 1.0 s remains a property of the phone's shader compiler; shorter builds need engine work
+  on the heavy shaders or the shader store, and are not part of this change.
+- Ten openings of Creek failed on the Oppo A96. The phone took the GPU away again and again, and no scene
+  was complete in 300 s. The counted runs are on a Pixel 9 and a Galaxy S21. After the repair, the ten
+  counted openings closed in 0.52 to 0.99 s on the Pixel 9 and 0.71 to 1.47 s on the S21. Twenty seconds
+  after each close they held 229.7 to 244.3 MB on the Pixel 9 (limit 252.6; before 254.0 to 280.3) and
+  269 to 314 MB on the S21 (means of openings 2 to 4 and the last three 297.0 and 289.0, limit 326.7;
+  the fresh-process control of the un-repaired app, app `bb00f26a657e`, held 256 to 390 MB; no counted
+  run of the un-repaired app was made). No GPU library thread was left. Both runs
+  failed only the first-picture rule: the Pixel 9's last three openings took 15.1 s against a limit of
+  14.6 s, and the S21's 17.8 s against 16.7 s. The fresh controls grew by 1.710 and 1.069.
+

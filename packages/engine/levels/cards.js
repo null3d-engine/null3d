@@ -7,8 +7,10 @@
 // The triangles sort by rank, so each lower level keeps a leading share of them and draws the base
 // mesh's own vertices.
 //
-// The module reads plain arrays and imports nothing, so the asset tool runs it in Node on a glTF
+// The module reads plain arrays and imports only its stop, so the asset tool runs it in Node on a glTF
 // file's accessors, and the engine runs it on a job worker on a mesh made in code.
+
+import { checkStop, STOP_STEPS } from './level-stop.js';
 
 /** The fewest cards that a mesh thins. */
 export const CARD_MIN = 16;
@@ -135,6 +137,7 @@ export function findCards(positions, indices) {
 		return root;
 	};
 	for (let t = 0; t < triangleCount; t++) {
+		if (t % STOP_STEPS === 0) checkStop();
 		const a = find(/** @type {number} */ (place[/** @type {number} */ (indices[t * 3])]));
 		const b = find(/** @type {number} */ (place[/** @type {number} */ (indices[t * 3 + 1])]));
 		const c = find(/** @type {number} */ (place[/** @type {number} */ (indices[t * 3 + 2])]));
@@ -144,6 +147,7 @@ export function findCards(positions, indices) {
 	/** @type {Map<number, number[]>} */
 	const pieces = new Map();
 	for (let t = 0; t < triangleCount; t++) {
+		if (t % STOP_STEPS === 0) checkStop();
 		const root = find(/** @type {number} */ (place[/** @type {number} */ (indices[t * 3])]));
 		const piece = pieces.get(root);
 		if (piece) piece.push(t);
@@ -153,7 +157,9 @@ export function findCards(positions, indices) {
 	const cards = [];
 	/** @type {number[]} */
 	const fixed = [];
+	let seen = 0;
 	for (const triangles of pieces.values()) {
+		if (seen++ % STOP_STEPS === 0) checkStop();
 		const vertices = new Set();
 		const corners = new Set();
 		for (const t of triangles)
@@ -428,6 +434,7 @@ export function rankPoints(points, count) {
 	let current = first;
 	let reach2 = Infinity;
 	for (let r = 0; r < count; r++) {
+		if (r % STOP_STEPS === 0) checkStop();
 		order[r] = current;
 		ranked[current] = 1;
 		distance[current] = 0;
@@ -534,6 +541,7 @@ export function planCards(positions, indices, options = {}) {
 	);
 	const totalArea = areas.reduce((sum, area) => sum + area, 0);
 
+	checkStop();
 	const vertexCount = positions.length / 3;
 	const record = new Float32Array(vertexCount * 4);
 	for (let v = 0; v < vertexCount; v++) record.set(positions.subarray(v * 3, v * 3 + 3), v * 4);
@@ -551,6 +559,7 @@ export function planCards(positions, indices, options = {}) {
 	const areaEnds = new Float64Array(cards.length);
 	let cumulativeArea = 0;
 	order.forEach((c, r) => {
+		if (r % STOP_STEPS === 0) checkStop();
 		const card = /** @type {Card} */ (cards[c]);
 		// Straight out from the crown's middle through the card's middle.
 		const away = card.middle.map((v, k) => v - /** @type {number} */ (centre[k]));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "build_queue.h"
 #include "platform.h"
 #include "window_surface.h"
 
@@ -7,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -388,7 +390,21 @@ public:
 	Bridge& operator=(const Bridge&) = delete;
 
 	bool Initialize(std::string* error);
+	// Gives the window's surface back. The next bridge draws to the same window, so this comes before
+	// the rest of the end. The GPU says no word to the script from here on.
+	void ReleaseWindow();
+	// Hands every device that still lives and the library to the process-wide reaper thread. The script
+	// thread never waits for a device end. A second call, also from the destructor, does nothing more.
 	void Stop();
+	// Tells the reaper that the script context is gone, so no script-side GPU call can run any more.
+	void ScriptContextReleased();
+	// Waits until ScriptContextReleased. Called on the reaper thread.
+	void WaitForContextRelease();
+	// True once Stop has handed the bridge to the reaper.
+	bool handedOff() const;
+	// Hands one device handle that still has builds in work to the reaper: it is destroyed after the
+	// script context is gone. Used by a device that is destroyed while its builds run.
+	void RetireEndingHandle(WGPUDevice handle);
 	void ProcessEvents();
 
 	Platform& platform() { return platform_; }
@@ -396,6 +412,16 @@ public:
 	WindowSurface& window_surface() { return window_surface_; }
 	void KeepAlive(std::shared_ptr<void> box);
 	void SetDefer(std::function<bool(const std::function<void()>&)> defer);
+	// Sets the question whether the app ends, which a script that waits for the GPU asks. Call it before
+	// that script starts. Its wait then stops at once, so the script can save, and the stop of the
+	// bridge waits for the window instead.
+	void SetMustEnd(std::function<bool()> must_end) { must_end_ = std::move(must_end); }
+	// Sets the question whether the library may get more pipeline builds now. Without it, it always may.
+	void SetBuildsMayStart(std::function<bool()> may) { builds_may_start_ = std::move(may); }
+	bool BuildsMayStart() const { return !builds_may_start_ || builds_may_start_(); }
+	// Remembers a new device, so that the end of the bridge reaches it.
+	void AddDevice(const std::shared_ptr<Device>& device);
+	std::vector<std::shared_ptr<Device>> LiveDevices() const;
 	// Waits for the canvas device's submitted work before presenting, for hold-mode captures
 	// whose single software frame takes longer to render than the deferred present takes to run.
 	// Disabling clears the flag for a later live drawing on the same bridge.
@@ -448,12 +474,23 @@ private:
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
 	WindowSurface window_surface_{*this};
+	// Guards the hand-off to the reaper and the context-release signal. The reaper reads the signal.
+	std::mutex stop_mutex_;
+	std::mutex state_mutex_;
+	std::condition_variable state_cv_;
+	bool stop_entered_ = false;
+	std::atomic<bool> handed_off_{false};
+	bool context_released_ = false;
 	std::mutex boxes_mutex_;
 	std::vector<std::shared_ptr<void>> boxes_;
 	mutable std::mutex present_mutex_;
 	std::weak_ptr<CanvasContext> pending_present_;
 	std::function<bool(const std::function<void()>&)> defer_;
 	std::function<void()> present_task_;
+	std::function<bool()> must_end_;
+	std::function<bool()> builds_may_start_;
+	// Only the script's thread touches these.
+	std::vector<std::weak_ptr<Device>> devices_;
 	bool present_scheduled_ = false;
 	bool present_after_work_ = false;
 	uint64_t submit_serial_ = 0;
@@ -537,6 +574,18 @@ public:
 	void NotifyLost(WGPUDeviceLostReason reason, const std::string& message);
 	void NotifyError(WGPUErrorType type, const std::string& message);
 	void Destroy();
+	// Drops the builds that wait, and tells the script nothing more.
+	void Silence();
+	// Hands waiting pipeline builds to the library, as far as the bridge and the queue allow.
+	void StartBuilds();
+	// Notes that the library has answered a build (script thread, devices that are not silenced).
+	void BuildAnswered();
+	// Destroys the device after the last build's answer was delivered, when a destroy waited for it.
+	void AfterBuildAnswer();
+	// Ends this device on the reaper thread: destroys it there and lets its builds answer on that thread.
+	void EndOnReaper();
+	bool silenced() const { return silenced_.load(std::memory_order_acquire); }
+	const BuildQueue& builds() const { return builds_; }
 
 	std::shared_ptr<Buffer> CreateBuffer(const BufferDescriptor& descriptor, std::string* error);
 	std::shared_ptr<Texture> CreateTexture(const TextureDescriptor& descriptor, std::string* error);
@@ -587,6 +636,7 @@ public:
 
 private:
 	void SubmitHandles(const WGPUCommandBuffer* handles, size_t count, bool any_commands);
+	void AddBuild(std::function<void()> build);
 
 	std::shared_ptr<Bridge> bridge_;
 	std::shared_ptr<Adapter> adapter_;
@@ -597,6 +647,14 @@ private:
 	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
 	std::shared_ptr<QueueWorkDoneChannel> work_done_;
+	BuildQueue builds_;
+	// Keeps the device while builds wait, as a build that runs does. The end of the bridge lets go.
+	std::shared_ptr<Device> held_by_builds_;
+	// Set by Silence at a close: no handler runs and the reaper owns the device's end.
+	std::atomic<bool> silenced_{false};
+	// Script thread only. A destroy that waits for the builds handed over to answer.
+	bool destroy_pending_ = false;
+	bool destroyed_ = false;
 	mutable std::mutex handler_mutex_;
 	LostHandler lost_handler_;
 	ErrorHandler error_handler_;
