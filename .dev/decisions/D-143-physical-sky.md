@@ -117,7 +117,7 @@ change to the physical sky and back, a camera move and fresh settings.
 Figures:
 
 - Node's V8 on the built single web core: 7 x 500 `setBackgroundSource` calls with Creek's
-  background values and a new time each call. The median was 0.091 ms a call before and 0.010 ms
+  background values and a new time each call. The median was 0.088 to 0.091 ms a call before and 0.010 ms
   after. With a still time: 0.088 ms before and 0.00013 ms after. With `physicalSky` on: 0.000049 ms
   in both builds.
 - Chrome, production web build, M5 Max, Creek at Low. `setBackgroundSource` took 0.106 ms a frame
