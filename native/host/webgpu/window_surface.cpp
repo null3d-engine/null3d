@@ -55,7 +55,6 @@ bool WindowSurface::IsStale() const {
 }
 
 bool WindowSurface::Destroy() {
-	if (surface_ != nullptr || releasing()) system_.EndWorkForStop();
 	Release();
 	const bool destroyed = WaitUntilDestroyed(kWorkWait);
 	ForgetReleased();

@@ -151,39 +151,6 @@ at once saw the old game close in 0.45 s, the new screen at 1.27 s and its first
 again 5 s later, the old game closed in 0.38 s, the new screen came at 6.59 s and its first picture at
 15.17 s.
 
-### A stop during a load after a lost GPU
-
-On 21 December the real too-heavy path ran on a Galaxy Tab A9+ (Adreno 619). With the first app
-(`reopen22.apk`, `487cf3f69cee`), a normal Low start with no extra options lost the GPU at 10:38:05 and
-recovered at the lowest quality level. The first frame came at 10:38:28 and Creek posted `too-heavy` at
-10:38:42 while the load was still active (texture-upload 41 of 42, pipelines 36 of 54). The close heard
-of its end after 3 ms and its save ended after 25 ms; the step "the GPU to give the window back" then
-took 2001 ms and logged `[error] the window surface was not destroyed when the WebGPU bridge stopped`,
-and the close ended after 2287 ms. The 2.0 s wait was `WindowSurface::Destroy` waiting for its queue-work
-mark behind GPU work on the recovered, live device: the old surface had already been released during
-recovery and the new device had presented 6 frames. Any stop with a long GPU queue could meet it, not
-only one after a loss. On the Android 16 emulator a simulated loss and recovery closed in 152 ms when
-idle and 270 ms during recovery, with 0 ms in the window step, and a too-heavy stop without a loss
-closed in 155 ms.
-
-The repair ends queued GPU work on the silenced live devices before the surface release, and releases
-the window once at a stop. The release mark then completes without waiting behind abandoned work; the
-fault remains only when the surface is really still held. The window test `CheckStopAbandonsQueuedWork`
-fails without the repair and passes with it. With the fixed app (`reopen23.apk`, `a498dd6fc89d`) on the
-same tablet, the post-recovery idle BACK close in the High steady run heard in 119 ms, spent 1190 ms in
-the window step and 0 ms in the device step, and ended after 1786 ms with no fault line. The Low
-too-heavy-during-load stop heard in 26 ms, saved in 40 ms, spent 1 ms in the window step and 1 ms in
-the device step, and ended after 426 ms with no fault line.
-
-With the fixed measuring app (`gap-reopen23.apk`, `8c376a66ccc2`) the five leaves kept their rule. On
-the Pixel 9 the closes took 0.67, 0.45, 0.52, 0.54 and 2.12 s; the fifth heard after 1.658 s. Closes
-1 and 2 held 220.8 MB and closes 4 and 5 held 224.0 MB, against a limit of 242.9. On the S21 the
-closes took 1.16, 1.00, 0.94, 0.80 and 0.91 s; closes 4 and 5 held 262.3 MB against 281.7, and the
-purged rule gave 266.6 against 276.8. No GPU library thread was left on either phone. Three runs of
-the fixed reopen app (`reopen23.apk`, `a498dd6fc89d`) on the Pixel 9 closed all 24 cases in 0.04 to
-0.98 s, none passed 2.0 s, with no crash, script error or hang, and the scene code started usual in
-every run.
-
 How the data was produced: `tools/native/window-stress-android.ts` and the close lines in the log of
 Creek, on phones of a device service. The host test and the Android smoke test check each rule.
 
@@ -223,10 +190,6 @@ One clock for the whole close, with the times in the last row of the first table
   device and get the answer that the library gives on a lost device: success with an invalid pipeline.
   The device destroy runs on the reaper thread after the last answer was delivered. A device with no
   build in work ends at once, as before.
-- **A stop ends the GPU work it abandons before the window goes back.** It forces the silenced live
-  devices lost before it releases the window surface, so the release mark does not sit behind queued
-  uploads and pipeline builds. The fault for an undestroyed surface stays for a surface that is really
-  held.
 - **A script that was broken off never saves.** Its step ended in the middle, so its game state can be
   half changed. A save of that state would be worse than no save. The host starts none of its listeners,
   timers or message handlers any more.

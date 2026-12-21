@@ -52,9 +52,6 @@ public:
 	int window_frame = 0;
 	// True when a configuration freed images that the GPU still drew to.
 	bool freed_in_use = false;
-	// True while the GPU has work queued that only a stop abandons.
-	bool queued_work = false;
-	int stop_ends = 0;
 
 	uint64_t WindowGeneration() const override { return generation; }
 
@@ -97,15 +94,9 @@ public:
 		++work_waits;
 		// A GPU that hangs must not hold the script for long.
 		Check(limit >= milliseconds(0) && limit <= milliseconds(2000), "a wait has no short limit");
-		if (queued_work || mark->reached) return mark->reached;
+		if (mark->reached) return true;
 		End(1, true);
 		return mark->reached;
-	}
-
-	void EndWorkForStop() override {
-		++stop_ends;
-		queued_work = false;
-		End(frames, true);
 	}
 
 	// The GPU ends submissions. The call that sees it destroys what they used, or leaves that to the
@@ -319,21 +310,6 @@ void CheckRefusals() {
 	Check(window.RefusalIsLasting(start + std::chrono::seconds(186)), "a lasting refusal is no fault");
 }
 
-void CheckStopAbandonsQueuedWork() {
-	FakeSystem system;
-	WindowSurface window(system);
-	Draw(system, window, "before a stop");
-	// Many frames are queued ahead of the release, and they end only when the stop abandons them.
-	system.frames = 40;
-	system.queued_work = true;
-	Check(window.Destroy(), "a stop waited behind GPU work that it abandons");
-	Check(system.stop_ends == 1, "the stop did not end the queued GPU work once");
-	Check(window.current() == nullptr && !window.releasing(), "the surface stayed after a stop");
-	WindowSurface next(system);
-	Draw(system, next, "for the next owner after a stop");
-	Check(!system.refused, "the old surface still held the window after a stop");
-}
-
 void CheckGate() {
 	WindowGate gate;
 	const uint64_t first = gate.generation();
@@ -436,7 +412,6 @@ int main() {
 	CheckStaleSurface();
 	CheckMissingWindow();
 	CheckRefusals();
-	CheckStopAbandonsQueuedWork();
 	CheckGate();
 	if (g_failures > 0) return 1;
 	std::printf("the window keeps to one surface at a time\n");
