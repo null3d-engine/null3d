@@ -446,12 +446,17 @@ export class Governor {
 	/**
 	 * Starts in the lowest quality tier, as a page's switch or the chooser asked. `restoreLow` and
 	 * `restoreHigh` are the render scale's range that the exit gives back, in thousandths. A page
-	 * that started in the tier keeps it while the governor is off.
+	 * that started in the tier keeps it while the governor is off. A new start after a GPU loss takes
+	 * the tier the same way. Where the governor had entered it already, the trial of that entry ends.
 	 */
 	startLowest(restoreLow: number, restoreHigh: number): void {
-		if (this.lowest) return;
-		this.lowest = true;
 		this.pinned = true;
+		if (this.lowest) {
+			this.state[LOWERED_AT] = -1;
+			this.state[LOWERED_TIER] = 0;
+			return;
+		}
+		this.lowest = true;
 		this.lowestLow = restoreLow;
 		this.lowestHigh = restoreHigh;
 		this.low = Math.min(this.low, LOWEST_FLOOR);

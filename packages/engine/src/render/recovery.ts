@@ -1,21 +1,29 @@
 // Keeps a thread drawing through GPU losses. When the browser takes the GPU away, the thread makes a
 // new renderer on the same canvas, tells the sketch thread to record a frame that creates every GPU
-// object again, and starts a new loop. After too many losses in a short time, or when no new device
-// starts, it stops and reports the loss. Hold mode draws one frame on one device, so there a loss
-// is reported at once. A page that the browser keeps in its back/forward cache gives its GPU back
-// the same way, and takes a new one when it shows again, without counting a loss.
+// object again, and starts a new loop. The loss rule says at which quality level, and when the losses
+// have to end: then, or when no new device starts, the thread stops and reports the loss. Hold mode
+// draws one frame on one device, so there a loss is reported at once. A page that the browser keeps
+// in its back/forward cache gives its GPU back the same way, and takes a new one when it shows again,
+// without counting a loss.
 
 import { messageOf } from '../errors/message';
 import { type CanvasHolder, releaseCanvas } from '../gpu/canvas-release';
+import type { Completion } from '../gpu/completion';
 import { Slot } from '../shared/control';
+import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { nextFrameTaken } from './loop';
+import { LossRule, type LostDevice, workedLong } from './loss-rule';
 
 /**
- * What recovery needs of a renderer: its loss signal, a simulated loss, and its canvas and GPU
- * objects to release.
+ * What recovery needs of a renderer: its loss signal, a proof that it finished its frames, a
+ * simulated loss, and its canvas and GPU objects to release.
  */
 export interface Recoverable extends CanvasHolder {
 	readonly lost: Promise<string>;
+	/** Knows how long the GPU had each of its latest frames. */
+	readonly completions?: Pick<Completion, 'longestUnproved'> | undefined;
+	/** True once the GPU has finished the frames so far, false when it was lost before that. */
+	finished(): Promise<boolean>;
 	simulateLoss(): void;
 }
 
@@ -26,14 +34,53 @@ interface Loop {
 	drawHeld?(): Promise<void>;
 }
 
-/** Losses within one window that the engine recovers from; the next one within it is reported. */
-export const MAX_RECOVERIES = 2;
-export const RECOVERY_WINDOW_MS = 60_000;
+/** The time now in ms, on a clock that the page and its workers share. */
+const wallMs = () => performance.timeOrigin + performance.now();
+
+/** Resolves at this thread's next animation frame, which comes only while the page shows. */
+const animationFrame = () =>
+	new Promise<void>((resolve) => {
+		requestAnimationFrame(() => resolve());
+	});
+
+/** What the present renderer's device has done so far, which the rule judges at its loss. */
+interface Deeds {
+	/** True once the loop gave it a frame. */
+	sent: boolean;
+	/** When it finished its first frame, on the wall clock. */
+	finishedAt: number | undefined;
+	/** True while a proof of a finished frame is under way. */
+	proving: boolean;
+	/** The page's count of returns at the latest finished frame, or -1 before the first. */
+	returns: number;
+	/** True when the app hears `ready` at its first finished frame, as after a loss. */
+	announce: boolean;
+}
+
+const noDeeds = (announce: boolean): Deeds => ({
+	sent: false,
+	finishedAt: undefined,
+	proving: false,
+	returns: -1,
+	announce,
+});
+
+// The times that `Drawing` keeps in a typed array, by index, as a fraction in a property allocates.
+/** When the loop last gave the GPU a frame. */
+const LAST_SHOWN = 0;
+/** When it last gave the GPU a frame before the latest return of the player. */
+const BEFORE_RETURN = 1;
 
 /** A renderer and its loop, replaced after each loss the engine recovers from. */
 export class Drawing<R extends Recoverable> {
 	private loop: Loop;
-	private losses: number[] = [];
+	private readonly rule = new LossRule();
+	private deeds = noDeeds(false);
+	private readonly times = new Float64Array(2);
+	/** The page's count of returns at the latest frame. */
+	private returns = 0;
+	/** Every loss so far, also those that the rule does not count. */
+	private losses = 0;
 	private stopped = false;
 	/** The renderer that holds the canvas and has not been destroyed, if any. */
 	private live: R | undefined;
@@ -41,25 +88,62 @@ export class Drawing<R extends Recoverable> {
 	private recovering: Promise<void> | undefined;
 	/** True while the page sits in the back/forward cache, with no renderer. */
 	private released = false;
+	/** Ends a recovery's wait for the player. */
+	private endWait: (() => void) | undefined;
 
 	/**
 	 * Starts drawing with `renderer`. `create` makes a replacement on the same canvas, `run` starts a
-	 * loop with a renderer, and `fail` hears the reason when the engine gives up. Without
+	 * loop with a renderer, and `fail` hears the reason and the facts when the engine gives up. Without
 	 * `recovers`, the first loss is reported at once. `release` frees what the renderers shared,
-	 * once drawing stops.
+	 * once drawing stops. `changed` hears `lost` at each loss that a live engine meets, and `ready`
+	 * once the GPU has finished a replacement's first frame. The loop calls `shown` at each frame
+	 * that it gives to the GPU.
 	 */
 	constructor(
 		public renderer: R,
 		private readonly create: () => Promise<R>,
-		private readonly run: (renderer: R) => Loop,
+		private readonly run: (renderer: R, shown: (at: number) => void) => Loop,
 		private readonly slots: Int32Array,
-		private readonly fail: (reason: string) => void,
+		private readonly fail: (reason: string, facts: LossFacts) => void,
 		private readonly recovers = true,
 		private readonly release?: () => void,
+		private readonly changed?: (state: GpuState) => void,
 	) {
 		this.live = renderer;
-		this.loop = run(renderer);
+		this.loop = run(renderer, this.shown);
 		this.watch();
+	}
+
+	/**
+	 * Notes a frame that the loop gave to the GPU, at the time `at` that the loop read for the frame.
+	 * The first frame of a device, and the first after each return of the player, also asks for the
+	 * proof that the GPU finished it.
+	 */
+	private readonly shown = (at: number): void => {
+		const { deeds, times } = this;
+		const returns = Atomics.load(this.slots, Slot.Resumes);
+		if (returns !== this.returns) {
+			this.returns = returns;
+			times[BEFORE_RETURN] = times[LAST_SHOWN] as number;
+		}
+		times[LAST_SHOWN] = at;
+		deeds.sent = true;
+		if (deeds.proving || deeds.returns === returns) return;
+		if (this.recovers) this.prove(deeds);
+	};
+
+	/** Asks the GPU for the proof, and notes it when it comes from the renderer that still draws. */
+	private prove(deeds: Deeds): void {
+		const returns = Atomics.load(this.slots, Slot.Resumes);
+		deeds.proving = true;
+		void this.renderer.finished().then((alive) => {
+			deeds.proving = false;
+			if (!alive || deeds !== this.deeds || this.stopped) return;
+			deeds.returns = returns;
+			if (deeds.finishedAt !== undefined) return;
+			deeds.finishedAt = wallMs();
+			if (deeds.announce) this.changed?.('ready');
+		});
 	}
 
 	private watch(): void {
@@ -79,47 +163,113 @@ export class Drawing<R extends Recoverable> {
 	 * and the stop releases it.
 	 */
 	private async recover(reason: string): Promise<void> {
+		const { slots, deeds, rule } = this;
+		const at = wallMs();
+		const hidden = Atomics.load(slots, Slot.Hidden) !== 0;
+		const away = hidden || deeds.returns !== Atomics.load(slots, Slot.Resumes);
+		const worked = hidden ? undefined : this.worked();
+		this.losses++;
+		const facts = { losses: this.losses, milliseconds: worked };
 		this.loop.stop();
-		// Releases the old device's canvas setup before a new device configures the canvas.
 		this.live = undefined;
+		// Before the old device goes, which can hold the thread up until its pipelines are built, and
+		// before the count below, so the app can save even at the loss that ends the engine.
+		if (this.recovers) this.changed?.('lost');
+		// Releases the old device's canvas setup before a new device configures the canvas.
 		this.renderer.destroy();
 		if (!this.recovers) {
-			this.fail(`${reason}, in hold mode, which draws on one device only`);
+			this.fail(`${reason}, in hold mode, which draws on one device only`, {
+				cause: 'lost',
+				...facts,
+			});
 			return;
 		}
-		const now = performance.now();
-		this.losses = this.losses.filter((at) => now - at < RECOVERY_WINDOW_MS);
-		this.losses.push(now);
-		if (this.losses.length > MAX_RECOVERIES) {
-			this.fail(`${reason}, and the GPU was lost ${this.losses.length} times within a minute`);
+		// A handler on this thread can stop the engine. No stop waits for this recovery yet, so it must
+		// not make a renderer that nothing would release.
+		if (this.stopped) return;
+		const raised = Atomics.exchange(slots, Slot.LevelRaisedAt, 0);
+		const lowered = rule.lowest;
+		const device: LostDevice = {
+			at,
+			sent: deeds.sent,
+			finishedAt: deeds.finishedAt,
+			away,
+			raisedAt: raised === 0 ? undefined : at - ((Math.trunc(at) - raised) | 0),
+			worked,
+		};
+		const next = rule.next(device);
+		// A first loss can have any cause. One after a start at the lowest level, behind long work, has
+		// the scene as its cause, also where the browser then refuses a new device.
+		const cause = lowered && workedLong(device) ? 'too-heavy' : 'lost';
+		if (next === 'end') {
+			this.fail(`${reason}, and the GPU ${rule.lossDetail(facts.losses)}`, {
+				cause,
+				...facts,
+			});
 			return;
 		}
-		if (await this.restart(reason))
+		Atomics.store(slots, Slot.LossLevel, next === 'same' ? 0 : rule.fixed ? 2 : 1);
+		await this.playerBack();
+		if (this.stopped || this.released) return;
+		if (await this.restart(reason, { cause, ...facts }))
 			console.warn(
-				`null3D: the browser took the GPU away (${reason}); the engine started a new device.`,
+				`null3D: the browser took the GPU away (${reason}); the engine started a new device${next === 'lowest' ? ' for the lowest quality level' : ''}.`,
 			);
+	}
+
+	/**
+	 * The longest time, in ms, that the lost GPU had a frame without a proof that it finished it. A
+	 * frame from before the player's latest return does not count: a phone that slept makes it old.
+	 */
+	private worked(): number | undefined {
+		const { times } = this;
+		const back = this.returns === Atomics.load(this.slots, Slot.Resumes);
+		return this.renderer.completions?.longestUnproved(
+			performance.now(),
+			times[back ? BEFORE_RETURN : LAST_SHOWN] as number,
+		);
+	}
+
+	/**
+	 * Resolves once the page shows, at once when it does already, or when a stop or the page's way
+	 * into the back/forward cache ends the wait. A device lost again and again behind another app
+	 * would otherwise start again unseen, without end.
+	 */
+	private async playerBack(): Promise<void> {
+		if (Atomics.load(this.slots, Slot.Hidden) === 0) return;
+		let waiting = true;
+		const ended = new Promise<void>((resolve) => {
+			this.endWait = () => {
+				waiting = false;
+				resolve();
+			};
+		});
+		while (waiting && Atomics.load(this.slots, Slot.Hidden) !== 0)
+			await Promise.race([animationFrame(), ended]);
+		this.endWait = undefined;
 	}
 
 	/**
 	 * Makes a new renderer on the canvas, tells the sketch thread to create every GPU object again,
 	 * and starts a new loop. Returns false when the engine stopped meanwhile, or when no device
-	 * started, which `reason` explains to the page.
+	 * started, which `reason` and `facts` explain to the page.
 	 */
-	private async restart(reason: string): Promise<boolean> {
+	private async restart(reason: string, facts: LossFacts): Promise<boolean> {
 		try {
 			this.renderer = await this.create();
 		} catch (error) {
-			this.fail(`${reason}, and no new GPU device started: ${messageOf(error)}`);
+			this.fail(`${reason}, and no new GPU device started: ${messageOf(error)}`, facts);
 			return false;
 		}
 		this.live = this.renderer;
+		this.deeds = noDeeds(true);
 		if (this.stopped) return false;
 		// The new device has built no pipeline, so its first frame counts as a first frame again: it
 		// waits for its pipelines, and it draws at the asked render scale with every pass. The sketch
 		// thread reads the epoch first, so this comes before it.
 		Atomics.store(this.slots, Slot.PipelinesBuilt, 0);
 		Atomics.add(this.slots, Slot.GpuEpoch, 1);
-		this.loop = this.run(this.renderer);
+		this.loop = this.run(this.renderer, this.shown);
 		this.watch();
 		return true;
 	}
@@ -135,12 +285,21 @@ export class Drawing<R extends Recoverable> {
 	/**
 	 * Gives the GPU back while the page sits in the browser's back/forward cache: stops the loop and
 	 * destroys the renderer, with its textures, buffers and device. A small device then has the
-	 * room for the next page. Hold mode, and a drawing that recovers from a loss or has stopped, keep
-	 * what they have.
+	 * room for the next page. Hold mode, and a drawing that makes a new device or has stopped, keep
+	 * what they have. A recovery that waits for the player ends here: it holds no device, and the
+	 * page's return makes one.
 	 */
 	enterPageCache(): void {
-		if (!this.recovers || this.stopped || this.released || this.recovering) return;
+		if (!this.recovers || this.stopped || this.released) return;
+		if (this.endWait) {
+			this.released = true;
+			this.endWait();
+			return;
+		}
+		if (this.recovering) return;
 		this.released = true;
+		// The return is no loss, so it keeps the level that the sketch has by now.
+		Atomics.store(this.slots, Slot.LossLevel, 0);
 		this.loop.stop();
 		this.live = undefined;
 		this.renderer.destroy();
@@ -153,9 +312,10 @@ export class Drawing<R extends Recoverable> {
 	leavePageCache(): Promise<void> {
 		if (!this.released || this.stopped) return Promise.resolve();
 		this.released = false;
-		this.recovering = this.restart('the page came back from the back/forward cache').then(
-			() => undefined,
-		);
+		this.recovering = this.restart('the page came back from the back/forward cache', {
+			cause: 'lost',
+			losses: this.losses,
+		}).then(() => undefined);
 		void this.recovering.finally(() => {
 			this.recovering = undefined;
 		});
@@ -175,6 +335,7 @@ export class Drawing<R extends Recoverable> {
 	async stop(): Promise<void> {
 		this.stopped = true;
 		this.loop.stop();
+		this.endWait?.();
 		if (this.recovering) await this.recovering;
 		const live = this.live;
 		this.live = undefined;

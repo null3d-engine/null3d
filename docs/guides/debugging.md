@@ -223,7 +223,7 @@ It also saves the errors and warnings that the page logged, with their stacks, i
 
 Show the stats overlay with `createEngine({ stats: true })`, `engine.stats(true)`, the `?stats` switch, or `debug.stats(true)` from the sketch. `debug.frameStats()` gives the sketch the engine's figures, and `engine.measure(seconds)` measures the running engine from the page. Both work in production builds too. [Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures) lists the figures and shows an example, and the [performance guide](performance.md) explains the numbers.
 
-To test a page's handling of a lost GPU, call `engine.simulateGpuLoss()`. The engine starts a new GPU device and draws the whole scene again, as it does after a real loss. The `gpuLosses` figure of `engine.measure()` counts the losses that the engine carried on after since it started, the simulated ones included.
+To test a page's handling of a lost GPU, call `engine.simulateGpuLoss()`. The engine starts a new GPU device and draws the whole scene again, as it does after a real loss. The [`onGpuChange`](loading-screens.md#when-the-gpu-goes-away) handlers of the page and the sketch hear both steps. The `gpuLosses` figure of `engine.measure()` counts the losses that the engine carried on after since it started, the simulated ones included.
 
 ## The in-page inspector
 

@@ -12,7 +12,7 @@ import {
 import type { Demo } from '../demos';
 import type { HudGroup } from './controls';
 import { createDrivePad } from './drive-pad';
-import { friendlyFailure, lowQualityHref } from './failure-text';
+import { friendlyFailure, lowQualityHref, TOO_HEAVY_TEXT } from './failure-text';
 import { createHud } from './hud';
 import {
 	bytesOf,
@@ -313,6 +313,11 @@ export async function startDemo({
 				loader.work(at.done, at.total);
 			return;
 		}
+		if (type === 'too-heavy') {
+			loader.fail(TOO_HEAVY_TEXT);
+			if (hud) hud.hidden = true;
+			return;
+		}
 		for (const reader of pageReaders) reader(type, data);
 		if (!engine) {
 			if (early.push([type, data]) > MAX_EARLY_MESSAGES) early.shift();
@@ -363,6 +368,11 @@ export async function startDemo({
 	// draws, so the missing part would otherwise be a mystery.
 	engine.onFailure((error) => {
 		if (error.code === 'E1307') console.warn(`null3D: ${error.message}`);
+		// The picture stands still from here on, so the overlay comes back to say why.
+		if (error.code === 'E1302' && !signal?.aborted) {
+			showFailure(error);
+			if (hud) hud.hidden = true;
+		}
 	});
 	if (choices) showChoices(engine, demo, choices, started);
 	// One message handler for the page: the engine gives the messages that a sketch sent before the

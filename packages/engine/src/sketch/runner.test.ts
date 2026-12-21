@@ -513,6 +513,8 @@ interface FakeDrawing {
 	overwritten?: number[];
 	refreshHz?: number;
 	loadedHz?: number;
+	/** How many of the next frames lose their GPU, which a new device then replaces. */
+	losses?: number;
 	/** The refresh rate that the meter reads once the thread takes a frame that draws nothing. */
 	emptyHz?: number;
 	/** Called with each preset that the page hears of, so a test can change the drawn rate. */
@@ -546,7 +548,15 @@ function drawFrames(
 		}
 		const published = Atomics.load(slots, Slot.FramesPublished);
 		if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) return;
-		Atomics.store(slots, Slot.PipelinesBuilt, published);
+		if (drawing.losses) {
+			drawing.losses--;
+			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.add(slots, Slot.GpuEpoch, 1);
+		}
+		// A frame that was recorded for a device that is gone is taken, and reports nothing.
+		const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (published & 1));
+		if (epoch === Atomics.load(slots, Slot.GpuEpoch))
+			Atomics.store(slots, Slot.PipelinesBuilt, published);
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);
@@ -2744,6 +2754,47 @@ describe('SketchRunner', () => {
 		);
 		stopDrawing();
 		expect(drawing.overwritten).toEqual([]);
+	});
+
+	it('records the scene again when the GPU is lost while the setup waits for its pipelines', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16, losses: 2 };
+		const { calls, control, stopDrawing } = await start(
+			async ({ scene }) => {
+				await scene.warmUp();
+				return {};
+			},
+			undefined,
+			{ drawing },
+		);
+		stopDrawing();
+		expect(Atomics.load(control.slots, Slot.GpuEpoch)).toBe(2);
+		// One frame for each lost device, and one for the device that stayed.
+		expect(calls.filter(([name]) => name === 'recordFrame')).toHaveLength(3);
+	});
+
+	it('ends a scene swap whose first picture lost the GPU', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+		const { runner, control, stopDrawing } = await start(() => ({}), undefined, { drawing });
+		try {
+			Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+			await runner.swap(
+				defineSketch(() => ({})),
+				'http://localhost/swapped.ts',
+				undefined,
+				{
+					stage: (stage) => {
+						if (stage === 'first-frame') drawing.losses = 1;
+					},
+				},
+			);
+			const { slots } = control;
+			expect(Atomics.load(slots, Slot.GpuEpoch)).toBe(1);
+			expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(
+				Atomics.load(slots, Slot.FramesPublished),
+			);
+		} finally {
+			stopDrawing();
+		}
 	});
 
 	it('records no frame of the loop while warm-ups that the setup did not wait for record', async () => {

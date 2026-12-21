@@ -6,6 +6,7 @@
 
 import { controlViews, Slot } from '../shared/control';
 import { encodeFrame } from '../shared/frame-image';
+import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { ImageTable, receiveImages } from '../shared/images';
 import type { Tier } from '../shared/tier';
 import type { SketchRunner } from '../sketch/runner';
@@ -42,18 +43,20 @@ export interface DrawingSetup extends RendererOptions, FramePacing {
 	 * a capture first asks for it, and a GPU loss ends the hold instead of starting a new device.
 	 */
 	hold?: boolean;
-	/** Hears the reason when the engine stops drawing after GPU losses. */
-	fail: (reason: string) => void;
+	/** Hears the reason when the engine stops drawing after GPU losses, and what is known of them. */
+	fail: (reason: string, facts: LossFacts) => void;
+	/** Hears when the GPU went away, and when the first frame after that is on the screen. */
+	gpuChanged?: (state: GpuState) => void;
 	/**
 	 * Hears an error that ended the frame loop. Without it the error goes on to the thread's error
 	 * handler, which in a worker tells the page that the worker failed.
 	 */
 	fault?: LoopFault;
 	/**
-	 * Runs after each frame that this thread presents, once the frame's labels are in place: the
-	 * page moves its label elements there when it draws.
+	 * Runs after each frame that this thread presents, once the frame's labels are in place, with the
+	 * time that the frame's figure reads: the page moves its label elements there when it draws.
 	 */
-	presented?: () => void;
+	presented?: (at: number) => void;
 	/**
 	 * The port through which the sketch thread sends texture images, when another thread runs it.
 	 * Wake messages go back to the sketch thread through it.
@@ -91,12 +94,19 @@ export async function startDrawing(
 			setup.listBuilds?.(list);
 		});
 	const options = { ...setup, imageTable, early, listBuilds };
-	const run = (renderer: Renderer) =>
-		hold
-			? new HoldLoop(slots, renderer, metrics, presented)
+	const run = (renderer: Renderer, shown: (at: number) => void) => {
+		const both = presented
+			? (at: number) => {
+					presented(at);
+					shown(at);
+				}
+			: shown;
+		return hold
+			? new HoldLoop(slots, renderer, metrics, both)
 			: sketch
-				? runDirectLoop(sketch, renderer, control, metrics, setup, fault, presented)
-				: runRenderLoop(renderer, control, metrics, setup, setup.imagePort, fault, presented);
+				? runDirectLoop(sketch, renderer, control, metrics, setup, fault, both)
+				: runRenderLoop(renderer, control, metrics, setup, setup.imagePort, fault, both);
+	};
 	let renderer: Renderer;
 	try {
 		renderer = await make(canvas, options);
@@ -107,7 +117,16 @@ export async function startDrawing(
 	// so the sketch thread sends its images only once the renderer exists.
 	receiving?.();
 	const create = () => make(canvas, listed ? { ...options, listBuilds: undefined } : options);
-	return new Drawing(renderer, create, run, slots, setup.fail, !hold, () => imageTable.clear());
+	return new Drawing(
+		renderer,
+		create,
+		run,
+		slots,
+		setup.fail,
+		!hold,
+		() => imageTable.clear(),
+		setup.gpuChanged,
+	);
 }
 
 /**

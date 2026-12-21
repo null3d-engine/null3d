@@ -99,6 +99,8 @@ async function started(
 		sketchError: () => {},
 		failure: (error, endsStart) => failures.push([error, endsStart]),
 		quality: () => {},
+		gpuLost: () => {},
+		gpuChange: () => {},
 		stats: () => {},
 		labelSlot: () => {},
 		jobsWanted: () => {},
@@ -125,6 +127,8 @@ function unstarted(role = 'render') {
 		sketchError: () => {},
 		failure: (error, endsStart) => failures.push([error, endsStart]),
 		quality: () => {},
+		gpuLost: () => {},
+		gpuChange: () => {},
 		stats: () => {},
 		labelSlot: () => {},
 		jobsWanted: () => {},
@@ -200,6 +204,8 @@ test('a job worker of another build ends the start once, through the failure han
 		failure: (error: EngineError, endsStart?: boolean, endsHold?: boolean) =>
 			failures.push([error, endsStart, endsHold]),
 		quality: () => {},
+		gpuLost: () => {},
+		gpuChange: () => {},
 		stats: () => {},
 		labelSlot: () => {},
 		jobsWanted: () => {},
@@ -416,6 +422,8 @@ function unwatched() {
 			sketchError: () => {},
 			failure: (error: EngineError) => failures.push(error),
 			quality: () => {},
+			gpuLost: () => {},
+			gpuChange: () => {},
 			stats: () => {},
 			labelSlot: () => {},
 			jobsWanted: () => {},
@@ -607,6 +615,8 @@ test('a loop that fails before the worker is ready fails the start', async () =>
 		sketchError: () => {},
 		failure: (error) => failures.push(error),
 		quality: () => {},
+		gpuLost: () => {},
+		gpuChange: () => {},
 		stats: () => {},
 		labelSlot: () => {},
 		jobsWanted: () => {},
@@ -614,4 +624,23 @@ test('a loop that fails before the worker is ready fails the start', async () =>
 	fake.reply({ type: 'fault', role: 'sketch', message: 'Unable to create texture' });
 	await expect(engineWorker.ready()).rejects.toThrow('Unable to create texture');
 	expect(failures).toEqual([]);
+});
+
+test('a lost GPU reaches the page with the thread, the reason and the facts', () => {
+	const fake = fakeWorker();
+	const lost: unknown[] = [];
+	new EngineWorker(fake.worker, 'render', SCRIPT, {
+		sketchMessage: () => {},
+		sketchError: () => {},
+		failure: () => {},
+		quality: () => {},
+		gpuLost: (...told) => lost.push(told),
+		gpuChange: () => {},
+		stats: () => {},
+		labelSlot: () => {},
+		jobsWanted: () => {},
+	});
+	const facts = { cause: 'too-heavy', losses: 2, milliseconds: 2030 } as const;
+	fake.reply({ type: 'lost', role: 'render', reason: 'GPU hang', facts });
+	expect(lost).toEqual([['the render worker', 'GPU hang', facts]]);
 });
