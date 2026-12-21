@@ -985,9 +985,13 @@ fn assert_copies_start_from_first_values(effect: &EffectOutput, names: &[&str]) 
                                 || constants.get(set) == Some(&value.as_str())
                         })
                 };
+                let set_lines: Vec<&&str> = before
+                    .iter()
+                    .filter(|line| line.starts_with(&head))
+                    .collect();
                 assert!(
-                    before.iter().any(sets),
-                    "{host}: the run sets `{name}` to {value} before it calls the effect\n{}",
+                    set_lines.len() == 1 && sets(set_lines[0]),
+                    "{host}: the run sets `{name}` once, to {value}, before it calls the effect\n{}",
                     before.join("\n")
                 );
             }
@@ -1006,6 +1010,30 @@ fn each_copy_of_an_effect_starts_from_the_first_values_of_its_private_variables(
         &compile(COUNTER),
         &["calls", "grain", "tint", "weights"],
     );
+}
+
+/// The preprocessor skips all Unicode white space before a line's `#`. Text copied from a web page
+/// can start a line with a no-break space, and a vertical tab is white space too. A define selects
+/// the first of two first values in a block whose lines start with such white space.
+#[test]
+fn a_preprocessor_line_after_white_space_selects_the_first_value_in_each_copy() {
+    for lead in ['\u{a0}', '\u{b}', '\u{3000}'] {
+        let source = format!(
+            "#define SOFT
+{lead}#ifdef SOFT
+var<private> n: f32 = 1.0;
+{lead}#else
+var<private> n: f32 = 3.0;
+{lead}#endif
+
+fn effect(input: EffectInput) -> vec4f {{
+    n += 1.0;
+    return input.color * n;
+}}
+"
+        );
+        assert_copies_start_from_first_values(&compile(&source), &["n"]);
+    }
 }
 
 /// The run function of an effect's piece takes the input and the slot as `input` and `slot`. An

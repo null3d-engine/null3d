@@ -277,6 +277,31 @@ fn effect(input: EffectInput) -> vec4f {{
     }
 }
 
+/// The loader of an effect's piece reads the uniform block at a slot with a function of the host,
+/// and the run takes the host's input type. The build gives the prefix to each name that the effect
+/// declares, in the loader too, so an effect's function of the reader's name would take its place
+/// in each joined copy.
+#[test]
+fn a_name_of_a_hosts_item_that_the_glue_uses_names_the_effects_line() {
+    let problem = only_problem(
+        "struct Uniforms { gain: f32 }
+fn effect_value_at(slot: u32, part: u32) -> vec4f {
+    return vec4f(0.25);
+}
+
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * uniforms.gain;
+}
+",
+    );
+    assert_eq!(problem.line, Some(2), "{problem:?}");
+    assert!(
+        problem.message.contains("`effect_value_at`"),
+        "{}",
+        problem.message
+    );
+}
+
 #[test]
 fn effects_and_curves_import_from_the_shader_library() {
     let grain = "#import null3d::noise::{random2}

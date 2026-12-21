@@ -36,6 +36,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after each copy of an effect sets its private variables first | not applicable | 0 |
 | Files whose bytes differ after the private variables are set in a function of their own and each WebGL2 function numbers its helper arrays | not applicable | 0 |
 | Files whose bytes differ after the copied preprocessor lines skip comments and a joined effect's clash shows at its line | not applicable | 0 |
+| Files whose bytes differ after the preprocessor lines count after any white space and an effect cannot take a host item's name | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -49,7 +50,9 @@ The next row compares the set at 11da30d44 with the set after the change of the 
 
 The row of the function that sets the private variables compares the set at f3ba98386 with the set after the two changes that it names. That build also compiled all 106 entries again, and all 7,904 files are byte-identical. No file of the set holds an effect's piece. Each of the 2,164 files with a helper array names only `_n3d_array1`, so no count of a function changes.
 
-The last row compares the set at 70d1a6412 with the set after the two changes that it names. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+The next row compares the set at 70d1a6412 with the set after the two changes that it names. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+
+The last row compares the set at a24ec8aa4 with the set after the two changes that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
 ## Look
 
@@ -139,7 +142,13 @@ Lines in the run itself would then set the slot number in place of a constant `s
 
 The piece's build adds the uniforms' loader, the function that sets the variables and the run after the effect's WGSL. An effect that declares one of their names gets an error at its own line. Before, the build failed on a name declared twice, at a line past the end of the file.
 
+The loader also calls the host's function that reads the uniform block at a slot, and the run takes the host's input type. The build gives the prefix to each name that the effect declares, in the loader too. So a function of the effect with the reader's name took the reader's place in each joined copy, with no error. A pass of its own read the real block.
+
+An effect that declares a name of a host's item that the added WGSL uses now gets the same error at its own line. A unit test checks that the added WGSL uses no other item of the two hosts.
+
 The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them: with spaces after `#` too, and with the comments taken out. So a line inside a comment selects nothing, and a comment after a line stays out of its copy. The build's own scanner of WGSL finds the comments, and it nests block comments as WGSL does.
+
+The preprocessor skips all Unicode white space before a line's `#`, such as a no-break space or a vertical tab. Text copied from a web page can start a line with a no-break space. The scanner skips only ASCII white space and keeps other white space as tokens. So a line counts when its tokens before `#` hold only white space, and the scan skips the same characters as the preprocessor.
 
 The preprocessor reads each `#define` of the file before it reads the blocks, and it has no `#undef`. So a `#define` after a declaration selects the declaration and its line in the same way.
 
@@ -158,6 +167,10 @@ The test checks that the joined shader holds each variable once. It also checks 
 A second join test gives an effect's names the names of the run's parameters. One effect has a private variable that starts from a constant `slot`, and a private variable `input`. Another has a private variable `slot` beside its uniforms. A variable of the first is in a block that opens with a space after `#`, and a `#define` after the block selects it.
 
 When the run sets the variables itself, the first effect does not compile. Without its variable `input`, the run sets the slot number in place of 3. With the old reading of the preprocessor lines, the variable that the block leaves out gets a line with no condition. The effect then does not compile.
+
+A third join test starts the lines of a block with a no-break space, a vertical tab or an ideographic space. A `#define` selects the first of two first values. The join tests also check that the run sets each variable once.
+
+Without the change, the function that sets the variables sets this one to both values, the second last. So each copy starts from the second value, and the test fails.
 
 A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module.
 

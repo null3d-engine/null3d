@@ -39,6 +39,12 @@ const EFFECT_START: &str = "effect_piece_start";
 /// The private global that holds an effect's uniforms in its piece.
 const UNIFORMS_GLOBAL: &str = "uniforms";
 
+/// The host's items that the glue of an effect's piece names: the run's input type, and the
+/// function that reads the uniform block at a slot. The build gives the prefix to each name that
+/// the effect declares, in the glue too, so an item of the effect with such a name would take the
+/// place of the host's item.
+pub(crate) const HOST_ITEMS: [&str; 2] = ["EffectInput", uniforms::EFFECT_PIECE_VALUE];
+
 /// One build of a piece: the items it adds to the host's build of the same target, by target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -279,8 +285,11 @@ fn conditional(line: &str) -> Option<Conditional> {
 
 /// The preprocessor's lines of `source` that open a conditional block, start another branch of
 /// one or close one, each with the place of its `#`, its text and what it does. The preprocessor
-/// reads its lines with the comments taken out, so a line counts when the first of its `tokens`
-/// is `#`, and its text ends at its last token, before a comment.
+/// reads its lines with the comments taken out, and skips all Unicode white space before a line's
+/// `#`, as `char::is_whitespace` reads it. The scanner skips only ASCII white space and keeps
+/// other white space, such as a no-break space or a vertical tab, as tokens. So a line counts when
+/// each of its `tokens` before a `#` holds only white space, and its text ends at its last token,
+/// before a comment.
 fn conditional_lines<'a>(
     source: &'a str,
     tokens: &[Token<'a>],
@@ -291,8 +300,12 @@ fn conditional_lines<'a>(
         index == 0 || source[end(&tokens[index - 1])..tokens[index].start].contains('\n')
     };
     let mut found = Vec::new();
+    // Whether each token before the current one on its line holds only white space.
+    let mut blank_before = false;
     for (index, token) in tokens.iter().enumerate() {
-        if token.text != "#" || !starts_line(index) {
+        let leads = starts_line(index) || blank_before;
+        blank_before = leads && token.text.chars().all(char::is_whitespace);
+        if token.text != "#" || !leads {
             continue;
         }
         let last = (index + 1..tokens.len())
@@ -663,6 +676,43 @@ fn effect(input: EffectInput) -> vec4f {
     }
 
     #[test]
+    fn the_glue_names_only_the_listed_items_of_the_hosts() {
+        let source = "struct Uniforms { gain: f32 }\nvar<private> n: f32 = 1.0;\nfn effect(input: EffectInput) -> vec4f {\n    n += uniforms.gain;\n    return input.color * n;\n}\n";
+        let found = uniforms::read(
+            &crate::scan::tokenize(source),
+            source,
+            "e.wgsl",
+            0,
+            uniforms::Owner::Effect,
+        )
+        .expect("the uniforms are valid")
+        .expect("the effect has uniforms");
+        let glue = effect_glue(source, Some(&found.piece_loader));
+        let tokens = crate::scan::tokenize(&glue);
+        let own = declared_names(&tokens);
+        let hosts: HashSet<&str> = [
+            include_str!("../wgsl/effect_group.wgsl"),
+            include_str!("../wgsl/final.wgsl"),
+        ]
+        .into_iter()
+        .flat_map(|host| declared_names(&crate::scan::tokenize(host)))
+        .collect();
+        // Each name of the glue but a field after `.` that a host declares and the glue does not.
+        let mut named: Vec<&str> = tokens
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index == 0 || tokens[index - 1].text != ".")
+            .map(|(_, token)| token.text)
+            .filter(|name| hosts.contains(name) && !own.contains(name))
+            .collect();
+        named.sort_unstable();
+        named.dedup();
+        let mut listed = HOST_ITEMS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(named, listed, "{glue}");
+    }
+
+    #[test]
     fn the_run_starts_each_private_variable_where_a_pass_of_its_own_starts() {
         let source = "/* The preprocessor reads no line inside a comment:
 /* a nested comment */
@@ -727,6 +777,30 @@ fn effect(input: EffectInput) -> vec4f {
         );
         let plain = "fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n";
         assert!(!effect_glue(plain, None).contains(EFFECT_START));
+    }
+
+    #[test]
+    fn a_preprocessor_line_counts_after_each_white_space_that_the_preprocessor_skips() {
+        let source = |lead: char| {
+            format!(
+                "#define SOFT\n{lead}#ifdef SOFT\nvar<private> n: f32 = 1.0;\n{lead}#else\nvar<private> n: f32 = 3.0;\n{lead}#endif\n"
+            )
+        };
+        let selected =
+            "#ifdef SOFT\n    n = 1.0;\n#endif\n#ifdef SOFT\n#else\n    n = 3.0;\n#endif\n";
+        let leads: Vec<char> = (char::MIN..=char::MAX)
+            .filter(|c| c.is_whitespace())
+            .collect();
+        assert!(leads.contains(&'\u{a0}') && leads.contains(&'\u{b}'));
+        for lead in leads {
+            assert_eq!(private_resets(&source(lead)), selected, "{lead:?}");
+        }
+        // The preprocessor does not skip a left-to-right mark, which WGSL reads as blank space,
+        // so such a line is not one of the preprocessor's lines.
+        assert_eq!(
+            private_resets(&source('\u{200e}')),
+            "    n = 1.0;\n    n = 3.0;\n"
+        );
     }
 
     #[test]

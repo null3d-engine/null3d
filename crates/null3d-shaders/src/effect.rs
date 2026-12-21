@@ -242,9 +242,17 @@ fn source_problems(
 }
 
 /// A problem for each name that an effect's WGSL declares where `glue`, the WGSL that its piece's
-/// build adds after it, declares the same name.
+/// build adds after it, uses the same name: for an item that the glue declares, or for one of the
+/// host's items.
 fn glue_clashes(effect: &EffectSource, glue: &str) -> Vec<Problem> {
-    let glue_names = pieces::declared_names(&tokenize(glue));
+    let glue_tokens = tokenize(glue);
+    let mut glue_names = pieces::declared_names(&glue_tokens);
+    glue_names.extend(
+        glue_tokens
+            .iter()
+            .map(|token| token.text)
+            .filter(|name| pieces::HOST_ITEMS.contains(name)),
+    );
     let tokens = tokenize(&effect.source);
     pieces::declarations(&tokens)
         .filter(|name| glue_names.contains(name.text))
@@ -253,7 +261,7 @@ fn glue_clashes(effect: &EffectSource, glue: &str) -> Vec<Problem> {
                 &effect.path,
                 Some(locate(&effect.source, &effect.source, name.start)),
                 format!(
-                    "the build adds an item named `{}` to an effect that joins other effects in one pass, so the effect's WGSL cannot declare that name. Give the item another name.",
+                    "the build adds WGSL that uses the name `{}` to an effect that joins other effects in one pass, so the effect's WGSL cannot declare that name. Give the item another name.",
                     name.text
                 ),
             )
