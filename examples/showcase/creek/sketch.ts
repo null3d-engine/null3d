@@ -44,6 +44,7 @@ import {
 	type Shot,
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
+import { watchCrawl } from '../../lib/crawl';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { inTurns, pauses } from '../../lib/procedural';
 import { reportLoading } from '../../lib/progress';
@@ -737,9 +738,11 @@ export default defineSketch(async (ctx) => {
 	controls.fitShadows();
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
+	const crawl = watchCrawl(ctx, () => page.post('too-heavy', {}));
 
 	return {
 		onUpdate(dt) {
+			crawl(dt);
 			const t = time.now;
 			// The address's gust goes in before the field steps, so the frame that draws carries it
 			// and the readers see its settings at once.

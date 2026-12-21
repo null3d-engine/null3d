@@ -13,6 +13,7 @@
 // The docs address, the message's form and the mark live in engine-error-core.ts, which code that
 // may not load the fixes, such as a simulation's math, throws its errors from.
 
+import type { GpuLoss } from '../shared/gpu-state';
 import { DOCS_BASE, ENGINE_ERROR, messageFor } from './engine-error-core';
 import type { ErrorCode, ErrorFixes } from './fixes';
 
@@ -105,13 +106,19 @@ export class EngineError extends Error {
 	readonly code: ErrorCode;
 	/** The docs page for this code. */
 	readonly docs: string;
+	/**
+	 * Why the engine ended after a lost GPU. Only an E1302 that stopped a running engine has it, and
+	 * one without it says nothing about the scene.
+	 */
+	readonly gpu?: GpuLoss;
 
-	constructor(code: ErrorCode, detail: string, loadFix = true) {
+	constructor(code: ErrorCode, detail: string, loadFix = true, gpu?: GpuLoss) {
 		const fix = thread[FIXES]?.[code];
 		super(messageFor(code, detail, fix));
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
+		if (gpu) this.gpu = gpu;
 		// A message without the text of the fixes waits for the file, which loads now. A signal
 		// that a page never reports, such as a promise that a stop settles, passes false so that a
 		// page which throws nothing downloads no fixes.

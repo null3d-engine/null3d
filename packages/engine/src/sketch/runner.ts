@@ -44,7 +44,7 @@ import {
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
 import { logError, logInfo, logWarn } from '../host/services/log';
 import { fetch as hostFetch } from '../host/services/network';
-import { now as hostNow, setTimeout } from '../host/services/timers';
+import { now as hostNow, setTimeout, timeOrigin } from '../host/services/timers';
 import { url as hostUrl, isUrl } from '../host/services/url';
 import type { EngineCapabilities } from '../page/engine';
 import type {
@@ -66,6 +66,7 @@ import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
+	lowestTierSettings,
 	presetSettings,
 	presetValue,
 	type QualityPreset,
@@ -110,6 +111,7 @@ import {
 	writeInputEvent,
 } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
+import { type GpuState, GpuWatch } from '../shared/gpu-state';
 import { startHelperWorkers, stopHelperWorkers } from '../shared/helper-workers';
 import {
 	type BuildsAsker,
@@ -649,17 +651,24 @@ function lazyCache(
 }
 
 /**
- * Resolves once a control slot holds frame `target` or a later one, or once the engine stops. It waits without
- * blocking the thread, and checks the slot on a timer where the control block is not shared memory.
+ * Resolves once a control slot holds frame `target` or a later one, or once the engine stops. With
+ * `epoch`, it also ends once another GPU device than that one draws. It waits without blocking the
+ * thread, and checks the slot on a timer where the control block is not shared memory.
  * A start's steps wait this way, so each wait also checks the slot again after a short time, in case
  * the browser missed the wake.
  */
-async function reached(slots: Int32Array, slot: number, target: number): Promise<void> {
+async function reached(
+	slots: Int32Array,
+	slot: number,
+	target: number,
+	epoch?: number,
+): Promise<void> {
 	const shared =
 		typeof SharedArrayBuffer !== 'undefined' && slots.buffer instanceof SharedArrayBuffer;
 	for (;;) {
 		const value = Atomics.load(slots, slot);
 		if (frameReached(value, target) || Atomics.load(slots, Slot.Running) === 0) return;
+		if (epoch !== undefined && Atomics.load(slots, Slot.GpuEpoch) !== epoch) return;
 		if (shared) {
 			const change = slotChangeOrRecheck(slots, slot, value);
 			if (change) await change;
@@ -714,6 +723,7 @@ export async function runPipelined(
 export class SketchRunner {
 	private readonly messageHandlers = new Set<(type: string, data: unknown) => void>();
 	private readonly preferenceHandlers = new Set<() => void>();
+	private readonly gpuWatch = new GpuWatch((error) => this.report(error));
 	/** The motion preference as the sketch last saw it. */
 	private reducedMotion: number;
 	private callbacks: SketchCallbacks = {};
@@ -927,6 +937,10 @@ export class SketchRunner {
 	private tierChanges = 0;
 	/** The settings that the tier replaced, to give back when it leaves, or undefined outside it. */
 	private tierRestore: Partial<QualitySettings> | undefined;
+	/** The `Slot.LossLevel` that a GPU loss put the level at, or 0 while no loss holds it down. */
+	private lossLevel = 0;
+	/** The GPU epoch whose start level the sketch has taken. */
+	private levelEpoch = 0;
 	/** The budgets' count of changes when the governor last took the steps that they allow. */
 	private budgetChanges = 0;
 	/** The sketch's post-processing settings, which say whether bloom is on. */
@@ -1366,6 +1380,7 @@ export class SketchRunner {
 				},
 				resident: (group?: string, options?: ResidentOptions) => runner.residentOf(group, options),
 				settleAfter: (work: PromiseLike<unknown>) => runner.settleAfter(work),
+				onGpuChange: (handler) => this.gpuWatch.onChange(handler),
 			},
 			scene,
 			materials,
@@ -1619,7 +1634,7 @@ export class SketchRunner {
 				throw new EngineError('E1420', 'a call reached the engine after it stopped.');
 			// The setup frame is the new scene's first: wait until the thread that draws built every
 			// pipeline that it needs, so the picture is complete when the swap resolves.
-			await reached(this.sketch.control.slots, Slot.PipelinesBuilt, this.recorded.frame);
+			await this.setupFrameBuilt(this.recorded.frame);
 			this.waitingSwapFirstFrame = false;
 			this.reachFirstFrame();
 		} catch (error) {
@@ -1665,6 +1680,7 @@ export class SketchRunner {
 		this.setUp = false;
 		this.messageHandlers.clear();
 		this.preferenceHandlers.clear();
+		this.gpuWatch.clear();
 		this.quality.handlers.clear();
 		if (DEV) {
 			this.stopAddonNotes?.();
@@ -2391,7 +2407,9 @@ export class SketchRunner {
 		const { switching } = this;
 		if (switching && !this.switchEnded && (await this.drawSwitch(switching))) return;
 		const { slots } = this.sketch.control;
-		const target = this.setUp ? nextFrame(this.recorded.frame) : await this.queueSetupFrame();
+		const target = this.setUp
+			? nextFrame(this.recorded.frame)
+			: await this.setupFrameBuilt(await this.queueSetupFrame());
 		await reached(slots, Slot.PipelinesBuilt, target);
 		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
 		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
@@ -2411,6 +2429,25 @@ export class SketchRunner {
 			}
 		}
 		if (drawn) await reached(slots, Slot.FramesTaken, target);
+	}
+
+	/**
+	 * Resolves once the pipelines of the setup frame `frame` are built, with the number of the frame
+	 * that needed them. The thread that draws reports nothing for a frame of a device that was lost,
+	 * and no frame loop records another one here. So after a loss, this records the scene again for
+	 * the new device. A loss that ends the engine ends the wait with the engine's stop.
+	 */
+	private async setupFrameBuilt(frame: number): Promise<number> {
+		const { slots } = this.sketch.control;
+		for (let target = frame; ; target = await this.queueSetupFrame()) {
+			const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (target & 1));
+			await reached(slots, Slot.PipelinesBuilt, target, epoch);
+			if (
+				frameReached(Atomics.load(slots, Slot.PipelinesBuilt), target) ||
+				Atomics.load(slots, Slot.Running) === 0
+			)
+				return target;
+		}
 	}
 
 	/** True when the sketch asked for a preset of its own during the calibration's switch. */
@@ -2511,6 +2548,11 @@ export class SketchRunner {
 			return;
 		}
 		for (const handler of this.messageHandlers) handler(type, data);
+	}
+
+	/** Tells the sketch's handlers that the GPU went away, or that it draws again. */
+	gpuChanged(state: GpuState): void {
+		this.gpuWatch.change(state);
 	}
 
 	/** Swaps the shaders of the sketch's custom materials that hot updates of WGSL name. */
@@ -2941,12 +2983,17 @@ export class SketchRunner {
 		const { governor, quality } = this;
 		this.tierChanges = governor.tierChanges;
 		const { settings } = quality;
+		const { tier } = this.sketch.capabilities;
+		const { lossLevel } = this;
 		// A render-scale floor that the sketch set itself wins over the tier's, in the tier and as it
-		// leaves.
-		const ownFloor = quality.owns('minRenderScale');
+		// leaves, but not where a lost GPU needs the smaller picture.
+		const ownFloor = lossLevel === 0 && quality.owns('minRenderScale');
 		if (governor.lowest) {
 			this.tierRestore ??= tierRestoreSettings(settings);
-			const cuts = lowestTierCuts(this.sketch.capabilities.tier, settings.minRenderScale);
+			const cuts: Partial<QualitySettings> =
+				lossLevel === 0
+					? lowestTierCuts(tier, settings.minRenderScale)
+					: { ...lowestTierSettings(tier), governor: lossLevel === 1 };
 			if (ownFloor) delete cuts.minRenderScale;
 			const current = settings as unknown as Record<string, unknown>;
 			if (Object.entries(cuts).some(([name, value]) => current[name] !== value))
@@ -2960,6 +3007,15 @@ export class SketchRunner {
 		} else if (this.tierRestore) {
 			const restore = { ...this.tierRestore };
 			this.tierRestore = undefined;
+			if (lossLevel !== 0) {
+				this.lossLevel = 0;
+				// The thread that draws judges a loss soon after this raise by it.
+				Atomics.store(
+					this.sketch.control.slots,
+					Slot.LevelRaisedAt,
+					Math.trunc(timeOrigin() + hostNow()) | 0 || 1,
+				);
+			}
 			if (ownFloor) {
 				delete restore.minRenderScale;
 				restore.maxRenderScale = Math.max(
@@ -2969,6 +3025,30 @@ export class SketchRunner {
 			}
 			void quality.setGoverned(restore);
 		}
+	}
+
+	/**
+	 * Lowers the level as the thread that draws asked for a device that replaces a lost one: the lost
+	 * one never finished a frame, its pictures did not hold, or the losses repeat. The level goes below a preset and a
+	 * render scale that the page or the sketch fixed, as the game would end otherwise. The governor
+	 * runs meanwhile, so it can raise the level once; with `level` 2 it may not. Nothing is stored: a
+	 * new start takes the preset as it was (D-485).
+	 */
+	private lowerAfterLoss(level: number): void {
+		if (this.sketch.quality.lowestAllowed === false) return;
+		const { governor, quality } = this;
+		const { settings } = quality;
+		this.tierRestore = {
+			...(this.tierRestore ?? tierRestoreSettings(settings)),
+			governor: this.tierRestore?.governor ?? settings.governor,
+		};
+		governor.startLowest(
+			thousandths(settings.minRenderScale),
+			thousandths(settings.maxRenderScale),
+		);
+		this.lossLevel = level;
+		this.applyTierSettings();
+		logWarn('null3D: the GPU was lost, so the engine draws at its lowest quality level for now.');
 	}
 
 	/**
@@ -3570,6 +3650,14 @@ export class SketchRunner {
 		this.phaseStart[0] = start;
 		this.lastPhase = undefined;
 		this.readViewport();
+		// Read once for the whole frame: a device that arrives later takes the next frame, which then
+		// starts at the level that the thread that draws wrote for it.
+		const epoch = Atomics.load(slots, Slot.GpuEpoch);
+		if (epoch !== this.levelEpoch) {
+			this.levelEpoch = epoch;
+			const level = Atomics.load(slots, Slot.LossLevel);
+			if (level !== 0) this.lowerAfterLoss(level);
+		}
 		// The governor judges the frames so far before the sketch's update, which then sees the
 		// render scale of this frame, and whose change handlers hear of a shadow step.
 		// A check keeps it from judging. Turned off, as a calibration has it, it only forgets its
@@ -3685,7 +3773,6 @@ export class SketchRunner {
 		this.endPhase(Phase.Batches);
 		const width = Math.max(1, Atomics.load(slots, Slot.CanvasWidth));
 		const height = Math.max(1, Atomics.load(slots, Slot.CanvasHeight));
-		const epoch = Atomics.load(slots, Slot.GpuEpoch);
 		// Read after the epoch and before a GPU reset, which needs it. The count then covers every
 		// frame that an old device replayed, as the thread that draws skips the old device's frames
 		// that it takes later, with their releases of images.

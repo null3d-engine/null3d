@@ -21,7 +21,7 @@ export function runDirectLoop(
 	metrics: ArrayBufferLike,
 	pacing: FramePacing,
 	fault?: LoopFault,
-	presented?: () => void,
+	presented?: (at: number) => void,
 ): RenderLoop {
 	const { slots } = controlViews(control);
 	const presenter = new Presenter(slots, renderer, metrics, pacing, undefined, presented);

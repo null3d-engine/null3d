@@ -8,6 +8,7 @@ import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
 import type { WebGPUBackend } from '../gpu/webgpu/backend';
+import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
@@ -159,8 +160,8 @@ class WebGPURenderer implements Renderer {
 		return this.lossState.confirm(error);
 	}
 
-	finished(): Promise<void> {
-		return this.device.queue.onSubmittedWorkDone();
+	finished(): Promise<boolean> {
+		return deviceFinished(this.device);
 	}
 
 	drawBlank(): void {
@@ -345,8 +346,8 @@ class WebGPUSceneRenderer implements Renderer {
 		return this.lossState.confirm(error);
 	}
 
-	finished(): Promise<void> {
-		return this.device.queue.onSubmittedWorkDone();
+	finished(): Promise<boolean> {
+		return deviceFinished(this.device);
 	}
 
 	drawBlank(): void {

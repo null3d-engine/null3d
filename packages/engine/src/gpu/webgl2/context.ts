@@ -72,26 +72,34 @@ export function simulateContextLoss(gl: WebGL2RenderingContext): void {
 	setTimeout(() => lose?.restoreContext(), SIMULATED_RESTORE_MS);
 }
 
-/** Resolves when the GPU has finished every command given so far. */
-export function contextFinished(gl: WebGL2RenderingContext): Promise<void> {
+/**
+ * True once the GPU has finished every command given so far, false when the context was lost before
+ * that. A fence counts as signaled on a lost context too. So the GPU copies a known value that is not
+ * zero, and a lost context leaves the zero that the thread's own array starts with (D-485).
+ */
+export async function contextFinished(gl: WebGL2RenderingContext): Promise<boolean> {
+	const from = gl.createBuffer();
+	const to = gl.createBuffer();
+	gl.bindBuffer(gl.COPY_READ_BUFFER, from);
+	gl.bufferData(gl.COPY_READ_BUFFER, Uint32Array.of(1), gl.STATIC_DRAW);
+	gl.bindBuffer(gl.COPY_WRITE_BUFFER, to);
+	gl.bufferData(gl.COPY_WRITE_BUFFER, 4, gl.STREAM_READ);
+	gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, 4);
+	gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+	gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
 	const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 	gl.flush();
-	return new Promise((resolve) => {
-		// Checked on a timer, never waited on, so the thread stays free (hard rule 4).
-		const check = () => {
-			if (
-				fence &&
-				!gl.isContextLost() &&
-				gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED
-			) {
-				setTimeout(check, 1);
-				return;
-			}
-			if (fence && !gl.isContextLost()) gl.deleteSync(fence);
-			resolve();
-		};
-		check();
-	});
+	// Checked on a timer, never waited on, so the thread stays free (hard rule 4).
+	while (fence && !gl.isContextLost() && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED)
+		await new Promise((resolve) => setTimeout(() => resolve(undefined), 1));
+	const copied = new Uint32Array(1);
+	gl.bindBuffer(gl.COPY_READ_BUFFER, to);
+	gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, copied);
+	gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+	gl.deleteSync(fence);
+	gl.deleteBuffer(from);
+	gl.deleteBuffer(to);
+	return !gl.isContextLost() && copied[0] === 1;
 }
 
 /**

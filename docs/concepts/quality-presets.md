@@ -633,9 +633,13 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 </details>
 
+A lost GPU can start the tier too, on every device. The engine then begins again in the tier when the pictures before the loss had held for less than a minute, or when the losses repeat. It goes below a fixed preset and below `lowestTier: false`, because the other way is the end of the game. It leaves the tier as described above, and stores nothing. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) has the rules.
+
 `?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
+
+A lost GPU can start the tier too. A GPU that never finished a frame, or that went away twice before a picture held for a minute, most likely cannot draw the scene at its level. The engine then starts the new device in the tier, also below a preset or a `minRenderScale` that the page or the sketch fixed, and with `lowestTier: false`. It says so in the console, and it changes no stored choice. The governor may raise the level again when the frames have time to spare. If the GPU goes away again within a minute after that, the tier stays until the next start of the page. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) says what the page hears. `?tier=off` keeps the tier out here too.
 
 ### Settings of an add-on's feature
 

@@ -4,7 +4,12 @@
 // in any mode, so the GPU comes back and the engine must carry on drawing without a failure.
 // With ?mid-frame, which needs WebGL2 on the page's thread, the context goes away in the middle of
 // a frame that makes new render targets, and comes back after a moment. The engine must carry on
-// drawing without a failure then too.
+// drawing without a failure then too. With ?lose-first, which needs WebGPU on the page's thread, the
+// device that replaces the lost one is lost in turn, together with its first frame. The GPU has then
+// drawn nothing, so nobody may hear `ready` for it, and the next device starts at the lowest quality
+// level. With ?no-device, which needs the same, no new device starts. Each result lists what the page
+// and the sketch heard, in order: the changes of the GPU, the failure's code and the stop. Their first
+// handlers throw.
 // With ?steps, which needs the page's thread, the page records the size of each step of the pictures
 // that each device draws. ?scale then names a render scale that the sketch sets.
 // With ?cache, the GPU goes away as for the browser's back/forward cache, not as a loss. The engine
@@ -62,6 +67,35 @@ function loseInNextFramebufferCheck(): { arm(): void; fired(): boolean } {
 }
 
 /**
+ * Calls `lose` once, in the task that gives the GPU its next frame for the canvas after `arm`. The
+ * GPU can then not have finished that frame, or told of it.
+ */
+function afterNextCanvasFrame(lose: () => void): { arm(): void; fired(): boolean } {
+	const context = GPUCanvasContext.prototype;
+	const queue = GPUQueue.prototype;
+	const { getCurrentTexture } = context;
+	const { submit } = queue;
+	let state: 'idle' | 'armed' | 'drawing' | 'fired' = 'idle';
+	context.getCurrentTexture = function (this: GPUCanvasContext) {
+		if (state === 'armed') state = 'drawing';
+		return getCurrentTexture.call(this);
+	};
+	queue.submit = function (this: GPUQueue, commands: Iterable<GPUCommandBuffer>) {
+		submit.call(this, commands);
+		if (state !== 'drawing') return undefined;
+		state = 'fired';
+		queueMicrotask(lose);
+		return undefined;
+	};
+	return {
+		arm: () => {
+			state = 'armed';
+		},
+		fired: () => state === 'fired',
+	};
+}
+
+/**
  * Counts the frames that the engine draws from here on, until `enough` holds, or until a frame
  * comes when the caller gives no `enough`. After a loss the engine starts a new device first, and a
  * busy machine can take seconds over that and over each frame on a software GPU. So the page
@@ -97,12 +131,37 @@ run('gpu-loss', async () => {
 		canvas,
 		maxPixelRatio: pictures ? 1 : undefined,
 		keepTextureCopies: params.has('cache') || undefined,
-		sketch: pictures ? steps : new URL('./sketches/empty-sketch.ts', import.meta.url),
+		sketch: pictures ? steps : new URL('./sketches/gpu-change-sketch.ts', import.meta.url),
 	});
 	let failure: EngineError | null = null;
+	/** What the page heard, in order. */
+	const heard: string[] = [];
+	const sketchHeard: { state: string; updates: number; scale: number }[] = [];
+	const sketchErrors: string[] = [];
 	engine.onFailure((error) => {
 		failure = error;
+		heard.push(error.code);
 	});
+	engine.onStop(() => heard.push('stop'));
+	engine.onGpuChange((state) => {
+		throw new Error(`the page's first handler threw at ${state}`);
+	});
+	engine.onGpuChange((state) => heard.push(state));
+	engine.onSketchMessage((name, data) => {
+		if (name === 'gpu') sketchHeard.push(data as (typeof sketchHeard)[number]);
+	});
+	engine.onSketchError((error) => sketchErrors.push(error.message));
+	/** What the page and the sketch heard before the page stops the engine. */
+	const changes = () => ({ heard: [...heard], sketchHeard: [...sketchHeard], sketchErrors });
+	/** Waits for both to hear that the GPU draws again, or for the report's time to run out. */
+	const ready = async () => {
+		const deadline = performance.now() + REPORT_MS;
+		const done = () =>
+			heard.includes('ready') && sketchHeard.some(({ state }) => state === 'ready');
+		while (!done() && performance.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		return changes();
+	};
 	// The preset check may switch the preset while play runs, and a picture's steps follow the
 	// preset. Wait for the check to end, so the pictures on both sides of the loss share one preset.
 	if (pictures) await engine.presetChecked;
@@ -114,8 +173,10 @@ run('gpu-loss', async () => {
 		// A new size makes the frame's render targets again, with new framebuffers.
 		canvas.style.width = '400px';
 		const framesAfter = await framesOf(engine);
+		const events = await ready();
 		await engine.destroy();
 		return {
+			...events,
 			mode: engine.mode,
 			tier: engine.capabilities.tier,
 			code: (failure as EngineError | null)?.code ?? null,
@@ -123,6 +184,10 @@ run('gpu-loss', async () => {
 			framesAfter,
 		};
 	}
+	const again = params.has('lose-first')
+		? afterNextCanvasFrame(() => engine.simulateGpuLoss())
+		: undefined;
+	if (params.has('no-device')) navigator.gpu.requestAdapter = async () => null;
 	if (params.has('simulate')) {
 		let cachedFrames: number | null = null;
 		if (params.has('cache')) {
@@ -130,26 +195,34 @@ run('gpu-loss', async () => {
 			cachedFrames = (await engine.measure(CACHED_SECONDS)).frames;
 			window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
 		} else engine.simulateGpuLoss();
+		again?.arm();
 		// Stopping clears the canvas with a one-pixel picture, so with ?steps the wait ends once the
 		// new device drew a picture of its own, which is its first.
 		const framesAfter = pictures
 			? await framesOf(engine, () => pictures.length > 1, FIRST_PICTURE_DOUBLINGS)
 			: await framesOf(engine);
+		// The sketch that records its steps tells the page nothing.
+		const events = pictures ? changes() : await ready();
 		await engine.destroy();
 		return {
+			...events,
 			mode: engine.mode,
 			tier: engine.capabilities.tier,
-			code: failure,
+			code: (failure as EngineError | null)?.code ?? null,
+			gpu: (failure as EngineError | null)?.gpu,
+			lostFirst: again?.fired(),
 			framesAfter,
 			cachedFrames,
 			pictures,
 		};
 	}
-	canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+	if (params.has('no-device')) engine.simulateGpuLoss();
+	else canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
 	const deadline = performance.now() + REPORT_MS;
 	while (!failure && performance.now() < deadline)
 		await new Promise((resolve) => setTimeout(resolve, 100));
+	const events = changes();
 	await engine.destroy();
-	const code = (failure as EngineError | null)?.code ?? null;
-	return { mode: engine.mode, tier: engine.capabilities.tier, code };
+	const { code = null, gpu } = (failure ?? {}) as Partial<EngineError>;
+	return { ...events, mode: engine.mode, tier: engine.capabilities.tier, code, gpu };
 });

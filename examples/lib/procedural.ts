@@ -2,6 +2,7 @@
 // a height-field terrain and rough rocks. Every generator takes a seed, so a scene draws the same
 // on every run and its held frames stay the same. The generators run once, in a sketch's setup.
 import type { MeshArrays, SketchContext, Texture } from '@null3d/engine';
+import { now, setTimeout } from '@null3d/engine/host/services/timers';
 
 /** Long work in parts. It stops after each part, so other work can have a turn between two parts. */
 export type Parts<T> = Generator<void, T, void>;
@@ -22,12 +23,12 @@ const SLICE = 50;
  * loop a turn when the work since the last turn took a whole slice, and nothing before that.
  */
 export function pauses(): () => Promise<void> | undefined {
-	let end = performance.now() + SLICE;
+	let end = now() + SLICE;
 	return () => {
-		if (performance.now() < end) return undefined;
+		if (now() < end) return undefined;
 		// A timer gives every other task a turn. In an app, a message to a port of its own does not.
-		return new Promise<void>((resolve) => setTimeout(resolve, 0)).then(() => {
-			end = performance.now() + SLICE;
+		return new Promise<void>((resolve) => setTimeout(() => resolve(), 0)).then(() => {
+			end = now() + SLICE;
 		});
 	};
 }

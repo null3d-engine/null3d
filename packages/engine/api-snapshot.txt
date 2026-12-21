@@ -601,6 +601,7 @@ export interface Engine {
 	measure(seconds: number, options?: MeasureOptions): Promise<FrameMetrics>;
 	readonly mode: EngineMode;
 	onFailure(handler: (error: EngineError) => void): () => void;
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 	onSketchError(handler: (error: Error) => void): () => void;
 	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
 	onStop(handler: () => void): () => void;
@@ -639,11 +640,12 @@ export interface EngineCapabilities {
 export type EngineDebugView = (typeof ENGINE_DEBUG_VIEWS)[number];
 
 export declare class EngineError extends Error {
-	constructor(code: ErrorCode, detail: string, loadFix?: boolean);
+	constructor(code: ErrorCode, detail: string, loadFix?: boolean, gpu?: GpuLoss);
 	static [Symbol.hasInstance](value: unknown): value is EngineError;
 	get [ENGINE_ERROR](): true;
 	readonly code: ErrorCode;
 	readonly docs: string;
+	readonly gpu?: GpuLoss;
 }
 
 export interface EngineLabels {
@@ -1128,10 +1130,20 @@ export interface GltfExtensionPrimitive {
 	readonly mode: number;
 }
 
+export interface GpuLoss {
+	cause: 'lost' | 'too-heavy';
+	losses: number;
+	milliseconds?: number;
+	preset: QualityPreset;
+	renderScale: number;
+}
+
 export interface GpuPassStats {
 	ms: Percentiles;
 	name: string;
 }
+
+export type GpuState = 'lost' | 'ready';
 
 export interface GradingSettings {
 	gain?: readonly [number, number, number];
@@ -2830,6 +2842,7 @@ export interface SketchEngine {
 	readonly capabilities: EngineCapabilities;
 	readonly firstFrame: Promise<void>;
 	readonly held: boolean;
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	settleAfter(work: PromiseLike<unknown>): void;
 	readonly viewport: SketchViewport;

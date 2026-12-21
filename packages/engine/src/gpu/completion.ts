@@ -41,6 +41,13 @@ const RECENT_FRAME_TIMES = 8;
  */
 const MAX_DOUBLINGS = 3;
 
+/**
+ * A lost GPU can end its frames with a report that they are finished, and the news of the loss comes
+ * with the next work that it gets, after whatever kept the thread busy. So a frame counts as proved
+ * only when the GPU took a later frame and was alive for this long after that, in ms.
+ */
+const LOSS_NEWS_MS = 1000;
+
 // The completion times that `InFlight` keeps, by index, in ms.
 /** The latest completion, or -1 before the first. */
 const LAST_DONE = 0;
@@ -53,6 +60,8 @@ const GIVEN_UP = 2;
 class InFlight {
 	private readonly submitted = new Float64Array(SLOTS);
 	private readonly frames = new Uint32Array(SLOTS);
+	/** When the browser reported each frame as finished, or -1 before that. */
+	private readonly done = new Float64Array(SLOTS).fill(-1);
 	/** For each tracked frame, the count of frames submitted up to it. */
 	private readonly submits = new Float64Array(SLOTS);
 	/** Completion times, in a typed array, as a fraction in a property would allocate. */
@@ -83,6 +92,7 @@ class InFlight {
 		const slot = this.head % SLOTS;
 		this.submitted[slot] = hostNow();
 		this.frames[slot] = frame;
+		this.done[slot] = -1;
 		this.submits[slot] = this.submitCount;
 		this.head++;
 		return true;
@@ -153,8 +163,9 @@ class InFlight {
 		const interval = (now - lastDone) / (submits - this.lastSubmits);
 		const recorded = lastDone >= 0;
 		for (let k = 0; k < done; k++, this.tail++) {
-			if (!recorded) continue;
 			const slot = this.tail % SLOTS;
+			this.done[slot] = now;
+			if (!recorded) continue;
 			this.recorder.begin(this.frames[slot] as number);
 			this.recorder.interval(interval);
 			this.recorder.commit(now - (this.submitted[slot] as number));
@@ -162,6 +173,29 @@ class InFlight {
 		times[LAST_DONE] = now;
 		this.lastSubmits = submits;
 		this.sinceDone = 0;
+	}
+
+	/**
+	 * The longest time, in ms, that the GPU had a frame without a proof that it finished it, seen from
+	 * a loss at `at`, or undefined when it had none. Frames given to it up to `after` are left out. A
+	 * frame without a report counts up to `seen`, when the thread last looked for one. The time holds
+	 * the frame's wait behind the one before it, so it is an upper figure.
+	 */
+	longestUnproved(at: number, after: number, seen = at): number | undefined {
+		const first = Math.max(0, this.head - SLOTS);
+		let alive = -1;
+		for (let k = first; k < this.head; k++) {
+			const submitted = this.submitted[k % SLOTS] as number;
+			if (submitted < at - LOSS_NEWS_MS) alive = submitted;
+		}
+		let longest: number | undefined;
+		for (let k = first; k < this.head; k++) {
+			const submitted = this.submitted[k % SLOTS] as number;
+			const done = this.done[k % SLOTS] as number;
+			if (submitted <= after || (done >= 0 && done < alive)) continue;
+			longest = Math.max(longest ?? 0, (done >= 0 ? done : seen) - submitted);
+		}
+		return longest;
 	}
 
 	/**
@@ -208,12 +242,19 @@ export class QueueCompletion {
 		this.forgotten += this.frames.takeForgotten();
 		return unfinished;
 	}
+
+	/** See `InFlight.longestUnproved`. */
+	longestUnproved(at: number, after: number): number | undefined {
+		return this.frames.longestUnproved(at, after);
+	}
 }
 
 /** WebGL2: a fence after each frame, checked without waiting before the next frame is drawn. */
 export class FenceCompletion {
 	private readonly frames: InFlight;
 	private readonly fences: (WebGLSync | null)[] = new Array(SLOTS).fill(null);
+	/** When the thread last checked the fences, in a typed array, as a property would allocate. */
+	private readonly seen = new Float64Array(1);
 	private head = 0;
 	private tail = 0;
 
@@ -238,6 +279,7 @@ export class FenceCompletion {
 	 */
 	unfinished(): number {
 		const { gl } = this;
+		this.seen[0] = hostNow();
 		let done = 0;
 		while (this.tail < this.head) {
 			const slot = this.tail % SLOTS;
@@ -258,6 +300,11 @@ export class FenceCompletion {
 			this.fences[slot] = null;
 		}
 		return unfinished;
+	}
+
+	/** See `InFlight.longestUnproved`. */
+	longestUnproved(at: number, after: number): number | undefined {
+		return this.frames.longestUnproved(at, after, this.seen[0]);
 	}
 }
 

@@ -108,11 +108,12 @@ for (const tier of ['webgpu', 'webgl2'] as const)
 		test(`a scene draws through the engine on ${tier}, ${mode.name}`, async ({ page }) => {
 			expectFrames(await openScene(page, switches), tier);
 		});
-		// The image shows that the engine drew the whole scene again on the new device.
+		// The image shows that the engine drew the whole scene again on the new device. A loss in the
+		// first minute starts at the lowest quality tier, which ?tier=off keeps away from the picture.
 		test(`a scene draws again on a new device after the GPU is lost on ${tier}, ${mode.name}`, async ({
 			page,
 		}, testInfo) => {
-			const result = await openScene(page, `${switches}&lose-gpu`);
+			const result = await openScene(page, `${switches}&lose-gpu&tier=off`);
 			expectFrames(result, tier);
 			expect(result.capabilities.tier).toBe(tier);
 			const run = borrowedRun(manifestRun('scene', tier, mode.name), 'scene-after-gpu-loss');
