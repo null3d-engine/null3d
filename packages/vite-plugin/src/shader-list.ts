@@ -337,6 +337,20 @@ export function shaderMarkersModule(
 	return `export const LISTED_PERMUTATIONS: readonly number[] | null = ${listed};\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = ${shipped};\n`;
 }
 
+/** The words of the generated marker module that only WebGL2 builds, in a set without WebGL2. */
+const WEBGL2_WORDS = /export const WEBGL2_PERMUTATIONS: readonly number\[\] = \[([\d, ]*)\];/;
+
+/**
+ * The permutation words that the marker module `text` of a set without WebGL2 names as WebGL2's
+ * own, or null for a set that holds both GPU paths. A project's shader list may name such a word,
+ * which a page recorded on WebGL2.
+ */
+export function webgl2OnlyWords(text: string): number[] | null {
+	const words = WEBGL2_WORDS.exec(text)?.[1];
+	if (words === undefined) return null;
+	return words === '' ? [] : words.split(', ').map(Number);
+}
+
 /** A node of the module's syntax tree, as far as the narrowing reads it. */
 interface Node {
 	readonly type: string;

@@ -122,6 +122,7 @@ import {
 	targetOfModule,
 	UNLISTED_MODULE,
 	UnlistedWords,
+	webgl2OnlyWords,
 	wordText,
 } from './shader-list.ts';
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
@@ -1012,6 +1013,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				nativeState.root = config.root;
 				nativeState.sketchPath = resolve(config.root, nativeState.options.sketch);
 				nativeState.define = config.define;
+				nativeState.resolveAlias = config.resolve.alias;
 				nativeState.resolveConditions = config.resolve.conditions;
 				nativeState.resolveDedupe = config.resolve.dedupe;
 			}
@@ -1779,12 +1781,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const file = id.split('?')[0] ?? id;
 			// The engine names a missing word as one that the list lacks, and the list to record.
 			const name = file.slice(file.lastIndexOf('/') + 1);
-			if (
-				(shaderList !== undefined || !shipped.glsl) &&
+			const markers =
 				LISTED_MODULE.test(name) &&
 				inShaderSet(dirname(file)) &&
-				code.includes('LISTED_PERMUTATIONS')
-			) {
+				code.includes('LISTED_PERMUTATIONS');
+			const webgl2Words = markers ? webgl2OnlyWords(code) : null;
+			if (webgl2Words !== null) {
+				if (shipped.glsl)
+					this.error(
+						`null3D: the engine's shader set in ${dirname(file)} holds WebGPU shaders alone, and this build ships WebGL2 too. Name a whole set, or build with gpuPaths: ['webgpu'].`,
+					);
+				for (const word of webgl2Words) holdWord(heldWords, word);
+			}
+			if (markers && (shaderList !== undefined || !shipped.glsl)) {
 				// The engine reads the shipped paths from the same module. A set that predates the
 				// constant would keep both paths, so the build refuses rather than ship one silently.
 				if (!code.includes('SHIPPED_GPU_PATHS'))

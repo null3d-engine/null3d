@@ -939,6 +939,16 @@ describe("CI's workflow", () => {
 					expect.unreachable(`${name} moves ${given?.name} without the archive action`);
 	});
 
+	it("gives the app's shader set to the jobs that build an app, beside the whole set", () => {
+		expect(hands(jobNamed('build'), 'app-shaders', 'upload')).toBe(true);
+		for (const [name, job] of Object.entries(jobs)) {
+			const buildsApp = (job.steps ?? []).some(({ run }) => run?.includes('build-sketch.ts'));
+			expect(hands(job, 'app-shaders', 'download'), name).toBe(buildsApp);
+			if (buildsApp) expect(downloadsBuild(job), name).toBe(true);
+		}
+		expect(hands(jobNamed('native-android'), 'app-shaders', 'download')).toBe(true);
+	});
+
 	it('gives every job that serves the pages the compiled WGSL of every share', () => {
 		// A job that compiled the add-ons' materials itself spent minutes before its first page of
 		// them could start, past that page's limit.

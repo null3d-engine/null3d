@@ -842,6 +842,17 @@ jobs:
           mode: upload
           name: page-wasm
           paths: packages/cli/dist packages/engine/dist packages/engine/src/generated packages/sound/dist packages/splats/dist packages/terrain/dist packages/vite-plugin/dist packages/wind/dist target/shader-modules.json
+      # The shader modules that a native app is built from: the WebGPU builds alone, from the entries
+      # that the step above left in the per-entry cache. Only the native job reads them, so they are
+      # an artifact of their own.
+      - name: Write the app's shader modules
+        run: bun tools/shaders.ts --app
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: upload
+          name: app-shaders
+          paths: target/app-shaders target/app-shaders.json
 
   sketch-shaders:
     if: ${{ !inputs['jsc-bootstrap'] }}
@@ -1281,6 +1292,11 @@ jobs:
         with:
           mode: download
           name: page-wasm
+      - uses: ./.github/actions/archive
+        timeout-minutes: 5
+        with:
+          mode: download
+          name: app-shaders
       - uses: ./.github/actions/archive
         timeout-minutes: 5
         with:

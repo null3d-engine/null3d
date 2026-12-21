@@ -110,6 +110,14 @@ pub struct Shader {
     pub sky_layer_maps: bool,
 }
 
+impl Shader {
+    /// True when the build writes the shader's variants into the generated modules. A template
+    /// that an add-on completes writes none: only the add-on's build takes its variants.
+    pub(crate) fn writes_modules(&self) -> bool {
+        !self.custom_effects && !self.sky_layers
+    }
+}
+
 /// The entry points of one render pipeline.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

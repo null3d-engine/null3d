@@ -17,6 +17,7 @@ import { scaledBudget } from '../../tests/lib/run-budget.ts';
 import { hashOf } from './build-cache';
 import { fixture } from './fixture';
 import {
+	APP_SHADERS,
 	adoptModules,
 	buildEntriesShard,
 	compilerStamp,
@@ -35,6 +36,8 @@ import {
 	setIsComplete,
 	shaderLock,
 	shaderModulesFresh,
+	shaderSetAlias,
+	WEB_SHADERS,
 } from './shader-modules';
 
 /**
@@ -589,6 +592,126 @@ version = "0.2.0"
 				delete process.env.NULL3D_REQUIRE_FRESH_SHADERS;
 			}
 		});
+	});
+});
+
+describe("the app's set of shader modules", () => {
+	/**
+	 * A shader build that writes one module, into the folder that `--webgpu-only` names or into the
+	 * web's, and notes the arguments of each run that name a set.
+	 */
+	const writesSet = `#!/bin/sh
+folder=${MODULE_DIR}
+while [ $# -gt 0 ]; do
+	if [ "$1" = --webgpu-only ]; then folder="$2"; fi
+	shift
+done
+echo "$folder" >> built
+mkdir -p "$folder"
+echo "export const SET = '$folder';" > "$folder/shaders.ts"`;
+
+	/** A checkout without any shader module, whose shader build writes the set it is asked for. */
+	function emptyCheckout(): string {
+		const root = repository();
+		rmSync(join(root, MODULE_DIR, 'shaders.ts'));
+		writeFileSync(join(root, 'program-shape'), writesSet);
+		return root;
+	}
+
+	/** The folders that the checkout's shader build wrote, in order. */
+	const built = (root: string): string[] =>
+		existsSync(join(root, 'built'))
+			? readFileSync(join(root, 'built'), 'utf8').trim().split('\n')
+			: [];
+
+	const textOf = (root: string, dir: string) => readFileSync(join(root, dir, 'shaders.ts'), 'utf8');
+
+	/** Runs `run` as on a machine that builds its own modules, which a job of CI may not be. */
+	function withBuilds(run: () => void): void {
+		const demanded = process.env.NULL3D_REQUIRE_FRESH_SHADERS;
+		delete process.env.NULL3D_REQUIRE_FRESH_SHADERS;
+		try {
+			withScratchCaches(run, 0, buildsProgram);
+		} finally {
+			if (demanded !== undefined) process.env.NULL3D_REQUIRE_FRESH_SHADERS = demanded;
+		}
+	}
+
+	it('never stands for the web set, and the web set never for it', () => {
+		withBuilds(() => {
+			const root = emptyCheckout();
+			expect(ensureShaderModules(root, APP_SHADERS)).toBe(true);
+			expect(built(root)).toEqual([APP_SHADERS.dir]);
+			expect(existsSync(join(root, MODULE_DIR, 'shaders.ts'))).toBe(false);
+			// A checkout that holds the app's set alone still builds the whole set for the web.
+			expect(shaderModulesFresh(root)).toBe(false);
+			expect(ensureShaderModules(root)).toBe(true);
+			expect(built(root)).toEqual([APP_SHADERS.dir, MODULE_DIR]);
+			// Both sets stay as they are, and neither builds again.
+			for (const set of [APP_SHADERS, WEB_SHADERS]) {
+				expect(shaderModulesFresh(root, set), set.name).toBe(true);
+				expect(ensureShaderModules(root, set), set.name).toBe(false);
+				expect(textOf(root, set.dir)).toBe(`export const SET = '${set.dir}';\n`);
+			}
+			expect(built(root)).toHaveLength(2);
+		});
+	});
+
+	it('builds again when a shader changes', () => {
+		withBuilds(() => {
+			const root = emptyCheckout();
+			ensureShaderModules(root, APP_SHADERS);
+			writeFileSync(join(root, 'crates/null3d-shaders/wgsl/lit.wgsl'), 'fn other() {}\n');
+			expect(shaderModulesFresh(root, APP_SHADERS)).toBe(false);
+			expect(ensureShaderModules(root, APP_SHADERS)).toBe(true);
+			expect(built(root)).toEqual([APP_SHADERS.dir, APP_SHADERS.dir]);
+		});
+	});
+
+	it('comes from the shared cache in another checkout, each set from its own entry', () => {
+		withBuilds(() => {
+			const first = emptyCheckout();
+			ensureShaderModules(first, APP_SHADERS);
+			ensureShaderModules(first);
+			const second = emptyCheckout();
+			for (const set of [WEB_SHADERS, APP_SHADERS]) {
+				expect(ensureShaderModules(second, set), set.name).toBe(false);
+				expect(textOf(second, set.dir)).toBe(`export const SET = '${set.dir}';\n`);
+			}
+			expect(built(second)).toEqual([]);
+		});
+	});
+
+	it('names its own folder and artifact when a job that must not build lacks it', () => {
+		withScratchCaches(() => {
+			const root = repository();
+			adoptModules(root);
+			const demanded = process.env.NULL3D_REQUIRE_FRESH_SHADERS;
+			process.env.NULL3D_REQUIRE_FRESH_SHADERS = '1';
+			try {
+				expect(ensureShaderModules(root)).toBe(false);
+				expect(() => ensureShaderModules(root, APP_SHADERS)).toThrow(
+					/target\/app-shaders are not the set.*app-shaders artifact/,
+				);
+			} finally {
+				if (demanded === undefined) delete process.env.NULL3D_REQUIRE_FRESH_SHADERS;
+				else process.env.NULL3D_REQUIRE_FRESH_SHADERS = demanded;
+			}
+		});
+	});
+
+	it("takes the place of the web's modules in the engine's imports, and of no other file", () => {
+		const { find, replacement } = shaderSetAlias('/repo', APP_SHADERS);
+		const resolved = (source: string) => source.replace(find, replacement);
+		expect(resolved('./generated/shaders')).toBe('/repo/target/app-shaders/shaders');
+		expect(resolved('../../generated/shaders-environment-wgsl')).toBe(
+			'/repo/target/app-shaders/shaders-environment-wgsl',
+		);
+		expect(resolved('../generated/shader-permutations')).toBe(
+			'/repo/target/app-shaders/shader-permutations',
+		);
+		for (const other of ['../generated/gpu', '../generated/core', './shaders-wgsl-combos'])
+			expect(resolved(other)).toBe(other);
 	});
 });
 

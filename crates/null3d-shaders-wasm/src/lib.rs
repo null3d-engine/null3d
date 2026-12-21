@@ -519,6 +519,7 @@ fn inputs() -> Inputs {
         files,
         parts: BTreeMap::new(),
         only: BTreeSet::new(),
+        webgpu_only: false,
     }
 }
 
