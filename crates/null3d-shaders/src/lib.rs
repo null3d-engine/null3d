@@ -937,7 +937,8 @@ impl Compiler {
             }
         };
         if joined {
-            names::tie_locals_to_functions(&mut module);
+            names::tie_locals_to_functions(&mut module)
+                .map_err(|message| vec![Problem::in_file(path, message)])?;
         }
         let mediump = half_items.names(&module);
         let info = validate(&module, capabilities)?;

@@ -796,6 +796,55 @@ fn an_engine_function_with_a_loop_joins_once_after_another_loop() {
     assert_eq!(defined(&wgsl, &glsl, "fbm2_"), [1, 1], "{glsl}");
 }
 
+/// A variable's name in a joined build is its own name and letters that its function's name sets,
+/// so it meets no other name of its module. Before, it started with its function's name, and
+/// three pairs met: `blur`'s `h_size` and `blur_h`'s `size`; `f`'s `x` and the function `f_x`;
+/// and `g`'s `x` and the constant `g_x`. naga renamed the second of a pair in a build that held
+/// both, so a function that both effects call read two ways, and the join defined it twice.
+#[test]
+fn a_variables_name_meets_no_other_name_of_its_module() {
+    let module = |name: &str, body: &str| ModuleSource {
+        path: format!("shaders/{name}.wgsl"),
+        source: format!("#define_import_path site::{name}\n{body}"),
+    };
+    let modules = vec![
+        module(
+            "blur",
+            "fn blur(c: vec4f) -> vec4f {\n    var h_size = c * 0.5;\n    h_size = h_size + vec4f(0.125);\n    return h_size;\n}\nfn blur_h(c: vec4f) -> vec4f {\n    var size = c * 0.25;\n    size = size + vec4f(0.25);\n    return size;\n}\n",
+        ),
+        module(
+            "step",
+            "fn f(x: vec4f) -> vec4f {\n    return x * 0.5;\n}\nfn f_x(c: vec4f) -> vec4f {\n    return c + vec4f(0.375);\n}\nfn stepped(c: vec4f) -> vec4f {\n    return f_x(c) * 0.75;\n}\n",
+        ),
+        module(
+            "scale",
+            "const g_x: f32 = 0.625;\nfn g(x: vec4f) -> vec4f {\n    return x * 1.5;\n}\nfn scaled(c: vec4f) -> vec4f {\n    return c * g_x;\n}\n",
+        ),
+    ];
+    let effect = |sum: &str| {
+        compile_with(
+            &format!(
+                "#import site::blur\n#import site::step\n#import site::scale\nfn effect(input: EffectInput) -> vec4f {{\n    let c = input.color;\n    return {sum};\n}}\n"
+            ),
+            modules.clone(),
+        )
+    };
+    let alone = effect("blur::blur_h(c) + step::stepped(c) + scale::scaled(c)");
+    let beside = effect(
+        "blur::blur(c) + blur::blur_h(c) + step::f(c) + step::stepped(c) + scale::g(c) + scale::scaled(c)",
+    );
+    for host in ["effect_group", "final_effects"] {
+        let [wgsl, glsl] = join(host, &[&alone, &beside], None);
+        for name in ["blur_h", "stepped", "scaled"] {
+            assert_eq!(
+                definitions(&wgsl, &glsl, name),
+                [1, 1],
+                "{host} {name}\n{glsl}"
+            );
+        }
+    }
+}
+
 /// The definitions of the function `name` in WGSL and in GLSL.
 fn defined(wgsl: &str, glsl: &str, name: &str) -> [usize; 2] {
     let head = format!("fn {name}(");

@@ -12,6 +12,7 @@
 //! of its own, which count across the whole shader; `pieces.rs` numbers those again from the start
 //! of each function.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use naga::{Module, UniqueArena};
@@ -189,36 +190,156 @@ fn item_names(module: &Module) -> impl Iterator<Item = &str> {
         .chain(entry_points)
 }
 
-/// Gives each argument, local variable and named expression of each function and entry point a
-/// name that starts with its function's name. The writers make names unique across the whole
-/// module, in order, so without this an argument's name would depend on the functions before it.
-/// With it, each function's names depend on that function alone, which the pieces of joined
-/// effects need: a piece's items must read the same in every build that holds them. The GLSL
-/// writer still counts the names that it makes for values without a name across the module, and
-/// `pieces.rs` numbers those again in each function of a piece.
-pub(crate) fn tie_locals_to_functions(module: &mut Module) {
-    let tie = |owner: &str, name: &mut Option<String>| {
-        if let Some(own) = name.as_deref() {
-            *name = Some(format!("{owner}_{own}"));
-        }
-    };
-    let tie_function = |owner: &str, function: &mut naga::Function| {
-        for argument in &mut function.arguments {
-            tie(owner, &mut argument.name);
-        }
-        for (_, local) in function.local_variables.iter_mut() {
-            tie(owner, &mut local.name);
-        }
-        for name in function.named_expressions.values_mut() {
-            *name = format!("{owner}_{name}");
-        }
-    };
+/// Gives each argument, local variable and named expression of each function and entry point its
+/// own name, `_`, and the letters that its function's name sets ([`tie_letters`]). The writers
+/// make names unique across the whole module, in order, so without this an argument's name would
+/// depend on the functions before it. With it, each function's names depend on that function
+/// alone, which the pieces of joined effects need: a piece's items must read the same in every
+/// build that holds them. The GLSL writer still counts the names that it makes for values without
+/// a name across the module, and `pieces.rs` numbers those again in each function of a piece.
+///
+/// Fails where a tied name meets a name of another function or of the module's items, as naga's
+/// writers see names: they would rename one of the two, and the function's text would then follow
+/// the other items of its build.
+pub(crate) fn tie_locals_to_functions(module: &mut Module) -> Result<(), String> {
+    let mut taken: HashMap<String, Owner> = HashMap::new();
+    for name in item_names(module) {
+        taken
+            .entry(writer_name(name))
+            .or_insert_with(|| Owner::Item(name.to_owned()));
+    }
     for (_, function) in module.functions.iter_mut() {
         let owner = function.name.clone().unwrap_or_default();
-        tie_function(&owner, function);
+        tie_function(&owner, function, &mut taken)?;
     }
     for entry in &mut module.entry_points {
         let owner = entry.name.clone();
-        tie_function(&owner, &mut entry.function);
+        tie_function(&owner, &mut entry.function, &mut taken)?;
+    }
+    Ok(())
+}
+
+/// What holds a name of a module, as naga's writers see it.
+enum Owner {
+    /// An item of the module: a type, function, global, constant, override or entry point.
+    Item(String),
+    /// A tied name of the function of this name.
+    Function(String),
+}
+
+/// Ties the names of `function`, whose name is `owner`, and notes each in `taken`. Two names of
+/// one function may meet, as a variable of an inner block may take the name of one outside it:
+/// the writers then number the second from the function's own names alone.
+fn tie_function(
+    owner: &str,
+    function: &mut naga::Function,
+    taken: &mut HashMap<String, Owner>,
+) -> Result<(), String> {
+    let letters = tie_letters(owner);
+    let arguments = function
+        .arguments
+        .iter_mut()
+        .filter_map(|a| a.name.as_mut());
+    let locals = function
+        .local_variables
+        .iter_mut()
+        .filter_map(|(_, l)| l.name.as_mut());
+    let expressions = function.named_expressions.values_mut();
+    for name in arguments.chain(locals).chain(expressions) {
+        let tied = format!("{name}_{letters}");
+        match taken.entry(writer_name(&tied)) {
+            Entry::Vacant(free) => {
+                free.insert(Owner::Function(owner.to_owned()));
+            }
+            Entry::Occupied(held) => {
+                let other = match held.get() {
+                    Owner::Function(other) if other == owner => None,
+                    Owner::Function(other) => Some(format!("a variable of `{other}`")),
+                    Owner::Item(item) => Some(format!("`{item}`")),
+                };
+                if let Some(other) = other {
+                    return Err(format!(
+                        "the variable `{name}` of `{owner}` takes the name `{tied}` in a build of joined effects, and {other} has that name too. naga would rename one of them, and effects that share `{owner}` would then not join. Give the variable another name."
+                    ));
+                }
+            }
+        }
+        *name = tied;
+    }
+    Ok(())
+}
+
+/// Eight letters from `a` to `p`, one for each hexadecimal digit of a hash of a function's name,
+/// which its tied names end with. Letters never end a name with a digit, after which naga adds an
+/// underscore, and never read as the number that ends a name the GLSL writer made.
+fn tie_letters(owner: &str) -> String {
+    let hash = pieces::fnv1a(owner);
+    (0..8)
+        .rev()
+        .map(|digit| char::from(b'a' + ((hash >> (4 * digit)) & 0xf) as u8))
+        .collect()
+}
+
+/// The name that naga's writers keep `name` unique by, before they add a number: `name` in the
+/// form that their namer gives it.
+fn writer_name(name: &str) -> String {
+    naga::proc::Namer::default().call(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names of each function's local variables in `module`, in order.
+    fn local_names(module: &Module) -> Vec<String> {
+        module
+            .functions
+            .iter()
+            .flat_map(|(_, f)| f.local_variables.iter())
+            .filter_map(|(_, local)| local.name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_tied_name_follows_its_own_name_and_its_function_alone() {
+        // With the function's name first, both variables would be named `blur_h_size`.
+        let mut module = naga::front::wgsl::parse_str(
+            "fn blur(c: f32) -> f32 { var h_size = c; if c > 0.0 { var h_size = 2.0; return h_size; } return h_size; }
+fn blur_h(c: f32) -> f32 { var size = c; return size; }
+",
+        )
+        .expect("the WGSL parses");
+        tie_locals_to_functions(&mut module).expect("a name of an inner block may repeat one");
+        let (blur, blur_h) = (tie_letters("blur"), tie_letters("blur_h"));
+        assert_eq!(
+            local_names(&module),
+            [
+                format!("h_size_{blur}"),
+                format!("h_size_{blur}"),
+                format!("size_{blur_h}")
+            ]
+        );
+        assert_ne!(blur, blur_h);
+        for letters in [blur, blur_h] {
+            assert_eq!(letters.len(), 8);
+            assert!(
+                letters.bytes().all(|b| (b'a'..=b'p').contains(&b)),
+                "{letters}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tied_name_that_meets_an_item_of_the_module_fails() {
+        let letters = tie_letters("grow");
+        let mut module = naga::front::wgsl::parse_str(&format!(
+            "const size_{letters}: f32 = 1.0;\nfn grow(c: f32) -> f32 {{ var size = c * size_{letters}; return size; }}\n"
+        ))
+        .expect("the WGSL parses");
+        let error = tie_locals_to_functions(&mut module).expect_err("the names meet");
+        assert!(
+            error.contains(&format!("`size_{letters}`")) && error.contains("`grow`"),
+            "{error}"
+        );
     }
 }

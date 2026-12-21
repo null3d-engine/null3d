@@ -69,13 +69,17 @@ pub struct GlslPiece {
 /// The prefix that sets a piece's names apart: `fx` and eight hexadecimal digits of a hash of its
 /// source. Pieces of the same source share it, so the engine joins their items once.
 pub(crate) fn prefix_of(source: &str) -> String {
-    // FNV-1a, which needs no crate and is stable across builds.
+    format!("fx{:08x}_", fnv1a(source))
+}
+
+/// The FNV-1a hash of `text`, which needs no crate and is stable across builds.
+pub(crate) fn fnv1a(text: &str) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
-    for byte in source.bytes() {
+    for byte in text.bytes() {
         hash ^= u32::from(byte);
         hash = hash.wrapping_mul(0x0100_0193);
     }
-    format!("fx{hash:08x}_")
+    hash
 }
 
 /// The names that the WGSL declares at module scope: functions, structs, constants, globals,
@@ -532,6 +536,121 @@ fn effect(input: EffectInput) -> vec4f {
             renumber_made_names(&items[3], &outside),
             "vec4 f(float param_1, float param_2) {\n    float local = param_1;\n    bool loop_init = true;\n    while(true) {\n        if (!loop_init) {\n        }\n        loop_init = false;\n        local = param.local + param_2 + loop_init_10;\n    }\n    return vec4(local);\n}\n"
         );
+    }
+
+    /// The folder of the naga crate that this crate builds with, as Cargo resolves it.
+    fn naga_folder() -> std::path::PathBuf {
+        let cargo = |args: &[&str]| -> Vec<u8> {
+            let output = std::process::Command::new(env!("CARGO"))
+                .args(args)
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .output()
+                .expect("Cargo runs");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "cargo {args:?}:\n{errors}");
+            output.stdout
+        };
+        let version = String::from_utf8(cargo(&["-vV"])).expect("Cargo's version as text");
+        let host = version
+            .lines()
+            .find_map(|line| line.strip_prefix("host: "))
+            .expect("Cargo names its host");
+        let metadata = cargo(&[
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--filter-platform",
+            host,
+        ]);
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&metadata).expect("Cargo's metadata as JSON");
+        let manifests: Vec<&str> = metadata["packages"]
+            .as_array()
+            .expect("the packages")
+            .iter()
+            .filter(|package| package["name"] == "naga")
+            .filter_map(|package| package["manifest_path"].as_str())
+            .collect();
+        assert_eq!(manifests.len(), 1, "one naga: {manifests:?}");
+        std::path::Path::new(manifests[0])
+            .parent()
+            .expect("the crate's folder")
+            .to_path_buf()
+    }
+
+    /// The names that `source` gives naga's namer as text of their own: `call("name")`, or
+    /// `call_or(label, "name")`, whose name serves where the label is `None`. Its tests stay out.
+    fn literal_namer_names(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let code = code.split("#[test]").next().unwrap_or(code);
+        let mut names = Vec::new();
+        for call in [".call(", ".call_or("] {
+            for (at, _) in code.match_indices(call) {
+                let start = at + call.len();
+                let mut depth = 1usize;
+                let Some(end) = code[start..].find(|c: char| {
+                    match c {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                }) else {
+                    continue;
+                };
+                let last = code[start..start + end]
+                    .rsplit(',')
+                    .next()
+                    .unwrap_or_default()
+                    .trim();
+                if let Some(name) = last.strip_prefix('"').and_then(|l| l.strip_suffix('"'))
+                    && !name.contains(['"', '{'])
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        names
+    }
+
+    /// naga's GLSL writer gives its namer some names as fixed text: the names of things without a
+    /// name of their own, and the flags that it adds. The namer counts each across the shader, so
+    /// each that a function can hold must be in `GLSL_MADE_NAMES`, which numbers them again in each
+    /// function of a piece. The others name a struct's member, which has its own count in each
+    /// struct, or items of the whole shader, which keep their place. A naga update that adds such a
+    /// name fails here until the name joins one list or the other.
+    #[test]
+    fn the_glsl_writer_makes_no_counted_name_that_the_renumbering_lacks() {
+        const OUTSIDE_FUNCTIONS: [&str; 3] = ["member", "function", "global"];
+        let naga = naga_folder();
+        let mut files = vec![naga.join("src/proc/namer.rs")];
+        for (folder, deep) in [("src/back", false), ("src/back/glsl", true)] {
+            let mut pending = vec![naga.join(folder)];
+            while let Some(folder) = pending.pop() {
+                let entries = std::fs::read_dir(&folder).expect("naga's source folder");
+                for entry in entries.map(|entry| entry.expect("a folder entry").path()) {
+                    if entry.is_dir() {
+                        if deep {
+                            pending.push(entry);
+                        }
+                    } else if entry.extension().is_some_and(|e| e == "rs") {
+                        files.push(entry);
+                    }
+                }
+            }
+        }
+        let mut found = std::collections::BTreeSet::new();
+        for file in &files {
+            let source = std::fs::read_to_string(file).expect("naga's source");
+            found.extend(literal_namer_names(&source));
+        }
+        let known: std::collections::BTreeSet<String> = GLSL_MADE_NAMES
+            .iter()
+            .chain(&OUTSIDE_FUNCTIONS)
+            .map(|name| (*name).to_owned())
+            .collect();
+        assert_eq!(found, known, "in {}", naga.display());
     }
 
     #[test]
