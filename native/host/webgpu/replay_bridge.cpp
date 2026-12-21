@@ -1062,6 +1062,11 @@ bool ReplaySession::SkyMapState::Draw(
 		return false;
 	}
 	const std::vector<SkyPart>& parts = stages[stage];
+	if (resources.layer_id != 0 && resources.pipeline_layer_sky == nullptr) {
+		if (error != nullptr)
+			*error = "the sky map layer pipeline for this layer is not registered";
+		return false;
+	}
 	const bool layer_active = resources.pipeline_layer_sky != nullptr;
 	const bool clouded = operands[kCloudStepsWord] > 0 && resources.group_noise != nullptr;
 	RenderPassDesc pass;
@@ -1715,6 +1720,7 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 	mip_chains_.erase(id);
 	sky_maps_.erase(id);
 	probe_filter_cache_.clear();
+	probe_draws_.clear();
 	return true;
 }
 
