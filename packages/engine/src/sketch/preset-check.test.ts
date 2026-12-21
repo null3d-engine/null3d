@@ -23,6 +23,15 @@ test('a scene that never settles is measured once the settle limit passes', asyn
 	expect(check.clock).toBeGreaterThan(3000 + 3000 + 500 + 1500);
 });
 
+test('a scene whose settling fails while the check waits for it ends the check with no result', async () => {
+	// Such a scene never settles, so the check stops at the failure, long before its settle limit.
+	const check = host({ settledAt: Number.POSITIVE_INFINITY, failedAt: 500 });
+	const result = await checkPreset(check);
+	expect(result).toBeUndefined();
+	expect(check.lowerCalls).toEqual([]);
+	expect(check.clock).toBeLessThan(500 + 100);
+});
+
 test('the first frame’s long finish stays inside the warm-up', async () => {
 	// The GPU takes a second over each of the first three frames, as it finishes the first frame.
 	const check = host({ slowFrames: 3 });

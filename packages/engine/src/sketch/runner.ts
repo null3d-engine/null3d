@@ -352,21 +352,27 @@ export interface SketchCore {
 	 */
 	settled?(): void;
 	/**
-	 * Tells the page that work which the sketch named with `ctx.engine.settleAfter` failed before the
-	 * scene settled, so the scene misses a part and neither `built` nor `settled` follows. `detail`
-	 * says what failed, for the error that the page rejects its signals with. It reports once per
-	 * engine, for the first such failure, and the engine keeps drawing. While a preset check or a
-	 * calibration runs, the report waits until it ends.
+	 * Tells the page at once that work which the sketch named with `ctx.engine.settleAfter` failed
+	 * before the scene settled, so the scene misses a part and neither `built` nor `settled` follows.
+	 * `detail` says what failed, for the error that the page rejects its built signal with, and its
+	 * settled signal at `settledFailed`. It reports once per engine, for the first such failure, and
+	 * the engine keeps drawing.
 	 */
 	workFailed?(detail: string): void;
 	/**
-	 * Tells the page that a texture stayed waiting to upload while every frame failed for engine
-	 * memory. It reports once per stall, and the engine keeps running, so the uploads resume when
-	 * memory frees. The page reports the error and fails its textures-ready signal with it. While a
-	 * preset check or a calibration runs, the report waits until it ends, and the stalls in that
-	 * time report once.
+	 * Tells the page at once that a texture stayed waiting to upload while every frame failed for
+	 * engine memory. It reports once per stall, and the engine keeps running, so the uploads resume
+	 * when memory frees. The page reports the error, and fails its textures-ready, residency group
+	 * and built signals with it, and its settled signal at `settledFailed`.
 	 */
 	textureStall?(error: EngineError): void;
+	/**
+	 * Tells the page that its settled signal fails, with the failure that `workFailed` or
+	 * `textureStall` reported first. It reports once per engine, once no preset check or
+	 * calibration measures: they hold the settled signal on a success too, so a loading screen that
+	 * leaves at the failure never shows a preset change.
+	 */
+	settledFailed?(): void;
 	/**
 	 * Tells the page of an error that the sketch's own code threw in a frame, once for each distinct
 	 * message. The engine keeps drawing; the page reports it through `onSketchError`, and counts the
@@ -768,8 +774,14 @@ export class SketchRunner {
 	private missingPart: string | undefined;
 	/** The failures of the current scene's named work that the page has not heard of yet. */
 	private readonly untoldFailures: unknown[] = [];
-	/** A texture stall that the page's signals wait to hear of while a check or calibration runs. */
-	private pendingStall: EngineError | undefined;
+	/**
+	 * True once the current scene's settling failed before it settled: a texture stall, or named
+	 * work that left the scene without a part. Such a scene never settles for the page, so a preset
+	 * check or a calibration that waits for it stops.
+	 */
+	private settleFailed = false;
+	/** True once the page heard that its settled signal fails, which it hears once per engine. */
+	private settledFailedReported = false;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
 	/**
@@ -1557,8 +1569,8 @@ export class SketchRunner {
 				this.input.recorder = this.recorder;
 			}
 			this.setUp = true;
-			// The check that starts now holds the signals, so a failure of the setup's named work
-			// fails them only at its end.
+			// A check that starts on a scene whose settling failed ends with no result, and the settled
+			// signal then fails.
 			if (check === 'during-play') void this.checkDuringPlay();
 			this.reportWorkFailure();
 			if (this.holdSeconds !== undefined) await this.hold(this.holdSeconds);
@@ -1721,6 +1733,7 @@ export class SketchRunner {
 		this.settleHolds = 0;
 		this.missingPart = undefined;
 		this.untoldFailures.length = 0;
+		this.settleFailed = false;
 		this.settleScene++;
 		this.residency.abandon();
 		this.dropResidentWaits();
@@ -1841,7 +1854,7 @@ export class SketchRunner {
 			})
 			.finally(() => {
 				this.calibrating = false;
-				this.failSettling();
+				this.failSettled();
 			});
 		return this.calibration;
 	}
@@ -1874,7 +1887,8 @@ export class SketchRunner {
 	 * check measures its frames. The governor waits until the check ends. A preset that the sketch
 	 * asks for itself ends the check, which then reports no result: the sketch chose its preset.
 	 * Named work that leaves the scene without a part ends a calibration in the same way while it
-	 * has not switched the preset. A failure of the settling fails the page's signals at the end.
+	 * has not switched the preset. A failure of the scene's settling fails the page's settled
+	 * signal at the end.
 	 */
 	private async checkDuringPlay(): Promise<boolean> {
 		const { slots } = this.sketch.control;
@@ -1895,7 +1909,7 @@ export class SketchRunner {
 			});
 		} finally {
 			this.checking = false;
-			this.failSettling();
+			this.failSettled();
 		}
 	}
 
@@ -1908,7 +1922,8 @@ export class SketchRunner {
 	 * first frame, while the scene keeps drawing. A check that cannot load leaves the preset as it
 	 * is. It goes on from the rounds that an earlier start measured before its check ended, when the
 	 * page gives them. While the engine runs, the page hears of each lowering with the rounds so
-	 * far, and that the check ended, with its result when it measured one. Resolves
+	 * far, and that the check ended, with its result when it measured one. A scene whose settling
+	 * failed never settles, so a check that has not measured yet ends then with no result. Resolves
 	 * with true when it measured.
 	 */
 	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
@@ -1929,11 +1944,15 @@ export class SketchRunner {
 
 	/**
 	 * Runs the preset check with `drawFrame`, as `checkPreset` says, once the thread that draws has
-	 * built the pipelines that the scene needs; undefined when it stopped.
+	 * built the pipelines that the scene needs; undefined when it stopped, or when the scene's
+	 * settling failed before the check measured.
 	 */
 	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
+		// A frame before the check measures, which stops it once the scene can never settle.
+		const waits = async () => !this.settleFailed && (await drawFrame());
+		if (this.settleFailed) return undefined;
 		await this.warmUp();
-		if (!(await drawFrame())) return undefined;
+		if (!(await waits())) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
 		const { quality } = this;
 		const { calibrateTo, resume } = this.sketch.quality;
@@ -1957,7 +1976,7 @@ export class SketchRunner {
 		try {
 			while (!loaded || readsDisplay()) {
 				this.drawsNothing = readsDisplay();
-				if (!(await drawFrame())) return undefined;
+				if (!(await waits())) return undefined;
 				if (this.drawsNothing) readMs = performance.now() - readsFrom;
 			}
 		} finally {
@@ -1980,6 +1999,7 @@ export class SketchRunner {
 			},
 			now: () => performance.now(),
 			settled: () => this.sceneSettled(),
+			failed: () => this.settleFailed,
 			highest: quality.highest,
 			desktop: this.sketch.quality.desktop === true,
 			userChosen: this.sketch.quality.userChosen === true,
@@ -2081,6 +2101,7 @@ export class SketchRunner {
 				if (holds) {
 					this.settleHolds--;
 					this.missingPart ??= failedWork(error);
+					this.settleFailed = true;
 				}
 				this.untoldFailures.push(error);
 				this.reportWorkFailure();
@@ -2091,42 +2112,41 @@ export class SketchRunner {
 	/**
 	 * Tells the page of the scene's failed named work once the setup has ended without an error of
 	 * its own: a setup that awaits the work fails with it, and the start or the swap reports that.
-	 * The page's signals fail as `failSettling` says, and the page's error handlers hear of each
-	 * failure at once. A stop fails the loads that still run, which is no fault of the sketch, so
-	 * nothing reports once the engine stops.
+	 * The page hears at once that the scene misses a part, the settled signal fails as
+	 * `failSettled` says, and the page's error handlers hear of each failure at once. A stop fails
+	 * the loads that still run, which is no fault of the sketch, so nothing reports once the engine
+	 * stops.
 	 */
 	private reportWorkFailure(): void {
 		if (!this.setUp || this.engineStopped) return;
-		this.failSettling();
+		const part = this.missingPart;
+		if (part !== undefined && !this.settledReported) {
+			// The scene never settles now.
+			this.settledReported = true;
+			this.sketch.workFailed?.(part);
+		}
+		this.failSettled();
 		for (const error of this.untoldFailures.splice(0)) this.tellFailure(error);
 	}
 
 	/**
-	 * Fails the page's start signals at a failure of the scene's settling: a texture stall, or named
-	 * work that left the scene without a part, once the setup has ended. The failure ends the
-	 * settling of such a scene. A preset check or a calibration that runs holds the settled signal,
-	 * so the failure waits until it ends: a loading screen that leaves at the failure never shows
-	 * the preset change. A calibration that waits for the scene to settle ends without a result.
-	 * After a stop, named work reports nothing, since the stop fails the loads that still run.
+	 * Fails the page's settled signal once the scene's settling failed after the setup, and no
+	 * preset check or calibration measures. Each holds the settled signal on a success too, so a
+	 * loading screen that leaves at the failure never shows the preset change. A check or a
+	 * calibration that still waits for the scene stops at the failure, so the signal then fails at
+	 * once, and so does a calibration that waits for the scene before it starts. Their ends call
+	 * this again. After a stop, nothing reports: the stop fails the signals that still wait.
 	 */
-	private failSettling(): void {
-		if (this.checking || this.calibrating) return;
-		const stall = this.pendingStall;
-		const part =
-			this.setUp && !this.settledReported && !this.engineStopped ? this.missingPart : undefined;
-		if (stall === undefined && part === undefined) return;
+	private failSettled(): void {
+		if (!this.settleFailed || this.settledFailedReported || !this.setUp || this.engineStopped)
+			return;
 		if (this.calibratesSettled) {
 			this.calibratesSettled = false;
 			this.quality.report(undefined);
 		}
-		if (stall !== undefined) {
-			this.pendingStall = undefined;
-			this.sketch.textureStall?.(stall);
-		}
-		if (part !== undefined) {
-			this.settledReported = true;
-			this.sketch.workFailed?.(part);
-		}
+		if (this.checking || this.calibrating) return;
+		this.settledFailedReported = true;
+		this.sketch.settledFailed?.();
 	}
 
 	/** True when the scene misses a part, so a calibration would measure a scene without it. */
@@ -2176,9 +2196,7 @@ export class SketchRunner {
 			this.textures.waitingFullGroups !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0;
 		const now = this.clock.ms;
-		// A failure that waits for the check to end fails the built signal too.
-		const failing = this.missingPart !== undefined || this.pendingStall !== undefined;
-		if (!this.builtReported && !failing) {
+		if (!this.builtReported) {
 			if (busy) {
 				this.builtQuietSince = -1;
 			} else {
@@ -2686,7 +2704,8 @@ export class SketchRunner {
 	 * memory for `UPLOAD_STALL_SECONDS` of the scene's time. A frame that records, a change in the
 	 * count of waiting textures, or no waiting texture ends the stall, and the next one reports
 	 * again. The engine keeps running, so the uploads resume when memory frees. The page hears of
-	 * the stall as `failSettling` says.
+	 * the stall at once, and its settled signal fails as `failSettled` says. After a stop, nothing
+	 * reports: the stop fails the signals that still wait.
 	 */
 	private checkUploadStall(now: number, waiting: number, recorded: boolean): void {
 		if (recorded || !this.frameOutOfMemory || waiting === 0) {
@@ -2714,8 +2733,11 @@ export class SketchRunner {
 		);
 		// A later group's load that waits for this upload fails with the stall, not for ever.
 		this.residency.failTurns(error);
-		this.pendingStall = error;
-		this.failSettling();
+		if (this.engineStopped) return;
+		this.sketch.textureStall?.(error);
+		if (this.settledReported) return;
+		this.settleFailed = true;
+		this.failSettled();
 	}
 
 	/**

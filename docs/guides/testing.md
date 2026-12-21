@@ -142,7 +142,7 @@ Hold mode stops at the first error and publishes it with `ok: false`:
 | The sketch's setup threw, or a thread did not start | The same error that a live start gives, such as [E1405](../errors/E1405.md) |
 | The browser took the GPU away | [E1302](../errors/E1302.md). Hold mode draws on one device, so it does not start a new one. |
 | A level-of-detail plan did not answer after five minutes | [E1408](../errors/E1408.md), naming the meshes that still plan |
-| Work that the sketch named with `ctx.engine.settleAfter` rejected | [E1408](../errors/E1408.md), with the work's message, because the held frame would miss that part. The steps run with no wait, so the hold hears of the rejection only at the held frame, or before the first step, and E1408 gives that time |
+| Work that the sketch named with `ctx.engine.settleAfter` rejected | [E1408](../errors/E1408.md), with the work's message, because the held frame would miss that part. The steps run with no wait, so the hold hears of the rejection only at the held frame, or before the first step, and E1408 gives that time. With the motion debug view, it hears at the step before the held frame |
 | The recording cannot be downloaded or read, or it is of another sketch | [E1435](../errors/E1435.md) |
 
 A live engine logs an error in `onUpdate` and carries on. Hold mode stops instead, so a test fails at once. The console shows the sketch's error with its stack.

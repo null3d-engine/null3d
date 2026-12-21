@@ -116,7 +116,8 @@ export interface CalibrationPlan {
 /**
  * Calibrates the preset with a plan, as the module's notes say. Each switch hands the page the
  * rounds so far, with the preset to keep should the next one end the tab. Resolves with the rounds
- * and the preset that the engine runs, or undefined when the engine stopped. It gives no rounds, and
+ * and the preset that the engine runs, or undefined when the engine stopped, or when the scene's
+ * settling failed while the calibration waited for it. It gives no rounds, and
  * reports nothing, for a scene that never settles. It gives none either on a display too slow to
  * tell the presets apart, whose rate is then the target.
  */

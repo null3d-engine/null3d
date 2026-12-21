@@ -44,7 +44,7 @@ A progressive texture's full chain follows its reduced first map, so the promise
 
 Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
-It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running, and the uploads finish when memory frees. While the preset check or a calibration runs, the rejection waits until it ends.
+It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running, and the uploads finish when memory frees. The rejection comes at once, also while the preset check runs.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 
@@ -54,7 +54,7 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 
 `engine.sceneBuilt` resolves at the same point without waiting for the preset check. It takes the `data-null3d-scene-built` readiness mark.
 
-Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects as `engine.settled` does.
+Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects for the same failures as `engine.settled`, at once, also while the check runs.
 
 With `presetCheck: 'first-run'`, the calibration of a scene that names later work begins at this point. A game that hides its loader here starts the [calibration](../concepts/quality-presets.md#the-view-to-calibrate-with) itself.
 
@@ -76,7 +76,9 @@ It does not wait for a model's levels that load as the camera comes close, which
 
 It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` before the scene settled rejects. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure.
 
-`onSketchError` receives the work's own error once, at the failure. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), holds the rejection until it ends. A loading screen that leaves at the rejection so never shows the preset change.
+`onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
+
+A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule.
 
 The quiet time counts the sketch's own clock, so a paused engine, or a page in a hidden tab, does not settle until it runs again. A promise given to `settleAfter` that never ends holds the signal for good. A page that must show its scene in the end can stop waiting after a limit of its own, and show what is drawn then.
 

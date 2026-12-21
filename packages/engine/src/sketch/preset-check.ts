@@ -43,6 +43,11 @@ export interface CheckHost {
 	now(): number;
 	/** True when the scene has settled: nothing loads, uploads or builds. */
 	settled(): boolean;
+	/**
+	 * True once the scene's settling failed, so that it never settles for the page: a texture
+	 * stall, or work that the sketch named and that failed.
+	 */
+	failed(): boolean;
 	/** The heaviest preset that the GPU path allows. */
 	readonly highest: QualityPreset;
 	/** True when the device is a desktop, where an upward trial may run. */
@@ -94,20 +99,20 @@ export async function drawFor(host: CheckHost, ms: number): Promise<boolean> {
 
 /**
  * Draws frames until the scene has settled for a quiet time, so a load which starts as soon as
- * the last one ends does not start the warm-up. Resolves false when the engine stopped. A scene
- * that has not settled within `settleLimitMs` is measured anyway, so a busy page still gets a
- * check.
+ * the last one ends does not start the warm-up. Resolves false when the engine stopped, or once
+ * the scene's settling failed, since such a scene never settles. A scene that has not settled
+ * within `settleLimitMs` is measured anyway, so a busy page still gets a check.
  */
 export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise<boolean> {
 	const deadline = host.now() + timing.settleLimitMs;
 	let quietSince = -1;
-	while (host.now() < deadline) {
+	while (!host.failed() && host.now() < deadline) {
 		if (!host.settled()) quietSince = -1;
 		else if (quietSince < 0) quietSince = host.now();
 		else if (host.now() - quietSince >= timing.quietMs) return true;
 		if (!(await host.drawFrame())) return false;
 	}
-	return true;
+	return !host.failed();
 }
 
 /**
@@ -213,7 +218,8 @@ export async function measure(
  * gains too little. On a desktop with core WebGPU, a High that holds comfortably trials Ultra.
  * `begin` is where the check starts, as `checkStart` gives it; without it, the check starts from
  * the preset that runs, with no target until the meter reads one. Resolves with what the check
- * measured, or undefined when the engine stopped first.
+ * measured, or undefined when the engine stopped first, or when the scene's settling failed while
+ * the check waited for it.
  */
 export async function checkPreset(
 	host: CheckHost,

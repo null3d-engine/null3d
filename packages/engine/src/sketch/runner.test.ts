@@ -639,6 +639,8 @@ function outputsOf(msaa: SceneOutput): CoreDevice['outputs'] {
  * A runner of a sketch whose callbacks come from `callbacks`, with a log of what each frame ran.
  * `quality` replaces the page's quality start. With `drawing`, a stand-in for the thread that
  * draws takes the frames, and the engine runs, so waits for frames wait for that stand-in. With
+ * `running`, the engine runs with no stand-in, as a page that started it and did not stop it.
+ * `updates` takes the page's quality updates, which the result gives too. With
  * `grows`, each frame step grows the memory. `cellsRefused` gives the core's count of refused grid
  * cells. `control` gives the page's control block, which the test can write. `maxTargetFps` is the
  * highest target that the page allows. `device` replaces fields of the stand-in device. `answers`
@@ -661,6 +663,8 @@ async function start(
 		cellsRefused,
 		readsLastFrame,
 		control = controlViews(createControlBuffer(shared)),
+		running = false,
+		updates = [],
 		maxTargetFps = 60,
 		jobs = { most: 0, handedMs: 0, asked: [] },
 		device,
@@ -675,6 +679,7 @@ async function start(
 		built,
 		settled,
 		workFailed,
+		settledFailed,
 		sketchError,
 		stall,
 		textureProgress,
@@ -693,6 +698,10 @@ async function start(
 		/** What the core answers to `readsLastFrame`: nonzero when a pass reads the frame before. */
 		readsLastFrame?: () => number;
 		control?: ReturnType<typeof controlViews>;
+		/** True when the engine runs, as after the page started it, though no stand-in draws. */
+		running?: boolean;
+		/** Where the page's quality updates go, from the start on. */
+		updates?: QualityUpdate[];
 		maxTargetFps?: number;
 		/**
 		 * The most job workers, the parallel work each frame hands out in ms, and where the counts
@@ -730,6 +739,8 @@ async function start(
 		settled?: () => void;
 		/** How the page hears that work which the sketch named failed before the scene settled. */
 		workFailed?: (detail: string) => void;
+		/** How the page hears that its settled signal fails. */
+		settledFailed?: () => void;
 		/** How the page hears of an error of the sketch's own code. */
 		sketchError?: (message: string) => void;
 		/** How the page hears how far the calibration of a first run is. */
@@ -748,13 +759,12 @@ async function start(
 ) {
 	const log: string[] = [];
 	const calls: unknown[][] = [];
-	const updates: QualityUpdate[] = [];
 	control.slotFloats[Slot.CanvasCssWidth] = 320;
 	control.slotFloats[Slot.CanvasCssHeight] = 180;
 	control.slotFloats[Slot.PixelRatio] = 2;
 	const metrics = createMetricsBuffer(false, jobs.most);
 	const stopDrawing = drawing ? drawFrames(control, metrics, drawing) : () => {};
-	if (drawing) Atomics.store(control.slots, Slot.Running, 1);
+	if (drawing || running) Atomics.store(control.slots, Slot.Running, 1);
 	const memory = new WebAssembly.Memory({ initial: 2 });
 	const wantJobs = jobAsker(jobs.most, (count) => jobs.asked.push(count));
 	if (jobs.start) wantJobs(jobs.start);
@@ -835,6 +845,7 @@ async function start(
 			built,
 			settled,
 			workFailed,
+			settledFailed,
 			reportSketchError: sketchError,
 			textureStall: stall,
 			textureProgress,
@@ -1788,11 +1799,12 @@ describe('SketchRunner', () => {
 	const STEP_MS = 250;
 
 	/**
-	 * Starts a runner whose frames fail for engine memory while `failing` says so, with `waiting`
-	 * textures waiting to upload, and returns a function that steps frames in quarter-second steps.
-	 * Each stall that the runner reports goes into `stalls`. `errorCode` gives the core's code for a
-	 * failure, and `records` says whether the frame's record succeeds, so a test can leave the cull
-	 * failing while the record draws.
+	 * Starts a runner of an engine that runs, whose frames fail for engine memory while `failing`
+	 * says so, with `waiting` textures waiting to upload, and returns a function that steps frames
+	 * in quarter-second steps. Each stall that the runner reports goes into `stalls`. `errorCode`
+	 * gives the core's code for a failure, and `records` says whether the frame's record succeeds,
+	 * so a test can leave the cull failing while the record draws. `control` gives the page's
+	 * control block, which the test can write.
 	 */
 	async function stalling(
 		failing: () => boolean,
@@ -1801,9 +1813,19 @@ describe('SketchRunner', () => {
 		{
 			errorCode = () => 1109,
 			records = () => !failing(),
-		}: { errorCode?: () => number; records?: () => boolean } = {},
+			control,
+			settledFailed,
+		}: {
+			errorCode?: () => number;
+			records?: () => boolean;
+			control?: ReturnType<typeof controlViews>;
+			settledFailed?: () => void;
+		} = {},
 	) {
 		const { runner } = await start(() => ({}), undefined, {
+			running: true,
+			control,
+			settledFailed,
 			answers: {
 				cullFrame: () => (failing() ? 1 : 0),
 				recordFrame: () => (records() ? 0 : 1),
@@ -1843,6 +1865,47 @@ describe('SketchRunner', () => {
 			// One report for each stall, however long the frames keep failing.
 			step(40);
 			expect(stalls).toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('fails the settled signal with the stall at once while no preset check runs', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const heard: string[] = [];
+			const step = await stalling(
+				() => true,
+				() => 3,
+				stalls,
+				{ settledFailed: () => heard.push(`settled fails after ${stalls.length} stalls`) },
+			);
+			step(STALL_STEPS + 1);
+			expect(heard).toEqual(['settled fails after 1 stalls']);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('reports no stall once the page has stopped the engine', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const heard: string[] = [];
+			const control = controlViews(createControlBuffer(false));
+			const step = await stalling(
+				() => true,
+				() => 3,
+				stalls,
+				{ control, settledFailed: () => heard.push('settled fails') },
+			);
+			step(STALL_STEPS);
+			// The stop clears the running flag at its start, while a frame of the page's thread can
+			// still run.
+			Atomics.store(control.slots, Slot.Running, 0);
+			step(4);
+			expect([stalls, heard]).toEqual([[], []]);
 		} finally {
 			error.mockRestore();
 		}
@@ -3280,14 +3343,20 @@ describe('SketchRunner and the settled signal', () => {
 				built: () => heard.push('built'),
 				settled: () => heard.push('settled'),
 				workFailed: (detail: string) => heard.push(`failed: ${detail}`),
+				settledFailed: () => heard.push('settled fails'),
 				sketchError: (message: string) => heard.push(`sketch error: ${message}`),
 			},
 		};
 	};
 
-	/** What the page's signals hear of work that failed with `message`. */
-	const failure = (message: string) =>
-		`failed: work that the sketch named with ctx.engine.settleAfter() failed: ${message}.`;
+	/**
+	 * What the page's signals hear of work that failed with `message`, while no preset check or
+	 * calibration runs: the built signal fails with its detail, and the settled signal fails then.
+	 */
+	const failure = (message: string) => [
+		`failed: work that the sketch named with ctx.engine.settleAfter() failed: ${message}.`,
+		'settled fails',
+	];
 
 	/**
 	 * Runs `test` with a silent console, and checks that the console got `errors`, in order, and that
@@ -3315,8 +3384,6 @@ describe('SketchRunner and the settled signal', () => {
 	/** A live scene of a running engine that names `works`, with what the page hears of it. */
 	const naming = async (works: readonly PromiseLike<unknown>[]) => {
 		const { heard, listeners } = listening();
-		const control = controlViews(createControlBuffer(false));
-		Atomics.store(control.slots, Slot.Running, 1);
 		let at = 0;
 		const started = await start(
 			(ctx) => {
@@ -3324,7 +3391,7 @@ describe('SketchRunner and the settled signal', () => {
 				return {};
 			},
 			undefined,
-			{ control, ...listeners },
+			{ running: true, ...listeners },
 		);
 		started.runner.step(at);
 		return {
@@ -3351,7 +3418,7 @@ describe('SketchRunner and the settled signal', () => {
 				if (when === 'before') scene.firstFrame();
 				scene.frames(3000);
 				expect(scene.heard).toEqual([
-					failure('the garden did not grow'),
+					...failure('the garden did not grow'),
 					'sketch error: the garden did not grow',
 				]);
 			});
@@ -3369,7 +3436,7 @@ describe('SketchRunner and the settled signal', () => {
 				scene.frames(1000);
 			}
 			expect(scene.heard).toEqual([
-				failure('the garden did not grow'),
+				...failure('the garden did not grow'),
 				'sketch error: the garden did not grow',
 				'sketch error: the pond stayed dry',
 			]);
@@ -3389,7 +3456,7 @@ describe('SketchRunner and the settled signal', () => {
 			await flush();
 			scene.frames(3000);
 			expect(scene.heard).toEqual([
-				failure('the garden did not grow'),
+				...failure('the garden did not grow'),
 				'sketch error: the garden did not grow',
 			]);
 		});
@@ -3402,7 +3469,7 @@ describe('SketchRunner and the settled signal', () => {
 			scene.firstFrame();
 			scene.frames(1000);
 			expect(scene.heard).toEqual([
-				failure('the garden did not grow'),
+				...failure('the garden did not grow'),
 				'sketch error: the garden did not grow',
 			]);
 		});
@@ -3419,7 +3486,7 @@ describe('SketchRunner and the settled signal', () => {
 		it(`reports work that rejects with ${name}, which is no Error, in words`, async () => {
 			await watched([reason], async () => {
 				const scene = await naming([Promise.reject(reason)]);
-				expect(scene.heard).toEqual([failure(text), `sketch error: ${text}`]);
+				expect(scene.heard).toEqual([...failure(text), `sketch error: ${text}`]);
 			});
 		});
 
@@ -3461,7 +3528,7 @@ describe('SketchRunner and the settled signal', () => {
 			const reason = make();
 			await watched([reason], async () => {
 				const scene = await naming([Promise.reject(reason)]);
-				expect(scene.heard).toEqual([failure(text), `sketch error: ${text}`]);
+				expect(scene.heard).toEqual([...failure(text), `sketch error: ${text}`]);
 				expect((scene.runner as unknown as { settleHolds: number }).settleHolds).toBe(0);
 			});
 		});
@@ -3579,8 +3646,6 @@ describe('SketchRunner and the settled signal', () => {
 	it('reports only the failed start for a setup that awaits the named work that fails', async () => {
 		await watched([], async () => {
 			const { heard, listeners } = listening();
-			const control = controlViews(createControlBuffer(false));
-			Atomics.store(control.slots, Slot.Running, 1);
 			await expect(
 				start(
 					async ({ engine }) => {
@@ -3592,7 +3657,7 @@ describe('SketchRunner and the settled signal', () => {
 						return {};
 					},
 					undefined,
-					{ control, ...listeners },
+					{ running: true, ...listeners },
 				),
 			).rejects.toThrow('a model file did not load');
 			await flush();
@@ -3604,8 +3669,6 @@ describe('SketchRunner and the settled signal', () => {
 		const error = new Error('the garden did not grow');
 		await watched([error], async () => {
 			const { heard, listeners } = listening();
-			const control = controlViews(createControlBuffer(false));
-			Atomics.store(control.slots, Slot.Running, 1);
 			await start(
 				async ({ engine }) => {
 					engine.settleAfter(Promise.reject(error));
@@ -3614,11 +3677,11 @@ describe('SketchRunner and the settled signal', () => {
 					return {};
 				},
 				undefined,
-				{ control, ...listeners },
+				{ running: true, ...listeners },
 			);
 			expect(heard).toEqual([
 				'the setup returns',
-				failure('the garden did not grow'),
+				...failure('the garden did not grow'),
 				'sketch error: the garden did not grow',
 			]);
 		});
@@ -3629,7 +3692,7 @@ describe('SketchRunner and the settled signal', () => {
 		await watched([error], async () => {
 			const scene = await naming([Promise.reject(error)]);
 			expect(scene.heard).toEqual([
-				failure('E1108: loadTexture() got a file of 0 bytes'),
+				...failure('E1108: loadTexture() got a file of 0 bytes'),
 				`sketch error: ${error.message}`,
 			]);
 		});
@@ -3644,7 +3707,7 @@ describe('SketchRunner and the settled signal', () => {
 		await watched([error], async () => {
 			const scene = await naming([Promise.reject(error)]);
 			expect(scene.heard).toEqual([
-				failure('E1213: createMath() got no function for sin'),
+				...failure('E1213: createMath() got no function for sin'),
 				`sketch error: ${error.message}`,
 			]);
 		});
@@ -3656,64 +3719,103 @@ describe('SketchRunner and the settled signal', () => {
 			const scene = await naming([Promise.reject(error)]);
 			expect(scene.heard).toEqual([
 				'failed: work that the sketch named with ctx.engine.settleAfter() failed with no message.',
+				'settled fails',
 				'sketch error: ',
 			]);
 		});
 	});
 
-	for (const when of ['in the setup', 'while the check measures'] as const)
+	for (const when of [
+		'in the setup',
+		'while the check waits for the scene',
+		'while the check measures',
+	] as const)
 		it(
-			`fails the signals for named work that fails ${when} only once the preset check during play has ended`,
+			`fails the built signal at once for named work that fails ${when}, and the settled signal once the preset check during play has ended`,
 			async () => {
 				const error = new Error('the later wave did not load');
 				await watched([error], async () => {
-					const { heard, listeners } = listening();
+					const heard: string[] = [];
 					const work = Promise.withResolvers<void>();
-					let checked = () => false;
-					const { runner, control, metrics, updates, context, stopDrawing } = await start(
+					// Work that keeps the scene from settling, as a later stage that still loads does.
+					const busy = Promise.withResolvers<void>();
+					const waits = when === 'while the check waits for the scene';
+					const updates: QualityUpdate[] = [];
+					const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
+					const { runner, control, metrics, context, stopDrawing } = await start(
 						(ctx) => {
 							if (when === 'in the setup') {
 								ctx.engine.settleAfter(work.promise);
 								work.reject(error);
 							}
+							if (waits) {
+								ctx.engine.settleAfter(work.promise);
+								ctx.engine.settleAfter(busy.promise);
+							}
 							return {};
 						},
 						undefined,
 						{
-							...listeners,
-							quality: { ...MEDIUM, check: 'during-play' },
+							// The check would wait for a busy scene for longer than the test runs.
+							quality: {
+								...MEDIUM,
+								check: 'during-play',
+								checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
+							},
 							drawing: { presentedMs: 16, completedMs: 16.5 },
 							built: () => {
 								heard.push('built');
-								// The check still measures, so the settled signal waits and this work fails it.
+								if (when !== 'while the check measures') return;
+								// The check measures by now, and this work fails while it does.
 								context?.engine.settleAfter(work.promise);
 								work.reject(error);
 							},
-							workFailed: () => heard.push(`failed ${checked() ? 'after' : 'before'} the check`),
+							settled: () => heard.push('settled'),
+							workFailed: () => heard.push(`failed ${at()} the check`),
+							settledFailed: () => heard.push(`settled fails ${at()} the check`),
+							sketchError: (message) => heard.push(`sketch error: ${message}`),
+							updates,
 						},
 					);
-					checked = () => updates.some((update) => update.checked);
 					try {
 						new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 						const { slots } = control;
 						const end = performance.now() + scaledBudget(8_000);
 						let time = 0;
-						while (!heard.some((line) => line.startsWith('failed')) && performance.now() < end) {
+						let frames = 0;
+						let failedAt = 0;
+						while (!heard.some((line) => line.startsWith('settled')) && performance.now() < end) {
 							const published = Atomics.load(slots, Slot.FramesPublished);
 							if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
 								Atomics.store(slots, Slot.FramesPublished, runner.step(time));
 								time += 16;
+								// The check waits for the busy scene by now.
+								if (waits && ++frames === 20) {
+									work.reject(error);
+									failedAt = frames;
+								}
 							}
 							await new Promise((resolve) => setTimeout(resolve, 1));
 						}
-						// The page's error handlers hear of the failure at once, and no signal resolves
-						// for the scene that misses a part.
+						// The page hears at once that the scene misses a part, and its error handlers
+						// hear the work's error. Only the settled signal waits for the check.
 						expect(heard).toEqual([
-							...(when === 'in the setup' ? [] : ['built']),
+							...(when === 'while the check measures' ? ['built'] : []),
+							'failed before the check',
 							'sketch error: the later wave did not load',
-							'failed after the check',
+							'settled fails after the check',
 						]);
+						const check = updates.find((update) => update.checked)?.check;
+						if (when === 'while the check measures') {
+							expect(check?.rounds.length).toBeGreaterThan(0);
+						} else {
+							// A check that waits for a scene which can never settle ends at the failure,
+							// before it measures, so the settled signal fails at once too.
+							expect(check).toBeUndefined();
+							expect(frames - failedAt).toBeLessThanOrEqual(5);
+						}
 					} finally {
+						busy.resolve();
 						stopDrawing();
 					}
 				});
@@ -3722,18 +3824,23 @@ describe('SketchRunner and the settled signal', () => {
 		);
 
 	// The steps of a hold run with no wait, so the engine hears of a rejection only when the hold
-	// waits: before its first step, and for the held frame. A failure in an early step so stops the
-	// hold at the held frame, before it draws, with every step before it run.
-	for (const [when, at, steps] of [
-		['the setup', '0 seconds, in frame 0', 0],
-		['the first step of the hold', '2 seconds, in frame 120', 120],
+	// waits: before its first step, and for the first frame that the thread that draws draws. That is
+	// the held frame, or the step before it with the motion debug view. Thus, a failure in an early
+	// step stops the hold there, before it draws, with every step before it run.
+	for (const [when, at, steps, motion] of [
+		['the setup', '0 seconds, in frame 0', 0, false],
+		['the first step of the hold', '2 seconds, in frame 120', 120, false],
+		[
+			'the first step of the hold, with the motion debug view',
+			'1.983 seconds, in frame 119',
+			119,
+			true,
+		],
 	] as const)
 		it(`ends hold mode with the failure of work that fails in ${when}, at the time that it hears of it`, async () => {
 			const error = new Error('the garden did not grow');
 			await watched([error], async () => {
 				const { heard, listeners } = listening();
-				const control = controlViews(createControlBuffer(false));
-				Atomics.store(control.slots, Slot.Running, 1);
 				const work = Promise.withResolvers<void>();
 				let updates = 0;
 				const held = start(
@@ -3748,14 +3855,19 @@ describe('SketchRunner and the settled signal', () => {
 						};
 					},
 					undefined,
-					{ control, holdSeconds: 2, ...listeners },
+					{
+						running: true,
+						holdSeconds: 2,
+						...(motion && { answers: { holdsFrameBefore: () => 1 } }),
+						...listeners,
+					},
 				);
 				await expect(held).rejects.toThrow(
 					`E1408: hold mode stopped at ${at}: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.`,
 				);
 				expect(updates).toBe(steps);
 				expect(heard).toEqual([
-					failure('the garden did not grow'),
+					...failure('the garden did not grow'),
 					'sketch error: the garden did not grow',
 				]);
 			});
@@ -3768,19 +3880,17 @@ describe('SketchRunner and the settled signal', () => {
 			for (const at of [0, 16, 32]) session.runner.step(at);
 			const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
 			const { heard, listeners } = listening();
-			const control = controlViews(createControlBuffer(false));
-			Atomics.store(control.slots, Slot.Running, 1);
 			const { runner } = await start(
 				(ctx) => {
 					ctx.engine.settleAfter(Promise.reject(error));
 					return {};
 				},
 				undefined,
-				{ control, replay, ...listeners },
+				{ running: true, replay, ...listeners },
 			);
 			expect(runner.replayOutcome?.frames).toBe(3);
 			expect(heard).toEqual([
-				failure('the garden did not grow'),
+				...failure('the garden did not grow'),
 				'sketch error: the garden did not grow',
 			]);
 		});
@@ -4610,25 +4720,43 @@ describe('SketchRunner and quality presets', () => {
 
 	/**
 	 * Steps the sketch as the pipelined frame loop does, a frame once the stand-in for the thread
-	 * that draws has taken the one before, until `done` or the time runs out.
+	 * that draws has taken the one before, until `done` or the time runs out. The sketch's clock
+	 * starts at `from` ms and moves on by `stepMs` at each frame. `stepped` hears the count of
+	 * frames after each one.
 	 */
 	const play = async (
 		runner: SketchRunner,
 		control: ReturnType<typeof controlViews>,
 		done: () => boolean,
+		{
+			from = 0,
+			stepMs = () => 16,
+			stepped,
+		}: { from?: number; stepMs?: () => number; stepped?: (frames: number) => void } = {},
 	) => {
 		const { slots } = control;
 		const end = performance.now() + scaledBudget(8_000);
-		let time = 0;
+		let time = from;
+		let frames = 0;
 		while (!done() && performance.now() < end) {
 			const published = Atomics.load(slots, Slot.FramesPublished);
 			if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
 				Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-				time += 16;
+				time += stepMs();
+				stepped?.(++frames);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 1));
 		}
 	};
+
+	/** What the core answers while `failing` says so: each frame fails for engine memory, while textures wait. */
+	const memoryFull = (failing: () => boolean): GlueAnswers => ({
+		cullFrame: () => (failing() ? 1 : 0),
+		recordFrame: () => (failing() ? 1 : 0),
+		lastErrorCode: () => 1109,
+		lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
+		textureStat: (field) => (failing() && field === C.TEXTURE_STAT_WAITING ? 3 : 0),
+	});
 
 	it(
 		'calibrates a first run when the sketch asks during play, from its full quality',
@@ -4730,6 +4858,7 @@ describe('SketchRunner and quality presets', () => {
 				undefined,
 				{
 					quality: FIRST_RUN,
+					running: true,
 					answers: {
 						cullFrame: () => 1,
 						recordFrame: () => 1,
@@ -4878,7 +5007,11 @@ describe('SketchRunner and quality presets', () => {
 					let frames = 0;
 					await play(runner, control, () => ++frames > 10);
 					fail(new Error('a model file did not load'));
-					await play(runner, control, () => events.includes('failed'));
+					let ended = false;
+					void measured?.finally(() => {
+						ended = true;
+					});
+					await play(runner, control, () => events.includes('failed') && (!measured || ended));
 					expect(events).toEqual(asks ? ['waits', 'failed'] : ['failed']);
 					expect(context.quality.preset).toBe('low');
 					expect(updates.some((update) => update.check?.rounds.length)).toBe(false);
@@ -4894,7 +5027,7 @@ describe('SketchRunner and quality presets', () => {
 		);
 
 	it(
-		'fails the settled signal for named work that fails during a calibration only once it has ended',
+		'fails the built signal at once for named work that fails during a calibration, and the settled signal once it has ended',
 		async () => {
 			const events: string[] = [];
 			const error = spyOn(console, 'error').mockImplementation(() => {});
@@ -4910,6 +5043,7 @@ describe('SketchRunner and quality presets', () => {
 					},
 					settled: () => events.push('settled'),
 					workFailed: () => events.push(`failed after ${checks()} checks`),
+					settledFailed: () => events.push(`settled fails after ${checks()} checks`),
 					sketchError: (message) => events.push(`sketch error: ${message}`),
 				},
 			);
@@ -4917,18 +5051,24 @@ describe('SketchRunner and quality presets', () => {
 				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
 				// The start reports its check at once, since the sketch calibrates on its call.
 				expect(checks()).toBe(1);
-				const measured = context.quality.calibrate();
+				let ended = false;
+				const measured = context.quality.calibrate().finally(() => {
+					ended = true;
+				});
 				await play(runner, control, () => events.some((event) => event.startsWith('tests')));
 				const work = Promise.withResolvers<void>();
 				context.engine.settleAfter(work.promise);
 				work.reject(new Error('a later stage did not load'));
-				await play(runner, control, () => events.some((event) => event.startsWith('failed')));
-				await measured;
-				expect(events).not.toContain('settled');
-				// The page hears of the error at once, and the signals fail after the calibration's report.
-				const said = events.indexOf('sketch error: a later stage did not load');
-				const failed = events.indexOf('failed after 2 checks');
-				expect([said >= 0, failed > said]).toEqual([true, true]);
+				await play(runner, control, () => ended);
+				// The calibration had not switched the preset, so the failure ended it with no result.
+				expect(await measured).toBe(false);
+				// The page hears at once that the scene misses a part, and of the error. The settled
+				// signal fails after the calibration's report.
+				expect(events.filter((event) => !event.startsWith('tests'))).toEqual([
+					'failed after 1 checks',
+					'sketch error: a later stage did not load',
+					'settled fails after 2 checks',
+				]);
 			} finally {
 				error.mockRestore();
 				stopDrawing();
@@ -5022,72 +5162,173 @@ describe('SketchRunner and quality presets', () => {
 			scaledBudget(10_000),
 		);
 
-	it(
-		'fails the signals for a texture stall during a calibration only once it has ended',
-		async () => {
-			const events: string[] = [];
-			const error = spyOn(console, 'error').mockImplementation(() => {});
-			let failing = false;
-			let checks = () => 0;
-			const { runner, control, context, updates, metrics, stopDrawing } = await start(
-				() => ({}),
-				{ calibrateOnCall: true },
-				{
-					quality: FIRST_RUN,
-					drawing: { presentedMs: 16, completedMs: 16 },
-					answers: {
-						cullFrame: () => (failing ? 1 : 0),
-						recordFrame: () => (failing ? 1 : 0),
-						lastErrorCode: () => 1109,
-						lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
-						textureStat: (field) => (failing && field === C.TEXTURE_STAT_WAITING ? 3 : 0),
+	for (const when of ['while it waits for the scene', 'while it measures'] as const)
+		it(
+			`fails the texture and built signals at once for a texture stall during a calibration ${when}, and the settled signal once it has ended`,
+			async () => {
+				const events: string[] = [];
+				const error = spyOn(console, 'error').mockImplementation(() => {});
+				const waits = when === 'while it waits for the scene';
+				// Work that keeps the scene from settling, as a later stage that still loads does.
+				const busy = Promise.withResolvers<void>();
+				let failing = false;
+				let checks = () => 0;
+				const { runner, control, context, updates, metrics, stopDrawing } = await start(
+					() => ({}),
+					{ calibrateOnCall: true },
+					{
+						quality: FIRST_RUN,
+						drawing: { presentedMs: 16, completedMs: 16 },
+						answers: memoryFull(() => failing),
+						calibrating: (_done, _total, preset, waiting) => {
+							if (!waiting) events.push(`tests ${preset}`);
+						},
+						stall: () => events.push(`stall after ${checks()} checks`),
+						settledFailed: () => events.push(`settled fails after ${checks()} checks`),
 					},
-					calibrating: (_done, _total, preset, waits) => {
-						if (!waits) events.push(`tests ${preset}`);
-					},
-					stall: () => events.push(`stall after ${checks()} checks`),
-				},
-			);
-			checks = () => updates.filter((update) => update.checked).length;
-			try {
-				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-				// The start reports its check at once, since the sketch calibrates on its call.
-				expect(checks()).toBe(1);
-				let ended = false;
-				const measured = context.quality.calibrate().finally(() => {
-					ended = true;
-				});
-				await play(runner, control, () => events.some((event) => event.startsWith('tests')));
-				// Frames a quarter second apart fail for engine memory while textures wait to upload,
-				// so the stall comes within a few dozen frames, while the calibration measures.
-				failing = true;
-				const { slots } = control;
-				const end = performance.now() + scaledBudget(8_000);
-				let time = 60_000;
-				let failed = 0;
-				let checksAtStall = -1;
-				while (!ended && performance.now() < end) {
-					const published = Atomics.load(slots, Slot.FramesPublished);
-					if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-						Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-						time += 250;
-						if (++failed === UPLOAD_STALL_SECONDS * 4 + 2) checksAtStall = checks();
-					}
-					await new Promise((resolve) => setTimeout(resolve, 1));
+				);
+				checks = () => updates.filter((update) => update.checked).length;
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					// The start reports its check at once, since the sketch calibrates on its call.
+					expect(checks()).toBe(1);
+					if (waits) context.engine.settleAfter(busy.promise);
+					let ended = false;
+					const measured = context.quality.calibrate().finally(() => {
+						ended = true;
+					});
+					if (!waits)
+						await play(runner, control, () => events.some((event) => event.startsWith('tests')));
+					// Frames a quarter second apart fail for engine memory while textures wait to upload,
+					// so the stall comes within a few dozen frames.
+					failing = true;
+					let stalledAt = -1;
+					let endedAt = -1;
+					await play(runner, control, () => ended, {
+						from: 60_000,
+						stepMs: () => 250,
+						stepped: (frames) => {
+							if (stalledAt < 0 && events.some((event) => event.startsWith('stall')))
+								stalledAt = frames;
+							if (endedAt < 0 && checks() === 2) endedAt = frames;
+						},
+					});
+					// The page hears of the stall at once. The settled signal fails after the calibration's
+					// report.
+					expect(events.filter((event) => !event.startsWith('tests'))).toEqual([
+						'stall after 1 checks',
+						'settled fails after 2 checks',
+					]);
+					if (waits) {
+						// A calibration that waits for a scene which can never settle ends at the stall,
+						// with no result.
+						expect(await measured).toBe(false);
+						expect(events.some((event) => event.startsWith('tests'))).toBe(false);
+						expect(endedAt - stalledAt).toBeLessThanOrEqual(5);
+					} else await measured;
+				} finally {
+					error.mockRestore();
+					busy.resolve();
+					stopDrawing();
 				}
-				await measured;
-				// The stall came while the calibration measured, and the page heard of it at its end.
-				expect(checksAtStall).toBe(1);
-				expect(events.filter((event) => event.startsWith('stall'))).toEqual([
-					'stall after 2 checks',
-				]);
-			} finally {
-				error.mockRestore();
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
+			},
+			scaledBudget(10_000),
+		);
+
+	for (const when of [
+		'while the check waits for the scene',
+		'while the check measures',
+		'while the check measures, and the page then stops the engine',
+	] as const)
+		it(
+			`fails the texture, group and built signals at once for a texture stall ${when}, and the settled signal once the preset check during play has ended`,
+			async () => {
+				const heard: string[] = [];
+				const error = spyOn(console, 'error').mockImplementation(() => {});
+				const waits = when === 'while the check waits for the scene';
+				const stops = when.endsWith('stops the engine');
+				// Work that keeps the scene from settling, as a later stage that still loads does.
+				const busy = Promise.withResolvers<void>();
+				let failing = false;
+				const updates: QualityUpdate[] = [];
+				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
+				const { runner, control, metrics, context, stopDrawing } = await start(
+					(ctx) => {
+						if (waits) ctx.engine.settleAfter(busy.promise);
+						return {};
+					},
+					undefined,
+					{
+						// The check would wait for a busy scene for longer than the test runs, and its
+						// window outlasts the frames that the stall needs.
+						quality: {
+							...MEDIUM,
+							check: 'during-play',
+							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000, windowMs: 3000 },
+						},
+						drawing: { presentedMs: 16, completedMs: 16 },
+						answers: memoryFull(() => failing),
+						built: () => {
+							heard.push('built');
+							// The check measures by now, so the stall comes while it does. The textures that
+							// wait keep the scene from settling, as the work stands in for here.
+							context?.engine.settleAfter(busy.promise);
+							failing = true;
+						},
+						settled: () => heard.push('settled'),
+						stall: () => heard.push(`stall ${at()} the check`),
+						settledFailed: () => heard.push(`settled fails ${at()} the check`),
+						updates,
+					},
+				);
+				try {
+					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+					failing = waits;
+					let stalledAt = -1;
+					let failedAt = -1;
+					const stalled = () => heard.some((line) => line.startsWith('stall'));
+					await play(
+						runner,
+						control,
+						() => (stops ? stalled() : heard.some((line) => line.startsWith('settled'))),
+						{
+							stepMs: () => (failing ? 250 : 16),
+							stepped: (frames) => {
+								if (stalledAt < 0 && stalled()) stalledAt = frames;
+								if (failedAt < 0 && heard.some((line) => line.startsWith('settled')))
+									failedAt = frames;
+							},
+						},
+					);
+					if (stops) {
+						// The stop clears the running flag at its start, so the check ends without a report,
+						// and nothing reports after it.
+						Atomics.store(control.slots, Slot.Running, 0);
+						let frames = 0;
+						await play(runner, control, () => ++frames > 20, { from: 120_000, stepMs: () => 250 });
+						await new Promise((resolve) => setTimeout(resolve, 20));
+					}
+					// The page hears of the stall at once, and only the settled signal waits for the check.
+					expect(heard).toEqual([
+						...(waits ? [] : ['built']),
+						'stall before the check',
+						...(stops ? [] : ['settled fails after the check']),
+					]);
+					const check = updates.find((update) => update.checked)?.check;
+					if (waits) {
+						// A check that waits for a scene which can never settle ends at the stall, before
+						// it measures, so the settled signal fails at once too.
+						expect(check).toBeUndefined();
+						expect(failedAt - stalledAt).toBeLessThanOrEqual(5);
+					} else if (!stops) expect(check?.rounds.length).toBeGreaterThan(0);
+				} finally {
+					error.mockRestore();
+					busy.resolve();
+					stopDrawing();
+				}
+			},
+			scaledBudget(10_000),
+		);
 
 	it(
 		'ends a calibration during play at the preset that the player picks',

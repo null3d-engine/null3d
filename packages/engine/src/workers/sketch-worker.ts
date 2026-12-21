@@ -220,6 +220,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					built: () => replyToPage({ type: 'built' }),
 					settled: () => replyToPage({ type: 'settled' }),
 					workFailed: (detail) => replyToPage({ type: 'work-failed', detail }),
+					settledFailed: () => replyToPage({ type: 'settled-failed' }),
 					calibrating: (done, total, preset, waits) =>
 						replyToPage({ type: 'calibrating', done, total, preset, waits }),
 					textureStall: (error) =>

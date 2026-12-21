@@ -1022,8 +1022,7 @@ export interface Engine {
 	 * follow. A start with no texture resolves with the first frame. It rejects when the engine
 	 * stops drawing first, with the failure that ended its frames. It also rejects with E1109 when
 	 * a texture waits to upload while every frame fails for engine memory for 10 seconds: the
-	 * engine keeps running, and the uploads finish when memory frees. While the preset check or a
-	 * calibration runs, that rejection waits until it ends. Await it together with
+	 * engine keeps running, and the uploads finish when memory frees. Await it together with
 	 * `firstFrame` before a page reports the scene fully detailed. It covers every texture load
 	 * that the setup calls, in every residency group, whether the setup awaits it or not, so it
 	 * waits for the later groups too. A load that starts after the setup counts if it starts
@@ -1044,10 +1043,10 @@ export interface Engine {
 	 * `data-null3d-scene-built` readiness mark. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. If the preset check later lowers the
 	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
-	 * final picture waits for `settled`. It rejects as `settled` does: when the engine stops drawing
-	 * first, with E1448 when work that the sketch named fails, and with E1109 when a texture waits to
-	 * upload while every frame fails for engine memory. While the preset check or a calibration
-	 * runs, those two failures reject it when that ends.
+	 * final picture waits for `settled`. It rejects for the same failures as `settled`: when the
+	 * engine stops drawing first, with E1448 when work that the sketch named fails, and with E1109
+	 * when a texture waits to upload while every frame fails for engine memory. It does not wait for
+	 * the preset check to reject.
 	 */
 	readonly sceneBuilt: Promise<void>;
 	/**
@@ -1065,9 +1064,11 @@ export interface Engine {
 	 * when the engine stops drawing first, and with E1109 when a texture waits to upload while
 	 * every frame fails for engine memory. It also rejects with E1448 when work that the sketch
 	 * named with `ctx.engine.settleAfter` before the scene settled fails, such as a file that does
-	 * not load. The scene then misses a part and the engine keeps drawing, so a page that awaits it
-	 * catches the rejection. While the preset check or a calibration runs, those two failures reject
-	 * it when that ends, so a loading screen that leaves then never shows the preset change.
+	 * not load. The scene then misses a part, and the engine keeps drawing. A page that awaits it
+	 * must catch the rejection. While the preset check or a calibration measures, those two failures
+	 * reject it when that ends. Thus, a loading screen that leaves at the rejection does not show a
+	 * preset change. A check or a calibration that still waits for the scene to settle stops at the
+	 * failure, with no result, and the rejection comes at once.
 	 */
 	readonly settled: Promise<void>;
 	/**
@@ -1098,8 +1099,10 @@ export interface Engine {
 	 * and with the `presetCheck` option's `before-play`. When the engine stops drawing first, it
 	 * resolves then, and `mode.presetCheck` stays null. With `first-run`, a setup that names later
 	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
-	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. It
-	 * never resolves for a scene that never settles.
+	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. A
+	 * texture stall, or named work that fails, also ends a check or a calibration that still waits
+	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. It never
+	 * resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
@@ -1572,9 +1575,11 @@ interface WorkerEvents {
 	settled?(): void;
 	/**
 	 * Work that the sketch named failed before the scene settled, so the scene misses a part. The
-	 * engine keeps running, and the page fails its built and settled signals.
+	 * engine keeps running, and the page fails its built signal at once.
 	 */
 	workFailed?(detail: string): void;
+	/** The settled signal fails, with the first failure of the scene's settling that came before. */
+	settledFailed?(): void;
 	/**
 	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
 	 * one that waits for the scene to settle, and tests nothing yet.
@@ -1582,7 +1587,8 @@ interface WorkerEvents {
 	calibrating?(done: number, total: number, preset: QualityPreset, waits?: boolean): void;
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
-	 * running, so the page fails its textures-ready signal and reports the error without stopping.
+	 * running, so the page fails its textures-ready, residency group and built signals at once, and
+	 * reports the error without stopping.
 	 */
 	textureStall?(error: EngineError): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
@@ -1848,6 +1854,9 @@ export class EngineWorker {
 						return;
 					case 'work-failed':
 						events.workFailed?.(reply.detail);
+						return;
+					case 'settled-failed':
+						events.settledFailed?.();
 						return;
 					case 'calibrating':
 						events.calibrating?.(reply.done, reply.total, reply.preset, reply.waits);
@@ -2923,6 +2932,8 @@ async function startEngine(
 	 * then leaves the canvas without the marks of a whole scene.
 	 */
 	let workFailed = false;
+	/** The first failure of the scene's settling, which `engine.settled` rejects with once told. */
+	let settleFailure: EngineError | undefined;
 	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
 	// A development build tells the sketch thread of each group that the page waits for, so the
 	// thread warns when no load names it.
@@ -3197,15 +3208,18 @@ async function startEngine(
 			// texture stall leaves the scene free to settle once memory frees, and that ends it.
 			pipelineProgress?.stop();
 			const error = new EngineError('E1448', detail);
+			settleFailure ??= error;
 			sceneBuilt.failed(error);
-			sceneSettled.failed(error);
 		},
 		textureStall: (error) => {
 			console.error(error);
+			settleFailure ??= error;
 			texturesResident.failed(error);
 			sceneBuilt.failed(error);
-			sceneSettled.failed(error);
 			residentGroups.failed(error);
+		},
+		settledFailed: () => {
+			if (settleFailure) sceneSettled.failed(settleFailure);
 		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
@@ -4384,6 +4398,7 @@ async function startEngine(
 					built: () => events.built?.(),
 					settled: () => events.settled?.(),
 					workFailed: (detail) => events.workFailed?.(detail),
+					settledFailed: () => events.settledFailed?.(),
 					calibrating: (...report) => events.calibrating?.(...report),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),

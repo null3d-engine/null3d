@@ -181,9 +181,9 @@ When `work` rejects, the scene misses a part:
 - `engine.sceneBuilt` and `engine.settled` reject with [E1448](../errors/E1448.md), whose message holds the work's own message. A signal that has resolved stays resolved.
 - [`onSketchError`](engine.md#failures-and-sketch-errors) receives the failure once, and so does the console. This is all that happens for work that the sketch named after the scene settled.
 - The [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) gives no result, and the next start tries again. Only a calibration that has already switched the preset goes on to its end.
-- A preset check or a calibration that runs holds `engine.settled`, so the signals reject when it ends. A loading screen that leaves at the rejection so never shows the preset change.
+- `engine.sceneBuilt` rejects at once. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change. A check or a calibration that still waits for the scene to settle stops at the failure, with no result.
 - The engine keeps drawing.
-- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part. Its steps run with no wait, so the engine hears of the rejection at the held frame. For work that failed in the setup, it hears before the first step.
+- Hold mode stops with [E1408](../errors/E1408.md), because the held frame would miss the part. Its steps run with no wait, so the engine hears of the rejection at the held frame. With the motion debug view, it hears at the step before that frame, which draws too. For work that failed in the setup, it hears before the first step.
 
 Work that rejects after `destroy()` began, or after `engine.swapScene` replaced its scene, reports nothing. A setup that fails, for example because it awaits the work, reports only its own error: `createEngine` or `engine.swapScene` rejects. Where the scene can do without the work, catch its rejection in the sketch. The scene then settles without it, and the engine takes the work as done:
 

@@ -303,10 +303,20 @@ for (const query of ['threads=off', 'sketch-thread=main'])
 		expect(result.frames).toBeGreaterThan(0);
 	});
 
+/**
+ * How long after a failure the page's signals may end: a few frames on a loaded machine, and far
+ * less than the preset check waits for a scene to settle.
+ */
+const SIGNAL_MS = 5000;
+
 /** What the page heard of work that its sketch named with `ctx.engine.settleAfter`. */
 interface NamedWorkResult {
 	built: { code: string; message: string };
 	settled: { code: string; message: string };
+	/** True when the preset check still ran at the failure. */
+	checking: boolean;
+	/** How long after the failure the signals and the check ended, and whether it found a result. */
+	after: { built: number; settled: number; checked: number; measured: boolean };
 	/** The messages that the `onSketchError` option and `engine.onSketchError` received. */
 	option: string[];
 	handler: string[];
@@ -337,6 +347,13 @@ for (const mode of ENGINE_MODES) {
 		expect(result.frames).toBeGreaterThan(0);
 		expect(result.marks).toEqual([]);
 		expect(result.unhandled).toEqual([]);
+		// The preset check waited for the scene, which never settles now: it ends with no result, and
+		// no signal waits for it.
+		expect(result.checking).toBe(true);
+		expect(result.after.measured).toBe(false);
+		expect(result.after.built).toBeLessThan(SIGNAL_MS);
+		expect(result.after.settled).toBeLessThan(SIGNAL_MS);
+		expect(result.after.checked).toBeLessThan(SIGNAL_MS);
 	});
 
 	test(`an onSketchError handler that throws fails neither the start nor the other handlers, ${mode.name}`, async ({

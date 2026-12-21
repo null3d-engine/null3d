@@ -49,10 +49,12 @@
 //   a second engine runs: both calls fail with E1420.
 // - named-work: the sketch names work with `ctx.engine.settleAfter`, and the test refuses the file
 //   that it loads. `engine.sceneBuilt` and `engine.settled` must reject, `onSketchError` must hear
-//   the failure once, and the engine must draw on. With &work=stopped, the page destroys the engine
-//   while the named work runs, and must hear nothing of that work. With &work=setup, the setup also
-//   names work that has failed already, and the `onSketchError` option throws at each failure: the
-//   start must end, and the engine's own handler must hear the later failure.
+//   the failure once, and the engine must draw on. The page gives the time of each signal after the
+//   failure, so a test sees that the preset check, which waits for the scene, does not hold them.
+//   With &work=stopped, the page destroys the engine while the named work runs, and must hear
+//   nothing of that work. With &work=setup, the setup also names work that has failed already, and
+//   the `onSketchError` option throws at each failure: the start must end, and the engine's own
+//   handler must hear the later failure.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
@@ -85,11 +87,14 @@ async function started(url = sketch, signal?: AbortSignal): Promise<Engine> {
 	return engine;
 }
 
-/** How a promise of the engine ended: resolved, or the code and message that it rejected with. */
-const ending = (promise: Promise<void>): Promise<{ code: string; message: string }> =>
+/**
+ * How a promise of the engine ended: resolved, or the code and message that it rejected with, and
+ * when, on the page's clock.
+ */
+const ending = (promise: Promise<void>): Promise<{ code: string; message: string; at: number }> =>
 	promise.then(
-		() => ({ code: 'resolved', message: '' }),
-		(error: EngineError) => ({ code: error.code, message: error.message }),
+		() => ({ code: 'resolved', message: '', at: performance.now() }),
+		(error: EngineError) => ({ code: error.code, message: error.message, at: performance.now() }),
 	);
 
 /** How long the page waits for the test to answer the held load after the stop began. */
@@ -117,10 +122,19 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 	const handler: string[] = [];
 	const loading = Promise.withResolvers<void>();
 	const heard = Promise.withResolvers<void>();
+	/**
+	 * When the option's handler heard the last failure, on the page's clock, and whether the preset
+	 * check still ran then.
+	 */
+	let heardAt = 0;
+	let checking = false;
+	let checkEnded = false;
 	const engine = await createEngine({
 		canvas,
 		sketch: url,
 		onSketchError: (error) => {
+			heardAt = performance.now();
+			checking = !checkEnded;
 			option.push(error.message);
 			if (throws) throw new Error('the page handler failed on purpose');
 		},
@@ -134,6 +148,10 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 		heard.resolve();
 	});
 	const signals = Promise.all([ending(engine.sceneBuilt), ending(engine.settled)]);
+	const checked = engine.presetChecked.then(() => {
+		checkEnded = true;
+		return performance.now();
+	});
 	await engine.firstFrame;
 	progress('first frame');
 	if (stopped) {
@@ -149,6 +167,13 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 	} else engine.postToSketch('load');
 	const [built, settled] = await signals;
 	progress('the signals ended');
+	/** The time of each signal after the failure, and whether the check found a result. */
+	const after = {
+		built: built.at - heardAt,
+		settled: settled.at - heardAt,
+		checked: (await checked) - heardAt,
+		measured: engine.mode.presetCheck !== null,
+	};
 	// The setup's failure ended the signals, so the page waits for the later one.
 	if (throws)
 		await Promise.race([
@@ -162,7 +187,7 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 		canvas.hasAttribute(`data-null3d-${mark}`),
 	);
 	if (!stopped) await engine.destroy();
-	return { built, settled, option, handler, unhandled, frames, marks };
+	return { built, settled, option, handler, unhandled, frames, marks, checking, after };
 }
 
 /**
