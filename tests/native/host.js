@@ -2980,6 +2980,9 @@ async function runGpuReplayTests(hooks, device) {
 	const OP_CREATE_BIND_GROUP = 9;
 	const OP_UPLOAD_IMAGE = 14;
 	const OP_GENERATE_MIPMAPS = 15;
+	const OP_SKY_MAP_STEP = 55;
+	const OP_PROBE_FILTER = 56;
+	const OP_COPY_INTO_IMAGE = 59;
 	const OP_BEGIN_RENDER_PASS = 16;
 	const OP_SET_PIPELINE = 17;
 	const OP_SET_BIND_GROUP = 18;
@@ -3106,6 +3109,28 @@ fn fs_main() -> @location(0) vec4<f32> {
 		vertex: { module, entryPoint: 'vs_main' },
 		fragment: { module, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
 	});
+	const copyModule = device.createShaderModule({
+		label: 'replay copy sampler',
+		code: `
+@group(0) @binding(0) var src: texture_2d_array<f32>;
+@group(0) @binding(1) var samp: sampler;
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+	return textureSampleLevel(src, samp, vec2<f32>(0.5, 0.5), 0, 0.0);
+}`,
+	});
+	const copyPipeline = device.createRenderPipeline({
+		label: 'replay copy sampler pipeline',
+		layout: 'auto',
+		vertex: { module: copyModule, entryPoint: 'vs' },
+		fragment: { module: copyModule, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
 	const seen = {
 		layouts: [],
 		pipelines: [],
@@ -3130,6 +3155,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 		generator(op, operands) {
 			seen.generators.push([op, operands.slice()]);
 		},
+		generatorSetup(op) {
+			if (op === OP_COPY_INTO_IMAGE) {
+				session.setGeneratorPipeline(1, 'rgba8unorm', copyPipeline);
+				session.setGeneratorPipeline(0, 'rgba8unorm', copyPipeline);
+				return true;
+			}
+			return false;
+		},
 		imageResolver(id) {
 			seen.images.push(id);
 			if (id !== 90) return `missing image ${id}`;
@@ -3153,7 +3186,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	add(list, OP_UPLOAD_IMAGE, [20, 0, 0, 0, 0, 2, 2, 90, 2, 0, 0]);
 	add(list, OP_CREATE_BUFFER, [6, 2048, 0x08 | 0x01]);
 	add(list, OP_CREATE_BUFFER, [7, 512, 0x08 | 0x01]);
-	add(list, OP_CREATE_TEXTURE, [10, 8, 8, 1, 2, 0x10 | 0x01, 1, 1, 0]);
+	add(list, OP_CREATE_TEXTURE, [10, 8, 8, 1, 2, 0x10 | 0x04 | 0x01, 1, 1, 1]);
 	add(list, OP_CREATE_TEXTURE, [30, 1, 1, 1, 2, 0x02 | 0x01, 1, 1, 0]);
 	add(list, OP_CREATE_RENDER_PIPELINE, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
 	add(list, OP_CREATE_RENDER_PIPELINE, [4, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
@@ -3174,6 +3207,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 	add(list, OP_GENERATE_MIPMAPS, [20, 0]);
 	add(list, OP_DESTROY_TEXTURE, [30]);
 	add(list, OP_DESTROY_PIPELINE, [4]);
+	add(list, OP_CREATE_BUFFER, [8, 2048, 0x08 | 0x01]);
+	add(list, OP_CREATE_BUFFER, [9, 2048, 0x08 | 0x01]);
+	add(list, OP_CREATE_TEXTURE, [31, 8, 8, 1, 2, 0x15, 1, 2, 1]);
+	add(list, OP_COPY_INTO_IMAGE, [10, 0, 31, 0, 8, 2]);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [31, 0, 0, 0, 0, 8, 0, 256, 8, 8, 8]);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [31, 1, 0, 0, 0, 9, 0, 256, 4, 4, 4]);
+	add(list, OP_READ_BUFFER, [8, 0, 4, 2048, 3]);
+	add(list, OP_READ_BUFFER, [9, 0, 4, 2056, 4]);
 	add(list, OP_SUBMIT, []);
 	const callbackMemory = new ArrayBuffer(4096);
 	const callbackControl = new ArrayBuffer(32);
@@ -3188,7 +3229,11 @@ fn fs_main() -> @location(0) vec4<f32> {
 		false,
 	);
 	await waitFor(
-		() => callbackSlots[1] === 1 && callbackSlots[2] === 1,
+		() =>
+			callbackSlots[1] === 1 &&
+			callbackSlots[2] === 1 &&
+			callbackSlots[3] === 1 &&
+			callbackSlots[4] === 1,
 		'the replay callback test readbacks did not finish',
 	);
 	check(seen.layouts.includes(7), 'the layout resolver was not called');
@@ -3229,6 +3274,16 @@ fn fs_main() -> @location(0) vec4<f32> {
 			uploaded[7] === 8,
 		'the replay image upload did not convert BGRA pixels to RGBA',
 	);
+	const copiedBase = new Uint8Array(callbackMemory, 2048, 4);
+	const copiedMip = new Uint8Array(callbackMemory, 2056, 4);
+	check(
+		copiedBase[0] === 255 && copiedBase[1] === 0 && copiedBase[2] === 0 && copiedBase[3] === 255,
+		`copy-into-image base colour was ${[...copiedBase]}`,
+	);
+	check(
+		copiedMip[0] === 255 && copiedMip[1] === 0 && copiedMip[2] === 0 && copiedMip[3] === 255,
+		`copy-into-image mip colour was ${[...copiedMip]}`,
+	);
 	const callbackStats = session.stats();
 	check(
 		callbackStats.drawCalls === 1 &&
@@ -3237,6 +3292,614 @@ fn fs_main() -> @location(0) vec4<f32> {
 		'the replay callback test counters differ',
 	);
 	session.destroy();
+
+	// A setup callback that declines its command keeps the generator on the JS callback path.
+	const fallbackSeen = { setups: [], generators: [] };
+	const fallbackSession = replay.create(device, null, 'rgba8unorm');
+	fallbackSession.setCallbacks({
+		generatorSetup(op, operands) {
+			fallbackSeen.setups.push([op, operands.slice()]);
+			return false;
+		},
+		generator(op, operands) {
+			fallbackSeen.generators.push([op, operands.slice()]);
+		},
+	});
+	const fallbackList = [];
+	add(fallbackList, OP_CREATE_TEXTURE, [31, 2, 2, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(fallbackList, OP_GENERATE_MIPMAPS, [31, 0]);
+	add(fallbackList, OP_SUBMIT, []);
+	fallbackSession.execute(
+		Uint32Array.from(fallbackList),
+		0,
+		fallbackList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		fallbackSeen.setups.length === 1 &&
+			fallbackSeen.setups[0][0] === OP_GENERATE_MIPMAPS &&
+			fallbackSeen.setups[0][1][0] === 31,
+		'the setup callback did not hear the mipmap command',
+	);
+	check(
+		fallbackSeen.generators.some((entry) => entry[0] === OP_GENERATE_MIPMAPS),
+		'a generator setup fallback did not reach the generator callback',
+	);
+	check(
+		fallbackSession.generatorSetupCalls() === 1,
+		'the setup call counter did not count the fallback setup',
+	);
+	const fallbackHandles = fallbackSession.generatorHandles();
+	check(
+		fallbackHandles.skyMaps === 0 &&
+			fallbackHandles.mipChains === 0 &&
+			fallbackHandles.probeFilters === 0,
+		'a fallback setup registered generator handles',
+	);
+	fallbackSession.destroy();
+
+	// A setup callback that claims a command without registering its handle fails clearly.
+	const missingSession = replay.create(device, null, 'rgba8unorm');
+	missingSession.setCallbacks({
+		generatorSetup() {
+			return true;
+		},
+		generator() {},
+	});
+	const missingList = [];
+	add(missingList, OP_CREATE_TEXTURE, [32, 2, 2, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(missingList, OP_GENERATE_MIPMAPS, [32, 0]);
+	add(missingList, OP_SUBMIT, []);
+	expectThrows(
+		() =>
+			missingSession.execute(
+				Uint32Array.from(missingList),
+				0,
+				missingList.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		'not registered',
+	);
+	check(
+		missingSession.generatorSetupCalls() === 1,
+		'the missing-handle setup was not counted once',
+	);
+	missingSession.destroy();
+
+	// A probe filter whose setup declines reaches the generator callback; an empty setup fails.
+	const probeSeen = { setup: 0, generator: 0 };
+	const probeSession = replay.create(device, null, 'rgba8unorm');
+	probeSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				probeSeen.setup++;
+				return false;
+			}
+			return true;
+		},
+		generator(op) {
+			if (op === OP_PROBE_FILTER) probeSeen.generator++;
+		},
+	});
+	const probeList = [];
+	add(probeList, OP_PROBE_FILTER, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	add(probeList, OP_SUBMIT, []);
+	probeSession.execute(
+		Uint32Array.from(probeList),
+		0,
+		probeList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		probeSeen.setup === 1 && probeSeen.generator === 1,
+		'a probe filter setup fallback did not reach the generator callback',
+	);
+	probeSession.destroy();
+	const emptyProbeSession = replay.create(device, null, 'rgba8unorm');
+	emptyProbeSession.setCallbacks({
+		generatorSetup() {
+			return true;
+		},
+		generator() {},
+	});
+	expectThrows(
+		() =>
+			emptyProbeSession.execute(
+				Uint32Array.from(probeList),
+				0,
+				probeList.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		'registered no draws',
+	);
+	emptyProbeSession.destroy();
+	const skyFallbackSeen = { setups: 0, generators: 0 };
+	const skyFallbackSession = replay.create(device, null, 'rgba8unorm');
+	skyFallbackSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_SKY_MAP_STEP) {
+				skyFallbackSeen.setups++;
+				return false;
+			}
+			return true;
+		},
+		generator(op) {
+			if (op === OP_SKY_MAP_STEP) skyFallbackSeen.generators++;
+		},
+	});
+	const skyFallbackList = [];
+	const skyLayer = new Array(31).fill(0);
+	skyLayer[0] = 73;
+	skyLayer[20] = 5;
+	add(skyFallbackList, OP_SKY_MAP_STEP, skyLayer);
+	const skyCapture = new Array(31).fill(0);
+	skyCapture[0] = 73;
+	skyCapture[28] = 9;
+	add(skyFallbackList, OP_SKY_MAP_STEP, skyCapture);
+	add(skyFallbackList, OP_SUBMIT, []);
+	skyFallbackSession.execute(
+		Uint32Array.from(skyFallbackList),
+		0,
+		skyFallbackList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		skyFallbackSeen.setups === 2 && skyFallbackSeen.generators === 2,
+		'a sky layer or light capture setup fallback did not reach the generator callback',
+	);
+	skyFallbackSession.destroy();
+
+	// A native generator session holds handles until destroy; a reopened session starts at zero.
+	const samplerShader = device.createShaderModule({
+		label: 'generator sampler',
+		code: `
+@group(0) @binding(0) var src: texture_2d_array<f32>;
+@group(0) @binding(1) var samp: sampler;
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+	let size = textureDimensions(src);
+	let uv = vec2<f32>(position.x / f32(size.x), position.y / f32(size.y));
+	return textureSample(src, samp, uv, 0);
+}`,
+	});
+	const samplerPipeline = device.createRenderPipeline({
+		label: 'generator sampler pipeline',
+		layout: 'auto',
+		vertex: { module: samplerShader, entryPoint: 'vs' },
+		fragment: { module: samplerShader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const handleSession = replay.create(device, null, 'rgba8unorm');
+	handleSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_GENERATE_MIPMAPS) {
+				handleSession.setGeneratorPipeline(0, 'rgba8unorm', samplerPipeline);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const handleWords = [];
+	add(handleWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 1]);
+	add(handleWords, OP_GENERATE_MIPMAPS, [70, 0]);
+	add(handleWords, OP_SUBMIT, []);
+	handleSession.execute(
+		Uint32Array.from(handleWords),
+		0,
+		handleWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		handleSession.generatorSetupCalls() === 1 && handleSession.generatorHandles().mipChains === 1,
+		'a native mip command did not hold one handle after one setup',
+	);
+	handleSession.destroy();
+	const reopenedHandleSession = replay.create(device, null, 'rgba8unorm');
+	const reopenedHandles = reopenedHandleSession.generatorHandles();
+	check(
+		reopenedHandleSession.generatorSetupCalls() === 0 &&
+			reopenedHandles.skyMaps === 0 &&
+			reopenedHandles.mipChains === 0 &&
+			reopenedHandles.probeFilters === 0,
+		'a reopened session did not start with zero handles and setup calls',
+	);
+	reopenedHandleSession.destroy();
+
+	// Repeating a probe filter reuses its draws; changing an operand registers them again.
+	const variantWords = [];
+	add(variantWords, OP_CREATE_TEXTURE, [71, 4, 4, 1, 2, 0x11, 1, 1, 0]);
+	add(variantWords, OP_SUBMIT, []);
+	const variantSession = replay.create(device, null, 'rgba8unorm');
+	variantSession.execute(
+		Uint32Array.from(variantWords),
+		0,
+		variantWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const variantView = variantSession.texture(71).createView();
+	const variantGroup = device.createBindGroup({
+		layout: pipeline.getBindGroupLayout(0),
+		entries: [],
+	});
+	let variantSetups = 0;
+	variantSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				variantSetups++;
+				variantSession.setProbeFilter([
+					{ view: variantView, pipeline, group: variantGroup, offset: 0 },
+				]);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const runProbe = (last) => {
+		const words = [];
+		add(words, OP_PROBE_FILTER, [71, 0, 0, 0, 0, 0, 0, 0, 0, last]);
+		add(words, OP_SUBMIT, []);
+		variantSession.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+	};
+	runProbe(0);
+	check(variantSetups === 1, `first probe setup count ${variantSetups}`);
+	runProbe(0);
+	check(variantSetups === 1, `a repeated probe command ran setup again (${variantSetups})`);
+	runProbe(1);
+	check(variantSetups === 2, `a changed probe command did not run setup again (${variantSetups})`);
+	check(
+		variantSession.generatorSetupCalls() === 2 &&
+			variantSession.generatorHandles().probeFilters === 2,
+		'the setup counter or probe cache size differs for the repeated and changed commands',
+	);
+	variantSession.destroy();
+
+	// Identical sky-map commands reuse the registered map; changing an operand registers it again.
+	const skyShader = device.createShaderModule({
+		label: 'sky counter shader',
+		code: `
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}`,
+	});
+	const skyPipeline = device.createRenderPipeline({
+		label: 'sky counter pipeline',
+		layout: 'auto',
+		vertex: { module: skyShader, entryPoint: 'vs' },
+		fragment: { module: skyShader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const skyGroup = device.createBindGroup({
+		layout: skyPipeline.getBindGroupLayout(0),
+		entries: [],
+	});
+	const skyDummyTexture = device.createTexture({
+		size: [1, 1, 1],
+		format: 'rgba8unorm',
+		usage:
+			GPUTextureUsage.TEXTURE_BINDING |
+			GPUTextureUsage.COPY_SRC |
+			GPUTextureUsage.COPY_DST |
+			GPUTextureUsage.RENDER_ATTACHMENT,
+	});
+	const skyDummyBuffer = device.createBuffer({
+		size: 4096,
+		usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+	});
+	const skyBundle = (panoramaId) => ({
+		panoramaId,
+		noiseId: 0,
+		layerId: 0,
+		lightId: 0,
+		cloudSteps: 0,
+		chain: skyDummyTexture,
+		fresh: skyDummyTexture,
+		staging: skyDummyTexture,
+		captureTarget: undefined,
+		strip: skyDummyBuffer,
+		finished: skyDummyBuffer,
+		uniforms: skyDummyBuffer,
+		sky: skyDummyBuffer,
+		layerValues: skyDummyBuffer,
+		captureStep: skyDummyBuffer,
+		pipelines: {
+			sky: skyPipeline,
+			panorama: skyPipeline,
+			blend: skyPipeline,
+			prefilter: skyPipeline,
+			layerSky: undefined,
+			layerPanorama: undefined,
+			feedback: undefined,
+			cloudSky: undefined,
+			cloudPanorama: undefined,
+		},
+		groups: {
+			sky: skyGroup,
+			chain: skyGroup,
+			blend: skyGroup,
+			layerSky: undefined,
+			layerPanorama: undefined,
+			panorama: undefined,
+			cloudSky: undefined,
+			cloudPanorama: undefined,
+			noise: undefined,
+			capture: undefined,
+		},
+	});
+	const skyTargetWords = [];
+	add(skyTargetWords, OP_CREATE_TEXTURE, [73, 1, 1, 6, 2, 0x02, 1, 1, 0]);
+	add(skyTargetWords, OP_SUBMIT, []);
+	const skyVariantSession = replay.create(device, null, 'rgba8unorm');
+	skyVariantSession.execute(
+		Uint32Array.from(skyTargetWords),
+		0,
+		skyTargetWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	let skyVariantSetups = 0;
+	skyVariantSession.setCallbacks({
+		generatorSetup(op, operands) {
+			if (op === OP_SKY_MAP_STEP) {
+				skyVariantSetups++;
+				skyVariantSession.setSkyMap(73, skyBundle(operands[3]));
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const runSky = (panorama) => {
+		const words = [];
+		const operands = new Array(31).fill(0);
+		operands[0] = 73;
+		operands[2] = 6;
+		operands[3] = panorama;
+		add(words, OP_SKY_MAP_STEP, operands);
+		add(words, OP_SUBMIT, []);
+		skyVariantSession.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+	};
+	runSky(0);
+	check(skyVariantSetups === 1, `first sky map setup count ${skyVariantSetups}`);
+	runSky(0);
+	check(skyVariantSetups === 1, `a repeated sky map command ran setup again (${skyVariantSetups})`);
+	runSky(1);
+	check(
+		skyVariantSetups === 2,
+		`a changed sky map command did not run setup again (${skyVariantSetups})`,
+	);
+	check(
+		skyVariantSession.generatorSetupCalls() === 2 &&
+			skyVariantSession.generatorHandles().skyMaps === 1,
+		'the setup counter or sky map handle differs for the repeated and changed commands',
+	);
+	skyVariantSession.destroy();
+
+	// Each native session starts with no handles, reaches all three setups, and leaves none behind.
+	const steadyCounts = { setups: 3, skyMaps: 1, mipChains: 1, probeFilters: 1 };
+	const runHandleSession = () => {
+		const session = replay.create(device, null, 'rgba8unorm');
+		const start = session.generatorHandles();
+		check(
+			session.generatorSetupCalls() === 0 &&
+				start.skyMaps === 0 &&
+				start.mipChains === 0 &&
+				start.probeFilters === 0,
+			'a new generator session did not start with zero handles and setup calls',
+		);
+		const createWords = [];
+		add(createWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 1]);
+		add(createWords, OP_CREATE_TEXTURE, [71, 4, 4, 1, 2, 0x11, 1, 1, 0]);
+		add(createWords, OP_CREATE_TEXTURE, [72, 1, 1, 6, 2, 0x02, 1, 1, 0]);
+		add(createWords, OP_SUBMIT, []);
+		session.execute(
+			Uint32Array.from(createWords),
+			0,
+			createWords.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+		const probeView = session.texture(71).createView();
+		let setups = 0;
+		session.setCallbacks({
+			generatorSetup(op, operands) {
+				if (op === OP_GENERATE_MIPMAPS) {
+					setups++;
+					session.setGeneratorPipeline(0, 'rgba8unorm', skyPipeline);
+					return true;
+				}
+				if (op === OP_PROBE_FILTER) {
+					setups++;
+					session.setProbeFilter([
+						{ view: probeView, pipeline: skyPipeline, group: skyGroup, offset: 0 },
+					]);
+					return true;
+				}
+				if (op === OP_SKY_MAP_STEP) {
+					setups++;
+					session.setSkyMap(72, skyBundle(operands[3]));
+					return true;
+				}
+				return false;
+			},
+			generator() {},
+		});
+		const words = [];
+		add(words, OP_GENERATE_MIPMAPS, [70, 0]);
+		add(words, OP_PROBE_FILTER, [71, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+		const skyOperands = new Array(31).fill(0);
+		skyOperands[0] = 72;
+		skyOperands[2] = 6;
+		add(words, OP_SKY_MAP_STEP, skyOperands);
+		add(words, OP_SUBMIT, []);
+		session.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+		const counts = session.generatorHandles();
+		const result = {
+			setups,
+			calls: session.generatorSetupCalls(),
+			skyMaps: counts.skyMaps,
+			mipChains: counts.mipChains,
+			probeFilters: counts.probeFilters,
+		};
+		session.destroy();
+		return result;
+	};
+	for (let round = 1; round <= 3; round++) {
+		const result = runHandleSession();
+		check(
+			result.setups === steadyCounts.setups &&
+				result.calls === steadyCounts.setups &&
+				result.skyMaps === steadyCounts.skyMaps &&
+				result.mipChains === steadyCounts.mipChains &&
+				result.probeFilters === steadyCounts.probeFilters,
+			`generator handle round ${round} differs: ${JSON.stringify(result)}`,
+		);
+	}
+
+	// The native probe filter draws its registered pipeline into the target view.
+	const probeOutLayout = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.FRAGMENT,
+				buffer: { type: 'uniform', hasDynamicOffset: true },
+			},
+		],
+	});
+	const probeOutPipeline = device.createRenderPipeline({
+		label: 'probe output pipeline',
+		layout: device.createPipelineLayout({ bindGroupLayouts: [probeOutLayout] }),
+		vertex: { module, entryPoint: 'vs_main' },
+		fragment: { module, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const probeOutUniform = device.createBuffer({
+		size: 256,
+		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+	});
+	const probeOutGroup = device.createBindGroup({
+		layout: probeOutLayout,
+		entries: [{ binding: 0, resource: { buffer: probeOutUniform, size: 256 } }],
+	});
+	const probeOutSession = replay.create(device, null, 'rgba8unorm');
+	const probeCreateWords = [];
+	add(probeCreateWords, OP_CREATE_TEXTURE, [74, 8, 8, 1, 2, 0x11, 1, 1, 0]);
+	add(probeCreateWords, OP_CREATE_BUFFER, [10, 2048, 0x08 | 0x01]);
+	add(probeCreateWords, OP_SUBMIT, []);
+	probeOutSession.execute(
+		Uint32Array.from(probeCreateWords),
+		0,
+		probeCreateWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const probeOutView = probeOutSession.texture(74).createView();
+	probeOutSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				probeOutSession.setProbeFilter([
+					{ view: probeOutView, pipeline: probeOutPipeline, group: probeOutGroup, offset: 0 },
+				]);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const probeOutWords = [];
+	add(probeOutWords, OP_PROBE_FILTER, [74, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	add(probeOutWords, OP_COPY_TEXTURE_TO_BUFFER, [74, 0, 0, 0, 0, 10, 0, 256, 8, 8, 8]);
+	add(probeOutWords, OP_READ_BUFFER, [10, 0, 4, 1024, 1]);
+	add(probeOutWords, OP_SUBMIT, []);
+	const probeOutMemory = new ArrayBuffer(2048);
+	const probeOutControl = new ArrayBuffer(32);
+	device.pushErrorScope('validation');
+	probeOutSession.execute(
+		Uint32Array.from(probeOutWords),
+		0,
+		probeOutWords.length,
+		probeOutMemory,
+		probeOutControl,
+		true,
+		false,
+	);
+	const probeOutError = await device.popErrorScope();
+	check(
+		probeOutError === null,
+		`probe output validation error: ${probeOutError ? probeOutError.message : ''}`,
+	);
+	await waitFor(
+		() => new Int32Array(probeOutControl)[1] === 1,
+		'the native probe filter readback did not finish',
+	);
+	const probePixel = new Uint8Array(probeOutMemory, 1024, 4);
+	check(
+		probePixel[0] === 255 && probePixel[1] === 0 && probePixel[2] === 0 && probePixel[3] === 255,
+		`native probe filter colour was ${[...probePixel]}`,
+	);
+	probeOutSession.destroy();
 
 	// A new image on the same id drops the decoded copy so the resolver runs again.
 	const imageCacheSession = replay.create(device, null, 'rgba8unorm');
@@ -4359,6 +5022,37 @@ async function runWebGpuTests() {
 	const view = texture.createView({ label: 'test view', dimension: '2d' });
 	check(view !== null && typeof view === 'object', 'texture.createView returned no view');
 	texture.destroy();
+
+	// A six-layer texture made with a cube binding dimension can bind a cube view in compat mode.
+	const cubeLayout = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.FRAGMENT,
+				texture: { sampleType: 'unfilterable-float', viewDimension: 'cube' },
+			},
+		],
+	});
+	device.pushErrorScope('validation');
+	const cubeTexture = device.createTexture({
+		label: 'cube binding texture',
+		size: [2, 2, 6],
+		format: 'rgba8unorm',
+		usage: GPUTextureUsage.TEXTURE_BINDING,
+		textureBindingViewDimension: 'cube',
+	});
+	const cubeView = cubeTexture.createView({ dimension: 'cube' });
+	const cubeGroup = device.createBindGroup({
+		layout: cubeLayout,
+		entries: [{ binding: 0, resource: cubeView }],
+	});
+	const cubeError = await device.popErrorScope();
+	check(cubeGroup !== null && typeof cubeGroup === 'object', 'the cube bind group was not created');
+	check(
+		cubeError === null,
+		`a cube texture binding view dimension was ignored: ${cubeError?.message}`,
+	);
+	cubeTexture.destroy();
 
 	const shader = device.createShaderModule({
 		label: 'test shader',

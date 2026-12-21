@@ -198,9 +198,60 @@ export interface NativeGpuReplayStats {
 export interface NativeGpuReplayCallbacks {
 	pipeline?(op: number, operands: readonly number[]): undefined | boolean | string;
 	generator?(op: number, operands: readonly number[]): undefined | boolean | string;
+	generatorSetup?(op: number, operands: readonly number[]): undefined | boolean | string;
 	imageResolver?(id: number): boolean | string;
 	imageRelease?(id: number): void;
 	layoutResolver?(id: number): boolean | string;
+}
+
+/** The GPU resources of a sky map that a native replay session records stages with. */
+export interface NativeGpuSkyMapResources {
+	readonly panoramaId: number;
+	readonly noiseId: number;
+	readonly layerId: number;
+	readonly lightId: number;
+	readonly cloudSteps: number;
+	readonly chain: GPUTexture;
+	readonly fresh: GPUTexture;
+	readonly staging: GPUTexture;
+	readonly captureTarget: GPUTexture | undefined;
+	readonly strip: GPUBuffer;
+	readonly finished: GPUBuffer;
+	readonly uniforms: GPUBuffer;
+	readonly sky: GPUBuffer;
+	readonly layerValues: GPUBuffer;
+	readonly captureStep: GPUBuffer;
+	readonly pipelines: {
+		readonly sky: GPURenderPipeline;
+		readonly panorama: GPURenderPipeline;
+		readonly blend: GPURenderPipeline;
+		readonly prefilter: GPURenderPipeline;
+		readonly layerSky: GPURenderPipeline | undefined;
+		readonly layerPanorama: GPURenderPipeline | undefined;
+		readonly feedback: GPURenderPipeline | undefined;
+		readonly cloudSky: GPURenderPipeline | undefined;
+		readonly cloudPanorama: GPURenderPipeline | undefined;
+	};
+	readonly groups: {
+		readonly sky: GPUBindGroup;
+		readonly chain: GPUBindGroup;
+		readonly blend: GPUBindGroup;
+		readonly layerSky: GPUBindGroup | undefined;
+		readonly layerPanorama: GPUBindGroup | undefined;
+		readonly panorama: GPUBindGroup | undefined;
+		readonly cloudSky: GPUBindGroup | undefined;
+		readonly cloudPanorama: GPUBindGroup | undefined;
+		readonly noise: GPUBindGroup | undefined;
+		readonly capture: GPUBindGroup | undefined;
+	};
+}
+
+/** One draw of a reflection probe's filter that a native replay session records itself. */
+export interface NativeGpuProbeDraw {
+	readonly view: GPUTextureView;
+	readonly pipeline: GPURenderPipeline;
+	readonly group: GPUBindGroup;
+	readonly offset: number;
 }
 
 /** The timestamps and pass names that one timed replay frame produced. */
@@ -218,6 +269,15 @@ export interface NativeGpuReplayTimerResult {
 export interface NativeGpuReplaySession {
 	registerLayout(id: number, layout: GPUBindGroupLayout): void;
 	clearLayout(id: number): void;
+	setGeneratorPipeline(
+		kind: number,
+		format: GPUTextureFormat,
+		pipeline: GPURenderPipeline | null,
+	): void;
+	setSkyMap(targetId: number, resources: NativeGpuSkyMapResources): void;
+	setProbeFilter(draws: readonly NativeGpuProbeDraw[]): void;
+	generatorSetupCalls(): number;
+	generatorHandles(): { skyMaps: number; mipChains: number; probeFilters: number };
 	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, lines: boolean): void;
 	clearRenderPipeline(id: number): void;
 	setComputePipeline(id: number, pipeline: GPUComputePipeline | null): void;

@@ -13,9 +13,15 @@ import type {
 } from '../../host/types';
 import { GpuLostError } from '../../render/loss';
 import type { ImageTable } from '../../shared/images';
-import { CLOUD_FIELD_WORD, CLOUD_STEPS_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
+import {
+	CLOUD_FIELD_WORD,
+	CLOUD_STEPS_WORD,
+	LAYER_WORD,
+	LIGHT_BUFFER_WORD,
+} from '../environment-words';
 import { WebGPUBackend } from './backend';
 import { type FrameTimer, NativeReplayTimer } from './gpu-timer';
+import type { Generators } from './probes';
 
 /** The draw-list image format codes for uploads: RGBA8 and BGRA8 pixels. */
 const IMAGE_FORMAT_RGBA8 = 2;
@@ -93,6 +99,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 				this.generatorCommand(op, operands);
 				return true;
 			},
+			generatorSetup: (op, operands) => this.generatorSetup(op, operands),
 			imageResolver: (id) => this.registerImage(id),
 			imageRelease: (id) => this.images.release(id),
 			layoutResolver: (id) => this.registerLayout(id),
@@ -260,6 +267,83 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		for (let index = 0; index < length; index++) words[index + 1] = operands[index] as number;
 		this.listing.add(op, words, 1);
 		this.createPipeline(op, words, 1, false);
+	}
+
+	/**
+	 * Registers the pipelines and resources of a generator the first time the session runs it.
+	 * Returns false when the generator has no native body, so the session keeps it on the
+	 * generator callback path.
+	 */
+	private generatorSetup(op: number, operands: readonly number[]): boolean {
+		switch (op) {
+			case G.OP_GENERATE_MIPMAPS: {
+				const texture = this.cachedTexture(operands[0] as number);
+				// A missing mip shader leaves the levels as they are, as the TypeScript body does.
+				this.session.setGeneratorPipeline(
+					0,
+					texture.format,
+					this.mipPipeline(texture.format) ?? null,
+				);
+				return true;
+			}
+			case G.OP_COPY_INTO_IMAGE: {
+				const dest = this.cachedTexture(operands[2] as number);
+				const pipeline = this.scalePipeline(dest.format);
+				if (!pipeline) return false;
+				this.session.setGeneratorPipeline(1, dest.format, pipeline);
+				// The copy also builds the destination's mip levels when its shader exists.
+				this.session.setGeneratorPipeline(0, dest.format, this.mipPipeline(dest.format) ?? null);
+				return true;
+			}
+			case G.OP_SKY_MAP_STEP: {
+				const targetId = operands[0] as number;
+				const code = this.images.generatorCodeFor<Generators>(operands[1] as number).environment;
+				if (!code.nativeSky) return false;
+				const panoramaId = operands[3] as number;
+				const cloudSteps = operands[CLOUD_STEPS_WORD] as number;
+				const noiseId = cloudSteps > 0 ? (operands[CLOUD_FIELD_WORD] as number) : 0;
+				if ((operands[LAYER_WORD] as number) !== 0 || (operands[LIGHT_BUFFER_WORD] as number) !== 0)
+					return false;
+				this.generators = code;
+				const result = code.nativeSky(this.device, this.cachedTexture(targetId), {
+					panoramaId,
+					noiseId,
+					layerId: 0,
+					lightId: 0,
+					cloudSteps,
+					panorama: panoramaId === 0 ? undefined : this.cachedTexture(panoramaId),
+					noise: noiseId === 0 ? undefined : this.cachedTexture(noiseId),
+					layer: undefined,
+					capture: false,
+				});
+				if (result.created) {
+					this.gpuMemory.addTextures(result.textureBytes);
+					this.gpuMemory.addBuffers(result.bufferBytes);
+				}
+				this.session.setSkyMap(targetId, result.resources);
+				return true;
+			}
+			case G.OP_PROBE_FILTER: {
+				const code = this.images.generatorCodeFor<Generators>(operands[3] as number).probes;
+				if (!code.native) return false;
+				const probes = this.cachedTexture(operands[0] as number);
+				const chain = this.cachedTexture(operands[1] as number);
+				for (let face = 0; face < 6; face++)
+					this.probeFaces[face] = this.cachedTexture(operands[4 + face] as number);
+				const draws = code.native(
+					this.device,
+					probes,
+					chain,
+					operands[2] as number,
+					this.probeFaces,
+					this.gpuMemory,
+				);
+				this.session.setProbeFilter(draws);
+				return true;
+			}
+			default:
+				return false;
+		}
 	}
 
 	/** Carries out a generator command that the session calls back for. */

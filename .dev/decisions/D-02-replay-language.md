@@ -74,10 +74,35 @@ trait for each GPU operation.
 
 A C++ session beside the shared Dawn bridge implements the bridge through a thin C ABI. It owns the
 Dawn objects and the open encoder or pass, and shares objects with the existing JavaScript wrappers.
-Pipeline construction, shader selection and the texture generator bodies stay in TypeScript behind
-synchronous callbacks. Measurements decide whether they move into Rust later.
+Pipeline construction and shader selection stay in TypeScript behind synchronous callbacks. The
+native generator bodies are in the C++ WebGPU bridge of the native host, as the section below
+records.
 
 The web build keeps its TypeScript replay loop and browser workarounds. The native adapter loads
 only when the host advertises the replay hook, and a switch keeps the TypeScript backend for parity
 runs and rollback. The web start and glTF-worker size budgets do not change. The boundary and its
 work items are in [the native port plan](../native-port.md).
+
+### Generator bodies
+
+Native hosts run the replay generator bodies in the C++ WebGPU bridge, not in TypeScript and not in
+the Rust replay crate. These
+bodies are the mipmap chain, the copy into an image, the reflection probe filter and the plain
+analytic sky-map stages. The copy into an image and the probe filter have positive host readback
+tests, and the mipmap chain and plain sky map match the web captures. A sky-map command that names
+a layer or a light capture stays on the TypeScript callback path until it has positive output
+proof. The web and WebGL2 paths keep their TypeScript bodies.
+
+The host still builds the generator pipelines, shaders, samplers and first-use resources in
+TypeScript. It registers those handles with the replay session once. The session then records each
+later stage, draw, copy and blend through the shared bridge.
+
+A sky map stage refreshes or blends on steady frames. Its map's resources register only when the
+panorama, noise field, layer or light capture changes. A plain sky-map stage on a steady frame then
+makes no JavaScript generator callback; a sky layer or light capture keeps the callback path. The
+public API, the draw-list format and the web replay stay the same.
+
+A custom or unknown generator stays on the existing JavaScript callback path. If its setup
+declines to register native handles, the session records the command through the generator
+callback. A missing handle for a native generator fails with a clear error, instead of drawing
+something else.

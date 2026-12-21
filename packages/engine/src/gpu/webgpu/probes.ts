@@ -29,6 +29,14 @@ export interface Generators {
 	readonly probes: ProbeFilter;
 }
 
+/** One draw of a probe filter, with the target view and dynamic offset that it uses. */
+export interface NativeProbeDraw {
+	readonly view: GPUTextureView;
+	readonly pipeline: GPURenderPipeline;
+	readonly group: GPUBindGroup;
+	readonly offset: number;
+}
+
 /** Runs reflection probes' filters on a device. */
 export interface ProbeFilter {
 	/** Builds the device's pipelines in the background, so that the first filter waits for none. */
@@ -47,6 +55,18 @@ export interface ProbeFilter {
 		faces: readonly GPUTexture[],
 		memory: GpuMemory,
 	): void;
+	/**
+	 * Describes the draws that a native replay session records for the filter of `layer` of
+	 * `probes` from `faces` through `chain`, as the draw list's `ProbeFilter` command says.
+	 */
+	native?(
+		device: GPUDevice,
+		probes: GPUTexture,
+		chain: GPUTexture,
+		layer: number,
+		faces: readonly GPUTexture[],
+		memory: GpuMemory,
+	): NativeProbeDraw[];
 }
 
 /** What a device keeps: the pipelines, their bind group layout and the sampler. */
@@ -236,6 +256,27 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 	/** The first layer of the shared array that holds a probe's map: the light tables' layers
 	 * (crate::light_tables) come first, so the probes follow them. */
 	const PROBE_LAYER_BASE = 3;
+	/** The group that reads a face image's capture view, made once for that image. */
+	const faceGroupOf = (
+		device: GPUDevice,
+		made: Kept,
+		pair: Pair,
+		image: GPUTexture,
+	): GPUBindGroup => {
+		let group = pair.faceGroups.get(image);
+		if (!group) {
+			group = device.createBindGroup({
+				layout: made.layout,
+				entries: [
+					{ binding: 0, resource: { buffer: pair.uniforms, size: PROBE_STEP_BYTES } },
+					{ binding: 1, resource: image.createView({ dimension: '2d-array' }) },
+					{ binding: 2, resource: made.sampler },
+				],
+			});
+			pair.faceGroups.set(image, group);
+		}
+		return group;
+	};
 	const run: ProbeFilter['run'] = (device, encoder, probes, chain, layer, faces, memory) => {
 		const made = keep(device);
 		const pair = pairOf(device, made, probes, chain, memory);
@@ -243,19 +284,7 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 		const { pipelines } = made;
 		const chainLevels = chain.mipLevelCount;
 		for (let face = 0; face < 6; face++) {
-			const image = faces[face] as GPUTexture;
-			let group = pair.faceGroups.get(image);
-			if (!group) {
-				group = device.createBindGroup({
-					layout: made.layout,
-					entries: [
-						{ binding: 0, resource: { buffer: pair.uniforms, size: PROBE_STEP_BYTES } },
-						{ binding: 1, resource: image.createView({ dimension: '2d-array' }) },
-						{ binding: 2, resource: made.sampler },
-					],
-				});
-				pair.faceGroups.set(image, group);
-			}
+			const group = faceGroupOf(device, made, pair, faces[face] as GPUTexture);
 			draw(
 				encoder,
 				pair.chainPasses[face * chainLevels] as GPURenderPassDescriptor,
@@ -283,5 +312,48 @@ export function probeFilter(shader: ShaderVariant<Pipeline>): ProbeFilter {
 				steps.prefilter(level),
 			);
 	};
-	return { prepare, run };
+	const native: NonNullable<ProbeFilter['native']> = (
+		device,
+		probes,
+		chain,
+		layer,
+		faces,
+		memory,
+	) => {
+		const made = keep(device);
+		const pair = pairOf(device, made, probes, chain, memory);
+		const { steps } = pair;
+		const { pipelines } = made;
+		const chainLevels = chain.mipLevelCount;
+		const viewOf = (pass: GPURenderPassDescriptor): GPUTextureView =>
+			(pass.colorAttachments[0] as GPURenderPassColorAttachment).view as GPUTextureView;
+		const draws: NativeProbeDraw[] = [];
+		for (let face = 0; face < 6; face++)
+			draws.push({
+				view: viewOf(pair.chainPasses[face * chainLevels] as GPURenderPassDescriptor),
+				pipeline: pipelines.gather,
+				group: faceGroupOf(device, made, pair, faces[face] as GPUTexture),
+				offset: steps.gather * ALIGNMENT,
+			});
+		for (let face = 0; face < 6; face++)
+			for (let level = 1; level < chainLevels; level++)
+				draws.push({
+					view: viewOf(pair.chainPasses[face * chainLevels + level] as GPURenderPassDescriptor),
+					pipeline: pipelines.half,
+					group: pair.levelGroups[level - 1] as GPUBindGroup,
+					offset: steps.half(face, level) * ALIGNMENT,
+				});
+		const levels = probes.mipLevelCount;
+		for (let level = 0; level < levels; level++)
+			draws.push({
+				view: viewOf(
+					pair.probePasses[(PROBE_LAYER_BASE + layer) * levels + level] as GPURenderPassDescriptor,
+				),
+				pipeline: pipelines.prefilter,
+				group: pair.chainGroup,
+				offset: steps.prefilter(level) * ALIGNMENT,
+			});
+		return draws;
+	};
+	return { prepare, run, native };
 }

@@ -4,11 +4,13 @@ import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
 import { HostImageBitmap } from '../../host/helpers';
 import type {
+	NativeGpuProbeDraw,
 	NativeGpuReplayCallbacks,
 	NativeGpuReplayHooks,
 	NativeGpuReplaySession,
 	NativeGpuReplayStats,
 	NativeGpuReplayTimerResult,
+	NativeGpuSkyMapResources,
 } from '../../host/types';
 import { ImageTable } from '../../shared/images';
 import { createMetricsBuffer, MetricsReader, Role } from '../../shared/metrics';
@@ -157,6 +159,10 @@ class FakeSession implements NativeGpuReplaySession {
 	textureLookups = new Map<number, number>();
 	textureTokens = new Map<number, number>();
 	clearedImages: number[] = [];
+	generatorPipelines = new Map<string, GPURenderPipeline | null>();
+	skyMaps = new Map<number, NativeGpuSkyMapResources>();
+	probeDraws: readonly NativeGpuProbeDraw[] = [];
+	setupCalls = 0;
 	timerCancelled = 0;
 	timerThrows = false;
 	textures = new Map<number, GPUTexture>();
@@ -197,6 +203,25 @@ class FakeSession implements NativeGpuReplaySession {
 	}
 	clearLayout(id: number): void {
 		this.layouts.delete(id);
+	}
+	setGeneratorPipeline(
+		kind: number,
+		format: GPUTextureFormat,
+		pipeline: GPURenderPipeline | null,
+	): void {
+		this.generatorPipelines.set(`${kind}:${format}`, pipeline);
+	}
+	setSkyMap(targetId: number, resources: NativeGpuSkyMapResources): void {
+		this.skyMaps.set(targetId, resources);
+	}
+	setProbeFilter(draws: readonly NativeGpuProbeDraw[]): void {
+		this.probeDraws = draws;
+	}
+	generatorSetupCalls(): number {
+		return this.setupCalls;
+	}
+	generatorHandles(): { skyMaps: number; mipChains: number; probeFilters: number } {
+		return { skyMaps: this.skyMaps.size, mipChains: 0, probeFilters: this.probeDraws.length };
 	}
 	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, _lines: boolean): void {
 		this.renderPipelines.set(id, pipeline);
@@ -584,6 +609,90 @@ describe('NativeWebGPUBackend', () => {
 		expect(session.textureLookups.get(1)).toBe(3);
 		session.callbacks.generator?.(60, [1]);
 		encoder.beginRenderPass = original;
+	});
+
+	it('registers the mip pipeline for mipmaps and copy-into-image', () => {
+		const session = new FakeSession();
+		session.textures.set(1, fakeTexture(16, 16, 'rgba8unorm', 3) as unknown as GPUTexture);
+		session.textures.set(2, fakeTexture(8, 8, 'rgba16float', 3) as unknown as GPUTexture);
+		const { backend } = createBackend(session);
+		const holder = backend as unknown as {
+			mipPipeline: (format: GPUTextureFormat) => GPURenderPipeline | undefined;
+			scalePipeline: (format: GPUTextureFormat) => GPURenderPipeline | undefined;
+		};
+		const mip = {} as GPURenderPipeline;
+		const scale = {} as GPURenderPipeline;
+		holder.mipPipeline = () => mip;
+		holder.scalePipeline = () => scale;
+		expect(session.callbacks.generatorSetup?.(G.OP_GENERATE_MIPMAPS, [1, 0])).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba8unorm')).toBe(mip);
+		expect(session.callbacks.generatorSetup?.(G.OP_COPY_INTO_IMAGE, [1, 0, 2, 0, 8, 3])).toBe(true);
+		expect(session.generatorPipelines.get('1:rgba16float')).toBe(scale);
+		expect(session.generatorPipelines.has('0:rgba16float')).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba16float')).toBe(mip);
+		// An absent mip shader registers a null entry so the session skips the levels.
+		holder.mipPipeline = () => undefined;
+		expect(session.callbacks.generatorSetup?.(G.OP_GENERATE_MIPMAPS, [1, 0])).toBe(true);
+		expect(session.generatorPipelines.has('0:rgba8unorm')).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba8unorm')).toBeNull();
+		// A missing scale shader keeps copy-into-image on the JS callback path.
+		holder.scalePipeline = () => undefined;
+		expect(session.callbacks.generatorSetup?.(G.OP_COPY_INTO_IMAGE, [1, 0, 2, 0, 8, 3])).toBe(
+			false,
+		);
+	});
+
+	it('keeps custom and unknown generators on the JS callback path', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		const holder = backend as unknown as {
+			images: { generatorCodeFor: () => unknown };
+		};
+		holder.images.generatorCodeFor = () => ({
+			environment: { run() {}, skyStage() {}, release() {} },
+			probes: { run() {} },
+		});
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, new Array(31).fill(0))).toBe(
+			false,
+		);
+		expect(session.callbacks.generatorSetup?.(G.OP_PROBE_FILTER, new Array(10).fill(0))).toBe(
+			false,
+		);
+		expect(session.callbacks.generatorSetup?.(123, [])).toBe(false);
+	});
+
+	it('keeps sky map layers and light captures on the JS callback path', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		let nativeSkyCalls = 0;
+		const holder = backend as unknown as {
+			images: { generatorCodeFor: () => unknown };
+		};
+		holder.images.generatorCodeFor = () => ({
+			environment: {
+				run() {},
+				skyStage() {},
+				release() {},
+				nativeSky() {
+					nativeSkyCalls++;
+					return {
+						resources: {},
+						created: false,
+						textureBytes: 0,
+						bufferBytes: 0,
+					};
+				},
+			},
+			probes: { run() {} },
+		});
+		const plain = new Array(31).fill(0);
+		const layer = plain.slice();
+		layer[20] = 5;
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, layer)).toBe(false);
+		const capture = plain.slice();
+		capture[28] = 9;
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, capture)).toBe(false);
+		expect(nativeSkyCalls).toBe(0);
 	});
 
 	it('drives the native GPU timer and records each finished result', () => {
