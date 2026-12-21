@@ -247,6 +247,36 @@ function filesIn(folder: string): string[] {
 	});
 }
 
+/** The source map that a built script holds inline, or else the map file beside it. */
+function mapOf(script: string, code: string): { sources: string[]; mappings: string } {
+	const inline = code.match(
+		/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/,
+	);
+	const text = inline
+		? Buffer.from(inline[1] as string, 'base64').toString('utf8')
+		: readFileSync(`${script}.map`, 'utf8');
+	return JSON.parse(text);
+}
+
+/**
+ * The code of the built script under `out` that holds `text`, and the source file and line, from 1,
+ * that the script's map gives the character before `text`.
+ */
+function sourceOf(out: string, text: string): { code: string; source: string } {
+	const script = filesIn(out).find(
+		(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
+	) as string;
+	const code = readFileSync(script, 'utf8');
+	const at = code.indexOf(text) - 1;
+	const line = code.slice(0, at).split('\n').length - 1;
+	const column = at - (code.lastIndexOf('\n', at) + 1);
+	const map = mapOf(script, code);
+	const segment = decodeMappings(map.mappings)
+		[line]?.filter((found) => found[0] <= column)
+		.at(-1);
+	return { code, source: `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}` };
+}
+
 describe('the early core script', () => {
 	it.each(['index.html', 'main.js'] as const)(
 		'writes an early script with no imports for the %s build',
@@ -1228,17 +1258,6 @@ describe('the streamed shader files', () => {
 		expect(listed).toContain(`assets/${table}`);
 	});
 
-	/** The source map that a built script holds inline, or else the map file beside it. */
-	const mapOf = (script: string, code: string) => {
-		const inline = code.match(
-			/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/,
-		);
-		const text = inline
-			? Buffer.from(inline[1] as string, 'base64').toString('utf8')
-			: readFileSync(`${script}.map`, 'utf8');
-		return JSON.parse(text) as { sources: string[]; mappings: string };
-	};
-
 	it.each([true, 'hidden', 'inline'] as const)(
 		'keeps the source maps of the files whose shader addresses it rewrites, with sourcemap %p',
 		async (sourcemap) => {
@@ -1260,27 +1279,16 @@ describe('the streamed shader files', () => {
 				worker: { rollupOptions: { output: { sourcemap } } },
 				plugins: [null3d()],
 			});
-			const out = join(root, 'dist');
-			/** The source file and line, from 1, that the map of the script holding `text` gives it. */
-			const sourceOf = (text: string) => {
-				const script = filesIn(out).find(
-					(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
-				) as string;
-				const code = readFileSync(script, 'utf8');
+			for (const [text, source] of [
+				['after in the page', /main\.js:4$/],
+				['after in the worker', /worker\.ts:3$/],
+			] as const) {
+				const found = sourceOf(join(root, 'dist'), text);
 				// The address was rewritten in this script.
-				expect(code).not.toContain('__null3d_shader__');
-				expect(code).toMatch(/shaders-glsl-[0-9a-f]{8}\.js/);
-				const at = code.indexOf(text) - 1;
-				const line = code.slice(0, at).split('\n').length - 1;
-				const column = at - (code.lastIndexOf('\n', at) + 1);
-				const map = mapOf(script, code);
-				const segment = decodeMappings(map.mappings)
-					[line]?.filter((found) => found[0] <= column)
-					.at(-1);
-				return `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`;
-			};
-			expect(sourceOf('after in the page')).toMatch(/main\.js:4$/);
-			expect(sourceOf('after in the worker')).toMatch(/worker\.ts:3$/);
+				expect(found.code).not.toContain('__null3d_shader__');
+				expect(found.code).toMatch(/shaders-glsl-[0-9a-f]{8}\.js/);
+				expect(found.source).toMatch(source);
+			}
 		},
 	);
 
@@ -1922,6 +1930,37 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 			.map(([name]) => name);
 		expect(differ).toEqual([]);
 	});
+
+	it.each([true, 'hidden', 'inline'] as const)(
+		'keeps the source map of a script whose preload lists it empties for a worker, with sourcemap %p',
+		async (sourcemap) => {
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js':
+					"import { dep } from './dep.js';\nconsole.log(dep, new URL('./sketch.js', import.meta.url), () => import('./more.js'));\n",
+				'sketch.js':
+					"import { dep } from './dep.js';\nexport const load = () => import('./lazy.js');\nexport const after = () => {\n\tthrow new Error('after the list ' + dep);\n};\nexport default load;\n",
+				'lazy.js':
+					"import { dep } from './dep.js';\nimport './lazy.css';\nexport const lazy = dep + 1;\n",
+				'lazy.css': 'body { color: red; }\n',
+				'more.js': "import { dep } from './dep.js';\nexport const more = dep;\n",
+				'dep.js': 'export const dep = globalThis.depth;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap },
+				plugins: [null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the list');
+			// A worker runs the sketch, so its import's list is empty, on the line of the message and
+			// before it.
+			expect(found.code).toMatch(/import\([^)]*lazy-[^)]*\),\[\][^\n]*after the list/);
+			expect(found.code).not.toContain('__vite__mapDeps([');
+			expect(found.source).toMatch(/sketch\.js:4$/);
+		},
+	);
 });
 
 describe('the query-extension middleware', () => {

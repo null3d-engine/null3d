@@ -463,13 +463,20 @@ function isImportedModule(path: string): boolean {
  * Empties the preload lists of the chunks that a worker imports. Vite's preload helper adds a link
  * to the page's head for each file that a dynamic import needs, and it reads `document`, which a
  * worker has not. A sketch module and a task module run in workers, with every chunk they import,
- * so their lists go: an import still fetches its own file, as any worker's import does.
+ * so their lists go: an import still fetches its own file, as any worker's import does. An empty
+ * list is shorter, so the chunk's source maps move by the same edits, and a position after a list
+ * still names its own source.
  */
 export function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void {
 	for (const file of workerReach(seeds, bundle)) {
 		const chunk = bundle[file];
 		if (chunk?.type !== 'chunk' || !chunk.code.includes('__vite__mapDeps(')) continue;
-		chunk.code = chunk.code.replace(/__vite__mapDeps\(\s*\[[^\]]*\]\s*\)/g, '[]');
+		const { text, edits } = replaceOnLines(
+			chunk.code,
+			/__vite__mapDeps\(\[[\d,]*\]\)/g,
+			() => '[]',
+		);
+		rewriteWithMaps(bundle, chunk, text, edits);
 	}
 }
 
