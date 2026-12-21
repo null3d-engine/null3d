@@ -112,12 +112,12 @@ import {
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
 	editedWithInlineMaps,
+	PRELOAD_MARK,
 	replaceOnLines,
-	shiftedInlineMap,
-	shiftedMappings,
-	shiftedMapText,
+	rewriteWithMaps,
 	sourceText,
 	stableFileReferences,
+	syncMapFiles,
 } from './source-map-edits.ts';
 import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
 import {
@@ -465,13 +465,20 @@ function isImportedModule(path: string): boolean {
  * Empties the preload lists of the chunks that a worker imports. Vite's preload helper adds a link
  * to the page's head for each file that a dynamic import needs, and it reads `document`, which a
  * worker has not. A sketch module and a task module run in workers, with every chunk they import,
- * so their lists go: an import still fetches its own file, as any worker's import does.
+ * so their lists go: an import still fetches its own file, as any worker's import does. An empty
+ * list is shorter, so the chunk's source maps move by the same edits, and a position after a list
+ * still names its own source.
  */
 export function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void {
 	for (const file of workerReach(seeds, bundle)) {
 		const chunk = bundle[file];
 		if (chunk?.type !== 'chunk' || !chunk.code.includes('__vite__mapDeps(')) continue;
-		chunk.code = chunk.code.replace(/__vite__mapDeps\(\s*\[[^\]]*\]\s*\)/g, '[]');
+		const { text, edits } = replaceOnLines(
+			chunk.code,
+			/__vite__mapDeps\(\[[\d,]*\]\)/g,
+			() => '[]',
+		);
+		rewriteWithMaps(bundle, chunk, text, edits);
 	}
 }
 
@@ -702,6 +709,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
 	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
 	let workerRun: ReadonlySet<string> | undefined;
+	/** The chunks, by those names, whose code Vite's preload step edits once the bundler is done. */
+	const preloadChunks = new Set<string>();
 	/** The hash of the bytes of each file that a build's list of files for offline play names. */
 	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
@@ -1333,10 +1342,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		renderStart() {
 			renderedChunks = undefined;
 			workerRun = undefined;
+			preloadChunks.clear();
 		},
 		renderChunk(code, chunk, _options, meta) {
 			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
 			renderedChunks = chunks;
+			// The mark is gone once Vite's preload step has edited the chunk.
+			if (code.includes(PRELOAD_MARK)) preloadChunks.add(chunk.fileName);
 			const module = chunk.facadeModuleId;
 			if (!chunk.isEntry || module === null || !workerModules.has(module)) return null;
 			if (!chunks) return null;
@@ -1362,7 +1374,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		generateBundle: {
 			order: 'post',
 			handler(options, bundle) {
-				// First, so that each script's name and hash below follow its final map.
+				// First, so that each map file follows Vite's preload lists before the edits below
+				// move it, and each script's name and hash below follow its final map.
+				syncMapFiles(bundle, preloadChunks);
 				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
 					sourcemap: options.sourcemap,
 					worker: false,
@@ -1452,17 +1466,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
-					// Every copy of the file's source map takes the same edits. The bundler wrote the
-					// map file beside the file and the map inside its last comment from the map it
-					// held before, and which of them a build holds follows its source map mode.
-					const moved = shiftedInlineMap(rewritten, edits);
-					if (file.type === 'chunk') {
-						file.code = moved;
-						if (file.map) file.map.mappings = shiftedMappings(file.map.mappings, edits);
-					} else file.source = moved;
-					const mapFile = bundle[`${file.fileName}.map`];
-					if (mapFile?.type === 'asset')
-						mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+					rewriteWithMaps(bundle, file, rewritten, edits, workerFiles.get(file.fileName)?.maps);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.

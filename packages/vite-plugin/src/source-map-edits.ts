@@ -229,6 +229,33 @@ export function stableFileReferences(
 	}
 }
 
+/** The mark that Vite puts beside each on-demand import, where its preload list goes later. */
+export const PRELOAD_MARK = '__VITE_PRELOAD__';
+
+/**
+ * Writes the map object of each script in `edited` into its map file. `edited` holds the names
+ * that the bundler gives the scripts before it hashes them, for each script whose code held
+ * Vite's preload mark. Vite's step that writes the preload lists edits those scripts after the
+ * bundler. It replaces each mark, which changes the length of its line, and it puts a line before
+ * the code when an import has files to preload. It moves the script's map object by those edits,
+ * but it writes the map file only under the script's name with `.map` after it. A project's own
+ * pattern for map names gives the file another name, so that file still maps the code from before
+ * Vite's step. A map file under the script's name is Vite's own, and stays as it is. So does the
+ * map file of each other script, which may hold another plugin's edits.
+ */
+export function syncMapFiles(bundle: Rollup.OutputBundle, edited: ReadonlySet<string>): void {
+	if (edited.size === 0) return;
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'chunk' || file.sourcemapFileName === null) continue;
+		if (!edited.has(file.preliminaryFileName)) continue;
+		if (file.sourcemapFileName === `${file.fileName}.map`) continue;
+		const mapFile = bundle[file.sourcemapFileName];
+		if (mapFile?.type !== 'asset') continue;
+		const map = file.map;
+		if (map !== null) mapFile.source = map.toString();
+	}
+}
+
 /**
  * `text` with the source map that its last comment carries moved by `edits`, which `text` already
  * holds. A text that does not end with such a comment comes back as it is.
@@ -247,4 +274,35 @@ export function shiftedInlineMap(text: string, edits: readonly LineEdit[]): stri
 	const json = Buffer.from(data, 'base64').toString('utf8');
 	const moved = Buffer.from(shiftedMapText(json, edits), 'utf8').toString('base64');
 	return `${text.slice(0, end - data.length)}${moved}${text.slice(end)}`;
+}
+
+/**
+ * Gives a file of the bundle its `text`, which already holds `edits`, and moves by the same edits
+ * the copies of its source map that the build writes: the map inside its last comment and each of
+ * its map files. A script's map file has the name that the bundler gave it, by the project's
+ * pattern. A file that the bundle holds as an asset, such as a worker build's script, has the map
+ * files that `assetMaps` names. A script's map object stays as the bundler made it, because the
+ * bundler writes no file from it.
+ */
+export function rewriteWithMaps(
+	bundle: Rollup.OutputBundle,
+	file: Rollup.OutputChunk | Rollup.OutputAsset,
+	text: string,
+	edits: readonly LineEdit[],
+	assetMaps: readonly string[] = [],
+): void {
+	const moved = shiftedInlineMap(text, edits);
+	if (file.type === 'chunk') file.code = moved;
+	else file.source = moved;
+	const maps =
+		file.type === 'asset'
+			? assetMaps
+			: file.sourcemapFileName === null
+				? []
+				: [file.sourcemapFileName];
+	for (const name of maps) {
+		const mapFile = bundle[name];
+		if (mapFile?.type === 'asset')
+			mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+	}
 }

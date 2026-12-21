@@ -364,6 +364,12 @@ export interface WorkerFile {
 	loads: readonly string[];
 	/** True for a script that the worker bundle made, whose text can name other files. */
 	chunk: boolean;
+	/**
+	 * The map files that the main bundle holds for a script: the one that the worker build names by
+	 * its pattern, and for the worker's entry, the copy that Vite writes beside the script from the
+	 * entry's map object.
+	 */
+	maps: readonly string[];
 }
 
 /**
@@ -415,8 +421,20 @@ export function workerFilesPlugin(record: Map<string, WorkerFile>): Plugin {
 								imports: file.imports,
 								loads: file.dynamicImports,
 								chunk: true,
+								maps: [
+									...new Set([
+										...(file.sourcemapFileName === null ? [] : [file.sourcemapFileName]),
+										...(file.isEntry ? [`${file.fileName}.map`] : []),
+									]),
+								],
 							}
-						: { moduleIds: file.originalFileNames, imports: [], loads: [], chunk: false },
+						: {
+								moduleIds: file.originalFileNames,
+								imports: [],
+								loads: [],
+								chunk: false,
+								maps: [],
+							},
 				);
 		},
 	};

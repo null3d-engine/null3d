@@ -4,10 +4,12 @@ import { decodeMappings } from '../../cli/src/source-names.js';
 import {
 	type LineEdit,
 	replaceOnLines,
+	rewriteWithMaps,
 	shiftedInlineMap,
 	shiftedMappings,
 	shiftedMapText,
 	stableFileReferences,
+	syncMapFiles,
 } from './source-map-edits';
 
 describe('replaceOnLines', () => {
@@ -93,6 +95,113 @@ describe('shiftedMapText', () => {
 		const moved = JSON.parse(shiftedMapText(json, edits));
 		expect(moved).toEqual({ ...JSON.parse(json), mappings: shiftedMappings('AAAA,UACA', edits) });
 		expect(decodeMappings(moved.mappings)[0]?.[1]?.[0]).toBe(9);
+	});
+});
+
+describe('rewriteWithMaps', () => {
+	const map = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA,UACA' };
+	// The address replaces the two letters of the mark, so the second segment moves on.
+	const edits: LineEdit[] = [{ line: 0, start: 2, end: 4, delta: 5 }];
+	const moved = { ...map, mappings: shiftedMappings(map.mappings, edits) };
+	const comment = (value: object) =>
+		`//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(value)).toString('base64')}`;
+	/** A bundle with `file` and a map file of each name in `maps`. */
+	const bundleOf = (file: Rollup.OutputChunk | Rollup.OutputAsset, maps: readonly string[]) => {
+		const bundle: Record<string, object> = { [file.fileName]: file };
+		for (const fileName of maps)
+			bundle[fileName] = { type: 'asset', fileName, source: JSON.stringify(map) };
+		return bundle as unknown as Rollup.OutputBundle;
+	};
+	/** A script with the code before the rewrite and the name of its map file, and the reads of its map object. */
+	const script = (code: string, sourcemapFileName: string | null) => {
+		const reads = { count: 0 };
+		const file = {
+			type: 'chunk',
+			fileName: 'a.js',
+			code,
+			sourcemapFileName,
+			get map() {
+				reads.count++;
+				return { ...map };
+			},
+		} as unknown as Rollup.OutputChunk;
+		return { file, reads };
+	};
+	const mapFileOf = (bundle: Rollup.OutputBundle, name: string) =>
+		JSON.parse((bundle[name] as Rollup.OutputAsset).source as string);
+
+	it("moves a script's map file and inline map, and leaves its map object unread", () => {
+		const withFile = script('abMKcd;', 'a.js.map');
+		const files = bundleOf(withFile.file, ['a.js.map']);
+		rewriteWithMaps(files, withFile.file, 'abADDRESScd;', edits);
+		expect(withFile.file.code).toBe('abADDRESScd;');
+		expect(mapFileOf(files, 'a.js.map')).toEqual(moved);
+		const inline = script(`abMKcd;\n${comment(map)}`, null);
+		rewriteWithMaps(bundleOf(inline.file, []), inline.file, `abADDRESScd;\n${comment(map)}`, edits);
+		expect(inline.file.code).toBe(`abADDRESScd;\n${comment(moved)}`);
+		// The bundler writes neither copy from the map object.
+		expect([withFile.reads.count, inline.reads.count]).toEqual([0, 0]);
+	});
+
+	it("moves the map file that the bundler named by the project's pattern, and no other", () => {
+		const { file } = script('abMKcd;', 'maps/a-1234.js.map');
+		const files = bundleOf(file, ['maps/a-1234.js.map', 'a.js.map']);
+		rewriteWithMaps(files, file, 'abADDRESScd;', edits);
+		expect(mapFileOf(files, 'maps/a-1234.js.map')).toEqual(moved);
+		expect(mapFileOf(files, 'a.js.map')).toEqual(map);
+	});
+
+	it("moves each map file that a worker build's file has in the bundle", () => {
+		const file = { type: 'asset', fileName: 'w.js', source: 'abMKcd;' } as Rollup.OutputAsset;
+		const files = bundleOf(file, ['maps/w-1234.js.map', 'w.js.map']);
+		rewriteWithMaps(files, file, 'abADDRESScd;', edits, ['maps/w-1234.js.map', 'w.js.map']);
+		expect(file.source).toBe('abADDRESScd;');
+		expect(mapFileOf(files, 'maps/w-1234.js.map')).toEqual(moved);
+		expect(mapFileOf(files, 'w.js.map')).toEqual(moved);
+	});
+});
+
+describe('syncMapFiles', () => {
+	const stale = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA' };
+	// Vite replaced a preload mark on the line, so the object's map has other columns.
+	const moved = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA,cAAC' };
+	/** A bundle with a script whose map object Vite's step moved, its map file `mapName`, and the reads of the object. */
+	const bundleOf = (mapName: string) => {
+		const reads = { count: 0 };
+		const bundle = {
+			'a-1234.js': {
+				type: 'chunk',
+				fileName: 'a-1234.js',
+				preliminaryFileName: 'a-!~{000}~.js',
+				code: 'x;',
+				sourcemapFileName: mapName,
+				get map() {
+					reads.count++;
+					return { ...moved, toString: () => JSON.stringify(moved) };
+				},
+			},
+			[mapName]: { type: 'asset', fileName: mapName, source: JSON.stringify(stale) },
+		} as unknown as Rollup.OutputBundle;
+		const mapFile = () => (bundle[mapName] as Rollup.OutputAsset).source;
+		return { bundle, reads, mapFile };
+	};
+	const edited = new Set(['a-!~{000}~.js']);
+
+	it("writes the map object into a map file that the project's pattern names, for a script that Vite's preload step edited", () => {
+		const named = bundleOf('maps/a-1234.js.map');
+		syncMapFiles(named.bundle, edited);
+		expect(JSON.parse(named.mapFile() as string)).toEqual(moved);
+	});
+
+	it("leaves Vite's own map file and the map file of a script that the step did not edit, and reads neither map object", () => {
+		const own = bundleOf('a-1234.js.map');
+		syncMapFiles(own.bundle, edited);
+		// Another plugin's edit of the map file of a script that the step left alone stays.
+		const other = bundleOf('maps/a-1234.js.map');
+		syncMapFiles(other.bundle, new Set(['b-!~{001}~.js']));
+		const unchanged = JSON.stringify(stale);
+		expect([own.mapFile(), other.mapFile()]).toEqual([unchanged, unchanged]);
+		expect([own.reads.count, other.reads.count]).toEqual([0, 0]);
 	});
 });
 

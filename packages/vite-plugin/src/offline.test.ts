@@ -334,10 +334,40 @@ describe('listedFiles', () => {
 			moduleIds: [],
 			imports: [],
 			dynamicImports: [],
+			sourcemapFileName: null,
 			...fields,
 		}) as unknown as Rollup.OutputChunk;
 	const asset = (fileName: string, source: string, originalFileNames: string[] = []) =>
 		({ type: 'asset', fileName, source, originalFileNames }) as unknown as Rollup.OutputAsset;
+
+	it("records the map files of each worker build's script that the main bundle holds", () => {
+		const workerFiles = new Map<string, WorkerFile>();
+		const plugin = workerFilesPlugin(workerFiles);
+		(plugin.generateBundle as (o: object, b: object) => void)(
+			{},
+			{
+				'assets/w.js': chunk('assets/w.js', '', {
+					isEntry: true,
+					sourcemapFileName: 'maps/w-1.js.map',
+				}),
+				'assets/lazy.js': chunk('assets/lazy.js', '', { sourcemapFileName: 'maps/lazy-2.js.map' }),
+				'assets/same.js': chunk('assets/same.js', '', {
+					isEntry: true,
+					sourcemapFileName: 'assets/same.js.map',
+				}),
+				'assets/inline.js': chunk('assets/inline.js', ''),
+				'assets/a.wasm': asset('assets/a.wasm', ''),
+			},
+		);
+		expect(Object.fromEntries([...workerFiles].map(([name, file]) => [name, file.maps]))).toEqual({
+			// Vite writes a copy of the entry's map beside the entry.
+			'assets/w.js': ['maps/w-1.js.map', 'assets/w.js.map'],
+			'assets/lazy.js': ['maps/lazy-2.js.map'],
+			'assets/same.js': ['assets/same.js.map'],
+			'assets/inline.js': [],
+			'assets/a.wasm': [],
+		});
+	});
 
 	it("reads each worker build's record, and leaves out the list of files to fetch beside an import", () => {
 		const workerFiles = new Map<string, WorkerFile>();
@@ -403,6 +433,7 @@ describe('missingWorkerAssets', () => {
 		imports: [],
 		loads: [],
 		chunk,
+		maps: [],
 	});
 
 	it('finds a worker asset that a file names but the bundle lacks', () => {

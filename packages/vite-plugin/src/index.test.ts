@@ -247,6 +247,65 @@ function filesIn(folder: string): string[] {
 	});
 }
 
+/** A source map as a test reads it. */
+interface ReadMap {
+	readonly file?: string;
+	readonly sources: string[];
+	readonly mappings: string;
+}
+
+/**
+ * The source maps of a built script under `out`: the one that it holds inline, or else each map
+ * file under `out` that names the script, whatever the pattern of its name.
+ */
+function mapsOf(out: string, script: string, code: string): ReadMap[] {
+	const inline = code.match(
+		/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/,
+	);
+	if (inline) return [JSON.parse(Buffer.from(inline[1] as string, 'base64').toString('utf8'))];
+	const name = script.slice(script.lastIndexOf(sep) + 1);
+	return filesIn(out)
+		.filter((path) => path.endsWith('.map'))
+		.map((path) => JSON.parse(readFileSync(path, 'utf8')) as ReadMap)
+		.filter((map) => map.file === name);
+}
+
+/**
+ * The code of the built script under `out` that holds `text`, and what each of the script's maps
+ * gives for the character before `text`: the source file and line, from 1, and the source column,
+ * from 0.
+ */
+function sourceOf(
+	out: string,
+	text: string,
+): { code: string; sources: string[]; columns: number[] } {
+	const script = filesIn(out).find(
+		(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
+	) as string;
+	const code = readFileSync(script, 'utf8');
+	const at = code.indexOf(text) - 1;
+	const line = code.slice(0, at).split('\n').length - 1;
+	const column = at - (code.lastIndexOf('\n', at) + 1);
+	const maps = mapsOf(out, script, code);
+	if (maps.length === 0) throw new Error(`no source map names ${script}`);
+	const segments = maps.map(
+		(map) =>
+			[
+				map,
+				decodeMappings(map.mappings)
+					[line]?.filter((found) => found[0] <= column)
+					.at(-1),
+			] as const,
+	);
+	return {
+		code,
+		sources: segments.map(
+			([map, segment]) => `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`,
+		),
+		columns: segments.map(([, segment]) => segment?.[3] ?? -1),
+	};
+}
+
 describe('the early core script', () => {
 	it.each(['index.html', 'main.js'] as const)(
 		'writes an early script with no imports for the %s build',
@@ -914,7 +973,7 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 				'b.bin': 'b'.repeat(8192),
 				'b.png': 'p'.repeat(8192),
 			});
-			/** The references that the bundler gave each file in one build, its worker builds included. */
+			/** The references that the bundler gave each file, in the page build or in the worker builds. */
 			type References = Map<string, string[]>;
 			// A plugin that notes the references to emitted files that the modules hold, by file. With
 			// `shift`, it first emits one more file, which it takes out of the bundle again, so the
@@ -952,14 +1011,17 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 			};
 			// A relative base makes each address an expression, which a source map names.
 			const built = async (shift: boolean) => {
-				const references: References = new Map();
+				const references: Record<'page' | 'worker', References> = {
+					page: new Map(),
+					worker: new Map(),
+				};
 				await build({
 					root,
 					logLevel: 'silent',
 					configFile: false,
 					base: './',
-					plugins: [numbering(shift, references), null3d()],
-					worker: { plugins: () => [numbering(shift, references)] },
+					plugins: [numbering(shift, references.page), null3d()],
+					worker: { plugins: () => [numbering(shift, references.worker)] },
 					build: { sourcemap },
 				});
 				const out = join(root, 'dist');
@@ -973,11 +1035,16 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 			};
 			const { files: first, references: before } = await built(false);
 			const { files: second, references: after } = await built(true);
-			// The two builds gave at least one file other references, or the test would show nothing.
-			expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-			expect(
-				[...before].filter(([name, references]) => after.get(name)?.join() !== references.join()),
-			).not.toEqual([]);
+			// The page build and the worker build each gave at least one file other references, or the
+			// test would show nothing for that build.
+			for (const which of ['page', 'worker'] as const) {
+				const [was, now] = [before[which], after[which]];
+				expect([which, [...now.keys()].sort()]).toEqual([which, [...was.keys()].sort()]);
+				expect([
+					which,
+					[...was].some(([name, references]) => now.get(name)?.join() !== references.join()),
+				]).toEqual([which, true]);
+			}
 			expect([...second.keys()].sort()).toEqual([...first.keys()].sort());
 			expect(
 				[...first].filter(([name, text]) => second.get(name) !== text).map(([name]) => name),
@@ -1220,59 +1287,57 @@ describe('the streamed shader files', () => {
 		expect(listed).toContain(`assets/${table}`);
 	});
 
-	/** The source map that a built script holds inline, or else the map file beside it. */
-	const mapOf = (script: string, code: string) => {
-		const inline = code.match(
-			/sourceMappingURL=data:application\/json;(?:charset=utf-8;)?base64,(\S+)/,
-		);
-		const text = inline
-			? Buffer.from(inline[1] as string, 'base64').toString('utf8')
-			: readFileSync(`${script}.map`, 'utf8');
-		return JSON.parse(text) as { sources: string[]; mappings: string };
-	};
-
-	it.each([true, 'hidden', 'inline'] as const)(
-		'keeps the source maps of the files whose shader addresses it rewrites, with sourcemap %p',
-		async (sourcemap) => {
+	it.each([
+		[true, undefined],
+		['hidden', undefined],
+		['inline', undefined],
+		[true, 'maps/[name]-[chunkhash].js.map'],
+		['hidden', 'maps/[name]-[chunkhash].js.map'],
+	] as const)(
+		'keeps the source maps of the files whose shader addresses it rewrites, with sourcemap %p and the map file pattern %p',
+		async (sourcemap, sourcemapFileNames) => {
 			const root = fixture({
 				'package.json': '{"name":"demo","private":true}',
 				'index.html': '<script type="module" src="/main.js"></script>',
 				'shaders.ts': "export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);\n",
 				'shaders-glsl.js': 'export const value = 1;\n',
+				'lazy/shaders.ts':
+					"export const wgsl = () => new URL('./shaders-wgsl.js', import.meta.url);\n",
+				'lazy/shaders-wgsl.js': 'export const value = 2;\n',
+				'lazy.ts':
+					"import { wgsl } from './lazy/shaders.ts';\nexport const lazy = () => {\n\tconsole.log(wgsl());\n\tconsole.log('after in a lazy worker script');\n};\n",
 				'worker.ts':
-					"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\n",
+					"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\nimport('./lazy.ts').then((module) => module.lazy());\n",
+				// The page's on-demand import needs a style sheet too, so Vite puts its preload list
+				// on a line before the page's code.
+				'later.js': "import './later.css';\nexport const later = 1;\n",
+				'later.css': 'body { color: red; }\n',
 				'main.js':
-					"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\n",
+					"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\nimport('./later.js').then((module) => console.log(module.later, 'after the on-demand import'));\n",
 			});
+			const output = { sourcemap, sourcemapFileNames };
 			await build({
 				root,
 				logLevel: 'silent',
 				configFile: false,
-				build: { sourcemap },
-				worker: { rollupOptions: { output: { sourcemap } } },
+				build: { sourcemap, rolldownOptions: { output } },
+				worker: { rollupOptions: { output } },
 				plugins: [null3d()],
 			});
-			const out = join(root, 'dist');
-			/** The source file and line, from 1, that the map of the script holding `text` gives it. */
-			const sourceOf = (text: string) => {
-				const script = filesIn(out).find(
-					(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
-				) as string;
-				const code = readFileSync(script, 'utf8');
+			for (const [text, source, copy] of [
+				['after in the page', /main\.js:4$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after the on-demand import', /main\.js:5$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after in the worker', /worker\.ts:3$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after in a lazy worker script', /lazy\.ts:4$/, /shaders-wgsl-[0-9a-f]{8}\.js/],
+			] as const) {
+				const found = sourceOf(join(root, 'dist'), text);
 				// The address was rewritten in this script.
-				expect(code).not.toContain('__null3d_shader__');
-				expect(code).toMatch(/shaders-glsl-[0-9a-f]{8}\.js/);
-				const at = code.indexOf(text) - 1;
-				const line = code.slice(0, at).split('\n').length - 1;
-				const column = at - (code.lastIndexOf('\n', at) + 1);
-				const map = mapOf(script, code);
-				const segment = decodeMappings(map.mappings)
-					[line]?.filter((found) => found[0] <= column)
-					.at(-1);
-				return `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`;
-			};
-			expect(sourceOf('after in the page')).toMatch(/main\.js:4$/);
-			expect(sourceOf('after in the worker')).toMatch(/worker\.ts:3$/);
+				expect(found.code).not.toContain('__null3d_shader__');
+				expect(found.code).toMatch(copy);
+				// Each map of the script, such as the worker build's map file of its entry and Vite's
+				// copy of it, names the line of the text.
+				expect(found.sources.filter((given) => !source.test(given))).toEqual([]);
+			}
 		},
 	);
 
@@ -1914,6 +1979,113 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 			.map(([name]) => name);
 		expect(differ).toEqual([]);
 	});
+
+	it.each([
+		[true, undefined],
+		['hidden', undefined],
+		['inline', undefined],
+		[true, 'maps/[name]-[chunkhash].js.map'],
+		['hidden', 'maps/[name]-[chunkhash].js.map'],
+	] as const)(
+		'keeps the source map of a script whose preload lists it empties for a worker, with sourcemap %p and the map file pattern %p',
+		async (sourcemap, sourcemapFileNames) => {
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js':
+					"import { dep } from './dep.js';\nconsole.log(dep, new URL('./sketch.js', import.meta.url), () => import('./more.js'));\n",
+				'sketch.js':
+					"import { dep } from './dep.js';\nexport const load = () => import('./lazy.js');\nexport const after = () => {\n\tthrow new Error('after the list ' + dep);\n};\nexport default load;\n",
+				'lazy.js':
+					"import { dep } from './dep.js';\nimport './lazy.css';\nexport const lazy = dep + 1;\n",
+				'lazy.css': 'body { color: red; }\n',
+				'more.js': "import { dep } from './dep.js';\nexport const more = dep;\n",
+				'dep.js': 'export const dep = globalThis.depth;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
+				plugins: [null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the list');
+			// A worker runs the sketch, so its import's list is empty, on the line of the message and
+			// before it.
+			expect(found.code).toMatch(/import\([^)]*lazy-[^)]*\),\[\][^\n]*after the list/);
+			expect(found.code).not.toContain('__vite__mapDeps([');
+			expect(found.sources.filter((given) => !/sketch\.js:4$/.test(given))).toEqual([]);
+		},
+	);
+});
+
+describe("the map files that a project's pattern names", () => {
+	const sourcemapFileNames = 'maps/[name]-[chunkhash].js.map';
+
+	it.each([true, 'hidden'] as const)(
+		'keeps the map of a script whose on-demand import has no file to preload, with sourcemap %p',
+		async (sourcemap) => {
+			const main =
+				"console.log(globalThis.early, 'before the import');\nimport('./alone.js').then((module) => console.log(module.alone));\nconsole.log(globalThis.late, 'after the import');\n";
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js': main,
+				'alone.js': 'export const alone = globalThis.late;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
+				plugins: [null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the import');
+			// Vite gives the import an empty list before the text on its line, and puts no line
+			// before the code.
+			expect(found.code).toMatch(/alone-[^\n]*,\[\]\)[^\n]*after the import/);
+			expect(found.code).not.toContain('__vite__mapDeps');
+			const quote = main.indexOf("'after the import");
+			expect(found.sources.filter((given) => !/main\.js:3$/.test(given))).toEqual([]);
+			expect(found.columns).toEqual(
+				found.columns.map(() => quote - (main.lastIndexOf('\n', quote) + 1)),
+			);
+		},
+	);
+
+	it.each([true, 'hidden'] as const)(
+		"keeps another plugin's edit of the map file of a script that Vite's preload step leaves alone, with sourcemap %p",
+		async (sourcemap) => {
+			// Puts a line before each script with a map file, and moves only that file.
+			const banner: Plugin = {
+				name: 'banner',
+				generateBundle(_options, bundle) {
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'chunk' || file.sourcemapFileName === null) continue;
+						const mapFile = bundle[file.sourcemapFileName];
+						if (mapFile?.type !== 'asset') continue;
+						file.code = `/* banner */\n${file.code}`;
+						const map = JSON.parse(String(mapFile.source)) as { mappings: string };
+						mapFile.source = JSON.stringify({ ...map, mappings: `;${map.mappings}` });
+					}
+				},
+			};
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js':
+					"import { shared } from './shared.js';\nconsole.log(shared, globalThis.early);\nconsole.log('after the banner', globalThis.late);\n",
+				'shared.js': 'export const shared = globalThis.shared + 1;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
+				plugins: [banner, null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the banner');
+			expect(found.code).toStartWith('/* banner */\n');
+			expect(found.sources.filter((given) => !/main\.js:3$/.test(given))).toEqual([]);
+		},
+	);
 });
 
 describe('the query-extension middleware', () => {
