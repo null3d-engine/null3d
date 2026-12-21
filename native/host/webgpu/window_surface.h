@@ -21,6 +21,9 @@ struct WorkEnd {
 };
 using WorkMark = std::shared_ptr<WorkEnd>;
 
+// What came of waiting for a surface that an earlier stop could not destroy.
+enum class PreviousRelease { Released, Held, Stopped };
+
 // What the window surface needs from the platform and from Dawn.
 class WindowSurfaceSystem {
 public:
@@ -41,8 +44,9 @@ public:
 	// True once the GPU has reached the device's mark, waiting at most this long.
 	virtual bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark, std::chrono::milliseconds limit) = 0;
-	// Waits until a surface that an earlier stop could not destroy has let go of the window.
-	virtual void WaitForPreviousRelease() {}
+	// Waits until a surface that an earlier stop could not destroy has let go of the window. Reports
+	// a wait that ran out, or one that the host's end stopped.
+	virtual PreviousRelease WaitForPreviousRelease() { return PreviousRelease::Released; }
 };
 
 // Owns the one graphics surface of the platform's window.
@@ -85,6 +89,14 @@ public:
 	bool FinishFrames();
 	// True when the surface belongs to a window that was replaced or released.
 	bool IsStale() const;
+	// True when the last attempt to make a surface found an earlier stop's surface still held.
+	bool previousReleaseTimedOut() const {
+		return previous_release_ == PreviousRelease::Held;
+	}
+	// True when the host ended while the last attempt waited for an earlier stop's surface.
+	bool previousReleaseStopped() const {
+		return previous_release_ == PreviousRelease::Stopped;
+	}
 	// Gives up the surface, so that the next Ensure makes a new one.
 	void Release();
 	// Looks, without a wait, whether the released surface is destroyed.
@@ -119,6 +131,7 @@ private:
 	WorkMark released_end_;
 	uint64_t generation_ = 0;
 	uint32_t refusals_ = 0;
+	PreviousRelease previous_release_ = PreviousRelease::Released;
 	Clock::time_point refused_since_{};
 	// The window that refused last.
 	uint64_t refused_generation_ = 0;

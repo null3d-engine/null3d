@@ -20,6 +20,7 @@ namespace {
 
 using null3d::host::WindowGate;
 using null3d::host::webgpu::DeviceReference;
+using null3d::host::webgpu::PreviousRelease;
 using null3d::host::webgpu::WindowSurface;
 using null3d::host::webgpu::WindowSurfaceSystem;
 using null3d::host::webgpu::WorkEnd;
@@ -54,6 +55,8 @@ public:
 	bool freed_in_use = false;
 	// True while a surface from an earlier stop waits for the reaper to end its device.
 	bool held_surface = false;
+	bool never_releases = false;
+	bool stopping = false;
 	int previous_release_waits = 0;
 	// A GPU whose marks reach but never clean, so a release wait runs to its limit.
 	bool never_cleans = false;
@@ -108,12 +111,15 @@ public:
 		return mark->reached;
 	}
 
-	void WaitForPreviousRelease() override {
+	PreviousRelease WaitForPreviousRelease() override {
 		++previous_release_waits;
-		if (!held_surface) return;
+		if (!held_surface) return PreviousRelease::Released;
+		if (stopping) return PreviousRelease::Stopped;
+		if (never_releases) return PreviousRelease::Held;
 		// The reaper ended the device and destroyed the released surface it held.
 		held_surface = false;
 		End(frames, true);
+		return PreviousRelease::Released;
 	}
 
 	// The GPU ends submissions. The call that sees it destroys what they used, or leaves that to the
@@ -349,6 +355,41 @@ void CheckHeldSurfaceWaits(bool preReleased) {
 	Check(!system.refused, "the old surface still held the window after the reaper let it go");
 }
 
+void CheckHeldSurfaceGuardFails() {
+	FakeSystem system;
+	WindowSurface window(system);
+	Draw(system, window, "before a stop that stays held");
+	system.frames = 5;
+	Check(!window.Destroy(), "a held surface was called destroyed");
+	system.held_surface = true;
+	system.never_releases = true;
+	system.previous_release_waits = 0;
+	const int surfaces = system.surfaces;
+	WindowSurface next(system);
+	Check(next.Ensure(FakeDevice(0).get()) == nullptr,
+		"a new surface was made on a window whose old surface stayed held");
+	Check(next.previousReleaseTimedOut(), "the guard wait did not report its timeout");
+	Check(system.surfaces == surfaces && !system.refused,
+		"the held window was configured after the guard timed out");
+	const int guard_waits = system.previous_release_waits;
+	Check(next.Ensure(FakeDevice(0).get()) == nullptr &&
+			system.previous_release_waits == guard_waits && next.previousReleaseTimedOut(),
+		"the guard waited again in the same start after it ran out");
+	system.stopping = true;
+	WindowSurface stopped(system);
+	Check(stopped.Ensure(FakeDevice(0).get()) == nullptr,
+		"a new surface was made while the host was ending");
+	Check(stopped.previousReleaseStopped() && !stopped.previousReleaseTimedOut(),
+		"the guard wait did not report the host's end");
+	system.stopping = false;
+	system.never_releases = false;
+	WindowSurface after(system);
+	Check(after.Ensure(FakeDevice(0).get()) != nullptr,
+		"a new surface did not start after the held surface was released");
+	Check(!after.previousReleaseTimedOut() && !after.previousReleaseStopped(),
+		"a clean release kept the guard state");
+}
+
 void CheckDestroyStaysBounded() {
 	FakeSystem system;
 	WindowSurface window(system);
@@ -476,6 +517,7 @@ int main() {
 	CheckRefusals();
 	CheckHeldSurfaceWaits(false);
 	CheckHeldSurfaceWaits(true);
+	CheckHeldSurfaceGuardFails();
 	CheckDestroyStaysBounded();
 	CheckGate();
 	if (g_failures > 0) return 1;

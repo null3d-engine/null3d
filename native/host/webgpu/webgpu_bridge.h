@@ -469,7 +469,7 @@ private:
 	bool WaitForWork(
 		const DeviceReference& device, const WorkMark& mark,
 		std::chrono::milliseconds limit) override;
-	void WaitForPreviousRelease() override;
+	PreviousRelease WaitForPreviousRelease() override;
 	bool DeviceCanTick(const DeviceReference& device) const;
 	// True while a frame holds the canvas's texture.
 	bool HasPendingCanvas() const;
@@ -638,7 +638,9 @@ public:
 	// Waits until the queue has room for another batch of the given size. False when no work may go.
 	bool ReserveQueueWork(size_t bytes, bool submit);
 	// Notes a submitted queue operation, with its upload bytes, for the in-flight bound.
-	void NoteQueueWork(size_t bytes, bool submit);
+	WorkMark NoteQueueWork(size_t bytes, bool submit);
+	// Waits for a large upload to finish before the script posts more work.
+	void WaitAfterLargeWrite(const WorkMark& mark, size_t bytes);
 	// True while the library may process events for this device without a device end running.
 	bool CanTick() const { return !destroyed_ && !destroy_pending_; }
 	void PushErrorScope(WGPUErrorFilter filter, std::string* error);

@@ -46,9 +46,14 @@ void ReleaseHeldSurface() {
 	if (--held_surfaces == 0) held_surface_cv.notify_all();
 }
 
-void WaitForHeldSurfaces() {
-	std::unique_lock<std::mutex> lock(held_surface_mutex);
-	held_surface_cv.wait(lock, [] { return held_surfaces == 0; });
+// The longest a new surface waits for the reaper to let go of an earlier stop's surface, and how
+// often it looks for the host's end during that wait.
+constexpr std::chrono::seconds kHeldSurfaceWait{10};
+constexpr std::chrono::milliseconds kHeldSurfacePoll{10};
+
+std::string HeldSurfaceMessage() {
+	return "the window's previous surface is still held after " +
+		std::to_string(kHeldSurfaceWait.count()) + " s";
 }
 
 
@@ -1315,8 +1320,10 @@ namespace {
 constexpr std::chrono::microseconds kWorkPollInterval{500};
 
 // The most queued upload bytes and upload calls that a device keeps in flight.
-constexpr size_t kMaxPendingBatchBytes = 2 * 1024 * 1024;
+constexpr size_t kMaxPendingBatchBytes = 1 * 1024 * 1024;
 constexpr size_t kMaxPendingWrites = 64;
+// A write of this size or more is waited for before the script posts more work.
+constexpr size_t kLargeWriteBytes = 256 * 1024;
 // The longest wait for one batch mark while a load submits more work.
 constexpr std::chrono::seconds kBatchWait{10};
 
@@ -1828,7 +1835,19 @@ WorkMark Bridge::SubmitMark(const DeviceReference& device) {
 	return mark;
 }
 
-void Bridge::WaitForPreviousRelease() { WaitForHeldSurfaces(); }
+PreviousRelease Bridge::WaitForPreviousRelease() {
+	const auto deadline = std::chrono::steady_clock::now() + kHeldSurfaceWait;
+	std::unique_lock<std::mutex> lock(held_surface_mutex);
+	while (held_surfaces != 0) {
+		if (EndRequested()) return PreviousRelease::Stopped;
+		const auto now = std::chrono::steady_clock::now();
+		if (now >= deadline) return PreviousRelease::Held;
+		const auto slice = std::min(deadline, now + kHeldSurfacePoll);
+		if (held_surface_cv.wait_until(lock, slice, [] { return held_surfaces == 0; }))
+			return PreviousRelease::Released;
+	}
+	return PreviousRelease::Released;
+}
 
 bool Bridge::DeviceCanTick(const DeviceReference& device) const {
 	for (const std::weak_ptr<Device>& entry : devices_) {
@@ -1870,10 +1889,20 @@ void Bridge::RequestAdapter(
 	adapter_options.featureLevel = options.feature_level;
 	adapter_options.powerPreference = options.power_preference;
 	adapter_options.compatibleSurface = window_surface_.Ensure();
-	if (adapter_options.compatibleSurface == nullptr && !window_surface_.releasing() &&
-		platform_.NativeSurfaceHandle().kind != SurfaceHandleKind::None) {
-		if (done) done(nullptr, "cannot create a Dawn surface for the platform's native window");
-		return;
+	if (adapter_options.compatibleSurface == nullptr) {
+		if (window_surface_.previousReleaseTimedOut()) {
+			if (done) done(nullptr, HeldSurfaceMessage());
+			return;
+		}
+		if (window_surface_.previousReleaseStopped()) {
+			if (done) done(nullptr, "the window is closing");
+			return;
+		}
+		if (!window_surface_.releasing() &&
+			platform_.NativeSurfaceHandle().kind != SurfaceHandleKind::None) {
+			if (done) done(nullptr, "cannot create a Dawn surface for the platform's native window");
+			return;
+		}
 	}
 	const char* const disabled_toggles[] = {"vulkan_use_dynamic_rendering"};
 	WGPUDawnTogglesDescriptor toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
@@ -2328,12 +2357,24 @@ bool Device::ReserveQueueWork(size_t bytes, bool submit) {
 	return true;
 }
 
-void Device::NoteQueueWork(size_t bytes, bool submit) {
-	if (submit || !QueueWorkAllowed() || (bridge_ && bridge_->EndRequested())) return;
+WorkMark Device::NoteQueueWork(size_t bytes, bool submit) {
+	if (submit || !QueueWorkAllowed() || (bridge_ && bridge_->EndRequested())) return nullptr;
 	WorkMark mark = bridge_->MarkWork(RetainDeviceReference(handle_));
-	pending_batches_.push_back(PendingBatch{std::move(mark), bytes, false});
+	pending_batches_.push_back(PendingBatch{mark, bytes, false});
 	pending_batch_bytes_ += bytes;
 	++pending_writes_;
+	return mark;
+}
+
+void Device::WaitAfterLargeWrite(const WorkMark& mark, size_t bytes) {
+	if (bytes < kLargeWriteBytes || !mark || !bridge_ || !QueueWorkAllowed()) return;
+	const DeviceReference reference = RetainDeviceReference(handle_);
+	if (bridge_->WaitForWork(reference, mark, kBatchWait)) {
+		// This mark stands behind every earlier queued write, so the queue has drained.
+		pending_batches_.clear();
+		pending_batch_bytes_ = 0;
+		pending_writes_ = 0;
+	}
 }
 
 void Device::WriteBuffer(
@@ -2354,7 +2395,7 @@ void Device::WriteBuffer(
 	}
 	if (!ReserveQueueWork(size, false)) return;
 	wgpuQueueWriteBuffer(queue_, buffer->handle(), buffer_offset, data, size);
-	NoteQueueWork(size, false);
+	WaitAfterLargeWrite(NoteQueueWork(size, false), size);
 }
 
 std::shared_ptr<BindGroupLayout> Device::CreateBindGroupLayout(
@@ -2693,7 +2734,7 @@ void Device::WriteTexture(
 		write_size.width, write_size.height, write_size.depth_or_array_layers};
 	if (!ReserveQueueWork(size, false)) return;
 	wgpuQueueWriteTexture(queue_, &raw_destination, data, size, &raw_layout, &raw_size);
-	NoteQueueWork(size, false);
+	WaitAfterLargeWrite(NoteQueueWork(size, false), size);
 }
 
 void Device::Submit(
@@ -3246,6 +3287,11 @@ CanvasContext::WindowResult CanvasContext::ConfigureWindow(
 	current_.reset();
 	WGPUSurface surface = window.Ensure(configuration.device->handle());
 	if (surface == nullptr) {
+		if (window.previousReleaseTimedOut()) {
+			*error = HeldSurfaceMessage();
+			return WindowResult::Failed;
+		}
+		if (window.previousReleaseStopped()) return refuse("the window is closing");
 		return refuse(
 			window.releasing() ? "the window's previous surface is still in use"
 							   : "the platform surface is not available");

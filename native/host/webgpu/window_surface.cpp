@@ -23,8 +23,11 @@ WGPUSurface WindowSurface::Ensure(WGPUDevice device) {
 	const bool other_device = device != nullptr && device_ != nullptr && device_.get() != device;
 	if (generation != generation_ || other_device) Release();
 	if (surface_ != nullptr) return surface_;
+	// A wait that ran out or met the host's end keeps this start from trying the held window again.
+	if (previous_release_ != PreviousRelease::Released) return nullptr;
 	if (!WaitUntilDestroyed(kWorkWait)) return nullptr;
-	system_.WaitForPreviousRelease();
+	previous_release_ = system_.WaitForPreviousRelease();
+	if (previous_release_ != PreviousRelease::Released) return nullptr;
 	surface_ = system_.CreateSurface();
 	generation_ = generation;
 	return surface_;
