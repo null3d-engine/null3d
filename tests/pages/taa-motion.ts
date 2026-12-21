@@ -110,8 +110,10 @@ run('taa-motion', async () => {
 		const second = await shot(70);
 		// Each frame of a still view holds its own jitter offset, so the mean of one frame for each
 		// offset gives the settled view. A slow machine draws some frames and skips others, so each
-		// capture aims at a frame whose offset is still missing: `late` is how far the capture before
-		// it came behind the frame that it asked for.
+		// capture asks for a frame that the sketch has yet to draw, whose offset is still missing:
+		// `late` is how far the frame that the capture before it returned ran ahead of the frame it
+		// asked for. An ask behind the frames drawn keeps the choice of offset to the moment of the
+		// capture, so a capture that spans a fixed count of frames repeats the same offsets.
 		const settled = new Float32Array(second.luma.length);
 		const offsets = new Set<number>();
 		const take = ({ frame, luma }: { frame: number; luma: Float32Array }) => {
@@ -124,7 +126,7 @@ run('taa-motion', async () => {
 		let last = second.frame;
 		let late = 0;
 		while (offsets.size < JITTER_CYCLE) {
-			let asked = last + 1;
+			let asked = Math.max(last, heard.at(-1) ?? last) + 1;
 			while (offsets.has((asked + late) % JITTER_CYCLE)) asked++;
 			const next = await shot(asked);
 			take(next);
