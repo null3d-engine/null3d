@@ -87,7 +87,8 @@ startWorker(
 						canvas,
 						early: started,
 						scene: message.memory && { memory: message.memory, control: message.control },
-						fail: (reason) => replyToPage({ type: 'lost', role: 'render', reason }),
+						fail: (reason, facts) => replyToPage({ type: 'lost', role: 'render', reason, facts }),
+						gpuChanged: (state) => replyToPage({ type: 'gpu-change', state }),
 						fault: (error) =>
 							replyToPage({ type: 'fault', role: 'render', message: messageOf(error) }),
 						gpuError: (kind, text) =>

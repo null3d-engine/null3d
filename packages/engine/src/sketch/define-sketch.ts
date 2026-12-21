@@ -17,6 +17,7 @@ import type { Render } from '../scene/render';
 import type { Geometry, Materials } from '../scene/resources';
 import type { Scene } from '../scene/scene';
 import type { Textures } from '../scene/textures';
+import type { GpuState } from '../shared/gpu-state';
 import { violationFor, watchPolicy } from '../shared/policy';
 import type { Input } from './input';
 import type { Quality } from './quality';
@@ -156,8 +157,25 @@ export interface SketchEngine {
 	 * that show later. Call it in the setup, or before the work's own first wait, so the scene
 	 * never settles in the gap before it. Work named after the scene has settled does not reopen
 	 * it. A swap ends the holds of the scene that it replaces, so the new scene names its own work.
+	 *
+	 * Work that rejects tells the engine that the scene lacks a part, so the calibration of a first
+	 * run then measures nothing, and the next start tries again. A sketch that catches the error,
+	 * to log it, must throw it again.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
+	/**
+	 * Calls `handler` with `'lost'` as soon as the sketch's thread learns that the GPU went away,
+	 * and with `'ready'` once the GPU has finished the first frame after it, as
+	 * `engine.onGpuChange` does on the page. `onUpdate` waits with the frames, and the first step
+	 * after the wait counts a quarter of a second at most, so a game needs no pause of its own. Use
+	 * `'lost'` to save and to stop the sound. Do not wait for `'ready'`: it never comes when the
+	 * GPU is gone for good, which only the page hears. Messages, timers and loads go on, and
+	 * changes to the scene show in the next frame. A handler added while the GPU is away hears
+	 * `'lost'` soon after this call. A handler that throws reports through the page's
+	 * `onSketchError`, and the engine goes on. In hold mode and a replay no handler runs. Returns a
+	 * function that removes the handler.
+	 */
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 }
 
 /**
@@ -287,9 +305,18 @@ export interface SketchOptions {
 	 * False keeps the governor out of its lowest quality tier, whose cuts reach the scene's
 	 * settings. A scene whose sketch thread limits its frames gains nothing from the tier's smaller
 	 * render: the cut cannot make the sketch work cheaper, and the smaller picture is a loss. The
-	 * default is true, and the page's `?tier=off` switch keeps the tier out too.
+	 * default is true, and the page's `?tier=off` switch keeps the tier out too. After the GPU was
+	 * lost with no picture finished or held, the engine draws in the tier all the same, as the next
+	 * loss would end the game.
 	 */
 	lowestTier?: boolean;
+	/**
+	 * True when the sketch starts the calibration of a first run itself, with
+	 * `ctx.quality.calibrate()`. A game that opens with a menu sets it: the engine would otherwise
+	 * measure the menu, which is lighter than play. It has no effect on a page whose `presetCheck`
+	 * is not `first-run`. The default is false.
+	 */
+	calibrateOnCall?: boolean;
 	/**
 	 * Where loads keep data that the engine and the sketch make from their inputs, such as
 	 * transcoded KTX2 textures and the namespaces that `assets.cache` gives. A store of your own

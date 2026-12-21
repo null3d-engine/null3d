@@ -66,7 +66,7 @@ A surface function keeps instancing, skinning, shadows, fog and both GPU paths. 
 | `mix`, `step`, `smoothstep`, `clamp`, `fract`, `pow`, `dot`, `cross`, `normalize`, `reflect` | The same names |
 | `c ? a : b` | `select(b, a, c)`, with the false value first and the condition last |
 | `v.xy = w;` | `v = vec3f(w, v.z);`. The null3D build rejects an assignment to a swizzle ([WGSL rules](../shaders/wgsl-rules.md#language-features)). |
-| `discard;` | `discard;` |
+| `discard;` | `discard;`, written once, after a test that holds all the reasons |
 | `gl_FrontFacing` | `input.frontFacing` |
 | `gl_FragCoord` | `input.fragCoord`, from the top left (see [Conventions](#conventions)) |
 | `gl_InstanceID` | `input.instance`, the row in its batch |

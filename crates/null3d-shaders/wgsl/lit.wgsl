@@ -2739,6 +2739,17 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     debug_total_light = layered - s.emissive * engine_frame.output.exposure;
 #endif
     // The test comes last, after every derivative, which a discarded fragment still helps compute.
+#ifdef ONE_DISCARD
+#ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, alpha_width, material_row.emissive.w, material_row.coverage_shift);
+    let cut_out = coverage <= 0.0;
+#else
+    let cut_out = s.alpha < material_row.emissive.w;
+#endif
+    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
+        discard;
+    }
+#else
 #ifdef ALPHA_HASH
     if s.alpha < hash_threshold {
         discard;
@@ -2757,6 +2768,7 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
         discard;
     }
+#endif
 #endif
 #ifdef SUBSURFACE
     // The scene color holds this light as the fog left it, and the blur takes its share of it.
@@ -2859,6 +2871,17 @@ fn debug_channel(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
 /// lit surface's light is, after the same tests of its alpha, with no lights, shadows or
 /// reflections, so a pixel of it pays for none of them.
 fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
+#ifdef ONE_DISCARD
+#ifdef ALPHA_COVERAGE
+    let coverage = alpha_coverage(s.alpha, fwidth(s.alpha), material_row.emissive.w, material_row.coverage_shift);
+    let cut_out = coverage <= 0.0;
+#else
+    let cut_out = s.alpha < material_row.emissive.w;
+#endif
+    if cut_out | !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
+        discard;
+    }
+#else
 #ifdef ALPHA_HASH
     if s.alpha < alpha_hash_threshold(hash_place) {
         discard;
@@ -2877,6 +2900,7 @@ fn shade_unlit(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
     if !lod_kept(lod.x, pixel.xy, u32(lod.y)) {
         discard;
     }
+#endif
 #endif
     let finished = finish_exposed_material(
         material_row,
@@ -3152,6 +3176,16 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     // the opaque pass, and a partly covered edge writes its own depth in that pass as it does
     // without a prepass. It draws no light.
     let alpha = s.alpha;
+#ifdef ONE_DISCARD
+#ifdef ALPHA_COVERAGE
+    let cut_out = alpha_coverage(alpha, fwidth(alpha), material_row.emissive.w, material_row.coverage_shift) < 1.0;
+#else
+    let cut_out = alpha < material_row.emissive.w;
+#endif
+    if cut_out | !lod_kept(lod.x, in.clip.xy, u32(lod.y)) {
+        discard;
+    }
+#else
 #ifdef ALPHA_HASH
     if alpha < alpha_hash_threshold(hash_place) {
         discard;
@@ -3169,6 +3203,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     if !lod_kept(lod.x, in.clip.xy, u32(lod.y)) {
         discard;
     }
+#endif
 #endif
     // A fragment has one return: the Metal backend declares the fragment's result once for each
     // return it finds, and refuses a program whose paths each declare it.

@@ -53,6 +53,7 @@ const MAIN_PROJECT = {
 		'cdn.spec.ts',
 		'pipeline-parity.spec.ts',
 		'texture-groups-production.spec.ts',
+		'path-fallback.spec.ts',
 	],
 };
 /**
@@ -144,7 +145,8 @@ export default defineConfig({
 		// files of their own. The start under a strict Content-Security-Policy runs only here, since
 		// only a bundler turns small files into the inline addresses that such a policy blocks. So does
 		// the start with the engine's files on another origin, as from a CDN, which needs built files.
-		// So does the comparison of the first frame's pipelines with the dev server's.
+		// So does the comparison of the first frame's pipelines with the dev server's, and the fall back
+		// to WebGL2 after a failed pipeline, which a development build leaves out.
 		...(productionPages
 			? [{ name: 'production build', ...PRODUCTION_BUILD, grepInvert: RUNS_ALONE }]
 			: []),

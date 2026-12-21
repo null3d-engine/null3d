@@ -27,6 +27,22 @@ describe('the text a failed demo shows', () => {
 		}
 	});
 
+	it('offers no retry for a scene that is too heavy for the device', () => {
+		const error = Object.assign(failure('E1302', 'the render worker lost its GPU: GPU hang.'), {
+			gpu: { cause: 'too-heavy', losses: 2, preset: 'low', renderScale: 0.333 },
+		});
+		expect(friendlyFailure(error)).toEqual({
+			text: 'This device is not powerful enough for this scene.',
+			retry: false,
+		});
+	});
+
+	it('explains a shader that the GPU refused', () => {
+		const shown = friendlyFailure(failure('E1309', 'the GPU refused a shader of the engine.'));
+		expect(shown.retry).toBe(false);
+		expect(shown.text).toContain('cannot draw this scene with WebGPU');
+	});
+
 	it('keeps any other failure as the engine said it', () => {
 		const error = failure('E1404', 'the render worker failed: a draw list is truncated at word 12');
 		expect(friendlyFailure(error)).toEqual({

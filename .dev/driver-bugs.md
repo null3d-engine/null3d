@@ -100,6 +100,52 @@ Status: not reported yet. The engine draws on without the refused pipeline ([D-3
 - Smallest known case: none yet. A page that fills most of the tablet's GPU memory and then builds a few dozen pipelines at once is the likely one.
 - Workaround in the engine: a refused pipeline of the scene's objects builds once more, alone, once no other build runs. A second refusal leaves its draws out and reports E1307, and the frames go on ([Failures on the GPU](implementation-notes.md#failures-on-the-gpu)).
 
+## Adreno 619 and 642L: a cut-out that also fades is refused when two discards follow each other after the light
+
+Status: not reported yet.
+
+- Devices: Samsung Galaxy Tab A9+ (SM-X216B, Adreno 619, driver of July 2023, Android 14), in Chrome 152.0.7977.54 and in the Android app. OnePlus Nord CE 3 (Adreno 642L, drivers V@0530.50 and V@0530.53, Android 14), in Chrome 149.0.7827.48, and with the first of the two drivers also in the app. In the app also the Honor X9a and the Vivo T1 5G (Adreno 619, driver V@0530.0). The Oppo A96 (Adreno 610, driver V@0502.0) builds the same pipeline. <!-- outside date -->
+- Seen in: the plants' custom material in Creek at Low, in the build that cuts out leaves and fades between two levels of detail. Seven other builds of the material are accepted, among them the cut-out without the fade.
+- It reaches further than Creek. The engine's own standard materials are refused in the same way when they cut out, fade and take area lights. In full precision, both chips refused all six forms that the trials tried, with and without texture maps, translucency and coat. So a game that uses the standard materials meets this fault too.
+- What happens: `createRenderPipelineAsync` rejects with "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN". The engine draws on without those surfaces and reports E1307.
+
+The pixel part is at fault: without it, the pipeline builds. A page that builds only this pipeline, on a fresh device, is refused as well. So here the memory of a loaded scene is not the cause, unlike in the report above.
+
+The shader dropped its pixels with two `discard`s, one right after the other, behind the code that lights the surface. One was for the mask and one for the fade. The trials changed one thing at a time in the refused shader, with the unchanged shader first and last. It was refused both times.
+
+The number of `discard`s is not the cause. Their place is. Both chips gave the same answers:
+
+| Where the `discard`s stand | Result |
+| --- | --- |
+| Two next to each other after the light, the mask's first | Refused |
+| Two next to each other after the light, the fade's first | Refused |
+| One `discard` for both tests after the light, and a second one right behind it | Refused |
+| The mask's at the start of the shading, the fade's after the light | Builds |
+| Both before the light | Builds |
+| One for both tests after the light, and a second one at the start of the shading, before the light or after the fog | Builds |
+| Three, not next to each other | Builds |
+| One for both tests, in three ways of writing it | Builds |
+| Only the mask's or only the fade's | Builds |
+
+Other changes to the refused shader, with its two `discard`s kept, on the tablet:
+
+| Change | Result |
+| --- | --- |
+| No code for area lights, or that code switched off by a pipeline constant | Builds |
+| The branch for a light's image switched off | Builds |
+| The function that reads a light's image emptied, the branch to it kept | Refused |
+| No material textures, or a shadow filter of one sample | Refused |
+
+In half precision, which the OnePlus offers and the tablet does not, the two `discard`s are refused in five of the six standard forms with area lights. The form without texture maps, translucency and coat builds. With one `discard` every form builds, on both chips in full precision, and on the OnePlus also in half precision.
+
+Not known: what in the driver fails, and why the pair alone does it. The margin of the repaired shader is not known either. Load was added to it one thing at a time and then all together: a second sun shadow filter, a second read of a light's image, more `discard`s in other places. None of it brought the refusal back, so the trials found no limit. They do not show that the shader's length matters.
+
+Workaround in the engine: on WebGPU, a cut-out of the lit templates or of a custom material that fades joins both tests and drops its pixels with one `discard` (`ONE_DISCARD` in `crates/null3d-shaders/src/manifest.rs`). With one there can be no pair. WebGL2's shaders keep two, and so do the two unlit templates, which have no light code. The phones' answers to those two stand in pull request #887. Tests in `crates/null3d-shaders/tests/` count the `discard`s of such builds ([Browser faults](implementation-notes.md#browser-faults)).
+
+The `fading-leaves` page builds this shader alone and says "accepted" or "refused", with the driver's words. Run it on the Adreno 619 with `bun run devices:cloud --only bsgalaxytaba9plus-chrome --plan fading-leaves`. The shader compiler's test fails when the shader has more `discard`s or loops than the form that the phones last accepted (`ACCEPTED_LEAVES` in `tests/lib/fading-leaves.ts`). It names this page. The test is careful rather than exact: a second `discard` in another place can be harmless, and it costs one phone run to find out. The test cannot see a change that the driver refuses for another reason, so a phone must build a changed shader before one can trust it.
+
+To report: Qualcomm, through Chromium's issue tracker (component Dawn), with the refused shader and the accepted one.
+
 ## Adreno 619: a program whose vertex shader reads a uniform array at the draw index fails to link
 
 Status: not reported yet.
@@ -241,7 +287,53 @@ Other devices: a Pixel 6 (Mali-G78, Android 12), a Pixel 8 (Mali-G715, Android 1
 
 Workaround in the engine: the render graph gives the resolves that keep their samples a texture of their own, on every device. Nothing else shares that texture, in the same plan or a later one ([`PlannedTexture::resolved_from_kept`](../crates/null3d-render/src/graph/compile.rs)). It costs 4 bytes for each pixel of the render size in `rg11b10ufloat`, and only in a frame that draws in two parts. It adds no pass and no write. On the Pixel 7, the test scenes of wide lines, sprites and transparency at High had lost pixels in 25, 16 and 6 tiles before, and have them in none with it. Two other ways also gave the right picture on that page and were not taken. Keeping the samples on the last resolve writes 16 bytes more for each pixel to memory in every frame. A copy between the passes needs the same memory as the second texture, and the copy on top.
 
+The driver decides, or the Android version. Two more Pixel 7 ran the report's page in TestMu's device cloud, both in Chrome 149. The one with Android 13 and driver r38p1 loses the same pixels. The one with Android 14 and driver r44p0 loses none.
+
 To report: the four steps above, to Chromium with the driver's version.
+
+## Mali-G710: a line with two discards leaves black gaps in the surface behind it
+
+Status: not reported yet.
+
+- Device, driver and browser: Pixel 7 (Mali-G710, driver r36p0, Android 13) in Chrome 152, WebGPU.
+- Seen in: a dashed wide line in front of a wall, with MSAA. In the gaps between the dashes, the wall is missing, and the clear color shows.
+
+What happens: the wall and the line draw in one pass, the wall first. The line's fragment shader discards the gaps between the dashes in one test and the corners outside its round ends in another. The line itself draws right, but the wall behind the discarded fragments never appears.
+
+The cases below draw one line at 640 x 360 on the Low preset, with one part of the shader changed at a time:
+
+| The line's fragment shader | Dark pixels |
+| --- | --- |
+| As it was: tests for the dashes, then for the round ends or the world width | 1,914 |
+| Only the two tests for the dashes, both in one branch | 0 |
+| A test for the dashes and one for the round ends | 1,880 |
+| A test for the dashes and one for the world width | 1,910 |
+| The reasons in two variables, and two discards in a row at the end | 1,914 |
+| All tests, and the dash tests run whatever the row's flag says | 0 |
+| All tests, and one fixed color as the result | 0 |
+| The reasons in one variable, and one discard before the color | 0 |
+| The reasons in one variable, and one discard at the end | 0 |
+
+So two separate discards are part of the cause, and their place is not. They are not all of it: without the flag's branch, or with no work for the color, the wall is whole. Two discards in a row at the end failed in the line shader. The same form drew whole on this phone in lit and unlit surfaces with an alpha test and a fade between levels of detail. That was tried with fences that a map cuts out, and with nothing else.
+
+A page without the engine shows it as well. It draws a wall and one square in one pass at 640 x 360. The square's shader reads a flag from a uniform, and under that flag it discards in two tests. A third test, inside a branch of its own, discards outside the round ends. Wall pixels that are missing:
+
+| The square's shader, and the pass | Missing pixels |
+| --- | --- |
+| Two tests for the edges under the flag, then the round ends | 75,168 |
+| A test for an edge and one for dashes under the flag, then the round ends | 60,192 |
+| The same with 4 samples, or with the wall drawn after the square | 60,192 |
+| The same with no depth texture | 0 |
+| Only one test under the flag, then the round ends | 0 |
+| Two tests under the flag, then a third that no branch holds | 0 |
+| Two tests in a row with no flag | 0 |
+| The same reasons in one variable, and one discard | 0 |
+
+The first case came out the same in 5 of 5 rounds. A Pixel 6 (Mali-G78), a Pixel 8 and a Pixel 9 (Mali-G715) and a Galaxy Tab A9 Plus (Adreno 619) lose nothing in any round, in Chrome 152 too. Two more Pixel 7 lose nothing either, in Chrome 149 with the drivers r38p1 (Android 13) and r44p0 (Android 14). Driver and browser both differ there, so it is open which one decides.
+
+The fragments that the shader discards seem to write their depth all the same. This fits both orders: a wall that draws later fails the depth test there, and a wall that drew before counts as hidden. This is a conclusion from the cases, not something that the driver says.
+
+Workaround in the engine: the line shader gathers its reasons in one variable and discards once, before it works out the color. A check over every built shader counts inside each function, and refuses one function that discards in more than one test (`each_function_drops_fragments_in_one_test` in [build.rs](../crates/null3d-shaders/tests/build.rs)).
 
 ## Adreno 619: the first pass on a device that draws gets nothing from indirect draws
 

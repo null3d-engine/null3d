@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { Tier } from '../shared/tier';
 import {
 	afterCrashes,
+	calibrationCeiling,
 	choosePreset,
 	crashLowest,
 	crashTier,
@@ -248,6 +249,27 @@ describe('withinTier', () => {
 		expect(withinTier('ultra', 'webgl2')).toBe('medium');
 		expect(withinTier('high', 'webgpu-compat')).toBe('medium');
 		expect(withinTier('low', 'webgl2')).toBe('low');
+	});
+});
+
+describe('calibrationCeiling', () => {
+	const phone = { coarsePointer: true, screenMinEdge: 384 };
+
+	it('is High, or the ceiling of a GPU path that stops below it, and never Ultra', () => {
+		for (const device of [hints(), hints({ ...phone, deviceMemoryGB: 8 }), hints(phone)]) {
+			expect(calibrationCeiling(device, 'webgpu')).toBe('high');
+			for (const tier of ['webgpu-compat', 'webgl2'] as const)
+				expect(calibrationCeiling(device, tier)).toBe('medium');
+		}
+	});
+
+	it("is the device's own preset when its memory reads under 4 GB", () => {
+		for (const device of [
+			hints({ deviceMemoryGB: 2 }),
+			hints({ ...phone, deviceMemoryGB: 2 }),
+			hints({ coarsePointer: true, screenMinEdge: TABLET_MIN_EDGE, deviceMemoryGB: 2 }),
+		])
+			expect(calibrationCeiling(device, 'webgpu')).toBe(hintedPreset(device));
 	});
 });
 

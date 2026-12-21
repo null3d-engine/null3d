@@ -1,0 +1,180 @@
+// A fake thread that draws for the tests of the preset check and the calibration. The clock and the
+// frames come from the host, so a test covers a warm-up and a sustained window without waiting:
+// each drawn frame advances the host's clock by the current preset's frame interval, and records
+// that interval.
+
+import type { CalibrationTiming, PresetCheck } from '../quality/check';
+import { presetIndex, type QualityPreset } from '../quality/presets';
+import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
+import type { CheckHost } from './preset-check';
+
+/** The clock's step in ms while pipelines build. */
+const FRAME_MS = 1000 / 60;
+
+/** How long after the scene settled the GPU is lost, past the check's quiet time. */
+const LOSS_MS = 1000;
+
+/** What a test's host answers. */
+export interface HostOptions {
+	/** The frame rate at each preset; an absent preset draws at 60. */
+	rates?: Partial<Record<QualityPreset, number>>;
+	start?: QualityPreset;
+	/** The time, in ms on the host's clock, at which the scene has settled. */
+	settledAt?: number;
+	/** The longest completed interval, in ms, of the first `slowFrames` frames. */
+	slowFrames?: number;
+	/** An interval, in ms, carried by one frame part way through the check, as a hidden page's. */
+	resumeMs?: number;
+	/** The clock time, in ms, at which that frame comes. */
+	resumeAt?: number;
+	/** The check's times, where a test shortens them. */
+	timing?: Partial<CalibrationTiming>;
+	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
+	buildMs?: Partial<Record<QualityPreset, number>>;
+	/** The engine stops once the check has switched back to this preset. */
+	stopsAfterRestore?: QualityPreset;
+	/** The display's refresh rate, 60 without it. */
+	refreshHz?: number;
+	/** How long the GPU takes over each frame, in ms. */
+	busyMs?: number;
+	/** The rate that a preset draws at in its first window only, as a hitch gives. */
+	hitch?: { preset: QualityPreset; fps: number; untilMs: number };
+	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
+	losesAt?: QualityPreset;
+	highest?: QualityPreset;
+	desktop?: boolean;
+	userChosen?: boolean;
+}
+
+/**
+ * A host whose presets draw at the given rates. It records what it measured, what the check asked
+ * for, the rounds that it handed on and the frames that it drew.
+ */
+export function fakeCheckHost(options: HostOptions = {}) {
+	const {
+		rates = {},
+		start = 'high',
+		settledAt = 0,
+		slowFrames = 0,
+		resumeMs,
+		resumeAt = Number.POSITIVE_INFINITY,
+	} = options;
+	const metrics = createMetricsBuffer(false, 0);
+	const presented = new FrameRecorder(metrics, Role.Render);
+	const completed = new FrameRecorder(metrics, Role.Completion);
+	presented.setRefreshHz(options.refreshHz ?? 60);
+	let clock = 0;
+	let frame = 0;
+	let preset = start;
+	let resumed = false;
+	let resumes = 0;
+	let losses = 0;
+	/** When the preset that runs drew first. */
+	let switchedAt = 0;
+	const lowerCalls: QualityPreset[] = [];
+	const restoreCalls: QualityPreset[] = [];
+	const backCalls: QualityPreset[] = [];
+	const held: QualityPreset[] = [];
+	const heard: PresetCheck[] = [];
+	/** The presets whose pipelines are built. */
+	const built = new Set<QualityPreset>([start]);
+	let draws = 0;
+	let restoredAt = 0;
+	const host: CheckHost & {
+		lowerCalls: QualityPreset[];
+		restoreCalls: QualityPreset[];
+		backCalls: QualityPreset[];
+		held: QualityPreset[];
+		heard: PresetCheck[];
+		draws: number;
+		drawsSinceRestore: number;
+		clock: number;
+	} = {
+		metrics,
+		get preset() {
+			return preset;
+		},
+		now: () => clock,
+		settled: () => clock >= settledAt,
+		highest: options.highest ?? 'ultra',
+		desktop: options.desktop ?? false,
+		userChosen: options.userChosen ?? false,
+		timing: options.timing,
+		lowerCalls,
+		restoreCalls,
+		backCalls,
+		held,
+		heard,
+		get draws() {
+			return draws;
+		},
+		get drawsSinceRestore() {
+			return draws - restoredAt;
+		},
+		get clock() {
+			return clock;
+		},
+		async change(check, to, building) {
+			// A step down before the check's end lowers; a step up, or the check's last one, restores.
+			const restores = check.endedAt !== undefined || presetIndex(to) > presetIndex(preset);
+			(restores ? restoreCalls : lowerCalls).push(to);
+			heard.push(check);
+			preset = to;
+			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
+			while (clock < builtAt) {
+				clock += FRAME_MS;
+				if (building && !building()) return;
+			}
+			built.add(to);
+			switchedAt = clock;
+			if (restores) restoredAt = draws;
+		},
+		async back(check, to) {
+			if (!built.has(to)) throw new Error(`${to} has pipelines to build`);
+			backCalls.push(to);
+			heard.push(check);
+			preset = to;
+		},
+		async hold() {
+			held.push(preset);
+		},
+		async drawFrame() {
+			const { stopsAfterRestore } = options;
+			if (stopsAfterRestore && restoreCalls.at(-1) === stopsAfterRestore) return false;
+			draws++;
+			frame++;
+			if (!resumed && clock >= resumeAt && resumeMs !== undefined) {
+				resumed = true;
+				resumes++;
+				clock += resumeMs;
+				for (const recorder of [presented, completed]) {
+					recorder.begin(frame);
+					recorder.interval(resumeMs);
+					recorder.commit(1);
+				}
+				return true;
+			}
+			if (preset === options.losesAt && losses === 0 && clock >= settledAt + LOSS_MS) {
+				losses++;
+				built.clear();
+			}
+			const { hitch } = options;
+			const slow = hitch?.preset === preset && clock - switchedAt < hitch.untilMs;
+			const interval = 1000 / (slow ? hitch.fps : (rates[preset] ?? 60));
+			clock += interval;
+			const completedInterval = draws <= slowFrames ? 1000 : interval;
+			presented.begin(frame);
+			presented.interval(interval);
+			presented.commit(1);
+			completed.begin(frame);
+			completed.interval(completedInterval);
+			completed.commit(options.busyMs ?? 1);
+			return true;
+		},
+		uploading: () => false,
+		maxTargetFps: 60,
+		resumes: () => resumes,
+		losses: () => losses,
+	};
+	return host;
+}

@@ -42,6 +42,7 @@ import {
 	type Shot,
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
+import { watchCrawl } from '../../lib/crawl';
 import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
@@ -452,8 +453,11 @@ export default defineSketch(async (ctx) => {
 	const groups = WITHOUT.has('plants') ? 1 : 2;
 	let standing = 0;
 	const stood = (): void => page.post('growing', { done: ++standing, total: groups });
-	const failed = (error: unknown): void =>
+	/** Logs the error, and passes it on: a scene without a part must not choose the quality preset. */
+	const failed = (error: unknown): never => {
 		console.error('creek: a model file did not load, so its part of the garden stays bare', error);
+		throw error;
+	};
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
@@ -697,9 +701,11 @@ export default defineSketch(async (ctx) => {
 	controls.fitShadows();
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
+	const crawl = watchCrawl(ctx, () => page.post('too-heavy', {}));
 
 	return {
 		onUpdate(dt) {
+			crawl(dt);
 			const t = time.now;
 			// The address's gust goes in before the field steps, so the frame that draws carries it
 			// and the readers see its settings at once.

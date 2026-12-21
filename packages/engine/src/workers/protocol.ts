@@ -10,11 +10,13 @@ import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript, HoldScriptResult } from '../page/hold';
 import type { CoreDevice } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
+import type { QualityPreset } from '../quality/presets';
 import type { FramePacing } from '../render/loop';
 import type { GpuErrorKind } from '../render/loss';
 import type { DrawingPreload, Tier } from '../render/renderer';
 import { awaitLater } from '../shared/await-later';
 import { type Build, loadGlue, type StartedCore, startCore } from '../shared/core';
+import type { GpuState, LossFacts } from '../shared/gpu-state';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import type { TextureProgressCurrent } from '../shared/texture-progress';
 import type { WAKE } from '../shared/wake';
@@ -267,7 +269,9 @@ export type WorkerReply =
 	/** The pipeline list of the pipelines that the first frame built, which the page stores. */
 	| { type: 'pipeline-list'; list: Uint32Array }
 	/** The browser took the GPU away from the worker that draws, which stopped drawing. */
-	| { type: 'lost'; role: 'sketch' | 'render'; reason: string }
+	| { type: 'lost'; role: 'sketch' | 'render'; reason: string; facts: LossFacts }
+	/** The GPU went away from the worker that draws, or that worker drew its first frame after that. */
+	| { type: 'gpu-change'; state: GpuState }
 	| { type: 'sketch-message'; name: string; data: unknown }
 	/**
 	 * An error that the sketch's own code threw in a frame, once for each distinct message. The
@@ -326,6 +330,11 @@ export type WorkerReply =
 	/** The scene is built, without waiting for the preset check. */
 	| { type: 'built' }
 	| { type: 'settled' }
+	/**
+	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
+	 * one that waits for the scene to settle, and tests nothing yet.
+	 */
+	| { type: 'calibrating'; done: number; total: number; preset: QualityPreset; waits?: boolean }
 	/** Every texture of one residency group holds its texels on the GPU. */
 	| { type: 'resident'; group: string }
 	/** A load or a texture first named a residency group, which takes `id` from 0. */
@@ -397,6 +406,8 @@ export type SketchWorkerMessage =
 	| { type: 'save-recording' }
 	/** Hot updates of the project's WGSL on the dev server, for the sketch's custom materials. */
 	| { type: 'wgsl'; updates: readonly WgslUpdate[] }
+	/** The GPU went away, or the first frame after that is drawn, for the sketch's handlers. */
+	| { type: 'gpu-change'; state: GpuState }
 	/**
 	 * The page starts the glTF worker that parses models off the sketch's frames, and hands this
 	 * thread a port to it through `gltf-port`. That worker belongs to the page, which outlives the

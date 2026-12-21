@@ -8,6 +8,7 @@ import { QueueCompletion } from '../gpu/completion';
 import type { DeviceShaderSet } from '../gpu/device-shaders';
 import { captureWebGPU } from '../gpu/readback';
 import { WebGPUBackend } from '../gpu/webgpu/backend';
+import { deviceFinished } from '../gpu/webgpu/finished';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
@@ -155,8 +156,8 @@ class WebGPURenderer implements Renderer {
 		return this.lossState.confirm(error);
 	}
 
-	finished(): Promise<void> {
-		return this.device.queue.onSubmittedWorkDone();
+	finished(): Promise<boolean> {
+		return deviceFinished(this.device);
 	}
 
 	drawBlank(): void {
@@ -235,8 +236,8 @@ class WebGPUSceneRenderer implements Renderer {
 			images,
 		);
 		this.backend.moreShaders = shaders;
-		this.backend.refused = (pipeline, reason) =>
-			this.errors.hear('pipeline', refusalText(pipeline, reason));
+		this.backend.refused = (message, shader) =>
+			this.errors.hear(shader ? 'shader' : 'pipeline', message);
 		// The skinning pass writes 32-bit float directions in the modes that measure 8-bit ones.
 		if (skinning === SKINNING_FULL || skinning === SKINNING_SKIP_ONLY)
 			this.backend.skinWithFloatDirections();
@@ -338,8 +339,8 @@ class WebGPUSceneRenderer implements Renderer {
 		return this.lossState.confirm(error);
 	}
 
-	finished(): Promise<void> {
-		return this.device.queue.onSubmittedWorkDone();
+	finished(): Promise<boolean> {
+		return deviceFinished(this.device);
 	}
 
 	drawBlank(): void {

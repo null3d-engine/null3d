@@ -33,7 +33,7 @@ import {
 const MIB = 1024 * 1024;
 
 /** A WebGPU device with this storage binding. */
-const webgpu = (storageBindingBytes: number): CoreDevice => ({
+const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	webgl2: false,
 	softwareRenderer: false,
 	storageBindingBytes,
@@ -222,6 +222,20 @@ describe('sceneColorFormat', () => {
 				coreDevice('webgpu', report({}), { ...PLAIN, antialias: antialias as AntialiasMode })
 					.antialias,
 			).toBe(code);
+	});
+
+	it("gives each anti-aliasing mode the output of a start in that mode, for a preset's change", () => {
+		const modes = ['none', 'fxaa', 'msaa'] as const;
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const given of [report({}), report({}, small)])
+				for (const mobile of [false, true])
+					for (const start of modes) {
+						const { outputs } = coreDevice(tier, given, { ...PLAIN, mobile, antialias: start });
+						for (const antialias of modes)
+							expect(coreDevice(tier, given, { ...PLAIN, mobile, antialias })).toMatchObject(
+								outputs[antialias],
+							);
+					}
 	});
 
 	it('tells the WebGPU core about transient attachments where the browser has them', () => {

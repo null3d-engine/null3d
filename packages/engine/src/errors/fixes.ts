@@ -73,7 +73,7 @@ export const ERROR_FIXES = {
 	E1301:
 		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings.',
 	E1302:
-		'Listen with engine.onFailure. Destroy the engine, put a new canvas element in place of the old one, and start the engine again on it. If losses keep coming, lower the quality preset. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start.',
+		'Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start.',
 	E1303:
 		'Update the browser. Chrome and Edge 91, Firefox 89, Safari 18 and later versions run the engine.',
 	E1304:
@@ -86,6 +86,8 @@ export const ERROR_FIXES = {
 		"Read the message: it names the pipeline and quotes the driver. If it names a custom material, shorten that material's WGSL, with fewer texture reads, loops and calls. On a device with little memory, use a lower quality preset, smaller textures and fewer objects. Update the browser and the device's system software, and report an engine template with the device.",
 	E1308:
 		"Add 'webgl2' to the Vite plugin's shaders.gpuPaths option and build the page again, for a deployment whose devices may lack WebGPU. A build that ships one GPU path must always offer it.",
+	E1309:
+		"Start through startWithFallback(), which draws with WebGL2 on a new canvas after this error. Or put a new canvas in the page and call createEngine() again. Then update the browser and the device's system software, and report the message with the device's name.",
 	E1401:
 		'End the sketch module with export default defineSketch(...), and pass that module to createEngine.',
 	E1402:

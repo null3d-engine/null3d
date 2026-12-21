@@ -327,7 +327,7 @@ const DOCS = {
 	E1302: {
 		title: 'GPU lost',
 		cause:
-			'The browser took the GPU away while the engine drew, for example after a driver reset or a GPU crash, and the engine could not carry on. No new GPU device started, or the GPU was lost more than twice within a minute. The engine stopped drawing.',
+			'The browser took the GPU away while the engine drew, for example after a driver reset or a GPU crash, and the engine could not carry on. No new GPU device started, or the GPU was lost again and again, also at the lowest quality level. The engine stopped drawing. The message says when the scene is too heavy for the GPU, and the `gpu` field of the error holds the cause and the figures.',
 		example: 'E1302: the render worker lost its GPU: the GPU device was lost.',
 	},
 	E1303: {
@@ -362,7 +362,7 @@ const DOCS = {
 		example:
 			"E1307: the render worker's GPU driver could not build the pipeline of custom material 135, so the objects that draw with it are missing. It failed twice, the second time alone: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN.",
 		details:
-			'The driver refused the pipeline among the other builds, and again when the engine built it alone. A driver does this when it runs short of memory as it compiles the shader, or when its compiler fails on the shader.\n\nOn WebGL2, a program that the driver refuses to link twice counts the same. The engine reports the first failure of each kind on each GPU device.',
+			"The driver refused the pipeline among the other builds, and again when the engine built it alone. A driver does this when it runs short of memory as it compiles the shader, or when its compiler fails on the shader.\n\nThe pipeline may also be one that prepares the sky's light or the smaller copies of a texture. When the GPU refuses a shader of the engine again on a later visit, the engine draws with WebGL2, where it chose WebGPU by itself.\n\nOn WebGL2, a program that the driver refuses to link twice counts the same. The engine reports the first failure of each kind on each GPU device.",
 		detailsSummary: 'how the engine builds the pipeline',
 	},
 	E1308: {
@@ -371,6 +371,16 @@ const DOCS = {
 			"This page's build holds the shaders of one GPU path, and this device would draw with the other. The Vite plugin's shaders.gpuPaths option left the other path out, for a deployment whose browser always offers the shipped one, such as an Electron app whose Chromium draws with WebGPU.",
 		example:
 			"E1308: this build ships only the WebGPU shaders, and this device would draw with WebGL2. The Vite plugin's shaders.gpuPaths option left WebGL2 out.",
+	},
+	E1309: {
+		title: 'GPU refused a shader',
+		cause:
+			"The GPU's driver, or the browser for it, refused a shader of the engine on WebGPU that the frames need. The engine draws no new frames, and engine.onFailure receives this error. During the start, createEngine() stops the engine and rejects with it.",
+		example:
+			"E1309: the GPU refused a shader of the engine, engine template mesh lit: Program compilation failed: 0:921: S0032: no default precision defined for variable 'vec3[9]'.",
+		details:
+			"The message names the pipeline and quotes the reason in one line. The console holds the browser's whole text.\n\nThe canvas can never draw with WebGL2 after this. Where the engine chose WebGPU by itself, the next start in the page draws with WebGL2 on a new canvas. A later visit does so too once the engine knows that the failure lasts. The console says when the path changes, and engine.mode.webgpuRefusal gives the reason.\n\nA lost GPU, a full memory and a shader of your own get other codes.",
+		detailsSummary: 'what the next start does',
 	},
 	E1401: {
 		title: 'Not a sketch module',
@@ -514,7 +524,7 @@ const DOCS = {
 	E1419: {
 		title: 'Canvas held by another engine',
 		cause:
-			'`createEngine()` got a canvas that another engine still draws on, or a canvas whose drawing thread ended, so no engine can draw on it again. That thread ends when it fails, when it does not answer a stop within 30 s, as on a GPU that hangs, when the canvas leaves the page, or when the browser refuses memory for a new engine. A canvas serves one engine at a time, but after `destroy()` a new engine can start on it.',
+			'`createEngine()` got a canvas that another engine still draws on, or a canvas whose drawing thread ended, so no engine can draw on it again. That thread ends when it fails, when it does not answer a stop within 30 s, as on a GPU that hangs, when the canvas leaves the page, or when the browser refuses memory for a new engine. A canvas that drew with WebGPU can also never draw with WebGL2, which a start needs after the GPU refused a shader on WebGPU. Put a new canvas element in its place then. A canvas serves one engine at a time, but after `destroy()` a new engine can start on it.',
 		example:
 			'E1419: createEngine() got a canvas that another engine draws on, which has not stopped.',
 	},

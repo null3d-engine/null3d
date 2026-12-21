@@ -23,6 +23,46 @@ flowchart TD
 
 The engine picks the tier once, at startup, from feature tests. It tests the thread that will draw: where a worker draws, the engine picks the best tier that the worker can use. Where no worker can draw, the page draws in pipelined mode, even when the page asks for low latency ([Architecture](architecture.md#where-the-sketch-runs)). After two starts in a row that crashed the tab on WebGPU, the engine starts on WebGL2. A page that names a GPU path keeps it ([Quality presets](quality-presets.md#starts-that-crashed-the-tab)).
 
+A phone's GPU driver can refuse a shader that the browser accepted. The engine then stops drawing and reports [E1309](../errors/E1309.md) with the driver's reason. In some browsers it tries once more, reports [E1307](../errors/E1307.md) and draws on without the objects. A canvas that gave out a WebGPU context can never draw with WebGL2, and the engine cannot replace your page's canvas. So the page starts once more on a new canvas, and the engine then draws with WebGL2. `startWithFallback` does both:
+
+```ts
+// page.ts
+import { createEngine, startWithFallback } from '@null3d/engine';
+
+const engine = await startWithFallback(document.querySelector('canvas')!, async (canvas) => {
+  const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
+  engine.onSketchMessage((name, data) => showScore(name, data));
+  return engine;
+});
+```
+
+- It resolves once the first frame has drawn. On every other device it runs your function once.
+- After E1309 it destroys the failed engine, puts a copy of the canvas in place, and runs your function again. The copy has the id, the classes and the attributes that the canvas had before the start. The player sees the loading screen for longer, and then the scene.
+- Your function may run twice, and the sketch's setup with it. Leave out what may happen only once, such as a message to your server that a game began: do that after `startWithFallback` resolves.
+- Show an error text only after `startWithFallback` rejects. A text that your function shows, such as one from `engine.onFailure`, stays over the scene that the second start draws.
+- The copy has none of the listeners that your page put on the first canvas. Add them inside your function, to the canvas that it gets, or after the start, to the canvas that stands in the page then. Do not keep the first canvas in a variable.
+- Any other failure rejects at once. So does a failure of the second start, and its message names both failures. Show a text or a picture in the canvas's place then. The projects that `bunx @null3d/cli create` writes do so in `src/failure.ts`.
+- The GPU may also refuse a shader after the first frame, when the scene first needs it. `engine.onFailure` then hears E1309. Destroy the engine and call `startWithFallback` again with a new canvas.
+
+### What the engine remembers
+
+After E1309 the page's own memory moves each later start in that page to WebGL2. It needs no storage and ends with the page. For later visits the engine keeps one note for the whole site in the page's `localStorage`:
+
+- The engine writes the note only where it chose WebGPU by itself. A page that names a GPU path keeps that path.
+- Only a refused shader of the engine counts. A lost GPU, a full memory, a page that closes and a shader of your sketch leave no note.
+- Some texts of a driver's compiler are known to come at every start. One such failure writes the note at once.
+- Any other failure may pass. It takes a second one, in another page load and at least ten minutes after the first. The note then lasts one week. When the scene that failed draws in between, the engine forgets the first failure.
+- The note ends with a new version of the browser or of null3D, and on another GPU. The engine then tries WebGPU again. A new GPU driver alone does not end the note.
+- A scene may draw everything with lit materials of your own, whose WGSL holds the engine's lighting. A driver that refuses them leaves no note, because the engine cannot tell whose code it refused. The console names the material. To draw with WebGL2 there, start again on a new canvas with `gpu: 'webgl2'`.
+- `engine.mode.webgpuRefusal` gives the reason while a start draws with WebGL2 for it, and `null` otherwise. The console warns at each such start. A page that stays open for hours can read it and offer the player a reload, which tries WebGPU again unless the note exists.
+- The development server keeps no note, so a shader that you repair gets its next try on the same path when the page loads again.
+
+To try WebGPU again before that, remove the note in the browser's console and reload the page:
+
+```js
+localStorage.removeItem('null3d.path');
+```
+
 The tests are in [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [caps.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/caps.rs). [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) picks the tier.
 
 Other pages call the tier the GPU path. `engine.capabilities.tier` says which one the engine started on ([tier.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/tier.ts)).
@@ -234,7 +274,9 @@ A WebGPU device can be lost, for example after a driver reset, and so can a WebG
 
 On a phone or a tablet the engine also keeps a copy of each texture's texels after their upload, so those maps come back too. The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](../api/engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where no copy is kept, such a texture draws without its map until the sketch gives it texels again ([Textures](../api/textures.md#when-the-browser-takes-the-gpu-away)).
 
-The sketch worker keeps running, so your sketch's state survives. If the GPU is lost more than twice within one minute, or no new device starts, the engine stops drawing and reports [E1302](../errors/E1302.md).
+The sketch worker keeps running, so your sketch's state survives. If no new device starts, or the GPU is lost again and again, also in the lowest quality tier, the engine stops drawing and reports [E1302](../errors/E1302.md). The error's `gpu` field says whether the scene is too heavy for the device ([When the scene is too heavy](../guides/loading-screens.md#when-the-scene-is-too-heavy-for-the-device)).
+
+`onGpuChange` tells the page and the sketch when the GPU went away, and when the first frame after that is done. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) shows a game that saves and shows a panel.
 
 The engine also gives the GPU away itself while the browser keeps the page in its back-forward cache, where it keeps texture copies. A cached page would otherwise hold all its GPU memory, and on a phone with little memory the next page could lack it. When the page shows again, the thread that draws makes a new device and draws the scene again, as after a loss. This counts as no loss.
 

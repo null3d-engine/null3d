@@ -56,6 +56,8 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 
 Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects as `engine.settled` does.
 
+With `presetCheck: 'first-run'`, the calibration of a scene that names later work begins at this point. A game that hides its loader here starts the [calibration](../concepts/quality-presets.md#the-view-to-calibrate-with) itself.
+
 Await `engine.settled` to hold a loading screen until nothing on the screen changes or sharpens any more. Await `engine.firstFrame` and `engine.texturesResident` instead to show the scene as soon as its first view is ready, and let the rest arrive in view.
 
 ```ts
@@ -173,7 +175,8 @@ A texture that the loads of two groups share joins the earlier group. It keeps t
 - `core-download`, as the engine core's file downloads, with the bytes that have arrived and the
   length that the server announced;
 - `core`, once the engine core is compiled and the GPU paths are tested;
-- `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play`;
+- `calibration`, while a game's first run finds its preset, with the `presetCheck` option's `first-run`;
+- `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play` or `first-run`;
 - `texture-decode` and `texture-upload`, while each residency group's texture loads decode and reach the GPU;
 - `pipelines`, from `core` until the scene has settled, while the GPU builds the pipelines that the scene needs;
 - `first-frame`, once the GPU has finished the first frame after the setup. It does not wait for a preset check during play.
@@ -184,7 +187,9 @@ The handler's second argument carries a stage's figures: `done` and `total`, in 
 `core-download`, and in textures for `texture-decode` and `texture-upload`. For `pipelines`, they
 are the pipelines that are built out of those that started to build since `core`. For `first-frame`,
 both are the pipelines that the GPU built up to and including the first frame, with the unit
-`pipelines`. That is the count of `load.firstFramePipelines`. The handler gets the figures only while
+`pipelines`. That is the count of `load.firstFramePipelines`. For `calibration`, they are the
+milliseconds that have passed out of the most that it takes, and `preset` names the preset that it
+tests. The handler gets the figures only while
 the stage has them.
 
 The total is 0 when the response announced no length, so a page shows no fraction then.
@@ -293,7 +298,9 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | Option | Default | What it does |
 | --- | --- | --- |
 | `preset` | `'auto'` | The quality preset, which the engine chooses for the device unless the page names one: [Quality presets](../concepts/quality-presets.md). The `?preset=` switch wins over it. |
-| `presetCheck` | `'during-play'` | When the engine checks a preset that it chose: in the first frames of play, while the loading screen is gone, or `'before-play'`, with `createEngine` waiting for it. `engine.presetChecked` resolves once the check has ended: [The preset check](../concepts/quality-presets.md#the-preset-check). The `?preset-check=` switch wins over it. |
+| `presetCheck` | `'during-play'` | When the engine checks a preset that it chose: in the first frames of play, while the loading screen is gone, or `'before-play'`, with `createEngine` waiting for it. `'first-run'` finds the preset once, at the game's first run: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run). `engine.presetChecked` resolves once the check has ended: [The preset check](../concepts/quality-presets.md#the-preset-check). The `?preset-check=` switch wins over it. |
+| `calibrationScreen` | `true` | `false` turns off the engine's own card during the calibration of a first run, for a game that shows its own screen |
+| `storageKey` | The sketch's address, or the page's address with `presetCheck: 'first-run'` | The name under which the browser keeps the player's preset and the result of the first run's calibration. A new build can change the sketch's address. Give a fixed name, such as `'my-game'`, to keep both at every address |
 | `targetFps` | The display's rate, at most 60 | The frame rate that the engine defends. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number caps the target at that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
 | `maxPixelRatio` | The preset's cap | Caps the screen's pixel ratio that the engine draws at, in place of the preset's cap |
 | `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier) |
@@ -404,14 +411,15 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 - A page may start again once after E1404, whose cause can pass. E1438 and E1424 are deterministic: a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
 - `onStop(handler)` calls the handler once, when the engine stops drawing for good. That happens as `destroy()` begins, or at a failure after which it draws no new frames. At such a failure, the `onFailure` handlers hear it first.
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
+- `onGpuChange(handler)` calls the handler with `'lost'` when the GPU went away, and with `'ready'` once the GPU has finished the first frame after it. `'ready'` never comes when the GPU is gone for good, which `onFailure` and `onStop` report. A handler that is added while the GPU is away hears `'lost'` soon after the call. A handler that throws reaches the console, and the engine goes on. It returns a function that removes the handler. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) shows what to do at each.
 - `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start.
-- `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again.
+- `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again, and the `onGpuChange` handlers hear both steps.
 
 ### Failures after the start
 
 | Code | What happens next |
 | --- | --- |
-| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
+| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started, or the GPU was lost again and again. The engine stops drawing new frames. `error.gpu` says why, and `'too-heavy'` there means that this device cannot draw the scene: [When the scene is too heavy](../guides/loading-screens.md#when-the-scene-is-too-heavy-for-the-device). Otherwise destroy the engine, and start again when the player asks for it. |
 | [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
 | [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
 | [E1438](../errors/E1438.md) | A job worker's script, or the core that it runs, comes from another engine build than the page. The engine stops drawing new frames: the page cannot run on with two builds. Install every `@null3d` package at one version, delete both caches, and reload. |

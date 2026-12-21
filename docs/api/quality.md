@@ -39,18 +39,20 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 | --- | --- |
 | `preset: 'auto'` | The engine chooses the preset for the device, then checks it with the sketch's scene and lowers it where the GPU cannot hold the frame rate. |
 | `preset: 'low'` to `'ultra'` | Names the preset. The GPU path still caps it, and a crashed start lowers it. |
-| `presetCheck: 'during-play'` or `'before-play'` | When the preset check measures: in the first frames of play, the default, or before play, with `createEngine` waiting for it: [The preset check](../concepts/quality-presets.md#the-preset-check). |
+| `presetCheck: 'during-play'`, `'before-play'` or `'first-run'` | When the preset check measures: in the first frames of play, the default, or before play, with `createEngine` waiting for it: [The preset check](../concepts/quality-presets.md#the-preset-check). With `'first-run'`, the game finds its preset once, at its first run: [The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run). |
+| `calibrationScreen: false` | Turns off the engine's own card during that calibration, for a game that shows its own screen. |
+| `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name with `'first-run'`, and the sketch's address otherwise. |
 | `targetFps: 'display'` or a whole number | The frame rate that the preset check and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
 | `maxPixelRatio` | Replaces the preset's pixel ratio cap. |
 | `antialias: 'msaa'`, `'fxaa'` or `'none'` | Replaces the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). |
-| `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings, which stay fixed while the engine runs. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
+| `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings on every preset. `quality.set` does not take them. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
 | `depthPrepass`, `cloudSteps`, `softwareOcclusion`, `textureMemoryMiB` | Replace the preset's values of these settings. A sketch can change them during play. |
 | `memory: { maximumMiB }` | Replaces the preset's memory maximum: [Page API](engine.md#memory). |
 | `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the preset check and starts outside the lowest tier. A crashed start does not lower it. |
 | `?tier=lowest` | Starts in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), for tests and weak devices. |
 | `?tier=off` | Keeps the governor out of the lowest quality tier, so a test reads the presets' own settings and looks on a slow machine. |
 | `?target-fps=display` or `?target-fps=90` | Sets the target frame rate. It wins over the `targetFps` option. |
-| `?preset-check=during-play` or `?preset-check=before-play` | Sets when the preset check measures. It wins over the `presetCheck` option. |
+| `?preset-check=during-play`, `?preset-check=before-play` or `?preset-check=first-run` | Sets when the preset check measures. It wins over the `presetCheck` option. |
 
 ## Settings
 
@@ -58,7 +60,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 
 The API reference lists every setting with what it takes and when it changes: [`QualitySettings`](reference/quality.md#qualitysettings). The engine's own doc comments make that list, so it holds every setting of this version. [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset) gives each preset's value of each setting.
 
-Most settings change during play. The preset tables' "Changes" column names the ones that stay fixed from the start, which the page's `createEngine` options set.
+Most settings change during play. The preset tables' "Changes" column names the ones that change only with the preset, and the one that stays fixed from the start. The page's `createEngine` options set both kinds.
 
 ## Changing settings during play
 
@@ -75,7 +77,20 @@ In the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-t
 
 ## Switching presets
 
-`quality.setPreset(preset)` switches to another preset at a point that the sketch picks, such as a menu or a loading screen. Every setting that changes during play takes the new preset's value, apart from those that the page's options give. The values that `set` gave end with the switch too. The settings fixed at the start, such as `antialias`, keep their values.
+`quality.setPreset(preset)` switches to another preset at a point that the sketch picks, such as a menu or a loading screen. Every setting takes the new preset's value, apart from those that the page's options give. Anti-aliasing and the shadow sizes follow the preset too. The values that `set` gave end with the switch. Only `gpuOcclusion`, which is fixed at the start, keeps its value.
+
+`quality.calibrate()` starts the calibration of a game's first run with the view on screen, in a sketch whose `calibrateOnCall` option is true. It waits 10 seconds at most for the scene to settle. The promise resolves with `true` when the calibration found a preset. It resolves with `false` when the scene still loads, when the display saves power, when a pick ends it, and at once when there is nothing to find: [The view to calibrate with](../concepts/quality-presets.md#the-view-to-calibrate-with).
+
+### Automatic, and the player's pick
+
+The browser keeps the preset of the last `setPreset` call as the player's pick. `quality.setPreset('auto')` forgets that pick and runs the engine's own choice: the preset that it measured on this device, or the device's default before it has. `quality.choice` says who chose, for a menu to mark: `'auto'`, or the preset that was picked. `quality.preset` is the one that runs.
+
+```ts
+page.onMessage(async (name, data) => {
+  if (name === 'set-quality') await quality.setPreset(data as 'auto' | 'low' | 'medium' | 'high');
+  page.post('quality', { choice: quality.choice, level: quality.preset });
+});
+```
 
 The preset check is different: when it lowers the preset after the setup, the settings that the setup changed with `set` keep their values.
 
@@ -91,7 +106,7 @@ export default defineSketch(({ quality, page }) => {
 });
 ```
 
-The new preset can need new pipelines, for objects that the sketch's `quality.onChange` handlers create. The engine keeps the last frame on screen until the new preset's first frame has all of its pipelines built. The sketch's frames wait meanwhile. The promise resolves once that frame is on screen. A name that is no preset, such as `'auto'`, throws [E1213](../errors/E1213.md). A call that names the preset that runs gives each setting back the preset's value, and resolves at once.
+The new preset can need new pipelines, for objects that the sketch's `quality.onChange` handlers create. The engine keeps the last frame on screen until the new preset's first frame has all of its pipelines built. The sketch's frames wait meanwhile. The promise resolves once that frame is on screen. A name that is no preset throws [E1213](../errors/E1213.md). A call that names the preset that runs gives each setting back the preset's value, and resolves at once.
 
 ## Render scale
 

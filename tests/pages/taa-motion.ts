@@ -108,13 +108,28 @@ run('taa-motion', async () => {
 	if (MODE === 'still') {
 		const first = await shot(60);
 		const second = await shot(70);
-		// Each frame of a still view holds its own jitter offset, so the mean over a whole cycle
-		// gives the settled view whatever offset a frame takes.
+		// Each frame of a still view holds its own jitter offset, so the mean of one frame for each
+		// offset gives the settled view. A slow machine draws some frames and skips others, so each
+		// capture aims at a frame whose offset is still missing: `late` is how far the capture before
+		// it came behind the frame that it asked for.
 		const settled = new Float32Array(second.luma.length);
-		for (let step = 0; step < JITTER_CYCLE; step++) {
-			const { luma } = step === 0 ? second : await shot(second.frame + step);
+		const offsets = new Set<number>();
+		const take = ({ frame, luma }: { frame: number; luma: Float32Array }) => {
+			if (offsets.has(frame % JITTER_CYCLE)) return;
+			offsets.add(frame % JITTER_CYCLE);
 			for (let i = 0; i < settled.length; i++)
 				settled[i] = (settled[i] as number) + (luma[i] as number) / JITTER_CYCLE;
+		};
+		take(second);
+		let last = second.frame;
+		let late = 0;
+		while (offsets.size < JITTER_CYCLE) {
+			let asked = last + 1;
+			while (offsets.has((asked + late) % JITTER_CYCLE)) asked++;
+			const next = await shot(asked);
+			take(next);
+			last = next.frame;
+			late = next.frame - asked;
 		}
 		await engine.destroy();
 		return {

@@ -26,6 +26,7 @@ import type { PanoramaWorkerHost } from '../scene/panorama';
 import { awaitLater } from '../shared/await-later';
 import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
+import type { GpuState } from '../shared/gpu-state';
 import { hostHelperWorkers } from '../shared/helper-workers';
 import { drawingSenders, ImageTable } from '../shared/images';
 import {
@@ -66,6 +67,8 @@ let draw: DrawModule | undefined;
 let early: Promise<EarlyStart | undefined> | undefined;
 let host = new DrawingHost();
 let controlSlots: Int32Array | undefined;
+/** The GPU's state as the page sent it last, for a runner that starts while the GPU is away. */
+let gpuState: GpuState = 'ready';
 /** The canvas that the first engine moved here in low-latency mode, which later engines draw on. */
 let canvas: OffscreenCanvas | undefined;
 let core: CoreGlue | undefined;
@@ -219,6 +222,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					built: () => replyToPage({ type: 'built' }),
 					settled: () => replyToPage({ type: 'settled' }),
+					calibrating: (done, total, preset, waits) =>
+						replyToPage({ type: 'calibrating', done, total, preset, waits }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
@@ -241,6 +246,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 			// A runner that hears no add-ons leaves the early hearing to end here.
 			if (DEV) endEarlyAddons();
 			step('engine created');
+			runner.gpuChanged(gpuState);
 			// The sketch downloads while the renderer starts, unless it loaded while the core did. The
 			// renderer starts before the setup, so a warm-up in the setup has a renderer to build its
 			// pipelines.
@@ -277,7 +283,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 						control: message.control,
 						sketch: runner,
 						imageTable,
-						fail: (reason) => replyToPage({ type: 'lost', role: 'sketch', reason }),
+						fail: (reason, facts) => replyToPage({ type: 'lost', role: 'sketch', reason, facts }),
+						gpuChanged: (state) => replyToPage({ type: 'gpu-change', state }),
 						fault,
 						gpuError: (kind, text) =>
 							replyToPage({ type: 'gpu-error', role: 'sketch', kind, message: text }),
@@ -340,6 +347,9 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		probeWaiters.delete(message.id);
 		if (message.pixel !== undefined) waiter.resolve(message.pixel);
 		else waiter.reject(new Error(message.message ?? 'the page read no pixel'));
+	} else if (message.type === 'gpu-change') {
+		gpuState = message.state;
+		runner?.gpuChanged(gpuState);
 	} else if (message.type === 'wgsl') {
 		runner?.updateShaders(message.updates);
 	} else if (message.type === 'gltf-port') {
@@ -384,6 +394,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		releaseEarly();
 		runner?.dispose();
 		runner = undefined;
+		gpuState = 'ready';
 		await host.stop('sketch');
 	} else if (message.type === 'park') {
 		releaseEarly();

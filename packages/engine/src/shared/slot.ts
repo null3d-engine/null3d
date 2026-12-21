@@ -73,7 +73,8 @@ export const DisplayInterval = 22;
 export const ImagesArrived = 23;
 /**
  * The newest frame whose pipelines are all built, with those of every frame before it, as the
- * thread that draws reports it. `scene.warmUp` waits for it.
+ * thread that draws reports it. It is 0 before the first such frame, and again on each new GPU
+ * device. `scene.warmUp` waits for it.
  */
 export const PipelinesBuilt = 24;
 /**
@@ -273,3 +274,16 @@ export const JoinFailed4 = 76;
 export const JoinFailed5 = 77;
 export const JoinFailed6 = 78;
 export const JoinFailed7 = 79;
+/** Nonzero while the page is hidden, as another tab or another app covers it. */
+export const Hidden = 80;
+/**
+ * The quality level that the new GPU device of the latest epoch starts at: 0 for the one before the
+ * loss, 1 for the lowest level, from which the governor may raise it, and 2 for the lowest level for
+ * good. The thread that draws writes it before it adds the epoch.
+ */
+export const LossLevel = 81;
+/**
+ * When the governor raised the level that a loss had lowered, in ms of the wall clock as `wallMs`
+ * gives them, or 0 while it has not.
+ */
+export const LevelRaisedAt = 82;

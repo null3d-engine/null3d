@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; later texture groups; a reduced first map; the preset check during play, before it or once at a game's first run; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -243,8 +243,9 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - An asset load that fails rejects with an error that names the file and the cause. The sketch's setup throws, so `createEngine` rejects. Show `error.message` and the retry.
 - A shader file that a pipeline needs and did not download fails the thread that draws with [E1424](../errors/E1424.md). A GPU that is lost and not replaced fails with [E1302](../errors/E1302.md), and a failed engine thread with [E1404](../errors/E1404.md). `engine.onFailure` hears each of them. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start.
 - A page and a worker of two engine builds fail the start with [E1438](../errors/E1438.md), which names both versions. A dependency cache can serve an older build beside a newer one. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A deployed build needs a new build and a host cache purge.
-- A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
-- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404.
+- A retry is bounded: at most one, and only after E1404, whose cause can pass, or after [E1309](../errors/E1309.md), where the GPU refused a shader on WebGPU. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads.
+- Every retry puts a new canvas element in place of the old one. After E1309 the next engine draws with WebGL2 ([GPU tiers](../concepts/backends.md)), and a canvas that drew with WebGPU never can: a start on it fails with [E1419](../errors/E1419.md). A page that needs no other retry can use [`startWithFallback`](../concepts/backends.md), which does this step alone.
+- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404 or E1309.
 
 A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start gains the fix in the same message a moment later.
 
@@ -255,11 +256,20 @@ Show `error.docs` at once, and re-read the message when it changes. E1438 names 
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 
 let engine: Engine | undefined;
+let canvas = document.querySelector('canvas')!;
 let retried = false;
 
-/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+/** Puts a new canvas element in place: one that drew with WebGPU can never draw with WebGL2. */
+const renewCanvas = () => {
+  const fresh = document.createElement('canvas');
+  fresh.className = canvas.className;           // copy what your page's CSS and scripts need
+  canvas.replaceWith(fresh);
+  canvas = fresh;
+};
+
+/** True when the page may start again: once, and only after a failure that a new start can pass. */
 const mayRetry = (error: EngineError) => {
-  if (error.code !== 'E1404' || retried) return false;
+  if (!['E1404', 'E1309'].includes(error.code) || retried) return false;
   retried = true;
   return true;
 };
@@ -282,13 +292,16 @@ const start = async () => {
   try {
     await engine?.destroy();                    // a new scene, tab or model starts clean
     engine = await createEngine({
-      canvas: document.querySelector('canvas')!,
+      canvas,
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
       handled = true;                           // the failure handler owns this failure
       if (!mayRetry(error)) return showError(error, true);
-      void engine?.destroy().then(start);       // the same canvas takes the new engine
+      void engine?.destroy().then(() => {
+        renewCanvas();
+        return start();
+      });
     });
     await Promise.all([engine.firstFrame, engine.texturesResident]);
     showScene();                                // hide the loader here
@@ -297,6 +310,7 @@ const start = async () => {
     if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
+    renewCanvas();
     return start();
   }
 };
@@ -304,11 +318,121 @@ const start = async () => {
 
 `showFallback` shows the message and links its docs page, and `showScene` hides the loader.
 
-[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
+[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a page can start one more engine after a caught E1404, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried. [The fall back test](https://github.com/null3d-engine/null3d/blob/main/tests/image/path-fallback.spec.ts) proves the start with WebGL2 after E1309.
 
 A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 
 The browser tab itself is different. A hidden tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine. When the page comes back, the first frame follows ([A fast start](start-time.md) gives the numbers).
+
+## When the GPU goes away
+
+A driver reset, or a phone that needs its memory, can take the GPU away from a running game. The engine starts a new device and draws the scene again by itself. Until then the canvas shows nothing new, and on a phone that can take many seconds. `onGpuChange` tells the page and the sketch, each with a call of the same name:
+
+| The handler hears | What happened | What to do |
+| --- | --- | --- |
+| `'lost'` | The GPU went away. No frame draws from here on. | Save the game, stop the sound, and show a panel of the page's own |
+| `'ready'` | The GPU has finished the first frame after that. | Take the panel away, and start the sound again |
+
+Do all of the saving at `'lost'`, and do not wait for `'ready'`. It never comes when the GPU is gone for good: when no new device starts, or when the GPU is lost again and again, also at the lowest quality level. `engine.onFailure` then hears [E1302](../errors/E1302.md), and the `engine.onStop` handlers run. Only the page hears those two. So the page, or the app around it, shows the end, and it tells the sketch if the sketch needs to know:
+
+```ts
+// page.ts
+engine.onGpuChange((state) => {
+  panel.hidden = state === 'ready';
+});
+engine.onFailure((error) => {
+  if (error.code !== 'E1302') return;
+  engine.postToSketch('gpu-gone');            // the sketch never hears this by itself
+  panel.textContent =
+    error.gpu?.cause === 'too-heavy'
+      ? 'This device is not powerful enough for this scene.'
+      : 'The graphics stopped. Your game is saved. Please start it again.';
+});
+```
+
+```ts
+// sketch.ts
+export default defineSketch(({ engine, page }) => {
+  const game = { level: 1 };
+  engine.onGpuChange((state) => {
+    if (state === 'lost') page.post('save', game); // the page stores it
+  });
+  page.onMessage((name) => {
+    if (name === 'gpu-gone') console.log('the game ended at level', game.level);
+  });
+});
+```
+
+The sketch's `onUpdate` waits with the frames, and the first step after the wait counts a quarter of a second at most. So the game needs no pause of its own. Messages, timers and loads go on, and a change to the scene shows in the next frame. The sounds of [`@null3d/sound`](../api/sound.md#pauses-and-hidden-pages) fade out by themselves when the frames stop, and come back with them. Stop any other sound yourself.
+
+To test both steps, call `engine.simulateGpuLoss()`.
+
+When the pictures held for less than a minute, the engine starts the next device in [the lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), because a smaller picture often draws where the full one hangs. It does the same at the third loss within ten minutes. A preset that the player or the game fixed does not hold it back. The tier applies to this start only, and a fast computer leaves it after a few seconds. The engine stops and reports E1302:
+
+- at the third loss in a row without a picture that held for a minute
+- at the second loss in a row, when the device in the tier got a frame and never finished it. A device lost before it got a frame gets another start in the tier, and the third loss ends
+- at a further loss in the tier, when the GPU had worked on one frame for a second or longer
+- when the browser gives no new device.
+
+A loss while the page is hidden does not count, if a picture had shown before. The engine then waits with the new device until the player is back.
+
+### When the scene is too heavy for the device
+
+`error.gpu` at E1302 says why the engine ended, with figures from this device:
+
+| Field | What it holds |
+| --- | --- |
+| `cause` | `'too-heavy'` when the GPU was lost again after a start in the lowest tier, while it had worked on one frame for a second or longer. `'lost'` for any other end |
+| `losses` | How often the GPU was lost since the engine started |
+| `milliseconds` | The longest time that the GPU had a frame that it did not finish before the last loss. The frame's wait behind an earlier one is part of it. It is missing when the GPU had no such frame, or when the player was away |
+| `preset`, `renderScale` | What the engine drew with at the last loss |
+
+At `'too-heavy'`, say that this device cannot draw the scene, and offer a smaller scene or a way out. Some phone drivers take the GPU away when one frame works for too long. On the phones with an Adreno GPU that we measured, that happened at about two seconds. So a scene for weak phones has to stay well below that at the lowest tier.
+
+Do not start the engine again by itself at E1302, whatever the cause. The GPU has just failed several times, and Chrome can refuse a new device to a site for two minutes after two losses.
+
+The lowest tier can also end the losses and still draw too slowly to play. Then no error comes, because the engine does not know what rate your game needs. Count the frames in the sketch after a loss, and tell the page. Start the count once the new device has built its shaders, which `scene.warmUp()` waits for. Otherwise a fast device that builds for some seconds looks like a slow one. Start it again when the player comes back: the first frame after a pause or a hidden page has the step 0. Do not guess that from a long gap, as a weak device can need several seconds for each frame.
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+
+const SLOW_MS = 200;        // a longer frame cannot be played: five frames a second
+const WINDOW_MS = 10_000;   // how long to count
+
+export default defineSketch(({ engine, scene, page, quality }) => {
+  let count: { start: number; last: number; frames: number; slow: number } | undefined;
+  let changes = 0;
+  const begin = (now: number) => ({ start: now, last: now, frames: 0, slow: 0 });
+  engine.onGpuChange(async (state) => {
+    const change = ++changes;
+    count = undefined;
+    if (state !== 'ready') return;
+    await scene.warmUp();
+    if (change === changes) count = begin(performance.now());
+  });
+  return {
+    onUpdate(dt) {
+      if (!count) return;
+      const now = performance.now();
+      if (dt === 0) {
+        count = begin(now); // back from a pause or a hidden page
+        return;
+      }
+      const gap = now - count.last;
+      count.last = now;
+      count.frames++;
+      if (gap > SLOW_MS) count.slow++;
+      const time = now - count.start;
+      if (time < WINDOW_MS || count.frames < 2) return;
+      const tooFew = count.frames * SLOW_MS < time && count.slow * 2 > count.frames;
+      if (tooFew && quality.governor.lowest)
+        page.post('too-slow', {}); // the page shows its "not powerful enough" panel
+      count = begin(now);
+    },
+  };
+});
+```
 
 ## Small duties of the bar
 
@@ -323,7 +447,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 - A unit test of the stream routing. A `files` message goes to the files stream, and a `build` message goes to the scene stream. A new phase in a stream replaces the old one. A counted phase at its end leaves no bar.
 - A browser test that the loader appears, advances, and disappears at the first frame. It reads the `progressbar` role and the phase name, not a screenshot. It waits for the app's own first-frame hook, never a fixed sleep.
 - A browser test of a failed asset. Fail one asset's request, then check that the loader shows the error and the retry, and that no bar stays stuck.
-- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on the same canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
+- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on a new canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
 
 ## Pipelines and warm-up
 
@@ -436,6 +560,8 @@ const engine = await createEngine({
 ```
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
+
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>

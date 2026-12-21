@@ -12,7 +12,7 @@ import {
 import type { Demo } from '../demos';
 import type { HudGroup } from './controls';
 import { createDrivePad } from './drive-pad';
-import { friendlyFailure, lowQualityHref } from './failure-text';
+import { friendlyFailure, lowQualityHref, TOO_HEAVY_TEXT } from './failure-text';
 import { createHud } from './hud';
 import {
 	bytesOf,
@@ -120,6 +120,12 @@ export interface StartOptions {
 	 * when the engine stops drawing, as the page destroys it or at a failure that ends its frames.
 	 */
 	signal?: AbortSignal;
+	/**
+	 * Takes the failure of a start whose shaders the GPU refused (E1309), in place of the text that
+	 * the demo would show, for a page that then starts the demo again on a new canvas. `show` puts the
+	 * text on the page, for a page that has no start left. Without it, the demo shows the text at once.
+	 */
+	onRefused?: (show: () => void) => void;
 }
 
 /** The most of the sketch's early messages that the page keeps, as the engine keeps its own. */
@@ -127,7 +133,8 @@ const MAX_EARLY_MESSAGES = 256;
 /**
  * How long the overlay waits after the first frame for the scene to settle, in milliseconds. Past
  * it, the overlay leaves the drawn scene as it is and warns, so a scene that never settles cannot
- * keep the visitor out.
+ * keep the visitor out. A first run that calibrates has no limit: the calibration runs once the
+ * scene has settled, and the overlay covers it.
  */
 const SETTLE_LIMIT = 30_000;
 /** The codes of a texture stall, and of a stop that no failure caused, which `engine.settled` rejects with. */
@@ -187,6 +194,7 @@ export async function startDemo({
 	hud,
 	ui = true,
 	signal,
+	onRefused,
 }: StartOptions): Promise<Engine> {
 	const started = startingPicks(demo, picks);
 	const stageElement = canvas.parentElement;
@@ -198,19 +206,29 @@ export async function startDemo({
 	canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false, signal });
 	// The loading overlay covers the canvas from before the engine starts until the first frame draws.
 	const loader = createLoader(canvas);
-	/** Shows a start's failure, offering low quality when the GPU ran out of memory. */
+	/**
+	 * Shows a start's failure, offering low quality when the GPU ran out of memory, and takes the
+	 * controls away, which would act on a scene that is not there. A demo that the page stopped shows
+	 * nothing, since the page may show another in its place.
+	 */
 	const showFailure = (error: unknown): void => {
+		if (signal?.aborted) return;
+		if (hud) hud.hidden = true;
 		const failure = friendlyFailure(error);
 		const atLow = new URLSearchParams(location.search).get('preset') === 'low';
-		loader.fail(
-			failure.text,
-			failure.retry && !atLow
-				? { href: lowQualityHref(location.href), label: 'Reload at low quality' }
-				: undefined,
-		);
+		const show = (): void =>
+			loader.fail(
+				failure.text,
+				failure.retry && !atLow
+					? { href: lowQualityHref(location.href), label: 'Reload at low quality' }
+					: undefined,
+			);
+		if (onRefused && (error as { code?: string } | undefined)?.code === 'E1309') onRefused(show);
+		else show();
 	};
-	// A stopped demo takes its loading overlay away with it; the controls HUD follows below.
-	signal?.addEventListener('abort', () => loader.hide());
+	// A stopped demo takes its loading overlay away with it, also one that shows a failure; the
+	// controls HUD follows below.
+	signal?.addEventListener('abort', () => loader.remove());
 	// A demo with a backdrop draws over a page: the backdrop and the labels' layer go behind the
 	// canvas, and the engine draws on a see-through canvas above them.
 	const behind = demo.backdrop === true;
@@ -291,6 +309,11 @@ export async function startDemo({
 				loader.work(at.done, at.total);
 			return;
 		}
+		if (type === 'too-heavy') {
+			loader.fail(TOO_HEAVY_TEXT);
+			if (hud) hud.hidden = true;
+			return;
+		}
 		for (const reader of pageReaders) reader(type, data);
 		if (!engine) {
 			if (early.push([type, data]) > MAX_EARLY_MESSAGES) early.shift();
@@ -335,14 +358,17 @@ export async function startDemo({
 		});
 	} catch (error) {
 		showFailure(error);
-		// The controls may have shown before the failure; they would act on a scene that never came.
-		if (hud) hud.hidden = true;
 		throw error;
 	}
 	// A driver that cannot build one of the scene's pipelines leaves its objects out; the scene still
 	// draws, so the missing part would otherwise be a mystery.
 	engine.onFailure((error) => {
 		if (error.code === 'E1307') console.warn(`null3D: ${error.message}`);
+		// The picture stands still from here on, so the overlay comes back to say why.
+		if (error.code === 'E1302' && !signal?.aborted) {
+			showFailure(error);
+			if (hud) hud.hidden = true;
+		}
 	});
 	if (choices) showChoices(engine, demo, choices, started);
 	// One message handler for the page: the engine gives the messages that a sketch sent before the
@@ -364,9 +390,7 @@ export async function startDemo({
 	// stop the engine themselves.
 	let failedStart = false;
 	void engine.firstFrame.then(reachedFirstFrame, (error: unknown) => {
-		if (signal?.aborted || failedStart) return;
-		showFailure(error);
-		if (hud) hud.hidden = true;
+		if (!failedStart) showFailure(error);
 	});
 	// The overlay leaves once the scene has settled, and the stage takes `data-scene-ready` for the
 	// tools that wait for a finished scene.
@@ -393,11 +417,11 @@ export async function startDemo({
 			}
 			shown = true;
 			showFailure(error);
-			if (hud) hud.hidden = true;
 		},
 	);
 	void engine.firstFrame.then(
 		() => {
+			if (new URLSearchParams(location.search).get('preset-check') === 'first-run') return;
 			const limit = setTimeout(() => {
 				if (shown) return;
 				console.warn(
@@ -511,6 +535,8 @@ export interface Loader {
 	growth(done: number, total: number): void;
 	/** Fades the overlay out; the scene has settled. */
 	hide(): void;
+	/** Takes the overlay off the page at once, whatever it shows; the demo has stopped. */
+	remove(): void;
 	/**
 	 * Shows the error text in place of the progress; the start failed. A retry link offers the scene
 	 * again at a lighter setting, for a device that ran out of GPU memory.
@@ -710,15 +736,20 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 		if (laneKeys.scene === FINISH_KEY) clearPhase('scene');
 	};
 
+	/** Ends the progress that the overlay shows. */
+	const stopPainting = (): void => {
+		hidden = true;
+		if (painted) cancelAnimationFrame(painted);
+		painted = 0;
+	};
+
 	const hide = (): void => {
 		if (hidden) return;
 		// The settled scene earns the whole bar, which the fade then carries out.
 		main.finish();
 		percent.textContent = '100%';
 		fill.style.width = '100%';
-		hidden = true;
-		if (painted) cancelAnimationFrame(painted);
-		painted = 0;
+		stopPainting();
 		overlay.classList.add('loader--done');
 		const remove = () => overlay.remove();
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) remove();
@@ -857,10 +888,13 @@ export function createLoader(canvas: HTMLCanvasElement): Loader {
 			});
 		},
 		hide,
+		remove() {
+			stopPainting();
+			clearTimeout(removal);
+			overlay.remove();
+		},
 		fail(text, again) {
-			hidden = true;
-			if (painted) cancelAnimationFrame(painted);
-			painted = 0;
+			stopPainting();
 			// A failure after the first frame brings the overlay back, so the reason shows over the
 			// canvas wherever the start had got to.
 			clearTimeout(removal);

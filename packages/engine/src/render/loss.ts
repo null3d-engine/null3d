@@ -28,9 +28,13 @@ export class GpuLostError extends Error {
  * this text only says whether waiting is worthwhile.
  */
 const LOSS_TEXT =
-	/Unable to (create|begin|make|finish|write|map)|Range consisting of offset and length are out of bounds|GPU\s*device(\s+was)?\s+lost|out of memory/i;
+	/Unable to (create|begin|make|finish|write|map)|Range consisting of offset and length are out of bounds|GPU\s*device(\s+was)?\s+lost|out of memory|^E1309:/i;
 
-/** True when `error` reads like a call on a device that is no longer valid. */
+/**
+ * True when `error` reads like a call on a device that is no longer valid. A refused shader of the
+ * engine (E1309) counts too: the page can give up WebGPU for it, so the engine first makes sure that
+ * no loss explains it.
+ */
 export function deviceLossText(error: unknown): boolean {
 	const text = error instanceof Error ? error.message : String(error);
 	return LOSS_TEXT.test(text);
@@ -121,9 +125,10 @@ export function contextRestored(gl: WebGL2RenderingContext): Promise<void> {
 
 /**
  * What a GPU failure that the engine draws on after was: the GPU had no room for an object, it
- * rejected a command, or its driver could not build a pipeline that draws objects of the scene.
+ * rejected a command, its driver could not build a pipeline that draws objects of the scene, or it
+ * refused a `shader` of the engine, for which the page may change its GPU path.
  */
-export type GpuErrorKind = 'memory' | 'rejected' | 'pipeline';
+export type GpuErrorKind = 'memory' | 'rejected' | 'pipeline' | 'shader';
 
 /** Hears a GPU failure that the engine draws on after: its kind, and the GPU path's own text. */
 export type GpuErrorReport = (kind: GpuErrorKind, message: string) => void;
@@ -132,6 +137,7 @@ const KIND_TEXT: Readonly<Record<GpuErrorKind, string>> = {
 	memory: 'the GPU ran out of memory',
 	rejected: 'the GPU rejected a command',
 	pipeline: "the GPU's driver could not build a pipeline",
+	shader: 'the GPU refused a shader of the engine',
 };
 
 /**
@@ -156,15 +162,15 @@ function logGpuError(kind: GpuErrorKind, message: string): void {
 export class GpuReports {
 	/** The failures of a kind that was reported already. */
 	repeated = 0;
-	private readonly reported = { memory: false, rejected: false, pipeline: false };
+	private readonly reported = new Set<GpuErrorKind>();
 	private warned = false;
 
 	constructor(private readonly report: GpuErrorReport = logGpuError) {}
 
 	/** Hears a failure of `kind`, with the GPU path's own text. */
 	hear(kind: GpuErrorKind, message: string): void {
-		if (!this.reported[kind]) {
-			this.reported[kind] = true;
+		if (!this.reported.has(kind)) {
+			this.reported.add(kind);
 			this.report(kind, message);
 			return;
 		}

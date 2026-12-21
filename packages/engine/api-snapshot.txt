@@ -575,6 +575,7 @@ export interface Engine {
 	measure(seconds: number, options?: MeasureOptions): Promise<FrameMetrics>;
 	readonly mode: EngineMode;
 	onFailure(handler: (error: EngineError) => void): () => void;
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 	onSketchError(handler: (error: Error) => void): () => void;
 	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
 	onStop(handler: () => void): () => void;
@@ -613,11 +614,12 @@ export interface EngineCapabilities {
 export type EngineDebugView = (typeof ENGINE_DEBUG_VIEWS)[number];
 
 export declare class EngineError extends Error {
-	constructor(code: ErrorCode, detail: string, loadFix?: boolean);
+	constructor(code: ErrorCode, detail: string, loadFix?: boolean, gpu?: GpuLoss);
 	static [Symbol.hasInstance](value: unknown): value is EngineError;
 	get [ENGINE_ERROR](): true;
 	readonly code: ErrorCode;
 	readonly docs: string;
+	readonly gpu?: GpuLoss;
 }
 
 export interface EngineLabels {
@@ -637,10 +639,12 @@ export interface EngineMode {
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
+	webgpuRefusal: null | string;
 }
 
 export interface EngineOptions {
 	antialias?: 'fxaa' | 'msaa' | 'none';
+	calibrationScreen?: boolean;
 	canvas: HTMLCanvasElement;
 	cloudSteps?: number;
 	debug?: DebugStartOptions;
@@ -683,6 +687,7 @@ export interface EngineOptions {
 	softwareOcclusion?: boolean;
 	stats?: StatsOverlayOptions | boolean;
 	still?: boolean;
+	storageKey?: string;
 	targetFps?: TargetFps;
 	textureMemoryMiB?: number;
 	transparent?: boolean;
@@ -1094,10 +1099,20 @@ export interface GltfExtensionPrimitive {
 	readonly mode: number;
 }
 
+export interface GpuLoss {
+	cause: 'lost' | 'too-heavy';
+	losses: number;
+	milliseconds?: number;
+	preset: QualityPreset;
+	renderScale: number;
+}
+
 export interface GpuPassStats {
 	ms: Percentiles;
 	name: string;
 }
+
+export type GpuState = 'lost' | 'ready';
 
 export interface GradingSettings {
 	gain?: readonly [number, number, number];
@@ -2297,6 +2312,7 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	unfinished?: true;
 }
 
 export interface PresetCheckRound {
@@ -2305,7 +2321,7 @@ export interface PresetCheckRound {
 	preset: QualityPreset;
 }
 
-export type PresetCheckTiming = 'before-play' | 'during-play';
+export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';
 
 export declare class ProbeBake {
 	protected constructor();
@@ -2349,6 +2365,8 @@ export interface PropertyKeyframes {
 }
 
 export interface Quality {
+	calibrate(): Promise<boolean>;
+	readonly choice: 'auto' | QualityPreset;
 	readonly governor: QualityGovernor;
 	readonly highest: QualityPreset;
 	onChange(handler: (quality: Quality) => void): () => void;
@@ -2356,7 +2374,7 @@ export interface Quality {
 	readonly renderScale: number;
 	set(settings: Partial<QualitySettings>): Promise<void>;
 	setBudget(options: QualityBudgetOptions): QualityBudget;
-	setPreset(preset: QualityPreset): Promise<void>;
+	setPreset(preset: 'auto' | QualityPreset): Promise<void>;
 	readonly settings: Readonly<QualitySettings>;
 	readonly textureMemory: TextureMemory;
 }
@@ -2755,6 +2773,7 @@ export interface SketchEngine {
 	readonly capabilities: EngineCapabilities;
 	readonly firstFrame: Promise<void>;
 	readonly held: boolean;
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	settleAfter(work: PromiseLike<unknown>): void;
 	readonly viewport: SketchViewport;
@@ -2762,6 +2781,7 @@ export interface SketchEngine {
 
 export interface SketchOptions {
 	cache?: CacheStore | false;
+	calibrateOnCall?: boolean;
 	downloads?: readonly (URL | string)[];
 	fixedRate?: number;
 	lightingCheck?: LightingCheck;
@@ -3021,13 +3041,14 @@ export interface StartupProgress {
 	fraction?: number;
 	group?: string;
 	perSecond?: number;
+	preset?: QualityPreset;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
 	total: number;
-	unit: 'bytes' | 'pipelines' | 'textures';
+	unit: 'bytes' | 'ms' | 'pipelines' | 'textures';
 }
 
-export type StartupStage = 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
+export type StartupStage = 'calibration' | 'core' | 'core-download' | 'first-frame' | 'memory-wait' | 'pipelines' | 'sketch' | 'texture-decode' | 'texture-upload';
 export type StatsCorner = 'bottom-right' | 'top-right';
 
 export interface StatsOverlayOptions {
@@ -3518,6 +3539,7 @@ export declare namespace quat {
 export declare function readDeviceHints(): DeviceHints;
 export declare function registerGltfExtension(handler: GltfExtensionHandler): () => void;
 export declare function runTask<T>(task: Task, input: unknown, transfer?: Transferable[]): Promise<T>;
+export declare function startWithFallback(canvas: HTMLCanvasElement, start: (canvas: HTMLCanvasElement) => Promise<Engine>): Promise<Engine>;
 export declare function timeOfDay(time: TimeOfDayPreset | number, options?: TimeOfDayOptions, out?: TimeOfDay): TimeOfDay;
 
 export declare namespace vec3 {
@@ -4374,6 +4396,7 @@ declare const ERROR_FIXES: {
 	E1306: string;
 	E1307: string;
 	E1308: string;
+	E1309: string;
 	E1401: string;
 	E1402: string;
 	E1403: string;
