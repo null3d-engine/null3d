@@ -779,8 +779,9 @@ fn v0(x: f32) -> f32 {
 /// builds, and each path calls the module's function. An import of an item that the same added
 /// function reads at module scope would put the module's item in its place, so it gets a problem
 /// at the import line and at the module's line. So does an import of `u`, which the preprocessor
-/// reads in the loader's numbers, such as `0u`. Both ways that the problem gives to import the
-/// item build.
+/// reads in the loader's numbers, such as `0u`, and the problems say so. Both ways that the
+/// problem gives to import the item build. A material with texture calls builds and refuses as
+/// one without them.
 #[test]
 fn an_import_named_like_a_parameter_or_a_local_of_the_added_wgsl_builds_and_its_items_do_not() {
     const MODULE: &str = "shaders/locals.wgsl";
@@ -807,22 +808,57 @@ fn an_import_named_like_a_parameter_or_a_local_of_the_added_wgsl_builds_and_its_
             effect(source, modules).map(|built| built.variants)
         }
     };
+    // A material of each kind with texture calls, whose loaders take `id` too. The build puts
+    // parts of calls into each texture call, and the check reads them before the loaders. Only a
+    // shadow caster calls `coverage`, and no build of the first permutation word casts a shadow.
+    let both: &[&str] = &["WebGPU", "WebGL2"];
+    let texture = "var tex: texture_2d<f32>;\n";
+    let textured = [
+        format!(
+            "{texture}struct Uniforms {{ gain: f32 }}\nfn surface(input: SurfaceInput) -> Surface {{\n    var s = defaultSurface(input);\n    s.roughness = @(textureSample(tex, texSampler, input.uv).x * material.gain);\n    s.metalness = textureSample(tex, texSampler, input.uv * 2.0).y;\n    return s;\n}}\n"
+        ),
+        format!(
+            "{texture}fn unlit(input: SurfaceInput) -> vec4f {{\n    return vec4f(@(textureSample(tex, texSampler, input.uv).x));\n}}\n"
+        ),
+        format!(
+            "{texture}fn vertexOffset(input: VertexInput) -> vec3f {{\n    return input.normal * @(textureSampleLevel(tex, texSampler, input.uv, 0.0).x);\n}}\n"
+        ),
+        format!(
+            "{texture}fn lobe(input: LobeInput) -> vec3f {{\n    return vec3f(@(textureSampleLevel(tex, texSampler, vec2f(0.5), 0.0).x));\n}}\n"
+        ),
+        format!(
+            "{texture}fn coverage(input: SurfaceInput) -> f32 {{\n    return @(textureSample(tex, texSampler, input.uv).x);\n}}\n"
+        ),
+    ];
     let parameters = [
         (curve.to_owned(), "color", "0.71875", EFFECT),
         (effect_with("@(uniforms.gain)"), "slot", "0.59375", EFFECT),
         (material_with("@(material.gain)"), "id", "0.40625", MATERIAL),
         (material_with("@(material.gain)"), "v0", "0.28125", MATERIAL),
-    ];
+    ]
+    .into_iter()
+    .chain(
+        textured
+            .into_iter()
+            .map(|body| (body, "id", "0.40625", MATERIAL)),
+    )
+    .map(|(body, name, mark, file)| {
+        let paths = if body.contains("fn coverage") {
+            &[][..]
+        } else {
+            both
+        };
+        (body, name, mark, file, paths)
+    });
     // What each case gives that it should not, so that one run lists every case that fails.
     let wrongs: Vec<String> = parameters
-        .iter()
-        .filter_map(|(body, name, mark, file)| {
+        .filter_map(|(body, name, mark, file, paths)| {
             let source = format!(
                 "#import site::locals::{{{name}}}\n{}",
                 body.replace('@', name)
             );
             match build(&source, file) {
-                Ok(built) if paths_holding(&built, mark) == ["WebGPU", "WebGL2"] => None,
+                Ok(built) if paths_holding(&built, mark) == paths => None,
                 Ok(built) => Some(format!(
                     "{source}builds, and only {:?} call the module",
                     paths_holding(&built, mark)
@@ -847,6 +883,24 @@ fn an_import_named_like_a_parameter_or_a_local_of_the_added_wgsl_builds_and_its_
             MATERIAL,
         ),
         (material_with("@(material.gain)"), "u", 27, MATERIAL),
+        (
+            format!(
+                "{texture}{}",
+                material_with("textureSample(tex, texSampler, input.uv).x * @(0u, 0u).x")
+            ),
+            "custom_value",
+            23,
+            MATERIAL,
+        ),
+        (
+            format!(
+                "{texture}{}",
+                material_with("@(textureSample(tex, texSampler, input.uv).x)")
+            ),
+            "u",
+            27,
+            MATERIAL,
+        ),
     ];
     for (body, name, line, file) in &items {
         let source = format!(
@@ -865,6 +919,16 @@ fn an_import_named_like_a_parameter_or_a_local_of_the_added_wgsl_builds_and_its_
                 .contains("an `#import` line cannot bind"),
             "{error}"
         );
+        // The problems say why the build reads the name: an item that it uses, or the letters of
+        // a number that it writes.
+        let why = if *name == "u" {
+            "with the number `0u` to a custom material, and an import also reads the `u` of a number as a name".to_owned()
+        } else {
+            format!("uses the name `{name}`")
+        };
+        for problem in &error.problems {
+            assert!(problem.message.contains(&why), "{error}");
+        }
         let renamed = format!(
             "#import site::locals::{{{name} as renamed}}\n{}",
             body.replace('@', "renamed")

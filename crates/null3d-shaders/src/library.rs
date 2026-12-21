@@ -627,8 +627,8 @@ impl Added<'_> {
     /// of a name of the added WGSL: a declaration that `own`, the WGSL that the build uses for the
     /// user's lines, keeps, of a name that the added WGSL declares or a template's item that it
     /// uses, and each name that an `#import` line binds where the added WGSL declares or reads it
-    /// at module scope. A module of the project that declares an imported item under that name
-    /// gets a problem at its own line too.
+    /// at module scope, or where it is the letters of a number of the added WGSL. A module of the
+    /// project that declares an imported item under that name gets a problem at its own line too.
     pub fn clashes(
         &self,
         path: &str,
@@ -638,10 +638,23 @@ impl Added<'_> {
     ) -> Vec<Problem> {
         let what = self.what;
         let shared = tokenize(&self.shared);
+        let apart = tokenize(self.apart);
         let used: HashSet<&str> = module_scope_names(&shared)
             .into_iter()
-            .chain(module_scope_names(&tokenize(self.apart)))
+            .chain(module_scope_names(&apart))
             .collect();
+        // Each name that the preprocessor reads in a number of the added WGSL, with the first
+        // number that holds it.
+        let mut numbers: HashMap<&str, &str> = HashMap::new();
+        for number in shared
+            .iter()
+            .chain(&apart)
+            .filter(|t| t.kind == Kind::Number)
+        {
+            for name in number_names(number.text) {
+                numbers.entry(name).or_insert(number.text);
+            }
+        }
         let mut taken = pieces::declared_names(&shared);
         taken.extend(
             self.host_items
@@ -667,9 +680,15 @@ impl Added<'_> {
             .collect();
         for statement in import_statements(source) {
             for (name, paths) in &statement.names {
-                if !used.contains(name.as_str()) {
+                let why = if used.contains(name.as_str()) {
+                    format!("the build adds WGSL that uses the name `{name}` to {what}")
+                } else if let Some(number) = numbers.get(name.as_str()) {
+                    format!(
+                        "the build adds WGSL with the number `{number}` to {what}, and an import also reads the `{name}` of a number as a name"
+                    )
+                } else {
                     continue;
-                }
+                };
                 let bound = tokens
                     .iter()
                     .rfind(|token| token.text == name && statement.range.contains(&token.start))
@@ -678,13 +697,13 @@ impl Added<'_> {
                     path,
                     at(source, bound),
                     format!(
-                        "the build adds WGSL that uses the name `{name}` to {what}, so an `#import` line cannot bind that name. Import the item under another name with `as`, or import its module and call the item by the module's name."
+                        "{why}, so an `#import` line cannot bind that name. Import the item under another name with `as`, or import its module and call the item by the module's name."
                     ),
                 ));
                 problems.extend(
                     paths
                         .iter()
-                        .filter_map(|item| module_clash(modules, item, name, path, what)),
+                        .filter_map(|item| module_clash(modules, item, name, path, &why)),
                 );
             }
         }
@@ -694,13 +713,14 @@ impl Added<'_> {
 
 /// The problem at the line of the project's module that declares the item at `path`, which the
 /// WGSL at `importer` imports under the item's own name, `name`, where the WGSL that the build
-/// adds uses that name. `None` for an item of an engine module, or one that takes another name.
+/// adds reads that name for the reason `why`. `None` for an item of an engine module, or one that
+/// takes another name.
 fn module_clash(
     modules: &[LibraryModule],
     path: &str,
     name: &str,
     importer: &str,
-    what: &str,
+    why: &str,
 ) -> Option<Problem> {
     let (import, item) = path.rsplit_once("::").filter(|&(_, item)| item == name)?;
     let module = modules
@@ -712,7 +732,7 @@ fn module_clash(
         &module.path,
         Some(locate(&module.source, &module.source, declared.start)),
         format!(
-            "`{importer}` imports `{name}` from this module, and the build adds WGSL that uses that name to {what}. Give the item another name."
+            "`{importer}` imports `{name}` from this module, and {why}. Give the item another name."
         ),
     ))
 }
@@ -721,8 +741,9 @@ fn module_clash(
 /// puts an imported item in place of. The preprocessor leaves a field after `.`, an attribute
 /// after `@` and a part of a path after `::` as they are. It gives a parameter or a local of a
 /// function the item's name together with each use of it, so where such a name is in scope it
-/// stays the function's own. A member that a struct declares is no item either. The preprocessor
-/// reads the letters of a number as a name too, such as the `u` of `0u`, in every scope.
+/// stays the function's own. A member that a struct declares is no item either. Each function at
+/// module scope starts outside all parentheses, so the parts of calls that the build puts into
+/// texture functions, which open or close parentheses alone, leave its parameters as they are.
 fn module_scope_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
     let mut names = HashSet::new();
     // The names that each open block of a function's body declares: the function's parameters for
@@ -738,6 +759,7 @@ fn module_scope_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
         match token.text {
             "fn" if scopes.is_empty() => {
                 head = Some(Vec::new());
+                parentheses = 0;
                 continue;
             }
             "let" | "var" | "const" if !scopes.is_empty() => {
@@ -754,10 +776,6 @@ fn module_scope_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
             // A brace that closes no block of a function's body closes a struct's body.
             "}" if scopes.pop().is_none() => in_struct = false,
             _ => {}
-        }
-        if token.kind == Kind::Number {
-            names.extend(number_names(token.text));
-            continue;
         }
         if token.kind != Kind::Ident {
             continue;
@@ -791,9 +809,9 @@ fn module_scope_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
     names
 }
 
-/// The names that the preprocessor reads in the number `text`: each run of letters, digits and
-/// underscores from a letter, such as the `u` of `0u` or the `x1F` of `0x1F`, but for one right
-/// after a `.`, where it reads no name.
+/// The names that the preprocessor reads in the number `text`, in every scope: each run of
+/// letters, digits and underscores from a letter, such as the `u` of `0u` or the `x1F` of `0x1F`,
+/// but for one right after a `.`, where it reads no name.
 fn number_names(text: &str) -> Vec<&str> {
     let bytes = text.as_bytes();
     let mut names = Vec::new();

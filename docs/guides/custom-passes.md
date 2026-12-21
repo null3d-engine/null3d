@@ -96,7 +96,7 @@ Effects import from the shader library as materials do, such as `#import null3d:
 
 The engine adds WGSL after an effect or a tone curve: the uniforms' loader, the textures' bindings and the code that joins effects. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `effect_value`, `effect_value_at`, `custom_texture_layers` or `EffectInput`. The build gives an error at the import line, and at the line of your module that declares the item. Import the item under another name with `as`, or import its module and call the item by the module's name, such as `reader::effect_value`.
 
-The names of the parameters of the added WGSL, such as `slot` or `color`, stay free for your imports.
+The names of the parameters of the added WGSL, such as `slot` or `color`, stay free for your imports. A letter in one of its numbers does not, such as the `u` of `0u`, because an import also reads that letter as a name.
 
 ### Uniforms
 
