@@ -204,7 +204,9 @@ The preprocessor also reads the letters of a number as a name, such as the `u` o
 
 The error for such a name also names the number, such as `0u`. It says that an import reads the letters of a number as a name.
 
-The build puts parts of calls into each texture call: a `select(` before the call, and the layer and a `)` after it. Each part opens or closes a parenthesis alone. The check read these parts before the loaders, so it read the loaders' parameters inside a parenthesis and counted them as names at module scope. A material with a texture call then refused an import of `id`, a parameter of its loaders. The check now starts each function at module scope outside all parentheses.
+The build puts parts of calls into each texture call: a `select(` before the call, and the layer and a `)` after it. Each part opens or closes a parenthesis alone.
+
+The check read these parts before the loaders, so it read the loaders' parameters inside a parenthesis and counted them as names at module scope. A material with a texture call then refused an import of `id`, a parameter of its loaders. The check now starts each function at module scope outside all parentheses.
 
 A join test builds four effects. Their private variables start from `PI` or from a project module's constant, by name, with `as` and by the module's name. Two have the module's struct as their type, and pass a pointer to the variable to the module's function, as the guides advise.
 
