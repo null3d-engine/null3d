@@ -230,6 +230,28 @@ export function stableFileReferences(
 }
 
 /**
+ * Writes each script's map object into its map file when the file maps other code. Vite's step
+ * that writes the preload lists edits each script with an on-demand import after the bundler: it
+ * puts a line before the code and replaces each list's mark. It moves the script's map object by
+ * those edits, but it writes the map file only under the script's name with `.map` after it. A
+ * project's own pattern for map names gives the file another name, so that file still maps the
+ * code from before Vite's step. A map file under the script's name is Vite's own, and stays as it
+ * is, as does a map file whose mappings are those of the object.
+ */
+export function syncMapFiles(bundle: Rollup.OutputBundle): void {
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'chunk' || file.sourcemapFileName === null) continue;
+		if (file.sourcemapFileName === `${file.fileName}.map`) continue;
+		const mapFile = bundle[file.sourcemapFileName];
+		if (mapFile?.type !== 'asset') continue;
+		const map = file.map;
+		if (map === null) continue;
+		const written = JSON.parse(sourceText(mapFile.source)) as { mappings: string };
+		if (written.mappings !== map.mappings) mapFile.source = map.toString();
+	}
+}
+
+/**
  * `text` with the source map that its last comment carries moved by `edits`, which `text` already
  * holds. A text that does not end with such a comment comes back as it is.
  */

@@ -116,6 +116,7 @@ import {
 	rewriteWithMaps,
 	sourceText,
 	stableFileReferences,
+	syncMapFiles,
 } from './source-map-edits.ts';
 import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
 import {
@@ -1367,7 +1368,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		generateBundle: {
 			order: 'post',
 			handler(options, bundle) {
-				// First, so that each script's name and hash below follow its final map.
+				// First, so that each map file follows Vite's preload lists before the edits below
+				// move it, and each script's name and hash below follow its final map.
+				syncMapFiles(bundle);
 				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
 					sourcemap: options.sourcemap,
 					worker: false,

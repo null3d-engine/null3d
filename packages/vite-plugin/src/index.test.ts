@@ -1295,8 +1295,12 @@ describe('the streamed shader files', () => {
 					"import { wgsl } from './lazy/shaders.ts';\nexport const lazy = () => {\n\tconsole.log(wgsl());\n\tconsole.log('after in a lazy worker script');\n};\n",
 				'worker.ts':
 					"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\nimport('./lazy.ts').then((module) => module.lazy());\n",
+				// The page's on-demand import needs a style sheet too, so Vite puts its preload list
+				// on a line before the page's code.
+				'later.js': "import './later.css';\nexport const later = 1;\n",
+				'later.css': 'body { color: red; }\n',
 				'main.js':
-					"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\n",
+					"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\nimport('./later.js').then((module) => console.log(module.later, 'after the on-demand import'));\n",
 			});
 			const output = { sourcemap, sourcemapFileNames };
 			await build({
@@ -1309,6 +1313,7 @@ describe('the streamed shader files', () => {
 			});
 			for (const [text, source, copy] of [
 				['after in the page', /main\.js:4$/, /shaders-glsl-[0-9a-f]{8}\.js/],
+				['after the on-demand import', /main\.js:5$/, /shaders-glsl-[0-9a-f]{8}\.js/],
 				['after in the worker', /worker\.ts:3$/, /shaders-glsl-[0-9a-f]{8}\.js/],
 				['after in a lazy worker script', /lazy\.ts:4$/, /shaders-wgsl-[0-9a-f]{8}\.js/],
 			] as const) {
@@ -1962,9 +1967,15 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 		expect(differ).toEqual([]);
 	});
 
-	it.each([true, 'hidden', 'inline'] as const)(
-		'keeps the source map of a script whose preload lists it empties for a worker, with sourcemap %p',
-		async (sourcemap) => {
+	it.each([
+		[true, undefined],
+		['hidden', undefined],
+		['inline', undefined],
+		[true, 'maps/[name]-[chunkhash].js.map'],
+		['hidden', 'maps/[name]-[chunkhash].js.map'],
+	] as const)(
+		'keeps the source map of a script whose preload lists it empties for a worker, with sourcemap %p and the map file pattern %p',
+		async (sourcemap, sourcemapFileNames) => {
 			const root = fixture({
 				'index.html': '<script type="module" src="/main.js"></script>',
 				'main.js':
@@ -1981,7 +1992,7 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 				root,
 				logLevel: 'silent',
 				configFile: false,
-				build: { sourcemap },
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
 				plugins: [null3d()],
 			});
 			const found = sourceOf(join(root, 'dist'), 'after the list');

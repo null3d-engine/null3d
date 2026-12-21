@@ -9,6 +9,7 @@ import {
 	shiftedMappings,
 	shiftedMapText,
 	stableFileReferences,
+	syncMapFiles,
 } from './source-map-edits';
 
 describe('replaceOnLines', () => {
@@ -157,6 +158,47 @@ describe('rewriteWithMaps', () => {
 		expect(file.source).toBe('abADDRESScd;');
 		expect(mapFileOf(files, 'maps/w-1234.js.map')).toEqual(moved);
 		expect(mapFileOf(files, 'w.js.map')).toEqual(moved);
+	});
+});
+
+describe('syncMapFiles', () => {
+	const stale = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA' };
+	// Vite put a line before the code, so the object's map starts a line later.
+	const moved = { version: 3, sources: ['a.js'], names: ['x'], mappings: ';AAAAA' };
+	/** A bundle with a script whose map object is `object` and its map file `mapName`, and the reads of the object. */
+	const bundleOf = (mapName: string, object: object) => {
+		const reads = { count: 0 };
+		const bundle = {
+			'a.js': {
+				type: 'chunk',
+				fileName: 'a.js',
+				code: 'x;',
+				sourcemapFileName: mapName,
+				get map() {
+					reads.count++;
+					return { ...object, toString: () => JSON.stringify(object) };
+				},
+			},
+			[mapName]: { type: 'asset', fileName: mapName, source: JSON.stringify(stale) },
+		} as unknown as Rollup.OutputBundle;
+		const mapFile = () => (bundle[mapName] as Rollup.OutputAsset).source;
+		return { bundle, reads, mapFile };
+	};
+
+	it("writes the map object into a map file that the project's pattern names, when they differ", () => {
+		const named = bundleOf('maps/a-1234.js.map', moved);
+		syncMapFiles(named.bundle);
+		expect(JSON.parse(named.mapFile() as string)).toEqual(moved);
+	});
+
+	it("leaves Vite's own map file unread, and a map file with the object's mappings as it is", () => {
+		const own = bundleOf('a.js.map', moved);
+		syncMapFiles(own.bundle);
+		expect(own.mapFile()).toBe(JSON.stringify(stale));
+		expect(own.reads.count).toBe(0);
+		const same = bundleOf('maps/a-1234.js.map', { ...stale, names: ['y'] });
+		syncMapFiles(same.bundle);
+		expect(same.mapFile()).toBe(JSON.stringify(stale));
 	});
 });
 
