@@ -53,10 +53,10 @@ export interface DrawingSetup extends RendererOptions, FramePacing {
 	 */
 	fault?: LoopFault;
 	/**
-	 * Runs after each frame that this thread presents, once the frame's labels are in place: the
-	 * page moves its label elements there when it draws.
+	 * Runs after each frame that this thread presents, once the frame's labels are in place, with the
+	 * time that the frame's figure reads: the page moves its label elements there when it draws.
 	 */
-	presented?: () => void;
+	presented?: (at: number) => void;
 	/**
 	 * The port through which the sketch thread sends texture images, when another thread runs it.
 	 * Wake messages go back to the sketch thread through it.
@@ -94,11 +94,11 @@ export async function startDrawing(
 			setup.listBuilds?.(list);
 		});
 	const options = { ...setup, imageTable, early, listBuilds };
-	const run = (renderer: Renderer, shown: () => void) => {
+	const run = (renderer: Renderer, shown: (at: number) => void) => {
 		const both = presented
-			? () => {
-					presented();
-					shown();
+			? (at: number) => {
+					presented(at);
+					shown(at);
 				}
 			: shown;
 		return hold

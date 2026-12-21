@@ -291,7 +291,8 @@ export class Presenter {
 
 	/**
 	 * `wake` carries wake messages to the sketch thread, where another thread runs the sketch.
-	 * `presented` runs after each frame this thread presents, once the frame's labels are in place.
+	 * `presented` runs after each frame this thread presents, once the frame's labels are in place,
+	 * with the time that the frame's figure reads.
 	 */
 	constructor(
 		private readonly slots: Int32Array,
@@ -299,7 +300,7 @@ export class Presenter {
 		metrics: ArrayBufferLike,
 		pacing: FramePacing,
 		private readonly wake?: WakeTarget,
-		private readonly presented?: () => void,
+		private readonly presented?: (at: number) => void,
 	) {
 		this.record = new FrameRecorder(metrics, Role.Render);
 		this.pacer = new FramePacer(pacing.fps);
@@ -507,14 +508,17 @@ export class Presenter {
 		}
 		Atomics.store(this.slots, Slot.FramePresented, frame);
 		if (this.labels) presentLabels(this.labels, frame);
-		this.presented?.();
+		// One clock reading serves the frame's figure and the presented callback, so the callback
+		// that tracks the GPU's losses reads no clock itself.
+		const done = performance.now();
+		this.presented?.(done);
 		const lastPresented = this.lastPresented[0] as number;
-		if (lastPresented < 0) this.markFirstFrame(performance.now() - start);
+		if (lastPresented < 0) this.markFirstFrame(done - start);
 		// The first frame after a rest records no interval: the time the view rested is no frame's.
 		else if (!this.rested) this.record.interval(timestamp - lastPresented);
 		this.rested = false;
 		this.lastPresented[0] = timestamp;
-		this.record.commit(performance.now() - start);
+		this.record.commit(done - start);
 	}
 
 	/**
@@ -546,7 +550,7 @@ export class HoldLoop implements RenderLoop {
 		private readonly slots: Int32Array,
 		renderer: Renderer,
 		metrics: ArrayBufferLike,
-		presented?: () => void,
+		presented?: (at: number) => void,
 	) {
 		this.presenter = new Presenter(slots, renderer, metrics, {}, undefined, presented);
 	}
@@ -620,7 +624,7 @@ export function runRenderLoop(
 	pacing: FramePacing,
 	wake?: WakeTarget,
 	fault?: LoopFault,
-	presented?: () => void,
+	presented?: (at: number) => void,
 ): RenderLoop {
 	const { slots } = controlViews(control);
 	const presenter = new Presenter(slots, renderer, metrics, pacing, wake, presented);

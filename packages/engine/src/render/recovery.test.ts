@@ -111,7 +111,7 @@ function setup(
 		(_renderer, shown) => {
 			const loop: Loop = {
 				stopped: false,
-				shown,
+				shown: () => shown(performance.now()),
 				stop() {
 					loop.stopped = true;
 				},

@@ -102,7 +102,7 @@ export class Drawing<R extends Recoverable> {
 	constructor(
 		public renderer: R,
 		private readonly create: () => Promise<R>,
-		private readonly run: (renderer: R, shown: () => void) => Loop,
+		private readonly run: (renderer: R, shown: (at: number) => void) => Loop,
 		private readonly slots: Int32Array,
 		private readonly fail: (reason: string, facts: LossFacts) => void,
 		private readonly recovers = true,
@@ -115,17 +115,18 @@ export class Drawing<R extends Recoverable> {
 	}
 
 	/**
-	 * Notes a frame that the loop gave to the GPU. The first frame of a device, and the first after
-	 * each return of the player, also asks for the proof that the GPU finished it.
+	 * Notes a frame that the loop gave to the GPU, at the time `at` that the loop read for the frame.
+	 * The first frame of a device, and the first after each return of the player, also asks for the
+	 * proof that the GPU finished it.
 	 */
-	private readonly shown = (): void => {
+	private readonly shown = (at: number): void => {
 		const { deeds, times } = this;
 		const returns = Atomics.load(this.slots, Slot.Resumes);
 		if (returns !== this.returns) {
 			this.returns = returns;
 			times[BEFORE_RETURN] = times[LAST_SHOWN] as number;
 		}
-		times[LAST_SHOWN] = performance.now();
+		times[LAST_SHOWN] = at;
 		deeds.sent = true;
 		if (deeds.proving || deeds.returns === returns) return;
 		if (this.recovers) this.prove(deeds);
