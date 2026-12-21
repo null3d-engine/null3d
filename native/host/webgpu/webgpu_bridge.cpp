@@ -2140,6 +2140,7 @@ std::shared_ptr<Texture> Device::CreateTexture(
 		return nullptr;
 	}
 	WGPUTextureDescriptor raw = WGPU_TEXTURE_DESCRIPTOR_INIT;
+	WGPUTextureBindingViewDimension binding_dimension = WGPU_TEXTURE_BINDING_VIEW_DIMENSION_INIT;
 	raw.label = ToStringView(descriptor.label);
 	raw.usage = descriptor.usage;
 	raw.dimension = descriptor.dimension;
@@ -2149,6 +2150,10 @@ std::shared_ptr<Texture> Device::CreateTexture(
 	raw.sampleCount = descriptor.sample_count;
 	raw.viewFormatCount = descriptor.view_formats.size();
 	raw.viewFormats = descriptor.view_formats.empty() ? nullptr : descriptor.view_formats.data();
+	if (descriptor.texture_binding_view_dimension) {
+		binding_dimension.textureBindingViewDimension = *descriptor.texture_binding_view_dimension;
+		raw.nextInChain = &binding_dimension.chain;
+	}
 	WGPUTexture texture = wgpuDeviceCreateTexture(handle_, &raw);
 	if (texture == nullptr) {
 		if (error != nullptr) *error = "wgpuDeviceCreateTexture returned null";

@@ -1853,6 +1853,7 @@ int32_t ReplaySession::CreateTexture(const uint32_t* operands) {
 	descriptor.dimension =
 		dimension == WGPUTextureViewDimension_3D ? WGPUTextureDimension_3D
 												 : WGPUTextureDimension_2D;
+	if ((usage & kTextureBinding) != 0) descriptor.texture_binding_view_dimension = dimension;
 	auto texture = device_->CreateTexture(descriptor, &local_error);
 	if (!texture) return Fail(local_error);
 	std::shared_ptr<TextureView> binding_view;

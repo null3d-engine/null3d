@@ -77,6 +77,7 @@ struct TextureDescriptor {
 	uint32_t sample_count = 1;
 	uint32_t mip_level_count = 1;
 	WGPUTextureDimension dimension = WGPUTextureDimension_2D;
+	std::optional<WGPUTextureViewDimension> texture_binding_view_dimension;
 	std::vector<WGPUTextureFormat> view_formats;
 };
 

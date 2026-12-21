@@ -2980,7 +2980,9 @@ async function runGpuReplayTests(hooks, device) {
 	const OP_CREATE_BIND_GROUP = 9;
 	const OP_UPLOAD_IMAGE = 14;
 	const OP_GENERATE_MIPMAPS = 15;
+	const OP_SKY_MAP_STEP = 55;
 	const OP_PROBE_FILTER = 56;
+	const OP_COPY_INTO_IMAGE = 59;
 	const OP_BEGIN_RENDER_PASS = 16;
 	const OP_SET_PIPELINE = 17;
 	const OP_SET_BIND_GROUP = 18;
@@ -3107,6 +3109,28 @@ fn fs_main() -> @location(0) vec4<f32> {
 		vertex: { module, entryPoint: 'vs_main' },
 		fragment: { module, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
 	});
+	const copyModule = device.createShaderModule({
+		label: 'replay copy sampler',
+		code: `
+@group(0) @binding(0) var src: texture_2d_array<f32>;
+@group(0) @binding(1) var samp: sampler;
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+	return textureSampleLevel(src, samp, vec2<f32>(0.5, 0.5), 0, 0.0);
+}`,
+	});
+	const copyPipeline = device.createRenderPipeline({
+		label: 'replay copy sampler pipeline',
+		layout: 'auto',
+		vertex: { module: copyModule, entryPoint: 'vs' },
+		fragment: { module: copyModule, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
 	const seen = {
 		layouts: [],
 		pipelines: [],
@@ -3131,6 +3155,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 		generator(op, operands) {
 			seen.generators.push([op, operands.slice()]);
 		},
+		generatorSetup(op) {
+			if (op === OP_COPY_INTO_IMAGE) {
+				session.setGeneratorPipeline(1, 'rgba8unorm', copyPipeline);
+				session.setGeneratorPipeline(0, 'rgba8unorm', copyPipeline);
+				return true;
+			}
+			return false;
+		},
 		imageResolver(id) {
 			seen.images.push(id);
 			if (id !== 90) return `missing image ${id}`;
@@ -3154,7 +3186,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	add(list, OP_UPLOAD_IMAGE, [20, 0, 0, 0, 0, 2, 2, 90, 2, 0, 0]);
 	add(list, OP_CREATE_BUFFER, [6, 2048, 0x08 | 0x01]);
 	add(list, OP_CREATE_BUFFER, [7, 512, 0x08 | 0x01]);
-	add(list, OP_CREATE_TEXTURE, [10, 8, 8, 1, 2, 0x10 | 0x01, 1, 1, 0]);
+	add(list, OP_CREATE_TEXTURE, [10, 8, 8, 1, 2, 0x10 | 0x04 | 0x01, 1, 1, 1]);
 	add(list, OP_CREATE_TEXTURE, [30, 1, 1, 1, 2, 0x02 | 0x01, 1, 1, 0]);
 	add(list, OP_CREATE_RENDER_PIPELINE, [3, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
 	add(list, OP_CREATE_RENDER_PIPELINE, [4, 0, 0, 0, 0, 1, 0, 0, 0, 0]);
@@ -3175,6 +3207,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 	add(list, OP_GENERATE_MIPMAPS, [20, 0]);
 	add(list, OP_DESTROY_TEXTURE, [30]);
 	add(list, OP_DESTROY_PIPELINE, [4]);
+	add(list, OP_CREATE_BUFFER, [8, 2048, 0x08 | 0x01]);
+	add(list, OP_CREATE_BUFFER, [9, 2048, 0x08 | 0x01]);
+	add(list, OP_CREATE_TEXTURE, [31, 8, 8, 1, 2, 0x15, 1, 2, 1]);
+	add(list, OP_COPY_INTO_IMAGE, [10, 0, 31, 0, 8, 2]);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [31, 0, 0, 0, 0, 8, 0, 256, 8, 8, 8]);
+	add(list, OP_COPY_TEXTURE_TO_BUFFER, [31, 1, 0, 0, 0, 9, 0, 256, 4, 4, 4]);
+	add(list, OP_READ_BUFFER, [8, 0, 4, 2048, 3]);
+	add(list, OP_READ_BUFFER, [9, 0, 4, 2056, 4]);
 	add(list, OP_SUBMIT, []);
 	const callbackMemory = new ArrayBuffer(4096);
 	const callbackControl = new ArrayBuffer(32);
@@ -3189,7 +3229,11 @@ fn fs_main() -> @location(0) vec4<f32> {
 		false,
 	);
 	await waitFor(
-		() => callbackSlots[1] === 1 && callbackSlots[2] === 1,
+		() =>
+			callbackSlots[1] === 1 &&
+			callbackSlots[2] === 1 &&
+			callbackSlots[3] === 1 &&
+			callbackSlots[4] === 1,
 		'the replay callback test readbacks did not finish',
 	);
 	check(seen.layouts.includes(7), 'the layout resolver was not called');
@@ -3229,6 +3273,16 @@ fn fs_main() -> @location(0) vec4<f32> {
 			uploaded[6] === 5 &&
 			uploaded[7] === 8,
 		'the replay image upload did not convert BGRA pixels to RGBA',
+	);
+	const copiedBase = new Uint8Array(callbackMemory, 2048, 4);
+	const copiedMip = new Uint8Array(callbackMemory, 2056, 4);
+	check(
+		copiedBase[0] === 255 && copiedBase[1] === 0 && copiedBase[2] === 0 && copiedBase[3] === 255,
+		`copy-into-image base colour was ${[...copiedBase]}`,
+	);
+	check(
+		copiedMip[0] === 255 && copiedMip[1] === 0 && copiedMip[2] === 0 && copiedMip[3] === 255,
+		`copy-into-image mip colour was ${[...copiedMip]}`,
 	);
 	const callbackStats = session.stats();
 	check(
@@ -3409,7 +3463,7 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		generator() {},
 	});
 	const handleWords = [];
-	add(handleWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 0]);
+	add(handleWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 1]);
 	add(handleWords, OP_GENERATE_MIPMAPS, [70, 0]);
 	add(handleWords, OP_SUBMIT, []);
 	handleSession.execute(
@@ -3496,6 +3550,318 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		'the setup counter or probe cache size differs for the repeated and changed commands',
 	);
 	variantSession.destroy();
+
+	// Identical sky-map commands reuse the registered map; changing an operand registers it again.
+	const skyShader = device.createShaderModule({
+		label: 'sky counter shader',
+		code: `
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}`,
+	});
+	const skyPipeline = device.createRenderPipeline({
+		label: 'sky counter pipeline',
+		layout: 'auto',
+		vertex: { module: skyShader, entryPoint: 'vs' },
+		fragment: { module: skyShader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const skyGroup = device.createBindGroup({
+		layout: skyPipeline.getBindGroupLayout(0),
+		entries: [],
+	});
+	const skyDummyTexture = device.createTexture({
+		size: [1, 1, 1],
+		format: 'rgba8unorm',
+		usage:
+			GPUTextureUsage.TEXTURE_BINDING |
+			GPUTextureUsage.COPY_SRC |
+			GPUTextureUsage.COPY_DST |
+			GPUTextureUsage.RENDER_ATTACHMENT,
+	});
+	const skyDummyBuffer = device.createBuffer({
+		size: 4096,
+		usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+	});
+	const skyBundle = (panoramaId) => ({
+		panoramaId,
+		noiseId: 0,
+		layerId: 0,
+		lightId: 0,
+		cloudSteps: 0,
+		chain: skyDummyTexture,
+		fresh: skyDummyTexture,
+		staging: skyDummyTexture,
+		captureTarget: undefined,
+		strip: skyDummyBuffer,
+		finished: skyDummyBuffer,
+		uniforms: skyDummyBuffer,
+		sky: skyDummyBuffer,
+		layerValues: skyDummyBuffer,
+		captureStep: skyDummyBuffer,
+		pipelines: {
+			sky: skyPipeline,
+			panorama: skyPipeline,
+			blend: skyPipeline,
+			prefilter: skyPipeline,
+			layerSky: undefined,
+			layerPanorama: undefined,
+			feedback: undefined,
+			cloudSky: undefined,
+			cloudPanorama: undefined,
+		},
+		groups: {
+			sky: skyGroup,
+			chain: skyGroup,
+			blend: skyGroup,
+			layerSky: undefined,
+			layerPanorama: undefined,
+			panorama: undefined,
+			cloudSky: undefined,
+			cloudPanorama: undefined,
+			noise: undefined,
+			capture: undefined,
+		},
+	});
+	const skyTargetWords = [];
+	add(skyTargetWords, OP_CREATE_TEXTURE, [73, 1, 1, 6, 2, 0x02, 1, 1, 0]);
+	add(skyTargetWords, OP_SUBMIT, []);
+	const skyVariantSession = replay.create(device, null, 'rgba8unorm');
+	skyVariantSession.execute(
+		Uint32Array.from(skyTargetWords),
+		0,
+		skyTargetWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	let skyVariantSetups = 0;
+	skyVariantSession.setCallbacks({
+		generatorSetup(op, operands) {
+			if (op === OP_SKY_MAP_STEP) {
+				skyVariantSetups++;
+				skyVariantSession.setSkyMap(73, skyBundle(operands[3]));
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const runSky = (panorama) => {
+		const words = [];
+		const operands = new Array(31).fill(0);
+		operands[0] = 73;
+		operands[2] = 6;
+		operands[3] = panorama;
+		add(words, OP_SKY_MAP_STEP, operands);
+		add(words, OP_SUBMIT, []);
+		skyVariantSession.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+	};
+	runSky(0);
+	check(skyVariantSetups === 1, `first sky map setup count ${skyVariantSetups}`);
+	runSky(0);
+	check(skyVariantSetups === 1, `a repeated sky map command ran setup again (${skyVariantSetups})`);
+	runSky(1);
+	check(
+		skyVariantSetups === 2,
+		`a changed sky map command did not run setup again (${skyVariantSetups})`,
+	);
+	check(
+		skyVariantSession.generatorSetupCalls() === 2 &&
+			skyVariantSession.generatorHandles().skyMaps === 1,
+		'the setup counter or sky map handle differs for the repeated and changed commands',
+	);
+	skyVariantSession.destroy();
+
+	// Each native session starts with no handles, reaches all three setups, and leaves none behind.
+	const steadyCounts = { setups: 3, skyMaps: 1, mipChains: 1, probeFilters: 1 };
+	const runHandleSession = () => {
+		const session = replay.create(device, null, 'rgba8unorm');
+		const start = session.generatorHandles();
+		check(
+			session.generatorSetupCalls() === 0 &&
+				start.skyMaps === 0 &&
+				start.mipChains === 0 &&
+				start.probeFilters === 0,
+			'a new generator session did not start with zero handles and setup calls',
+		);
+		const createWords = [];
+		add(createWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 1]);
+		add(createWords, OP_CREATE_TEXTURE, [71, 4, 4, 1, 2, 0x11, 1, 1, 0]);
+		add(createWords, OP_CREATE_TEXTURE, [72, 1, 1, 6, 2, 0x02, 1, 1, 0]);
+		add(createWords, OP_SUBMIT, []);
+		session.execute(
+			Uint32Array.from(createWords),
+			0,
+			createWords.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+		const probeView = session.texture(71).createView();
+		let setups = 0;
+		session.setCallbacks({
+			generatorSetup(op, operands) {
+				if (op === OP_GENERATE_MIPMAPS) {
+					setups++;
+					session.setGeneratorPipeline(0, 'rgba8unorm', skyPipeline);
+					return true;
+				}
+				if (op === OP_PROBE_FILTER) {
+					setups++;
+					session.setProbeFilter([
+						{ view: probeView, pipeline: skyPipeline, group: skyGroup, offset: 0 },
+					]);
+					return true;
+				}
+				if (op === OP_SKY_MAP_STEP) {
+					setups++;
+					session.setSkyMap(72, skyBundle(operands[3]));
+					return true;
+				}
+				return false;
+			},
+			generator() {},
+		});
+		const words = [];
+		add(words, OP_GENERATE_MIPMAPS, [70, 0]);
+		add(words, OP_PROBE_FILTER, [71, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+		const skyOperands = new Array(31).fill(0);
+		skyOperands[0] = 72;
+		skyOperands[2] = 6;
+		add(words, OP_SKY_MAP_STEP, skyOperands);
+		add(words, OP_SUBMIT, []);
+		session.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+		const counts = session.generatorHandles();
+		const result = {
+			setups,
+			calls: session.generatorSetupCalls(),
+			skyMaps: counts.skyMaps,
+			mipChains: counts.mipChains,
+			probeFilters: counts.probeFilters,
+		};
+		session.destroy();
+		return result;
+	};
+	for (let round = 1; round <= 3; round++) {
+		const result = runHandleSession();
+		check(
+			result.setups === steadyCounts.setups &&
+				result.calls === steadyCounts.setups &&
+				result.skyMaps === steadyCounts.skyMaps &&
+				result.mipChains === steadyCounts.mipChains &&
+				result.probeFilters === steadyCounts.probeFilters,
+			`generator handle round ${round} differs: ${JSON.stringify(result)}`,
+		);
+	}
+
+	// The native probe filter draws its registered pipeline into the target view.
+	const probeOutLayout = device.createBindGroupLayout({
+		entries: [
+			{
+				binding: 0,
+				visibility: GPUShaderStage.FRAGMENT,
+				buffer: { type: 'uniform', hasDynamicOffset: true },
+			},
+		],
+	});
+	const probeOutPipeline = device.createRenderPipeline({
+		label: 'probe output pipeline',
+		layout: device.createPipelineLayout({ bindGroupLayouts: [probeOutLayout] }),
+		vertex: { module, entryPoint: 'vs_main' },
+		fragment: { module, entryPoint: 'fs_main', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const probeOutUniform = device.createBuffer({
+		size: 256,
+		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+	});
+	const probeOutGroup = device.createBindGroup({
+		layout: probeOutLayout,
+		entries: [{ binding: 0, resource: { buffer: probeOutUniform, size: 256 } }],
+	});
+	const probeOutSession = replay.create(device, null, 'rgba8unorm');
+	const probeCreateWords = [];
+	add(probeCreateWords, OP_CREATE_TEXTURE, [74, 8, 8, 1, 2, 0x11, 1, 1, 0]);
+	add(probeCreateWords, OP_CREATE_BUFFER, [10, 2048, 0x08 | 0x01]);
+	add(probeCreateWords, OP_SUBMIT, []);
+	probeOutSession.execute(
+		Uint32Array.from(probeCreateWords),
+		0,
+		probeCreateWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const probeOutView = probeOutSession.texture(74).createView();
+	probeOutSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				probeOutSession.setProbeFilter([
+					{ view: probeOutView, pipeline: probeOutPipeline, group: probeOutGroup, offset: 0 },
+				]);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const probeOutWords = [];
+	add(probeOutWords, OP_PROBE_FILTER, [74, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	add(probeOutWords, OP_COPY_TEXTURE_TO_BUFFER, [74, 0, 0, 0, 0, 10, 0, 256, 8, 8, 8]);
+	add(probeOutWords, OP_READ_BUFFER, [10, 0, 4, 1024, 1]);
+	add(probeOutWords, OP_SUBMIT, []);
+	const probeOutMemory = new ArrayBuffer(2048);
+	const probeOutControl = new ArrayBuffer(32);
+	device.pushErrorScope('validation');
+	probeOutSession.execute(
+		Uint32Array.from(probeOutWords),
+		0,
+		probeOutWords.length,
+		probeOutMemory,
+		probeOutControl,
+		true,
+		false,
+	);
+	const probeOutError = await device.popErrorScope();
+	check(
+		probeOutError === null,
+		`probe output validation error: ${probeOutError ? probeOutError.message : ''}`,
+	);
+	await waitFor(
+		() => new Int32Array(probeOutControl)[1] === 1,
+		'the native probe filter readback did not finish',
+	);
+	const probePixel = new Uint8Array(probeOutMemory, 1024, 4);
+	check(
+		probePixel[0] === 255 && probePixel[1] === 0 && probePixel[2] === 0 && probePixel[3] === 255,
+		`native probe filter colour was ${[...probePixel]}`,
+	);
+	probeOutSession.destroy();
 
 	// A new image on the same id drops the decoded copy so the resolver runs again.
 	const imageCacheSession = replay.create(device, null, 'rgba8unorm');
