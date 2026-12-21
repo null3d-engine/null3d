@@ -152,7 +152,8 @@ export interface SketchEngine {
 	/**
 	 * Holds the page's `engine.sceneBuilt` and `engine.settled` until `work` ends. When `work`
 	 * rejects, both reject with E1448, whose message carries the work's own, and `onSketchError`
-	 * receives the failure once, at once. The engine keeps drawing. Work that the scene can do without
+	 * receives the failure once: at once, or when the setup ends for work that fails during the
+	 * setup. The engine keeps drawing. Work that the scene can do without
 	 * catches its own rejection, and then nothing is reported. Hold mode stops at a failure. Name the
 	 * work that the engine cannot see on its own, such as plants that the sketch grows over many
 	 * frames, a later group that it loads after the first frame, or a `scene.warmUp()` of objects

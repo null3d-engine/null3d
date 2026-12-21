@@ -48,6 +48,8 @@ It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload 
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 
+When work that the sketch named fails during the setup, the check before play draws the first frame and ends with no result.
+
 ### Wait for the whole scene
 
 `engine.settled` resolves once the scene has finished loading after its first frame. It waits for the first frame, then for every texture of every residency group to hold its full chain, every load to end, every pipeline to finish building, the preset check to end, and every piece of work that the sketch names with [`ctx.engine.settleAfter`](sketch.md#the-engine-field). All of these must hold for a short quiet time, so a scene whose next load starts just as one ends does not settle between them. The canvas then takes the `data-null3d-settled` [readiness mark](../guides/testing.md#readiness-marks).
@@ -76,7 +78,7 @@ It does not wait for a model's levels that load as the camera comes close, which
 
 It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` before the scene settled rejects. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure.
 
-`onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
+`onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. For work that fails during the setup, both come when the setup ends. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
 
 A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule. After a stall, the scene can still settle once memory frees, and a calibration that the game starts after that measures the scene.
 

@@ -3,11 +3,14 @@
 // ?work=stopped in the sketch's address, the sketch names two pieces of work that still run when
 // the page destroys the engine: a load whose answer the test holds until the stop began, and one
 // that the sketch's own onDestroy rejects. With ?work=setup, the setup also names work that has
-// failed already. The sketch posts each rejection that its thread leaves unhandled as 'unhandled'.
+// failed already. With ?work=measuring, the setup names no work, and the sketch names the load
+// when the message comes. The sketch posts each rejection that its thread leaves unhandled as
+// 'unhandled'.
 import { defineSketch } from '@null3d/engine';
 
 const WORK = new URL(import.meta.url).searchParams.get('work');
 const STOPPED = WORK === 'stopped';
+const MEASURING = WORK === 'measuring';
 
 export default defineSketch(({ scene, materials, geometry, assets, engine, page }) => {
 	const camera = scene.createPerspectiveCamera({ position: [0, 0, 4], target: [0, 0, 0] });
@@ -18,8 +21,11 @@ export default defineSketch(({ scene, materials, geometry, assets, engine, page 
 	});
 	addEventListener('unhandledrejection', (event) => page.post('unhandled', String(event.reason)));
 	const asked = Promise.withResolvers<void>();
+	const later = () => assets.loadTexture('/missing.png', { group: 'later' });
 	page.onMessage((name) => {
-		if (name === 'load') asked.resolve();
+		if (name !== 'load') return;
+		asked.resolve();
+		if (MEASURING) engine.settleAfter(later());
 	});
 	let endWork: (() => void) | undefined;
 	if (WORK === 'setup')
@@ -37,10 +43,7 @@ export default defineSketch(({ scene, materials, geometry, assets, engine, page 
 				return load;
 			}),
 		);
-	} else
-		engine.settleAfter(
-			asked.promise.then(() => assets.loadTexture('/missing.png', { group: 'later' })),
-		);
+	} else if (!MEASURING) engine.settleAfter(asked.promise.then(later));
 	return {
 		onUpdate(dt) {
 			box.rotateY(dt);

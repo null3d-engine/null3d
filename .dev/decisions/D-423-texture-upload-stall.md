@@ -19,7 +19,7 @@ How does the engine report a stall that no single frame can see?
 - The engine reports a stall once through the sketch core, at once. The page logs the error and rejects `engine.texturesResident`, the waits of each residency group and `engine.sceneBuilt` with it. A later `reached` changes nothing. The frames' own failure for memory reaches `onSketchError` at once too.
 - `engine.settled` rejects with the stall too, by the rule for named work that fails ([D-494](D-494-named-work-failure-reaches-the-page.md)). While a preset check or a calibration measures, that rejection waits until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
 - A check or a calibration that still waits for the scene stops at the stall, with no result, because such a scene never settles. Then `engine.settled` rejects at once.
-- A scene can still settle once memory frees. That ends the scene's record of the stall, so a calibration that the game starts later measures the whole scene, as before the stall. `engine.settled` stays rejected.
+- A scene can still settle once memory frees. That ends the scene's record of the stall. A calibration that the game starts after that measures the whole scene, as before the stall. `engine.settled` stays rejected.
 - A stall that a frame finds after the page stopped the engine reports nothing.
 - The engine keeps running. Uploads resume when memory frees, and the frames draw again.
 - The supported maximum is 1024 MiB. The `memory` option accepts 256 to 4096 MiB, but a value above 1024 is a measurement on one device.
@@ -34,7 +34,9 @@ The browser test is `tests/image/memory-limit.spec.ts`, on the page `tests/pages
 
 The test expects `engine.texturesResident` to reject with E1109. It also expects the frame count to keep rising. The textures' pending uploads must reach zero once the page frees the heap. A second run frees the heap at 2 seconds, under the threshold, and the signal resolves as usual.
 
-The runner's unit tests are in `packages/engine/src/sketch/runner.test.ts`, and the signal's in `packages/engine/src/page/first-frame.test.ts`. They run with the engine running, as a page that started it, so a stall after a stop reports nothing. They cover a stall with no check, and a stall during the check during play and during a calibration. Each case runs while the check waits for the scene and while it measures. One more test lets the scene settle after the stall and then calibrates it on the game's call.
+The runner's unit tests are in `packages/engine/src/sketch/runner.test.ts`, and the signal's in `packages/engine/src/page/first-frame.test.ts`. They run with the engine running, as a page that started it, so a stall after a stop reports nothing. They cover a stall with no check, and a stall during the check during play and during a calibration. Each case runs while the check waits for the scene and while it measures.
+
+One more unit test lets the scene settle after the stall, then calibrates it on the game's call.
 
 ## Decision
 

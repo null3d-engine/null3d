@@ -54,7 +54,11 @@
 //   With &work=stopped, the page destroys the engine while the named work runs, and must hear
 //   nothing of that work. With &work=setup, the setup also names work that has failed already, and
 //   the `onSketchError` option throws at each failure: the start must end, and the engine's own
-//   handler must hear the later failure.
+//   handler must hear the later failure. With &work=before-play, the setup names that failed work
+//   too, the preset check runs before play, and the page gives the time of the first frame and of
+//   the start's end. With &work=measuring, the sketch names its work once the scene is built,
+//   while the preset check measures, so the check keeps its result and the settled signal waits for
+//   the check's end.
 import { createEngine, type Engine, type EngineError } from '@null3d/engine';
 import { framesDrawn } from './lib/measure';
 import { liveWorkers, progress, progressTrail, run } from './lib/result';
@@ -99,6 +103,11 @@ const ending = (promise: Promise<void>): Promise<{ code: string; message: string
 
 /** How long the page waits for the test to answer the held load after the stop began. */
 const HELD_ANSWER_MS = 5000;
+/**
+ * How long the page waits after the scene is built before the work that fails starts. The preset
+ * check measures then: it starts its warm-up after a short quiet time, and warms up for seconds.
+ */
+const MEASURING_WAIT_MS = 1000;
 
 /** How the page and the test meet over the held load: the stop began, and the test answered. */
 interface HeldLoad {
@@ -108,15 +117,18 @@ interface HeldLoad {
 
 /**
  * Runs the sketch whose named work fails, at its file's refusal, at the engine's stop with
- * `work` 'stopped', or in the setup too with `work` 'setup', and reports what the page heard of it.
+ * `work` 'stopped', in the setup too with `work` 'setup' or 'before-play', or while the preset
+ * check measures with `work` 'measuring', and reports what the page heard of it.
  */
 async function namedWork(work: string | null): Promise<Record<string, unknown>> {
 	const unhandled: string[] = [];
 	addEventListener('unhandledrejection', (event) => unhandled.push(String(event.reason)));
 	const url = new URL('./sketches/named-work-sketch.ts', import.meta.url);
-	if (work) url.searchParams.set('work', work);
+	const beforePlay = work === 'before-play';
+	if (work) url.searchParams.set('work', beforePlay ? 'setup' : work);
 	const stopped = work === 'stopped';
 	const throws = work === 'setup';
+	const measuring = work === 'measuring';
 	/** What the option's handler and the engine's handler heard. */
 	const option: string[] = [];
 	const handler: string[] = [];
@@ -132,6 +144,7 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 	const engine = await createEngine({
 		canvas,
 		sketch: url,
+		presetCheck: beforePlay ? 'before-play' : undefined,
 		onSketchError: (error) => {
 			heardAt = performance.now();
 			checking = !checkEnded;
@@ -143,6 +156,7 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 			else if (name === 'loading') loading.resolve();
 		},
 	});
+	const startedAt = performance.now();
 	engine.onSketchError((error) => {
 		handler.push(error.message);
 		heard.resolve();
@@ -164,7 +178,13 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 		await engine.destroy();
 		// A sketch worker that the stop ended may never have sent the request.
 		await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_MS))]);
-	} else engine.postToSketch('load');
+	} else {
+		if (measuring) {
+			await engine.sceneBuilt.catch(() => {});
+			await new Promise((resolve) => setTimeout(resolve, MEASURING_WAIT_MS));
+		}
+		engine.postToSketch('load');
+	}
 	const [built, settled] = await signals;
 	progress('the signals ended');
 	/** The time of each signal after the failure, and whether the check found a result. */
@@ -181,13 +201,17 @@ async function namedWork(work: string | null): Promise<Record<string, unknown>> 
 			new Promise((resolve) => setTimeout(resolve, HELD_ANSWER_MS)),
 		]);
 	const frames = stopped ? 0 : await framesDrawn(engine);
+	/** When the first frame reached the screen, and when the start ended, on the page's clock. */
+	const start = stopped
+		? undefined
+		: { firstFrame: (await engine.measure(0.1)).load.firstFrameMs, ended: startedAt };
 	// A second report of the failure, or an unhandled rejection, comes within this time.
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	const marks = ['scene-built', 'settled'].filter((mark) =>
 		canvas.hasAttribute(`data-null3d-${mark}`),
 	);
 	if (!stopped) await engine.destroy();
-	return { built, settled, option, handler, unhandled, frames, marks, checking, after };
+	return { built, settled, option, handler, unhandled, frames, marks, checking, after, start };
 }
 
 /**

@@ -3823,6 +3823,68 @@ describe('SketchRunner and the settled signal', () => {
 			scaledBudget(10_000),
 		);
 
+	for (const when of ['in the setup', 'while the check measures'] as const)
+		it(`reports named work that fails ${when} at the setup's end of a preset check before play, after its first frame`, async () => {
+			const error = new Error('the garden did not grow');
+			await watched([error], async () => {
+				const heard: string[] = [];
+				const updates: QualityUpdate[] = [];
+				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
+				const measures = when === 'while the check measures';
+				const work = Promise.withResolvers<void>();
+				// Medium misses the target, so the check measures a round before it lowers the preset.
+				const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
+				drawing.onPreset = (preset) => {
+					if (preset !== 'low') return;
+					drawing.completedMs = 16;
+					if (measures) work.reject(error);
+				};
+				const began = performance.now();
+				const { control, stopDrawing } = await start(
+					(ctx) => {
+						ctx.engine.settleAfter(work.promise);
+						if (!measures) work.reject(error);
+						return {};
+					},
+					undefined,
+					{
+						// A check that waited for the scene would wait longer than the test runs.
+						quality: {
+							...MEDIUM,
+							check: 'before-play',
+							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
+						},
+						drawing,
+						updates,
+						workFailed: () => heard.push(`failed ${at()} the check`),
+						settledFailed: () => heard.push(`settled fails ${at()} the check`),
+						sketchError: (message) => heard.push(`sketch error: ${message}`),
+					},
+				);
+				heard.push('started');
+				const taken = Atomics.load(control.slots, Slot.FramesTaken);
+				stopDrawing();
+				// The page hears of the failure as the setup ends, after the check and before the start
+				// ends.
+				expect(heard).toEqual([
+					'failed after the check',
+					'settled fails after the check',
+					'sketch error: the garden did not grow',
+					'started',
+				]);
+				// The warm-up's frame and the one after it have drawn, so the first frame is on the
+				// screen when the start ends.
+				expect(taken).toBeGreaterThanOrEqual(2);
+				const check = updates.find((update) => update.checked)?.check;
+				if (measures) expect(check?.rounds.length).toBeGreaterThan(0);
+				else {
+					// A scene that misses a part gets no result, and the check never waits for it.
+					expect(check).toBeUndefined();
+					expect(performance.now() - began).toBeLessThan(2000);
+				}
+			});
+		});
+
 	// The steps of a hold run with no wait, so the engine hears of a rejection only when the hold
 	// waits: before its first step, and for the first frame that the thread that draws draws. That is
 	// the held frame, or the step before it with the motion debug view. Thus, a failure in an early

@@ -1,6 +1,6 @@
 # D-494: A failure of work that the sketch named reaches the page
 
-Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects, and what [D-489](D-489-calibration-at-first-run.md) says of `engine.settled` after such a failure. Its rule for the time of a failure also changes when a texture stall ([D-423](D-423-texture-upload-stall.md)) rejects `engine.settled`. The coordinator set the rules for work named after the settle and for the time of a failure, after the second and third reviews. After the fourth review, the coordinator set the rule for a scene that settles after a stall.
+Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects, what [D-489](D-489-calibration-at-first-run.md) says of `engine.settled` then, and when a texture stall ([D-423](D-423-texture-upload-stall.md)) rejects it. The coordinator set the rules for work named after the settle and for the time of a failure, after the second and third reviews. After the fourth review, the coordinator set the rules for the check before play and for a scene that settles after a stall.
 
 Summary: When work that a sketch gave `ctx.engine.settleAfter` before the scene settled rejects, `engine.sceneBuilt` and `engine.settled` reject with E1448, and `onSketchError` receives the work's own error once. Every signal but `engine.settled` fails at once, for this failure and for a texture stall. Only a preset check or a calibration that measures holds the rejection of `engine.settled` until it ends. Work that rejects after `destroy()` began, or after a swap replaced its scene, stays silent.
 
@@ -16,7 +16,13 @@ A page that waits for the whole scene must never hear that a half-built scene is
 
 No measurement decides this: the fault is in what the API says. The unit tests of the sketch runner (`packages/engine/src/sketch/runner.test.ts`) cover each case below. The test `tests/image/memory-limit.spec.ts` covers a texture stall through the page's API, while the check waits for the scene.
 
-The test `tests/image/failures.spec.ts` covers three cases through the page's API, in every thread mode. The first is work that fails before the scene is built, while the preset check during play waits for the scene. The second is a `destroy()` while named work runs. The third is work that fails in the setup while the page's `onSketchError` handler throws.
+The test `tests/image/failures.spec.ts` covers five cases through the page's API, in every thread mode:
+
+- work that fails before the scene is built, while the preset check during play waits for the scene;
+- work that fails after the scene was built, while the check measures;
+- work that fails in the setup of a start with the check before play;
+- a `destroy()` while named work runs;
+- work that fails in the setup while the page's `onSketchError` handler throws.
 
 | Case | `sceneBuilt` and `settled` | `onSketchError` and the console |
 | --- | --- | --- |
@@ -26,6 +32,8 @@ The test `tests/image/failures.spec.ts` covers three cases through the page's AP
 | Two pieces of work fail | Both reject with the first failure | Both errors |
 | The work catches its own rejection | Both resolve | Nothing |
 | Work fails during the setup, which then ends without an error | Both reject when the setup ends. The check during play that starts then ends at once, with no result | The work's error, once, when the setup ends |
+| Work fails during the setup, with the preset check before play | Both reject when the setup ends. The check draws its first frame, then ends with no result, so that frame is on the screen before `createEngine` resolves | The work's error, once, when the setup ends |
+| Work fails while the preset check before play measures | Both reject when the setup ends, after the check. The check keeps its result | The work's error, once, when the setup ends |
 | The setup fails, for example because it awaits the work | The start's or the swap's own failure | Only the setup's failure, through `createEngine` or `swapScene` |
 | Work fails while the preset check during play or a calibration measures | `sceneBuilt` rejects at once, and `settled` when the check or the calibration ends | The work's error, once, at the failure |
 | Work fails while the check or a calibration waits for the scene to settle | Both reject at once. The check or the calibration stops, with no result | The work's error, once, at the failure |
@@ -54,11 +62,12 @@ The options look the same.
 - A scene whose settling failed never settles. So a preset check or a calibration that still waits for the scene stops at the failure, with no result, and `engine.settled` fails at once.
 - A scene can still settle after a texture stall, once memory frees. The record of the failed settling ends then, so a calibration that the game starts later measures the whole scene. Named work that fails leaves the scene without a part, so it never settles, and its record lasts until a swap.
 - The calibration that waits for the scene before it starts ends at once too. The check during play that starts on a scene whose named work failed in the setup ends before it draws a frame.
+- The check before play on such a scene draws its warm-up frame and the frame after it, then ends with no result. Thus, the first frame is on the screen before `createEngine` resolves, as the engine page says. Before play, the check waits only for the first maps, so work that fails while it measures leaves its result.
 - The sketch thread tells the page of each failure at once, and with one more report, `settledFailed`, that `engine.settled` fails. The page rejects that signal with the first failure that it heard.
 - A calibration that measures and has not switched the preset ends at its next frame. One that has switched goes on to its end.
 - The text of a rejection value never throws, and the hold is released before the text is made. So the failure always reports, and no wait hangs on it.
 - A value with no text gives the words "a value that has no text". Such a value is an object with no prototype, a revoked proxy, or a value whose text or message throws. An Error whose message is not a string gives the text of that message.
-- An engine error keeps the detail that it was made with, so the quote needs no table of fixes. It holds the detail under a registered symbol, as a field that is not enumerable. Thus, a printed error and a copy of an error do not repeat the detail. The engine defines each such field with one shared descriptor, so the error makes no other object. An error that carries its own fix is quoted without it too.
+- An engine error keeps the detail that it was made with, so the quote needs no table of fixes. The detail is a field under a registered symbol that is not enumerable: a printed error and a copy of an error leave it out. One shared descriptor defines each such field, and the error makes no other object for it. An error that carries its own fix is quoted without it too.
 - An error that the page rebuilds from another thread's whole message keeps that thread's fix in its detail. No named work receives such an error. The page rebuilds only its own replies, and the sketch thread makes its loads' errors from a code and a detail.
 - A page's `onSketchError` handler that throws reaches the console, as a stop handler does. The other handlers, the start and the swap go on.
 - The thread's running flag tells a stop. The stop clears it at its start, so a load that the stop cuts off finds it cleared. A texture stall that a frame finds after that reports nothing. The page also hears nothing of a failure of `engine.settled` that waited for a check that the stop ended.
@@ -80,6 +89,7 @@ Rejected:
 - A check that waits out its limit of 30 seconds for a scene whose settling failed, and then measures it. The result would describe a scene without a part, or frames that fail for memory, and `engine.settled` would reject that much later.
 - A record of work named after the scene settled. Such work holds nothing, so its failure says nothing of the scene that settled, and it would stop every later calibration of the start.
 - A record of a stall that only a swap ends. A scene that settles after the stall then refuses every later calibration of the start, which the engine measured before this change.
+- A check before play that ends before its first frame. `createEngine` then resolves before the first frame is on the screen, against the engine page.
 - An error detail as a plain field. It costs no object, but each printed engine error and each copy of one then repeats the detail beside the code. A descriptor object for each error costs one more object during a stall, when each failing frame makes an error.
 - A wait after each step of a hold, so that the engine hears of a failure in its step. It changes when the sketch's own promise code runs during a hold, so held pictures change. A load that fails still reports only when the hold waits.
 - Signals that wait for good after a failure. A loading screen then never ends, and the page cannot say why.
@@ -92,5 +102,5 @@ Rejected:
 - The docs describe the failure in the pages for the engine, the sketch, loading screens, content pages, testing and debugging. The develop skill does so in its recipes, content page rules and quick reference.
 - The earlier unit tests of the texture stall now run with the engine running, as after a page started it. Thus, the stop check applies to them. They run no preset check, so each signal fails at once there.
 - Unit tests cover a stall and named work during the check during play and during a calibration. Each case runs while the check or the calibration waits for the scene, and while it measures. A unit test also stops the engine while the check measures. The browser tests read when the page's signals and the check end after the failure.
-- Unit tests also cover a calibration after a scene settled from a stall.
+- Unit tests also cover a calibration after a scene settled from a stall. They cover the check before play too, with work that fails in the setup and while it measures.
 - The error tests read that a printed error and a copy of an error leave the detail out.

@@ -1946,14 +1946,16 @@ export class SketchRunner {
 	/**
 	 * Runs the preset check with `drawFrame`, as `checkPreset` says, once the thread that draws has
 	 * built the pipelines that the scene needs; undefined when it stopped, or when the scene's
-	 * settling failed before the check measured.
+	 * settling failed before the check measured. Before play, the check's first frame puts the
+	 * scene on the screen before the start ends, so that frame draws also for such a scene.
 	 */
 	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
 		// A frame before the check measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
-		if (this.settleFailed) return undefined;
+		if (this.setUp && this.settleFailed) return undefined;
 		await this.warmUp();
-		if (!(await waits())) return undefined;
+		const shown = this.setUp ? await waits() : (await drawFrame()) && !this.settleFailed;
+		if (!shown) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
 		const { quality } = this;
 		const { calibrateTo, resume } = this.sketch.quality;

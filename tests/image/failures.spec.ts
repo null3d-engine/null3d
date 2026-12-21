@@ -325,6 +325,8 @@ interface NamedWorkResult {
 	frames: number;
 	/** The readiness marks of a whole scene that the canvas holds. */
 	marks: string[];
+	/** When the first frame reached the screen, and when the start ended, on the page's clock. */
+	start?: { firstFrame: number | null; ended: number };
 	error?: string;
 }
 
@@ -354,6 +356,55 @@ for (const mode of ENGINE_MODES) {
 		expect(result.after.built).toBeLessThan(SIGNAL_MS);
 		expect(result.after.settled).toBeLessThan(SIGNAL_MS);
 		expect(result.after.checked).toBeLessThan(SIGNAL_MS);
+	});
+
+	test(`named work that fails while the preset check measures fails settled once the check ends, ${mode.name}`, async ({
+		page,
+	}) => {
+		const errors = consoleErrors(page, 'missing.png');
+		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
+		await page.goto(`failures.html?case=named-work&work=measuring&${mode.query}`);
+		const result = await pageResult<NamedWorkResult>(page, 45_000);
+		expect(result.error).toBeUndefined();
+		// The scene was built before the sketch named the work.
+		expect(result.built.code).toBe('resolved');
+		expect(result.marks).toEqual(['scene-built']);
+		expect(result.settled.code).toBe('E1448');
+		expect(result.settled.message).toContain('missing.png');
+		// The handlers hear the failure at once, while the check measures, which keeps its result.
+		expect(result.option).toEqual([expect.stringContaining('missing.png')]);
+		expect(result.handler).toEqual(result.option);
+		expect(errors).toHaveLength(1);
+		expect(result.checking).toBe(true);
+		expect(result.after.measured).toBe(true);
+		// The settled signal fails as the check ends, and not before.
+		expect(result.after.settled).toBeGreaterThanOrEqual(result.after.checked);
+		expect(result.after.settled - result.after.checked).toBeLessThan(1000);
+		expect(result.unhandled).toEqual([]);
+	});
+
+	test(`a preset check before play shows the first frame before the start ends when named work failed in the setup, ${mode.name}`, async ({
+		page,
+	}) => {
+		await page.context().route('**/missing.png', (route) => route.fulfill({ status: 404 }));
+		await page.goto(`failures.html?case=named-work&work=before-play&${mode.query}`);
+		const result = await pageResult<NamedWorkResult>(page, 45_000);
+		expect(result.error).toBeUndefined();
+		for (const signal of [result.built, result.settled]) {
+			expect(signal.code).toBe('E1448');
+			expect(signal.message).toContain('the setup named work that failed');
+		}
+		expect(result.option).toEqual([
+			'the setup named work that failed',
+			expect.stringContaining('missing.png'),
+		]);
+		// A scene that misses a part gets no result, and its first frame shows before the start ends.
+		expect(result.after.measured).toBe(false);
+		expect(result.start?.firstFrame).toEqual(expect.any(Number));
+		expect(result.start?.firstFrame ?? Infinity).toBeLessThanOrEqual(result.start?.ended ?? 0);
+		expect(result.frames).toBeGreaterThan(0);
+		expect(result.marks).toEqual([]);
+		expect(result.unhandled).toEqual([]);
 	});
 
 	test(`an onSketchError handler that throws fails neither the start nor the other handlers, ${mode.name}`, async ({

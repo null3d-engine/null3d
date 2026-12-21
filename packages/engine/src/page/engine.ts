@@ -1101,8 +1101,9 @@ export interface Engine {
 	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
 	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. A
 	 * texture stall, or named work that fails, also ends a check or a calibration that still waits
-	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. It never
-	 * resolves for a scene that never settles.
+	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. With
+	 * `before-play`, named work that fails during the setup ends the check after its first frame,
+	 * with no result. It never resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
