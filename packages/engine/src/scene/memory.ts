@@ -188,6 +188,11 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.batches.prepareBackgroundWrite();
 	}
 
+	/** Flushes a pending particle emit before its emitter block or records are written again. */
+	prepareParticleWrite(id: number): void {
+		this.batches.prepareParticleWrite(id);
+	}
+
 	/**
 	 * Checks a core call's result: a status (0 for success) or a handle, id or address (0 for
 	 * failure). Throws the core's error, naming the call.

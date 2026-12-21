@@ -184,6 +184,16 @@ describe('scene batch', () => {
 		expect(log).toEqual(['flush 1', 'flush 1', 'updateTransforms']);
 	});
 
+	it('flushes a pending particle emit before the same buffer writes again', () => {
+		const { core, log, batched } = makeCore();
+		core.glue.emitParticleFrame(3);
+		core.prepareParticleWrite(4);
+		expect(log).toEqual([]);
+		core.prepareParticleWrite(3);
+		expect(log).toEqual(['flush 1']);
+		expect(batched).toEqual([{ kind: 'emit', a: 3, b: 0, c: 0, values: [] }]);
+	});
+
 	it('does not flush reads that the pending writes cannot change', () => {
 		const { core, log } = makeCore();
 		core.glue.setMaterialValue(1, 2);

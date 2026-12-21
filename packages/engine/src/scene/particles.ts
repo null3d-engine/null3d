@@ -605,6 +605,8 @@ export class ParticleBuffer implements ViewHolder {
 	private live = true;
 	/** Updates the emitter's bounds after the batch that carries its emit reaches the core. */
 	private readonly afterEmit = (): void => this.updateBounds();
+	/** True when another emitter fires events into this buffer, which waits for its emit first. */
+	private subEmitterTarget = false;
 
 	/** @internal */
 	constructor(
@@ -665,12 +667,22 @@ export class ParticleBuffer implements ViewHolder {
 	}
 
 	/**
+	 * Flushes the batch before this buffer's emitter block or records are written or read, so a
+	 * pending emit of this buffer, or of an emitter whose events reach it, runs first.
+	 */
+	private prepareWrite(): void {
+		if (this.subEmitterTarget) this.core.flushSceneBatch();
+		else this.core.prepareParticleWrite(this.id);
+	}
+
+	/**
 	 * Writes the record of particle `index`, from 0 to the capacity. `record` holds eight numbers:
 	 * the birth place (x, y, z) in the space of the buffer's object, the birth time in the buffer's
 	 * seconds, the velocity (x, y, z), and the lifetime in seconds. `seed`, from 0 to 65,535, picks
 	 * the particle's random size, turn, spin, color and first frame.
 	 */
 	write(index: number, record: ArrayLike<number>, seed: number): void {
+		this.prepareWrite();
 		this.views();
 		const at = index * 8;
 		const f = this.floats;
@@ -699,6 +711,7 @@ export class ParticleBuffer implements ViewHolder {
 	 */
 	writeRecords(block: Float32Array, count: number, first: number): void {
 		if (count <= 0 || block.length < count * C.PARTICLE_BIRTH_FLOATS) return;
+		this.prepareWrite();
 		this.views();
 		// Records that `write` wrote are marked before the core's own range.
 		this.mark();
@@ -726,6 +739,7 @@ export class ParticleBuffer implements ViewHolder {
 	 */
 	shiftRecords(from: number, to: number, seconds: number): void {
 		if (from >= to) return;
+		this.prepareWrite();
 		this.views();
 		this.core.glue.shiftParticleRecords(this.id, from, to, seconds);
 	}
@@ -735,6 +749,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * lifetime, as the GPU reads them, and its seed.
 	 */
 	read(index: number, out: Float32Array): void {
+		this.prepareWrite();
 		this.views();
 		const at = index * 8;
 		for (let k = 0; k < 7; k++) out[k] = this.floats[at + k] as number;
@@ -759,6 +774,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * there, and rewrites the records a share at a time, so no frame uploads them all.
 	 */
 	get frame(): Float32Array {
+		this.prepareWrite();
 		this.views();
 		return this.frameValues;
 	}
@@ -813,6 +829,7 @@ export class ParticleBuffer implements ViewHolder {
 			e[at + 3] = sub.inheritVelocity ?? 0;
 		}
 		this.subBuffers = subs.map((sub) => sub.buffer);
+		for (const sub of subs) sub.buffer.subEmitterTarget = true;
 		this.subRows = row(bursts.length);
 		const f = rows + (bursts.length + subs.length) * C.PARTICLE_EMITTER_ROW_FLOATS;
 		const shape = options.shape ?? { type: 'point' };
@@ -890,6 +907,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * buffer's inverse world matrix, for the births that it follows.
 	 */
 	setEmitterFollow(last: Mat4Like, now: Mat4Like, toLocal: Mat4Like): void {
+		this.prepareWrite();
 		this.views();
 		const e = this.emitterView;
 		putMatrix(e, E.last, last);
@@ -902,6 +920,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * events, in the order that the sub-emitters were configured.
 	 */
 	setEmitterEvents(world: Mat4Like, children: readonly Mat4Like[]): void {
+		this.prepareWrite();
 		this.views();
 		putMatrix(this.emitterView, E.world, world);
 		const s = this.subView;
@@ -919,6 +938,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * call argument, which the browser would box.
 	 */
 	emitFrame(numbers: Float64Array): void {
+		this.prepareWrite();
 		this.views();
 		const e = this.emitterView;
 		// A buffer that the sketch destroyed bursts nothing, and its id may name a new system.
@@ -955,6 +975,7 @@ export class ParticleBuffer implements ViewHolder {
 
 	/** The particles that the emitter has made so far. */
 	get emitted(): number {
+		this.prepareWrite();
 		this.views();
 		return this.emitterView[E.emitted] as number;
 	}
@@ -1027,6 +1048,7 @@ export class ParticleBuffer implements ViewHolder {
 
 	/** Changes the values that `values` gives, from the next frame on; the rest keep theirs. */
 	set(values: ParticleValues): void {
+		this.prepareWrite();
 		this.views();
 		const b = this.block;
 		putVector(b, V.gravity, values.gravity);
@@ -1085,6 +1107,7 @@ export class ParticleBuffer implements ViewHolder {
 	 * newest layer moves. `time` is the sketch time, which the field's gust and swirl read.
 	 */
 	setWind(field: ParticleWindField | undefined, time: number): void {
+		this.prepareWrite();
 		this.views();
 		const b = this.block;
 		const e = this.emitterView;

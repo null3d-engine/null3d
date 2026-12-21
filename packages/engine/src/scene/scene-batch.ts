@@ -78,6 +78,8 @@ export class SceneBatch implements ViewHolder {
 	private readonly matrices = new Map<number, Float64Array>();
 	/** True while a background source record waits for its flush. */
 	private backgroundPending = false;
+	/** The particle systems whose frame emits wait in the batch. */
+	private readonly emittedParticles = new Set<number>();
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -102,6 +104,7 @@ export class SceneBatch implements ViewHolder {
 		this.records = 0;
 		this.after = [];
 		this.backgroundPending = false;
+		this.emittedParticles.clear();
 		this.clearReads();
 		this.dropViews();
 	}
@@ -122,6 +125,7 @@ export class SceneBatch implements ViewHolder {
 		if (records !== 0) {
 			this.records = 0;
 			this.backgroundPending = false;
+			this.emittedParticles.clear();
 			const status = this.raw.flushSceneBatch(records);
 			if (status !== 0) {
 				this.after = [];
@@ -172,6 +176,11 @@ export class SceneBatch implements ViewHolder {
 	/** Flushes a pending background write before its values block is written again. */
 	prepareBackgroundWrite(): void {
 		if (this.backgroundPending) this.flush();
+	}
+
+	/** Flushes a pending emit of `id` before its emitter block or records are written again. */
+	prepareParticleWrite(id: number): void {
+		if (this.emittedParticles.has(id)) this.flush();
 	}
 
 	/** Forgets cached texture layers after a core call that can change them. */
@@ -256,6 +265,7 @@ export class SceneBatch implements ViewHolder {
 			case 'emitParticleFrame':
 				view[at] = SCENE_BATCH_EMIT_PARTICLE_FRAME;
 				view[at + 1] = args[0] as number;
+				this.emittedParticles.add(args[0] as number);
 				break;
 			case 'markParticleValues':
 				view[at] = SCENE_BATCH_MARK_PARTICLE_VALUES;
