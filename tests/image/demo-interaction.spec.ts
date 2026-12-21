@@ -17,7 +17,7 @@
 // CI's software GPU draws only a few frames a second, and a frame's step is at most 0.25 s, so
 // sketch time can run slower than the page's. Every check therefore waits on sketch time or on a
 // condition, never on the page's clock alone.
-import { expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Page, test } from '@playwright/test';
 import { frameDifference, readFrame } from '../lib/canvas-frame.ts';
 import { prefixEngineScripts, restoreEngineScripts } from '../lib/engine-scripts.ts';
 import { pageResult } from '../lib/page-result.ts';
@@ -217,6 +217,19 @@ const TEXTURES_FAIL = `if (typeof GPUDevice !== 'undefined') GPUDevice.prototype
 	throw new DOMException('GPUDevice.createTexture: Unable to create texture.', 'InvalidStateError');
 };`;
 
+/**
+ * Closes the page's context, then opens and closes another one in the same browser. On CI's
+ * software GPU the GPU process can still be building a demo's pipelines after its drawing fails or
+ * falls back, and the browser then takes long to open the next context, even after the page's
+ * context closes. A test whose own limit has room waits for that here, so the next test's shorter
+ * context setup does not pay the wait.
+ */
+async function waitForNextContext(browser: Browser, page: Page): Promise<void> {
+	await page.context().close();
+	const next = await browser.newContext();
+	await next.close();
+}
+
 // The engine starts its frames once the setup has run, so a failure of the thread that draws at the
 // first frame comes after createEngine has resolved. engine.firstFrame then rejects with it, and
 // the demos page shows it on the loading card instead of waiting for a frame that never comes.
@@ -238,12 +251,7 @@ test('a demo whose drawing fails at its first frame shows the failure on its loa
 			() => (globalThis as { __null3dEngine?: unknown }).__null3dEngine !== undefined,
 		),
 	).toBe(true);
-	// The failure comes while the GPU process still has the demo's pipelines to build, and on a
-	// software GPU the browser can then take long to open the next context, even after this one
-	// closes. This test waits for that, because its limit has room and the next test's may not.
-	await page.context().close();
-	const next = await browser.newContext();
-	await next.close();
+	await waitForNextContext(browser, page);
 });
 
 /** Refuses the shaders of the scene's meshes on WebGPU, in every thread, as a phone's compiler does. */
@@ -285,6 +293,7 @@ const failuresSeen = (page: Page): Promise<string[]> =>
 // The replay demo has a page part, which the second start runs again on the new canvas.
 for (const demo of ['instances', 'replay']) {
 	test(`the ${demo} demo draws with WebGL2 after the GPU refused its shaders, and shows no failure`, async ({
+		browser,
 		page,
 	}) => {
 		await watchFailures(page);
@@ -315,6 +324,7 @@ for (const demo of ['instances', 'replay']) {
 		expect(new Set(names).size).toBe(names.length);
 		if (demo === 'replay') expect(names.length).toBeGreaterThan(0);
 		restoreEngineScripts(page);
+		await waitForNextContext(browser, page);
 	});
 }
 

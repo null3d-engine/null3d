@@ -549,6 +549,15 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
  */
 const FIRST_USE_WAIT_MS = 180_000;
 
+// The project's timeout is shorter than a first-use page's patience, so these tests take a longer
+// limit before their fixtures run: the context setup after a heavy test on CI's software GPU can
+// outlast the default too, and a page that answers between the two would be killed with a bare
+// timeout instead of its own error.
+test.beforeEach(({ browserName: _browserName }, testInfo) => {
+	if (testInfo.title.startsWith('the first use of '))
+		testInfo.setTimeout(FIRST_USE_WAIT_MS + 60_000);
+});
+
 // A page that uses one such feature downloads that feature's shader file once, for its device's
 // fixed bits, and no other feature's shader file. The features come from the shader manifest's
 // first-use tables, so a new table gets a test, and fails it until a sketch uses that feature. The
@@ -559,9 +568,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			page,
 		}, testInfo) => {
 			test.skip(testInfo.project.name === 'production build', 'no image test page');
-			// The project's own timeout is shorter than this test's patience, so a page that answers
-			// between the two would be killed with a bare timeout instead of its own error.
-			test.setTimeout(FIRST_USE_WAIT_MS + 60_000);
 			// A decal material with any map cannot build its pipeline on a WebGPU device: the
 			// pipeline layout asks for 17 sampled textures in the fragment stage, one over the device's
 			// default limit of 16 (E1305), so no decal draws there. The decals image tests fail with it
