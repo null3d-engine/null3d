@@ -14,6 +14,9 @@
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
+// Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 /** The most mean change, in 8-bit luma levels, that a still frame may keep after the drag stops. */
 const GHOST_LEVELS = 3;
 

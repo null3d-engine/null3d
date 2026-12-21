@@ -19,6 +19,9 @@ import {
 	type VisualResult,
 } from '../lib/visual-checks.ts';
 
+// Each test opens its own page, so the file runs in parallel and its tests can spread over shards.
+test.describe.configure({ mode: 'parallel' });
+
 const SCENE = '/tests/pages/sketches/shadow-contact-sketch.ts';
 
 /** The switches that NULL3D_SWITCHES adds to every page, such as shadowdepth=32, or none. */
