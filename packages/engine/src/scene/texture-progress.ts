@@ -2,7 +2,8 @@
 // or failed, and how many of those the GPU holds. A host draws a finer bar than the setup's own
 // stage with these counts, such as "Decoding textures 37 of 69". The counts cover the loads of files, which
 // `assets.loadTexture`, an environment, a color grading table, a baked light map or grid, a glTF
-// model's images and a cube map's faces start. A texture that a sketch makes from data or an image
+// model's images and a cube map's faces start, and an environment from pixels, which a worker and
+// the GPU make as they make a file's. Another texture that a sketch makes from data or an image
 // it holds is not a load: it needs no bar of its own.
 //
 // Both stages measure against the textures that the group's loads started, so a total grows only

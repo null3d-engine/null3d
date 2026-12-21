@@ -1,8 +1,8 @@
 // Environments: the light around a scene from every direction, which `scene.setEnvironment` lights
-// standard materials with. `assets.loadEnvironment` and `assets.builtinEnvironment` make them from
-// the asset tool's files, with the reader in environment-file.ts. The scene's environment goes to
-// the core through a block of its memory, as the post-processing values do, so a sketch can turn
-// it every frame with no allocation.
+// standard materials with. `ctx.assets` makes them: from files, from light that the sketch computes,
+// from the built-in room and from the sky. The scene's environment goes to the core through a block
+// of its memory, as the post-processing values do, so a sketch can turn it every frame with no
+// allocation.
 
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
@@ -33,8 +33,31 @@ export type EnvironmentFormat = 'rgb9e5ufloat' | 'rgba16float';
 export type BuiltinEnvironmentName = 'room';
 
 /**
- * An environment map, which `assets.loadEnvironment` and `assets.builtinEnvironment` load. It
- * holds the light around a scene from every direction, filtered for each roughness, and the
+ * The light around a point for `assets.environmentFromData`: an equirectangular image, laid out as
+ * a Radiance or OpenEXR file holds one.
+ *
+ * @category api/assets
+ */
+export interface EnvironmentData {
+	/** The image's width in pixels, a whole number from 1 to 16,384: one full turn about Y. */
+	width: number;
+	/**
+	 * The image's height in pixels, a whole number from 1 to 16,384: from straight up to straight
+	 * down. It is half the width for square pixels.
+	 */
+	height: number;
+	/**
+	 * Linear light, three numbers per pixel, red, green and blue, or four, whose fourth the
+	 * environment skips. The top row, toward +Y, comes first, and each row runs from left to right.
+	 * The middle column faces +X, and the column three quarters of the way across faces +Z. A number
+	 * that is negative or not finite counts as no light.
+	 */
+	data: Float32Array;
+}
+
+/**
+ * An environment map, which `assets.loadEnvironment`, `assets.environmentFromData`,
+ * `assets.builtinEnvironment` and `assets.skyEnvironment` make. It holds the light around a scene from every direction, filtered for each roughness, and the
  * diffuse light that it gives. Give it to `scene.setEnvironment`, which lights standard materials
  * with it.
  *
@@ -195,7 +218,7 @@ function checkEnvironment(
 	if (environment !== null && !(environment instanceof Environment))
 		throw new EngineError(
 			'E1213',
-			`${CALL}() got ${String(environment)}, which takes an environment from assets.loadEnvironment() or assets.builtinEnvironment(), or null.`,
+			`${CALL}() got ${String(environment)}, which takes an environment from assets.loadEnvironment(), assets.environmentFromData(), assets.builtinEnvironment() or assets.skyEnvironment(), or null.`,
 		);
 	if (!Number.isFinite(intensity))
 		throw new EngineError('E1203', `${CALL}() got ${intensity} for intensity.`);

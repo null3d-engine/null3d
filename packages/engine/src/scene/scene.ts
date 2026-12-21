@@ -6152,7 +6152,8 @@ export class Scene implements ViewHolder {
 
 	/**
 	 * What the camera shows behind every object: a color, a texture, an environment from
-	 * `assets.loadEnvironment` or `assets.builtinEnvironment`, a cube map from `assets.loadCubemap`,
+	 * `assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or
+	 * `assets.skyEnvironment`, a cube map from `assets.loadCubemap`,
 	 * the analytic sky with `{ sky: { sunPosition } }`, or the physical sky with
 	 * `{ atmosphere: { sunPosition } }`, whose air also hazes distant objects. A texture fills the
 	 * view and stretches to its shape. An environment or a cube map surrounds the scene, and
@@ -6273,8 +6274,9 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * Lights the scene with an environment from `assets.loadEnvironment` or
-	 * `assets.builtinEnvironment`, or with none for null. Standard materials reflect it, sharply
+	 * Lights the scene with an environment from `assets.loadEnvironment`,
+	 * `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`, or with
+	 * none for null. Standard materials reflect it, sharply
 	 * when smooth and blurred when rough, and take its diffuse light, each times its `envIntensity`.
 	 * The scene draws without a file's environment until its map is on the GPU. The built-in room's
 	 * map is whole in the first frame that uses it. It allocates nothing, so a sketch can turn the

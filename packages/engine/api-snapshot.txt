@@ -104,6 +104,7 @@ export interface AoSettings {
 declare class Assets {
 	builtinEnvironment(name: BuiltinEnvironmentName): Promise<Environment>;
 	cache(name: string, version: number | string): DerivedCache;
+	environmentFromData(image: EnvironmentData): Promise<Environment>;
 	lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array>;
 	loadBinary(url: URL | string): Promise<ArrayBuffer>;
 	loadCubemap(urls: readonly (URL | string)[], options?: LoadGroupOptions): Promise<Cubemap>;
@@ -704,6 +705,12 @@ declare class Environment {
 	readonly size: number;
 }
 export type { Environment };
+
+export interface EnvironmentData {
+	data: Float32Array;
+	height: number;
+	width: number;
+}
 
 export type EnvironmentFormat = 'rgb9e5ufloat' | 'rgba16float';
 

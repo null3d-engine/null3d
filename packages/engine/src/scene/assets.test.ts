@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { directionLevelSize, lightMapMemory, NEAR_BLACK_RADIANCE } from '@null3d/baked-light/stats';
+import { floatExr } from '../../../../tests/pages/lib/float-exr';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
 import { textureBytes } from '../../textures/memory.js';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
@@ -783,6 +784,104 @@ describe('environments', () => {
 			// The next test starts an engine of its own, as a runner does.
 			startHelperWorkers();
 		}
+	});
+
+	describe('from pixels', () => {
+		const image = { width: 4, height: 2 };
+		/** A different light in each pixel, with no blue. */
+		const pixels = () =>
+			Float32Array.from({ length: 3 * 8 }, (_, k) => (k % 3 === 2 ? 0 : (k + 1) / 4));
+
+		// Each test starts an engine of its own, as a runner does, whatever a test before it stopped.
+		beforeEach(startHelperWorkers);
+		afterEach(() => {
+			stopHelperWorkers();
+			startHelperWorkers();
+		});
+
+		test('make the environment of a file that holds them, with no download', async () => {
+			const data = pixels();
+			serve({ 'https://game.example/env/sky.exr': floatExr(4, 2, data) });
+			const { textures, cubes } = cubeTextures();
+			const sent: (readonly string[])[] = [];
+			const materials = { shaders: new ShaderPreloads((features) => sent.push(features)) };
+			const assets = new Assets(textures, PAGE, { materials } as unknown as ModelMakers);
+			const making = assets.environmentFromData({ ...image, data });
+			expect(sent).toEqual([[GENERATORS_PRELOAD]]);
+			const made = await making;
+			expect(fetched).toEqual([]);
+			const loaded = await assets.loadEnvironment('/env/sky.exr');
+			expect(made).toBeInstanceOf(Environment);
+			expect([made.size, made.levels, made.format]).toEqual([256, 6, 'rgb9e5ufloat']);
+			expect(made.sh).toEqual(loaded.sh);
+			expect(made.sh[0]).toBeGreaterThan(0);
+			expect(cubes[0]).toEqual(cubes[1] as (typeof cubes)[number]);
+			// The sketch's array holds its numbers still, so a second call makes the same map.
+			expect(data).toEqual(pixels());
+			expect((await assets.environmentFromData({ ...image, data })).sh).toEqual(made.sh);
+		});
+
+		test('read a view of a larger buffer, and leave the rest of the buffer alone', async () => {
+			const buffer = new Float32Array(40).fill(9);
+			buffer.set(pixels(), 8);
+			const assets = new Assets(cubeTextures().textures, PAGE);
+			const part = await assets.environmentFromData({ ...image, data: buffer.subarray(8, 32) });
+			const whole = await assets.environmentFromData({ ...image, data: pixels() });
+			expect(part.sh).toEqual(whole.sh);
+			expect(buffer.length).toBe(40);
+		});
+
+		test('count as a load of the first view until the environment is made or refused', async () => {
+			const { textures } = cubeTextures();
+			const reports: string[] = [];
+			const residency = new ResidencyGroups((phase, done, total, _figures, group) =>
+				reports.push(`${group} ${phase} ${done}/${total}`),
+			);
+			const assets = new Assets({ ...textures, residency } as unknown as Textures, PAGE);
+			residency.beginSetup();
+			const making = assets.environmentFromData({ ...image, data: pixels() });
+			expect(residency.loads).toBe(1);
+			await making;
+			expect(residency.loads).toBe(0);
+			// The end of the setup sends the group's last counts.
+			residency.endSetup();
+			expect(reports).toContain('first-view decode 1/1');
+			const refused = codeOf(assets.environmentFromData({ ...image, data: new Float32Array(5) }));
+			expect(residency.loads).toBe(1);
+			await refused;
+			expect(residency.loads).toBe(0);
+		});
+
+		test('that make no image give E1208', async () => {
+			const assets = new Assets(cubeTextures().textures, PAGE);
+			const refusal = (width: number, height: number, data: unknown) =>
+				codeOf(assets.environmentFromData({ width, height, data: data as Float32Array }));
+			expect(await refusal(4, 2, new Float32Array(9))).toBe(
+				'E1208: assets.environmentFromData() got 9 numbers for an image of 4 x 2 pixels: give 24, three per pixel, or 32, four per pixel.',
+			);
+			expect(await refusal(4.5, 2, pixels())).toBe(
+				'E1208: assets.environmentFromData() got an image of 4.5 x 2 pixels; give whole numbers from 1 to 16384 for its width and height.',
+			);
+			const give = 'give the linear light of each pixel, three or four numbers per pixel.';
+			expect(await refusal(4, 2, [...pixels()])).toBe(
+				`E1208: assets.environmentFromData() got no Float32Array for data; ${give}`,
+			);
+			// An array whose buffer moved to another thread reads as empty.
+			const moved = pixels();
+			structuredClone(moved.buffer, { transfer: [moved.buffer] });
+			expect(await refusal(4, 2, moved)).toBe(
+				`E1208: assets.environmentFromData() got an empty Float32Array for data; ${give}`,
+			);
+		});
+
+		test('give E1420 when the engine stops before the environment is made', async () => {
+			const assets = new Assets(cubeTextures().textures, PAGE);
+			const making = codeOf(assets.environmentFromData({ ...image, data: pixels() }));
+			stopHelperWorkers();
+			expect(await making).toBe(
+				'E1420: an environment map was still loading when the engine stopped.',
+			);
+		});
 	});
 
 	test('a file that is no environment map gives E1412, and an unknown name E1213', async () => {
