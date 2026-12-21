@@ -11,6 +11,7 @@ import { CoreMemory } from './memory';
 
 const CALL_VALUES = 1024;
 const BATCH = 4096;
+const WORLD_MATRIX = 8192;
 
 interface Applied {
 	readonly kind: string;
@@ -54,6 +55,13 @@ function makeCore(withBatch = true) {
 			log.push(`layer ${handle}`);
 			return layers.get(handle) ?? 0;
 		},
+		worldMatrix(handle: number) {
+			log.push(`worldMatrix ${handle}`);
+			const out = new Float64Array(memory.buffer, WORLD_MATRIX, 12);
+			for (let k = 0; k < out.length; k++) out[k] = handle + k;
+			return 0;
+		},
+		worldMatrixAddress: () => WORLD_MATRIX,
 		updateTransforms() {
 			log.push('updateTransforms');
 			return 0;
@@ -141,6 +149,20 @@ describe('scene batch', () => {
 			{ kind: 'emit', a: 3, b: 0, c: 0, values: [] },
 			{ kind: 'mark', a: 3, b: 0, c: 0, values: [] },
 		]);
+	});
+
+	it('caches a world matrix until a core call that can change transforms', () => {
+		const { core, log } = makeCore();
+		const out = new Float64Array(12);
+		expect(core.readWorldMatrix(4, out)).toBe(0);
+		expect([...out]).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+		out.fill(0);
+		expect(core.readWorldMatrix(4, out)).toBe(0);
+		expect(out[0]).toBe(4);
+		expect(log).toEqual(['worldMatrix 4']);
+		core.glue.updateTransforms();
+		expect(core.readWorldMatrix(4, out)).toBe(0);
+		expect(log).toEqual(['worldMatrix 4', 'updateTransforms', 'worldMatrix 4']);
 	});
 
 	it('caches texture layers until a core call that can change them', () => {

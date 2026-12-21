@@ -135,11 +135,17 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	 * core writes the matrix into its own memory, so a read allocates nothing.
 	 */
 	readWorldMatrix(handle: number, out: Float64Array): number {
+		const held = this.batches.cachedWorldMatrix(handle);
+		if (held !== undefined) {
+			out.set(held);
+			return 0;
+		}
 		const status = this.glue.worldMatrix(handle);
 		if (status !== 0) return status;
 		this.grown();
 		this.worldMatrixView ??= this.f64(this.glue.worldMatrixAddress(), out.length);
 		out.set(this.worldMatrixView);
+		this.batches.rememberWorldMatrix(handle, out);
 		return 0;
 	}
 

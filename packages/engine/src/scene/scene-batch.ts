@@ -36,6 +36,17 @@ const READ_ONLY = new Set([
 	'textureStat',
 	'worldMatrix',
 	'worldMatrixAddress',
+	'backgroundValues',
+	'effectValues',
+	'effectTextures',
+	'particleRecords',
+	'particleValues',
+	'particleEmitterBlock',
+	'particleSubMatrices',
+	'commandRing',
+	'sceneCapacity',
+	'sceneArrays',
+	'arraysMovedAddress',
 	'lastErrorCode',
 	'lastErrorDetail',
 	'sceneBatchAddress',
@@ -58,14 +69,18 @@ export class SceneBatch implements ViewHolder {
 	private after: (() => void)[] = [];
 	/** The layer each texture handle had when this batch last read it, until another core call. */
 	private readonly layers = new Map<number, number>();
+	/** The world matrix of each handle read since the last core call that can change transforms. */
+	private readonly matrices = new Map<number, Float64Array>();
 
 	constructor(
 		private readonly core: CoreMemory,
 		private readonly raw: CoreGlue,
 	) {
-		this.enabled =
-			typeof raw.sceneBatchAddress === 'function' && typeof raw.flushSceneBatch === 'function';
-		this.address = this.enabled ? raw.sceneBatchAddress() : 0;
+		// A core without the batch entry points gives no block address: the fake cores of tests
+		// answer every unknown call with 0, so a nonzero address names a core that has the block.
+		const address = typeof raw.sceneBatchAddress === 'function' ? raw.sceneBatchAddress() : 0;
+		this.enabled = address !== 0 && typeof raw.flushSceneBatch === 'function';
+		this.address = address;
 		if (this.enabled) core.holdViews(this);
 	}
 
@@ -79,7 +94,7 @@ export class SceneBatch implements ViewHolder {
 	stop(): void {
 		this.records = 0;
 		this.after = [];
-		this.layers.clear();
+		this.clearReads();
 		this.dropViews();
 	}
 
@@ -130,6 +145,27 @@ export class SceneBatch implements ViewHolder {
 		}) as CoreGlue;
 	}
 
+	/** The world matrix of `handle` read since the last core call that can change transforms. */
+	cachedWorldMatrix(handle: number): Float64Array | undefined {
+		return this.matrices.get(handle);
+	}
+
+	/** Keeps a copy of the world matrix that `worldMatrix` just wrote, until a call can change it. */
+	rememberWorldMatrix(handle: number, matrix: Float64Array): void {
+		let held = this.matrices.get(handle);
+		if (held === undefined) {
+			held = new Float64Array(matrix.length);
+			this.matrices.set(handle, held);
+		}
+		held.set(matrix);
+	}
+
+	/** Forgets every value read from core state that a later core call can change. */
+	private clearReads(): void {
+		this.layers.clear();
+		this.matrices.clear();
+	}
+
 	private wrapper(
 		property: string,
 		fn: (...args: unknown[]) => unknown,
@@ -154,9 +190,9 @@ export class SceneBatch implements ViewHolder {
 		}
 		return (...args: unknown[]) => {
 			this.flush();
-			this.layers.clear();
+			this.clearReads();
 			const result = fn.apply(target, args);
-			this.layers.clear();
+			this.clearReads();
 			return result;
 		};
 	}
