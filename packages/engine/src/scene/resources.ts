@@ -4357,7 +4357,7 @@ function checkSceneInputs(
 }
 
 /** The numbers each type of uniform takes. */
-const UNIFORM_FLOATS: Readonly<Record<CompiledUniform['type'], number>> = {
+export const UNIFORM_FLOATS: Readonly<Record<UniformType, number>> = {
 	f32: 1,
 	i32: 1,
 	u32: 1,
@@ -4365,6 +4365,21 @@ const UNIFORM_FLOATS: Readonly<Record<CompiledUniform['type'], number>> = {
 	vec3f: 3,
 	vec4f: 4,
 };
+
+/**
+ * What a uniform of `type` takes, for E1216. A float type names the range that stays finite as a
+ * 32-bit float.
+ */
+export function uniformTakes(type: UniformType): string {
+	const count = UNIFORM_FLOATS[type];
+	const range = 'from about -3.4e38 to 3.4e38';
+	if (count === 1)
+		return type === 'f32'
+			? `a number that stays finite as a 32-bit float, ${range}`
+			: 'a whole number';
+	const numbers = `an array of ${count} numbers that stay finite as 32-bit floats, ${range}`;
+	return count === 3 ? `a color, or ${numbers}` : numbers;
+}
 
 /** The values that `set` changes on every standard material, which no uniform may be named. */
 const STANDARD_VALUES: ReadonlySet<string> = new Set([
@@ -4415,15 +4430,9 @@ function checkUniform(uniform: CompiledUniform, value: UniformValue, call: strin
 		}
 		if (fits && (type === 'f32' || type.startsWith('vec') || Number.isInteger(value[0]))) return;
 	}
-	const takes =
-		count === 1
-			? type === 'f32'
-				? 'a number'
-				: 'a whole number'
-			: `an array of ${count} numbers${count === 3 ? ', or a color' : ''}`;
 	throw new EngineError(
 		'E1216',
-		`${call}() got ${JSON.stringify(value)} for the ${type} uniform ${uniform.name}; it takes ${takes}.`,
+		`${call}() got ${JSON.stringify(value)} for the ${type} uniform ${uniform.name}; it takes ${uniformTakes(type)}.`,
 	);
 }
 

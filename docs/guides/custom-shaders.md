@@ -327,7 +327,7 @@ TypeScript finds the uniforms in each form of WGSL in its own way:
 
 The `textures` option takes the names of the WGSL's texture declarations in the same way. A name that the WGSL does not declare fails the type check.
 
-The engine also checks each name and value when the call runs, so JavaScript gets the same checks. It throws [E1216](../errors/E1216.md) for a name that is not a uniform or a texture of the WGSL, and for a value of the wrong kind.
+The engine also checks each name and value when the call runs, so JavaScript gets the same checks. It throws [E1216](../errors/E1216.md) for a name that is not a uniform or a texture of the WGSL, and for a value of the wrong kind. A float uniform's numbers run from about -3.4e38 to 3.4e38, the range that stays finite as a 32-bit float.
 
 A list of values for several materials needs a type. In a plain array, TypeScript makes `[0, 1]` a list of any length. `UniformValues<typeof rings>` types the `uniforms` option, and `ShaderValues<typeof rings>` types what `set()` takes:
 

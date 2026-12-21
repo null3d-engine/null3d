@@ -143,7 +143,9 @@ describe('post.addEffect', () => {
 		expect(tint()).toEqual([0.5, 1, 1.5]);
 		output.setEffectUniform(effect, 'tint', [70_000, -1, 0.5]);
 		expect(tint()).toEqual([70_000, -1, 0.5]);
-		expect(() => output.setEffectUniform(effect, 'tint', [1e39, 0, 0])).toThrow('E1216');
+		expect(() => output.setEffectUniform(effect, 'tint', [1e39, 0, 0])).toThrow(
+			'E1216: post.setEffectUniform() got [1e+39,0,0] for the vec3f uniform tint; it takes a color, or an array of 3 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
+		);
 		for (const call of [
 			() => output.addEffect({ wgsl, uniforms: { tint: 'glow' } }),
 			() => output.setEffectUniform(effect, 'tint', 'glow'),
@@ -180,6 +182,9 @@ describe('post.addEffect', () => {
 		// A number that becomes infinity as a 32-bit float meets the refusal of an infinite one.
 		for (const amount of [Number.POSITIVE_INFINITY, 1e39, -1e39])
 			expect(code(() => output.setEffectUniform(loose, 'amount', amount))).toBe('E1216');
+		expect(() => output.setEffectUniform(loose, 'amount', 1e39)).toThrow(
+			'for the f32 uniform amount; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+		);
 		output.setEffectUniform(loose, 'amount', 3.4028235e38);
 		expect(code(() => output.addEffect({ wgsl, order: Number.NaN }))).toBe('E1203');
 		for (let k = 1; k < C.EFFECT_MAX; k++) output.addEffect({ wgsl });

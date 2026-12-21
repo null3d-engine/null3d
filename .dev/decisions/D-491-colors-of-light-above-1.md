@@ -176,6 +176,7 @@ But the change would alter the look of every scene that uses the day cycle, and 
 - E1204's message states the range of the input that threw.
 - A development build checks every material number at creation, in `set` and in `setUniform`, with one rule. That covers each number of a pair, a transform or a scale, the depth bias and a custom material's `swayDistance`. A number that is not finite, such as NaN or infinity, throws E1203, as in the rest of the engine. A finite number outside its range throws E1108.
 - A custom material's WGSL uniforms are the exception. Their own check runs in every build. It throws E1216 for a value of another type. It also throws E1216 for a number that does not stay finite as a 32-bit float, such as 1e39 or infinity.
+- The E1216 message for a float uniform names the range that stays finite as a 32-bit float, about 3.4e38 on either side.
 - A custom effect's and a custom pass's uniforms take the same rule in development builds. A compute pass's values take it in every build, with E1220.
 - A number that takes 0 or more, such as `emissiveIntensity` or `swayDistance`, stops at the largest 32-bit float. So do `ior` and `iridescenceIor`, which take 1 or more. Each thickness of `iridescenceThicknessRange` and a finite `attenuationDistance` stop there too.
 - Every other number stays within that float on either side. These are `anisotropyRotation`, each number of a scale or a texture transform, the light map's offset and repeat, and the depth bias. A decal's `angleFade` takes 0 to π, and its E1108 names that range.
