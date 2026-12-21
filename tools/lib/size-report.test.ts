@@ -29,6 +29,7 @@ import {
 	parsePartSpec,
 	partShare,
 	REPORTED_FILES,
+	RETIRED_FILES,
 	type ReportFile,
 	type SizeEntry,
 	type SizePart,
@@ -208,6 +209,11 @@ describe('REPORTED_FILES', () => {
 			'first-use/draco_decoder_gltf.wasm',
 			'first-use/area-light-tables.bin',
 		]);
+	});
+
+	it('keeps the names of parts that no build emits among the retired files only', () => {
+		expect(RETIRED_FILES).toContain('js/page-worker-start.js');
+		expect(REPORTED_FILES).not.toContain('js/page-worker-start.js');
 	});
 });
 

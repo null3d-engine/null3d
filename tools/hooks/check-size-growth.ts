@@ -5,7 +5,12 @@
 // The size check reads the trailers through explainedFiles.
 import { readFileSync } from 'node:fs';
 import { MAX_GROWTH, MIN_GROWTH_BYTES } from '../lib/size-check';
-import { isCombosPart, isFirstUseShaderPart, REPORTED_FILES } from '../lib/size-report';
+import {
+	isCombosPart,
+	isFirstUseShaderPart,
+	REPORTED_FILES,
+	RETIRED_FILES,
+} from '../lib/size-report';
 import { effectiveMessage, findAckValues, isBareAck, isExemptCommit } from './commit-ack';
 
 export const SIZE_GROWTH_TRAILER = 'Size-Growth';
@@ -69,7 +74,7 @@ function firstUseShaderFiles(value: string): string[] {
 /** What is wrong with each Size-Growth trailer in a commit message. */
 export function sizeGrowthProblems(
 	rawMessage: string,
-	files: readonly string[] = REPORTED_FILES,
+	files: readonly string[] = [...RETIRED_FILES, ...REPORTED_FILES],
 	authoredAt?: string,
 ): string[] {
 	const message = effectiveMessage(rawMessage);

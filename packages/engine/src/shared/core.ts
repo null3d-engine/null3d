@@ -1954,12 +1954,13 @@ export async function startCore(
 		step?.('core started');
 		return { glue, memory: installed };
 	}
-	// Only a core that the host installed comes without a module.
-	const compiled = module as WebAssembly.Module;
-	const exports = glue.initSync(
-		build === 'threaded'
-			? { module: compiled, memory, thread_stack_size: THREAD_STACK_BYTES }
-			: { module: compiled },
+	const initSync = glue.initSync;
+	if (typeof initSync !== 'function')
+		throw new EngineError('E1402', `the ${build} engine core lacks initSync.`);
+	if (module === undefined)
+		throw new EngineError('E1402', `the ${build} engine core needs a WebAssembly module.`);
+	const exports = initSync(
+		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
 	);
 	step?.('core started');
 	return { glue, memory: memory ?? exports.memory };
