@@ -1373,8 +1373,8 @@ uint32_t null3d_setLightHero(uint32_t light, uint32_t object);
 uint32_t null3d_setLightValue(uint32_t light, uint32_t which);
 
 /**
- * Sets the number that each light created from now on starts with to the first call value, such
- * as the shadow cascades of the quality preset.
+ * Sets the number of each light that was given none of its own to the first call value, such as
+ * the shadow cascades of the quality preset. It reaches existing lights and later ones.
  */
 uint32_t null3d_setLightDefault(uint32_t which);
 
