@@ -519,12 +519,15 @@ export class Presenter {
 
 	/**
 	 * Records the first frame, and when the GPU has finished it, so the page learns when it reached
-	 * the screen. Its closure stays out of `draw`, which would otherwise allocate the closure's
-	 * variables on every frame until the browser optimizes it.
+	 * the screen. A frame that the GPU was lost with never did, so the next device's first frame
+	 * counts. Its closure stays out of `draw`, which would otherwise allocate the closure's variables
+	 * on every frame until the browser optimizes it.
 	 */
 	private markFirstFrame(drawMs: number): void {
 		this.record.markFirstFrame(drawMs, this.renderer.firstFramePipelines);
-		void this.renderer.finished().then(() => this.record.markFirstFrameDone());
+		void this.renderer.finished().then((alive) => {
+			if (alive) this.record.markFirstFrameDone();
+		});
 	}
 }
 

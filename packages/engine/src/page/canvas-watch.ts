@@ -143,6 +143,7 @@ export function watchCanvas(
 		ratioQuery.addEventListener('change', onRatioChange);
 	};
 	const onVisibility = () => {
+		Atomics.store(slots, Slot.Hidden, document.hidden ? 1 : 0);
 		if (!document.hidden) Atomics.add(slots, Slot.Resumes, 1);
 	};
 
@@ -159,6 +160,7 @@ export function watchCanvas(
 					observer.observe(canvas);
 					watchRatio();
 				}
+				Atomics.store(slots, Slot.Hidden, document.hidden ? 1 : 0);
 				document.addEventListener('visibilitychange', onVisibility);
 			} else {
 				observer.disconnect();

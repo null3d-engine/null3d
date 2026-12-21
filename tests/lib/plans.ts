@@ -3249,7 +3249,8 @@ export function soakPlan({
 						run: borrowedRun(manifestRun('scene', tier, mode.name), 'scene-after-gpu-loss'),
 					},
 					{
-						switches: [`gpu=${tier}`, 'preset=medium', mode.query, 'lose-gpu'],
+						// A loss in the first minute starts at the lowest quality tier, whose picture differs.
+						switches: [`gpu=${tier}`, 'preset=medium', mode.query, 'lose-gpu', 'tier=off'],
 						timeoutSeconds: 60,
 					},
 				),

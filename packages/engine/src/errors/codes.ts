@@ -327,7 +327,7 @@ const DOCS = {
 	E1302: {
 		title: 'GPU lost',
 		cause:
-			'The browser took the GPU away while the engine drew, for example after a driver reset or a GPU crash, and the engine could not carry on. No new GPU device started, or the GPU was lost more than twice within a minute. The engine stopped drawing.',
+			'The browser took the GPU away while the engine drew, for example after a driver reset or a GPU crash, and the engine could not carry on. No new GPU device started, or the GPU was lost again and again, also at the lowest quality level. The engine stopped drawing. The message says when the scene is too heavy for the GPU, and the `gpu` field of the error holds the cause and the figures.',
 		example: 'E1302: the render worker lost its GPU: the GPU device was lost.',
 	},
 	E1303: {

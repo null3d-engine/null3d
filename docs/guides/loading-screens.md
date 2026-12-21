@@ -324,6 +324,116 @@ A new scene, tab or model resets the loader. A change of scene in the same page 
 
 The browser tab itself is different. A hidden tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine. When the page comes back, the first frame follows ([A fast start](start-time.md) gives the numbers).
 
+## When the GPU goes away
+
+A driver reset, or a phone that needs its memory, can take the GPU away from a running game. The engine starts a new device and draws the scene again by itself. Until then the canvas shows nothing new, and on a phone that can take many seconds. `onGpuChange` tells the page and the sketch, each with a call of the same name:
+
+| The handler hears | What happened | What to do |
+| --- | --- | --- |
+| `'lost'` | The GPU went away. No frame draws from here on. | Save the game, stop the sound, and show a panel of the page's own |
+| `'ready'` | The GPU has finished the first frame after that. | Take the panel away, and start the sound again |
+
+Do all of the saving at `'lost'`, and do not wait for `'ready'`. It never comes when the GPU is gone for good: when no new device starts, or when the GPU is lost again and again, also at the lowest quality level. `engine.onFailure` then hears [E1302](../errors/E1302.md), and the `engine.onStop` handlers run. Only the page hears those two. So the page, or the app around it, shows the end, and it tells the sketch if the sketch needs to know:
+
+```ts
+// page.ts
+engine.onGpuChange((state) => {
+  panel.hidden = state === 'ready';
+});
+engine.onFailure((error) => {
+  if (error.code !== 'E1302') return;
+  engine.postToSketch('gpu-gone');            // the sketch never hears this by itself
+  panel.textContent =
+    error.gpu?.cause === 'too-heavy'
+      ? 'This device is not powerful enough for this scene.'
+      : 'The graphics stopped. Your game is saved. Please start it again.';
+});
+```
+
+```ts
+// sketch.ts
+export default defineSketch(({ engine, page }) => {
+  const game = { level: 1 };
+  engine.onGpuChange((state) => {
+    if (state === 'lost') page.post('save', game); // the page stores it
+  });
+  page.onMessage((name) => {
+    if (name === 'gpu-gone') console.log('the game ended at level', game.level);
+  });
+});
+```
+
+The sketch's `onUpdate` waits with the frames, and the first step after the wait counts a quarter of a second at most. So the game needs no pause of its own. Messages, timers and loads go on, and a change to the scene shows in the next frame. The sounds of [`@null3d/sound`](../api/sound.md#pauses-and-hidden-pages) fade out by themselves when the frames stop, and come back with them. Stop any other sound yourself.
+
+To test both steps, call `engine.simulateGpuLoss()`.
+
+When the pictures held for less than a minute, the engine starts the next device in [the lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), because a smaller picture often draws where the full one hangs. It does the same at the third loss within ten minutes. A preset that the player or the game fixed does not hold it back. The tier applies to this start only, and a fast computer leaves it after a few seconds. The engine stops and reports E1302:
+
+- at the third loss in a row without a picture that held for a minute
+- at the second loss, when the GPU finished no frame in the tier
+- at a further loss in the tier, when the GPU had worked on one frame for a second or longer
+- when the browser gives no new device.
+
+A loss while the page is hidden does not count, if a picture had shown before. The engine then waits with the new device until the player is back.
+
+### When the scene is too heavy for the device
+
+`error.gpu` at E1302 says why the engine ended, with figures from this device:
+
+| Field | What it holds |
+| --- | --- |
+| `cause` | `'too-heavy'` when the GPU was lost again after a start in the lowest tier, while it had worked on one frame for a second or longer. `'lost'` for any other end |
+| `losses` | How often the GPU was lost since the engine started |
+| `milliseconds` | The longest time that the GPU had a frame that it did not finish before the last loss. The frame's wait behind an earlier one is part of it. It is missing when the GPU had no such frame, or when the player was away |
+| `preset`, `renderScale` | What the engine drew with at the last loss |
+
+At `'too-heavy'`, say that this device cannot draw the scene, and offer a smaller scene or a way out. Some phone drivers take the GPU away when one frame works for too long. On the phones with an Adreno GPU that we measured, that happened at about two seconds. So a scene for weak phones has to stay well below that at the lowest tier.
+
+Do not start the engine again by itself at E1302, whatever the cause. The GPU has just failed several times, and Chrome can refuse a new device to a site for two minutes after two losses.
+
+The lowest tier can also end the losses and still draw too slowly to play. Then no error comes, because the engine does not know what rate your game needs. Count the frames in the sketch after a loss, and tell the page. Start the count once the new device has built its shaders, which `scene.warmUp()` waits for. Otherwise a fast device that builds for some seconds looks like a slow one. Start it again when the player comes back: the first frame after a pause or a hidden page has the step 0. Do not guess that from a long gap, as a weak device can need several seconds for each frame.
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+
+const SLOW_MS = 200;        // a longer frame cannot be played: five frames a second
+const WINDOW_MS = 10_000;   // how long to count
+
+export default defineSketch(({ engine, scene, page, quality }) => {
+  let count: { start: number; last: number; frames: number; slow: number } | undefined;
+  let changes = 0;
+  const begin = (now: number) => ({ start: now, last: now, frames: 0, slow: 0 });
+  engine.onGpuChange(async (state) => {
+    const change = ++changes;
+    count = undefined;
+    if (state !== 'ready') return;
+    await scene.warmUp();
+    if (change === changes) count = begin(performance.now());
+  });
+  return {
+    onUpdate(dt) {
+      if (!count) return;
+      const now = performance.now();
+      if (dt === 0) {
+        count = begin(now); // back from a pause or a hidden page
+        return;
+      }
+      const gap = now - count.last;
+      count.last = now;
+      count.frames++;
+      if (gap > SLOW_MS) count.slow++;
+      const time = now - count.start;
+      if (time < WINDOW_MS || count.frames < 2) return;
+      const tooFew = count.frames * SLOW_MS < time && count.slow * 2 > count.frames;
+      if (tooFew && quality.governor.lowest)
+        page.post('too-slow', {}); // the page shows its "not powerful enough" panel
+      count = begin(now);
+    },
+  };
+});
+```
+
 ## Small duties of the bar
 
 Show no determinate bar until its phase reports a value. A cached file can arrive at once, and the bar then fills at once, which is true. The bar never sits empty and then paints full in the same frame.

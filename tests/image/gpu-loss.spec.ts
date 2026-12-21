@@ -2,14 +2,25 @@
 // a failure, in every thread mode and on both GPU paths. When it never comes back, the engine gives
 // up, stops drawing and tells the page with E1302.
 import { expect, test } from '@playwright/test';
+import type { GpuLoss } from '../../packages/engine/src/shared/gpu-state.ts';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 interface LossResult {
 	tier: string;
 	code: string | null;
+	/** Why the engine ended, as its E1302 says. */
+	gpu?: Partial<GpuLoss>;
 	framesAfter?: number;
 	lostMidFrame?: boolean;
+	/** What the page heard, in order: the GPU's changes, the failure's code and the stop. */
+	heard: string[];
+	/** True when the device that replaced the lost one was lost with its first frame. */
+	lostFirst?: boolean;
+	/** The GPU's changes that the sketch heard, with its updates and the render scale by then. */
+	sketchHeard: { state: string; updates: number; scale: number }[];
+	/** The errors of the sketch's own handler, which throws at each change. */
+	sketchErrors: string[];
 	/** The frames drawn while the page sat in the back/forward cache, or null without it. */
 	cachedFrames?: number | null;
 	/** The pictures of each device, with the size of each step of its first and its newest one. */
@@ -29,6 +40,21 @@ interface MapResult {
 	error?: string;
 }
 
+/** Checks that the page and the sketch each heard one loss and the comeback, past a faulty handler. */
+function expectLostAndReady(result: LossResult): void {
+	expect(result.heard).toEqual(['lost', 'ready']);
+	expect(result.sketchHeard.map(({ state }) => state)).toEqual(['lost', 'ready']);
+	expect(result.sketchErrors).toHaveLength(2);
+}
+
+/** Checks the reason of an engine that got no new device: one loss says nothing about the scene. */
+function expectFirstLoss(result: LossResult): void {
+	const { milliseconds = 0, renderScale = 0, ...gpu } = result.gpu ?? {};
+	expect(gpu).toEqual({ cause: 'lost', losses: 1, preset: expect.any(String) });
+	expect(renderScale).toBeGreaterThan(0.34);
+	expect(milliseconds).toBeGreaterThanOrEqual(0);
+}
+
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const mode of ENGINE_MODES) {
 		test(`the engine draws on after a GPU loss on ${gpu}, ${mode.name}`, async ({ page }) => {
@@ -39,9 +65,46 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			expect(result.error).toBeUndefined();
 			expect(result.code).toBeNull();
 			expect(result.framesAfter ?? 0).toBeGreaterThan(0);
+			expectLostAndReady(result);
 		});
 	}
 }
+
+test('a GPU lost with its first frame is never called ready, and the lowest level losing its first frame too ends the engine', async ({
+	page,
+}) => {
+	await page.goto('gpu-loss.html?gpu=webgpu&threads=off&simulate&lose-first');
+	const result = await pageResult<LossResult>(page, 60_000);
+	expect(result.error).toBeUndefined();
+	expect(result.tier).toBe('webgpu');
+	expect(result.lostFirst).toBe(true);
+	// A loss in the first minute takes the lowest level (plan row 3), so the device that replaces
+	// the lost one starts there. That device got a frame and never finished one, and it started at
+	// the lowest level because of a loss, so the engine ends (plan row 4). Nobody ever hears
+	// `ready`, and short work gives the cause `lost`. A renderer lost again before `ready` says
+	// nothing, so the handlers hear no second `lost` (D-485).
+	expect(result.code).toBe('E1302');
+	expect(result.heard).toEqual(['lost', 'E1302', 'stop']);
+	expect(result.sketchHeard.map(({ state }) => state)).toEqual(['lost']);
+	expect(result.sketchErrors).toHaveLength(1);
+	const scales = result.sketchHeard.map(({ scale }) => scale);
+	expect(scales[0]).toBe(1);
+	expect(result.gpu?.cause).toBe('lost');
+	expect(result.gpu?.losses).toBe(2);
+	expect(result.gpu?.renderScale, scales.join(' ')).toBeLessThan(0.34);
+	expect(result.gpu?.milliseconds).toBeGreaterThanOrEqual(0);
+});
+
+test('a WebGPU device that nothing replaces ends the engine with E1302', async ({ page }) => {
+	await page.goto('gpu-loss.html?gpu=webgpu&threads=off&no-device');
+	const result = await pageResult<LossResult>(page, 30_000);
+	expect(result.error).toBeUndefined();
+	expect(result.tier).toBe('webgpu');
+	expect(result.code).toBe('E1302');
+	expect(result.heard).toEqual(['lost', 'E1302', 'stop']);
+	expect(result.sketchHeard.map(({ state }) => state)).toEqual(['lost']);
+	expectFirstLoss(result);
+});
 
 /** How often each size stands in the steps of a picture. */
 const countSizes = (steps: readonly string[]) => {
@@ -52,6 +115,8 @@ const countSizes = (steps: readonly string[]) => {
 
 // The first picture on a new device must be a normal one. A picture over the whole canvas takes a slow
 // phone's GPU for far longer than the asked size, and a picture that leaves a step out looks wrong.
+// The engine starts at its lowest quality tier after a loss in the first minute, which ?tier=off keeps
+// away here, so both pictures take the same steps.
 const WHOLE = '320x180';
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const [way, wayQuery] of [
@@ -66,7 +131,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 				page,
 			}) => {
 				await page.goto(
-					`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off${wayQuery}${scaleQuery}`,
+					`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off&tier=off${wayQuery}${scaleQuery}`,
 				);
 				const result = await pageResult<LossResult>(page, 60_000);
 				expect(result.error).toBeUndefined();
@@ -88,6 +153,31 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			});
 		}
 	}
+
+	test(`the first picture after a GPU loss is at the lowest quality tier on ${gpu}`, async ({
+		page,
+	}) => {
+		await page.goto(`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off`);
+		const result = await pageResult<LossResult>(page, 60_000);
+		expect(result.error).toBeUndefined();
+		expect(result.code).toBeNull();
+		expect(result.pictures).toHaveLength(2);
+		const [old, renewed] = result.pictures ?? [];
+		const whole = (steps: readonly string[] = []) => countSizes(steps).get(WHOLE) ?? 0;
+		const shown = `normal: ${old?.last.join(' ')}; first: ${renewed?.first.join(' ')}`;
+		console.log(`${gpu}, the lowest tier: ${shown}`);
+		// The lowest tier takes the render scale to a third, so the scene's first step of the new
+		// device fills a third of the canvas, where the old device's filled the whole canvas. The
+		// later steps follow the scene that the frame draws. The mip levels of the canvas-size copy
+		// that WebGPU makes in every picture keep their sizes whatever the render scale, so they
+		// are not read here.
+		expect(whole(renewed?.first), shown).toBeLessThan(whole(old?.last));
+		const first = renewed?.first ?? [];
+		const width = (step: string | undefined) => Number.parseFloat(step ?? '') / 320;
+		expect(width(old?.last?.[0]), shown).toBeGreaterThan(0.99);
+		expect(width(first[0]), shown).toBeGreaterThan(0.3);
+		expect(width(first[0]), shown).toBeLessThan(0.34);
+	});
 }
 
 for (const query of ['threads=off', 'render=main']) {
@@ -97,6 +187,9 @@ for (const query of ['threads=off', 'render=main']) {
 		expect(result.error).toBeUndefined();
 		expect(result.tier).toBe('webgl2');
 		expect(result.code).toBe('E1302');
+		expect(result.heard).toEqual(['lost', 'E1302', 'stop']);
+		expect(result.sketchHeard.map(({ state }) => state)).toEqual(['lost']);
+		expectFirstLoss(result);
 	});
 }
 
@@ -165,4 +258,5 @@ test('the engine draws on after a WebGL2 context loss in the middle of a frame',
 	expect(result.lostMidFrame).toBe(true);
 	expect(result.code).toBeNull();
 	expect(result.framesAfter ?? 0).toBeGreaterThan(0);
+	expectLostAndReady(result);
 });

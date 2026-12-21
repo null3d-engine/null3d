@@ -124,7 +124,7 @@ class WebGL2Renderer implements Renderer {
 		return Promise.resolve(undefined);
 	}
 
-	finished(): Promise<void> {
+	finished(): Promise<boolean> {
 		return contextFinished(this.gl);
 	}
 
@@ -308,7 +308,7 @@ class WebGL2SceneRenderer implements Renderer {
 		return Promise.resolve(undefined);
 	}
 
-	finished(): Promise<void> {
+	finished(): Promise<boolean> {
 		return contextFinished(this.gl);
 	}
 
