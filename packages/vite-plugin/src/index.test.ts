@@ -914,7 +914,7 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 				'b.bin': 'b'.repeat(8192),
 				'b.png': 'p'.repeat(8192),
 			});
-			/** The references that the bundler gave each file in one build, its worker builds included. */
+			/** The references that the bundler gave each file, in the page build or in the worker builds. */
 			type References = Map<string, string[]>;
 			// A plugin that notes the references to emitted files that the modules hold, by file. With
 			// `shift`, it first emits one more file, which it takes out of the bundle again, so the
@@ -952,14 +952,17 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 			};
 			// A relative base makes each address an expression, which a source map names.
 			const built = async (shift: boolean) => {
-				const references: References = new Map();
+				const references: Record<'page' | 'worker', References> = {
+					page: new Map(),
+					worker: new Map(),
+				};
 				await build({
 					root,
 					logLevel: 'silent',
 					configFile: false,
 					base: './',
-					plugins: [numbering(shift, references), null3d()],
-					worker: { plugins: () => [numbering(shift, references)] },
+					plugins: [numbering(shift, references.page), null3d()],
+					worker: { plugins: () => [numbering(shift, references.worker)] },
 					build: { sourcemap },
 				});
 				const out = join(root, 'dist');
@@ -973,11 +976,16 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 			};
 			const { files: first, references: before } = await built(false);
 			const { files: second, references: after } = await built(true);
-			// The two builds gave at least one file other references, or the test would show nothing.
-			expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-			expect(
-				[...before].filter(([name, references]) => after.get(name)?.join() !== references.join()),
-			).not.toEqual([]);
+			// The page build and the worker build each gave at least one file other references, or the
+			// test would show nothing for that build.
+			for (const which of ['page', 'worker'] as const) {
+				const [was, now] = [before[which], after[which]];
+				expect([which, [...now.keys()].sort()]).toEqual([which, [...was.keys()].sort()]);
+				expect([
+					which,
+					[...was].some(([name, references]) => now.get(name)?.join() !== references.join()),
+				]).toEqual([which, true]);
+			}
 			expect([...second.keys()].sort()).toEqual([...first.keys()].sort());
 			expect(
 				[...first].filter(([name, text]) => second.get(name) !== text).map(([name]) => name),
