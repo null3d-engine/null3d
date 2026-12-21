@@ -6,14 +6,22 @@
 // resolve's jitter. ?taa=0 runs without the resolve. ?pitch=1 drags the camera's tilt in place of
 // its heading, and ?scale= sets the render scale.
 import { createEngine } from '@null3d/engine';
-import { run, toBase64 } from './lib/result';
+import {
+	JITTER_CYCLE,
+	nextSettleAsk,
+	recordSettle,
+	settleComplete,
+	settleNote,
+	startSettle,
+} from '../lib/taa-settle';
+import { progress, run, toBase64 } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const MODE = params.get('mode') ?? 'motion';
 const ON = params.get('taa') !== '0';
 
-/** The frames in one cycle of the resolve's jitter, whose offsets then repeat. */
-const JITTER_CYCLE = 8;
+/** The time the page allows itself, which ends before the spec stops waiting for its result. */
+const PAGE_WAIT_MS = 110_000;
 
 /** The floor's region of the frame, as shares of its width and height. */
 const FLOOR = [0.2, 0.8, 0.4, 0.85] as const;
@@ -56,6 +64,7 @@ function hash(pixels: Uint8Array): string {
 }
 
 run('taa-motion', async () => {
+	const deadline = performance.now() + PAGE_WAIT_MS;
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const heard: number[] = [];
@@ -80,7 +89,6 @@ run('taa-motion', async () => {
 	});
 	await engine.firstFrame;
 	await engine.presetChecked;
-	const deadline = performance.now() + 120_000;
 	/** Waits until the sketch has drawn frame `frame`. */
 	const waitFrame = async (frame: number): Promise<void> => {
 		while ((heard.at(-1) ?? 0) < frame) {
@@ -110,26 +118,33 @@ run('taa-motion', async () => {
 		const second = await shot(70);
 		// Each frame of a still view holds its own jitter offset, so the mean of one frame for each
 		// offset gives the settled view. A slow machine draws some frames and skips others, so each
-		// capture aims at a frame whose offset is still missing: `late` is how far the capture before
-		// it came behind the frame that it asked for.
+		// capture asks for a frame after the frames already drawn, whose offset is still missing:
+		// the sketch must reach that frame, so the moment of the capture no longer chooses the
+		// offset. The predicted lead repeats the pattern of the leads before it, so a lead that
+		// changes between captures still aims at a missing offset.
+		const view = startSettle(second.frame);
 		const settled = new Float32Array(second.luma.length);
-		const offsets = new Set<number>();
-		const take = ({ frame, luma }: { frame: number; luma: Float32Array }) => {
-			if (offsets.has(frame % JITTER_CYCLE)) return;
-			offsets.add(frame % JITTER_CYCLE);
+		/** Adds one captured frame's luma to the mean over the jitter cycle. */
+		const addLuma = (luma: Float32Array) => {
 			for (let i = 0; i < settled.length; i++)
 				settled[i] = (settled[i] as number) + (luma[i] as number) / JITTER_CYCLE;
 		};
-		take(second);
-		let last = second.frame;
-		let late = 0;
-		while (offsets.size < JITTER_CYCLE) {
-			let asked = last + 1;
-			while (offsets.has((asked + late) % JITTER_CYCLE)) asked++;
-			const next = await shot(asked);
-			take(next);
-			last = next.frame;
-			late = next.frame - asked;
+		addLuma(second.luma);
+		while (!settleComplete(view)) {
+			if (performance.now() > deadline)
+				throw new Error(`taa settle stopped: ${settleNote(view)}: the page's time limit passed`);
+			const asked = nextSettleAsk(view, heard.at(-1));
+			progress(`taa settle: asking ${settleNote(view, asked)}`);
+			let next: { frame: number; luma: Float32Array; pixels: Uint8Array };
+			try {
+				next = await shot(asked);
+			} catch (error) {
+				throw new Error(
+					`taa settle stopped: ${settleNote(view, asked)}: ${(error as Error).message}`,
+				);
+			}
+			if (recordSettle(view, asked, next.frame)) addLuma(next.luma);
+			progress(`taa settle: ${settleNote(view, asked)}`);
 		}
 		await engine.destroy();
 		return {
