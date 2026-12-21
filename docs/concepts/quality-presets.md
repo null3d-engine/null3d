@@ -112,7 +112,7 @@ Device hints only suggest a preset. A laptop with a weak GPU and a desktop with 
 2. The engine draws the first frame, with every pipeline built, and play starts: the sketch's `onUpdate`, its input and its animations run as usual.
 3. The engine waits for the scene to settle: nothing loads, uploads or builds for a short quiet time. It then warms the settled scene up for about 3 seconds, so the setup's own slow frames and the first frames after it never fall inside a measurement. Then it measures a sustained window of two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
 
-   A scene that cannot settle, because named work failed or a texture stalled, ends the check in that wait, with no result.
+   Named work that fails, or a texture stall, ends the check in that wait, with no result. Such a scene never settles for the page, and `engine.settled` rejects.
 4. When that rate misses the target, the engine lowers the preset by one step, waits for the new preset's first frame, and measures the same sustained window again. A check lowers at most one step from the preset that it started with, so one check never falls from High to Low. When the lighter preset does not gain at least 10% more frames per second, the step cost picture quality for no gain: the engine takes it back, and stops lowering for this start. A step that gains that much is kept.
 
    The sketch's `quality.onChange` handlers hear of each lighter preset in the next frame. A setting that the sketch changed with `quality.set` keeps its value on the lighter preset. Every other setting takes the lighter preset's value, the anti-aliasing mode and the shadow sizes too, so the check measures what a start at that preset draws. Only `gpuOcclusion` keeps the value that the engine started with.
@@ -223,7 +223,7 @@ The calibration runs once the scene stands whole, for 10 seconds at most, and en
 
 The card of the calibration shows only while it measures. Before that, the game's own loading screen is up. A scene that never settles plays at the device's preset, and then neither `engine.settled` nor `engine.presetChecked` resolves.
 
-A [texture stall](../errors/E1109.md), or named work that fails ([E1448](../errors/E1448.md)), ends the wait, and the next start tries again. While the calibration measures, `engine.swapScene` throws [E1427](../errors/E1427.md), as during a preset check.
+A [texture stall](../errors/E1109.md), or named work that fails ([E1448](../errors/E1448.md)), ends the wait, and the next start tries again. After a stall, the engine can find the scene settled once memory frees, and a calibration that the game starts then measures it. `engine.settled` stays rejected. While the calibration measures, `engine.swapScene` throws [E1427](../errors/E1427.md), as during a preset check.
 
 1. It starts at the preset that the device's hints give: Low on a phone, Medium on a tablet, High on a desktop.
 2. It warms the settled scene up for 1 second, and measures the frame rate for 1 second, with the [target](#the-target-frame-rate) and the passing share of the preset check.

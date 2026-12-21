@@ -1927,8 +1927,8 @@ export class SketchRunner {
 	 * is. It goes on from the rounds that an earlier start measured before its check ended, when the
 	 * page gives them. While the engine runs, the page hears of each lowering with the rounds so
 	 * far, and that the check ended, with its result when it measured one. A scene whose settling
-	 * failed never settles, so a check that has not measured yet ends then with no result. Resolves
-	 * with true when it measured.
+	 * failed never settles for the page, so a check that has not measured yet ends then with no
+	 * result. Resolves with true when it measured.
 	 */
 	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
 		let check: PresetCheck | undefined;
