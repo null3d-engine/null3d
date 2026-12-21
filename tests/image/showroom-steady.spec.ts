@@ -145,6 +145,31 @@ test('the showroom floor holds still on a still camera', async ({ page, context 
 	// opening view for three seconds, so the press lands on that view.
 	await page.keyboard.press('c');
 	await page.waitForTimeout(600);
+	// The demo's loading card covers the canvas until the scene settles, then fades out. Its dark
+	// glass moves the floor's mean by several levels, so a capture that spans its leaving reads the
+	// card's change as the floor's swing. Wait for the card to leave the page, and for one composed
+	// frame after it.
+	await page.waitForFunction(
+		() => {
+			const { document } = globalThis as unknown as {
+				document: { querySelector(selector: string): { textContent: string | null } | null };
+			};
+			const failure = document.querySelector('.loader--error')?.textContent;
+			if (failure) throw new Error(`the showroom did not settle: ${failure}`);
+			return document.querySelector('.loader') === null;
+		},
+		null,
+		{ timeout: Math.max(1, readyBy - Date.now()) },
+	);
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				const { requestAnimationFrame } = globalThis as unknown as {
+					requestAnimationFrame(callback: () => void): number;
+				};
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+			}),
+	);
 	// A still image of a stopped engine would pass every check below, so the run records the sketch's
 	// frame before and after and requires it to have moved.
 	const frameOf = () =>
