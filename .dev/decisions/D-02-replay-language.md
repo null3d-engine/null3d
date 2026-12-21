@@ -75,7 +75,8 @@ trait for each GPU operation.
 A C++ session beside the shared Dawn bridge implements the bridge through a thin C ABI. It owns the
 Dawn objects and the open encoder or pass, and shares objects with the existing JavaScript wrappers.
 Pipeline construction and shader selection stay in TypeScript behind synchronous callbacks. The
-native generator bodies are in Rust and the C++ bridge, as the section below records.
+native generator bodies are in the C++ WebGPU bridge of the native host, as the section below
+records.
 
 The web build keeps its TypeScript replay loop and browser workarounds. The native adapter loads
 only when the host advertises the replay hook, and a switch keeps the TypeScript backend for parity
@@ -84,7 +85,8 @@ work items are in [the native port plan](../native-port.md).
 
 ### Generator bodies
 
-Native hosts run the replay generator bodies in the C++ WebGPU bridge, not in TypeScript. These
+Native hosts run the replay generator bodies in the C++ WebGPU bridge, not in TypeScript and not in
+the Rust replay crate. These
 bodies are the mipmap chain, the copy into an image, the reflection probe filter and the sky map
 stages. The web and WebGL2 paths keep their TypeScript bodies.
 

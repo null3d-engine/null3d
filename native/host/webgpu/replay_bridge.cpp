@@ -2716,8 +2716,7 @@ int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 	if (!FormatFromCode(found->second.format, canvas_format_, &format))
 		return Fail("the texture has an unknown format");
 	auto mip = generator_mip_pipelines_.find(format);
-	const bool ready = mip != generator_mip_pipelines_.end() && mip->second != nullptr;
-	if (!ready) {
+	if (mip == generator_mip_pipelines_.end()) {
 		const uint32_t operands[2] = {texture, layer};
 		if (generator_setup_callback_) {
 			std::string setup_error;
@@ -2737,7 +2736,7 @@ int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 				return 0;
 			}
 			mip = generator_mip_pipelines_.find(format);
-			if (mip == generator_mip_pipelines_.end() || !mip->second) {
+			if (mip == generator_mip_pipelines_.end()) {
 				return Fail(
 					std::string("the mip generator pipeline for format ") +
 					TextureFormatString(format) + " is not registered");
@@ -2752,6 +2751,8 @@ int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 				TextureFormatString(format) + " is not registered");
 		}
 	}
+	// An entry with no pipeline means the mip shader is absent, which leaves the levels as they are.
+	if (!mip->second) return 0;
 	std::string local_error;
 	if (!NativeGenerateMipmaps(texture, layer, 0, &local_error)) return Fail(local_error);
 	return 0;
@@ -2785,7 +2786,13 @@ bool ReplaySession::NativeGenerateMipmaps(
 		return false;
 	}
 	auto piped = generator_mip_pipelines_.find(format);
-	if (piped == generator_mip_pipelines_.end() || !piped->second) return true;
+	if (piped == generator_mip_pipelines_.end()) {
+		if (error != nullptr)
+			*error = std::string("the mip generator pipeline for format ") +
+				TextureFormatString(format) + " is not registered";
+		return false;
+	}
+	if (!piped->second) return true;
 	const std::shared_ptr<RenderPipeline> pipeline = piped->second;
 	if (!generator_mip_sampler_) {
 		SamplerDesc sampler;
@@ -2904,6 +2911,12 @@ bool ReplaySession::NativeCopyIntoImage(const uint32_t* operands, std::string* e
 	if (piped == generator_scale_pipelines_.end() || !piped->second) {
 		if (error != nullptr)
 			*error = std::string("the copy-into-image scale pipeline for format ") +
+				TextureFormatString(format) + " is not registered";
+		return false;
+	}
+	if (generator_mip_pipelines_.find(format) == generator_mip_pipelines_.end()) {
+		if (error != nullptr)
+			*error = std::string("the mip generator pipeline for format ") +
 				TextureFormatString(format) + " is not registered";
 		return false;
 	}
@@ -3089,7 +3102,8 @@ int32_t ReplaySession::CopyIntoImage(const uint32_t* operands, uint32_t length) 
 		if (!FormatFromCode(dest->second.format, canvas_format_, &format))
 			return Fail("the destination texture has an unknown format");
 		auto scale = generator_scale_pipelines_.find(format);
-		const bool ready = scale != generator_scale_pipelines_.end() && scale->second;
+		const bool ready = scale != generator_scale_pipelines_.end() && scale->second &&
+			generator_mip_pipelines_.find(format) != generator_mip_pipelines_.end();
 		if (!ready) {
 			if (generator_setup_callback_) {
 				std::string setup_error;
@@ -3111,6 +3125,11 @@ int32_t ReplaySession::CopyIntoImage(const uint32_t* operands, uint32_t length) 
 				if (scale == generator_scale_pipelines_.end() || !scale->second) {
 					return Fail(
 						std::string("the copy-into-image scale pipeline for format ") +
+						TextureFormatString(format) + " is not registered");
+				}
+				if (generator_mip_pipelines_.find(format) == generator_mip_pipelines_.end()) {
+					return Fail(
+						std::string("the mip generator pipeline for format ") +
 						TextureFormatString(format) + " is not registered");
 				}
 			} else if (generator_callback_) {

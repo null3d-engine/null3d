@@ -1527,17 +1527,19 @@ and resource ownership into Rust:
 - A C++ `ReplaySession` beside the Dawn bridge implements that trait through a thin C ABI. It keeps
   the draw-list id tables of WebGPU objects and the open encoder or pass, and shares objects with the
   existing JavaScript wrappers through their C++ owners.
-- Pipeline construction, custom and joined shaders, and the environment, probe and texture
-  generator bodies stay in TypeScript behind synchronous callbacks. Measurements decide whether
-  they move into Rust later. The TypeScript adapter loads only when the native host advertises the
-  replay hook, and a switch keeps the TypeScript backend for parity runs and rollback.
+- Pipeline construction and custom and joined shaders stay in TypeScript behind synchronous
+  callbacks. The environment, probe and texture generator bodies run in the C++ WebGPU bridge of
+  the native host; the host registers their pipelines and first-use resources once, and custom or
+  unknown generators stay on the TypeScript callback path. The TypeScript adapter loads only when
+  the native host advertises the replay hook, and a switch keeps the TypeScript backend for parity
+  runs and rollback.
 - Web replay code, browser workarounds and the web start and glTF-worker size budgets stay
   unchanged.
 
 The first work item covers the Rust crate and its tests against recorded draw lists. Later items
 add the C++ session and C ABI, the host hook and lazy TypeScript adapter, then timers, readbacks,
 capture and counters. A measurement of replay CPU and frame time on a phone decides whether
-pipeline and generator bodies need to move as well.
+pipeline construction needs to move as well.
 
 
 ## 8. Tests and devices

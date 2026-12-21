@@ -611,6 +611,37 @@ describe('NativeWebGPUBackend', () => {
 		encoder.beginRenderPass = original;
 	});
 
+	it('registers the mip pipeline for mipmaps and copy-into-image', () => {
+		const session = new FakeSession();
+		session.textures.set(1, fakeTexture(16, 16, 'rgba8unorm', 3) as unknown as GPUTexture);
+		session.textures.set(2, fakeTexture(8, 8, 'rgba16float', 3) as unknown as GPUTexture);
+		const { backend } = createBackend(session);
+		const holder = backend as unknown as {
+			mipPipeline: (format: GPUTextureFormat) => GPURenderPipeline | undefined;
+			scalePipeline: (format: GPUTextureFormat) => GPURenderPipeline | undefined;
+		};
+		const mip = {} as GPURenderPipeline;
+		const scale = {} as GPURenderPipeline;
+		holder.mipPipeline = () => mip;
+		holder.scalePipeline = () => scale;
+		expect(session.callbacks.generatorSetup?.(G.OP_GENERATE_MIPMAPS, [1, 0])).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba8unorm')).toBe(mip);
+		expect(session.callbacks.generatorSetup?.(G.OP_COPY_INTO_IMAGE, [1, 0, 2, 0, 8, 3])).toBe(true);
+		expect(session.generatorPipelines.get('1:rgba16float')).toBe(scale);
+		expect(session.generatorPipelines.has('0:rgba16float')).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba16float')).toBe(mip);
+		// An absent mip shader registers a null entry so the session skips the levels.
+		holder.mipPipeline = () => undefined;
+		expect(session.callbacks.generatorSetup?.(G.OP_GENERATE_MIPMAPS, [1, 0])).toBe(true);
+		expect(session.generatorPipelines.has('0:rgba8unorm')).toBe(true);
+		expect(session.generatorPipelines.get('0:rgba8unorm')).toBeNull();
+		// A missing scale shader keeps copy-into-image on the JS callback path.
+		holder.scalePipeline = () => undefined;
+		expect(session.callbacks.generatorSetup?.(G.OP_COPY_INTO_IMAGE, [1, 0, 2, 0, 8, 3])).toBe(
+			false,
+		);
+	});
+
 	it('keeps custom and unknown generators on the JS callback path', () => {
 		const session = new FakeSession();
 		const { backend } = createBackend(session);

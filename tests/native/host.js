@@ -2980,6 +2980,7 @@ async function runGpuReplayTests(hooks, device) {
 	const OP_CREATE_BIND_GROUP = 9;
 	const OP_UPLOAD_IMAGE = 14;
 	const OP_GENERATE_MIPMAPS = 15;
+	const OP_PROBE_FILTER = 56;
 	const OP_BEGIN_RENDER_PASS = 16;
 	const OP_SET_PIPELINE = 17;
 	const OP_SET_BIND_GROUP = 18;
@@ -3285,6 +3286,91 @@ fn fs_main() -> @location(0) vec4<f32> {
 		'a fallback setup registered generator handles',
 	);
 	fallbackSession.destroy();
+
+	// A setup callback that claims a command without registering its handle fails clearly.
+	const missingSession = replay.create(device, null, 'rgba8unorm');
+	missingSession.setCallbacks({
+		generatorSetup() {
+			return true;
+		},
+		generator() {},
+	});
+	const missingList = [];
+	add(missingList, OP_CREATE_TEXTURE, [32, 2, 2, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(missingList, OP_GENERATE_MIPMAPS, [32, 0]);
+	add(missingList, OP_SUBMIT, []);
+	expectThrows(
+		() =>
+			missingSession.execute(
+				Uint32Array.from(missingList),
+				0,
+				missingList.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		'not registered',
+	);
+	check(
+		missingSession.generatorSetupCalls() === 1,
+		'the missing-handle setup was not counted once',
+	);
+	missingSession.destroy();
+
+	// A probe filter whose setup declines reaches the generator callback; an empty setup fails.
+	const probeSeen = { setup: 0, generator: 0 };
+	const probeSession = replay.create(device, null, 'rgba8unorm');
+	probeSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				probeSeen.setup++;
+				return false;
+			}
+			return true;
+		},
+		generator(op) {
+			if (op === OP_PROBE_FILTER) probeSeen.generator++;
+		},
+	});
+	const probeList = [];
+	add(probeList, OP_PROBE_FILTER, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+	add(probeList, OP_SUBMIT, []);
+	probeSession.execute(
+		Uint32Array.from(probeList),
+		0,
+		probeList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		probeSeen.setup === 1 && probeSeen.generator === 1,
+		'a probe filter setup fallback did not reach the generator callback',
+	);
+	probeSession.destroy();
+	const emptyProbeSession = replay.create(device, null, 'rgba8unorm');
+	emptyProbeSession.setCallbacks({
+		generatorSetup() {
+			return true;
+		},
+		generator() {},
+	});
+	expectThrows(
+		() =>
+			emptyProbeSession.execute(
+				Uint32Array.from(probeList),
+				0,
+				probeList.length,
+				new ArrayBuffer(0),
+				new ArrayBuffer(32),
+				true,
+				false,
+			),
+		'registered no draws',
+	);
+	emptyProbeSession.destroy();
 
 	// A new image on the same id drops the decoded copy so the resolver runs again.
 	const imageCacheSession = replay.create(device, null, 'rgba8unorm');

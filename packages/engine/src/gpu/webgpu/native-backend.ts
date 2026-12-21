@@ -279,9 +279,12 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		switch (op) {
 			case G.OP_GENERATE_MIPMAPS: {
 				const texture = this.cachedTexture(operands[0] as number);
-				const pipeline = this.mipPipeline(texture.format);
-				if (!pipeline) return false;
-				this.session.setGeneratorPipeline(0, texture.format, pipeline);
+				// A missing mip shader leaves the levels as they are, as the TypeScript body does.
+				this.session.setGeneratorPipeline(
+					0,
+					texture.format,
+					this.mipPipeline(texture.format) ?? null,
+				);
 				return true;
 			}
 			case G.OP_COPY_INTO_IMAGE: {
@@ -289,8 +292,8 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 				const pipeline = this.scalePipeline(dest.format);
 				if (!pipeline) return false;
 				this.session.setGeneratorPipeline(1, dest.format, pipeline);
-				const mips = this.mipPipeline(dest.format);
-				if (mips) this.session.setGeneratorPipeline(0, dest.format, mips);
+				// The copy also builds the destination's mip levels when its shader exists.
+				this.session.setGeneratorPipeline(0, dest.format, this.mipPipeline(dest.format) ?? null);
 				return true;
 			}
 			case G.OP_SKY_MAP_STEP: {
