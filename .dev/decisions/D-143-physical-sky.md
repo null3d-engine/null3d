@@ -91,6 +91,47 @@ The `physical-sky` timing plan ran on a Mac (Apple M5 Max, Chrome 155, 120 Hz) a
 - The allocation check (`bun run bench:allocation --atmosphere`, also with `--atmosphere-environment`, and on WebGL2) passes: no allocation per frame in the sketch worker or the render worker.
 - Download sizes are under Consequences.
 
+### The analytic stand-in's cached light
+
+`scene.setBackground` runs every frame. A live scene moves its clock every frame, so its clouds
+drift. With `physicalSky` off (Low), `update_sky` ran `analytic_stand_in` on every call. That
+worked out the physical sky's mean light from its sun and moon over 108 directions
+(`AirModel::mean_luminance`).
+
+It then matched the analytic sky's mean light, with its cloud noise, to that light. The air march
+was most of the cost on the web core and on the native library.
+
+The stand-in now keeps the physical mean light. Its key is the air, the height the sky is seen
+from, and the sun's and moon's directions and strengths. A clock change alone reuses that light.
+
+The sky and its analytic mean luminance still follow every atmosphere change. A repeated atmosphere
+reuses the whole result. A change to any key value takes a new march.
+
+The camera is not an input to the stand-in. The physical sky's tables and the sky maps keep
+following its height. A new renderer's settings start with no cache.
+
+Unit tests in `physical_sky_light.rs` compare cached and direct results for every atmosphere change.
+They also count the marches. `tests/physical_sky.rs` checks repeated skies, a clock change, a preset
+change to the physical sky and back, a camera move and fresh settings.
+
+Figures:
+
+- Node's V8 on the built single web core: 7 x 500 `setBackgroundSource` calls with Creek's
+  background values and a new time each call. The median was 0.091 ms a call before and 0.010 ms
+  after. With a still time: 0.088 ms before and 0.00013 ms after. With `physicalSky` on: 0.000049 ms
+  in both builds.
+- Chrome, production web build, M5 Max, Creek at Low. `setBackgroundSource` took 0.106 ms a frame
+  before and 0.018 ms after. The core self time inside `onUpdate` fell from 0.117 to 0.029 ms a
+  frame. The update phase median fell from 0.190 to 0.105 ms a frame. Core self time fell from
+  0.365 to 0.248 ms a frame. High (physical sky) is unchanged.
+- Pixel 9 native app, 15 s steady probe, interleaved in time, three sessions each side. Matched
+  stock and cached builds came from the same branch. Low CPU median fell from 12.25 to 11.20 ms a
+  frame (-1.05). Update phase median fell from 2.59 to 1.66 ms (-0.93). Its mean fell from 3.03 to
+  2.20 ms (-0.83). Replay is unchanged (6.96 to 6.96 ms). Frame median is 64.75 to 64.47 ms. Draws,
+  triangles and probe results are equal. High CPU median is 14.46 to 14.77 ms. Its mean is 14.61 to
+  15.33 ms, with one session in a slower device clock state. That lies within the device's session
+  spread. The cache is not used with the physical sky on.
+
 ## Decision
 
 - `scene.setBackground({ atmosphere })` draws the physical sky from Hillaire's three tables.
