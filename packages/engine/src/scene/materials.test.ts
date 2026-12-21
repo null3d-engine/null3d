@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -877,39 +877,6 @@ describe('Material.set', () => {
 		expect(intensity()).toBe(1);
 		material.writeUniform('lightMapIntensity', 0.5);
 		expect(intensity()).toBe(0.125);
-	});
-
-	test('warns once per material of a light map strength that half precision cannot keep', () => {
-		const warnings: string[] = [];
-		const warn = spyOn(console, 'warn').mockImplementation((text: string) => {
-			warnings.push(text);
-		});
-		try {
-			const { materials } = fakeCore();
-			const scaled = { handle: 5, uvSet: 0, bakeScale: 0.0001 } as unknown as Texture;
-			// 0.0001 times 1 keeps its value at half precision, and 0 turns the light map off.
-			const material = materials.standard({ lightMap: scaled });
-			material.setUniform('lightMapIntensity', 0);
-			expect(warnings).toEqual([]);
-			material.setUniform('lightMapIntensity', 0.5);
-			material.setUniform('lightMapIntensity', 0.25);
-			expect(warnings).toEqual([
-				"materials.standard.setUniform() gave a light map a strength of 0.00005: its lightMapIntensity times the bake's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.",
-			]);
-			materials.standard({ lightMap: scaled, lightMapIntensity: 0.1 });
-			expect(warnings).toHaveLength(2);
-			expect(warnings[1]).toStartWith('materials.standard() gave a light map a strength of ');
-			// A strength above half precision's largest value reads as that value.
-			const bright = { handle: 6, uvSet: 0, bakeScale: 4 } as unknown as Texture;
-			materials.standard({ lightMap: bright, lightMapIntensity: 16000 });
-			expect(warnings).toHaveLength(2);
-			materials.standard({ lightMap: bright, lightMapIntensity: 20000 });
-			expect(warnings[2]).toBe(
-				"materials.standard() gave a light map a strength of 80000: its lightMapIntensity times the bake's scale. Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.",
-			);
-		} finally {
-			warn.mockRestore();
-		}
 	});
 
 	test('a light map direction needs the light map, and its placement and decode wait for one', () => {

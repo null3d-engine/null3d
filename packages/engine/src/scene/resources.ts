@@ -3503,9 +3503,7 @@ function writeValues(
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
 			scaled.lightMapIntensity[0] = value;
-			const strength = value * scaled.bakeScale;
-			if (DEV) warnLightMapStrength(strength, id, call);
-			numbers[0] = strength;
+			numbers[0] = value * scaled.bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 			numbers[0] = scaled.bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
@@ -3881,7 +3879,6 @@ function sendOneNumber(
 		const numbers = core.callValues();
 		scaled.lightMapIntensity[0] = numbers[0] as number;
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
-		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE) {
 		const numbers = core.callValues();
@@ -3941,35 +3938,6 @@ interface BakeScaled {
 	readonly bakeScale: number;
 	readonly lightMapIntensity: Float64Array;
 	readonly lightMapMinRadiance: Float64Array;
-}
-
-/**
- * The smallest value that half precision keeps: WebGL2 shaders on some drivers keep the floats of a
- * struct at half precision, read a smaller value as 0 and a larger one as the largest (hard rule
- * 23).
- */
-const HALF_SMALLEST = 2 ** -14;
-/** The largest value that half precision keeps. */
-const HALF_LARGEST = 65504;
-
-/** The materials whose light map strength a development build warned of, by id. */
-const strengthWarned = new Set<number>();
-
-/**
- * Warns once per material, in a development build, of a light map strength that half precision
- * cannot keep: the intensity times the bake's scale, above 0 and outside half precision's range.
- */
-function warnLightMapStrength(strength: number, id: number, call: string): void {
-	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= HALF_LARGEST)) return;
-	if (strengthWarned.has(id)) return;
-	strengthWarned.add(id);
-	const fault =
-		strength < HALF_SMALLEST
-			? 'Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.'
-			: 'Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.';
-	console.warn(
-		`${call}() gave a light map a strength of ${strength}: its lightMapIntensity times the bake's scale. ${fault}`,
-	);
 }
 
 /** Sets material `id`'s color `param` to a linear color. */
@@ -5128,9 +5096,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const bakeScale = next.lightMap?.bakeScale ?? 1;
 		if (bakeScale !== this.bakeScale) {
 			this.bakeScale = bakeScale;
-			const strength = (this.lightMapIntensity[0] as number) * bakeScale;
-			if (DEV) warnLightMapStrength(strength, id, call);
-			core.callValues()[0] = strength;
+			core.callValues()[0] = (this.lightMapIntensity[0] as number) * bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 			// The least radiance keeps its own units, so the row takes it divided by the new scale.
 			core.callValues()[0] =
@@ -5359,7 +5325,6 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		const call = `${this.call.replace(/\.set$/, '')}.destroy`;
 		core.check(core.glue.destroyMaterial(this.id), call, undefined, true);
-		if (DEV) strengthWarned.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
 		this.noteLighting();

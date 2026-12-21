@@ -137,6 +137,8 @@ In a scene in real units, the nits go in `emissiveIntensity`. `docs/concepts/col
 
 The WebGL2 build splits each struct into plain values. The shader crate's build test fails on a local, parameter or result of a struct type in a built GLSL shader. So emissive light does not stop at 65504, and `docs/concepts/lighting.md` names it as the way to white above EV100 15.7.
 
+The development warning for a light map strength outside half precision's range predates this record. It rested on the same struct fault, so the split made it untrue, and it is gone.
+
 `specularColor` follows `KHR_materials_specular`: any number from 0 to the largest 32-bit float. Creation, `set`, `setUniform` and a track take the same range.
 
 A `vec3f` uniform takes a hex color, or an array of any three finite numbers, negative ones included. A uniform need not be a color, such as a direction of [-1, 0.5, 0]. Its shader decides what the numbers mean, so neither the range nor the exposure applies. The E1204 for a value that is neither form gives no range.
