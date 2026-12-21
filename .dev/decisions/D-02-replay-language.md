@@ -95,3 +95,8 @@ later stage, draw, copy and blend through the shared bridge.
 A sky map stage refreshes or blends on steady frames. Its map's resources register only when the
 panorama, layer, noise field or light capture changes. The steady frame then makes no JavaScript
 call for a generator. The public API, the draw-list format and the web replay stay the same.
+
+A custom or unknown generator stays on the existing JavaScript callback path. If its setup
+declines to register native handles, the session records the command through the generator
+callback. A missing handle for a native generator fails with a clear error, instead of drawing
+something else.

@@ -6576,6 +6576,55 @@ bool InvokeReplayCallback(
 	return true;
 }
 
+ReplaySession::GeneratorSetupResult InvokeGeneratorSetupCallback(
+	ReplayHolder& holder, JSObjectRef callback, uint32_t op, const uint32_t* operands,
+	uint32_t length, std::string* error) {
+	if (callback == nullptr) {
+		if (error != nullptr) *error = "no generator setup callback is set";
+		return ReplaySession::GeneratorSetupResult::Error;
+	}
+	if (holder.loop == nullptr) {
+		if (error != nullptr) *error = "the replay session has no event loop";
+		return ReplaySession::GeneratorSetupResult::Error;
+	}
+	JSContextRef context = holder.loop->context();
+	std::vector<JSValueRef> values;
+	values.reserve(length);
+	for (uint32_t index = 0; index < length; ++index)
+		values.push_back(JSValueMakeNumber(context, static_cast<double>(operands[index])));
+	JSValueRef array_exception = nullptr;
+	JSObjectRef array = JSObjectMakeArray(
+		context, values.size(), values.empty() ? nullptr : values.data(), &array_exception);
+	if (array == nullptr || array_exception != nullptr) {
+		if (error != nullptr) {
+			*error = array_exception != nullptr
+				? JsExceptionText(context, array_exception)
+				: std::string("cannot build the replay operands");
+		}
+		return ReplaySession::GeneratorSetupResult::Error;
+	}
+	JSValueRef arguments[2] = {JSValueMakeNumber(context, static_cast<double>(op)), array};
+	JSValueRef exception = nullptr;
+	JSValueProtect(context, callback);
+	JSValueRef result = JSObjectCallAsFunction(context, callback, nullptr, 2, arguments, &exception);
+	JSValueUnprotect(context, callback);
+	if (exception != nullptr) {
+		if (error != nullptr) *error = JsExceptionText(context, exception);
+		return ReplaySession::GeneratorSetupResult::Error;
+	}
+	if (result != nullptr && JSValueIsString(context, result)) {
+		std::string message;
+		JSValueRef ignored = nullptr;
+		if (JsValueToUtf8(context, result, message, &ignored) && !message.empty()) {
+			if (error != nullptr) *error = message;
+			return ReplaySession::GeneratorSetupResult::Error;
+		}
+	}
+	if (result != nullptr && JSValueIsBoolean(context, result) && !JSValueToBoolean(context, result))
+		return ReplaySession::GeneratorSetupResult::Fallback;
+	return ReplaySession::GeneratorSetupResult::Handled;
+}
+
 bool InvokeIdResolver(
 	ReplayHolder& holder, JSObjectRef callback, uint32_t id, const char* missing,
 	const char* refused, std::string* error) {
@@ -6803,6 +6852,39 @@ bool ReadGroupField(
 		return true;
 	}
 	return ReadBindGroupObject(context, value, out, exception);
+}
+
+JSValueRef ReplayGeneratorHandles(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+	if (result == nullptr) {
+		ThrowError(context, exception, "cannot create the generator handle counts");
+		return JSValueMakeUndefined(context);
+	}
+	if (!SetNumberProperty(context, result, "skyMaps", holder->session->SkyMapCount(), exception) ||
+		!SetNumberProperty(
+			context, result, "mipChains", holder->session->MipChainCount(), exception) ||
+		!SetNumberProperty(
+			context, result, "probeFilters", holder->session->ProbeFilterCount(), exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return result;
+}
+
+JSValueRef ReplayGeneratorSetupCalls(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t, const JSValueRef[],
+	JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeNumber(
+		context, static_cast<double>(holder->session->GeneratorSetupCalls()));
 }
 
 JSValueRef ReplaySetProbeFilter(
@@ -7162,13 +7244,14 @@ JSValueRef ReplaySetCallbacks(
 	} else {
 		std::weak_ptr<ReplayHolder> weak = holder;
 		holder->session->SetGeneratorSetupCallback(
-			[weak](uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+			[weak](uint32_t op, const uint32_t* operands, uint32_t length,
+				std::string* error) -> ReplaySession::GeneratorSetupResult {
 				auto alive = weak.lock();
 				if (!alive) {
 					if (error != nullptr) *error = "the replay session is inactive";
-					return false;
+					return ReplaySession::GeneratorSetupResult::Error;
 				}
-				return InvokeReplayCallback(
+				return InvokeGeneratorSetupCallback(
 					*alive, alive->generator_setup_callback, op, operands, length, error);
 			});
 	}
@@ -7677,6 +7760,8 @@ JSClassRef ReplaySessionClass() {
 		{"setGeneratorPipeline", &ReplaySetGeneratorPipeline, kJSPropertyAttributeNone},
 		{"setSkyMap", &ReplaySetSkyMap, kJSPropertyAttributeNone},
 		{"setProbeFilter", &ReplaySetProbeFilter, kJSPropertyAttributeNone},
+		{"generatorSetupCalls", &ReplayGeneratorSetupCalls, kJSPropertyAttributeNone},
+		{"generatorHandles", &ReplayGeneratorHandles, kJSPropertyAttributeNone},
 		{"setRenderPipeline", &ReplaySetRenderPipeline, kJSPropertyAttributeNone},
 		{"clearRenderPipeline", &ReplayClearRenderPipeline, kJSPropertyAttributeNone},
 		{"setComputePipeline", &ReplaySetComputePipeline, kJSPropertyAttributeNone},

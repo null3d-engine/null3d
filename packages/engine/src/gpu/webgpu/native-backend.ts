@@ -100,10 +100,7 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 				this.generatorCommand(op, operands);
 				return true;
 			},
-			generatorSetup: (op, operands) => {
-				this.generatorSetup(op, operands);
-				return true;
-			},
+			generatorSetup: (op, operands) => this.generatorSetup(op, operands),
 			imageResolver: (id) => this.registerImage(id),
 			imageRelease: (id) => this.images.release(id),
 			layoutResolver: (id) => this.registerLayout(id),
@@ -273,26 +270,34 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		this.createPipeline(op, words, 1, false);
 	}
 
-	/** Registers the pipelines that a generator needs the first time the session runs it. */
-	private generatorSetup(op: number, operands: readonly number[]): void {
+	/**
+	 * Registers the pipelines and resources of a generator the first time the session runs it.
+	 * Returns false when the generator has no native body, so the session keeps it on the
+	 * generator callback path.
+	 */
+	private generatorSetup(op: number, operands: readonly number[]): boolean {
 		switch (op) {
 			case G.OP_GENERATE_MIPMAPS: {
 				const texture = this.cachedTexture(operands[0] as number);
 				const pipeline = this.mipPipeline(texture.format);
-				this.session.setGeneratorPipeline(0, texture.format, pipeline ?? null);
-				return;
+				if (!pipeline) return false;
+				this.session.setGeneratorPipeline(0, texture.format, pipeline);
+				return true;
 			}
 			case G.OP_COPY_INTO_IMAGE: {
 				const dest = this.cachedTexture(operands[2] as number);
 				const pipeline = this.scalePipeline(dest.format);
-				this.session.setGeneratorPipeline(1, dest.format, pipeline ?? null);
-				return;
+				if (!pipeline) return false;
+				this.session.setGeneratorPipeline(1, dest.format, pipeline);
+				const mips = this.mipPipeline(dest.format);
+				if (mips) this.session.setGeneratorPipeline(0, dest.format, mips);
+				return true;
 			}
 			case G.OP_SKY_MAP_STEP: {
 				const targetId = operands[0] as number;
 				const code = this.images.generatorCodeFor<Generators>(operands[1] as number).environment;
 				this.generators = code;
-				if (!code.nativeSky) throw new Error('the environment generator has no native sky map');
+				if (!code.nativeSky) return false;
 				const panoramaId = operands[3] as number;
 				const layerId = operands[LAYER_WORD] as number;
 				const cloudSteps = operands[CLOUD_STEPS_WORD] as number;
@@ -319,11 +324,11 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 					this.gpuMemory.addBuffers(result.bufferBytes);
 				}
 				this.session.setSkyMap(targetId, result.resources);
-				return;
+				return true;
 			}
 			case G.OP_PROBE_FILTER: {
 				const code = this.images.generatorCodeFor<Generators>(operands[3] as number).probes;
-				if (!code.native) throw new Error('the probe filter has no native description');
+				if (!code.native) return false;
 				const probes = this.cachedTexture(operands[0] as number);
 				const chain = this.cachedTexture(operands[1] as number);
 				for (let face = 0; face < 6; face++)
@@ -337,10 +342,10 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 					this.gpuMemory,
 				);
 				this.session.setProbeFilter(draws);
-				return;
+				return true;
 			}
 			default:
-				throw new Error(`no native setup for generator command ${op}`);
+				return false;
 		}
 	}
 

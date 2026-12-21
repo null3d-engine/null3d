@@ -3238,6 +3238,54 @@ fn fs_main() -> @location(0) vec4<f32> {
 	);
 	session.destroy();
 
+	// A setup callback that declines its command keeps the generator on the JS callback path.
+	const fallbackSeen = { setups: [], generators: [] };
+	const fallbackSession = replay.create(device, null, 'rgba8unorm');
+	fallbackSession.setCallbacks({
+		generatorSetup(op, operands) {
+			fallbackSeen.setups.push([op, operands.slice()]);
+			return false;
+		},
+		generator(op, operands) {
+			fallbackSeen.generators.push([op, operands.slice()]);
+		},
+	});
+	const fallbackList = [];
+	add(fallbackList, OP_CREATE_TEXTURE, [31, 2, 2, 1, 2, 0x02 | 0x01, 1, 1, 0]);
+	add(fallbackList, OP_GENERATE_MIPMAPS, [31, 0]);
+	add(fallbackList, OP_SUBMIT, []);
+	fallbackSession.execute(
+		Uint32Array.from(fallbackList),
+		0,
+		fallbackList.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		fallbackSeen.setups.length === 1 &&
+			fallbackSeen.setups[0][0] === OP_GENERATE_MIPMAPS &&
+			fallbackSeen.setups[0][1][0] === 31,
+		'the setup callback did not hear the mipmap command',
+	);
+	check(
+		fallbackSeen.generators.some((entry) => entry[0] === OP_GENERATE_MIPMAPS),
+		'a generator setup fallback did not reach the generator callback',
+	);
+	check(
+		fallbackSession.generatorSetupCalls() === 1,
+		'the setup call counter did not count the fallback setup',
+	);
+	const fallbackHandles = fallbackSession.generatorHandles();
+	check(
+		fallbackHandles.skyMaps === 0 &&
+			fallbackHandles.mipChains === 0 &&
+			fallbackHandles.probeFilters === 0,
+		'a fallback setup registered generator handles',
+	);
+	fallbackSession.destroy();
+
 	// A new image on the same id drops the decoded copy so the resolver runs again.
 	const imageCacheSession = replay.create(device, null, 'rgba8unorm');
 	let resolvedImages = 0;

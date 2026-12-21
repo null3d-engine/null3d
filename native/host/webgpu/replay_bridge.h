@@ -97,12 +97,20 @@ public:
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
 	using GeneratorCallback = std::function<bool(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
-	using GeneratorSetupCallback = std::function<bool(
+	enum class GeneratorSetupResult { Handled, Fallback, Error };
+	using GeneratorSetupCallback = std::function<GeneratorSetupResult(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
 	void SetPipelineCallback(PipelineCallback callback);
 	void SetGeneratorCallback(GeneratorCallback callback);
 	// Called once for a generator that has no native pipeline yet, to have the host register it.
+	// A fallback result keeps the command on the generator callback path.
 	void SetGeneratorSetupCallback(GeneratorSetupCallback callback);
+	// Counts calls made to the setup callback since the session started.
+	uint64_t GeneratorSetupCalls() const;
+	// Counts the native generator handles the session currently holds.
+	uint32_t SkyMapCount() const;
+	uint32_t MipChainCount() const;
+	uint32_t ProbeFilterCount() const;
 	// Host-registered generator pipelines: kind 0 makes mip levels, kind 1 scales an image.
 	void SetGeneratorPipeline(
 		uint32_t kind, WGPUTextureFormat format, std::shared_ptr<RenderPipeline> pipeline);
@@ -271,14 +279,15 @@ private:
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
 	bool ProcessGeneratorCommand(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
-	bool EnsureGeneratorSetup(
+	GeneratorSetupResult EnsureGeneratorSetup(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
 	bool NativeGenerateMipmaps(
 		uint32_t id, uint32_t layer, uint32_t levels, std::string* error);
 	bool NativeCopyIntoImage(const uint32_t* operands, std::string* error);
-	bool EnsureSkyMap(
+	GeneratorSetupResult EnsureSkyMap(
 		const uint32_t* operands, uint32_t length, SkyMapState** map, std::string* error);
-	bool NativeSkyMapStep(const uint32_t* operands, uint32_t length, std::string* error);
+	bool NativeSkyMapStep(
+		SkyMapState* map, const uint32_t* operands, std::string* error);
 
 	struct MipChain {
 		uint32_t layer = 0;
@@ -379,9 +388,11 @@ private:
 	std::unordered_map<WGPUTextureFormat, std::shared_ptr<RenderPipeline>> generator_mip_pipelines_;
 	std::unordered_map<WGPUTextureFormat, std::shared_ptr<RenderPipeline>> generator_scale_pipelines_;
 	std::shared_ptr<Sampler> generator_mip_sampler_;
+	uint64_t generator_setup_calls_ = 0;
 	std::unordered_map<uint32_t, MipChain> mip_chains_;
 	std::unordered_map<uint32_t, SkyMapState> sky_maps_;
 	std::vector<ProbeDraw> probe_draws_;
+	std::unordered_map<std::string, std::vector<ProbeDraw>> probe_filter_cache_;
 	ImageResolver image_resolver_;
 	std::function<void(uint32_t)> image_release_callback_;
 	LayoutResolver layout_resolver_;

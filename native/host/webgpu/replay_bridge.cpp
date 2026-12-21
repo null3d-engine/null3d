@@ -797,6 +797,16 @@ void ReplaySession::SetGeneratorSetupCallback(GeneratorSetupCallback callback) {
 	generator_setup_callback_ = std::move(callback);
 }
 
+uint64_t ReplaySession::GeneratorSetupCalls() const { return generator_setup_calls_; }
+
+uint32_t ReplaySession::SkyMapCount() const { return static_cast<uint32_t>(sky_maps_.size()); }
+uint32_t ReplaySession::MipChainCount() const {
+	return static_cast<uint32_t>(mip_chains_.size());
+}
+uint32_t ReplaySession::ProbeFilterCount() const {
+	return static_cast<uint32_t>(probe_filter_cache_.size());
+}
+
 void ReplaySession::SetGeneratorPipeline(
 	uint32_t kind, WGPUTextureFormat format, std::shared_ptr<RenderPipeline> pipeline) {
 	if (!OnOwnerThread(nullptr)) return;
@@ -913,11 +923,11 @@ bool ReplaySession::SetProbeFilter(std::vector<ProbeDraw> draws, std::string* er
 	return true;
 }
 
-bool ReplaySession::EnsureSkyMap(
+ReplaySession::GeneratorSetupResult ReplaySession::EnsureSkyMap(
 	const uint32_t* operands, uint32_t length, SkyMapState** map, std::string* error) {
 	if (length < 31 || operands == nullptr) {
 		if (error != nullptr) *error = "SkyMapStep needs 31 operands";
-		return false;
+		return GeneratorSetupResult::Error;
 	}
 	const uint32_t target_id = operands[0];
 	const uint32_t panorama_id = operands[3];
@@ -934,30 +944,35 @@ bool ReplaySession::EnsureSkyMap(
 		found->second.resources.light_id == light_id &&
 		(found->second.resources.cloud_steps > 0) == (cloud_steps > 0);
 	if (!matches) {
-		if (!generator_setup_callback_) {
-			if (error != nullptr) *error = "no sky map setup callback is set";
-			return false;
-		}
-		std::string setup_error;
-		if (!generator_setup_callback_(55, operands, length, &setup_error)) {
-			if (error != nullptr)
-				*error = setup_error.empty() ? "the sky map could not set up" : setup_error;
-			return false;
-		}
+		if (!generator_setup_callback_) return GeneratorSetupResult::Fallback;
+		const GeneratorSetupResult outcome =
+			EnsureGeneratorSetup(55, operands, length, error);
+		if (outcome != GeneratorSetupResult::Handled) return outcome;
 		found = sky_maps_.find(target_id);
 		if (found == sky_maps_.end()) {
 			if (error != nullptr) *error = "the sky map setup registered no resources";
-			return false;
+			return GeneratorSetupResult::Error;
+		}
+		if (found->second.resources.panorama_id != panorama_id ||
+			found->second.resources.noise_id != noise_id ||
+			found->second.resources.layer_id != layer_id ||
+			found->second.resources.light_id != light_id ||
+			(found->second.resources.cloud_steps > 0) != (cloud_steps > 0)) {
+			if (error != nullptr)
+				*error = "the sky map setup registered handles for another stage";
+			return GeneratorSetupResult::Error;
 		}
 	}
 	*map = &found->second;
-	return true;
+	return GeneratorSetupResult::Handled;
 }
 
 bool ReplaySession::NativeSkyMapStep(
-	const uint32_t* operands, uint32_t length, std::string* error) {
-	SkyMapState* map = nullptr;
-	if (!EnsureSkyMap(operands, length, &map, error)) return false;
+	SkyMapState* map, const uint32_t* operands, std::string* error) {
+	if (map == nullptr) {
+		if (error != nullptr) *error = "the sky map has no registered resources";
+		return false;
+	}
 	if (!EnsureEncoder(error)) return false;
 	std::shared_ptr<Buffer> readback;
 	if (map->resources.light_id != 0) {
@@ -1699,6 +1714,7 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 	target_views_.erase(id);
 	mip_chains_.erase(id);
 	sky_maps_.erase(id);
+	probe_filter_cache_.clear();
 	return true;
 }
 
@@ -2699,18 +2715,41 @@ int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
 	if (!FormatFromCode(found->second.format, canvas_format_, &format))
 		return Fail("the texture has an unknown format");
-	if (generator_mip_pipelines_.find(format) == generator_mip_pipelines_.end()) {
+	auto mip = generator_mip_pipelines_.find(format);
+	const bool ready = mip != generator_mip_pipelines_.end() && mip->second != nullptr;
+	if (!ready) {
+		const uint32_t operands[2] = {texture, layer};
 		if (generator_setup_callback_) {
-			const uint32_t operands[2] = {texture, layer};
 			std::string setup_error;
-			if (!generator_setup_callback_(15, operands, 2, &setup_error))
+			const GeneratorSetupResult outcome =
+				EnsureGeneratorSetup(15, operands, 2, &setup_error);
+			if (outcome == GeneratorSetupResult::Error) return Fail(setup_error);
+			if (outcome == GeneratorSetupResult::Fallback) {
+				if (!generator_callback_) {
+					return Fail(
+						setup_error.empty()
+							? "the mip generator pipeline for this texture format is not registered"
+							: setup_error);
+				}
+				std::string local_error;
+				if (!ProcessGeneratorCommand(15, operands, 2, &local_error))
+					return Fail(local_error);
+				return 0;
+			}
+			mip = generator_mip_pipelines_.find(format);
+			if (mip == generator_mip_pipelines_.end() || !mip->second) {
 				return Fail(
-					setup_error.empty() ? "the mip generator could not set up" : setup_error);
+					std::string("the mip generator pipeline for format ") +
+					TextureFormatString(format) + " is not registered");
+			}
 		} else if (generator_callback_) {
-			const uint32_t operands[2] = {texture, layer};
 			std::string local_error;
 			if (!ProcessGeneratorCommand(15, operands, 2, &local_error)) return Fail(local_error);
 			return 0;
+		} else {
+			return Fail(
+				std::string("the mip generator pipeline for format ") +
+				TextureFormatString(format) + " is not registered");
 		}
 	}
 	std::string local_error;
@@ -2718,16 +2757,17 @@ int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 	return 0;
 }
 
-bool ReplaySession::EnsureGeneratorSetup(
+ReplaySession::GeneratorSetupResult ReplaySession::EnsureGeneratorSetup(
 	uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
-	if (!generator_setup_callback_) return false;
+	if (!generator_setup_callback_) return GeneratorSetupResult::Fallback;
+	generator_setup_calls_++;
 	std::string setup_error;
-	if (!generator_setup_callback_(op, operands, length, &setup_error)) {
-		if (error != nullptr)
-			*error = setup_error.empty() ? "the generator could not set up" : setup_error;
-		return false;
+	const GeneratorSetupResult outcome =
+		generator_setup_callback_(op, operands, length, &setup_error);
+	if (outcome == GeneratorSetupResult::Error && error != nullptr) {
+		*error = setup_error.empty() ? "the generator could not set up" : setup_error;
 	}
-	return true;
+	return outcome;
 }
 
 bool ReplaySession::NativeGenerateMipmaps(
@@ -2861,7 +2901,12 @@ bool ReplaySession::NativeCopyIntoImage(const uint32_t* operands, std::string* e
 		return false;
 	}
 	auto piped = generator_scale_pipelines_.find(format);
-	if (piped == generator_scale_pipelines_.end() || !piped->second) return true;
+	if (piped == generator_scale_pipelines_.end() || !piped->second) {
+		if (error != nullptr)
+			*error = std::string("the copy-into-image scale pipeline for format ") +
+				TextureFormatString(format) + " is not registered";
+		return false;
+	}
 	const std::shared_ptr<RenderPipeline> pipeline = piped->second;
 	if (!generator_mip_sampler_) {
 		SamplerDesc sampler;
@@ -2951,9 +2996,20 @@ int32_t ReplaySession::GenerateTexture(const uint32_t* operands, uint32_t length
 int32_t ReplaySession::SkyMapStep(const uint32_t* operands, uint32_t length) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	std::string local_error;
+	SkyMapState* map = nullptr;
 	if (generator_setup_callback_) {
-		if (!NativeSkyMapStep(operands, length, &local_error)) return Fail(local_error);
-		return 0;
+		const GeneratorSetupResult outcome = EnsureSkyMap(operands, length, &map, &local_error);
+		if (outcome == GeneratorSetupResult::Error) return Fail(local_error);
+		if (outcome == GeneratorSetupResult::Handled) {
+			if (!NativeSkyMapStep(map, operands, &local_error)) return Fail(local_error);
+			return 0;
+		}
+		if (!generator_callback_) {
+			return Fail(
+				local_error.empty()
+					? "the sky map generator is not registered for this command"
+					: local_error);
+		}
 	}
 	if (!ProcessGeneratorCommand(55, operands, length, &local_error)) return Fail(local_error);
 	return 0;
@@ -2961,39 +3017,65 @@ int32_t ReplaySession::SkyMapStep(const uint32_t* operands, uint32_t length) {
 
 int32_t ReplaySession::ProbeFilter(const uint32_t* operands, uint32_t length) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
+	if (operands == nullptr || length == 0) return Fail("ProbeFilter needs operands");
 	std::string local_error;
-	if (generator_setup_callback_) {
+	const std::string key(
+		reinterpret_cast<const char*>(operands), static_cast<size_t>(length) * sizeof(uint32_t));
+	const std::vector<ProbeDraw>* draws = nullptr;
+	auto cached = probe_filter_cache_.find(key);
+	if (cached != probe_filter_cache_.end()) {
+		draws = &cached->second;
+	} else if (generator_setup_callback_) {
 		std::string setup_error;
-		if (!generator_setup_callback_(56, operands, length, &setup_error))
-			return Fail(
-				setup_error.empty() ? "the probe filter could not set up" : setup_error);
-		if (!EnsureEncoder(&local_error)) return Fail(local_error);
-		for (const ProbeDraw& draw : probe_draws_) {
-			RenderPassDesc pass;
-			pass.label = "probe filter";
-			RenderPassColorAttachmentDesc color;
-			color.view = draw.view;
-			color.load_op = WGPULoadOp_Clear;
-			color.store_op = WGPUStoreOp_Store;
-			color.clear_r = 0;
-			color.clear_g = 0;
-			color.clear_b = 0;
-			color.clear_a = 0;
-			if (!pass.color_attachments.push_back(std::move(color)))
-				return Fail("too many color attachments");
-			auto render = encoder_->BeginRenderPass(pass, &local_error);
-			if (!render) return Fail(local_error);
-			if (!render->SetPipeline(draw.pipeline, &local_error) ||
-				!render->SetBindGroup(0, draw.group, &draw.offset, 1, &local_error) ||
-				!render->Draw(3, 1, 0, 0, &local_error)) {
-				render->End();
-				return Fail(local_error);
+		probe_draws_.clear();
+		const GeneratorSetupResult outcome =
+			EnsureGeneratorSetup(56, operands, length, &setup_error);
+		if (outcome == GeneratorSetupResult::Error) return Fail(setup_error);
+		if (outcome == GeneratorSetupResult::Fallback) {
+			if (!generator_callback_) {
+				return Fail(
+					setup_error.empty()
+						? "the probe filter generator is not registered for this command"
+						: setup_error);
 			}
-			render->End();
+			if (!ProcessGeneratorCommand(56, operands, length, &local_error))
+				return Fail(local_error);
+			return 0;
 		}
+		if (probe_draws_.empty()) {
+			return Fail("the probe filter setup registered no draws");
+		}
+		cached = probe_filter_cache_.emplace(key, probe_draws_).first;
+		draws = &cached->second;
+	} else {
+		if (!ProcessGeneratorCommand(56, operands, length, &local_error))
+			return Fail(local_error);
 		return 0;
 	}
-	if (!ProcessGeneratorCommand(56, operands, length, &local_error)) return Fail(local_error);
+	if (!EnsureEncoder(&local_error)) return Fail(local_error);
+	for (const ProbeDraw& draw : *draws) {
+		RenderPassDesc pass;
+		pass.label = "probe filter";
+		RenderPassColorAttachmentDesc color;
+		color.view = draw.view;
+		color.load_op = WGPULoadOp_Clear;
+		color.store_op = WGPUStoreOp_Store;
+		color.clear_r = 0;
+		color.clear_g = 0;
+		color.clear_b = 0;
+		color.clear_a = 0;
+		if (!pass.color_attachments.push_back(std::move(color)))
+			return Fail("too many color attachments");
+		auto render = encoder_->BeginRenderPass(pass, &local_error);
+		if (!render) return Fail(local_error);
+		if (!render->SetPipeline(draw.pipeline, &local_error) ||
+			!render->SetBindGroup(0, draw.group, &draw.offset, 1, &local_error) ||
+			!render->Draw(3, 1, 0, 0, &local_error)) {
+			render->End();
+			return Fail(local_error);
+		}
+		render->End();
+	}
 	return 0;
 }
 
@@ -3004,15 +3086,41 @@ int32_t ReplaySession::CopyIntoImage(const uint32_t* operands, uint32_t length) 
 	auto dest = textures_.find(operands[2]);
 	if (dest != textures_.end() && dest->second.texture) {
 		WGPUTextureFormat format = WGPUTextureFormat_Undefined;
-		if (FormatFromCode(dest->second.format, canvas_format_, &format) &&
-			generator_scale_pipelines_.find(format) == generator_scale_pipelines_.end()) {
+		if (!FormatFromCode(dest->second.format, canvas_format_, &format))
+			return Fail("the destination texture has an unknown format");
+		auto scale = generator_scale_pipelines_.find(format);
+		const bool ready = scale != generator_scale_pipelines_.end() && scale->second;
+		if (!ready) {
 			if (generator_setup_callback_) {
-				if (!EnsureGeneratorSetup(59, operands, length, &local_error))
-					return Fail(local_error);
+				std::string setup_error;
+				const GeneratorSetupResult outcome =
+					EnsureGeneratorSetup(59, operands, length, &setup_error);
+				if (outcome == GeneratorSetupResult::Error) return Fail(setup_error);
+				if (outcome == GeneratorSetupResult::Fallback) {
+					if (!generator_callback_) {
+						return Fail(
+							setup_error.empty()
+								? "the copy-into-image pipeline for this format is not registered"
+								: setup_error);
+					}
+					if (!ProcessGeneratorCommand(59, operands, length, &local_error))
+						return Fail(local_error);
+					return 0;
+				}
+				scale = generator_scale_pipelines_.find(format);
+				if (scale == generator_scale_pipelines_.end() || !scale->second) {
+					return Fail(
+						std::string("the copy-into-image scale pipeline for format ") +
+						TextureFormatString(format) + " is not registered");
+				}
 			} else if (generator_callback_) {
 				if (!ProcessGeneratorCommand(59, operands, length, &local_error))
 					return Fail(local_error);
 				return 0;
+			} else {
+				return Fail(
+					std::string("the copy-into-image scale pipeline for format ") +
+					TextureFormatString(format) + " is not registered");
 			}
 		}
 	}

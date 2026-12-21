@@ -162,6 +162,7 @@ class FakeSession implements NativeGpuReplaySession {
 	generatorPipelines = new Map<string, GPURenderPipeline | null>();
 	skyMaps = new Map<number, NativeGpuSkyMapResources>();
 	probeDraws: readonly NativeGpuProbeDraw[] = [];
+	setupCalls = 0;
 	timerCancelled = 0;
 	timerThrows = false;
 	textures = new Map<number, GPUTexture>();
@@ -215,6 +216,12 @@ class FakeSession implements NativeGpuReplaySession {
 	}
 	setProbeFilter(draws: readonly NativeGpuProbeDraw[]): void {
 		this.probeDraws = draws;
+	}
+	generatorSetupCalls(): number {
+		return this.setupCalls;
+	}
+	generatorHandles(): { skyMaps: number; mipChains: number; probeFilters: number } {
+		return { skyMaps: this.skyMaps.size, mipChains: 0, probeFilters: this.probeDraws.length };
 	}
 	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, _lines: boolean): void {
 		this.renderPipelines.set(id, pipeline);
@@ -602,6 +609,25 @@ describe('NativeWebGPUBackend', () => {
 		expect(session.textureLookups.get(1)).toBe(3);
 		session.callbacks.generator?.(60, [1]);
 		encoder.beginRenderPass = original;
+	});
+
+	it('keeps custom and unknown generators on the JS callback path', () => {
+		const session = new FakeSession();
+		const { backend } = createBackend(session);
+		const holder = backend as unknown as {
+			images: { generatorCodeFor: () => unknown };
+		};
+		holder.images.generatorCodeFor = () => ({
+			environment: { run() {}, skyStage() {}, release() {} },
+			probes: { run() {} },
+		});
+		expect(session.callbacks.generatorSetup?.(G.OP_SKY_MAP_STEP, new Array(31).fill(0))).toBe(
+			false,
+		);
+		expect(session.callbacks.generatorSetup?.(G.OP_PROBE_FILTER, new Array(10).fill(0))).toBe(
+			false,
+		);
+		expect(session.callbacks.generatorSetup?.(123, [])).toBe(false);
 	});
 
 	it('drives the native GPU timer and records each finished result', () => {

@@ -276,6 +276,8 @@ export interface NativeGpuReplaySession {
 	): void;
 	setSkyMap(targetId: number, resources: NativeGpuSkyMapResources): void;
 	setProbeFilter(draws: readonly NativeGpuProbeDraw[]): void;
+	generatorSetupCalls(): number;
+	generatorHandles(): { skyMaps: number; mipChains: number; probeFilters: number };
 	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, lines: boolean): void;
 	clearRenderPipeline(id: number): void;
 	setComputePipeline(id: number, pipeline: GPUComputePipeline | null): void;
