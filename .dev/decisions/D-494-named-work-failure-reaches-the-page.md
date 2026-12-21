@@ -1,6 +1,6 @@
 # D-494: A failure of work that the sketch named reaches the page
 
-Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects, and what [D-489](D-489-calibration-at-first-run.md) says of `engine.settled` after such a failure. Its rule for the time of a failure also changes when a texture stall ([D-423](D-423-texture-upload-stall.md)) rejects `engine.settled`. The coordinator set the rules for work named after the settle and for the time of a failure, after the second and third reviews.
+Status: decided by the owner, who approved the API, and built. It changes what [D-449](D-449-loading-card-waits-for-settled-scene.md) does with a promise that rejects, and what [D-489](D-489-calibration-at-first-run.md) says of `engine.settled` after such a failure. Its rule for the time of a failure also changes when a texture stall ([D-423](D-423-texture-upload-stall.md)) rejects `engine.settled`. The coordinator set the rules for work named after the settle and for the time of a failure, after the second and third reviews. After the fourth review, the coordinator set the rule for a scene that settles after a stall.
 
 Summary: When work that a sketch gave `ctx.engine.settleAfter` before the scene settled rejects, `engine.sceneBuilt` and `engine.settled` reject with E1448, and `onSketchError` receives the work's own error once. Every signal but `engine.settled` fails at once, for this failure and for a texture stall. Only a preset check or a calibration that measures holds the rejection of `engine.settled` until it ends. Work that rejects after `destroy()` began, or after a swap replaced its scene, stays silent.
 
@@ -31,6 +31,7 @@ The test `tests/image/failures.spec.ts` covers three cases through the page's AP
 | Work fails while the check or a calibration waits for the scene to settle | Both reject at once. The check or the calibration stops, with no result | The work's error, once, at the failure |
 | A texture stall while the preset check or a calibration measures | `texturesResident`, the group waits and `sceneBuilt` reject with E1109 at once, and `settled` when it ends | The frames' E1109, and the stall's error in the console, at once |
 | A texture stall while the check or a calibration waits for the scene to settle | Each signal rejects at once. The check or the calibration stops, with no result | The same |
+| The scene settles after a texture stall, once memory frees | The signals stay rejected, and a later calibration measures the scene | The stall's errors alone |
 | A value with no text: an object with no prototype, a revoked proxy, or a value whose text or message throws | Both reject, and the message says that the value has no text | The same words |
 | An Error whose message is not a string | Both reject with the text of that message | The same text |
 | `destroy()` began | Signals that still wait reject with the stop's error | Nothing, for named work and for a texture stall |
@@ -51,6 +52,7 @@ The options look the same.
 - Each signal but `engine.settled` fails at once: `engine.sceneBuilt` for named work, and `engine.texturesResident`, the page's group waits and `engine.sceneBuilt` for a texture stall. None of them waits for the preset check on a success, so a delay would protect no loading screen. The page's `onSketchError` hears of named work's failure at once, and the frames' own failure for memory reaches it at once too.
 - `engine.settled` fails once no preset check or calibration measures, for named work and for a texture stall alike. Each holds `engine.settled` on a success. Thus, a loading screen that leaves at the failure does not show a preset change.
 - A scene whose settling failed never settles. So a preset check or a calibration that still waits for the scene stops at the failure, with no result, and `engine.settled` fails at once.
+- A scene can still settle after a texture stall, once memory frees. The record of the failed settling ends then, so a calibration that the game starts later measures the whole scene. Named work that fails leaves the scene without a part, so it never settles, and its record lasts until a swap.
 - The calibration that waits for the scene before it starts ends at once too. The check during play that starts on a scene whose named work failed in the setup ends before it draws a frame.
 - The sketch thread tells the page of each failure at once, and with one more report, `settledFailed`, that `engine.settled` fails. The page rejects that signal with the first failure that it heard.
 - A calibration that measures and has not switched the preset ends at its next frame. One that has switched goes on to its end.
@@ -77,6 +79,7 @@ Rejected:
 - Every signal held until no check or calibration runs, as the second round of the change built it. The signals `engine.texturesResident`, `engine.resident` and `engine.sceneBuilt` never wait for the check on a success, so the hold protected no loading screen. A texture stall during the default check then reached them about 27 seconds late. The review found the stall at about 10 seconds, and the page heard of it 37 seconds after the check's start.
 - A check that waits out its limit of 30 seconds for a scene whose settling failed, and then measures it. The result would describe a scene without a part, or frames that fail for memory, and `engine.settled` would reject that much later.
 - A record of work named after the scene settled. Such work holds nothing, so its failure says nothing of the scene that settled, and it would stop every later calibration of the start.
+- A record of a stall that only a swap ends. A scene that settles after the stall then refuses every later calibration of the start, which the engine measured before this change.
 - An error detail as a plain field. It costs no object, but each printed engine error and each copy of one then repeats the detail beside the code. A descriptor object for each error costs one more object during a stall, when each failing frame makes an error.
 - A wait after each step of a hold, so that the engine hears of a failure in its step. It changes when the sketch's own promise code runs during a hold, so held pictures change. A load that fails still reports only when the hold waits.
 - Signals that wait for good after a failure. A loading screen then never ends, and the page cannot say why.
@@ -89,4 +92,5 @@ Rejected:
 - The docs describe the failure in the pages for the engine, the sketch, loading screens, content pages, testing and debugging. The develop skill does so in its recipes, content page rules and quick reference.
 - The earlier unit tests of the texture stall now run with the engine running, as after a page started it. Thus, the stop check applies to them. They run no preset check, so each signal fails at once there.
 - Unit tests cover a stall and named work during the check during play and during a calibration. Each case runs while the check or the calibration waits for the scene, and while it measures. A unit test also stops the engine while the check measures. The browser tests read when the page's signals and the check end after the failure.
+- Unit tests also cover a calibration after a scene settled from a stall.
 - The error tests read that a printed error and a copy of an error leave the detail out.

@@ -775,9 +775,10 @@ export class SketchRunner {
 	/** The failures of the current scene's named work that the page has not heard of yet. */
 	private readonly untoldFailures: unknown[] = [];
 	/**
-	 * True once the current scene's settling failed before it settled: a texture stall, or named
-	 * work that left the scene without a part. Such a scene never settles for the page, so a preset
-	 * check or a calibration that waits for it stops.
+	 * True once the current scene's settling failed before it settled, until it settles: a texture
+	 * stall, or named work that left the scene without a part. Such a scene never settles for the
+	 * page, so a preset check or a calibration that waits for it stops. A scene that settles after a
+	 * stall stands whole again, so a later calibration measures it.
 	 */
 	private settleFailed = false;
 	/** True once the page heard that its settled signal fails, which it hears once per engine. */
@@ -2222,6 +2223,7 @@ export class SketchRunner {
 			return;
 		}
 		this.settledReported = true;
+		this.settleFailed = false;
 		this.sketch.settled?.();
 	}
 

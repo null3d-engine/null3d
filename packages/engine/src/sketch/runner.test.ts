@@ -4722,7 +4722,7 @@ describe('SketchRunner and quality presets', () => {
 	 * Steps the sketch as the pipelined frame loop does, a frame once the stand-in for the thread
 	 * that draws has taken the one before, until `done` or the time runs out. The sketch's clock
 	 * starts at `from` ms and moves on by `stepMs` at each frame. `stepped` hears the count of
-	 * frames after each one.
+	 * frames after each one. Resolves with the sketch's clock after the last frame.
 	 */
 	const play = async (
 		runner: SketchRunner,
@@ -4747,6 +4747,7 @@ describe('SketchRunner and quality presets', () => {
 			}
 			await new Promise((resolve) => setTimeout(resolve, 1));
 		}
+		return time;
 	};
 
 	/** What the core answers while `failing` says so: each frame fails for engine memory, while textures wait. */
@@ -4880,6 +4881,57 @@ describe('SketchRunner and quality presets', () => {
 			error.mockRestore();
 		}
 	});
+
+	it(
+		'calibrates on a call once a scene whose textures stalled before it settled has settled',
+		async () => {
+			const events: string[] = [];
+			const error = spyOn(console, 'error').mockImplementation(() => {});
+			let failing = false;
+			// Work that keeps the scene from settling, so the stall comes first.
+			const busy = Promise.withResolvers<void>();
+			const { runner, control, context, metrics, stopDrawing } = await start(
+				(ctx) => {
+					ctx.engine.settleAfter(busy.promise);
+					return {};
+				},
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					answers: memoryFull(() => failing),
+					stall: () => events.push('stall'),
+					settled: () => events.push('settled'),
+					settledFailed: () => events.push('settled fails'),
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				failing = true;
+				let time = await play(runner, control, () => events.includes('stall'), {
+					stepMs: () => 250,
+				});
+				// Memory frees, the textures upload and the work ends, so the scene stands whole.
+				failing = false;
+				busy.resolve();
+				time = await play(runner, control, () => events.includes('settled'), {
+					from: time + 1000,
+				});
+				expect(events).toEqual(['stall', 'settled fails', 'settled']);
+				let measured: boolean | undefined;
+				void context.quality.calibrate().then((found) => {
+					measured = found;
+				});
+				await play(runner, control, () => measured !== undefined, { from: time + 1000 });
+				expect(measured).toBe(true);
+			} finally {
+				error.mockRestore();
+				busy.resolve();
+				stopDrawing();
+			}
+		},
+		scaledBudget(20_000),
+	);
 
 	it(
 		'refuses a swap of the scene while a calibration measures it, and goes on',

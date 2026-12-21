@@ -78,7 +78,7 @@ It also rejects with [E1448](../errors/E1448.md) when work that the sketch named
 
 `onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
 
-A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule.
+A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule. After a stall, the scene can still settle once memory frees, and a calibration that the game starts after that measures the scene.
 
 The quiet time counts the sketch's own clock, so a paused engine, or a page in a hidden tab, does not settle until it runs again. A promise given to `settleAfter` that never ends holds the signal for good. A page that must show its scene in the end can stop waiting after a limit of its own, and show what is drawn then.
 
