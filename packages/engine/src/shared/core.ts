@@ -120,6 +120,16 @@ export interface CoreGlue extends CoreErrors {
 	 * TypeScript writes, from the first on, before it calls a setter that takes numbers.
 	 */
 	callValues(): number;
+	/**
+	 * The address of the scene batch block (`SCENE_BATCH_CAPACITY` records of `SCENE_BATCH_WORDS`
+	 * 32-bit words), which TypeScript fills with one frame's scene API writes before flushing it.
+	 */
+	sceneBatchAddress(): number;
+	/**
+	 * Applies the first `records` records of the scene batch in order, as the matching separate
+	 * calls would, and returns 0 for success or the first failure.
+	 */
+	flushSceneBatch(records: number): number;
 	commandRing(field: number): number;
 	/**
 	 * Wakes the job workers at the start of a frame when the previous frame gave them work, so they
@@ -1561,6 +1571,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'worldMatrix',
 	'worldMatrixAddress',
 	'callValues',
+	'sceneBatchAddress',
+	'flushSceneBatch',
 	'commandRing',
 	'prepareJobs',
 	'beginFrame',

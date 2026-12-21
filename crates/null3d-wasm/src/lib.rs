@@ -251,6 +251,9 @@ struct Engine {
     play_args: [f32; play_arg::COUNT],
     /// The numbers of the next setter call (`constants::call_value`), which TypeScript writes.
     call_values: [f64; call_value::COUNT as usize],
+    /// One frame's scene API writes (`constants::scene_batch`), which TypeScript fills and
+    /// flushes in one call.
+    scene_batch: Vec<u32>,
     /// The debug lines of the next frame, which only development builds of the engine write.
     lines: LineStore,
     /// Skeletons, clips and animated instances, from the first `initAnimations` on.
@@ -828,6 +831,11 @@ pub fn init_engine(
         staging: Vec::new(),
         play_args: [0.0; play_arg::COUNT],
         call_values: [0.0; call_value::COUNT as usize],
+        scene_batch: vec![
+            0;
+            (constants::scene_batch::CAPACITY * constants::scene_batch::WORDS)
+                as usize
+        ],
         lines: LineStore::default(),
         animations: None,
         retired_matrices: Vec::new(),
@@ -3343,6 +3351,84 @@ pub fn probes_reach(handle: u32) -> u32 {
             Err(_) => 0,
         })
     })
+}
+
+/// The address of the block that `flushSceneBatch` applies: `scene_batch::CAPACITY` records of
+/// `scene_batch::WORDS` 32-bit words.
+#[wasm_bindgen(js_name = sceneBatchAddress)]
+pub fn scene_batch_address() -> u32 {
+    value_with_engine(|e| Ok(address(&e.scene_batch)))
+}
+
+/// Applies the first `records` records of the scene batch in order, as the matching separate
+/// calls would. Returns 0 for success or the first failure, like the separate calls.
+#[wasm_bindgen(js_name = flushSceneBatch)]
+pub fn flush_scene_batch(records: u32) -> u32 {
+    with_engine(|e| {
+        use constants::scene_batch as batch;
+        let count = records as usize;
+        if count > batch::CAPACITY as usize {
+            return render_failure(render_detail::UNKNOWN_MATERIAL, 0);
+        }
+        let words = std::mem::take(&mut e.scene_batch);
+        let status = apply_scene_batch(e, &words, count);
+        e.scene_batch = words;
+        status
+    })
+}
+
+fn batch_float(words: &[u32], at: usize) -> f64 {
+    f64::from_bits(u64::from(words[at]) | (u64::from(words[at + 1]) << 32))
+}
+
+fn apply_scene_batch(e: &mut Engine, words: &[u32], records: usize) -> u32 {
+    use constants::scene_batch as batch;
+    let width = batch::WORDS as usize;
+    for index in 0..records {
+        let record = &words[index * width..(index + 1) * width];
+        match record[0] {
+            batch::MATERIAL_VALUE => {
+                let material = record[1];
+                let param = record[2];
+                let values: [f32; 3] =
+                    std::array::from_fn(|k| batch_float(record, 4 + k * 2) as f32);
+                let table = e.renderer.settings_mut().materials_mut();
+                let at = param as usize;
+                let count = materials::param::width(at).unwrap_or(0);
+                if let Err(error) = table.set(material.wrapping_sub(1), at, &values[..count]) {
+                    return material_failure(error);
+                }
+            }
+            batch::MATERIAL_VALUES => {
+                let material = record[1];
+                let at = record[2];
+                let count = record[3];
+                let values: [f32; 4] =
+                    std::array::from_fn(|k| batch_float(record, 4 + k * 2) as f32);
+                let table = e.renderer.settings_mut().materials_mut();
+                let used = (count as usize).min(values.len());
+                if let Err(error) =
+                    table.set_values(material.wrapping_sub(1), at as usize, &values[..used])
+                {
+                    return material_failure(error);
+                }
+            }
+            batch::EMIT_PARTICLE_FRAME => {
+                e.renderer
+                    .settings_mut()
+                    .particles_mut()
+                    .emit_frame(record[1]);
+            }
+            batch::MARK_PARTICLE_VALUES => {
+                e.renderer
+                    .settings_mut()
+                    .particles_mut()
+                    .mark_values(record[1]);
+            }
+            _ => return render_failure(render_detail::UNKNOWN_MATERIAL, 0),
+        }
+    }
+    0
 }
 
 /// Changes one value of a material, by the float where the value starts in the material's row

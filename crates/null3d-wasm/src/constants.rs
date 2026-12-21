@@ -307,6 +307,27 @@ pub mod call_value {
     pub const COUNT: u32 = 11;
 }
 
+/// One frame's scene API writes, in the block that `sceneBatchAddress` gives. Each record is
+/// `WORDS` 32-bit words: the operation, operands, then 64-bit floats where the operation takes
+/// numbers. The core applies the records in order and leaves the same state as the matching
+/// separate calls.
+pub mod scene_batch {
+    /// Changes one value of a material from three 64-bit floats: material, parameter, zero, then
+    /// the values, each as two words.
+    pub const MATERIAL_VALUE: u32 = 1;
+    /// Changes custom values of a material from four 64-bit floats: material, first value, count,
+    /// then the values, each as two words.
+    pub const MATERIAL_VALUES: u32 = 2;
+    /// Emits a particle system's frame: its id.
+    pub const EMIT_PARTICLE_FRAME: u32 = 3;
+    /// Marks a particle system's values for the next frame's upload: its id.
+    pub const MARK_PARTICLE_VALUES: u32 = 4;
+    /// The 32-bit words in one record.
+    pub const WORDS: u32 = 12;
+    /// The records that the block holds before TypeScript flushes it.
+    pub const CAPACITY: u32 = 512;
+}
+
 /// The places of the environment's values in the block that `environmentValues` gives: 32-bit
 /// floats that TypeScript writes before it calls `setEnvironment`, as the post-processing values
 /// come.
@@ -1535,6 +1556,17 @@ pub fn typescript() -> String {
             ],
         ),
         ("CALL_VALUE", &[("COUNT", call_value::COUNT)]),
+        (
+            "SCENE_BATCH",
+            &[
+                ("MATERIAL_VALUE", scene_batch::MATERIAL_VALUE),
+                ("MATERIAL_VALUES", scene_batch::MATERIAL_VALUES),
+                ("EMIT_PARTICLE_FRAME", scene_batch::EMIT_PARTICLE_FRAME),
+                ("MARK_PARTICLE_VALUES", scene_batch::MARK_PARTICLE_VALUES),
+                ("WORDS", scene_batch::WORDS),
+                ("CAPACITY", scene_batch::CAPACITY),
+            ],
+        ),
         (
             "ENVIRONMENT_VALUE",
             &[

@@ -1,0 +1,225 @@
+// Batches one frame's scene API writes into the core's typed-array block. TypeScript records each
+// write in order and the core applies the whole block in one call. Any other core call flushes the
+// block first, so the core sees the same state in the same order as separate calls would give it.
+// Getters that the writes cannot change, such as a texture's layer and a world matrix, read
+// directly through the batch. A core without the batch entry points, as the tests use, keeps the
+// separate calls.
+
+import {
+	SCENE_BATCH_CAPACITY,
+	SCENE_BATCH_EMIT_PARTICLE_FRAME,
+	SCENE_BATCH_MARK_PARTICLE_VALUES,
+	SCENE_BATCH_MATERIAL_VALUE,
+	SCENE_BATCH_MATERIAL_VALUES,
+	SCENE_BATCH_WORDS,
+} from '../generated/core';
+import type { CoreGlue } from '../shared/core';
+import type { ViewHolder } from '../shared/memory-views';
+import type { CoreMemory } from './memory';
+
+/** The core calls that the batch records instead of running at once. */
+const BATCHED = new Set([
+	'setMaterialValue',
+	'setMaterialValues',
+	'emitParticleFrame',
+	'markParticleValues',
+]);
+
+/**
+ * The core calls whose result the recorded writes cannot change. They run without a flush, so a
+ * getter or a read between writes does not break the batch. The batch still flushes before every
+ * other call.
+ */
+const READ_ONLY = new Set([
+	'callValues',
+	'textureLayer',
+	'textureStat',
+	'worldMatrix',
+	'worldMatrixAddress',
+	'lastErrorCode',
+	'lastErrorDetail',
+	'sceneBatchAddress',
+	'flushSceneBatch',
+	'dropMemoryViews',
+]);
+
+/** The numbers of one record's values, kept as 64-bit floats in two 32-bit words each. */
+const scratchFloat = new Float64Array(4);
+const scratchWords = new Uint32Array(scratchFloat.buffer);
+
+/** One frame's recorded scene API writes, in the core's block. */
+export class SceneBatch implements ViewHolder {
+	/** True when the core has the scene batch entry points. */
+	readonly enabled: boolean;
+	private readonly address: number;
+	private view: Uint32Array | undefined;
+	private viewGeneration = -1;
+	private records = 0;
+	private after: (() => void)[] = [];
+	/** The layer each texture handle had when this batch last read it, until another core call. */
+	private readonly layers = new Map<number, number>();
+
+	constructor(
+		private readonly core: CoreMemory,
+		private readonly raw: CoreGlue,
+	) {
+		this.enabled =
+			typeof raw.sceneBatchAddress === 'function' && typeof raw.flushSceneBatch === 'function';
+		this.address = this.enabled ? raw.sceneBatchAddress() : 0;
+		if (this.enabled) core.holdViews(this);
+	}
+
+	/** Forgets the block view, which the next write makes again. */
+	dropViews(): void {
+		this.view = undefined;
+		this.viewGeneration = -1;
+	}
+
+	/** Discards pending records and callbacks, for an engine that has stopped. */
+	stop(): void {
+		this.records = 0;
+		this.after = [];
+		this.layers.clear();
+		this.dropViews();
+	}
+
+	/** Runs `callback` after the pending writes reach the core, or now when none are pending. */
+	afterWrites(callback: () => void): void {
+		if (!this.enabled || (this.records === 0 && this.after.length === 0)) {
+			callback();
+			return;
+		}
+		this.after.push(callback);
+	}
+
+	/** Applies the pending records in order and then runs the callbacks that waited for them. */
+	flush(): void {
+		if (!this.enabled) return;
+		const records = this.records;
+		if (records !== 0) {
+			this.records = 0;
+			const status = this.raw.flushSceneBatch(records);
+			if (status !== 0) {
+				this.after = [];
+				this.core.check(status, 'the scene batch', undefined, true);
+			}
+		}
+		if (this.after.length !== 0) {
+			const callbacks = this.after;
+			this.after = [];
+			for (const callback of callbacks) callback();
+		}
+	}
+
+	/** Wraps a core's functions so the recorded writes wait for the batch. */
+	wrap(raw: CoreGlue): CoreGlue {
+		if (!this.enabled) return raw;
+		const wrappers = new Map<string, unknown>();
+		return new Proxy(raw, {
+			get: (target, property) => {
+				if (typeof property !== 'string') return Reflect.get(target, property, target);
+				const value = Reflect.get(target, property, target) as unknown;
+				if (typeof value !== 'function') return value;
+				let wrapped = wrappers.get(property);
+				if (wrapped === undefined) {
+					wrapped = this.wrapper(property, value as (...args: unknown[]) => unknown, target);
+					wrappers.set(property, wrapped);
+				}
+				return wrapped;
+			},
+		}) as CoreGlue;
+	}
+
+	private wrapper(
+		property: string,
+		fn: (...args: unknown[]) => unknown,
+		target: CoreGlue,
+	): (...args: unknown[]) => unknown {
+		if (BATCHED.has(property)) return (...args: unknown[]) => this.record(property, args);
+		if (property === 'textureLayer') {
+			return (handle: unknown) => {
+				const id = handle as number;
+				const held = this.layers.get(id);
+				if (held !== undefined) return held;
+				const value = fn.call(target, id) as number;
+				this.layers.set(id, value);
+				return value;
+			};
+		}
+		if (READ_ONLY.has(property)) {
+			return (...args: unknown[]) => {
+				const result = fn.apply(target, args);
+				return result;
+			};
+		}
+		return (...args: unknown[]) => {
+			this.flush();
+			this.layers.clear();
+			const result = fn.apply(target, args);
+			this.layers.clear();
+			return result;
+		};
+	}
+
+	private record(property: string, args: unknown[]): number {
+		if (this.records >= SCENE_BATCH_CAPACITY) this.flush();
+		// The setter's numbers sit in the core's call values now, and a later setter overwrites
+		// them, so they are copied into the record before any other call runs.
+		const values =
+			property === 'setMaterialValue' || property === 'setMaterialValues'
+				? this.core.callValues()
+				: undefined;
+		const view = this.words();
+		const at = this.records * SCENE_BATCH_WORDS;
+		switch (property) {
+			case 'setMaterialValue': {
+				view[at] = SCENE_BATCH_MATERIAL_VALUE;
+				view[at + 1] = args[0] as number;
+				view[at + 2] = args[1] as number;
+				view[at + 3] = 0;
+				this.writeValues(view, at, values as Float64Array, 3);
+				break;
+			}
+			case 'setMaterialValues': {
+				view[at] = SCENE_BATCH_MATERIAL_VALUES;
+				view[at + 1] = args[0] as number;
+				view[at + 2] = args[1] as number;
+				view[at + 3] = args[2] as number;
+				this.writeValues(view, at, values as Float64Array, 4);
+				break;
+			}
+			case 'emitParticleFrame':
+				view[at] = SCENE_BATCH_EMIT_PARTICLE_FRAME;
+				view[at + 1] = args[0] as number;
+				break;
+			case 'markParticleValues':
+				view[at] = SCENE_BATCH_MARK_PARTICLE_VALUES;
+				view[at + 1] = args[0] as number;
+				break;
+			default:
+				throw new Error(`the scene batch has no record for ${property}`);
+		}
+		this.records++;
+		return 0;
+	}
+
+	private writeValues(view: Uint32Array, at: number, values: Float64Array, count: number): void {
+		for (let k = 0; k < count; k++) {
+			scratchFloat[0] = values[k] as number;
+			view[at + 4 + k * 2] = scratchWords[0] as number;
+			view[at + 5 + k * 2] = scratchWords[1] as number;
+		}
+	}
+
+	private words(): Uint32Array {
+		if (this.view === undefined || this.viewGeneration !== this.core.generation) {
+			this.view = this.core.view(
+				Uint32Array,
+				this.address,
+				SCENE_BATCH_CAPACITY * SCENE_BATCH_WORDS,
+			);
+			this.viewGeneration = this.core.generation;
+		}
+		return this.view;
+	}
+}

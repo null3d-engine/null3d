@@ -19,6 +19,7 @@ import {
 	type ViewConstructor,
 	type ViewHolder,
 } from '../shared/memory-views';
+import { SceneBatch } from './scene-batch';
 
 export type { HeapConstructor, ViewConstructor, ViewHolder };
 
@@ -46,6 +47,8 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	private movedView: Uint32Array | undefined;
 	/** The count of moves that the current views were made at. */
 	private moved = 0;
+	/** One frame's scene API writes, which the core applies in one call at each flush point. */
+	readonly batches: SceneBatch;
 
 	private stoppedNow = false;
 
@@ -59,6 +62,8 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		private readonly movedAddress = 0,
 	) {
 		super(memory);
+		this.batches = new SceneBatch(this, glue);
+		this.glue = this.batches.wrap(glue);
 		this.holdViews(this);
 		this.moved = this.movedCount();
 	}
@@ -74,6 +79,7 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	 */
 	stop(): void {
 		this.stoppedNow = true;
+		this.batches.stop();
 		this.dropViews();
 		this.glue = stoppedGlue();
 		this.generation++;
@@ -87,6 +93,7 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.worldMatrixView = undefined;
 		this.callValuesView = undefined;
 		this.movedView = undefined;
+		this.batches.dropViews();
 		this.glue.dropMemoryViews?.();
 	}
 
@@ -146,6 +153,11 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		this.grown();
 		this.callValuesView ??= this.f64(this.glue.callValues(), CALL_VALUE_COUNT);
 		return this.callValuesView;
+	}
+
+	/** Applies the scene API writes recorded since the last flush to the core, in order. */
+	flushSceneBatch(): void {
+		this.batches.flush();
 	}
 
 	/**

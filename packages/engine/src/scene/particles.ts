@@ -603,6 +603,8 @@ export class ParticleBuffer implements ViewHolder {
 	private start = 0;
 	private end = 0;
 	private live = true;
+	/** Updates the emitter's bounds after the batch that carries its emit reaches the core. */
+	private readonly afterEmit = (): void => this.updateBounds();
 
 	/** @internal */
 	constructor(
@@ -931,7 +933,9 @@ export class ParticleBuffer implements ViewHolder {
 		e[E.time] = numbers[1] as number;
 		e[E.prewarm] = numbers[4] as number;
 		this.core.glue.emitParticleFrame(this.id);
-		this.updateBounds();
+		// The emitter's bounds come from the core's emitter block, so they are read once the batch
+		// that carries the emit has reached the core.
+		this.core.batches.afterWrites(this.afterEmit);
 	}
 
 	/**
