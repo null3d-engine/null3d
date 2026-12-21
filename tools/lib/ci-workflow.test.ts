@@ -305,14 +305,32 @@ const scriptsWithImports = (start: readonly string[]) =>
 
 /**
  * The files and folders of the repository, by their paths from the root, that `file` names by a
- * path from its own folder, as `join(import.meta.dir, '../x')` or `import.meta.dirname` does. The
- * root itself is no such path.
+ * path from its own folder, as `join(import.meta.dir, '../x')` or `import.meta.dirname` does. A
+ * script that names the root that way reads files by their paths from the root too: each string in
+ * it that is the path of a file of the repository counts, with each file beside it whose name
+ * starts with that name and a dot, such as the declaration `x.wgsl.d.ts` that the plugin writes for
+ * `x.wgsl`. A folder that such a script names is one that it walks, which its part keys on in its
+ * own way. The root itself is no such path.
  */
 function filesReadBeside(file: string): string[] {
 	const text = readFileSync(join(ROOT, file), 'utf8');
-	return [...text.matchAll(/import\.meta\.dir(?:name)?\s*,\s*'([^']+)'/g)]
-		.map(([, path = '']) => relative(ROOT, resolve(ROOT, dirname(file), path)))
-		.filter((path) => path !== '' && !path.startsWith('..') && existsSync(join(ROOT, path)));
+	const beside = [...text.matchAll(/import\.meta\.dir(?:name)?\s*,\s*'([^']+)'/g)].map(
+		([, path = '']) => relative(ROOT, resolve(ROOT, dirname(file), path)),
+	);
+	const fromRoot = beside.includes('')
+		? [...text.matchAll(/'(\w[\w.-]*(?:\/[\w.-]+)+)'/g)].flatMap(([, path = '']) => {
+				const folder = join(ROOT, dirname(path));
+				if (!existsSync(join(ROOT, path)) || !statSync(join(ROOT, path)).isFile()) return [];
+				const name = `${path.split('/').at(-1)}.`;
+				const derived = readdirSync(folder)
+					.filter((entry) => entry.startsWith(name))
+					.map((entry) => join(dirname(path), entry));
+				return [path, ...derived];
+			})
+		: [];
+	return [...beside, ...fromRoot].filter(
+		(path) => path !== '' && !path.startsWith('..') && existsSync(join(ROOT, path)),
+	);
 }
 
 /** The globs of each hash that the passes job's step works out, by the hash's name. */

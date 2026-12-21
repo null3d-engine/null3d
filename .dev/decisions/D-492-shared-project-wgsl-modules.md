@@ -15,7 +15,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
 - A module declares no private variables. The compiler refuses each one at its line in the module's file.
 - The build adds WGSL after the WGSL of a custom material, an effect and a tone curve, and into its texture calls. Its `#import` lines cannot bind the name of a function, a type or a global that the added WGSL declares or uses. The shader cannot declare a name that the added WGSL declares either.
-- A parameter or a local variable of the added WGSL does not count. The text that the added WGSL copies from the shader's own lines does not count either. The letters of a number count, such as the `u` of `0u`.
+- A parameter or a local variable of the added WGSL does not count. The text that the added WGSL copies from the shader's own lines does not count either. The letters of a number count, such as the `u` of `0u`, and the error then names the number.
 - The error names the shader's line. For an item of a project module, a second error names the module's line. This holds for each kind of material, for an effect's own pass and its pieces, and for a curve's piece. A sky layer, a full shader and a plain shader get no WGSL after their own.
 - A custom effect may declare private variables of its own. A private variable may start from an imported constant or have an imported struct as its type.
 - In a joined shader, each copy of the effect starts from their first values, as in a pass of its own. The run that the chain calls for each copy first calls a function without parameters that sets them. So an effect's constant or private variable keeps its meaning when it has the name of a run's parameter, such as `slot` or `input`.
@@ -44,6 +44,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after an effect's imports cannot bind a name of its added WGSL | not applicable | 0 |
 | Files whose bytes differ after the imports of every kind of shader cannot bind a name of its added WGSL | not applicable | 0 |
 | Files whose bytes differ after an import may take the name of a parameter or a copied value of the added WGSL | not applicable | 0 |
+| Files whose bytes differ after the check reads parameters after texture calls and names the number of a refused letter | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -65,7 +66,9 @@ The next row compares the set at baabae14f with the set after the change that it
 
 The next row compares the set at 12850dc1e with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The check only refuses WGSL. It changes no WGSL that the build writes.
 
-The last row compares the set at f7d57d267 with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The change refuses less WGSL, and the glue that the build writes is the same text.
+The next row compares the set at f7d57d267 with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The change refuses less WGSL, and the glue that the build writes is the same text.
+
+The last row compares the set at aa02a1002 with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The change refuses less WGSL and words one error in another way. It changes no WGSL that the build writes.
 
 ## Look
 
@@ -199,11 +202,21 @@ The check now reads the glue with an empty body in the function that sets the pr
 
 The preprocessor also reads the letters of a number as a name, such as the `u` of `0u`, and puts an imported item there. The loaders write such numbers. Without a count of those letters, the check would pass an import of `u`, and the build would fail inside the engine's WGSL. The check counts them, so the error names the import line.
 
+The error for such a name also names the number, such as `0u`. It says that an import reads the letters of a number as a name.
+
+The build puts parts of calls into each texture call: a `select(` before the call, and the layer and a `)` after it. Each part opens or closes a parenthesis alone.
+
+The check read these parts before the loaders, so it read the loaders' parameters inside a parenthesis and counted them as names at module scope. A material with a texture call then refused an import of `id`, a parameter of its loaders. The check now starts each function at module scope outside all parentheses.
+
 A join test builds four effects. Their private variables start from `PI` or from a project module's constant, by name, with `as` and by the module's name. Two have the module's struct as their type, and pass a pointer to the variable to the module's function, as the guides advise.
 
 Each copy in both hosts on both paths starts from the variable's first value. Without the change, all four effects are refused.
 
 A module test builds a curve that imports `color`, an effect that imports `slot`, and materials that import `id` and the local `v0`. Each path calls the module's function. Imports of `effect_piece_curve`, `effect_value_at`, `custom_value` and `u` are still refused, and the error's two other ways to import the item build. Without the count of a number's letters, the import of `u` fails inside the standard material.
+
+The module test also builds a material of each kind with texture calls that imports `id`. Each path calls the module's function where the build holds the hook. Without the new start of each function, all five are refused.
+
+With texture calls, the imports of `custom_value` and `u` are still refused. The test checks that each error says why: an item that the build uses, or the letters of the number `0u`.
 
 A second join test joins the effect and the curve. Without the change, the three tests fail.
 
