@@ -80,7 +80,11 @@ A page may need a new load of a module to take new WGSL. The plugin then gives t
 
 Only a file whose module failed to load gets its reload from the plugin, once its WGSL compiles. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
 
-The reload makes each open page load its modules again. So the plugin forgets the failure when the reload goes out, and a load that fails again notes it again. Before this rule, a file that no page loaded again after its fix made every later edit of its modules reload all pages.
+The reload makes each open page load its modules again. So the plugin forgets the failure when the reload goes out, and a load that fails again notes it again. Until a page loads the file again, no page runs its WGSL.
+
+An edit of a module that the file reaches then compiles the file and shows its error. The plugin sends the file neither to the pages nor to Vite. Vite's update would find no module that takes it, and would reload every page.
+
+Before this rule, a file that no page loaded again after its fix made every later edit of its modules reload all pages. A hot test covers a file that broke at its first load, and a file that broke at a load after one that worked.
 
 After an edit to a module, each file that reaches it compiles again. Each file that compiles goes to the pages, and each file that does not shows its own error. A file that fails as it failed before the edit adds nothing new to the overlay. The overlay keeps the error that it shows while its file still gives it.
 

@@ -1519,36 +1519,51 @@ export { text };
 			const noise = SHARED['shaders/noise.wgsl'];
 			const ridged = (scale: string) =>
 				`${noise.replace('91.375', scale)}fn ridge(p: vec2f) -> f32 {\n    return abs(p.y - 0.5);\n}\n`;
-			const { server, change } = await hotServer(
-				{
-					...SHARED,
-					'src/wall.wgsl': SHARING.material,
-					// It calls a function that the module does not have yet.
-					'src/lazy.wgsl': SHARING.material
-						.replace('site::bump::{height}', 'site::noise::{ridge}')
-						.replace('height(', 'ridge('),
-					'src/page.ts': "import lazy from './lazy.wgsl';\nexport default lazy;\n",
-				},
-				MODULES,
-			);
-			try {
-				await server.transformRequest('/src/wall.wgsl');
-				// A second page loads the file once, the load fails, and the page closes.
-				await server.transformRequest('/src/page.ts');
-				await expect(server.transformRequest('/src/lazy.wgsl')).rejects.toThrow('src/lazy.wgsl');
-				const mended = await change('shaders/noise.wgsl', ridged('91.375'));
-				expect(mended.map(({ type }) => type)).toEqual(['full-reload']);
-				// The first page reloads and loads its own file. No page loads the mended file again.
-				await server.transformRequest('/src/wall.wgsl');
-				const edited = await change('shaders/noise.wgsl', ridged('37.125'));
-				expect(edited.map(({ type, event }) => event ?? type)).toEqual([WGSL_UPDATE_EVENT]);
-				const data = edited[0]?.data as { updates: { key: string }[] } | undefined;
-				expect(data?.updates.map(({ key }) => key)).toEqual(['src/wall.wgsl']);
-			} finally {
-				await server.close();
+			// The file breaks at its first load, or at a load after one that worked.
+			for (const loadedBefore of [false, true]) {
+				const { server, change } = await hotServer(
+					{
+						...SHARED,
+						...(loadedBefore ? { 'shaders/noise.wgsl': ridged('91.375') } : {}),
+						'src/wall.wgsl': SHARING.material,
+						// It calls a function that the module does not have yet, or no longer has.
+						'src/lazy.wgsl': SHARING.material
+							.replace('site::bump::{height}', 'site::noise::{ridge}')
+							.replace('height(', 'ridge('),
+						'src/page.ts': "import lazy from './lazy.wgsl';\nexport default lazy;\n",
+					},
+					MODULES,
+				);
+				try {
+					await server.transformRequest('/src/wall.wgsl');
+					await server.transformRequest('/src/page.ts');
+					if (loadedBefore) {
+						await server.transformRequest('/src/lazy.wgsl');
+						const [error] = await change('shaders/noise.wgsl', noise);
+						expect([loadedBefore, error?.type]).toEqual([loadedBefore, 'error']);
+					}
+					// A second page loads the file, the load fails, and the page closes.
+					await expect(server.transformRequest('/src/lazy.wgsl')).rejects.toThrow('src/lazy.wgsl');
+					const mended = await change('shaders/noise.wgsl', ridged('91.375'));
+					expect([loadedBefore, mended.map(({ type }) => type)]).toEqual([
+						loadedBefore,
+						['full-reload'],
+					]);
+					// The first page reloads and loads its own file. No page loads the mended file again.
+					await server.transformRequest('/src/wall.wgsl');
+					const edited = await change('shaders/noise.wgsl', ridged('37.125'));
+					expect([loadedBefore, edited.map(({ type, event }) => event ?? type)]).toEqual([
+						loadedBefore,
+						[WGSL_UPDATE_EVENT],
+					]);
+					const data = edited[0]?.data as { updates: { key: string }[] } | undefined;
+					expect(data?.updates.map(({ key }) => key)).toEqual(['src/wall.wgsl']);
+				} finally {
+					await server.close();
+				}
 			}
 		},
-		scaledBudget(60_000),
+		scaledBudget(120_000),
 	);
 
 	it('compiles WGSL in the dev server, and gives Vite the place of a problem', async () => {

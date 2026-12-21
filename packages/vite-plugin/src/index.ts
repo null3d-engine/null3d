@@ -768,12 +768,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** The shared modules that the WGSL of each file reaches, by file. */
 	const sharedOf = new Map<string, readonly string[]>();
 	/**
-	 * The files whose module failed to load. Vite's own update stops at such a module, so the
-	 * plugin reloads the pages once the file's WGSL compiles. The reload makes each page that runs
-	 * the file load it again, so the file leaves the set then, and a load that fails again adds it
-	 * again.
+	 * The files that no page runs, because their module's last load failed. A file is `failed` until
+	 * its WGSL compiles: Vite's own update stops at such a module, so the plugin then reloads the
+	 * pages. The reload makes each page that asks for the file load it again, so the file is
+	 * `reloaded` until a load notes it again. No page runs a `reloaded` file's WGSL, so an edit
+	 * that reaches it goes neither to the pages nor to Vite, whose update would reload every page.
 	 */
-	const failedLoads = new Set<string>();
+	const unloaded = new Map<string, 'failed' | 'reloaded'>();
 	/** The error that each file's WGSL gave when it last did not compile, as text. */
 	const lastErrors = new Map<string, string>();
 	/** Custom materials' builds on the dev server, which load on first use from virtual modules. */
@@ -839,7 +840,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 * file last gave another error or none, and the error that the pages show stays while its file
 	 * gives it. The other files still go out: the pages swap each shader that they can take as it
 	 * is. Vite's own update stops at a module whose load failed, so a file whose module failed to
-	 * load reloads the pages once it compiles. Gives the files that went out, and the files whose
+	 * load reloads the pages once it compiles. A file that no page has loaded since that reload goes
+	 * neither to the pages nor to Vite. Gives the files that went out, and the files whose
 	 * new WGSL a page takes only with a new load of their module, which Vite's own update gives.
 	 */
 	const deliver = (
@@ -872,7 +874,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				continue;
 			}
 			lastErrors.delete(file);
-			if (failedLoads.has(file)) reloads.push(file);
+			const state = unloaded.get(file);
+			if (state === 'failed') reloads.push(file);
+			else if (state === 'reloaded') continue;
 			else if (changed.every(({ key, shader }) => hot.swaps(key, shader))) {
 				updates.push(...changed);
 				sent.push(file);
@@ -882,7 +886,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			const paths = reloads.map((file) => projectPath(root, file)).join(', ');
 			environment.logger.info(`null3D page reload ${paths}`, { timestamp: true });
 			environment.hot.send({ type: 'full-reload', path: '*' });
-			for (const file of reloads) failedLoads.delete(file);
+			for (const file of reloads) unloaded.set(file, 'reloaded');
 			shown = undefined;
 			return { sent: [], again: [] };
 		}
@@ -935,14 +939,14 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		watch: (module: string) => void,
 	) => {
 		hot.forget(path, file);
-		failedLoads.add(file);
+		unloaded.set(file, 'failed');
 		lastErrors.set(file, errorText(error));
 		shown = { file, error };
 		noteFailure(file, watch);
 	};
 	/** Notes that the module of `file` loaded. */
 	const noteLoad = (file: string) => {
-		failedLoads.delete(file);
+		unloaded.delete(file);
 		lastErrors.delete(file);
 	};
 	/**
@@ -957,7 +961,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		if (now === null) {
 			sharedOf.delete(file);
 			lastErrors.delete(file);
-			failedLoads.delete(file);
+			unloaded.delete(file);
 			return null;
 		}
 		const ran = hot.scripts.get(file);
