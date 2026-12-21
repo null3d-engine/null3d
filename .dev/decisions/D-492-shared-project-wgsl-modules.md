@@ -104,6 +104,8 @@ The crate's join tests run the engine's own joiner (`effect-joiner.ts`) through 
 
 CI's Rust test parts that run the workspace's tests install Bun to run the joiner, and their pass key covers its file. The tests read the joiner when they run, and no crate compiles it in. So the cache key of the built test binaries leaves it out. A change to the joiner alone then runs the tests again without a build.
 
+The part that saves the binaries then restores the tree under its own key, so it does not save it again. A workflow test fails when a Rust file other than the join tests names the joiner, or when the join tests include its text.
+
 A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
 
 The final pass defines the chain before the hook. So the joiner writes each shared item before the chain only, and writes before the hook only the curve's items that no effect holds. On WebGL2, where GLSL needs a function's definition before its calls, the curve's items can then call the shared item.

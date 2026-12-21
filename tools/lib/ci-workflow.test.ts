@@ -1014,20 +1014,46 @@ describe("CI's workflow", () => {
 
 	it("keys the Rust tests' built binaries on the files of their key that the build reads", () => {
 		// The join tests read the engine's effect joiner when they run, and no crate compiles it in,
-		// so a change to it alone runs the tests again on the binaries that the cache holds.
+		// so a change to it alone runs the tests again on the binaries that the cache holds. Only the
+		// join tests name the joiner, which also keeps out a build script that reads it, and they
+		// include no text of it. An include can span lines, as rustfmt writes a long one.
 		const joiner = 'packages/engine/src/gpu/effect-joiner.ts';
 		const hashes = passHashGlobs();
 		const workspace = hashes.get('rust-workspace') ?? [];
 		expect(workspace).toContain(joiner);
 		expect(hashes.get('rust-test-build')).toEqual(workspace.filter((glob) => glob !== joiner));
-		const compiled = filesBelow('crates').filter(
-			(path) =>
-				path.endsWith('.rs') &&
-				readFileSync(join(ROOT, path), 'utf8')
-					.split('\n')
-					.some((line) => /include_(?:str|bytes)!/.test(line) && line.includes('effect-joiner')),
+		const naming = filesBelow('crates')
+			.filter((path) => path.endsWith('.rs'))
+			.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }))
+			.filter(({ text }) => text.includes('effect-joiner'));
+		expect(naming.map(({ path }) => path)).toEqual(['crates/null3d-shaders/tests/pieces.rs']);
+		const included = naming.filter(({ text }) =>
+			/include_(?:str|bytes)!\s*\([^;]*effect-joiner/.test(text),
 		);
-		expect(compiled).toEqual([]);
+		expect(included.map(({ path }) => path)).toEqual([]);
+	});
+
+	it('saves no cache under a key that a restore of its job found', () => {
+		// A key keeps its first save. A second save of the same key packs the files and then finds
+		// the key taken, which costs the time of the pack and saves nothing. A key of the run's own
+		// attempt is new in each run, so no restore finds it.
+		const unguarded = Object.entries(jobs).flatMap(([name, job]) => {
+			const steps = job.steps ?? [];
+			return steps
+				.filter(({ uses }) => uses === 'actions/cache/save@v4')
+				.filter((save) => !String(save.with?.key).includes('github.run_attempt'))
+				.flatMap((save) =>
+					steps
+						.filter(
+							(restore) =>
+								restore.uses === 'actions/cache/restore@v4' &&
+								restore.with?.key === save.with?.key &&
+								!save.if?.includes(`steps.${restore.id}.outputs.cache-hit != 'true'`),
+						)
+						.map((restore) => `${name}: ${save.name ?? save.with?.key} after ${restore.id}`),
+				);
+		});
+		expect(unguarded).toEqual([]);
 	});
 
 	it('leaves the image references that a job does not read out of its checkout', () => {

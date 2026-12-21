@@ -611,8 +611,9 @@ jobs:
       - name: Save the built test binaries
         # One part saves the tree; the six parts build the same workspace, so the others restore
         # this one by the key's prefix. Six trees of about 1.2 GB would fill the repository's cache
-        # limit in four commits.
-        if: steps.passed.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true' && matrix.id == 'ci-1'
+        # limit in four commits. A tree restored under its own key is already saved: a change only
+        # to files that the tests read when they run keeps the build's hash.
+        if: steps.passed.outputs.cache-hit != 'true' && steps.target.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true' && matrix.id == 'ci-1'
         uses: actions/cache/save@v4
         with:
           path: target
