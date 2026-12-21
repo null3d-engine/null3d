@@ -95,7 +95,7 @@ The `physical-sky` timing plan ran on a Mac (Apple M5 Max, Chrome 155, 120 Hz) a
 
 `scene.setBackground` runs every frame. A live scene moves its clock every frame, so its clouds
 drift. With `physicalSky` off (Low), `update_sky` ran `analytic_stand_in` on every call. That
-worked out the physical sky's mean light from its sun and moon over 108 directions
+computed the physical sky's mean light from its sun and moon over 108 directions
 (`AirModel::mean_luminance`).
 
 It then matched the analytic sky's mean light, with its cloud noise, to that light. The air march
@@ -114,23 +114,39 @@ Unit tests in `physical_sky_light.rs` compare cached and direct results for ever
 They also count the marches. `tests/physical_sky.rs` checks repeated skies, a clock change, a preset
 change to the physical sky and back, a camera move and fresh settings.
 
+Picture identity rests on exact equality of cached and direct results. The unit tests cover all 21
+atmosphere fields and both frame builders, and the real-GPU image specs cover the drawn output. No
+pixel-diff artifact was made. `creek-gust` on WebGL2 measured 0.01464 against its 0.015 floor on
+baseline too. It runs with `physicalSky` on, so the cache is not used there.
+
 Figures:
 
 - Node's V8 on the built single web core: 7 x 500 `setBackgroundSource` calls with Creek's
-  background values and a new time each call. The median was 0.088 to 0.091 ms a call before and 0.010 ms
-  after. With a still time: 0.088 ms before and 0.00013 ms after. With `physicalSky` on: 0.000049 ms
-  in both builds.
-- Chrome, production web build, M5 Max, Creek at Low. `setBackgroundSource` took 0.106 ms a frame
-  before and 0.018 ms after. The core self time inside `onUpdate` fell from 0.117 to 0.029 ms a
-  frame. The update phase median fell from 0.190 to 0.105 ms a frame. Core self time fell from
-  0.365 to 0.248 ms a frame. High (physical sky) is unchanged.
+  background values and a new time each call. The median was 0.088 to 0.091 ms a call before and
+  0.010 ms after. With a still time: 0.088 ms before and 0.00013 ms after. With `physicalSky` on,
+  the still time was 0.000047 ms a call in both builds. With a moving clock it was 0.000049 ms
+  before and 0.000103 ms after.
+- Chrome, production web build, M5 Max, Creek at Low. Matched call-level figures: `setBackgroundSource`
+  took 0.106 to 0.142 ms a frame before and 0.018 ms after. Core self time inside `onUpdate` fell
+  from 0.128 to 0.169 ms to 0.029 ms. Busy time was 0.785 before and 0.770 ms a frame after, and GC
+  was 0.025 before and 0.010 ms after. High (physical sky) stayed about 0.002 ms a frame in
+  `setBackgroundSource`. Update-phase medians and whole-core self pairs came from runs with
+  different queries and frame counts, so they are unmatched. Frame time was not shown to change
+  either way because other GPU work moved it.
 - Pixel 9 native app, 15 s steady probe, interleaved in time, three sessions each side. Matched
   stock and cached builds came from the same branch. Low CPU median fell from 12.25 to 11.20 ms a
-  frame (-1.05). Update phase median fell from 2.59 to 1.66 ms (-0.93). Its mean fell from 3.03 to
-  2.20 ms (-0.83). Replay is unchanged (6.96 to 6.96 ms). Frame median is 64.75 to 64.47 ms. Draws,
-  triangles and probe results are equal. High CPU median is 14.46 to 14.77 ms. Its mean is 14.61 to
-  15.33 ms, with one session in a slower device clock state. That lies within the device's session
-  spread. The cache is not used with the physical sky on.
+  frame. Update phase median fell from 2.59 to 1.66 ms. Its mean fell from 3.03 to 2.20 ms. Replay
+  is unchanged at 6.96 ms. The interval median was 66.67 ms in both builds, and average frame time
+  was 64.75 to 64.47 ms. Draws and triangles alternate between two scene states in every session:
+  528 or 529 draws and 775 or 776 draws, with 268.9k or 506.3k triangles. Their means match (652.0
+  against 652.4 draws, and 387,117 against 387,626 triangles). Probe results match, and the two
+  states alternate alike in both builds.
+- High runs with `physicalSky` on, so the cache is not used: `update_sky` calls the cache only in
+  the `physical_sky == false` branch. High's update phase shows no drop (2.082 to 2.032 ms, where
+  Low falls by 0.93 ms). High CPU median was 14.46 to 14.77 ms and its mean 14.61 to 15.33 ms. The
+  mean rises on the B3 session (15.33 against A3's 14.61); B1 against A1 was +0.04 ms, and the
+  earlier reopen22 set gave 14.27 to 14.24 ms. The interval median was 100.11 to 100.00 ms. High is
+  therefore not proven equal by its mean alone; the code path does not call the cache.
 
 ## Decision
 
