@@ -117,10 +117,64 @@ function commandsOf(job: Job): Command[] {
 const isCacheStep = (step: Step, kind: 'save' | 'restore') =>
 	step.uses?.startsWith(`actions/cache/${kind}@`) === true;
 
+/** The parts of an expression between each `separator` outside parentheses and quoted text. */
+function topLevel(text: string, separator: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let quoted = false;
+	let start = 0;
+	for (let at = 0; at < text.length; at++) {
+		const char = text[at];
+		if (char === "'") quoted = !quoted;
+		else if (quoted) continue;
+		else if (char === '(') depth++;
+		else if (char === ')') depth--;
+		else if (depth === 0 && text.startsWith(separator, at)) {
+			parts.push(text.slice(start, at));
+			start = at + separator.length;
+			at += separator.length - 1;
+		}
+	}
+	parts.push(text.slice(start));
+	return parts.map((part) => part.trim());
+}
+
+/** True when the parentheses at the start and the end of `text` hold all of it. */
+function enclosed(text: string): boolean {
+	if (!text.startsWith('(') || !text.endsWith(')')) return false;
+	let depth = 0;
+	let quoted = false;
+	for (const char of text.slice(0, -1)) {
+		if (char === "'") quoted = !quoted;
+		else if (quoted) continue;
+		else if (char === '(') depth++;
+		else if (char === ')' && --depth === 0) return false;
+	}
+	return true;
+}
+
+/**
+ * True when a step's `condition` holds only where the restore step `id` found no cache under its
+ * key: the rule is a term of the `&&` of each branch of an `||`.
+ */
+function skipsOnHit(condition: string, id: string): boolean {
+	let text = condition
+		.trim()
+		.replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
+		.trim();
+	while (enclosed(text)) text = text.slice(1, -1).trim();
+	const branches = topLevel(text, '||');
+	if (branches.length > 1) return branches.every((branch) => skipsOnHit(branch, id));
+	const terms = topLevel(text, '&&');
+	if (terms.length > 1) return terms.some((term) => skipsOnHit(term, id));
+	return new RegExp(`^steps\\.${id}\\.outputs\\.cache-hit\\s*!=\\s*'true'$`).test(text);
+}
+
 /**
  * The key of a cache step of `job`, in one form for each way that the workflow can write it: an
- * expression with or without spaces, a variable of the step, the job or the workflow's `env`, and
- * the key that a restore step of the job gives as its `cache-primary-key` output.
+ * expression with or without spaces, a `format()` call, a variable of the step, the job or the
+ * workflow's `env`, and the key that a restore step of the job gives as its `cache-primary-key`
+ * output.
  */
 function keyOf(
 	step: Step,
@@ -139,7 +193,17 @@ function keyOf(
 				(other) => id !== undefined && other.id === id && isCacheStep(other, 'restore'),
 			);
 			if (restore && !seen.has(restore)) return keyOf(restore, job, env, new Set([...seen, step]));
-			return expression(inner);
+			const call = /^format\(\s*'((?:[^']|'')*)'\s*(?:,([\s\S]*))?\)$/.exec(inner);
+			if (!call) return expression(inner);
+			const values = (call[2] === undefined ? [] : topLevel(call[2], ',')).map((value) => {
+				const text = /^'((?:[^']|'')*)'$/.exec(value)?.[1];
+				return text?.replaceAll("''", "'") ?? resolve(expression(value), expanding);
+			});
+			return (call[1] ?? '')
+				.replaceAll("''", "'")
+				.replace(/\{\{|\}\}|\{(\d+)\}/g, (part, index?: string) =>
+					index === undefined ? (part[0] ?? '') : (values[Number(index)] ?? part),
+				);
 		});
 	return resolve(String(step.with?.key ?? ''), new Set());
 }
@@ -148,31 +212,42 @@ function keyOf(
  * Each save of a cache under a key that a restore of its job may have found, without the rule that
  * skips the save when the restore found the key. A key keeps its first save. A second save of the
  * same key packs the files and then finds the key taken, which costs the time of the pack and saves
- * nothing. A key of the run's own attempt is new in each run, so no restore finds it.
+ * nothing. A key of the run's own attempt is new in each run, so no restore finds it. An expression
+ * that gives no text on one branch of its `||` may leave its part out of the key.
  */
 function unguardedSaves(
 	workflowJobs: Record<string, Job>,
 	env: Record<string, string> = {},
 ): string[] {
+	const optional = /\$\{\{(?:(?!\}\}).)*\|\|\s*''\s*\}\}/g;
 	return Object.entries(workflowJobs).flatMap(([name, job]) => {
 		const steps = job.steps ?? [];
 		return steps
 			.filter((save) => isCacheStep(save, 'save'))
 			.flatMap((save) => {
 				const key = keyOf(save, job, env);
-				if (key.includes('github.run_attempt')) return [];
+				const forms = [key, key.replace(optional, '')];
+				if (forms.every((form) => form.includes('github.run_attempt'))) return [];
 				return steps
 					.filter(
 						(restore) =>
 							isCacheStep(restore, 'restore') &&
-							keyOf(restore, job, env) === key &&
-							!new RegExp(`steps\\.${restore.id}\\.outputs\\.cache-hit\\s*!=\\s*'true'`).test(
-								save.if ?? '',
-							),
+							forms.includes(keyOf(restore, job, env)) &&
+							!skipsOnHit(save.if ?? '', restore.id ?? ''),
 					)
 					.map((restore) => `${name}: ${save.name ?? key} after ${restore.id}`);
 			});
 	});
+}
+
+/** The shared actions that run steps of their own, each as a job of its steps, by file. */
+function sharedActions(files: Record<string, string>): Record<string, Job> {
+	return Object.fromEntries(
+		Object.entries(files).flatMap(([file, text]) => {
+			const { runs } = Bun.YAML.parse(text) as { runs?: { using?: string; steps?: Step[] } };
+			return runs?.using === 'composite' ? [[file, { steps: runs.steps }]] : [];
+		}),
+	);
 }
 
 /** The browser jobs whose shards split their tests by time, and the job that checks their split. */
@@ -1096,8 +1171,71 @@ describe("CI's workflow", () => {
 		expect(included.map(({ path }) => path)).toEqual([]);
 	});
 
-	it('saves no cache under a key that a restore of its job found', () => {
-		expect(unguardedSaves(jobs, workflow.env)).toEqual([]);
+	it('saves no cache under a key that a restore of its job or its shared action found', () => {
+		const files = filesBelow('.github/actions').filter((file) => /\/action\.ya?ml$/.test(file));
+		const actions = sharedActions(
+			Object.fromEntries(files.map((file) => [file, readFileSync(join(ROOT, file), 'utf8')])),
+		);
+		const saving = files.filter((file) =>
+			readFileSync(join(ROOT, file), 'utf8').includes('actions/cache/save@'),
+		);
+		expect(Object.keys(actions)).toEqual(expect.arrayContaining(saving));
+		expect(unguardedSaves({ ...jobs, ...actions }, workflow.env)).toEqual([]);
+	});
+
+	it("reads the saves of a shared action's own steps", () => {
+		const action = `runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@v4
+      with:
+        key: samples-\${{ hashFiles('lock.json') }}
+    - uses: actions/cache/save@v4
+      if: env.SAVE_CACHES == 'true'
+      with:
+        key: samples-\${{ hashFiles('lock.json') }}
+`;
+		const saves = unguardedSaves(sharedActions({ 'samples/action.yml': action }));
+		expect(saves).toEqual([
+			`samples/action.yml: samples-\${{ hashFiles('lock.json') }} after restore`,
+		]);
+		const guarded = action.replace(
+			"== 'true'\n",
+			"== 'true' && steps.restore.outputs.cache-hit != 'true'\n",
+		);
+		expect(unguardedSaves(sharedActions({ 'samples/action.yml': guarded }))).toEqual([]);
+	});
+
+	it('counts the rule that skips a save only where each branch of its condition holds it', () => {
+		const key = 'rust-test-target-1';
+		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
+		const listed = (condition: string) =>
+			unguardedSaves({
+				tests: {
+					steps: [
+						restore,
+						{ name: 'Save', uses: 'actions/cache/save@v4', if: condition, with: { key } },
+					],
+				},
+			}).length > 0;
+		const rule = "steps.target.outputs.cache-hit != 'true'";
+		for (const condition of [
+			`env.SAVE_CACHES == 'true' && ${rule} || github.event_name == 'push'`,
+			`${rule} || always()`,
+			`env.SAVE_CACHES == 'true' || ${rule}`,
+			`(${rule} || always()) && env.SAVE_CACHES == 'true'`,
+			`format('{0}', ${rule})`,
+		])
+			expect(listed(condition), condition).toBe(true);
+		for (const condition of [
+			rule,
+			expression(`always() && ${rule}`),
+			`(github.event_name == 'push' || env.SAVE_CACHES == 'true') && ${rule}`,
+			`(env.A == 'true' && ${rule}) || (${rule} && env.B == 'true')`,
+			`((${rule}))`,
+		])
+			expect(listed(condition), condition).toBe(false);
 	});
 
 	it('pairs a save with the restore of its key in each form that the workflow writes a key', () => {
@@ -1108,6 +1246,10 @@ describe("CI's workflow", () => {
 			'an expression without spaces': key.replaceAll('${{ ', '${{').replaceAll(' }}', '}}'),
 			'a variable of the job': expression('env.TARGET_KEY'),
 			'a variable of the workflow': expression('env.WORKFLOW_KEY'),
+			'a key that format() builds': expression(
+				"format('rust-test-target-{0}-{1}', needs.passes.outputs.rust-test-build, matrix.id)",
+			),
+			'a part that one branch leaves out': `${key}${expression("failure() && format('-partial-{0}', github.run_attempt) || ''")}`,
 		};
 		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
 		const run = (save: Step) =>

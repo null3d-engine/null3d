@@ -114,7 +114,9 @@ The part that saves the binaries then restores the tree under its own key, so it
 
 Another workflow test checks each save of a cache under a key that a restore of its job may find. The save must skip when the restore found the key.
 
-The test reads a key in each form that the workflow writes one. A key can be the restore's key text or its `cache-primary-key` output. It can also be an expression with or without spaces, or a variable of the step, the job or the workflow.
+The test reads the steps of each job of `ci.yml` and of each shared action in `.github/actions` that runs steps of its own. A key can be the restore's key text or its `cache-primary-key` output. It can also be an expression with or without spaces, a `format()` call, or a variable of the step, the job or the workflow. An expression that gives no text on one branch of its `||` may leave its part out.
+
+The rule counts only where each branch of the save's condition needs it: an `||` after the rule makes the save unguarded.
 
 A curve's fold failed on both GPU paths when the curve and an effect called the same function. It came from a project module, or from an engine module that the final pass does not hold. The joiner wrote the effects' items before the chain and the curve's items before the hook, and it removed repeats only inside each group. So the final pass defined the function twice, both GPU paths refused it, and the engine drew the effects in a pass each.
 
