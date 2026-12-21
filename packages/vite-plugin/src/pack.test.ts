@@ -390,28 +390,40 @@ describe.skipIf(!COMPILES)('ShaderPack with the compiler', () => {
 	// theirs. Turning the build cache off compiles every one.
 	const pool = new CompilerPool(availableParallelism());
 	const compiler = new ShaderCache(() => root, pool, { disabled: shaderCacheOff });
-	afterAll(() => pool.close());
+	/** The modules whose compile or check has not ended. A run that stops early names them. */
+	const open = new Set<string>();
+	afterAll(async () => {
+		if (open.size > 0) console.log(`not finished: ${[...open].join(', ')}`);
+		await pool.close();
+	});
 
 	it(
 		"gives back every byte of each compiled shader in the repository's modules",
 		async () => {
-			const modules = await Promise.all(
-				moduleShare(wgslModules(root), SHARE).map((file) =>
-					compiledShaders(join(root, file), compiler),
-				),
-			);
 			let full = 0;
 			let packed = 0;
 			let shaders = 0;
-			// Modules that show a compile error, such as the error tests' sketches, carry no shader.
-			for (const values of modules.filter((values) => values.length > 0)) {
-				const pack = new ShaderPack();
-				const module = `export default [${values.map((value) => pack.value(value)).join(',\n')}];\n${pack.unpacker()}`;
-				expect(await run(module)).toEqual(values);
-				full += JSON.stringify(values).length;
-				packed += module.length;
-				shaders += values.length;
-			}
+			const start = performance.now();
+			const check = async (file: string) => {
+				const values = await compiledShaders(join(root, file), compiler);
+				// Modules that show a compile error, such as the error tests' sketches, carry no shader.
+				if (values.length > 0) {
+					const pack = new ShaderPack();
+					const module = `export default [${values.map((value) => pack.value(value)).join(',\n')}];\n${pack.unpacker()}`;
+					expect(await run(module)).toEqual(values);
+					full += JSON.stringify(values).length;
+					packed += module.length;
+					shaders += values.length;
+				}
+				open.delete(file);
+				// The compiles share the pool in the order of the modules, so the time since the start
+				// tells which module a slow or stopped run spent its time on.
+				const seconds = ((performance.now() - start) / 1000).toFixed(1);
+				console.log(`${seconds} s: ${file}, ${values.length} shaders`);
+			};
+			const modules = moduleShare(wgslModules(root), SHARE);
+			for (const file of modules) open.add(file);
+			await Promise.all(modules.map(check));
 			expect(shaders).toBeGreaterThan(Math.floor(30 / PARTS));
 			console.log(
 				`${shaders} compiled shaders: ${(full / 1e6).toFixed(1)} MB in full, ${(packed / 1e6).toFixed(1)} MB packed`,

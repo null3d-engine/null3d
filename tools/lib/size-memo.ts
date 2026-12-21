@@ -10,10 +10,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { cacheDir, cacheOff, writeFileAtomic } from './build-cache';
+import type { PartSpec } from './part-share';
 import { RECORD } from './shader-modules';
 import {
 	isSizePartFile,
-	type PartSpec,
 	SIZE_MEMO_STAMP,
 	type SizeEntry,
 	type SizeMemo,

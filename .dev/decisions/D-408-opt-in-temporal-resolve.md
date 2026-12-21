@@ -18,7 +18,7 @@ It ships only as an opt-in with these properties:
 
 ## Data
 
-The scene is 480 x 270, drawn without MSAA or FXAA, with a 128 x 128 noise map repeated across a floor, sampled without mip levels. The camera turns 0.002 radians a frame for 21 frames and then holds. The page draws at four frames a second, so each captured frame is the frame before it plus one. The test is `tests/image/taa-motion.spec.ts`.
+The scene is 480 x 270, drawn without MSAA or FXAA, with a 128 x 128 noise map repeated across a floor without mip levels. The camera turns 0.002 radians a frame for 21 frames and then holds, and the page draws at two frames a second. The drag pins each step and captures the next frame. The still run hashes frames 60 and 70 and averages one frame per jitter offset for its settled view, in `tests/image/taa-motion.spec.ts`.
 
 | Measure | Without the resolve | With the resolve | GPU path |
 | --- | --- | --- | --- |

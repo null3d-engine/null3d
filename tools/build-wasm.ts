@@ -71,7 +71,7 @@
 // Almost all of the check's time goes into compressing the engine test page's files at the highest
 // levels, one file after another, and the first-use shader files hold nearly all of their bytes. So
 // --part splits the files: each part builds the same page and measures a share of about equal
-// weight (tools/lib/size-report.ts).
+// weight (tools/lib/part-share.ts).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -118,6 +118,7 @@ import {
 	writeFolderAtomic,
 } from './lib/build-cache';
 import { coreSourcesStamp, stampGlue } from './lib/core-sources';
+import { type PartSpec, parsePartSpec, partShare } from './lib/part-share';
 import { refuseInQuietWindow } from './lib/quiet-window';
 import { checkNoMachineFolders, type RustMachine, rustMachine } from './lib/rust-remap';
 import { compilerInputStamp, ensureShaderModules, inputHash } from './lib/shader-modules';
@@ -167,9 +168,6 @@ import {
 	measureFiles,
 	measureSizePart,
 	mergeSizeParts,
-	type PartSpec,
-	parsePartSpec,
-	partShare,
 	type ReportFile,
 	type SizeEntry,
 	type SizePart,
