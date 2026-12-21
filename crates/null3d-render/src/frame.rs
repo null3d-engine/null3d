@@ -67,7 +67,7 @@ use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
-use crate::physical_sky_light::{AirModel, analytic_stand_in};
+use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
 use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
@@ -1258,6 +1258,8 @@ pub struct SceneSettings {
     /// The analytic sky that stands in for the physical sky, and the factor of its light, while the
     /// quality settings turn the physical sky off.
     stand_in: Option<(crate::background::Sky, f32)>,
+    /// The last analytic stand-in, kept so repeated sky values skip the physical sky's light march.
+    stand_in_cache: StandInCache,
     /// The views, the camera's first.
     views: Vec<View>,
     /// The names that each view gives the render graph, by view.
@@ -1507,6 +1509,7 @@ impl SceneSettings {
             cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
+            stand_in_cache: StandInCache::default(),
             views: vec![View::default()],
             view_names: vec![ViewNames::default()],
             lighting: Lighting {
@@ -3355,7 +3358,7 @@ impl SceneSettings {
                     self.sky_maps
                         .set_sky(MapSky::Physical { atmosphere, height });
                 } else {
-                    let (sky, gain) = analytic_stand_in(&atmosphere, model);
+                    let (sky, gain) = self.stand_in_cache.stand_in(&atmosphere, model);
                     self.stand_in = Some((sky, gain));
                     self.sky_maps.set_sky(MapSky::Analytic { sky, gain });
                 }

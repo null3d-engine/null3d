@@ -451,13 +451,106 @@ impl AirModel {
     }
 }
 
+/// The atmosphere values that the physical sky's mean light reads: the air, the height the sky is
+/// seen from, and the sun's and moon's directions and strengths. The clock, the clouds and the
+/// drawing settings do not change this light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MeanLightKey {
+    air: Air,
+    radius: f32,
+    sun: [f32; 3],
+    moon: [f32; 3],
+    sun_intensity: f32,
+    moon_intensity: f32,
+}
+
+impl MeanLightKey {
+    /// The values of `atmosphere` that [`AirModel::mean_luminance`] reads.
+    fn of(atmosphere: &Atmosphere) -> Self {
+        Self {
+            air: atmosphere.air(),
+            radius: BOTTOM_RADIUS + atmosphere.height_of(0.0),
+            sun: atmosphere.sun(),
+            moon: atmosphere.moon(),
+            sun_intensity: atmosphere.sun_intensity,
+            moon_intensity: atmosphere.moon_intensity,
+        }
+    }
+}
+
+/// The analytic stand-in of one atmosphere and the physical light that it was matched to.
+#[derive(Clone, Copy, Debug)]
+struct CachedStandIn {
+    atmosphere: Atmosphere,
+    light_key: MeanLightKey,
+    light: (f32, f32),
+    stand_in: (Sky, f32),
+}
+
+/// Remembers the analytic stand-in of the last atmosphere, so a sky whose values did not change
+/// skips the physical sky's light march. The clouds drift with the clock, so a change of the clock
+/// alone still rebuilds the stand-in's sky, while the physical mean light, which the clock does
+/// not change, stays cached.
+#[derive(Debug, Default)]
+pub(crate) struct StandInCache {
+    last: Option<CachedStandIn>,
+    #[cfg(test)]
+    physical_marches: usize,
+}
+
+impl StandInCache {
+    /// The analytic sky that stands in for `atmosphere`'s physical sky, and the factor of its
+    /// light, as [`analytic_stand_in`] gives them. A repeated atmosphere reuses the last result,
+    /// and a change of the clock alone reuses the last physical light.
+    pub(crate) fn stand_in(&mut self, atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
+        if let Some(last) = &self.last
+            && last.atmosphere == *atmosphere
+        {
+            return last.stand_in;
+        }
+        let light_key = MeanLightKey::of(atmosphere);
+        let light = match &self.last {
+            Some(last) if last.light_key == light_key => last.light,
+            _ => {
+                #[cfg(test)]
+                {
+                    self.physical_marches += 1;
+                }
+                physical_light(atmosphere, model)
+            }
+        };
+        let stand_in = stand_in_from_light(atmosphere, light);
+        self.last = Some(CachedStandIn {
+            atmosphere: *atmosphere,
+            light_key,
+            light,
+            stand_in,
+        });
+        stand_in
+    }
+}
+
+/// The mean light of `atmosphere`'s physical sky from its sun and from its moon, which the
+/// analytic stand-in's factor matches.
+fn physical_light(atmosphere: &Atmosphere, model: &AirModel) -> (f32, f32) {
+    let r = BOTTOM_RADIUS + atmosphere.height_of(0.0);
+    model.mean_luminance(atmosphere, r)
+}
+
 /// The analytic sky that stands in for `atmosphere`'s physical sky where the quality settings
 /// turn the physical sky off, and the factor of its light. It takes the same sun, moon, air and
 /// clouds. Its sun stays above 1.2 degrees under the horizon, where the analytic sky keeps its
 /// sunset's glow, and the moon's sky adds its light as a second sky. The factor and the second
 /// sky's weight match each sky's mean light to the physical sky's, from `model`.
 pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32) {
+    stand_in_from_light(atmosphere, physical_light(atmosphere, model))
+}
+
+/// The analytic stand-in for `atmosphere` from the physical mean light `(sun_light, moon_light)`
+/// that [`physical_light`] gives.
+fn stand_in_from_light(atmosphere: &Atmosphere, light: (f32, f32)) -> (Sky, f32) {
     let a = atmosphere;
+    let (sun_light, moon_light) = light;
     // Layered clouds stand in as the flat layer of the layer that hides the most of the sky.
     let flat = a.clouds.flat().unwrap_or(FlatClouds {
         coverage: a.cloud_coverage,
@@ -491,8 +584,6 @@ pub fn analytic_stand_in(atmosphere: &Atmosphere, model: &AirModel) -> (Sky, f32
         second_sun_position: a.moon(),
         second_sky_weight: 0.0,
     };
-    let r = BOTTOM_RADIUS + a.height_of(0.0);
-    let (sun_light, moon_light) = model.mean_luminance(a, r);
     let sun_share = sun_light / crate::sky_light::mean_luminance(&sky).max(1e-9);
     if a.moon_intensity <= 0.0 {
         return (sky, sun_share);
@@ -722,5 +813,225 @@ mod tests {
         let sh = model.sh(&atmosphere, BOTTOM_RADIUS + 0.001);
         // The first band's y coefficient: more light from above than from below.
         assert!(sh[1][2] > 0.0 && sh[0][2] > 0.0, "{sh:?}");
+    }
+
+    fn sample_atmosphere() -> Atmosphere {
+        Atmosphere {
+            sun_position: [0.3, 0.5, -0.8],
+            moon_position: [-0.4, 0.3, 0.7],
+            moon_intensity: 0.25,
+            time: 12.5,
+            ..Atmosphere::default()
+        }
+    }
+
+    fn cached(
+        cache: &mut StandInCache,
+        atmosphere: &Atmosphere,
+        model: &mut AirModel,
+    ) -> (Sky, f32) {
+        model.set_air(atmosphere.air());
+        cache.stand_in(atmosphere, model)
+    }
+
+    #[test]
+    fn the_stand_in_cache_reuses_a_repeated_sky_and_the_light_through_a_clock_change() {
+        let mut atmosphere = sample_atmosphere();
+        let mut model = AirModel::new(atmosphere.air());
+        let mut cache = StandInCache::default();
+        let first = cached(&mut cache, &atmosphere, &mut model);
+        assert_eq!(first, analytic_stand_in(&atmosphere, &model));
+        assert_eq!(cache.physical_marches, 1);
+
+        assert_eq!(cached(&mut cache, &atmosphere, &mut model), first);
+        assert_eq!(cache.physical_marches, 1, "a repeated sky does no march");
+
+        atmosphere.time = 13.5;
+        let later = cached(&mut cache, &atmosphere, &mut model);
+        assert_eq!(later, analytic_stand_in(&atmosphere, &model));
+        assert_eq!(
+            cache.physical_marches, 1,
+            "the clock does not change the physical light"
+        );
+        assert_ne!(later, first, "the sky follows the clock");
+
+        assert_eq!(cached(&mut cache, &atmosphere, &mut model), later);
+        assert_eq!(cache.physical_marches, 1, "a repeated sky does no march");
+    }
+
+    #[test]
+    fn the_stand_in_cache_follows_every_input_that_changes_the_stand_in() {
+        let base = sample_atmosphere();
+        let base_model = AirModel::new(base.air());
+        let base_result = analytic_stand_in(&base, &base_model);
+
+        // The physical mean light's inputs each take a new march.
+        let light_changes = [
+            (
+                "sun position",
+                Atmosphere {
+                    sun_position: [0.1, 0.6, -0.7],
+                    ..base
+                },
+            ),
+            (
+                "sun intensity",
+                Atmosphere {
+                    sun_intensity: 4.4,
+                    ..base
+                },
+            ),
+            (
+                "moon position",
+                Atmosphere {
+                    moon_position: [0.5, 0.4, 0.2],
+                    ..base
+                },
+            ),
+            (
+                "moon intensity",
+                Atmosphere {
+                    moon_intensity: 0.5,
+                    ..base
+                },
+            ),
+            (
+                "rayleigh",
+                Atmosphere {
+                    rayleigh: 1.3,
+                    ..base
+                },
+            ),
+            ("haze", Atmosphere { haze: 1.7, ..base }),
+            ("ozone", Atmosphere { ozone: 0.6, ..base }),
+            (
+                "mie directional g",
+                Atmosphere {
+                    mie_directional_g: 0.55,
+                    ..base
+                },
+            ),
+            (
+                "ground albedo",
+                Atmosphere {
+                    ground_albedo: 0.55,
+                    ..base
+                },
+            ),
+            (
+                "altitude",
+                Atmosphere {
+                    altitude: 1500.0,
+                    ..base
+                },
+            ),
+        ];
+        for (name, atmosphere) in light_changes {
+            let mut cache = StandInCache::default();
+            let mut model = AirModel::new(base.air());
+            assert_eq!(
+                cached(&mut cache, &base, &mut model),
+                base_result,
+                "{name}: the base sky"
+            );
+            let got = cached(&mut cache, &atmosphere, &mut model);
+            assert_eq!(got, analytic_stand_in(&atmosphere, &model), "{name}");
+            assert_ne!(got, base_result, "{name} changes the stand-in");
+            assert_eq!(
+                cache.physical_marches, 2,
+                "{name} takes a new physical march"
+            );
+        }
+
+        // The analytic sky's own values follow without a new physical march.
+        let sky_changes = [
+            ("time", Atmosphere { time: 18.0, ..base }),
+            (
+                "sun disc",
+                Atmosphere {
+                    sun_disc: false,
+                    ..base
+                },
+            ),
+            (
+                "cloud scale",
+                Atmosphere {
+                    cloud_scale: 0.0004,
+                    ..base
+                },
+            ),
+            (
+                "cloud speed",
+                Atmosphere {
+                    cloud_speed: 0.00004,
+                    ..base
+                },
+            ),
+            (
+                "cloud coverage",
+                Atmosphere {
+                    cloud_coverage: 0.7,
+                    ..base
+                },
+            ),
+            (
+                "cloud density",
+                Atmosphere {
+                    cloud_density: 0.9,
+                    ..base
+                },
+            ),
+            (
+                "cloud elevation",
+                Atmosphere {
+                    cloud_elevation: 0.2,
+                    ..base
+                },
+            ),
+            ("layered clouds", with_deck(&base, 1200.0)),
+        ];
+        for (name, atmosphere) in sky_changes {
+            let mut cache = StandInCache::default();
+            let mut model = AirModel::new(base.air());
+            let _ = cached(&mut cache, &base, &mut model);
+            let got = cached(&mut cache, &atmosphere, &mut model);
+            assert_eq!(got, analytic_stand_in(&atmosphere, &model), "{name}");
+            assert_ne!(got, base_result, "{name} changes the stand-in");
+            assert_eq!(
+                cache.physical_marches, 1,
+                "{name} changes no physical light"
+            );
+        }
+
+        // Values that the stand-in does not read leave it as it was, without a new march.
+        let unchanged = [
+            (
+                "meters per unit",
+                Atmosphere {
+                    meters_per_unit: 2.0,
+                    ..base
+                },
+            ),
+            (
+                "aerial perspective",
+                Atmosphere {
+                    aerial_perspective: 0.0,
+                    ..base
+                },
+            ),
+            ("stars", Atmosphere { stars: 0.8, ..base }),
+        ];
+        for (name, atmosphere) in unchanged {
+            let mut cache = StandInCache::default();
+            let mut model = AirModel::new(base.air());
+            let _ = cached(&mut cache, &base, &mut model);
+            let got = cached(&mut cache, &atmosphere, &mut model);
+            assert_eq!(got, analytic_stand_in(&atmosphere, &model), "{name}");
+            assert_eq!(got, base_result, "{name} leaves the stand-in as it was");
+            assert_eq!(
+                cache.physical_marches, 1,
+                "{name} changes no physical light"
+            );
+        }
     }
 }

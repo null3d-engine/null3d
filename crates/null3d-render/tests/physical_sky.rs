@@ -16,6 +16,7 @@ use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::physical_sky::Atmosphere;
+use null3d_render::physical_sky_light::{AirModel, analytic_stand_in};
 use null3d_render::view::ViewId;
 
 /// The physical sky as the scene's background, with `atmosphere`'s settings.
@@ -297,6 +298,99 @@ fn the_air_reaches_the_frame_block_and_the_analytic_sky_stands_in() {
         .set_background_source(physical(atmosphere));
     world.step(&mut mock, false);
     assert_eq!(aerial(&world).moon_light[3], 0.0);
+}
+
+fn the_analytic_stand_in_follows_the_sky_and_the_preset<B: FrameBuilder>(
+    mut world: World<B>,
+    mut fresh: World<B>,
+) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let mut atmosphere = Atmosphere {
+        moon_intensity: 0.2,
+        time: 8.0,
+        ..Atmosphere::default()
+    };
+    world.renderer.settings_mut().set_physical_sky(false);
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    let shown = |world: &World<B>| world.renderer.settings().background().unwrap();
+    let first = shown(&world);
+    assert!(matches!(first.source, BackgroundSource::Sky(_)));
+
+    // The same sky on the next frame keeps the same stand-in.
+    world.step(&mut mock, false);
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    assert_eq!(shown(&world), first);
+
+    // A new clock follows the direct stand-in.
+    atmosphere.time = 9.0;
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    let later = shown(&world);
+    let model = AirModel::new(atmosphere.air());
+    let (sky, gain) = analytic_stand_in(&atmosphere, &model);
+    match later.source {
+        BackgroundSource::Sky(shown_sky) => assert_eq!(shown_sky, sky),
+        other => panic!("the analytic sky stands in, not {other:?}"),
+    }
+    assert_eq!(later.intensity, gain);
+    assert_ne!(later, first);
+
+    // A preset change to the physical sky and back keeps the stand-in and its inputs.
+    world.renderer.settings_mut().set_physical_sky(true);
+    assert!(matches!(
+        shown(&world).source,
+        BackgroundSource::Atmosphere(_)
+    ));
+    world.step(&mut mock, false);
+    world.renderer.settings_mut().set_physical_sky(false);
+    assert_eq!(shown(&world), later);
+
+    // A camera move changes no sky value, and a later sky change still follows.
+    world
+        .scene
+        .set_position(world.camera, [0.0, 500.0, 20.0])
+        .unwrap();
+    assert_eq!(shown(&world), later);
+    atmosphere.sun_position = [0.2, 0.3, -0.9];
+    world
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    let moved = shown(&world);
+    assert_ne!(moved, later);
+
+    // A fresh renderer's settings give the same stand-in as the one that kept a cache.
+    let fresh_shown = |world: &World<B>| world.renderer.settings().background().unwrap();
+    fresh.renderer.settings_mut().set_physical_sky(false);
+    fresh
+        .renderer
+        .settings_mut()
+        .set_background_source(physical(atmosphere));
+    assert_eq!(
+        fresh_shown(&fresh),
+        moved,
+        "a new device's settings give the same stand-in"
+    );
+}
+
+#[test]
+fn the_analytic_stand_in_follows_the_sky_and_the_preset_on_webgpu() {
+    the_analytic_stand_in_follows_the_sky_and_the_preset(World::new(), World::new());
+}
+
+#[test]
+fn the_analytic_stand_in_follows_the_sky_and_the_preset_on_webgl2() {
+    let world = || World::build(CpuCulledRenderer::new(CpuCulledConfig::default()));
+    the_analytic_stand_in_follows_the_sky_and_the_preset(world(), world());
 }
 
 fn a_camera_that_rises_under_settled_clouds_marches_them_again<B: FrameBuilder>(
