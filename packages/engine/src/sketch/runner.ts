@@ -26,7 +26,7 @@ import type { StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { ERROR_DETAIL } from '../errors/engine-error-core';
+import { ERROR_DETAIL, type WithDetail } from '../errors/engine-error-core';
 import { messageOf, reasonOf } from '../errors/message';
 import {
 	ANTIALIAS_MSAA,
@@ -487,18 +487,26 @@ const WARM_QUIET_FRAMES = 16;
  */
 const SETTLE_QUIET_MS = 300;
 
-/** An engine error, with the detail that it was made with. */
-type Detailed = { readonly [ERROR_DETAIL]?: unknown };
+/**
+ * `error` as the failure of named work quotes it: an engine error by its code and detail, without
+ * its fix and docs link, so the message holds one link. Any other value, and one that throws when
+ * it is read, stays as it is.
+ */
+function quoted(error: unknown): unknown {
+	try {
+		const detail = error instanceof EngineError ? (error as WithDetail)[ERROR_DETAIL] : undefined;
+		return typeof detail === 'string' ? `${(error as EngineError).code}: ${detail}` : error;
+	} catch {
+		return error;
+	}
+}
 
 /**
- * The detail of the error that the page's signals fail with when named work fails with `error`. It
- * quotes an engine error by its code and detail, without its fix and docs link, so the message
- * holds one link.
+ * The detail of the error that the page's signals fail with when named work fails with `error`.
+ * It never throws, whatever the value.
  */
 function failedWork(error: unknown): string {
-	const detail = error instanceof EngineError ? (error as Detailed)[ERROR_DETAIL] : undefined;
-	const quoted = typeof detail === 'string' ? `${(error as EngineError).code}: ${detail}` : error;
-	const reason = reasonOf(quoted);
+	const reason = reasonOf(quoted(error));
 	const named = 'work that the sketch named with ctx.engine.settleAfter()';
 	return reason === '' ? `${named} failed with no message.` : `${named} failed: ${reason}.`;
 }
@@ -2068,10 +2076,11 @@ export class SketchRunner {
 			},
 			(error: unknown) => {
 				if (scene !== this.settleScene) return;
-				// The record comes before the release, so the scene never settles as whole.
+				// The text of a value never throws, and no frame runs between the release and the
+				// record, so the scene never settles as whole.
 				if (holds) {
-					this.missingPart ??= failedWork(error);
 					this.settleHolds--;
+					this.missingPart ??= failedWork(error);
 				}
 				this.untoldFailures.push(error);
 				this.reportWorkFailure();

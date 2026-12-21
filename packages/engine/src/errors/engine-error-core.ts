@@ -21,6 +21,9 @@ export const ENGINE_ERROR = Symbol.for('null3d.engineError');
  */
 export const ERROR_DETAIL = Symbol.for('null3d.errorDetail');
 
+/** An error that may hold, under its key, the detail that it was made with. */
+export type WithDetail = { [ERROR_DETAIL]?: unknown };
+
 /** Texts an error's message: its code and detail, the code's fix once loaded, and its docs page. */
 export function messageFor(code: ErrorCode, detail: string, fix: string | undefined): string {
 	// A message that came from another thread may hold its fix already.
@@ -44,7 +47,7 @@ export class EngineErrorWithFix extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
-		Object.defineProperty(this, ERROR_DETAIL, { value: detail });
+		(this as WithDetail)[ERROR_DETAIL] = detail;
 	}
 
 	/** Marks the error as an engine error. */

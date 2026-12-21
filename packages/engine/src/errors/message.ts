@@ -2,12 +2,15 @@
 // worker that reports failures does not load the error table with it.
 
 /**
- * The message of `error` when it is an Error, or its text otherwise. A value that has no text,
- * such as an object with no prototype, gets words that say so, and no new error.
+ * The message of `error` when it is an Error, or its text otherwise. An Error whose message is no
+ * string gives the text of that message. A value that has no text, such as an object with no
+ * prototype, a revoked proxy or one whose text or message throws, gets words that say so. It never
+ * throws.
  */
 export function messageOf(error: unknown): string {
 	try {
-		return error instanceof Error ? error.message : String(error);
+		const message = error instanceof Error ? error.message : error;
+		return typeof message === 'string' ? message : String(message);
 	} catch {
 		return 'a value that has no text';
 	}

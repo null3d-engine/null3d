@@ -3301,7 +3301,10 @@ describe('SketchRunner and the settled signal', () => {
 		try {
 			await test();
 			await new Promise((resolve) => setTimeout(resolve, 10));
-			expect(error.mock.calls.map(([first]) => first)).toEqual(errors);
+			// By position in `errors`, as a value that cannot be read, such as a revoked proxy, has no
+			// deep equality.
+			const logged = error.mock.calls.map(([first]) => errors.indexOf(first));
+			expect(logged).toEqual(errors.map((_, k) => k));
 			expect(unhandled).toEqual([]);
 		} finally {
 			error.mockRestore();
@@ -3417,6 +3420,49 @@ describe('SketchRunner and the settled signal', () => {
 			await watched([reason], async () => {
 				const scene = await naming([Promise.reject(reason)]);
 				expect(scene.heard).toEqual([failure(text), `sketch error: ${text}`]);
+			});
+		});
+
+	/** A proxy whose handler was revoked, so each read of it throws. */
+	const revokedProxy = () => {
+		const { proxy, revoke } = Proxy.revocable({}, {});
+		revoke();
+		return proxy;
+	};
+	const NO_TEXT = 'a value that has no text';
+	const throws = (what: string) => () => {
+		throw new Error(`no ${what}`);
+	};
+	for (const [name, make, text] of [
+		[
+			'an Error whose message is undefined',
+			() => Object.assign(new Error('x'), { message: undefined }),
+			'undefined',
+		],
+		[
+			'an Error whose message is null',
+			() => Object.assign(new Error('x'), { message: null }),
+			'null',
+		],
+		[
+			'an Error whose message is an object',
+			() => Object.assign(new Error('x'), { message: { code: 5 } }),
+			'[object Object]',
+		],
+		[
+			'an Error whose message throws',
+			() => Object.defineProperty(new Error('x'), 'message', { get: throws('message') }),
+			NO_TEXT,
+		],
+		['an object whose text throws', () => ({ toString: throws('text') }), NO_TEXT],
+		['a revoked proxy', revokedProxy, NO_TEXT],
+	] as const)
+		it(`reports work that rejects with ${name} in words, and releases its hold`, async () => {
+			const reason = make();
+			await watched([reason], async () => {
+				const scene = await naming([Promise.reject(reason)]);
+				expect(scene.heard).toEqual([failure(text), `sketch error: ${text}`]);
+				expect((scene.runner as unknown as { settleHolds: number }).settleHolds).toBe(0);
 			});
 		});
 

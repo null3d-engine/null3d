@@ -27,7 +27,8 @@ No measurement decides this: the fault is in what the API says. The unit tests o
 | The setup fails, for example because it awaits the work | The start's or the swap's own failure | Only the setup's failure, through `createEngine` or `swapScene` |
 | Work fails while the preset check during play or a calibration runs | The signals that still wait reject when it ends | The work's error, once, at the failure |
 | A texture stall while the preset check or a calibration runs | The signals reject with E1109 when it ends | The frames' E1109, at once |
-| A value with no text, such as an object with no prototype | Both reject, and the message says that the value has no text | The same words |
+| A value with no text: an object with no prototype, a revoked proxy, or a value whose text or message throws | Both reject, and the message says that the value has no text | The same words |
+| An Error whose message is not a string | Both reject with the text of that message | The same text |
 | `destroy()` began | Signals that still wait reject with the stop's error | Nothing |
 | A swap replaced the scene | The new scene's work decides | Nothing |
 
@@ -45,8 +46,8 @@ The options look the same.
 - A calibration that waits for the scene ends without a result at the failure, so `engine.presetChecked` resolves.
 - One rule sets when the signals fail, for named work and for a texture stall: once no preset check or calibration runs. Each holds `engine.settled` on a success, so a loading screen that leaves at the failure never shows the preset change. The page's `onSketchError` hears of named work's failure at once, and the frames' own failure for memory reaches it at once too.
 - The setup starts the check during play before it reports a failure of its own named work, so that failure waits for the check too. No `engine.sceneBuilt` resolves while a failure waits. A calibration that runs and has not switched the preset ends at its next frame. One that has switched goes on to its end.
-- A rejection value with no text, such as an object with no prototype, gives the words "a value that has no text". The text of a thrown value never throws, so the failure always reports.
-- An engine error keeps the detail that it was made with, so the quote needs no table of fixes. An error that carries its own fix is quoted without it too.
+- The text of a rejection value never throws, and the hold is released before the text is made. So the failure always reports, and no wait hangs on it. A value with no text gives the words "a value that has no text": an object with no prototype, a revoked proxy, or a value whose text or message throws. An Error whose message is not a string gives the text of that message.
+- An engine error keeps the detail that it was made with, so the quote needs no table of fixes. It holds the detail as a plain field under a registered symbol, so the error makes no other object. An error that carries its own fix is quoted without it too.
 - An error that the page rebuilds from another thread's whole message keeps that thread's fix in its detail. No named work receives such an error. The page rebuilds only its own replies, and the sketch thread makes its loads' errors from a code and a detail.
 - A page's `onSketchError` handler that throws reaches the console, as a stop handler does. The other handlers, the start and the swap go on.
 - The thread's running flag tells a stop. The stop clears it at its start, so a load that the stop cuts off finds it cleared. A failure that ends the frames, such as E1404, does not clear it before `destroy()`. Named work that fails in that time still reaches `onSketchError`.
