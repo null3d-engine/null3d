@@ -17,6 +17,7 @@ import { availableParallelism } from 'node:os';
 import { posix } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants, gzip, gzipSync } from 'node:zlib';
+import { type PartSpec, partShare } from './part-share';
 
 /**
  * The ways a host can send a file, as the report's columns: as it is, with gzip, or with Brotli.
@@ -134,50 +135,11 @@ export async function measureFiles(
 	return new Map(files.map(({ name }, at) => [name, measured[at] as SizeEntry]));
 }
 
-/** One part of a measuring split into `count` parts: `index` runs from 1 to `count`. */
-export interface PartSpec {
-	index: number;
-	count: number;
-}
-
-/** Reads a part as `<i>/<n>`, such as `2/6`. */
-export function parsePartSpec(text: string): PartSpec {
-	const match = /^(\d+)\/(\d+)$/.exec(text);
-	const index = Number(match?.[1]);
-	const count = Number(match?.[2]);
-	if (!match || index < 1 || index > count)
-		throw new Error(`a part is <i>/<n>, with i from 1 to n, such as 2/6, not ${text}`);
-	return { index, count };
-}
-
 /** The name of the file that a part writes its sizes to. */
 export const sizePartFile = ({ index, count }: PartSpec) => `part-${index}-of-${count}.json`;
 
 /** True for the name of a file that a part writes its sizes to. */
 export const isSizePartFile = (name: string) => /^part-\d+-of-\d+\.json$/.test(name);
-
-/**
- * The names of the files that part `index` of `count` measures. The files go out heaviest first,
- * each to the part with the least weight so far, so the parts take about equal time. Every part
- * that reads the same build makes the same split, so each file falls in exactly one part.
- */
-export function partShare(
-	files: readonly Pick<ReportFile, 'name' | 'weight'>[],
-	{ index, count }: PartSpec,
-): Set<string> {
-	const loads = new Array<number>(count).fill(0);
-	const share = new Set<string>();
-	const order = files
-		.map((file, at) => ({ file, at }))
-		.sort((a, b) => b.file.weight - a.file.weight || a.at - b.at);
-	for (const { file } of order) {
-		let lightest = 0;
-		for (let part = 1; part < count; part++) if (loads[part]! < loads[lightest]!) lightest = part;
-		loads[lightest]! += file.weight;
-		if (lightest === index - 1) share.add(file.name);
-	}
-	return share;
-}
 
 /** What one part of a split measuring writes, for the step that judges every part together. */
 export interface SizePart {

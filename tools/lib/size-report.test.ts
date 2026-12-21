@@ -26,8 +26,6 @@ import {
 	measureFiles,
 	measureSizePart,
 	mergeSizeParts,
-	parsePartSpec,
-	partShare,
 	REPORTED_FILES,
 	type ReportFile,
 	type SizeEntry,
@@ -95,21 +93,6 @@ describe('a measuring split into parts', () => {
 			expect([...mergeSizeParts(await records(count))]).toEqual(whole);
 	});
 
-	it('puts each file in exactly one part, and keeps the parts close in weight', () => {
-		const heaviest = Math.max(...files.map(({ weight }) => weight));
-		for (const count of [2, 3, 4]) {
-			const shares = Array.from({ length: count }, (_, i) =>
-				partShare(files, { index: i + 1, count }),
-			);
-			for (const { name } of files)
-				expect(shares.filter((share) => share.has(name))).toHaveLength(1);
-			const loads = shares.map((share) =>
-				files.reduce((sum, file) => sum + (share.has(file.name) ? file.weight : 0), 0),
-			);
-			expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(heaviest);
-		}
-	});
-
 	it('refuses a missing part, a part there twice, parts of other counts or builds, and a stray size', async () => {
 		const three = await records(3);
 		const [one, two, last] = three as [SizePart, SizePart, SizePart];
@@ -132,10 +115,7 @@ describe('a measuring split into parts', () => {
 		).toThrow('part 3 measured js/stray.js, which no build lists');
 	});
 
-	it('reads a part as <i>/<n> and names its file', () => {
-		expect(parsePartSpec('2/6')).toEqual({ index: 2, count: 6 });
-		for (const text of ['0/6', '7/6', '2', '2/', 'two/6', '-1/6'])
-			expect(() => parsePartSpec(text)).toThrow('a part is <i>/<n>');
+	it('names the file of a part', () => {
 		expect(sizePartFile({ index: 2, count: 6 })).toBe('part-2-of-6.json');
 		expect(isSizePartFile('part-2-of-6.json')).toBe(true);
 		expect(isSizePartFile('size-report.json')).toBe(false);
