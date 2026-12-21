@@ -163,20 +163,21 @@ describe('rewriteWithMaps', () => {
 
 describe('syncMapFiles', () => {
 	const stale = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA' };
-	// Vite put a line before the code, so the object's map starts a line later.
-	const moved = { version: 3, sources: ['a.js'], names: ['x'], mappings: ';AAAAA' };
-	/** A bundle with a script whose map object is `object` and its map file `mapName`, and the reads of the object. */
-	const bundleOf = (mapName: string, object: object) => {
+	// Vite replaced a preload mark on the line, so the object's map has other columns.
+	const moved = { version: 3, sources: ['a.js'], names: [], mappings: 'AAAA,cAAC' };
+	/** A bundle with a script whose map object Vite's step moved, its map file `mapName`, and the reads of the object. */
+	const bundleOf = (mapName: string) => {
 		const reads = { count: 0 };
 		const bundle = {
-			'a.js': {
+			'a-1234.js': {
 				type: 'chunk',
-				fileName: 'a.js',
+				fileName: 'a-1234.js',
+				preliminaryFileName: 'a-!~{000}~.js',
 				code: 'x;',
 				sourcemapFileName: mapName,
 				get map() {
 					reads.count++;
-					return { ...object, toString: () => JSON.stringify(object) };
+					return { ...moved, toString: () => JSON.stringify(moved) };
 				},
 			},
 			[mapName]: { type: 'asset', fileName: mapName, source: JSON.stringify(stale) },
@@ -184,21 +185,23 @@ describe('syncMapFiles', () => {
 		const mapFile = () => (bundle[mapName] as Rollup.OutputAsset).source;
 		return { bundle, reads, mapFile };
 	};
+	const edited = new Set(['a-!~{000}~.js']);
 
-	it("writes the map object into a map file that the project's pattern names, when they differ", () => {
-		const named = bundleOf('maps/a-1234.js.map', moved);
-		syncMapFiles(named.bundle);
+	it("writes the map object into a map file that the project's pattern names, for a script that Vite's preload step edited", () => {
+		const named = bundleOf('maps/a-1234.js.map');
+		syncMapFiles(named.bundle, edited);
 		expect(JSON.parse(named.mapFile() as string)).toEqual(moved);
 	});
 
-	it("leaves Vite's own map file unread, and a map file with the object's mappings as it is", () => {
-		const own = bundleOf('a.js.map', moved);
-		syncMapFiles(own.bundle);
-		expect(own.mapFile()).toBe(JSON.stringify(stale));
-		expect(own.reads.count).toBe(0);
-		const same = bundleOf('maps/a-1234.js.map', { ...stale, names: ['y'] });
-		syncMapFiles(same.bundle);
-		expect(same.mapFile()).toBe(JSON.stringify(stale));
+	it("leaves Vite's own map file and the map file of a script that the step did not edit, and reads neither map object", () => {
+		const own = bundleOf('a-1234.js.map');
+		syncMapFiles(own.bundle, edited);
+		// Another plugin's edit of the map file of a script that the step left alone stays.
+		const other = bundleOf('maps/a-1234.js.map');
+		syncMapFiles(other.bundle, new Set(['b-!~{001}~.js']));
+		const unchanged = JSON.stringify(stale);
+		expect([own.mapFile(), other.mapFile()]).toEqual([unchanged, unchanged]);
+		expect([own.reads.count, other.reads.count]).toEqual([0, 0]);
 	});
 });
 

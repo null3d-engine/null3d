@@ -67,7 +67,9 @@ So the build moves the columns of the file's source map by the same edits. It mo
 
 A map file has the name that the bundler gives it, which a project can set with a pattern of its own. When a worker build's pattern gives its entry's map another name, the entry has two map files. One is the worker build's own, and Vite writes the other beside the entry.
 
-A pattern in the page build also meets a fault of Vite 8.3.8. Its preload step puts a line before the code of each page script with an on-demand import. It moves the script's map object, but it updates only a map file with the script's name and `.map` after it. So the build first writes that map object into the script's map file, and then moves it ([implementation notes](../implementation-notes.md#a-sketch-module-that-does-not-load)).
+A pattern in the page build also meets a fault of Vite 8.3.8. Its preload step replaces the preload mark of each on-demand import in a page script, which changes the length of the line. When an import has files to preload, the step also puts a line before the code. It moves the script's map object, but it updates only a map file with the script's name and `.map` after it.
+
+So the build first writes that map object into the map file of each script that the step edits, and then moves it ([implementation notes](../implementation-notes.md#a-sketch-module-that-does-not-load)). The map file of each other script stays as the bundler and the other plugins wrote it.
 
 Without this, a profile of the build charges a function's work to its neighbour on the line. The allocation check then fails a function whose budget it does not know.
 
@@ -84,6 +86,7 @@ Options rejected:
 - Drop the sets from the bundle when the plugin writes it. The bundler has already parsed and held them by then.
 - Decompress the archive as it downloads, and check the hash at the end. It took the same time, and it runs the decompressor and the tar reader on bytes that the build has not checked.
 - Write the add-on packages' compiled sets beside the bundle too. They are 62 MB, a sixth of the custom sets. The list narrows them as Vite loads them, so writing them as files would need the narrowing in a second place.
+- Write a script's map object into its map file wherever their mappings differ. A plugin can move a map file and leave the map object as it is. The copy would then undo that edit for a script that Vite's step leaves alone.
 - A list of words for each custom material. It would cut the 478 files further, because a set would keep only the words that its own material draws with. It needs a change to the list's form and to the recorder. The owner decides.
 
 ## Consequences
@@ -94,8 +97,10 @@ Options rejected:
 - A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds a random part, so two builds never share one, even with the same host name and process id.
 - A fetch removes any such file that has not changed for an hour. No build can see the builds in other containers, but a fetch takes seconds. A long unpack also marks its files as changed every minute, so a live build's files never look an hour old. A download that gets no byte for five minutes fails and falls back, so a stalled one never looks an hour old either.
 - `source-map-edits.ts` gives the edits of each rewritten address. The build moves by them the columns of each map file of a file and of the map in its last comment. A script's map object keeps the bundler's columns, because the bundler writes no file from it ([D-102](D-102-offline-play.md)). A unit test checks that `rewriteWithMaps`, which the step calls, moves each copy and leaves that object unread.
-- `syncMapFiles` in `source-map-edits.ts` writes Vite's map object of each page script into a map file that the project's pattern names, when their mappings differ. It reads no map object of a script whose map file Vite writes. A unit test checks both.
+- `syncMapFiles` in `source-map-edits.ts` writes Vite's map object of each page script that Vite's preload step edits into a map file that the project's pattern names. The plugin records those scripts as it renders them, by Vite's mark beside each on-demand import. It reads no other map object, and none of a script whose map file Vite writes. A unit test checks both.
 - A page script's map file has the name in the bundler's record of the script. The page build holds a worker build's scripts as plain files, so each worker build records the map files of its scripts (`workerFilesPlugin` in `offline.ts`). A unit test checks that record.
 - `packages/vite-plugin/src/index.test.ts` builds a page, a worker and a script that the worker imports on demand, each with an address. It checks the source line of a text after each address, in every map of the script. It does so with `true`, `'hidden'` and `'inline'`, and with a pattern for the names of the map files in the page and worker builds. Without the map names from the bundler, the pattern cases fail: the page's map gives the line of the shader module.
 - The page of that test also has an on-demand import. Without the write of Vite's map object, the pattern cases fail: the page's texts map to no source.
+- Another build test with such a pattern has a page whose on-demand import has no file to preload. So Vite puts no line before the code. A copy that handles only that line fails it: the text after the import's empty list maps to another column.
+- In a third, a plugin puts a line before each script and its map file, and the page has no on-demand import. Without the record of the scripts that Vite edits, the copy undoes that plugin's edit, and the text maps to no source.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

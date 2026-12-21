@@ -229,25 +229,30 @@ export function stableFileReferences(
 	}
 }
 
+/** The mark that Vite puts beside each on-demand import, where its preload list goes later. */
+export const PRELOAD_MARK = '__VITE_PRELOAD__';
+
 /**
- * Writes each script's map object into its map file when the file maps other code. Vite's step
- * that writes the preload lists edits each script with an on-demand import after the bundler: it
- * puts a line before the code and replaces each list's mark. It moves the script's map object by
- * those edits, but it writes the map file only under the script's name with `.map` after it. A
- * project's own pattern for map names gives the file another name, so that file still maps the
- * code from before Vite's step. A map file under the script's name is Vite's own, and stays as it
- * is, as does a map file whose mappings are those of the object.
+ * Writes the map object of each script in `edited` into its map file. `edited` holds the names
+ * that the bundler gives the scripts before it hashes them, for each script whose code held
+ * Vite's preload mark. Vite's step that writes the preload lists edits those scripts after the
+ * bundler. It replaces each mark, which changes the length of its line, and it puts a line before
+ * the code when an import has files to preload. It moves the script's map object by those edits,
+ * but it writes the map file only under the script's name with `.map` after it. A project's own
+ * pattern for map names gives the file another name, so that file still maps the code from before
+ * Vite's step. A map file under the script's name is Vite's own, and stays as it is. So does the
+ * map file of each other script, which may hold another plugin's edits.
  */
-export function syncMapFiles(bundle: Rollup.OutputBundle): void {
+export function syncMapFiles(bundle: Rollup.OutputBundle, edited: ReadonlySet<string>): void {
+	if (edited.size === 0) return;
 	for (const file of Object.values(bundle)) {
 		if (file.type !== 'chunk' || file.sourcemapFileName === null) continue;
+		if (!edited.has(file.preliminaryFileName)) continue;
 		if (file.sourcemapFileName === `${file.fileName}.map`) continue;
 		const mapFile = bundle[file.sourcemapFileName];
 		if (mapFile?.type !== 'asset') continue;
 		const map = file.map;
-		if (map === null) continue;
-		const written = JSON.parse(sourceText(mapFile.source)) as { mappings: string };
-		if (written.mappings !== map.mappings) mapFile.source = map.toString();
+		if (map !== null) mapFile.source = map.toString();
 	}
 }
 

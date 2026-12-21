@@ -271,10 +271,14 @@ function mapsOf(out: string, script: string, code: string): ReadMap[] {
 }
 
 /**
- * The code of the built script under `out` that holds `text`, and the source file and line, from 1,
- * that each of the script's maps gives the character before `text`.
+ * The code of the built script under `out` that holds `text`, and what each of the script's maps
+ * gives for the character before `text`: the source file and line, from 1, and the source column,
+ * from 0.
  */
-function sourceOf(out: string, text: string): { code: string; sources: string[] } {
+function sourceOf(
+	out: string,
+	text: string,
+): { code: string; sources: string[]; columns: number[] } {
 	const script = filesIn(out).find(
 		(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
 	) as string;
@@ -284,13 +288,22 @@ function sourceOf(out: string, text: string): { code: string; sources: string[] 
 	const column = at - (code.lastIndexOf('\n', at) + 1);
 	const maps = mapsOf(out, script, code);
 	if (maps.length === 0) throw new Error(`no source map names ${script}`);
-	const sources = maps.map((map) => {
-		const segment = decodeMappings(map.mappings)
-			[line]?.filter((found) => found[0] <= column)
-			.at(-1);
-		return `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`;
-	});
-	return { code, sources };
+	const segments = maps.map(
+		(map) =>
+			[
+				map,
+				decodeMappings(map.mappings)
+					[line]?.filter((found) => found[0] <= column)
+					.at(-1),
+			] as const,
+	);
+	return {
+		code,
+		sources: segments.map(
+			([map, segment]) => `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`,
+		),
+		columns: segments.map(([, segment]) => segment?.[3] ?? -1),
+	};
 }
 
 describe('the early core script', () => {
@@ -2001,6 +2014,76 @@ console.log(load, new URL('./sketch.js', import.meta.url), () => import('./more.
 			expect(found.code).toMatch(/import\([^)]*lazy-[^)]*\),\[\][^\n]*after the list/);
 			expect(found.code).not.toContain('__vite__mapDeps([');
 			expect(found.sources.filter((given) => !/sketch\.js:4$/.test(given))).toEqual([]);
+		},
+	);
+});
+
+describe("the map files that a project's pattern names", () => {
+	const sourcemapFileNames = 'maps/[name]-[chunkhash].js.map';
+
+	it.each([true, 'hidden'] as const)(
+		'keeps the map of a script whose on-demand import has no file to preload, with sourcemap %p',
+		async (sourcemap) => {
+			const main =
+				"console.log(globalThis.early, 'before the import');\nimport('./alone.js').then((module) => console.log(module.alone));\nconsole.log(globalThis.late, 'after the import');\n";
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js': main,
+				'alone.js': 'export const alone = globalThis.late;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
+				plugins: [null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the import');
+			// Vite gives the import an empty list before the text on its line, and puts no line
+			// before the code.
+			expect(found.code).toMatch(/alone-[^\n]*,\[\]\)[^\n]*after the import/);
+			expect(found.code).not.toContain('__vite__mapDeps');
+			const quote = main.indexOf("'after the import");
+			expect(found.sources.filter((given) => !/main\.js:3$/.test(given))).toEqual([]);
+			expect(found.columns).toEqual(
+				found.columns.map(() => quote - (main.lastIndexOf('\n', quote) + 1)),
+			);
+		},
+	);
+
+	it.each([true, 'hidden'] as const)(
+		"keeps another plugin's edit of the map file of a script that Vite's preload step leaves alone, with sourcemap %p",
+		async (sourcemap) => {
+			// Puts a line before each script with a map file, and moves only that file.
+			const banner: Plugin = {
+				name: 'banner',
+				generateBundle(_options, bundle) {
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'chunk' || file.sourcemapFileName === null) continue;
+						const mapFile = bundle[file.sourcemapFileName];
+						if (mapFile?.type !== 'asset') continue;
+						file.code = `/* banner */\n${file.code}`;
+						const map = JSON.parse(String(mapFile.source)) as { mappings: string };
+						mapFile.source = JSON.stringify({ ...map, mappings: `;${map.mappings}` });
+					}
+				},
+			};
+			const root = fixture({
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'main.js':
+					"import { shared } from './shared.js';\nconsole.log(shared, globalThis.early);\nconsole.log('after the banner', globalThis.late);\n",
+				'shared.js': 'export const shared = globalThis.shared + 1;\n',
+			});
+			await build({
+				root,
+				logLevel: 'silent',
+				configFile: false,
+				build: { sourcemap, rolldownOptions: { output: { sourcemapFileNames } } },
+				plugins: [banner, null3d()],
+			});
+			const found = sourceOf(join(root, 'dist'), 'after the banner');
+			expect(found.code).toStartWith('/* banner */\n');
+			expect(found.sources.filter((given) => !/main\.js:3$/.test(given))).toEqual([]);
 		},
 	);
 });

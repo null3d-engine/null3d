@@ -112,6 +112,7 @@ import {
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
 	editedWithInlineMaps,
+	PRELOAD_MARK,
 	replaceOnLines,
 	rewriteWithMaps,
 	sourceText,
@@ -708,6 +709,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
 	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
 	let workerRun: ReadonlySet<string> | undefined;
+	/** The chunks, by those names, whose code Vite's preload step edits once the bundler is done. */
+	const preloadChunks = new Set<string>();
 	/** The hash of the bytes of each file that a build's list of files for offline play names. */
 	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
@@ -1339,10 +1342,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		renderStart() {
 			renderedChunks = undefined;
 			workerRun = undefined;
+			preloadChunks.clear();
 		},
 		renderChunk(code, chunk, _options, meta) {
 			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
 			renderedChunks = chunks;
+			// The mark is gone once Vite's preload step has edited the chunk.
+			if (code.includes(PRELOAD_MARK)) preloadChunks.add(chunk.fileName);
 			const module = chunk.facadeModuleId;
 			if (!chunk.isEntry || module === null || !workerModules.has(module)) return null;
 			if (!chunks) return null;
@@ -1370,7 +1376,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			handler(options, bundle) {
 				// First, so that each map file follows Vite's preload lists before the edits below
 				// move it, and each script's name and hash below follow its final map.
-				syncMapFiles(bundle);
+				syncMapFiles(bundle, preloadChunks);
 				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
 					sourcemap: options.sourcemap,
 					worker: false,
