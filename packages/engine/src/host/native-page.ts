@@ -2,12 +2,14 @@
 // sketch build exports the wrapped createEngine, so the tap is registered before sketch setup can
 // post early messages and native UI messages wait in the bridge until the sketch is ready.
 
+import type { EngineError } from '../errors/engine-error';
 import type { Engine, EngineOptions } from '../page/engine';
 import { observeSketchMessages } from '../page/sketch-messages';
 import { errorText } from './error-text';
 import { NATIVE_ASSET_BASE, nativeHostHooks } from './native-hooks';
-import { log } from './services/log';
+import { log, logError } from './services/log';
 import { NativeMessageBridge } from './services/messages.native';
+import { queueMicrotask } from './services/timers';
 import { createNativeUiService } from './services/ui.native';
 import { createNativeViewService } from './services/view.native';
 import type { HostCanvasLike, HostViewInfo } from './types';
@@ -72,6 +74,14 @@ function installNativeStart(): void {
 
 installNativeStart();
 
+/**
+ * Whether the engine stopped because the scene was too heavy for the GPU, as it measured. A failure
+ * that names no cause says nothing about the scene.
+ */
+function tooHeavy(failure: EngineError): boolean {
+	return (failure as { gpu?: { cause?: string } }).gpu?.cause === 'too-heavy';
+}
+
 /** Wraps a page engine entry with the native UI message bridge for one native page. */
 export function createNativePageEngine(
 	createEngine: (options: EngineOptions) => Promise<Engine>,
@@ -108,6 +118,18 @@ export function createNativePageEngine(
 		}
 		try {
 			const engine = await pending;
+			// A failure that ends the frames reaches its handlers right before the stop handlers, in the
+			// same call. Any other failure is forgotten after that call, so a later stop reports none.
+			let failure: EngineError | undefined;
+			if (typeof engine.onFailure === 'function') {
+				engine.onFailure((error) => {
+					logError(error);
+					failure = error;
+					queueMicrotask(() => {
+						failure = undefined;
+					});
+				});
+			}
 			if (typeof engine.onStop === 'function') {
 				engine.onStop(() => {
 					messages.stop();
@@ -116,7 +138,10 @@ export function createNativePageEngine(
 					activeToken = -1;
 					if (pageEngineReady) {
 						pageEngineReady = false;
-						nativeHostHooks()?.reportSketchStopped?.();
+						nativeHostHooks()?.reportSketchStopped?.(
+							failure ? errorText(failure) : null,
+							failure !== undefined && tooHeavy(failure),
+						);
 					}
 				});
 			}

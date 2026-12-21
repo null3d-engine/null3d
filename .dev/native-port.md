@@ -333,18 +333,35 @@ bun run build:native --android
   asks Android for the feature `android.hardware.vulkan.version` before each start, the same one that
   the store filters by. Below 1.1 it starts nothing and shows the player a text that names Vulkan.
   It does not ask the driver, because from Android 12 on the system can answer Dawn in place of a
-  driver with Vulkan 1.0, and such a driver can then end the app. Every other start that fails shows
-  a text that does not speak of Vulkan, with the engine's code. The log holds `NULL3D_START_FAILED`
-  with the device's model and the error, and the start callback gets the error. The texts are the
-  string resources `null3d_no_vulkan` and `null3d_start_failed`: a game translates them, or leaves
-  them empty to show its own. A game that calls `NativeHost.startSketch` itself, without the view,
-  gets neither the question nor the text.
+  driver with Vulkan 1.0, and such a driver can then end the app. Every other start that fails after
+  the script runs shows a text that does not speak of Vulkan, with the engine's code when the error
+  has one. The log holds `NULL3D_START_FAILED` with the device's model and the error, and the start
+  callback gets the error. A start that the view refuses before the script runs, such as one while
+  another is pending or one the host does not accept, gives the error to the start callback alone
+  and shows no text. The texts are the string resources `null3d_no_vulkan` and `null3d_start_failed`:
+  a game translates them, or leaves them empty to show its own. A game that calls
+  `NativeHost.startSketch` itself, without the view, gets neither the question nor the text.
 - The feature is a line in a file of the device's maker and comes from no question to the driver.
   Android's compatibility test suite compares it with the version that the driver itself gives
   ([`testVulkanHardwareFeatures`](https://android.googlesource.com/platform/cts/+/refs/heads/main/tests/tests/graphics/src/android/graphics/cts/VulkanFeaturesTest.java),
   the same since Android 10). A device with Google Play has passed that suite. A device without it,
   or with a system that its owner built, can declare too little and still draw. It then gets the
   text, and the log names its model, so a run on such a device shows the mistake.
+- A game can be too heavy for a phone that has Vulkan 1.1. The game then calls
+  `Null3dSceneView.showTooHeavy()`. The view stops the scene and tells the player in one sentence that
+  the device is not powerful enough for this game. The game decides from what the engine measured, not
+  from the phone's name, so a later, lighter version runs there with no change. The text is the string
+  resource `null3d_too_heavy`, and the log holds `NULL3D_SCENE_TOO_HEAVY` with the model alone.
+- An engine failure can end the frames while the game runs, such as E1302 when the GPU does not come
+  back. Where the engine names the cause `too-heavy` (`error.gpu.cause`), the view shows the too-heavy
+  text. For every other cause, and without one, it shows `null3d_stopped`, with the engine's code
+  when the error has one. That text blames nothing, because a driver fault proves nothing about the
+  game. The log holds `NULL3D_SCENE_STOPPED` with the model and the whole failure, or
+  `NULL3D_SCENE_TOO_HEAVY` with both when the cause is `too-heavy`.
+- A stop that reports no failure logs nothing and shows no text.
+- Each of the four texts has a Close button below it that closes the app when the view sits in an
+  activity's window. Its word is the string resource `null3d_close`. A view whose context and parents
+  hold no activity shows the text without the button.
 - The library's manifest asks for Vulkan 1.1 as a required feature, so Google Play offers a game only
   to devices that have it. Each game inherits the line. The manifest also says that a touch screen
   is optional, because the host reads a mouse, keys and gamepads too.
@@ -1392,7 +1409,7 @@ log. The production runner starts from it, and reads one result format from ever
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
 | Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start only. It is too old for a release by the [age rule](decisions/D-482-native-release-devices.md#phones-that-are-too-old) |
-| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. A5 stays open until it has run. Until then the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
+| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. Its small scene passed on 20 December; the pass list has not run. Until it runs, the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -1680,6 +1697,83 @@ run, which it must refuse.
 
 iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
 lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.
+
+### Phones that are too weak for a game
+
+The app shows "This device is not powerful enough for this game." when a game names itself too heavy
+for the device. The game calls `Null3dSceneView.showTooHeavy()` when its lightest form still fails
+the engine's measurement. The owner ruled that Creek need not run on phones with an Adreno 610, 619
+or 642L GPU ([D-482](decisions/D-482-native-release-devices.md)). null3D supports those phones with
+lighter scenes.
+
+On 21 December the live app ran the small CI sketch on six of those phones on the WebGPU path, one
+start each. The app was built from `ce6b5ce05` (`light2.apk`, SHA-256 `b045359e9f91...`). The app
+drew a picture on all six, and the start passed on five. An earlier run on 20 December used the
+build of `d9e44d9e5`.
+
+The Huawei Nova 11 SE failed the start line again. Its first picture took 10,356 ms against the
+10,000 ms limit; the earlier build of `d9e44d9e5` took 10,546 ms. Its picture passed. The limit
+stays, and the gap is recorded for the owner.
+
+| Phone | Android | GPU | Where | First picture | Picture | Start line |
+| --- | --- | --- | --- | ---: | --- | --- |
+| Oppo A96 | 11 | Adreno 610 | TestMu AI | 8,757 ms | passed, 0.003% of pixels, mean 0.288 | passed |
+| Vivo T1 5G | 12 | Adreno 619 | TestMu AI | 6,651 ms | passed, 0.002%, mean 0.036 | passed |
+| HONOR X9a 5G | 13 | Adreno 619 | TestMu AI | 7,185 ms | passed, 0.002%, mean 0.036 | passed |
+| OnePlus Nord CE 3 | 14 | Adreno 642L | TestMu AI | 4,116 ms | passed, 0.002%, mean 0.036 | passed |
+| Galaxy Tab A9+ | 14 | Adreno 619 | BrowserStack | 8,691 ms | passed, 0.002%, mean 0.036 | passed |
+| Huawei Nova 11 SE | 12 | Adreno 610 | BrowserStack | 10,356 ms | passed, 0.003%, mean 0.288 | failed |
+
+The table holds one run for each phone on build `light2.apk` `b045359e9f91` at commit `ce6b5ce05`.
+Its SHA-256 is `b045359e9f91505a3a7e6bdbafc7e1f3c6ef88a85d53560dfe9957c3e01a473f`. The picture
+limits are those of [a phone with no reference](#a-phone-with-no-reference), against the Pixel 9's
+picture. One start for each phone gives no repeat, and these rows say nothing about a game.
+
+Creek at Low ran on the same GPU families in the live app on 20 December. Almost every figure rests
+on one start. The table here holds 16:9 pictures from the app `creek-r11.apk`, SHA-256
+`4b469fa95df5650ef74668f9c5f51178c670a30b929cb7d5200016da22f3822a`:
+
+| Phone | Drawn pixels | Expected | Seen | GPU time of a picture |
+| --- | --- | --- | --- | --- |
+| Oppo A96 (610) | 320 x 180 | kept | kept, 167 s | 2,183 ms, 2,013 to 2,272 of 3 readings |
+| Oppo A96 (610) | 384 x 216 | no statement | lost 6 times in 340 s | none |
+| Vivo T1 5G (619) | 528 x 297 | kept, about 1,885 ms | lost 2 times in 144 s, first after 30 pictures | none |
+| Vivo T1 5G (619) | 595 x 335 | lost, about 2,285 ms | lost 8 times in 334 s | none |
+| HONOR X9a 5G (619) | 528 x 297 | kept, about 1,885 ms | lost 5 times in 333 s | none |
+| HONOR X9a 5G (619) | 595 x 335 | lost, about 2,285 ms | lost 8 times in 339 s | none |
+| OnePlus Nord CE 3 (642L) | 768 x 432 | kept, about 1,430 ms | kept, 145 s | 1,334 ms, 1,288 to 1,374 of 4 readings |
+
+The largest size that held at Low was 320 x 180 on the Oppo A96. On the Vivo T1 5G and the HONOR
+X9a 5G it was 480 x 270. On the OnePlus Nord CE 3 it was 768 x 432. One start ran for each size.
+
+Creek whole and in pieces ran from 20:10 to 20:57 on 20 December. The owner ended the series at
+20:51. So the Vivo T1 5G has no whole run here, and no row has the repeats that a verdict needs.
+
+These runs drew the phone's own upright screen with the app `creek-drawn.apk`, SHA-256
+`fa7b45d9b2e1952299fa0ebfd42eaf8740e5c1f3ced3873bb3b612cc4c06b1a6`. Their pixel counts must
+not stand beside the 16:9 table above. A start can lose the GPU several times, because the app
+starts again after a loss.
+
+| Phone | Drawn pixels | Form | Starts | Seconds | GPU lost | Longest piece |
+| --- | --- | --- | --- | --- | --- | --- |
+| Galaxy Tab A9+ (619) | 420 x 635 | whole | 1 | 420 | 0 | |
+| Galaxy Tab A9+ (619) | 420 x 635 | 8 strips | 2 | 420 and about 160 | 0 | 1,229 and 1,266 ms |
+| Galaxy Tab A9+ (619) | 744 x 1123 | whole | 2 | 180 each | 4 and 4 | |
+| Galaxy Tab A9+ (619) | 744 x 1123 | each pass alone | 1 | 80 | 2, then the app ended | 2,030 ms |
+| Galaxy Tab A9+ (619) | 744 x 1123 | 8 strips | 1 | 80 | 2, then the app ended | one of 3,292 ms lived |
+| Galaxy Tab A9+ (619) | 1200 x 1812 | 8 strips | 1 | 75 | 2, then the app ended | 2,024 ms |
+| Oppo A96 (610) | 216 x 433 | whole | 2 | 190 each | 0 | |
+| Oppo A96 (610) | 216 x 433 | 8 strips | 1 | 190 | 0 | no plants on screen yet |
+| Oppo A96 (610) | 243 x 487 | whole | 1 | 300 | 0 | |
+| Oppo A96 (610) | 270 x 541 | whole | 2 | 300 and 420 | 5 and 1 | |
+| Oppo A96 (610) | 540 x 1081 | 8 strips | 1 | 180 | 4 | |
+
+Strips keep each piece short, but 8 strips do not save a picture of 744 x 1123 on an Adreno 619.
+One strip holds most of the plants there. No size ran both ways with a different result.
+
+[Tested devices](../docs/concepts/tested-devices.md) lists the five phones that passed the app's
+small check, under the native app. Its app rows hold only that check of the engine. They do not say
+that a game such as Creek runs on those phones.
 
 ### What CI draws
 

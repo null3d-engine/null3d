@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, renameSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { fixture } from '../../../tools/lib/fixture';
 import { normalizeNativeSourceMap } from '../../../tools/lib/native-source-map.ts';
 import { compileShaders } from '../../../tools/lib/packages';
@@ -101,7 +102,7 @@ describe('the native target', () => {
 				/`fs_main` needs 15 places.*offer 14.*Moto G54 5G.*its build stops here/s,
 			);
 		},
-		60_000,
+		scaledBudget(60_000),
 	);
 	it('bundles the sketch as one classic script with inlined imports, assets and a manifest', async () => {
 		const root = fixture({
@@ -356,32 +357,36 @@ export const later = () => import('./state');`,
 		);
 	});
 
-	it('stops for a shader that a package ships compiled and some phones have no room for', async () => {
-		const project = async (count: number, linked = false) => {
-			const root = fixture({
-				'package.json': '{"name":"demo","private":true}',
-				'node_modules/glow/package.json': JSON.stringify({
-					name: 'glow',
-					type: 'module',
-					main: 'lib/pass.wgsl.js',
-				}),
-				'node_modules/glow/src/pass.wgsl': passing(count),
-				'src/sketch.ts': "import pass from 'glow';\nexport default pass;\n",
-			});
-			await compileShaders(root, join(root, 'node_modules/glow'));
-			if (linked) {
-				renameSync(join(root, 'node_modules/glow'), join(root, 'glow'));
-				symlinkSync(join(root, 'glow'), join(root, 'node_modules/glow'));
-			}
-			return root;
-		};
-		await buildNative(await project(13));
-		await buildNative(await project(13, true));
-		for (const linked of [false, true])
-			await expect(buildNative(await project(14, linked))).rejects.toThrow(
-				/glow\/lib\/pass\.wgsl\.js needs 15 places.*its build stops here/s,
-			);
-	}, 60_000);
+	it(
+		'stops for a shader that a package ships compiled and some phones have no room for',
+		async () => {
+			const project = async (count: number, linked = false) => {
+				const root = fixture({
+					'package.json': '{"name":"demo","private":true}',
+					'node_modules/glow/package.json': JSON.stringify({
+						name: 'glow',
+						type: 'module',
+						main: 'lib/pass.wgsl.js',
+					}),
+					'node_modules/glow/src/pass.wgsl': passing(count),
+					'src/sketch.ts': "import pass from 'glow';\nexport default pass;\n",
+				});
+				await compileShaders(root, join(root, 'node_modules/glow'));
+				if (linked) {
+					renameSync(join(root, 'node_modules/glow'), join(root, 'glow'));
+					symlinkSync(join(root, 'glow'), join(root, 'node_modules/glow'));
+				}
+				return root;
+			};
+			await buildNative(await project(13));
+			await buildNative(await project(13, true));
+			for (const linked of [false, true])
+				await expect(buildNative(await project(14, linked))).rejects.toThrow(
+					/glow\/lib\/pass\.wgsl\.js needs 15 places.*its build stops here/s,
+				);
+		},
+		scaledBudget(60_000),
+	);
 
 	it('ships WebGPU shaders alone even when the project asks for both paths', async () => {
 		const root = fixture({

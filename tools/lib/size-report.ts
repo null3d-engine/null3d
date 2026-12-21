@@ -544,13 +544,6 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
-	{
-		// The worker bootstrap's page copy. The page's start and its file loader both reach the
-		// module, so the bundler keeps a file of its own that every page loads.
-		name: 'page-worker-start.js',
-		module: 'shared/worker-start.ts',
-		loadedBy: 'page-tasks.js',
-	},
 	{ name: 'task-worker.js', module: 'workers/task-worker.ts', loadedBy: 'page-tasks.js' },
 	{ name: 'task-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-grade.js', module: 'scene/grade-task.ts', loadedBy: 'task-worker.js' },
@@ -899,6 +892,13 @@ export const REPORTED_FILES: readonly string[] = [
 ];
 
 /**
+ * Files that an earlier build measured and that no build emits now. A commit that landed while a
+ * file was measured can hold a Size-Growth: trailer that names it, so the commit gate accepts
+ * those names too.
+ */
+export const RETIRED_FILES: readonly string[] = ['js/page-worker-start.js'];
+
+/**
  * The built name of each file of `FIRST_USE_FILES`, by its own name, from the names of a build's
  * files. A build adds a hash of 8 characters to each name. Throws when a file is missing or there
  * twice, since the engine would then fetch no file or the wrong one.
@@ -1048,7 +1048,6 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-url.js',
 			'page-blob.js',
 			'page-storage.js',
-			'page-worker-start.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],

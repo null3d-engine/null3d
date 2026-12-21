@@ -146,6 +146,13 @@ Use the memory rule for a game that closes on small phones. Google advises the s
 
 For example, the system closes your app for low memory on phones with 4 GB, and the app works on phones with 6 GB. Both ran at the same level and with the same versions. Write such a rule only when the small phone also closes at the Low level. The rule is then "below 4,800 MB". When a phone with less memory works and one with more does not, memory is not the cause. Do not write a memory rule then.
 
+A phone that has enough memory can still be too weak for your game. The engine reports that the scene is too heavy, and a null3D Android app shows a text that says the device is not powerful enough. To mark such a phone as not supported, use the device catalogue in the Play Console:
+
+- A rule on the system on chip (SoC) excludes every phone with that chip. It also covers phones that come out later with the same chip.
+- A manual exclusion names one model, and covers every variant of the app.
+
+Google Play has no rule for a GPU alone. Exclusions override the manifest: a phone that the manifest allows still gets no app. They also do not apply to internal testers.
+
 Some more facts for your decision:
 
 - Exclude a single model only for a fault that you saw on that model. Google counts a model as the maker plus a device code, and "the marketing name is not sufficient". The exclusion also covers later variants of the model.
@@ -171,6 +178,8 @@ Three of these values stand for the speed of a device ([Apple's table](https://d
 | `ipad-minimum-performance-m1` | iPad Air 5th generation and later, iPad Pro 11-inch 3rd generation and later, iPad Pro 12.9-inch 5th generation and later, iPad Pro 13-inch, and the iPad mini with the A17 Pro |
 
 Decide this before the first release. Apple writes: "For app updates, you can only maintain or relax capability requirements." You can drop a requirement later, but never add one.
+
+There is no key for one model or one GPU. A game that is too heavy on older chips uses a performance value from the table above: pick the lowest value that your own runs show holds the game.
 
 ## Let the player choose the quality
 

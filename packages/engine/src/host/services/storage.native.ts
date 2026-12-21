@@ -40,11 +40,12 @@ export function localStorage(): undefined {
 	return undefined;
 }
 
-/** Subtle crypto; the native host has none in A2. */
+/** The tab's sessionStorage; the native host has none. */
 export function sessionStorage(): undefined {
 	return undefined;
 }
 
+/** Subtle crypto; the native host has none in A2. */
 export function cryptoDigest(): undefined {
 	return undefined;
 }

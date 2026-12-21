@@ -270,6 +270,36 @@ describe('the public list', () => {
 		expect(partOf('Devices that pass\n')).not.toContain('Pixel 10');
 	});
 
+	it('lets a whole app check hold its start and its picture, and no fewer', () => {
+		const appFacts = facts('Pixel 10', 'null3D app after 0.3.3');
+		const appCheck = (passed: number) =>
+			check({
+				passed,
+				version: 'after 0.3.3',
+				on: { system: 'Android 16', browser: 'null3D app after 0.3.3', paths: 'WebGPU' },
+			});
+		const read = (passed: number) =>
+			readRecord(
+				new Map([
+					[
+						`${DIR}/pixel-10-null3d-app/README.md`,
+						readmeText('Pixel 10 in the null3D app', appFacts, []),
+					],
+					[`${DIR}/pixel-10-null3d-app/20261220-light-scene.md`, run(appCheck(passed))],
+				]),
+			);
+		const { rows, problems } = read(2);
+		expect(problems).toEqual([]);
+		const appPage = devicePage(rows, { title: 'Tested devices', summary: 'The devices.' });
+		expect(appPage).toContain(
+			'| Pixel 10 | Not known | Android 16 | WebGPU | 2 of 2 | 20 December 2026 | After 0.3.3 (`abc1234`) | Real device at BrowserStack |',
+		);
+		expect(appPage).toContain('says nothing about a game such as Creek');
+		expect(read(1).problems).toEqual([
+			`${DIR}/pixel-10-null3d-app/20261220-light-scene.md: a check of 1 pages is a part, not complete`,
+		]);
+	});
+
 	it('gives the README the same aim and only the supported devices, and notices a change', () => {
 		const start = '<!-- tested devices: bun tools/tested-devices.ts --readme writes this part -->';
 		const empty = `before\n\n${start}\n<!-- end of tested devices -->\n\nafter\n`;

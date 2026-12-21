@@ -791,9 +791,9 @@ void HeadlessPlatform::ReportStartResult(
 	start_results_.push_back(StartResult{token, ok, error});
 }
 
-void HeadlessPlatform::ReportSketchStopped() {
+void HeadlessPlatform::ReportSketchStopped(const std::string& failure, bool too_heavy) {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
-	++sketch_stopped_count_;
+	sketch_stopped_reports_.push_back(StoppedReport{failure, too_heavy});
 }
 
 void HeadlessPlatform::EmitUiMessage(const std::string& name, const std::string& json) {
@@ -846,7 +846,12 @@ std::vector<uint32_t> HeadlessPlatform::ClearedUiBindings() const {
 
 uint32_t HeadlessPlatform::SketchStoppedCount() const {
 	std::lock_guard<std::mutex> lock(ui_mutex_);
-	return sketch_stopped_count_;
+	return static_cast<uint32_t>(sketch_stopped_reports_.size());
+}
+
+std::vector<HeadlessPlatform::StoppedReport> HeadlessPlatform::StoppedReports() const {
+	std::lock_guard<std::mutex> lock(ui_mutex_);
+	return sketch_stopped_reports_;
 }
 
 std::vector<HeadlessPlatform::StartResult> HeadlessPlatform::StartResults() const {

@@ -2762,6 +2762,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0.4,
 		size: [480, 270],
 	},
+	// The same cards cut hard at the cutoff, without alpha to coverage, with the level's switch placed
+	// so that a card in view lies in the middle of its hand-over band: the mask drops whole fragments
+	// outside the leaf, and the fade dithers the card's pixels between its two levels.
+	{
+		name: 'custom-cutout-hard',
+		sketch: 'tests/pages/sketches/custom-cutout-sketch.ts?hard',
+		hold: 0.4,
+		size: [480, 270],
+	},
 	// The same cards drawn by the motion debug view: each leaf shows its own motion, and the holes
 	// that its alpha cuts show the still scene behind, so the motion build tests the same alpha.
 	{
@@ -4150,8 +4159,10 @@ function copyWithSwitch(name: string, suffix: string, extra: string): ImageTest 
  * camera whose near plane cuts a slab, S2, and skinned characters with shadows. The depth debug
  * view replaces every material, and a background texture and the sky draw after the prepass,
  * behind its depth, in its render pass. Custom materials draw their prepass depth with their own
- * vertex shader, a vertex offset that samples a texture among them. The shadows test's ground,
- * which the near plane cuts, caught WebGL2's prepass when it drew with a program of its own (D-43).
+ * vertex shader, a vertex offset that samples a texture among them, and masked ones with their
+ * own mask and fade, which must drop the same fragments as the pass that shades them. The shadows
+ * test's ground, which the near plane cuts, caught WebGL2's prepass when it drew with a program of
+ * its own (D-43).
  */
 const PREPASS_SCENES = [
 	'shadows',
@@ -4165,6 +4176,8 @@ const PREPASS_SCENES = [
 	'texture-background',
 	'background-sky',
 	'custom-textures',
+	'custom-cutout',
+	'custom-cutout-hard',
 ];
 
 /**

@@ -46,7 +46,9 @@ The Memory fact in a folder's README is the size of the device that ran. When no
 
 The aim and the age rule count from one month, `AS_OF` in `tools/lib/device-page.ts`. Renew it there, then write the README's part again.
 
-A run of the native app has a folder of its own, and its Browser fact starts with "null3D app", such as "null3D app 0.4.0". Its devices get tables of their own.
+A run of the native app has a folder of its own, and its Browser fact starts with "null3D app". Examples are "null3D app 0.4.0" and "null3D app after 0.3.3". Its devices get tables of their own.
+
+A whole check of the native app holds the two pages of its small CI sketch, `start` and `picture`. Its Check line names the app in its `On:` line. A game such as Creek is not part of that check; the list says nothing about a game's memory or speed.
 
 ## How to add a run
 

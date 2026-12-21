@@ -132,13 +132,13 @@ public:
 	void PostLabelFrame(LabelFrame frame) override;
 	void ClearUiBindings(uint32_t view_token) override;
 	void ReportStartResult(uint32_t token, bool ok, const std::string& error) override;
-	void ReportSketchStopped() override;
+	void ReportSketchStopped(const std::string& failure, bool too_heavy) override;
 	// JNI-side bridge callbacks for messages and labels going from JavaScript to the UI thread.
 	using UiMessagePostHandler = std::function<void(const std::string&, const std::string&)>;
 	using LabelFramePostHandler = std::function<void(LabelFrame)>;
 	using ClearLabelsHandler = std::function<void(uint32_t)>;
 	using StartResultHandler = std::function<void(uint32_t, bool, const std::string&)>;
-	using SketchStoppedHandler = std::function<void()>;
+	using SketchStoppedHandler = std::function<void(const std::string&, bool)>;
 	void SetUiBridgeCallbacks(
 		UiMessagePostHandler message, LabelFramePostHandler frame, ClearLabelsHandler clear);
 	void SetStartResultHandler(StartResultHandler handler);

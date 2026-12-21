@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
 	addedText,
 	branchEntries,
+	browserName,
 	type Facts,
 	findFolders,
 	folderName,
@@ -150,6 +151,11 @@ describe('the text helpers', () => {
 		expect(rebaseLinks(text, '.dev', '.dev/tested-devices/ipad')).toBe(
 			'[a](../../decisions/D-12.md#why) [b](https://x.org/a.md) [c](#here) [d](./)',
 		);
+	});
+
+	it('names the native app whatever release its build follows', () => {
+		expect(browserName('null3D app 0.4.0')).toBe('null3D app');
+		expect(browserName('null3D app after 0.3.3')).toBe('null3D app');
 	});
 
 	it('breaks lines only where joining them with a space gives the text back', () => {

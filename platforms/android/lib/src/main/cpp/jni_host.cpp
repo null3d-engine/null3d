@@ -353,9 +353,18 @@ void ClearUiBindingsOnJava(const std::shared_ptr<UiBridge>& bridge, uint32_t vie
 	});
 }
 
-void PostSketchStoppedOnJava(const std::shared_ptr<UiBridge>& bridge) {
+/** An error's text for Java, defined further down with the other Java helpers. */
+jstring ErrorToJava(JNIEnv* env, const std::string& error);
+
+void PostSketchStoppedOnJava(
+	const std::shared_ptr<UiBridge>& bridge, const std::string& failure, bool too_heavy) {
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
-		env->CallVoidMethod(bridge->bridge, bridge->on_sketch_stopped);
+		jstring message = ErrorToJava(env, failure);
+		if (message == nullptr) return false;
+		env->CallVoidMethod(
+			bridge->bridge, bridge->on_sketch_stopped, message,
+			static_cast<jboolean>(too_heavy ? JNI_TRUE : JNI_FALSE));
+		env->DeleteLocalRef(message);
 		return true;
 	});
 }
@@ -364,8 +373,7 @@ void PostStartResultOnJava(
 	const std::shared_ptr<UiBridge>& bridge, uint32_t token, bool ok,
 	const std::string& error) {
 	WithJavaEnv(bridge, [&](JNIEnv* env) {
-		jstring message = ToJava(env, error);
-		if (message == nullptr) message = ToJava(env, "the native error text is not valid UTF-8");
+		jstring message = ErrorToJava(env, error);
 		if (message == nullptr) return false;
 		env->CallVoidMethod(
 			bridge->bridge, bridge->on_start_result, static_cast<jint>(token),
@@ -1280,7 +1288,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 		: env->GetMethodID(type, "onStartResult", "(IZLjava/lang/String;)V");
 	bridge->on_sketch_stopped = type == nullptr
 		? nullptr
-		: env->GetMethodID(type, "onSketchStopped", "()V");
+		: env->GetMethodID(type, "onSketchStopped", "(Ljava/lang/String;Z)V");
 	if (type != nullptr) env->DeleteLocalRef(type);
 	if (bridge->bridge == nullptr || bridge->on_message == nullptr ||
 		bridge->on_label_frame == nullptr || bridge->clear_labels == nullptr ||
@@ -1306,7 +1314,9 @@ Java_dev_null3d_nativehost_NativeHost_nativeSetUiBridge(
 			PostStartResultOnJava(shared, token, ok, error);
 		});
 	host->platform.SetSketchStoppedHandler(
-		[shared]() { PostSketchStoppedOnJava(shared); });
+		[shared](const std::string& failure, bool too_heavy) {
+			PostSketchStoppedOnJava(shared, failure, too_heavy);
+		});
 }
 
 extern "C" JNIEXPORT void JNICALL

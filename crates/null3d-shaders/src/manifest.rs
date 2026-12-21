@@ -236,6 +236,10 @@ impl Variant {
                         build.defs.push(bit.to_owned());
                     }
                 }
+                let fades_cut_out = permutation::ALPHA_MASK | permutation::LOD_FADE;
+                if word & fades_cut_out == fades_cut_out && !self.has(Target::Glsl) {
+                    build.defs.push(ONE_DISCARD.to_owned());
+                }
                 build.defs.sort();
                 build
             })
@@ -254,6 +258,14 @@ impl Variant {
             .count()
     }
 }
+
+/// The shader def of WebGPU's builds that cut a surface out by its alpha and fade its level of
+/// detail. The lit template, which custom materials use too, then drops a fragment for both tests
+/// with one command, because Adreno 619 and 642L drivers refuse a shader where two such commands
+/// follow each other after the area lights' code. Two in other places build, so the count is not
+/// the cause, but with one command there can be no such pair. The unlit templates have no light
+/// code, so they do not read this def. WebGL2's builds keep the two tests apart.
+const ONE_DISCARD: &str = "ONE_DISCARD";
 
 /// One build of a variant: its name, its shader defs and its permutation word.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -776,6 +788,25 @@ variants.webgpu = { targets = ["wgsl"] }
             (plain[0].name.as_str(), plain[0].permutation),
             ("webgpu", 0)
         );
+    }
+
+    #[test]
+    fn webgpus_fading_cut_outs_alone_take_one_discard() {
+        let permutations = r#"["ALPHA_MASK", "ALPHA_HASH", "LOD_FADE"]"#;
+        let text = format!(
+            "[shaders.lit]\nfile = \"lit.wgsl\"\npipelines.main = {{ vertex = \"vs\", fragment = \"fs\" }}\nvariants.webgpu = {{ permutations = {permutations}, targets = [\"wgsl\"] }}\nvariants.webgl2 = {{ permutations = {permutations}, targets = [\"glsl\"] }}\n"
+        );
+        let manifest = Manifest::parse(&text).unwrap();
+        let one = |variant: &str| -> Vec<String> {
+            manifest.shaders["lit"].variants[variant]
+                .builds(variant)
+                .into_iter()
+                .filter(|build| build.defs.iter().any(|def| def == ONE_DISCARD))
+                .map(|build| build.name)
+                .collect()
+        };
+        assert_eq!(one("webgpu"), ["webgpu_alpha_mask_lod_fade"]);
+        assert!(one("webgl2").is_empty());
     }
 
     #[test]

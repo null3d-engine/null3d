@@ -177,7 +177,9 @@ export function deviceName(device: string): string {
 
 /** The browser's name without its version or notes, such as "Chrome on iOS" or "Samsung Internet". */
 export const browserName = (browser: string) =>
-	browser.match(/^[^,(.]*?(?=\s+\d|[,(.]|$)/)?.[0]?.trim() ?? '';
+	browser.startsWith('null3D app')
+		? 'null3D app'
+		: (browser.match(/^[^,(.]*?(?=\s+\d|[,(.]|$)/)?.[0]?.trim() ?? '');
 
 /** The name that `DEVICE_MODELS` knows a device by: its name without the maker's code, such as "(SM-S921B)". */
 export const modelName = (facts: Facts) =>
@@ -275,6 +277,8 @@ const CHECK_NEEDED_FROM = '20261201';
 
 /** The fewest pages that a complete or a short check holds. A run of fewer pages checks a part. */
 const FEWEST_PAGES = 25;
+/** The fewest pages that a whole run of the native app holds: its start and its picture. */
+const FEWEST_APP_PAGES = 2;
 
 /**
  * What a run says about the whole device. It needs a "Check:" line when its plan checks a device,
@@ -329,12 +333,14 @@ function readCheck(
 	)
 		return { problem: `its Check line differs from its result, "${inText[0]}"` };
 	const whole = extent === 'complete' || extent === 'short';
-	if (whole && passed + failedCount < FEWEST_PAGES)
-		return { problem: `a check of ${passed + failedCount} pages is a part, not ${extent}` };
 	const [, system, browser, paths] = text.match(/^On: ([^;\n]+); ([^;\n]+); ([^;\n]+)$/m) ?? [];
 	const on = system && browser && paths ? { system, browser, paths } : undefined;
 	if (!on && (whole || extent === 'the rest'))
 		return { problem: 'add the line "On: <system>; <browser and version>; <GPU paths>"' };
+	const app = browser !== undefined && browserName(browser) === 'null3D app';
+	const fewest = app ? FEWEST_APP_PAGES : FEWEST_PAGES;
+	if (whole && passed + failedCount < fewest)
+		return { problem: `a check of ${passed + failedCount} pages is a part, not ${extent}` };
 	return {
 		check: {
 			commit,

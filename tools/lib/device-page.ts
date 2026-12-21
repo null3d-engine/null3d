@@ -238,7 +238,7 @@ export function devicePage(rows: readonly DeviceRow[], text: PageText): string {
 	const sections = [
 		`# ${text.title}
 
-> null3D's device tests pass on these phones, tablets and computers, in the browser that each row names. The tests run on the device itself, not in an emulator.
+> null3D's device tests pass on these phones, tablets and computers, in the browser or app that each row names. The tests run on the device itself, not in an emulator.
 
 ${aimText()} That is an aim, and nobody has measured the share yet. ${OUTSIDE_DATE_NOTE}
 
@@ -247,7 +247,7 @@ ${SUPPORT_TEXT} The age counts from the model's first sale in any country, and t
 We choose the next device to test by its share of the market: its brand, its GPU family and its system version. A device that is not in these lists is not tested. That does not mean that it fails.`,
 		`## What the list says
 
-A row is here when the newest full check of that device and browser passed. The device had to pass these test pages on each [GPU path](backends.md) that the browser offers there:
+A row is here when the newest full check of that device and browser or app passed. In a browser, the device had to pass these test pages on each [GPU path](backends.md) that the browser offers there:
 
 - Start the engine, stop it and start it again, with threads and without.
 - Read what the browser and the GPU can do.
@@ -255,6 +255,8 @@ A row is here when the newest full check of that device and browser passed. The 
 - Compare the results of the engine's shader library with known values.
 - Change the quality preset while the scene draws.
 - Draw test scenes, and compare each picture with its reference. The scenes cover textures, models, animation, shadows, lights, transparency, post effects and custom shaders.
+
+The native app rows come from a check of the small CI sketch: the sketch starts and draws its first picture, and the picture passes the limits for a phone with no reference. A row there says what the engine did on the phone. It says nothing about a game such as Creek, whose memory and speed are the game's own runs.
 
 Each row gives the number of test pages and the version of null3D that ran. "After 0.3.2" means a build of the engine between that release and the next one. A device leaves the list when a later run of the device tests fails or stops before its end, also when that run holds only a part of the pages. It comes back when a new full check passes. A shorter check alone does not put a device on the list. Most of the devices stand in the data centre of a service that rents out real phones, tablets and computers.
 

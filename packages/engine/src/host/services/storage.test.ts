@@ -6,6 +6,7 @@ import {
 	indexedDb as nativeIndexedDb,
 	localStorage as nativeLocalStorage,
 	randomUuid as nativeRandomUuid,
+	sessionStorage as nativeSessionStorage,
 	storageEstimate as nativeStorageEstimate,
 	storageManager as nativeStorageManager,
 	webStorage as nativeWebStorage,
@@ -17,6 +18,7 @@ import {
 	indexedDb,
 	localStorage,
 	randomUuid,
+	sessionStorage,
 	storageEstimate,
 	storageManager,
 	webStorage,
@@ -64,6 +66,7 @@ describe('the storage host service helpers', () => {
 			subtle: { digest: async (_algorithm: string, data: ArrayBuffer) => data },
 		});
 		expect(localStorage()).toBe(store);
+		expect(sessionStorage()).toBe(session);
 		expect(webStorage('local')).toBe(store);
 		expect(webStorage('session')).toBe(session);
 		expect(indexedDb()).toEqual({ name: 'db' });
@@ -98,6 +101,7 @@ describe('the storage host service helpers', () => {
 
 	test('returns undefined where the native host has no storage or crypto', async () => {
 		expect(nativeLocalStorage()).toBeUndefined();
+		expect(nativeSessionStorage()).toBeUndefined();
 		expect(nativeWebStorage()).toBeUndefined();
 		expect(nativeIndexedDb()).toBeUndefined();
 		expect(nativeRandomUuid()).toBeUndefined();

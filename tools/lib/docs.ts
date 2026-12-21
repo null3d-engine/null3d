@@ -161,7 +161,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'concepts/assets', group: 'How the engine runs' },
 	{ id: 'concepts/particle-buffer', group: 'How the engine runs' },
 	{ id: 'concepts/backends', group: 'Devices and quality' },
-	{ id: 'concepts/tested-devices', title: 'Tested devices', summary: 'The phones, tablets and computers that pass null3D\'s device tests, with the browser, the GPU path and the date of each.', group: 'Devices and quality', generated: true },
+	{ id: 'concepts/tested-devices', title: 'Tested devices', summary: 'The phones, tablets and computers that pass null3D\'s device tests, with the browser or app, the GPU path and the date of each.', group: 'Devices and quality', generated: true },
 	{ id: 'concepts/quality-presets', group: 'Devices and quality' },
 	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, GPU path caps, check rules and settings.", group: 'Devices and quality', generated: true },
 	{ id: 'concepts/color-management', group: 'Drawing a frame' },
