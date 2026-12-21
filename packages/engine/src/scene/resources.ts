@@ -159,17 +159,11 @@ import {
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
+import { UNBOUNDED } from '../math/hex';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
-import {
-	BRIGHTEST,
-	type ColorInput,
-	linearColor,
-	UNBOUNDED,
-	writeHexColor,
-	writeLinearColor,
-} from './color';
+import { BRIGHTEST, type ColorInput, linearColor, writeHexColor, writeLinearColor } from './color';
 import type { SceneInput } from './features';
 import type { PiecesData } from './gltf-parse';
 import type { LevelsTaskOutput, TaskLevel } from './levels-task';

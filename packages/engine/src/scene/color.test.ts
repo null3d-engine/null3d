@@ -1,14 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { fromHex, fromHsl } from '../math/color';
+import { UNBOUNDED } from '../math/hex';
 import { create } from '../math/vec3';
-import {
-	BRIGHTEST,
-	isComponent,
-	linearColor,
-	UNBOUNDED,
-	writeHexColor,
-	writeLinearColor,
-} from './color';
+import { BRIGHTEST, isComponent, linearColor, writeHexColor, writeLinearColor } from './color';
 
 describe('linearColor', () => {
 	it('reads hex strings, short hex strings and numbers alike, as sRGB', () => {
@@ -70,11 +64,14 @@ describe('linearColor', () => {
 		);
 	});
 
-	it('takes any finite component of 0 or more with no upper limit, and says so', () => {
-		expect(linearColor([0.5, 1, 1e30], 'set', UNBOUNDED)).toEqual([0.5, 1, 1e30]);
-		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY])
+	it('takes any component from 0 to the largest 32-bit float, and says so', () => {
+		const largest = Math.fround(3.4e38);
+		expect(linearColor([0.5, 1e30, largest], 'set', UNBOUNDED)).toEqual([0.5, 1e30, largest]);
+		// A larger number is finite here but infinite in the 32-bit rows that carry it to the GPU.
+		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, 1e39])
 			expect(() => linearColor([0, bad, 0], 'set', UNBOUNDED)).toThrow(
-				'Its linear components are finite numbers of 0 or more.',
+				'Its linear components run from 0 to the largest 32-bit float.',
 			);
 	});
 

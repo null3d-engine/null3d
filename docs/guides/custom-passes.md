@@ -348,7 +348,7 @@ A pass that sees a point or spot light keeps its own list of lights, as the came
 
 </details>
 
-The texture holds linear color after the exposure, and a material that shows it multiplies it by the exposure again. So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, an unlit material with a `color` of 1 divided by the exposure gives that light.
+The texture holds linear color after the exposure, and a material that shows it multiplies it by the exposure again. So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, an unlit material with a `color` of 1 divided by the exposure gives that light. That `color` stops at 65504, so this works up to an EV100 of about 15.7 with `exposure` at 1 ([Lighting](../concepts/lighting.md#units-and-exposure)).
 
 On devices that draw 8-bit color, each material tone maps its own color. In compatibility mode with MSAA, the texture holds that color turned back to linear, so the tone curve applies twice and the image looks a little lighter in the middle tones. On WebGL2 devices without float targets, the texture holds display color, which looks brighter and flatter.
 

@@ -107,7 +107,7 @@ impl Fog {
     /// The fog's part of the uniform block of a camera at height `camera_height` in the world, in
     /// a frame whose exposure is `exposure`. The shaders mix exposed color, so the fog color takes
     /// the exposure too, and the scene color's limit, as the background does. The sun's color in
-    /// the frame's values already has both.
+    /// the frame's values already has the exposure, and the shaders limit the color they write.
     pub fn uniform(&self, camera_height: f32, exposure: f32) -> FogUniform {
         let (code, density, near, far) = match self.curve {
             Curve::Exponential { density } => (curve::EXPONENTIAL, density, 0.0, 0.0),

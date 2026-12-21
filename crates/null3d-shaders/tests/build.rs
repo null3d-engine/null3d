@@ -2107,3 +2107,41 @@ fn the_temporal_resolve_limits_each_scene_color_that_it_reads() {
         "{opaque:?}"
     );
 }
+
+#[test]
+fn the_temporal_resolve_limits_the_color_that_becomes_its_history() {
+    // The box clamps each YCoCg channel apart, so a history clamped to a corner of the box can
+    // pass every neighbor's RGB value and the largest 16-bit float. What the resolve writes is
+    // the next frame's history, so every color that it returns takes the scene color's limit.
+    let path = format!("{}/wgsl/taa.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let taa = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let resolve = function_text(&taa, "resolve");
+    let writes: Vec<&str> = resolve
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("return "))
+        .collect();
+    assert!(
+        !writes.is_empty() && writes.iter().all(|line| line.contains("limit_hdr(")),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn a_specular_color_gives_no_light_at_a_reflectance_of_0() {
+    // A specular color goes past the half-precision range, so a driver that keeps it at half
+    // precision can read it as infinity. Times a reflectance of 0 that is NaN, which the clamp to 1
+    // passes on and which turns the whole pixel black, so the tint is 0 at that reflectance.
+    let path = format!("{}/wgsl/lib/lighting.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let lighting = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let body = function_text(&lighting, "with_specular");
+    let tints: Vec<&str> = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("reflectance * color"))
+        .collect();
+    assert!(
+        tints.len() == 1 && tints[0].contains("select(") && tints[0].contains("reflectance <= 0.0"),
+        "{tints:?}"
+    );
+}

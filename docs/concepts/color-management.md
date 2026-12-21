@@ -52,7 +52,7 @@ Each of the three numbers has a range, which depends on what the color is for:
 | The color | Range | To make it brighter |
 | --- | --- | --- |
 | What a surface reflects, such as a lit material's `color` or `sheenColor` | 0 to 1 | Light the surface more |
-| A material's `specularColor` | 0 or more | Give numbers above 1, as glTF allows |
+| A material's `specularColor` | 0 to the largest 32-bit float | Give numbers above 1, as glTF allows |
 | A light's color | 0 to 1 | Raise the light's `intensity` |
 | Light itself, as the next list names | 0 to 65504 | Give numbers above 1 |
 

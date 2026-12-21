@@ -112,7 +112,7 @@ The next page, [Material layers](material-layers.md), explains the specular, tra
 
 `color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
 
-Linear components run from 0 to 1. `emissive` and the `color` of an unlit material are light themselves, so theirs run from 0 to 65504. The components of `specularColor` take any finite number of 0 or more, as glTF allows. The shader limits the reflectance that it gives to 1. `set`, `setUniform` and an animation's track take each color in the same range. See [The range of a color](../concepts/color-management.md#the-range-of-a-color).
+Linear components run from 0 to 1. `emissive` and the `color` of an unlit material are light themselves, so theirs run from 0 to 65504. The components of `specularColor` take any number from 0 to the largest 32-bit float, as glTF allows. The shader limits the reflectance that it gives to 1. `set`, `setUniform` and an animation's track take each color in the same range. See [The range of a color](../concepts/color-management.md#the-range-of-a-color).
 
 For a glowing surface, give the hue in `emissive`, from 0 to 1. Give the strength in `emissiveIntensity`, as glTF files and three.js do. `emissive: [4, 1, 0]` and `emissive: [1, 0.25, 0], emissiveIntensity: 4` draw the same.
 

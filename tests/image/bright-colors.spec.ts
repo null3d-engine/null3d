@@ -1,7 +1,7 @@
 // Colors that are light go past 1: the fog, the background, an unlit surface, sprite or line, an
 // emissive color and a scene pass's clear color. A custom material's uniform, which takes any
-// numbers, draws beside them. The scene has no lights, so a color at half its value under an
-// exposure of 1 gives the same light as the whole color under an exposure of one half. The two
+// finite numbers, draws beside them. The scene has no lights, so a color at half its value under
+// an exposure of 1 gives the same light as the whole color under an exposure of one half. The two
 // frames of one run must match, which needs no reference image, and the bright one throws E1204
 // where a call still stops at 1. Each GPU path takes a turn, and WebGPU and WebGL2 take another on
 // the 8-bit path, whose scene shaders tone map each color. The brightest background that the call

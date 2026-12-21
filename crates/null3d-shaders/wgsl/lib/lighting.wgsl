@@ -375,10 +375,12 @@ fn pbr_material(base_color: vec3f, metalness: f32, roughness: f32, kernel: f32) 
 /// KHR_materials_specular. `reflectance` is `((ior - 1) / (ior + 1))^2`, which the color tints up
 /// to a reflectance of 1, and `intensity` scales. Metals keep their base color, and their grazing
 /// reflectance stays 1. A reflectance of 0.04 with a white color at full intensity gives `m` back
-/// unchanged.
+/// unchanged. A reflectance of 0 gives no specular light, also where a driver keeps the color at
+/// half precision and reads a large one as infinity, whose product with 0 is NaN.
 fn with_specular(m: PbrMaterial, reflectance: f32, color: vec3f, intensity: f32) -> PbrMaterial {
     var out = m;
-    out.specular = min(reflectance * color, vec3f(1.0)) * intensity;
+    let tinted = select(min(reflectance * color, vec3f(1.0)), vec3f(0.0), reflectance <= 0.0);
+    out.specular = tinted * intensity;
     out.specular_blended = mix(out.specular, m.base_color, m.metalness);
     out.specular_grazing = intensity + (1.0 - intensity) * m.metalness;
     return out;

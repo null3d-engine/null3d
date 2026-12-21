@@ -478,7 +478,7 @@ describe('colors of light', () => {
 		}
 	});
 
-	test('a specular color takes any finite number of 0 or more, through every call', () => {
+	test('a specular color takes any number from 0 to the largest 32-bit float, through every call', () => {
 		const { table, materials } = fakeCore();
 		const at = MATERIAL_PARAM_SPECULAR_COLOR;
 		const strong = [0.5, 1, 30] as const;
@@ -490,7 +490,7 @@ describe('colors of light', () => {
 		const one = materials.standard();
 		one.setUniform('specularColor', strong);
 		expect(last(table, at)).toEqual([...strong]);
-		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY])
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, 1e39])
 			for (const call of [
 				() => materials.standard({ specularColor: [0, bad, 0] }),
 				() => plain.set({ specularColor: [0, bad, 0] }),
@@ -498,7 +498,9 @@ describe('colors of light', () => {
 			]) {
 				const error = thrown(call);
 				expect(error.code).toBe('E1204');
-				expect(error.message).toContain('Its linear components are finite numbers of 0 or more.');
+				expect(error.message).toContain(
+					'Its linear components run from 0 to the largest 32-bit float.',
+				);
 			}
 		expect(last(table, at)).toEqual([...strong]);
 	});

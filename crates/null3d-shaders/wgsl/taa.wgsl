@@ -167,7 +167,8 @@ fn sample_history(uv: vec2f) -> vec4f {
 
 /// The box in YCoCg that the history may take: its brightness and chroma within this frame's
 /// neighborhood, a box around the 3 x 3 colors' mean as wide as their mean spread, inside their
-/// smallest and largest values, and widened to hold the `centre` color.
+/// smallest and largest values, and widened to hold the `centre` color. The centre's own texel
+/// is `centre_color`, which the caller has read already.
 fn neighborhood_box(centre: vec2i, centre_color: vec3f) -> TemporalBox {
     var smallest = vec3f(1e30);
     var largest = vec3f(-1e30);
@@ -176,7 +177,11 @@ fn neighborhood_box(centre: vec2i, centre_color: vec3f) -> TemporalBox {
     var index = 0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let c = temporal_ycocg(color_at(centre + vec2i(x, y)).rgb);
+            var rgb = centre_color;
+            if (x != 0 || y != 0) {
+                rgb = color_at(centre + vec2i(x, y)).rgb;
+            }
+            let c = temporal_ycocg(rgb);
             colors[index] = c;
             index++;
             smallest = min(smallest, c);
@@ -292,5 +297,8 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
     } else {
         history_weight = 0.0;
     }
-    return vec4f(mix(current.rgb, history.rgb, clamp(history_weight, 0.0, 1.0)), distance);
+    // The result is the next frame's history, so it takes the scene color's limit too: the box
+    // clamps each YCoCg channel apart, and a corner of that box can lie past every neighbor's RGB.
+    let resolved = mix(current.rgb, history.rgb, clamp(history_weight, 0.0, 1.0));
+    return vec4f(limit_hdr(resolved), distance);
 }

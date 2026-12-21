@@ -17,8 +17,8 @@ import { hexValue, invalidColor } from '../math/hex';
  * Most colors take components from 0 to 1. A color that is light takes them from 0 to 65504: the
  * fog's color, the background color, a material's `emissive` and a pass's `clearColor`. So does the
  * `color` of unlit materials, sprites, points and lines that are not `lit`. A `specularColor` takes
- * any finite number of 0 or more, as glTF allows. A call throws E1204 for a component outside its
- * range.
+ * any number from 0 to the largest 32-bit float, as glTF allows. A call throws E1204 for a component
+ * outside its range.
  *
  * @category api/materials
  */
@@ -29,12 +29,6 @@ export type ColorInput = string | number | readonly [number, number, number];
  * scene's color targets hold and which WebGL2 shaders on some drivers keep a struct's floats in.
  */
 export const BRIGHTEST = 65504;
-
-/**
- * The most that a component with no upper limit takes, such as a specular color's: the largest
- * finite number, so that the infinities still fall outside the range.
- */
-export const UNBOUNDED = Number.MAX_VALUE;
 
 /**
  * True for a component of a color that is a share: a number from 0 to 1. NaN falls outside, and so
@@ -49,7 +43,7 @@ const LEVELS = Float64Array.from({ length: 256 }, (_, level) => srgbToLinear(lev
  * Writes the linear color of an input into `out`, from place `at` on, and returns `out`. A hex
  * string or number reads its levels from a table, and three components copy, so nothing allocates
  * and no fraction crosses a call: per-frame code converts a color into an array it keeps. Each
- * component runs from 0 to `most`, a whole number, which `UNBOUNDED` makes the largest finite one.
+ * component runs from 0 to `most`, a whole number or `UNBOUNDED`, the largest 32-bit float.
  * It throws E1204 for anything else.
  */
 export function writeLinearColor<T extends { [index: number]: number }>(

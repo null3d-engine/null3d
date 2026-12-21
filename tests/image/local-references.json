@@ -111,7 +111,7 @@
 		"test": "demo-sprites-lines",
 		"tier": "compat",
 		"date": "2026-12-20",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/compat/feature-instances-shadow.png": {
 		"test": "feature-instances-shadow",
@@ -327,7 +327,7 @@
 		"test": "demo-sprites-lines",
 		"tier": "webgl2",
 		"date": "2026-12-20",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/demo-terrain.png": {
 		"test": "demo-terrain",
@@ -573,7 +573,7 @@
 		"test": "demo-sprites-lines",
 		"tier": "webgpu",
 		"date": "2026-12-20",
-		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the branch is not pushed, so no CI run could draw it; CI's own drawing replaces it if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's neon lines took material colors above 1; the commit that moved the picture was not pushed when the set was drawn, so no CI run could draw it; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
