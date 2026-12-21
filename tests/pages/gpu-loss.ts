@@ -19,10 +19,14 @@ const DRAW_MS = 300;
 const REPORT_MS = 10_000;
 /**
  * The first measurement after a loss, in seconds, and the most times the page doubles it while no
- * frame comes. The measurements then take 15.5 seconds in all, within the test's wait.
+ * frame comes. The measurements then take 15.5 seconds in all, within the test's wait. The wait for
+ * the first picture of a new device doubles once more: the new device builds every pipeline first,
+ * which a software GPU can take past the shorter wait.
  */
 const RECOVERY_SECONDS = 0.5;
 const MAX_RECOVERY_DOUBLINGS = 4;
+/** The doublings that the wait for a new device's first picture allows. */
+const FIRST_PICTURE_DOUBLINGS = MAX_RECOVERY_DOUBLINGS + 1;
 /** How long the page stays in the back/forward cache, in seconds. */
 const CACHED_SECONDS = 0.5;
 /** How long a context lost in the middle of a frame stays away, as a driver reset takes. */
@@ -58,20 +62,25 @@ function loseInNextFramebufferCheck(): { arm(): void; fired(): boolean } {
 }
 
 /**
- * Counts the frames that the engine draws from here on. After a loss the engine starts a new device
- * first, and a busy machine can take seconds over that and over each frame on a software GPU. So the
- * page measures until a frame comes, not for a fixed time.
+ * Counts the frames that the engine draws from here on, until `enough` holds, or until a frame
+ * comes when the caller gives no `enough`. After a loss the engine starts a new device first, and a
+ * busy machine can take seconds over that and over each frame on a software GPU. So the page
+ * measures until a frame comes, not for a fixed time.
  */
-async function framesOf(engine: Engine): Promise<number> {
+async function framesOf(
+	engine: Engine,
+	enough?: () => boolean,
+	doublings = MAX_RECOVERY_DOUBLINGS,
+): Promise<number> {
 	let frames = 0;
 	await measureUntil(
 		engine,
 		RECOVERY_SECONDS,
-		MAX_RECOVERY_DOUBLINGS,
+		doublings,
 		(stats) => {
 			frames += stats.frames;
 		},
-		() => frames > 0,
+		enough ?? (() => frames > 0),
 	);
 	return frames;
 }
@@ -94,6 +103,9 @@ run('gpu-loss', async () => {
 	engine.onFailure((error) => {
 		failure = error;
 	});
+	// The preset check may switch the preset while play runs, and a picture's steps follow the
+	// preset. Wait for the check to end, so the pictures on both sides of the loss share one preset.
+	if (pictures) await engine.presetChecked;
 	// The steps of a normal picture are known once the pipelines of every step are built.
 	if (pictures) await framesOf(engine);
 	await new Promise((resolve) => setTimeout(resolve, DRAW_MS));
@@ -118,7 +130,11 @@ run('gpu-loss', async () => {
 			cachedFrames = (await engine.measure(CACHED_SECONDS)).frames;
 			window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
 		} else engine.simulateGpuLoss();
-		const framesAfter = await framesOf(engine);
+		// Stopping clears the canvas with a one-pixel picture, so with ?steps the wait ends once the
+		// new device drew a picture of its own, which is its first.
+		const framesAfter = pictures
+			? await framesOf(engine, () => pictures.length > 1, FIRST_PICTURE_DOUBLINGS)
+			: await framesOf(engine);
 		await engine.destroy();
 		return {
 			mode: engine.mode,

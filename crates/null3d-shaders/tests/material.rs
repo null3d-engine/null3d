@@ -3,6 +3,7 @@
 
 mod precision;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use null3d_gpu::drawlist::{permutation, vertex};
@@ -146,8 +147,6 @@ fn compile_variant(
 /// A shading build shades a surface. The shadow, motion and pick builds add their pass's bit, so
 /// no word here makes one of them, and a test that reads only shading builds compiles these.
 fn shading_words() -> Vec<u32> {
-    use std::collections::BTreeSet;
-
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let inputs = Inputs::read(&root).expect("the repository's shaders");
     let manifest = Manifest::parse(&inputs.manifest).expect("the shader manifest");
@@ -705,6 +704,64 @@ fn a_masked_material_has_a_depth_prepass_build_that_keeps_whole_fragments() {
             .and_then(|rest| rest.split("\n}").next())
             .expect("the prepass fragment");
         assert_eq!(fragment.matches("return ").count(), 1, "{name}: {wgsl}");
+    }
+}
+
+/// A cut-out material that takes no light, whose builds test their own alpha.
+const MASKED_UNLIT: &str = "fn unlit(input: SurfaceInput) -> vec4f {
+    return vec4f(1.0, 1.0, 1.0, input.uv.y);
+}
+";
+
+#[test]
+fn a_fading_cut_out_drops_its_fragments_with_one_command_on_webgpu() {
+    // Adreno 619 and 642L drivers refuse a shader where two drop commands follow each other after
+    // the area lights' code, and the surface then draws nothing. Two in other places build. Counting
+    // one command is the careful check: it leaves no room for such a pair.
+    let fading = permutation::ALPHA_MASK | permutation::LOD_FADE;
+    let coverage = fading | permutation::ALPHA_COVERAGE;
+    let samples = coverage | permutation::SAMPLE_MASK;
+    let words = [
+        fading,
+        fading | permutation::ROW_VALUES,
+        coverage,
+        samples,
+        fading | permutation::PREPASS,
+        coverage | permutation::PREPASS,
+        samples | permutation::PREPASS,
+    ];
+    for source in [MASKED, MASKED_UNLIT] {
+        let built = compile_with(source, None, &words).expect("the masked material builds");
+        let mut webgpu = BTreeSet::new();
+        let mut webgl2 = 0;
+        for (name, variant) in &built.variants {
+            if variant.permutation & fading != fading {
+                continue;
+            }
+            if let Some(wgsl) = &variant.wgsl {
+                webgpu.insert(variant.permutation & !permutation::TONE_MAP);
+                assert_eq!(wgsl.source.matches("discard;").count(), 1, "{name}");
+                assert!(
+                    wgsl.source.contains("lod_kept"),
+                    "{name} drops no fading level"
+                );
+            }
+            // WebGL2 keeps a command for each test. Its mask program writes only the surface term
+            // and cuts no shape.
+            for (pipeline, program) in variant.glsl.iter().flatten() {
+                webgl2 += 1;
+                let expected = if pipeline == "mask" { 0 } else { 2 };
+                let drops = program.fragment.source.matches("discard;").count();
+                assert_eq!(drops, expected, "{name} {pipeline}");
+            }
+        }
+        for word in words {
+            assert!(
+                webgpu.contains(&word),
+                "{word:#x} is not built: {webgpu:#x?}"
+            );
+        }
+        assert!(webgl2 > 0, "no WebGL2 build fades a mask");
     }
 }
 
@@ -1912,8 +1969,6 @@ fn every_buildable_permutation_of_the_webgl2_builds() {
 /// them at once, and each test compiles only the builds that it checks. A collision of two vertex
 /// outputs fails this, whichever features cause it.
 fn every_buildable_permutation_of(variant_name: &str) {
-    use std::collections::BTreeSet;
-
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let inputs = Inputs::read(&root).expect("the repository's shaders");
     let manifest = Manifest::parse(&inputs.manifest).expect("the shader manifest");

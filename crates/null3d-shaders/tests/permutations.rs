@@ -6,7 +6,8 @@ mod common;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use null3d_shaders::{Inputs, build_names};
+use null3d_gpu::drawlist::permutation;
+use null3d_shaders::{Inputs, Manifest, build, build_names};
 
 /// The list that the showcases' production build reads, recorded from their pages.
 const SHOWCASES: &str = "examples/shader-permutations.txt";
@@ -104,4 +105,42 @@ fn the_showcases_list_builds_fewer_words_than_the_whole_manifest() {
         listed < full / 2,
         "the showcases' list builds {listed} of {full}, which is no meaningful narrowing"
     );
+}
+
+#[test]
+fn the_lit_templates_drop_a_fading_cut_outs_fragments_with_one_command_on_webgpu() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut inputs = Inputs::read(&root).expect("the repository's shaders");
+    let manifest = Manifest::parse(&inputs.manifest).expect("the shader manifest");
+    let fading = permutation::ALPHA_MASK | permutation::LOD_FADE;
+    let coverage = fading | permutation::ALPHA_COVERAGE;
+    let words = [fading, coverage, coverage | permutation::SAMPLE_MASK];
+    inputs.only = BTreeSet::from(words);
+    let built = build(&inputs).expect("the fading cut-outs build");
+    let mut found = BTreeSet::new();
+    for (shader, variants) in &built.shaders {
+        if manifest.shaders[shader].file != "lit.wgsl" {
+            continue;
+        }
+        for (name, variant) in variants {
+            let Some(wgsl) = &variant.wgsl else { continue };
+            if variant.permutation & fading != fading {
+                continue;
+            }
+            found.insert((
+                shader.as_str(),
+                variant.permutation & !permutation::TONE_MAP,
+            ));
+            let drops = wgsl.source.matches("discard;").count();
+            assert_eq!(drops, 1, "{shader} {name}");
+        }
+    }
+    for shader in ["lit", "standard_maps"] {
+        for word in words {
+            assert!(
+                found.contains(&(shader, word)),
+                "{shader} has no build of {word:#x}"
+            );
+        }
+    }
 }

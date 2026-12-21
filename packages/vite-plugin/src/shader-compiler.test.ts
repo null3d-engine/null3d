@@ -2,7 +2,14 @@ import { describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { MIRROR_FLOOR, WET_ROAD } from '../../../examples/showroom/floor';
+import { newPartsProblem, shaderParts } from '../../../tests/lib/fading-leaves.ts';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
+import {
+	PERMUTATION_ALPHA_MASK,
+	PERMUTATION_LOD_FADE,
+	PERMUTATION_RECEIVE_SHADOWS,
+	PERMUTATION_ROW_VALUES,
+} from '../../engine/src/generated/gpu';
 import {
 	type ShaderVariant as EngineShaderVariant,
 	everyShader,
@@ -17,6 +24,7 @@ import {
 	type ShaderSource,
 } from './shader-compiler';
 import type { ShaderVariant } from './shader-types';
+import { findTaggedWgsl } from './wgsl';
 
 /**
  * `bun run test:shader-compiler` sets this. The module must be built first with `bun run build`,
@@ -31,6 +39,13 @@ const SAME_RECORDS: [ShaderVariant, EngineShaderVariant] extends [
 ]
 	? true
 	: never = true;
+
+/** The permutation word of leaves that the mask cuts out, that take shadows and fade between two levels, with values for each row. */
+const FADING_LEAVES =
+	PERMUTATION_ALPHA_MASK |
+	PERMUTATION_RECEIVE_SHADOWS |
+	PERMUTATION_LOD_FADE |
+	PERMUTATION_ROW_VALUES;
 
 /** A mesh shader that imports `null3d::math`, and reads the draw index in its multi-draw variant. */
 const MESH: ShaderSource = {
@@ -286,6 +301,29 @@ describe.skipIf(!ENABLED)('the shader compiler', () => {
 			expect(result.output.shaders).toEqual(expected);
 		},
 		scaledBudget(180_000),
+	);
+	it(
+		'keeps the shader of fading leaves within what a phone has accepted',
+		() => {
+			const path = 'examples/lib/sway.ts';
+			const [plants, ...others] = findTaggedWgsl(readFileSync(path, 'utf8'), path);
+			if (!plants || others.length > 0)
+				throw new Error(`${path} must tag one WGSL text, the plants' material`);
+			const built = compileMaterial({ path, source: plants.source, words: [FADING_LEAVES] });
+			if (!built.ok) throw new Error(materialProblems('the plants', built.problems));
+			const text = Object.values(built.material.variants).find(
+				({ permutation, wgsl }) => wgsl && permutation === FADING_LEAVES,
+			)?.wgsl?.source;
+			if (!text)
+				throw new Error('the compiler gave no WebGPU build that cuts out and fades leaves');
+			expect(newPartsProblem(text)).toBeUndefined();
+			// The check finds one more drop command and one more loop, and lets a longer text pass.
+			const now = { run: 'this text', ...shaderParts(text) };
+			expect(newPartsProblem(`${text}\ndiscard;`, now)).toContain('Run the fading-leaves page');
+			expect(newPartsProblem(`${text}\nloop {`, now)).toContain('Run the fading-leaves page');
+			expect(newPartsProblem(`${text}\n// more text`, now)).toBeUndefined();
+		},
+		scaledBudget(60_000),
 	);
 	it(
 		'builds the showroom floors with the frame bindings the standard material declares',
