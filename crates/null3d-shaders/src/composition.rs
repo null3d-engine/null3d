@@ -7,8 +7,10 @@ use std::ops::Range;
 
 use naga_oil::compose::{Composer, ComposerError, ComposerErrorInner};
 
-use crate::library::{Library, View};
+use crate::SHADER_DIR;
+use crate::library::{Library, View, unknown_import};
 use crate::position::{Position, locate};
+use crate::scan::tokenize;
 
 /// The composer keeps a module's index in the high bits of the spans it makes, above this many
 /// bits of byte offset.
@@ -41,17 +43,35 @@ pub(crate) fn describe(
         .map(|view| view.source)
         .or_else(|| library.source(&path))
         .unwrap_or(&text);
-    let position = offset(error, &text).map(|offset| locate(original, &text, offset));
+    let position = match &error.inner {
+        // The error's own span covers the item that holds the name, or nothing.
+        ComposerErrorInner::InvalidIdentifier { original: name, .. } => {
+            let name = library.undecorate(name);
+            let name = name.rsplit("::").next();
+            tokenize(original)
+                .iter()
+                .find(|token| Some(token.text) == name)
+                .map(|token| locate(original, original, token.start))
+        }
+        inner => offset(inner, error.source.offset(), &text)
+            .map(|offset| locate(original, &text, offset)),
+    };
     let clash = match (&error.inner, position) {
         (ComposerErrorInner::ImportNotFound(..), Some(position)) => {
             module_name_clash(original, position)
         }
         _ => None,
     };
+    let message = match &error.inner {
+        ComposerErrorInner::ImportNotFound(import, _) => {
+            unknown_import(import, path.starts_with(SHADER_DIR))
+        }
+        inner => message(inner),
+    };
     Described {
+        message: clash.unwrap_or_else(|| library.undecorate(&message)),
         path,
         position,
-        message: clash.unwrap_or_else(|| library.undecorate(&message(&error.inner))),
     }
 }
 
@@ -77,14 +97,13 @@ fn module_name_clash(original: &str, position: Position) -> Option<String> {
     ))
 }
 
-/// The byte offset in the composer's copy of the file that the error points to.
-fn offset(error: &ComposerError, text: &str) -> Option<usize> {
+/// The byte offset in `text`, the composer's copy of the file, that the error points to. The spans
+/// of naga's errors count from `start` bytes before the text.
+pub(crate) fn offset(error: &ComposerErrorInner, start: usize, text: &str) -> Option<usize> {
     let span = |range: Option<Range<usize>>| {
-        range.map(|range| {
-            (range.start & ((1 << SPAN_SHIFT) - 1)).saturating_sub(error.source.offset())
-        })
+        range.map(|range| (range.start & ((1 << SPAN_SHIFT) - 1)).saturating_sub(start))
     };
-    match &error.inner {
+    match error {
         ComposerErrorInner::WgslParseError(parse) => {
             span(parse.labels().next().and_then(|(span, _)| span.to_range()))
         }
@@ -96,7 +115,6 @@ fn offset(error: &ComposerError, text: &str) -> Option<usize> {
                 .last()
                 .and_then(|(span, _)| span.to_range()),
         ),
-        ComposerErrorInner::InvalidIdentifier { at, .. } => span(at.to_range()),
         ComposerErrorInner::DecorationInSource(range) => Some(range.start),
         ComposerErrorInner::ImportParseError(_, offset)
         | ComposerErrorInner::ImportNotFound(_, offset)
@@ -144,6 +162,9 @@ fn message(error: &ComposerErrorInner) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
+        ComposerErrorInner::InvalidIdentifier { original, .. } => format!(
+            "an imported module cannot declare `{original}`. It declares no `alias`, no struct member whose name ends in a digit or an underscore, and no name with a double underscore. Write the type out in place of an alias, or give the item another name."
+        ),
         other => other.to_string(),
     }
 }

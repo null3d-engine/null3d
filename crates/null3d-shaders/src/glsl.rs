@@ -440,9 +440,10 @@ fn is_whole_word(source: &str, at: usize, len: usize) -> bool {
 
 /// The name of the parameter through which a function that returns an array gives its result.
 const ARRAY_RESULT: &str = "_n3d_result";
-/// The start of the names of the arrays that take array constructors' values. naga's namer never
-/// gives a user's name a leading underscore, and naga's own names start with `_e`, `_group` and
-/// the stage prefixes.
+/// The start of the names of the arrays that take array constructors' values. A number follows
+/// it in each name. naga's namer writes no name of that form: it adds `_` to a name that ends
+/// with a digit, and `_` and a count to a name that it gave before. naga's own names start with
+/// `_e`, `_group` and the stage prefixes.
 const ARRAY_TEMPORARY: &str = "_n3d_array";
 
 /// Rewrites the GLSL of a stage so that no line inside a function names a sized array type, such
@@ -563,13 +564,19 @@ fn last_constructor(line: &str) -> Option<Constructor<'_>> {
 }
 
 /// Moves each array constructor inside a function into an array that its values fill one element
-/// at a time, on the lines before the constructor's line.
+/// at a time, on the lines before the constructor's line. Each function numbers these arrays from
+/// its own start, so a function's text does not change with the functions before it, as the join
+/// of effects' pieces needs.
 fn lower_array_constructors(source: &str) -> String {
     let mut out = String::with_capacity(source.len() + source.len() / 16);
     let mut temporaries = 0;
     for line in source.split_inclusive('\n') {
         let mut text = line.trim_end_matches('\n').to_owned();
         let body_at = text.len() - text.trim_start().len();
+        // A line at the first column is outside every function's body.
+        if body_at == 0 && !text.is_empty() {
+            temporaries = 0;
+        }
         if body_at == 0 || last_constructor(&text).is_none() {
             out.push_str(line);
             continue;
@@ -897,6 +904,14 @@ mod tests {
     fn assigned_nested_and_passed_array_constructors_move_to_temporaries() {
         let source = "void main() {\n    a = vec3[2](a[1], a[0]);\n    P p = P(float[2](x, float[2](y, z)[i]), 1.0);\n}\n";
         let expected = "void main() {\n    vec3 _n3d_array1[2];\n    _n3d_array1[0] = a[1];\n    _n3d_array1[1] = a[0];\n    a = _n3d_array1;\n    float _n3d_array2[2];\n    _n3d_array2[0] = y;\n    _n3d_array2[1] = z;\n    float _n3d_array3[2];\n    _n3d_array3[0] = x;\n    _n3d_array3[1] = _n3d_array2[i];\n    P p = P(_n3d_array3, 1.0);\n}\n";
+        assert_eq!(lower_arrays(source), expected);
+    }
+
+    #[test]
+    fn each_function_numbers_its_arrays_from_its_own_start() {
+        // A blank line inside a body keeps the count.
+        let source = "float f(float x) {\n    return float[2](x, 1.0)[0];\n}\n\nfloat g(float y) {\n    float a = float[2](y, 2.0)[1];\n\n    return a + float[2](y, a)[0];\n}\n";
+        let expected = "float f(float x) {\n    float _n3d_array1[2];\n    _n3d_array1[0] = x;\n    _n3d_array1[1] = 1.0;\n    return _n3d_array1[0];\n}\n\nfloat g(float y) {\n    float _n3d_array1[2];\n    _n3d_array1[0] = y;\n    _n3d_array1[1] = 2.0;\n    float a = _n3d_array1[1];\n\n    float _n3d_array2[2];\n    _n3d_array2[0] = y;\n    _n3d_array2[1] = a;\n    return a + _n3d_array2[0];\n}\n";
         assert_eq!(lower_arrays(source), expected);
     }
 

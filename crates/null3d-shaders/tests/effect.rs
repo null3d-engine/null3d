@@ -53,6 +53,7 @@ fn compile_listed(source: &str, words: Option<&[u32]>) -> Result<EffectOutput, B
             path: PATH.to_owned(),
             source: source.to_owned(),
             words: words.map(|words| words.iter().copied().collect()),
+            modules: Vec::new(),
         },
     )
 }
@@ -240,6 +241,62 @@ fn effect(input: EffectInput) -> vec4f {
     assert_eq!(problem.line, Some(1), "{problem:?}");
     assert!(
         problem.message.contains("effect_block"),
+        "{}",
+        problem.message
+    );
+}
+
+/// The piece of an effect that joins others adds functions after the effect's WGSL: the uniforms'
+/// loader, the function that starts the private variables, and the run that the chain calls.
+#[test]
+fn a_name_that_clashes_with_a_joined_effects_own_items_names_the_effects_line() {
+    for name in [
+        "load_effect_piece_uniforms",
+        "effect_piece_start",
+        "effect_piece_main",
+    ] {
+        let problem = only_problem(&format!(
+            "struct Uniforms {{ gain: f32 }}
+var<private> n: f32 = 1.0;
+fn {name}() -> f32 {{
+    return 2.0;
+}}
+
+fn effect(input: EffectInput) -> vec4f {{
+    n += {name}() * uniforms.gain;
+    return input.color * n;
+}}
+"
+        ));
+        assert_eq!(problem.line, Some(3), "{name}: {problem:?}");
+        assert!(
+            problem.message.contains(&format!("`{name}`")),
+            "{}",
+            problem.message
+        );
+    }
+}
+
+/// The loader of an effect's piece reads the uniform block at a slot with a function of the host,
+/// and the run takes the host's input type. The build gives the prefix to each name that the effect
+/// declares, in the loader too, so an effect's function of the reader's name would take its place
+/// in each joined copy.
+#[test]
+fn a_name_of_a_hosts_item_that_the_glue_uses_names_the_effects_line() {
+    let problem = only_problem(
+        "struct Uniforms { gain: f32 }
+fn effect_value_at(slot: u32, part: u32) -> vec4f {
+    return vec4f(0.25);
+}
+
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * uniforms.gain;
+}
+",
+    );
+    assert_eq!(problem.line, Some(2), "{problem:?}");
+    assert!(
+        problem.message.contains("`effect_value_at`"),
         "{}",
         problem.message
     );

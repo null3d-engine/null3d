@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::library::Added;
 use crate::manifest::{Target, Variant};
 use crate::material::MaterialTemplate;
 use crate::pieces::{self, PieceOutput};
@@ -43,7 +44,8 @@ use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner, resource_declarations};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
-    BuildError, Compiler, Inputs, Position, Problem, VariantOutput, features, listed_words,
+    BuildError, Compiler, Inputs, ModuleSource, Position, Problem, VariantOutput, features,
+    listed_words,
 };
 
 /// The function that an effect's WGSL declares, and its signature as messages show it.
@@ -132,6 +134,9 @@ pub struct EffectSource {
     /// The pieces that join the engine's hosts keep every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// An effect built into every variant of the effect template, or a tone curve built into every
@@ -237,6 +242,32 @@ fn source_problems(
     problems
 }
 
+/// The WGSL that the build of a piece adds after an effect's or a tone curve's own: the glue that
+/// an effect's chain calls, and the call from the host's hook. `prefix` sets the piece's names
+/// apart.
+struct PieceWgsl {
+    prefix: String,
+    glue: String,
+    hook: String,
+}
+
+impl PieceWgsl {
+    /// The WGSL that the build of the pieces of `source` adds, with the uniforms' `piece_loader`
+    /// of an effect that has uniforms. `modules` are the prefixes of the project's modules.
+    fn new(source: &str, curve: bool, piece_loader: Option<&str>, modules: &str) -> Self {
+        let prefix = pieces::prefix_of(&format!("{source}{modules}"));
+        Self {
+            glue: if curve {
+                String::new()
+            } else {
+                pieces::effect_glue(source, piece_loader)
+            },
+            hook: pieces::hook_call(&prefix, curve),
+            prefix,
+        }
+    }
+}
+
 impl Compiler {
     /// Builds an effect's WGSL into every variant of the effect template, or a tone curve's into
     /// every variant of the final pass but its HALF and UPSCALE builds.
@@ -245,6 +276,7 @@ impl Compiler {
         templates: &PostTemplates,
         effect: &EffectSource,
     ) -> Result<EffectOutput, BuildError> {
+        self.use_modules(&effect.modules)?;
         let path = effect.path.as_str();
         let tokens = tokenize(&effect.source);
         let declares_effect = find_function(&tokens, EFFECT).is_some();
@@ -346,6 +378,38 @@ impl Compiler {
         let bloom = function == EFFECT && calls_any(&BLOOM_FUNCTIONS);
         let joins =
             function == EFFECT && !calls_any(&NEIGHBOR_FUNCTIONS) && texture_count == 0 && !bloom;
+        let piece = (texture_count == 0 && !bloom).then(|| {
+            let piece_loader = uniforms.as_ref().map(|found| found.piece_loader.as_str());
+            let modules = self.library.piece_prefixes();
+            PieceWgsl::new(&effect.source, curve, piece_loader, &modules)
+        });
+        let loader = uniforms.as_ref().map_or("", |found| found.loader.as_str());
+        let (own, inserted, bindings) =
+            found
+                .as_ref()
+                .map_or((effect.source.as_str(), "", ""), |found| {
+                    (
+                        found.source.as_str(),
+                        found.inserted.as_str(),
+                        found.declarations.as_str(),
+                    )
+                });
+        let mut shared = format!("{inserted}{loader}{bindings}");
+        let mut host_items = vec![uniforms::EFFECT_VALUE];
+        if let Some(piece) = &piece {
+            shared.push_str(&piece.glue);
+            host_items.extend(pieces::HOST_ITEMS);
+        }
+        let added = Added {
+            shared,
+            apart: piece.as_ref().map_or("", |piece| piece.hook.as_str()),
+            host_items: &host_items,
+            what: if curve { "a tone curve" } else { "an effect" },
+        };
+        let clashes = added.clashes(path, &effect.source, own, self.library.modules());
+        if !clashes.is_empty() {
+            return Err(clashes.into_iter().collect());
+        }
         let variants: BTreeMap<String, Variant> = template
             .variants()
             .iter()
@@ -389,12 +453,6 @@ impl Compiler {
                 (name.clone(), variant)
             })
             .collect();
-        let loader = uniforms.as_ref().map_or("", |found| found.loader.as_str());
-        let (own, bindings) = found
-            .as_ref()
-            .map_or((effect.source.as_str(), ""), |found| {
-                (found.source.as_str(), found.declarations.as_str())
-            });
         let source = format!("{}{own}{loader}{bindings}", template.source());
         let mut errors = BuildError::default();
         let words = listed_words(effect.words.as_ref());
@@ -405,21 +463,15 @@ impl Compiler {
             &variants,
             None,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );
         template.place_problems(&mut errors, path, &effect.source, note);
         errors.or(())?;
-        let pieces = if texture_count > 0 || bloom {
-            EffectPieces::default()
-        } else {
-            self.effect_pieces(
-                templates,
-                effect,
-                curve,
-                uniforms.as_ref().map(|found| found.piece_loader.as_str()),
-                depth,
-            )?
+        let pieces = match &piece {
+            Some(piece) => self.effect_pieces(templates, effect, piece, curve, depth)?,
+            None => EffectPieces::default(),
         };
         Ok(EffectOutput {
             function: function.to_owned(),
@@ -433,31 +485,26 @@ impl Compiler {
         })
     }
 
-    /// Builds the pieces of an effect's or a tone curve's WGSL: its names take a prefix of its
-    /// own, an effect gets the glue that its chain calls, and each host's hook calls it.
+    /// Builds the pieces of an effect's or a tone curve's WGSL: its names take the prefix of
+    /// `wgsl`, an effect gets the glue that its chain calls, and each host's hook calls it.
     fn effect_pieces(
         &mut self,
         templates: &PostTemplates,
         effect: &EffectSource,
+        wgsl: &PieceWgsl,
         curve: bool,
-        piece_loader: Option<&str>,
         depth: bool,
     ) -> Result<EffectPieces, BuildError> {
-        let prefix = pieces::prefix_of(&effect.source);
-        let own = if curve {
-            pieces::prefixed(&effect.source, &prefix)
-        } else {
-            let glued = format!("{}{}", effect.source, pieces::effect_glue(piece_loader));
-            pieces::prefixed(&glued, &prefix)
-        };
-        let added = format!("{own}{}", pieces::hook_call(&prefix, curve));
+        let own = pieces::prefixed(&format!("{}{}", effect.source, wgsl.glue), &wgsl.prefix);
+        let added = format!("{own}{}", wgsl.hook);
         let run = if curve {
-            format!("{prefix}{TONE_CURVE}")
+            format!("{}{TONE_CURVE}", wgsl.prefix)
         } else {
-            format!("{prefix}{}", pieces::EFFECT_RUN)
+            format!("{}{}", wgsl.prefix, pieces::EFFECT_RUN)
         };
         let piece = Piece {
             path: &effect.path,
+            source: &effect.source,
             added: &added,
             run: &run,
             curve,
@@ -480,54 +527,25 @@ impl Compiler {
         key: &str,
         piece: &Piece,
     ) -> Result<BTreeMap<String, PieceOutput>, BuildError> {
-        let variants: BTreeMap<String, Variant> = host
-            .variants()
-            .iter()
-            .map(|(name, variant)| {
-                let mut defs = variant.defs.clone();
-                let mut permutations = variant.permutations.clone();
-                defs.push(
-                    if piece.curve {
-                        "EFFECT_PIECE_CURVE"
-                    } else {
-                        "EFFECT_PIECE"
-                    }
-                    .to_owned(),
-                );
-                if piece.depth {
-                    defs.push("EFFECT_DEPTH".to_owned());
-                    if variant.has(Target::Wgsl) {
-                        permutations.push(DEPTH_MULTISAMPLED.to_owned());
-                    }
-                }
-                defs.sort();
-                let variant = Variant {
-                    defs,
-                    permutations,
-                    required: Vec::new(),
-                    targets: variant.targets.clone(),
-                };
-                (name.clone(), variant)
-            })
-            .collect();
         let source = format!("{}{}", host.source(), piece.added);
         let mut errors = BuildError::default();
-        let built = self.variants(
-            piece.path,
-            &source,
-            host.pipelines(),
-            &variants,
-            None,
-            None,
-            &str::to_owned,
-            &mut errors,
-        );
-        host.place_problems(&mut errors, piece.path, piece.added, PIECE_NOTE);
-        errors.or(())?;
         let mut pieces = BTreeMap::new();
-        for (name, variant) in &variants {
-            let own = self.host_build(host, key, name)?;
-            for build in variant.builds(name) {
+        for (name, variant) in host.variants() {
+            let (own, names) = self.host_build(host, key, name)?;
+            let variant = piece.variant(variant);
+            let builds = variant.builds(name);
+            let built = self.variants(
+                piece.path,
+                &source,
+                host.pipelines(),
+                &BTreeMap::from([(name.clone(), variant)]),
+                None,
+                None,
+                Some(&names),
+                &str::to_owned,
+                &mut errors,
+            );
+            for build in builds {
                 let Some(output) = built.get(&build.name) else {
                     continue;
                 };
@@ -536,6 +554,8 @@ impl Compiler {
                 pieces.insert(build.name, extracted);
             }
         }
+        host.place_problems(&mut errors, piece.path, piece.source, PIECE_NOTE);
+        errors.or(())?;
         Ok(pieces)
     }
 }
@@ -544,6 +564,8 @@ impl Compiler {
 struct Piece<'a> {
     /// The file the WGSL comes from, as messages name it.
     path: &'a str,
+    /// The WGSL of the file, whose lines start `added` with the prefix in place.
+    source: &'a str,
     /// The prefixed WGSL with its glue and its hook's call.
     added: &'a str,
     /// The name of the function that the chain or the hook calls.
@@ -552,4 +574,34 @@ struct Piece<'a> {
     curve: bool,
     /// True for an effect that reads the scene's depth.
     depth: bool,
+}
+
+impl Piece<'_> {
+    /// The piece's builds of a variant of its host: the host's defs with the piece's, and a build
+    /// that reads multisampled depth on WebGPU for an effect that reads depth.
+    fn variant(&self, host: &Variant) -> Variant {
+        let mut defs = host.defs.clone();
+        let mut permutations = host.permutations.clone();
+        defs.push(
+            if self.curve {
+                "EFFECT_PIECE_CURVE"
+            } else {
+                "EFFECT_PIECE"
+            }
+            .to_owned(),
+        );
+        if self.depth {
+            defs.push("EFFECT_DEPTH".to_owned());
+            if host.has(Target::Wgsl) {
+                permutations.push(DEPTH_MULTISAMPLED.to_owned());
+            }
+        }
+        defs.sort();
+        Variant {
+            defs,
+            permutations,
+            required: Vec::new(),
+            targets: host.targets.clone(),
+        }
+    }
 }

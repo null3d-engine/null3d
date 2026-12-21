@@ -586,10 +586,11 @@ and the link to the particles add-on for the splashes and steam that rain makes.
 its own material, its maps and its paint, and the add-on adds the water to the surface that the
 scene hands it.
 
-- **One block, copied by its readers.** A scene's material owns its surface function, and the
-  shader build resolves only the engine's library, so a shader cannot import another shader. The
-  add-on's water is one WGSL block in `wet.wgsl` between the markers `// <wet-surface>` and
-  `// </wet-surface>`. A reader copies it into its own WGSL and ends its surface function with
+- **One block, copied by its readers.** A scene's material owns its surface function. The shader
+  build resolves the engine's library and the modules that a project lists (D-492), and no module
+  of an add-on. The add-on's water is one WGSL block in `wet.wgsl` between the markers
+  `// <wet-surface>` and `// </wet-surface>`. A reader copies it into its own WGSL and ends its
+  surface function with
   `return wet_surface(s, input, depth, material.wet0, material.wet1, material.wet2);`. The wind
   add-on shares its field block the same way. `examples/addons/weather/wet.test.ts` compares every
   copy with the canonical block and fails when one is edited alone; a one-word edit to a copy fails

@@ -70,6 +70,7 @@ Surface functions keep instancing, shadows, fog and both backends working, and s
 | `#define NAME value` | `const NAME = value;` |
 | `#ifdef`, `#if` | `if` on a `const` (the compiler removes the dead branch), or two materials |
 | `#include <chunk>` | `#import null3d::...` from the engine library, or delete (section 3) |
+| A chunk of the project's own in `THREE.ShaderChunk`, or GLSL joined from shared strings | A `.wgsl` file with `#define_import_path site::name`, listed in the Vite plugin's `shaders.modules`; each shader imports from it (`guides/custom-shaders`, "Share functions between shaders") |
 
 ## 3. three.js built-ins and their null3D equivalents
 

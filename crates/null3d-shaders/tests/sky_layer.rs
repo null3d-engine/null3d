@@ -30,6 +30,7 @@ fn compile(source: &str) -> Result<SkyLayerOutput, BuildError> {
         &SkyLayerSource {
             path: PATH.to_owned(),
             source: source.to_owned(),
+            modules: Vec::new(),
         },
     )
 }

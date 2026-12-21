@@ -56,7 +56,7 @@ of `.wgsl` and `?optimized` imports, add `@null3d/vite-plugin/client` to the `ty
 
 ```ts
 null3d({ https: true, certDir: 'certs', assets: { lod: true, maxTextureSize: 1024 } });
-null3d({ shaders: { list: 'shader-permutations.txt' } });
+null3d({ shaders: { list: 'shader-permutations.txt', modules: ['shaders/bump.wgsl'] } });
 ```
 
 - `https` serves HTTPS on your local network, from both `vite` and `vite preview`. A phone or
@@ -82,6 +82,11 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   and the value must include `webgpu` (the default is both paths). The dev server keeps both paths
   and warns when a page draws the one that a build drops, and the option combines with
   `shaders.list`.
+- `shaders.modules` names the files of WGSL that your own shaders share, relative to Vite's root.
+  Each file starts with `#define_import_path` and a path of your choice, such as `site::bump`. Your
+  custom materials, effects, tone curves, sky layers and whole shaders then import from it with
+  `#import site::bump::{bump_normal}`. A listed file may import the engine's modules and other
+  listed files. The dev server updates each shader that reaches a file that you edit.
 - `urlSwitches` lets the page's address set the engine's test switches, such as `?gpu=`, in a
   production build too. Leave it out for a shipped game. Development builds then read the
   switches and production builds do not, so a link cannot change how the game runs. Such a

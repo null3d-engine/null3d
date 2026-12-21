@@ -102,6 +102,15 @@ export interface ShaderOptions {
 	 * dev server keeps both paths. Docs: guides/shader-builds.md#ship-a-subset-of-the-gpu-paths.
 	 */
 	gpuPaths?: readonly GpuPath[];
+	/**
+	 * The files of WGSL that the project's own shaders share, such as `['shaders/bump.wgsl']`, with
+	 * paths relative to Vite's root. Each file starts with `#define_import_path` and a path of your
+	 * choice, such as `site::bump`, and your custom materials, effects, tone curves, sky layers and
+	 * whole shaders import from it as they import from the engine's library:
+	 * `#import site::bump::{bump_normal}`. A file may import the engine's modules and other listed
+	 * files. Docs: guides/custom-shaders.md#share-functions-between-shaders.
+	 */
+	modules?: readonly string[];
 }
 
 /** The largest permutation word: the shader build keeps a word in 32 bits. */
@@ -207,6 +216,7 @@ export function listedCompiler(
 		material: (material) => inner.material(listed(material)),
 		effect: (effect) => inner.effect(listed(effect)),
 		skyLayer: (layer) => inner.skyLayer(layer),
+		modules: (modules) => inner.modules(modules),
 	};
 }
 

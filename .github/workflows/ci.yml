@@ -416,8 +416,8 @@ jobs:
       keys: ${{ steps.passes.outputs.keys }}
       passed: ${{ steps.passes.outputs.passed }}
       modules: ${{ steps.passes.outputs.modules }}
-      # The hash of the files that every Rust part reads, which the parts' build cache keys on.
-      rust-workspace: ${{ steps.hashes.outputs.rust-workspace }}
+      # The hash of the files that the Rust parts' build reads, which their build cache keys on.
+      rust-test-build: ${{ steps.hashes.outputs.rust-test-build }}
     env:
       HUSKY: "0"
     steps:
@@ -433,10 +433,12 @@ jobs:
       # depend on, the Cargo files, the toolchain and nextest's settings. Their other parts run
       # every workspace test, which reads every crate and, outside them, the generated engine
       # modules that two crates check, a test fixture, a test page's table, the engine's error
-      # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files and the
-      # compiler's runner script. Nine
+      # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files, the
+      # compiler's runner script and the engine's effect joiner, which the join tests run. Nine
       # landings in ten change none of those files. A file outside the crates that the crates' code
-      # names belongs in that list.
+      # names belongs in that list. The built test binaries key on the same files but the joiner,
+      # which the tests read when they run and the build never reads, so a change to the joiner
+      # alone runs the tests again without a build.
       #
       # The shader compiler's hash names the files that decide what the compiler produces and the
       # scripts that run it: the shader crates, the build tool that builds the compiler, the
@@ -466,7 +468,8 @@ jobs:
         id: hashes
         run: |
           echo "rust-shaders=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml') }}" >> "$GITHUB_OUTPUT"
-          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
+          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts', 'packages/engine/src/gpu/effect-joiner.ts') }}" >> "$GITHUB_OUTPUT"
+          echo "rust-test-build=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
           echo "shader-compiler=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shader-compiler.ts', 'packages/vite-plugin/src/compiler-calls.js', 'packages/vite-plugin/src/shader-compiler.ts', 'packages/vite-plugin/src/shader-types.ts', 'package.json') }}" >> "$GITHUB_OUTPUT"
           echo "plugin=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shaders.ts', 'tools/lib/shader-modules.ts', 'tools/lib/fixture.ts', 'tools/lib/wgsl-modules.ts', 'tools/lib/walk.ts', 'tools/lib/build-cache.ts', 'tests/lib/run-budget.ts', 'packages/vite-plugin/**', 'package.json', 'bun.lock') }}" >> "$GITHUB_OUTPUT"
           echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/**', 'tests/pages/sketches/shaders/**', 'examples/showroom/**', 'examples/splat-garden/**', 'examples/lib/sway.ts', 'tests/lib/fading-leaves.ts') }}" >> "$GITHUB_OUTPUT"
@@ -556,10 +559,16 @@ jobs:
       - name: Install the pinned Rust toolchain
         if: steps.passed.outputs.cache-hit != 'true'
         run: rustup toolchain install
+      # The shader crate's join tests run the engine's effect joiner, a TypeScript file, with Bun.
+      # They are among the workspace's tests; the determinism part runs only the build test.
+      - uses: oven-sh/setup-bun@v2
+        if: steps.passed.outputs.cache-hit != 'true' && matrix.id != 'shader-determinism'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/optimized-shader-crates
         if: steps.passed.outputs.cache-hit != 'true'
       # The registry and the downloaded crates, which a commit's changes do not touch. The built
-      # test binaries are the part's own cache below, keyed on the workspace hash.
+      # test binaries are the part's own cache below, keyed on the hash of the build's files.
       - uses: Swatinem/rust-cache@v2
         if: steps.passed.outputs.cache-hit != 'true'
         with:
@@ -572,23 +581,23 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target
-          # A part's build is keyed on the workspace hash, so this commit's tree is saved under its
-          # own key. A changed hash restores the part's nearest older tree instead of nothing, and
-          # cargo then rebuilds only the crates that this commit changed.
-          key: rust-test-target-${{ needs.passes.outputs.rust-workspace }}-${{ matrix.id }}
+          # A part's build is keyed on the hash of the build's files, so this commit's tree is saved
+          # under its own key. A changed hash restores the part's nearest older tree instead of
+          # nothing, and cargo then rebuilds only the crates that this commit changed.
+          key: rust-test-target-${{ needs.passes.outputs.rust-test-build }}-${{ matrix.id }}
           restore-keys: |
-            rust-test-target-${{ needs.passes.outputs.rust-workspace }}-
+            rust-test-target-${{ needs.passes.outputs.rust-test-build }}-
             rust-test-target-
       # A restored tree carries the file times of the run that built it, and a fresh checkout gives
       # every source the time of the checkout, which is newer. Cargo trusts file times, so it would
-      # rebuild every crate against that cache. A tree under this workspace's hash was built from
+      # rebuild every crate against that cache. A tree under this build's hash was built from
       # exactly these sources, whichever part saved it, so their times go behind it and the build is
       # reused. The bare prefix can restore a tree of older sources, which must rebuild what
       # changed, so that fallback keeps its times.
       - name: Trust the restored tree's file times
         if: >-
           steps.passed.outputs.cache-hit != 'true' &&
-          startsWith(steps.target.outputs.cache-matched-key, format('rust-test-target-{0}-', needs.passes.outputs.rust-workspace))
+          startsWith(steps.target.outputs.cache-matched-key, format('rust-test-target-{0}-', needs.passes.outputs.rust-test-build))
         run: find crates packages tests examples tools bench Cargo.toml Cargo.lock rust-toolchain.toml .config -type f -exec touch -d '2000-01-01T00:00:00Z' {} +
       - uses: taiki-e/install-action@v2
         if: steps.passed.outputs.cache-hit != 'true'
@@ -602,12 +611,13 @@ jobs:
       - name: Save the built test binaries
         # One part saves the tree; the six parts build the same workspace, so the others restore
         # this one by the key's prefix. Six trees of about 1.2 GB would fill the repository's cache
-        # limit in four commits.
-        if: steps.passed.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true' && matrix.id == 'ci-1'
+        # limit in four commits. A tree restored under its own key is already saved: a change only
+        # to files that the tests read when they run keeps the build's hash.
+        if: steps.passed.outputs.cache-hit != 'true' && steps.target.outputs.cache-hit != 'true' && env.SAVE_CACHES == 'true' && matrix.id == 'ci-1'
         uses: actions/cache/save@v4
         with:
           path: target
-          key: rust-test-target-${{ needs.passes.outputs.rust-workspace }}-${{ matrix.id }}
+          key: rust-test-target-${{ needs.passes.outputs.rust-test-build }}-${{ matrix.id }}
       - name: Record this part's pass of these inputs
         if: steps.passed.outputs.cache-hit != 'true'
         run: |

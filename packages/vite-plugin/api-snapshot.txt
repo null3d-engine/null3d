@@ -169,6 +169,7 @@ export interface ShaderBinding {
 export interface ShaderOptions {
 	gpuPaths?: readonly GpuPath[];
 	list?: string;
+	modules?: readonly string[];
 }
 
 export interface ShaderPiece {

@@ -71,6 +71,7 @@ The plugin warns if another setting builds workers in another format.
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths) |
+| `shaders.modules` | No modules | [Share functions between shaders](../guides/custom-shaders.md#share-functions-between-shaders) |
 
 <details>
 <summary>Technical details: how the plugin builds workers and files</summary>
@@ -101,12 +102,14 @@ The plugin compiles the WGSL in your project on each build and each start of the
 - Every template literal that a `/* wgsl */` comment tags, in a script.
 - Every custom material, post effect and tone curve, built into the engine's own templates.
 
+A file that the `shaders.modules` option lists compiles with each shader that imports it.
+
 A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
 <details>
 <summary>Technical details: what the cache keys on</summary>
 
-An entry's key is a hash of the WGSL, the path it came from, the variant spec given to the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
+An entry's key is a hash of the WGSL, the path it came from, the project's shared modules that it reaches, the variant spec given to the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
 
 </details>
 
