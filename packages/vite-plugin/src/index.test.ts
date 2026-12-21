@@ -890,7 +890,7 @@ describe('the list of files for offline play', () => {
 	});
 
 	it.each([false, true, 'hidden', 'inline'] as const)(
-		'writes the same files from the same input, in whatever order the build emits them, with sourcemap %p',
+		'writes the same files from the same input when the bundler numbers its file references otherwise, with sourcemap %p',
 		async (sourcemap) => {
 			// The renderer gives the early script a list of start files, so the plugin names it again.
 			const root = earlyProject({
@@ -914,37 +914,70 @@ console.log(core, path, a, b, new Worker(new URL('./worker.js', import.meta.url)
 				'b.bin': 'b'.repeat(8192),
 				'b.png': 'p'.repeat(8192),
 			});
-			// A plugin that holds back the modules that name files, so that the build emits the
-			// files in another order, as the order of a real build changes from run to run.
-			const holdBack = (modules: readonly string[]): Plugin => ({
-				name: 'hold-back',
-				enforce: 'pre',
-				async transform(_code, id) {
-					if (modules.some((module) => id.endsWith(`/${module}`))) await Bun.sleep(200);
-					return null;
-				},
-			});
+			/** The references that the bundler gave each file in one build, its worker builds included. */
+			type References = Map<string, string[]>;
+			// A plugin that notes the references to emitted files that the modules hold, by file. With
+			// `shift`, it first emits one more file, which it takes out of the bundle again, so the
+			// bundler gives every later file another reference, as another order of emission does.
+			// The file's bytes are its own, as the bundler makes one file of two with the same bytes.
+			const numbering = (shift: boolean, references: References): Plugin => {
+				const held = new Set<string>();
+				let extra: string | undefined;
+				return {
+					name: 'numbering',
+					enforce: 'pre',
+					buildStart() {
+						if (shift)
+							extra = this.emitFile({ type: 'asset', name: 'extra.bin', source: 'one more file' });
+					},
+					transform: {
+						order: 'post',
+						handler(code) {
+							for (const match of code.matchAll(/ROLL(?:UP|DOWN)_FILE_URL_([\w$]{22})/g))
+								held.add(match[1] as string);
+							return null;
+						},
+					},
+					generateBundle: {
+						order: 'pre',
+						handler(_options, bundle) {
+							if (extra !== undefined) delete bundle[this.getFileName(extra)];
+							for (const reference of held) {
+								const name = this.getFileName(reference);
+								references.set(name, [...(references.get(name) ?? []), reference].sort());
+							}
+						},
+					},
+				};
+			};
 			// A relative base makes each address an expression, which a source map names.
-			const built = async (modules: readonly string[]) => {
+			const built = async (shift: boolean) => {
+				const references: References = new Map();
 				await build({
 					root,
 					logLevel: 'silent',
 					configFile: false,
 					base: './',
-					plugins: [holdBack(modules), null3d()],
-					worker: { plugins: () => [holdBack(modules)] },
+					plugins: [numbering(shift, references), null3d()],
+					worker: { plugins: () => [numbering(shift, references)] },
 					build: { sourcemap },
 				});
 				const out = join(root, 'dist');
-				return new Map(
+				const files = new Map(
 					filesIn(out).map((path) => [
 						relative(out, path).split(sep).join('/'),
 						readFileSync(path, 'utf8'),
 					]),
 				);
+				return { files, references };
 			};
-			const first = await built(['index.js', 'early-core.ts', 'b.js']);
-			const second = await built(['a.js']);
+			const { files: first, references: before } = await built(false);
+			const { files: second, references: after } = await built(true);
+			// The two builds gave at least one file other references, or the test would show nothing.
+			expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+			expect(
+				[...before].filter(([name, references]) => after.get(name)?.join() !== references.join()),
+			).not.toEqual([]);
 			expect([...second.keys()].sort()).toEqual([...first.keys()].sort());
 			expect(
 				[...first].filter(([name, text]) => second.get(name) !== text).map(([name]) => name),
