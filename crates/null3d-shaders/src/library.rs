@@ -603,6 +603,126 @@ pub(crate) fn import_statements(source: &str) -> Vec<ImportStatement> {
     statements
 }
 
+/// What the build of a user's WGSL adds to it: WGSL after its lines or in them, such as the
+/// loader of its uniforms, the bindings of its textures, or the glue and the hook's call of an
+/// effect's piece. The preprocessor puts an imported item in place of each later use of its name,
+/// in the added WGSL too, so no `#import` line of the user's WGSL can bind a name that the added
+/// WGSL uses.
+pub(crate) struct Added<'a> {
+    /// The added WGSL that shares the names of the user's WGSL: an item that the user's WGSL
+    /// declares under a name that this WGSL declares takes its place.
+    pub shared: String,
+    /// The added WGSL that has names of its own, which only an import reaches.
+    pub apart: &'a str,
+    /// The templates' items that the added WGSL uses, which an item of the user's WGSL under the
+    /// same name would take the place of.
+    pub host_items: &'a [&'a str],
+    /// The user's WGSL as messages name it, with its article.
+    pub what: &'a str,
+}
+
+impl Added<'_> {
+    /// A problem for each name of the user's WGSL at `path`, `source`, that would take the place
+    /// of a name of the added WGSL: a declaration that `own`, the WGSL that the build uses for the
+    /// user's lines, keeps, of a name that the added WGSL declares or a template's item that it
+    /// uses, and each name that an `#import` line binds where the added WGSL uses it. A module of
+    /// the project that declares an imported item under that name gets a problem at its own line
+    /// too.
+    pub fn clashes(
+        &self,
+        path: &str,
+        source: &str,
+        own: &str,
+        modules: &[LibraryModule],
+    ) -> Vec<Problem> {
+        let what = self.what;
+        let shared = tokenize(&self.shared);
+        let apart = tokenize(self.apart);
+        // Each name of the added WGSL but a field after `.`, which the preprocessor leaves as it is.
+        let used: HashSet<&str> = [&shared, &apart]
+            .into_iter()
+            .flat_map(|tokens| {
+                tokens.iter().enumerate().filter(|&(index, token)| {
+                    token.kind == Kind::Ident && (index == 0 || tokens[index - 1].text != ".")
+                })
+            })
+            .map(|(_, token)| token.text)
+            .collect();
+        let mut taken = pieces::declared_names(&shared);
+        taken.extend(
+            self.host_items
+                .iter()
+                .copied()
+                .filter(|name| used.contains(name)),
+        );
+        let kept = pieces::declared_names(&tokenize(own));
+        let tokens = tokenize(source);
+        let at = |source: &str, offset: usize| Some(locate(source, source, offset));
+        let mut problems: Vec<Problem> = pieces::declarations(&tokens)
+            .filter(|name| taken.contains(name.text) && kept.contains(name.text))
+            .map(|name| {
+                Problem::at(
+                    path,
+                    at(source, name.start),
+                    format!(
+                        "the build adds WGSL that uses the name `{}` to {what}, so the WGSL cannot declare that name. Give the item another name.",
+                        name.text
+                    ),
+                )
+            })
+            .collect();
+        for statement in import_statements(source) {
+            for (name, paths) in &statement.names {
+                if !used.contains(name.as_str()) {
+                    continue;
+                }
+                let bound = tokens
+                    .iter()
+                    .rfind(|token| token.text == name && statement.range.contains(&token.start))
+                    .map_or(statement.range.start, |token| token.start);
+                problems.push(Problem::at(
+                    path,
+                    at(source, bound),
+                    format!(
+                        "the build adds WGSL that uses the name `{name}` to {what}, so an `#import` line cannot bind that name. Import the item under another name with `as`, or import its module and call the item by the module's name."
+                    ),
+                ));
+                problems.extend(
+                    paths
+                        .iter()
+                        .filter_map(|item| module_clash(modules, item, name, path, what)),
+                );
+            }
+        }
+        problems
+    }
+}
+
+/// The problem at the line of the project's module that declares the item at `path`, which the
+/// WGSL at `importer` imports under the item's own name, `name`, where the WGSL that the build
+/// adds uses that name. `None` for an item of an engine module, or one that takes another name.
+fn module_clash(
+    modules: &[LibraryModule],
+    path: &str,
+    name: &str,
+    importer: &str,
+    what: &str,
+) -> Option<Problem> {
+    let (import, item) = path.rsplit_once("::").filter(|&(_, item)| item == name)?;
+    let module = modules
+        .iter()
+        .find(|module| module.prefix.is_some() && module.name == import)?;
+    let tokens = tokenize(&module.source);
+    let declared = pieces::declarations(&tokens).find(|token| token.text == item)?;
+    Some(Problem::at(
+        &module.path,
+        Some(locate(&module.source, &module.source, declared.start)),
+        format!(
+            "`{importer}` imports `{name}` from this module, and the build adds WGSL that uses that name to {what}. Give the item another name."
+        ),
+    ))
+}
+
 /// True when the preprocessor reads `line`, with its comments taken out, as the start of an
 /// `#import` statement.
 fn is_import(line: &str) -> bool {

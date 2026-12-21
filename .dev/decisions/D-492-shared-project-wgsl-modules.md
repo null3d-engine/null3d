@@ -14,6 +14,8 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
 - A module declares no private variables. The compiler refuses each one at its line in the module's file.
+- The build adds WGSL after the WGSL of a custom material, an effect and a tone curve, and into its texture calls. An `#import` line of such a shader cannot bind a name that the added WGSL uses. The shader cannot declare a name that the added WGSL declares either.
+- The error names the shader's line. For an item of a project module, a second error names the module's line. This holds for each kind of material, for an effect's own pass and its pieces, and for a curve's piece. A sky layer, a full shader and a plain shader get no WGSL after their own.
 - A custom effect may declare private variables of its own. In a joined shader, each copy of the effect starts from their first values, as in a pass of its own. The run that the chain calls for each copy first calls a function without parameters that sets them. So an effect's constant or private variable keeps its meaning when it has the name of a run's parameter, such as `slot` or `input`.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. It holds when a shared function builds an array from values that are not constants. It holds too where the names of two functions' variables met before, such as `blur`'s `h_size` beside `blur_h`'s `size`.
 - A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
@@ -38,6 +40,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after the copied preprocessor lines skip comments and a joined effect's clash shows at its line | not applicable | 0 |
 | Files whose bytes differ after the preprocessor lines count after any white space and an effect cannot take a host item's name | not applicable | 0 |
 | Files whose bytes differ after an effect's imports cannot bind a name of its added WGSL | not applicable | 0 |
+| Files whose bytes differ after the imports of every kind of shader cannot bind a name of its added WGSL | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
@@ -55,7 +58,9 @@ The next row compares the set at 70d1a6412 with the set after the two changes th
 
 The next row compares the set at a24ec8aa4 with the set after the two changes that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
 
-The last row compares the set at baabae14f with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+The next row compares the set at baabae14f with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. No file of the set holds an effect's piece.
+
+The last row compares the set at 12850dc1e with the set after the change that it names, in the same way. That build compiled all 106 entries again and reused none, and all 7,904 files are byte-identical. The check only refuses WGSL. It changes no WGSL that the build writes.
 
 ## Look
 
@@ -163,6 +168,20 @@ The scan reads the import lines as the preprocessor does, and it gets the bound 
 
 A module test imports such names from a project module and from an engine module: by name, over lines with a comment, and with `as`. Without the check, the first effect builds, and its joined loader calls the module's function.
 
+That check read only the WGSL of the pieces. An effect's own pass also gets WGSL after its lines: the loader of its uniforms calls the template's reader of the uniform block, `effect_value`. The bindings of its textures and the loader of their layers follow. The build also puts each texture call's layer into the effect's own lines.
+
+So an effect that imported a module's `effect_value` read each uniform and each layer from the module, on both GPU paths, with no error. An effect with textures has no pieces, so no check read it.
+
+A custom material gets the same added WGSL, with `custom_value` as the reader of its row of custom values. The standard material imports that reader by name, so a material's import of a module's `custom_value` failed as an ambiguous import, with no line. Imports of the layers' array and of the loader, and a declaration of the loader, failed with a redefinition and no line.
+
+One check now reads each kind. It takes the WGSL that the build adds, with the template items that this WGSL uses. A tone curve's own pass adds nothing.
+
+A sky layer is built after its template's lines, a full shader after one directive line, and a plain shader alone. The preprocessor binds an imported name only for the lines after the import. So the WGSL that the build adds before their lines cannot take an imported item.
+
+A second module test builds an effect with uniforms and one with a texture, each with an import of `effect_value`. It builds each of the five kinds of material with an import of `custom_value`. A material with a texture imports the layers' array, and other cases import and declare both loaders.
+
+An import under another name builds, and no build holds the module's value. Without the check, the two effects build and read the module on both paths. The other ten cases fail with no line.
+
 The preprocessor lines that select a declaration also select its line in that function. They are read as the preprocessor reads them: with spaces after `#` too, and with the comments taken out. So a line inside a comment selects nothing, and a comment after a line stays out of its copy. The build's own scanner of WGSL finds the comments, and it nests block comments as WGSL does.
 
 The preprocessor skips all Unicode white space before a line's `#`, such as a no-break space or a vertical tab. Text copied from a web page can start a line with a no-break space. The scanner skips only ASCII white space and keeps other white space as tokens. So a line counts when its tokens before `#` hold only white space, and the scan skips the same characters as the preprocessor.
@@ -230,7 +249,8 @@ Options rejected:
 ## Consequences
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
-- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build, and refuses an effect that declares a name that its piece adds. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also gives each effect's run a function without parameters that sets the effect's private variables to their first values.
+- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also gives each effect's run a function without parameters that sets the effect's private variables to their first values.
+- `crates/null3d-shaders/src/library.rs` holds the check of the names that the build adds to a material's, an effect's or a curve's WGSL. `effect.rs` and `material.rs` run it before their builds.
 - `crates/null3d-shaders/src/glsl.rs` numbers the WebGL2 build's helper arrays in each function.
 - The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test parts that run them install Bun.
 - `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.

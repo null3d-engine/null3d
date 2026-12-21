@@ -35,6 +35,14 @@ pub(crate) const EFFECT_PIECE_LOADER: &str = "load_effect_piece_uniforms";
 /// uniform block at a slot.
 pub(crate) const EFFECT_PIECE_VALUE: &str = "effect_value_at";
 
+/// The template's function that the loaders of a material call to read one `vec4f` of its row of
+/// custom values.
+pub(crate) const MATERIAL_VALUE: &str = "custom_value";
+
+/// The template's function that the loaders of an effect's own pass call to read one `vec4f` of
+/// its uniform block.
+pub(crate) const EFFECT_VALUE: &str = "effect_value";
+
 /// What owns the uniforms, which decides where the loader reads them and how messages name it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owner {
@@ -240,8 +248,8 @@ fn loader(fields: &[(&str, UniformType, u32)], owner: Owner) -> String {
         let part = offset / 4;
         if loaded != Some(part) {
             let fetch = match owner {
-                Owner::Material => format!("custom_value(id, {part}u)"),
-                Owner::Effect => format!("effect_value({part}u)"),
+                Owner::Material => format!("{MATERIAL_VALUE}(id, {part}u)"),
+                Owner::Effect => format!("{EFFECT_VALUE}({part}u)"),
                 Owner::EffectPiece => format!("{EFFECT_PIECE_VALUE}(slot, {part}u)"),
             };
             code.push_str(&format!("    let v{part} = {fetch};\n"));

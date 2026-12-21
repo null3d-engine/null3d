@@ -550,6 +550,190 @@ fn toneCurve(color: vec3f) -> vec3f {
     effect(&qualified, vec![module(MODULE, READER)]).expect("a call by the module's name builds");
 }
 
+/// A module of the project with items named like those that the build adds after an effect's or a
+/// material's WGSL in its own pass: the template's readers of the values that the engine writes,
+/// the array of the textures' layers and the material's loader. Each gives a value that no build
+/// of the engine holds.
+const VALUES: &str = "#define_import_path site::values
+
+fn effect_value(part: u32) -> vec4f {
+    return vec4f(0.3125);
+}
+
+fn custom_value(id: u32, k: u32) -> vec4f {
+    return vec4f(0.3125);
+}
+
+const custom_texture_layers = array<i32, 1>(3);
+
+fn load_material_uniforms(id: u32) -> f32 {
+    return 0.3125;
+}
+";
+
+/// The value that each item of [`VALUES`] gives, as both paths write it.
+const VALUES_MARK: &str = "0.3125";
+
+/// The GPU paths that have a build that holds `text`, in either stage.
+fn paths_holding(variants: &BTreeMap<String, VariantOutput>, text: &str) -> Vec<&'static str> {
+    let wgsl = variants
+        .values()
+        .filter_map(|v| v.wgsl.as_ref())
+        .any(|w| w.source.contains(text));
+    let glsl = variants
+        .values()
+        .filter_map(|v| v.glsl.as_ref())
+        .flat_map(BTreeMap::values)
+        .any(|p| p.vertex.source.contains(text) || p.fragment.source.contains(text));
+    [(wgsl, "WebGPU"), (glsl, "WebGL2")]
+        .into_iter()
+        .filter_map(|(holds, path)| holds.then_some(path))
+        .collect()
+}
+
+/// The file and the line of each problem of `error`.
+fn places(error: &BuildError) -> Vec<(&str, u32)> {
+    error
+        .problems
+        .iter()
+        .map(|problem| {
+            (
+                problem.file.as_deref().unwrap_or(""),
+                problem.line.unwrap_or(0),
+            )
+        })
+        .collect()
+}
+
+/// The build of an effect's own pass and of a custom material of each kind adds WGSL after the
+/// user's lines and in them: the uniforms' loader, the textures' bindings and the layer of each
+/// texture call. An import of a name that this WGSL uses would put the module's item in place of
+/// the template's in every build: an effect's own pass would read each uniform from the module.
+/// So the import line and the module's line get a problem, as does a declaration of a name that
+/// the added WGSL declares.
+#[test]
+fn an_import_of_a_name_that_an_own_pass_or_a_material_uses_names_the_import_and_the_modules_line() {
+    const EFFECT: &str = "src/grade.wgsl";
+    const MATERIAL: &str = "src/wall.wgsl";
+    const MODULE: &str = "shaders/values.wgsl";
+    let gain = "struct Uniforms { gain: f32 }
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * uniforms.gain;
+}
+";
+    let texture = "var tex: texture_2d<f32>;
+fn effect(input: EffectInput) -> vec4f {
+    return input.color * textureSampleLevel(tex, texSampler, input.uv, 0.0);
+}
+";
+    let effects: [(String, &[(&str, u32)]); 4] = [
+        (
+            format!("#import site::values::{{effect_value}}\n{gain}"),
+            &[(EFFECT, 1), (MODULE, 3)],
+        ),
+        (
+            format!("#import site::values::{{effect_value}}\n{texture}"),
+            &[(EFFECT, 1), (MODULE, 3)],
+        ),
+        (
+            format!("#import site::values::{{custom_texture_layers}}\n{texture}"),
+            &[(EFFECT, 1), (MODULE, 11)],
+        ),
+        (
+            format!("fn load_effect_uniforms() -> f32 {{\n    return 0.5;\n}}\n{gain}"),
+            &[(EFFECT, 1)],
+        ),
+    ];
+    let uniforms = "struct Uniforms { gain: f32 }\n";
+    let hooks = [
+        "fn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.roughness = material.gain;\n    return s;\n}\n",
+        "fn unlit(input: SurfaceInput) -> vec4f {\n    return vec4f(material.gain);\n}\n",
+        "fn vertexOffset(input: VertexInput) -> vec3f {\n    return vec3f(material.gain);\n}\n",
+        "fn lobe(input: LobeInput) -> vec3f {\n    return vec3f(material.gain);\n}\n",
+        "fn coverage(input: SurfaceInput) -> f32 {\n    return material.gain;\n}\n",
+    ];
+    let mut materials: Vec<(String, &[(&str, u32)])> = hooks
+        .iter()
+        .map(|hook| {
+            (
+                format!("#import site::values::{{custom_value}}\n{uniforms}{hook}"),
+                &[(MATERIAL, 1), (MODULE, 7)][..],
+            )
+        })
+        .collect();
+    materials.extend([
+        (
+            "#import site::values::{custom_texture_layers}
+var tex: texture_2d<f32>;
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.roughness = textureSample(tex, texSampler, input.uv).x;
+    return s;
+}
+"
+            .to_owned(),
+            &[(MATERIAL, 1), (MODULE, 11)][..],
+        ),
+        (
+            format!(
+                "#import site::values::{{load_material_uniforms}}\n{uniforms}{}",
+                hooks[0]
+            ),
+            &[(MATERIAL, 1), (MODULE, 13)][..],
+        ),
+        (
+            format!(
+                "{uniforms}fn load_material_uniforms(id: u32) -> f32 {{\n    return 0.5;\n}}\n{}",
+                hooks[0]
+            ),
+            &[(MATERIAL, 2)][..],
+        ),
+    ]);
+    // What each case gives that it should not, so that one run lists every kind that fails.
+    let wrong = |source: &str,
+                 result: Result<BTreeMap<String, VariantOutput>, BuildError>,
+                 expected: &[(&str, u32)]| match result {
+        Ok(built) => Some(format!(
+            "{source}builds, and the module's item takes the template's place on {:?}",
+            paths_holding(&built, VALUES_MARK)
+        )),
+        Err(error)
+            if places(&error) != expected
+                || !error.problems[0]
+                    .message
+                    .contains("the build adds WGSL that uses the name") =>
+        {
+            Some(format!("{source}fails at {:?}: {error}", places(&error)))
+        }
+        Err(_) => None,
+    };
+    let mut wrongs: Vec<String> = effects
+        .iter()
+        .filter_map(|(source, expected)| {
+            let result = effect(source, vec![module(MODULE, VALUES)]).map(|built| built.variants);
+            wrong(source, result, expected)
+        })
+        .collect();
+    let mut compiler = compiler();
+    for (source, expected) in &materials {
+        let result = material(&mut compiler, source, vec![module(MODULE, VALUES)])
+            .map(|built| built.variants);
+        wrongs.extend(wrong(source, result, expected));
+    }
+    assert!(wrongs.is_empty(), "{}", wrongs.join("\n\n"));
+    let renamed = format!("#import site::values::{{effect_value as other_value}}\n{gain}");
+    let built = effect(&renamed, vec![module(MODULE, VALUES)])
+        .expect("an import under another name builds");
+    assert!(paths_holding(&built.variants, VALUES_MARK).is_empty());
+    let renamed = format!(
+        "#import site::values::{{custom_value as other_value}}\n{uniforms}{}",
+        hooks[0]
+    );
+    let built = material(&mut compiler, &renamed, vec![module(MODULE, VALUES)])
+        .expect("an import under another name builds");
+    assert!(paths_holding(&built.variants, VALUES_MARK).is_empty());
+}
+
 /// One compiler serves every request, so a request sees its own modules alone: an edit of a
 /// module takes effect, and a request without modules finds none.
 #[test]
