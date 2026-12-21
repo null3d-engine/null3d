@@ -3372,6 +3372,131 @@ fn fs_main() -> @location(0) vec4<f32> {
 	);
 	emptyProbeSession.destroy();
 
+	// A native generator session holds handles until destroy; a reopened session starts at zero.
+	const samplerShader = device.createShaderModule({
+		label: 'generator sampler',
+		code: `
+@group(0) @binding(0) var src: texture_2d_array<f32>;
+@group(0) @binding(1) var samp: sampler;
+@vertex
+fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let x = f32((index << 1u) & 2u) * 2.0 - 1.0;
+	let y = f32(index & 2u) * 2.0 - 1.0;
+	return vec4<f32>(x, y, 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+	let size = textureDimensions(src);
+	let uv = vec2<f32>(position.x / f32(size.x), position.y / f32(size.y));
+	return textureSample(src, samp, uv, 0);
+}`,
+	});
+	const samplerPipeline = device.createRenderPipeline({
+		label: 'generator sampler pipeline',
+		layout: 'auto',
+		vertex: { module: samplerShader, entryPoint: 'vs' },
+		fragment: { module: samplerShader, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+	});
+	const handleSession = replay.create(device, null, 'rgba8unorm');
+	handleSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_GENERATE_MIPMAPS) {
+				handleSession.setGeneratorPipeline(0, 'rgba8unorm', samplerPipeline);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const handleWords = [];
+	add(handleWords, OP_CREATE_TEXTURE, [70, 4, 4, 1, 2, 0x15, 1, 2, 0]);
+	add(handleWords, OP_GENERATE_MIPMAPS, [70, 0]);
+	add(handleWords, OP_SUBMIT, []);
+	handleSession.execute(
+		Uint32Array.from(handleWords),
+		0,
+		handleWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	check(
+		handleSession.generatorSetupCalls() === 1 && handleSession.generatorHandles().mipChains === 1,
+		'a native mip command did not hold one handle after one setup',
+	);
+	handleSession.destroy();
+	const reopenedHandleSession = replay.create(device, null, 'rgba8unorm');
+	const reopenedHandles = reopenedHandleSession.generatorHandles();
+	check(
+		reopenedHandleSession.generatorSetupCalls() === 0 &&
+			reopenedHandles.skyMaps === 0 &&
+			reopenedHandles.mipChains === 0 &&
+			reopenedHandles.probeFilters === 0,
+		'a reopened session did not start with zero handles and setup calls',
+	);
+	reopenedHandleSession.destroy();
+
+	// Repeating a probe filter reuses its draws; changing an operand registers them again.
+	const variantWords = [];
+	add(variantWords, OP_CREATE_TEXTURE, [71, 4, 4, 1, 2, 0x11, 1, 1, 0]);
+	add(variantWords, OP_SUBMIT, []);
+	const variantSession = replay.create(device, null, 'rgba8unorm');
+	variantSession.execute(
+		Uint32Array.from(variantWords),
+		0,
+		variantWords.length,
+		new ArrayBuffer(0),
+		new ArrayBuffer(32),
+		true,
+		false,
+	);
+	const variantView = variantSession.texture(71).createView();
+	const variantGroup = device.createBindGroup({
+		layout: pipeline.getBindGroupLayout(0),
+		entries: [],
+	});
+	let variantSetups = 0;
+	variantSession.setCallbacks({
+		generatorSetup(op) {
+			if (op === OP_PROBE_FILTER) {
+				variantSetups++;
+				variantSession.setProbeFilter([
+					{ view: variantView, pipeline, group: variantGroup, offset: 0 },
+				]);
+				return true;
+			}
+			return false;
+		},
+		generator() {},
+	});
+	const runProbe = (last) => {
+		const words = [];
+		add(words, OP_PROBE_FILTER, [71, 0, 0, 0, 0, 0, 0, 0, 0, last]);
+		add(words, OP_SUBMIT, []);
+		variantSession.execute(
+			Uint32Array.from(words),
+			0,
+			words.length,
+			new ArrayBuffer(0),
+			new ArrayBuffer(32),
+			true,
+			false,
+		);
+	};
+	runProbe(0);
+	check(variantSetups === 1, `first probe setup count ${variantSetups}`);
+	runProbe(0);
+	check(variantSetups === 1, `a repeated probe command ran setup again (${variantSetups})`);
+	runProbe(1);
+	check(variantSetups === 2, `a changed probe command did not run setup again (${variantSetups})`);
+	check(
+		variantSession.generatorSetupCalls() === 2 &&
+			variantSession.generatorHandles().probeFilters === 2,
+		'the setup counter or probe cache size differs for the repeated and changed commands',
+	);
+	variantSession.destroy();
+
 	// A new image on the same id drops the decoded copy so the resolver runs again.
 	const imageCacheSession = replay.create(device, null, 'rgba8unorm');
 	let resolvedImages = 0;
