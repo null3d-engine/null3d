@@ -220,6 +220,69 @@ describe('the WebGPU completion tracker', () => {
 	});
 });
 
+describe('the longest time that a lost GPU had a frame without a proof', () => {
+	const metrics = () => createMetricsBuffer(false, 0);
+
+	it('counts up to the loss for a frame that never finished', () => {
+		const { queue } = fakeQueue();
+		const completions = new QueueCompletion(queue, metrics());
+		expect(completions.longestUnproved(0, -1)).toBeUndefined();
+		now = 100;
+		completions.afterSubmit(1);
+		now = 400;
+		completions.afterSubmit(2);
+		expect(completions.longestUnproved(2130, 0)).toBe(2030);
+	});
+
+	it('does not believe a finished report that comes with the loss', async () => {
+		const { queue, finish } = fakeQueue();
+		const completions = new QueueCompletion(queue, metrics());
+		completions.afterSubmit(1);
+		now = 2040;
+		await finish(1);
+		expect(completions.longestUnproved(2041, -1)).toBe(2040);
+	});
+
+	it('leaves out a long frame that the GPU outlived', async () => {
+		const { queue, finish } = fakeQueue();
+		const completions = new QueueCompletion(queue, metrics());
+		completions.afterSubmit(1);
+		now = 2500;
+		await finish(1);
+		for (let frame = 2; frame < 200; frame++) {
+			now += 10;
+			completions.afterSubmit(frame);
+			now += 6;
+			await finish(1);
+		}
+		expect(completions.longestUnproved(now, -1)).toBe(6);
+	});
+
+	it('leaves out the frames from before the player came back', () => {
+		const { queue } = fakeQueue();
+		const completions = new QueueCompletion(queue, metrics());
+		completions.afterSubmit(1);
+		expect(completions.longestUnproved(600_000, 0)).toBeUndefined();
+		now = 599_900;
+		completions.afterSubmit(2);
+		expect(completions.longestUnproved(600_000, 0)).toBe(100);
+	});
+
+	it('counts a WebGL2 frame up to the latest check of its fence', () => {
+		const { gl } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics());
+		now = 100;
+		completions.afterSubmit(1);
+		now = 116;
+		completions.unfinished();
+		// The game then asked for no frame for a minute, so nothing looked at the fence.
+		expect(completions.longestUnproved(60_000, 0)).toBe(16);
+		now = 2100;
+		completions.unfinished();
+		expect(completions.longestUnproved(2110, 0)).toBe(2000);
+	});
+});
+
 describe('the frame windows that the quality governor reads', () => {
 	/**
 	 * A GPU that needs `gpuMs` for each frame, fed by a thread that submits a frame whenever fewer

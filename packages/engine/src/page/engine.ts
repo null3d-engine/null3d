@@ -67,6 +67,7 @@ import { type Build, type CoreGlue, coreUrls, loadGlue, startCore } from '../sha
 import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
+import { type GpuLoss, type GpuState, GpuWatch, type LossFacts } from '../shared/gpu-state';
 import { drawingSenders, ImageTable } from '../shared/images';
 import { KEY_CODES } from '../shared/key-codes';
 import { memoryBytes } from '../shared/memory-views';
@@ -1116,7 +1117,8 @@ export interface Engine {
 	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
 	/**
 	 * Receives a failure after the engine started: the browser took the GPU away and the engine could
-	 * not carry on with a new device (E1302), an engine thread failed (E1404), or a worker's script,
+	 * not carry on with a new device (E1302, whose `error.gpu` says whether the scene is too heavy for
+	 * the GPU), an engine thread failed (E1404), or a worker's script,
 	 * or the core that it runs, came from another engine build (E1438). A custom shader's builds that
 	 * a pipeline needs and that did not download fail the thread that draws with E1424. After E1404,
 	 * E1424 or E1438 the engine draws no new frames: destroy it and start a new one. A page may start
@@ -1140,6 +1142,19 @@ export interface Engine {
 	 * function that removes the handler.
 	 */
 	onStop(handler: () => void): () => void;
+	/**
+	 * Calls `handler` with `'lost'` as soon as the engine learns that the GPU went away, as after a
+	 * driver reset, and with `'ready'` once the GPU has finished the first frame after it. Between
+	 * the two the canvas shows nothing new, which can take many seconds on a phone, so show a panel
+	 * of the page's own there. The sketch's `onUpdate` waits with the frames, and the first step
+	 * after the wait counts a quarter of a second at most. `'ready'` never comes when the GPU is
+	 * gone for good: `onFailure` then hears E1302, and `onStop`'s handlers run. A handler added
+	 * while the GPU is away hears `'lost'` soon after this call. A handler that throws reaches the
+	 * console, and the engine goes on. Hold mode, a page that the browser keeps in its back/forward
+	 * cache, and `destroy()` call no handler. `ctx.engine.onGpuChange` is the same for the sketch.
+	 * Returns a function that removes the handler.
+	 */
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 	/**
 	 * Receives each distinct error that the sketch's own code, or a core call in a frame, threw
 	 * while the engine runs. The engine keeps drawing, so this error alone does not stop it: a frame
@@ -1500,6 +1515,10 @@ interface WorkerEvents {
 	 * not start.
 	 */
 	failure(error: EngineError, endsStart?: boolean, endsHold?: boolean): void;
+	/** The GPU went away for good from `thread`, which stopped drawing. */
+	gpuLost(thread: string, reason: string, facts: LossFacts): void;
+	/** The GPU went away from the worker that draws, or the first frame after that is drawn. */
+	gpuChange(state: GpuState): void;
 	/** The GPU refused a shader of the engine, and the thread draws on. `failure` hears it too. */
 	shaderRefused?(error: EngineError): void;
 	/** The quality preset and settings after a change, and the preset check's result. */
@@ -1855,10 +1874,10 @@ export class EngineWorker {
 						this.answerInspect(reply);
 						return;
 					case 'lost':
-						forgetWorkerProbe();
-						events.failure(
-							new EngineError('E1302', `the ${reply.role} worker lost its GPU: ${reply.reason}.`),
-						);
+						events.gpuLost(`the ${reply.role} worker`, reply.reason, reply.facts);
+						return;
+					case 'gpu-change':
+						events.gpuChange(reply.state);
 						return;
 					case 'gpu-error':
 						gpuError(events, `the ${reply.role} worker`, reply.kind, reply.message);
@@ -2980,6 +2999,13 @@ async function startEngine(
 		// The other handlers and the stop go on past one that throws.
 		for (const handler of handlers) runStopHandler(handler);
 	};
+	const gpuWatch = new GpuWatch((error) => console.error(error));
+	/** Tells the page's handlers of the GPU's change, and the thread that runs the sketch. */
+	const gpuChanged = (state: GpuState) => {
+		gpuWatch.change(state);
+		if (localRunner) localRunner.gpuChanged(state);
+		else threads?.sketch?.send({ type: 'gpu-change', state });
+	};
 	const sketchErrorHandlers = new Set<(error: Error) => void>();
 	/**
 	 * The failures that the engine reported while no handler listened, for the first handler that
@@ -3117,6 +3143,23 @@ async function startEngine(
 			sketch.send(failedOf(message || 'its script did not load'));
 		});
 	};
+	/** Ends the engine after a lost GPU, with an error that says why and what the engine drew with. */
+	const gpuLost = (thread: string, reason: string, facts: LossFacts) => {
+		forgetWorkerProbe();
+		const { cause, losses, milliseconds } = facts;
+		const gpu: GpuLoss = {
+			cause,
+			losses,
+			preset: mode.preset,
+			renderScale: Atomics.load(views.slots, Slot.RenderScale) / 1000,
+		};
+		if (milliseconds !== undefined) gpu.milliseconds = Math.round(milliseconds);
+		const heavy =
+			cause === 'too-heavy'
+				? ` The scene is too heavy for this GPU, which had worked on one frame for ${gpu.milliseconds} ms.`
+				: '';
+		onFailure(new EngineError('E1302', `${thread} lost its GPU: ${reason}.${heavy}`, true, gpu));
+	};
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,
 		probePixel: (x, y) =>
@@ -3125,6 +3168,8 @@ async function startEngine(
 				: probeFrame(x, y),
 		sketchError: onSketchError,
 		failure: onFailure,
+		gpuLost,
+		gpuChange: gpuChanged,
 		shaderRefused: (error) => pathRefused(error, false),
 		assetProgress: (phase, done, total, figures, group) => {
 			const stage = phase === 'decode' ? 'texture-decode' : 'texture-upload';
@@ -4129,10 +4174,6 @@ async function startEngine(
 			Atomics.store(slots, Slot.Paused, paused ? 1 : 0);
 			notifySlot(slots, Slot.Paused, threads?.sketch?.handle);
 		};
-		const pageLoss = (reason: string) => {
-			forgetWorkerProbe();
-			onFailure(new EngineError('E1302', `the page lost its GPU: ${reason}.`));
-		};
 		let draw: DrawModule | undefined;
 		/**
 		 * Draws on the page's thread from the draw lists in `memory`, with the renderer that the page
@@ -4162,7 +4203,8 @@ async function startEngine(
 				...images,
 				presented: () => labels.update(),
 				listBuilds: rendererSetup.keepBuilds ? (list) => pipelineStore?.save(list) : undefined,
-				fail: pageLoss,
+				fail: (reason, facts) => gpuLost('the page', reason, facts),
+				gpuChanged,
 				fault: (error) => onFailure(failureError('the drawing on the page', messageOf(error))),
 				gpuError: (kind, message) => gpuError(events, 'the page', kind, message),
 			});
@@ -4716,6 +4758,7 @@ async function startEngine(
 				stopHandlers.add(handler);
 				return () => stopHandlers.delete(handler);
 			},
+			onGpuChange: (handler) => gpuWatch.onChange(handler),
 			onSketchError(handler) {
 				sketchErrorHandlers.add(handler);
 				return () => sketchErrorHandlers.delete(handler);

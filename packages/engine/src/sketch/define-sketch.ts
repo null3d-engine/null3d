@@ -17,6 +17,7 @@ import type { Render } from '../scene/render';
 import type { Geometry, Materials } from '../scene/resources';
 import type { Scene } from '../scene/scene';
 import type { Textures } from '../scene/textures';
+import type { GpuState } from '../shared/gpu-state';
 import { violationFor, watchPolicy } from '../shared/policy';
 import type { Input } from './input';
 import type { Quality } from './quality';
@@ -162,6 +163,19 @@ export interface SketchEngine {
 	 * to log it, must throw it again.
 	 */
 	settleAfter(work: PromiseLike<unknown>): void;
+	/**
+	 * Calls `handler` with `'lost'` as soon as the sketch's thread learns that the GPU went away,
+	 * and with `'ready'` once the GPU has finished the first frame after it, as
+	 * `engine.onGpuChange` does on the page. `onUpdate` waits with the frames, and the first step
+	 * after the wait counts a quarter of a second at most, so a game needs no pause of its own. Use
+	 * `'lost'` to save and to stop the sound. Do not wait for `'ready'`: it never comes when the
+	 * GPU is gone for good, which only the page hears. Messages, timers and loads go on, and
+	 * changes to the scene show in the next frame. A handler added while the GPU is away hears
+	 * `'lost'` soon after this call. A handler that throws reports through the page's
+	 * `onSketchError`, and the engine goes on. In hold mode and a replay no handler runs. Returns a
+	 * function that removes the handler.
+	 */
+	onGpuChange(handler: (state: GpuState) => void): () => void;
 }
 
 /**
@@ -291,7 +305,9 @@ export interface SketchOptions {
 	 * False keeps the governor out of its lowest quality tier, whose cuts reach the scene's
 	 * settings. A scene whose sketch thread limits its frames gains nothing from the tier's smaller
 	 * render: the cut cannot make the sketch work cheaper, and the smaller picture is a loss. The
-	 * default is true, and the page's `?tier=off` switch keeps the tier out too.
+	 * default is true, and the page's `?tier=off` switch keeps the tier out too. After the GPU was
+	 * lost with no picture finished or held, the engine draws in the tier all the same, as the next
+	 * loss would end the game.
 	 */
 	lowestTier?: boolean;
 	/**

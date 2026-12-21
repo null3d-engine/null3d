@@ -57,6 +57,9 @@ run('compute-state', async () => {
 		];
 	};
 	if (CASE === 'cost') {
+		// The preset check measures the GPU during the first seconds of play; the cost case measures
+		// frames alone, so it waits for the check to end before it measures.
+		await engine.presetChecked;
 		// The sketch starts 40 runs a frame and asks for the frame probe, which measures them. The
 		// same measurement runs again with the pass switched off, so the pass's own cost shows.
 		const measureWhen = (
@@ -67,10 +70,13 @@ run('compute-state', async () => {
 					() => reject(new Error(`the sketch sent no "${message}" within 45 s`)),
 					45_000,
 				);
-				const off = engine.onSketchMessage((name, data) => {
+				// A message that came before this call is delivered inside it, before `off` holds its
+				// value, so the handler removes itself through the variable once it is set.
+				let off: (() => void) | undefined;
+				off = engine.onSketchMessage((name, data) => {
 					if (name !== message) return;
 					clearTimeout(timer);
-					off();
+					off?.();
 					void engine
 						.measure(3)
 						.then(

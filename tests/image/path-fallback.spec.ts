@@ -6,7 +6,7 @@
 // development build keeps no note, so only the production build project runs this file. Most pages
 // draw on their own thread, where the test can refuse the pipelines as a device's browser does.
 import { expect, type Page, test } from '@playwright/test';
-import { pageResult } from '../lib/page-result.ts';
+import { pageResultWhileProgressing } from '../lib/page-result.ts';
 
 interface StartResult {
 	mode: { webgpuRefusal: string | null };
@@ -14,10 +14,15 @@ interface StartResult {
 	error?: string;
 }
 
-/** The time that one wait may take. A wait that ends says what was missing. */
+/**
+ * The longest that a page may go without noting a new step, in ms, and the time of a wait that ends
+ * with the steps it got through. A start on a software GPU builds its pipelines slowly, and the
+ * preset check may build more after a start in the lowest tier, so a result waits while the page
+ * notes steps. A page that stops noting them fails after a whole wait.
+ */
 const WAIT = 30_000;
 // Each test opens the page several times, which a machine without a GPU does slowly. So a whole test
-// may take long, while each of its waits keeps the short limit.
+// may take long, while a wait that ends with no new step is the short limit.
 test.describe.configure({ timeout: 240_000 });
 test.use({ actionTimeout: WAIT, navigationTimeout: WAIT });
 
@@ -109,7 +114,7 @@ async function refusePipelines(page: Page): Promise<void> {
 const opened = (page: Page, query: string): Promise<StartResult> =>
 	test.step(`start ${query}`, async () => {
 		await page.goto(`${START}${query}`);
-		return pageResult<StartResult>(page, WAIT);
+		return pageResultWhileProgressing<StartResult>(page, WAIT);
 	});
 
 /** Opens the page and gives back the path that it drew with, and why WebGPU was left out. */
@@ -251,7 +256,7 @@ test('a full memory and a lost GPU leave the next start alone', async ({ page })
 	await page.goto(`${START}&refuse=lost`);
 	await failed;
 	// The engine draws on with a new device, so the page ends without an error.
-	expect((await pageResult<StartResult>(page, WAIT)).error).toBeUndefined();
+	expect((await pageResultWhileProgressing<StartResult>(page, WAIT)).error).toBeUndefined();
 	expect(await kept(page)).toBe('nothing');
 });
 
@@ -317,7 +322,7 @@ test('an engine that stops before the report of a refusal leaves the next start 
 	await refusePipelines(page);
 	await page.addInitScript(holdReports, REPORT_WAIT);
 	await page.goto(`${START}&nomeasure&refuse=internal`);
-	expect((await pageResult<StartResult>(page, WAIT)).error).toBeUndefined();
+	expect((await pageResultWhileProgressing<StartResult>(page, WAIT)).error).toBeUndefined();
 	const given = () =>
 		page.evaluate(() => {
 			const { heldReports } = globalThis as HeldReports;
@@ -333,7 +338,7 @@ test('an engine that stops before the report of a refusal leaves the next start 
  */
 async function threeStarts(page: Page, query: string): Promise<string[]> {
 	await page.goto(`start-again.html?${query}`);
-	return (await pageResult<{ starts: string[] }>(page, WAIT)).starts;
+	return (await pageResultWhileProgressing<{ starts: string[] }>(page, WAIT)).starts;
 }
 
 /** Takes the browser's storage away, as a browser that blocks it does. */

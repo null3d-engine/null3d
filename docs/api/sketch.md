@@ -178,6 +178,8 @@ engine.settleAfter(
 
 Work that fails leaves the scene without a part, so let its promise reject. `engine.settled` resolves all the same, but the [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run) then measures nothing, and the next start tries again. A development build warns of this once, with the error. A sketch that catches the error to log it must throw it again. The engine otherwise takes the work as done.
 
+`engine.onGpuChange(handler)` calls the handler with `'lost'` when the GPU went away, and with `'ready'` once the GPU has finished the first frame after it, as `engine.onGpuChange` does on the page. The handler runs between frames, because no frame runs while the GPU is away. Save the game and stop its sound at `'lost'`. Do not wait for `'ready'`: it never comes when the GPU is gone for good, and only the page hears that. A handler that throws reports through the page's `onSketchError`, and the engine goes on. A scene swap removes the old scene's handlers. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) shows the sketch and the page together.
+
 ## Options
 
 `defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
