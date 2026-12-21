@@ -5241,59 +5241,87 @@
 	"pinned": [
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-front-a-webgpu-compat.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the first front cases, on webgpu-compat",
-			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"file": "demo-interaction.spec.ts",
+			"title": "a demo starts at the choice that the address names, in its sketch and on its buttons",
+			"seconds": 360,
+			"reason": "Opening the gizmos demo took 5.7 min on the slow software GPU of main run 50872400555 against 19 s normally. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-front-a-webgpu.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the first front cases, on webgpu",
+			"file": "demo-sky.spec.ts",
+			"title": "the ocean demo draws its sky live, on webgl2",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-front-b-webgpu-compat.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the last front cases, on webgpu-compat",
+			"file": "demo-sky.spec.ts",
+			"title": "the ocean demo draws its sky live, on webgpu",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-front-b-webgpu.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the last front cases, on webgpu",
+			"file": "demo-sky.spec.ts",
+			"title": "the terrain demo draws its sky live, on webgl2",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-other-a-webgpu-compat.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the first other cases, on webgpu-compat",
+			"file": "demo-sky.spec.ts",
+			"title": "the terrain demo draws its sky live, on webgpu",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-other-a-webgpu.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the first other cases, on webgpu",
+			"file": "demo-sky.spec.ts",
+			"title": "the time-of-day demo draws its sky live, on webgl2",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-other-b-webgpu-compat.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the last other cases, on webgpu-compat",
+			"file": "demo-sky.spec.ts",
+			"title": "the time-of-day demo draws its sky live, on webgpu",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
 		},
 		{
 			"project": "chromium-swiftshader",
-			"file": "local-shadow-near-other-b-webgpu.spec.ts",
-			"title": "a local light close to a curved surface shadows only itself, the last other cases, on webgpu",
+			"file": "demo-sky.spec.ts",
+			"title": "the water demo draws its sky live, on webgl2",
 			"seconds": 440,
-			"reason": "The software GPU's time for these cases depends on the CI machine: 1 to 8 minutes across five runs. Two in one shard ran past the job's limit, so the split counts the slow machine's time."
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the water demo draws its sky live, on webgpu",
+			"seconds": 440,
+			"reason": "The software GPU allows 570 s for a sky frame: 9 to 126 s normally, 1.6 min in #898 and 9.5 min in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on compat",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on webgl2",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on webgpu",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
 		}
 	]
 }
