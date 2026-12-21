@@ -14,6 +14,7 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 - An error names the module's own file, line and column.
 - A module declares no uniforms, storage buffers, textures or samplers. The compiler refuses each one at its line in the module's file.
 - A module declares no private variables. The compiler refuses each one at its line in the module's file.
+- A custom effect may declare private variables of its own. In a joined shader, each copy of the effect starts from their first values, as in a pass of its own. The run function that the chain calls for each copy sets them first.
 - Custom effects that share a module, call the engine's functions of one name, or set different `#define` values join into one shader on both GPU paths. This also holds when a shared function takes, returns or holds a struct, or has a loop. It holds too where the names of two functions' variables met before, such as `blur`'s `h_size` beside `blur_h`'s `size`.
 - A custom tone curve can share a function with the effects that fold with it into the final pass. The function can come from a project module or from the engine's library. The final pass then holds one copy of it on both GPU paths.
 - The tests join the pieces into the engine's built hosts with the engine's own joiner, which Bun runs. They validate the joined WGSL with naga. No GLSL compiler runs in the tests, so for WebGL2 they check that each function is defined once and before its calls. They also check that each call has the function's number of parameters.
@@ -32,14 +33,17 @@ Each WGSL of a project compiled alone, and `#import` reached only the engine's l
 | Files whose bytes differ after the GLSL of pieces counts its made names in each function | not applicable | 0 |
 | Files whose bytes differ after a curve writes only the items that the effects do not hold | not applicable | 0 |
 | Files whose bytes differ after each variable's name ends with letters that its function's name sets | not applicable | 2 |
+| Files whose bytes differ after each copy of an effect sets its private variables first | not applicable | 0 |
 
 How the data was produced: `bun tools/shaders.ts` wrote the set at the branch's base and on the branch. The compiler program differs between the two, so the second run compiled all 106 entries again and reused none. A SHA-256 of each file in `packages/engine/src/generated` was compared by name.
 
 The next three rows compare the set before and after each later change, in the same way. No file of the set holds a joined piece, so no such change can reach it. The third of them is in the engine's joiner, which runs only in the browser. The build said that the set was up to date.
 
-The last row compares the set at ebea15483 with the set after the change of variable names. That build compiled all 106 entries again. The two files that differ hold the hosts of joined effects for both GPU paths: `shaders-effect-groups-wgsl.js` and `shaders-effect-groups-glsl.js`. They are builds for joined effects, so their variables take the new names.
+The row of the variables' names compares the set at ebea15483 with the set after the change of variable names. That build compiled all 106 entries again. The two files that differ hold the hosts of joined effects for both GPU paths: `shaders-effect-groups-wgsl.js` and `shaders-effect-groups-glsl.js`. They are builds for joined effects, so their variables take the new names.
 
 Each file holds the same tokens in the same order as before. Each token that differs is a variable's name, which now ends with the letters, so the shaders do the same work. The WGSL file grew from 30,920 to 30,993 bytes, and the GLSL file from 34,052 to 34,220 bytes. The other 7,902 files are byte-identical.
+
+The last row compares the set at 11da30d44 with the set after the change of the effects' run functions. That build compiled all 106 entries again and reused none. No file of the set holds an effect's piece, so all 7,904 files are byte-identical.
 
 ## Look
 
@@ -107,6 +111,26 @@ The refusal is the simplest of three correct ways. The other two were rejected:
 
 A module can still declare `var<workgroup>` variables, which take no binding. Only compute shaders use them, and those join nothing.
 
+An effect's own WGSL may declare private variables, as it could before modules. Two copies of one effect in a group or a fold have one prefix and equal items. Two effects with equal WGSL from two files do too.
+
+The join writes their items once, so it also writes the effect's private variables once. Each copy then started from the values that the copy before it left.
+
+A WGSL cannot be both an effect and a tone curve: the compiler refuses one that declares both functions. A module declares no private variables. So a curve shares no private variable with an effect, and only copies of one effect can share one.
+
+So the run function of each effect's piece, which the chain calls for each copy, first sets each private variable of the effect. It sets the variable to its first value, or to its type's zero value when it has none. The preprocessor lines that select a declaration also select its line in the run.
+
+Each host calls the chain once for each pixel. So each copy starts where a pass of its own starts, and the copies still join.
+
+Three other ways were rejected:
+
+- A copy of each variable for each copy of the effect. Each function that reads the variable, and each function that calls one of those, would need a copy too. The joiner would have to rename them all at run time.
+- No join for a group that holds two copies of such an effect. The build would have to mark such effects, and the engine's plan of groups would have to compare their pieces. The copies would then draw a pass each.
+- A refusal, as for a module. Effects that keep a value across their own functions work today, and a refusal would break them.
+
+A join test puts two copies of one effect into both hosts on both GPU paths. The effect has four private variables: one without a first value, one with an inferred type, an array, and one that a `#define` selects.
+
+The test checks that the joined shader holds each variable once. It also checks that the run sets each variable to its first value before it calls the effect. naga validates each joined WGSL. Without the change, the test fails on each GPU path.
+
 A page may need a new load of a module to take new WGSL. The plugin then gives the update to Vite, as it does for a file that reaches no module. Vite reloads the page, or a project's own `import.meta.hot.accept` handler takes the new module.
 
 Only a file whose module failed to load gets its reload from the plugin, once its WGSL compiles. Vite passes no update through a module whose first load failed, because no page ran it. Without the plugin's reload, such a page would not reload.
@@ -135,7 +159,7 @@ No demo shows the option. The website builds the demos from this repository with
 
 The demos' shared WGSL also does not fit a module. The wet surface block samples the material's mirror texture and reads the camera. Its canonical copy is in the weather add-on, whose WGSL cannot import a project module. The copies of Creek's cloud light and of Night town's lot functions read the material's uniforms, which a module cannot declare.
 
-The guide's example and the plugin's tests show the option in place of a demo.
+The guide's example and the plugin's tests show the option in place of a demo. The owner accepted these reasons for no demo.
 
 Options rejected:
 
@@ -148,7 +172,7 @@ Options rejected:
 ## Consequences
 
 - `crates/null3d-shaders/src/library.rs` reads the project's modules, and `ShaderSource`, `MaterialSource`, `EffectSource` and `SkyLayerSource` take them. `Compiler::check_modules` checks the list, and `crates/null3d-shaders-wasm` exports it.
-- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece.
+- `crates/null3d-shaders/src/names.rs` names the items of joined pieces, and ties each variable's name to its function. The crate's `effect.rs` gives each piece build the names of its host's build. Its `pieces.rs` numbers the GLSL writer's own names in each function of a piece. It also starts each effect's run with lines that set the effect's private variables to their first values.
 - The crate's join tests (`tests/pieces.rs`) run the engine's joiner, so CI's Rust test jobs install Bun.
 - `packages/engine/src/gpu/effect-joiner.ts` writes each item that a tone curve shares with the effects once, before the final pass's chain.
 - `packages/vite-plugin/src/wgsl-modules.ts` reads the files and finds what each WGSL reaches. `shader-list.ts` holds the option, and `index.ts` updates the pages after an edit of a module.

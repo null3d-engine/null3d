@@ -457,7 +457,11 @@ impl Compiler {
         let own = if curve {
             pieces::prefixed(&effect.source, &prefix)
         } else {
-            let glued = format!("{}{}", effect.source, pieces::effect_glue(piece_loader));
+            let glued = format!(
+                "{}{}",
+                effect.source,
+                pieces::effect_glue(&effect.source, piece_loader)
+            );
             pieces::prefixed(&glued, &prefix)
         };
         let added = format!("{own}{}", pieces::hook_call(&prefix, curve));

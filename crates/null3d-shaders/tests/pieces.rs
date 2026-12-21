@@ -828,6 +828,138 @@ fn an_effect_and_a_curve_that_share_an_engine_function_fold_with_one_copy() {
     assert!(wgsl.contains("toneCurve(color))") && glsl.contains("toneCurve(color)"));
 }
 
+/// An effect that keeps private variables, with and without first values, one of them a helper's
+/// and one that a define selects. Each call changes them, so a copy that started from the values
+/// that the copy before it left would draw another picture than in a pass of its own.
+const COUNTER: &str = "#define GRAIN
+var<private> calls: f32;
+var<private> tint = vec3f(0.5, 0.25, 1.0);
+var<private> weights: array<f32, 2> = array<f32, 2>(0.75, 0.25);
+#ifdef GRAIN
+var<private> grain = 0.125;
+#else
+var<private> smooth_grain = 0.0625;
+#endif
+
+fn counted() -> f32 {
+    calls += 1.0;
+    return calls;
+}
+
+fn effect(input: EffectInput) -> vec4f {
+    tint *= 0.5;
+    weights[0] = weights[1];
+    grain += 0.25;
+    return vec4f(input.color.rgb * tint * counted() * weights[0] * grain, input.color.a);
+}
+";
+
+/// The private variables of a piece's items in joined WGSL or GLSL, without the effect's uniforms,
+/// each with the value that it starts from: its name and the text of its first value.
+fn private_variables(text: &str, prefix: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let declared = match line.strip_prefix("var<private> ") {
+                Some(rest) => rest,
+                // naga's GLSL writes a private variable as a global with its type first.
+                None if !line.starts_with(char::is_whitespace) && !line.starts_with("const ") => {
+                    line.split_once(' ')?.1
+                }
+                None => return None,
+            };
+            let declared = declared.strip_suffix(';')?;
+            let (head, value) = match declared.split_once(" = ") {
+                Some((head, value)) => (head, value.to_owned()),
+                // A WGSL variable without a first value starts from its type's zero value.
+                None => {
+                    let (_, ty) = declared.split_once(": ")?;
+                    (declared, format!("{ty}()"))
+                }
+            };
+            let name = head
+                .split([':', '['])
+                .next()
+                .unwrap_or(head)
+                .trim()
+                .to_owned();
+            (name.starts_with(prefix) && !name.ends_with("_uniforms")).then_some((name, value))
+        })
+        .collect()
+}
+
+/// The lines of the function that a joined WGSL or GLSL shader defines under a name that ends with
+/// `tail`, from its head to its closing brace.
+fn function_lines<'a>(text: &'a str, tail: &str) -> Vec<&'a str> {
+    let mut lines = text.lines().skip_while(|line| {
+        let name = line
+            .strip_prefix("fn ")
+            .and_then(|rest| rest.split('(').next())
+            .or_else(|| glsl_function(line));
+        !name.is_some_and(|name| name.ends_with(tail))
+    });
+    let mut body: Vec<&str> = Vec::new();
+    for line in lines.by_ref() {
+        body.push(line);
+        if line.starts_with('}') {
+            break;
+        }
+    }
+    body
+}
+
+/// Two copies of one effect in a join call one run function, and the joined shader holds the
+/// effect's private variables once. Each copy's run sets each variable to its first value before
+/// it calls the effect, so each copy starts where a pass of its own starts, on both paths and in
+/// both hosts.
+#[test]
+fn each_copy_of_an_effect_starts_from_the_first_values_of_its_private_variables() {
+    let counter = compile(COUNTER);
+    assert!(counter.joins, "the counter reads only its own pixel");
+    let run = &counter.pieces.group["webgpu"].wgsl.as_ref().unwrap().run;
+    let prefix = run.trim_end_matches("effect_piece_main");
+    let effect_call = format!("{prefix}effect(");
+    for host in ["effect_group", "final_effects"] {
+        for text in join(host, &[&counter, &counter], None) {
+            let variables = private_variables(&text, prefix);
+            let mut names: Vec<&str> = variables
+                .iter()
+                .map(|(name, _)| name.strip_prefix(prefix).unwrap())
+                .collect();
+            names.sort_unstable();
+            assert_eq!(
+                names,
+                ["calls", "grain", "tint", "weights"],
+                "{host}: each private variable once, the one that the define leaves out not at all\n{text}"
+            );
+            let body = function_lines(&text, "effect_piece_main");
+            let calls = body
+                .iter()
+                .position(|line| line.contains(&effect_call))
+                .unwrap_or_else(|| panic!("{host}: the run calls the effect\n{text}"));
+            // The WebGL2 build fills an array's value one element at a time in a temporary array
+            // first (`glsl.rs`), so there the run sets the array to that temporary.
+            let glsl = !text.contains("var<private> ");
+            for (name, value) in &variables {
+                let reset = if glsl && value.contains("](") {
+                    format!("    {name} = ")
+                } else {
+                    format!("    {name} = {value};")
+                };
+                assert!(
+                    body[..calls].iter().any(|line| line.starts_with(&reset)),
+                    "{host}: the run sets `{name}` to {value} before it calls the effect\n{}",
+                    body.join("\n")
+                );
+            }
+            assert_eq!(
+                text.matches(&format!("{run}(")).count(),
+                3,
+                "{host}: one run, which both copies call\n{text}"
+            );
+        }
+    }
+}
+
 /// The hosts' chains take the input's members, in the order the structure declares them, because
 /// the WebGL2 build flattens the structure away (`flatten.rs`). The engine's joiner writes the
 /// same members in the same order (`GLSL_INPUT` in `packages/engine/src/gpu/effect-joiner.ts`),

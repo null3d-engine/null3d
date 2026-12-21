@@ -160,20 +160,114 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
     text
 }
 
-/// The WGSL that a piece's build adds after an effect's own: its loader, which reads the block at
-/// a slot, the private global that holds its uniforms, and the run function that fills them and
+/// The WGSL that a piece's build adds after an effect's own `source`: its loader, which reads the
+/// block at a slot, the private global that holds its uniforms, and the run function. The run sets
+/// each private variable of the effect to the value that it starts from, fills the uniforms and
 /// calls the effect. The build gives all of it the effect's prefix.
-pub(crate) fn effect_glue(piece_loader: Option<&str>) -> String {
+pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> String {
+    let resets = private_resets(source);
     match piece_loader {
         Some(loader) => format!(
-            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
+            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{resets}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
             struct_name = uniforms::STRUCT,
             load = uniforms::EFFECT_PIECE_LOADER,
         ),
         None => format!(
-            "\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n    return effect(input);\n}}\n"
+            "\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{resets}    return effect(input);\n}}\n"
         ),
     }
+}
+
+/// WGSL lines that set each private variable that an effect's `source` declares to the value that
+/// it starts from: its first value, or else its type's zero value. The copies of one effect in a
+/// join share its items, its private variables among them, so each copy's run starts with these
+/// lines, and each copy then starts where a pass of its own starts. The preprocessor's lines that
+/// select a declaration select its line too.
+fn private_resets(source: &str) -> String {
+    let tokens = crate::scan::tokenize(source);
+    let mut conditions = conditional_lines(source).peekable();
+    // The preprocessor's open blocks, each with its lines so far: the line that opens it, and the
+    // line that starts each other branch.
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    let mut resets = String::new();
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.text {
+            "{" | "(" | "[" => depth += 1,
+            "}" | ")" | "]" => depth = depth.saturating_sub(1),
+            "var" if depth == 0 => {
+                let Some((name, value)) = private_start(source, &tokens[index..]) else {
+                    continue;
+                };
+                while let Some((_, line)) = conditions.next_if(|(at, _)| *at < token.start) {
+                    if line.starts_with("#endif") {
+                        blocks.pop();
+                    } else if line.starts_with("#else") {
+                        if let Some(block) = blocks.last_mut() {
+                            block.push(line);
+                        }
+                    } else {
+                        blocks.push(vec![line]);
+                    }
+                }
+                for line in blocks.iter().flatten() {
+                    resets.push_str(line);
+                    resets.push('\n');
+                }
+                resets.push_str(&format!("    {name} = {value};\n"));
+                for _ in &blocks {
+                    resets.push_str("#endif\n");
+                }
+            }
+            _ => {}
+        }
+    }
+    resets
+}
+
+/// The preprocessor's lines of `source` that open a conditional block, start another branch of
+/// one or close one, each with the place where it starts.
+fn conditional_lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
+    source
+        .split_inclusive('\n')
+        .scan(0, |at, line| {
+            let start = *at;
+            *at += line.len();
+            Some((start, line.trim()))
+        })
+        .filter(|(_, line)| {
+            ["#if", "#else", "#endif"]
+                .iter()
+                .any(|start| line.starts_with(start))
+        })
+}
+
+/// The name of the private variable that `tokens` declare from their first, `var`, and the WGSL
+/// of the value that it starts from. `None` for a declaration of another address space, and for
+/// one that gives neither a type nor a first value.
+fn private_start<'a>(source: &'a str, tokens: &[Token<'a>]) -> Option<(&'a str, String)> {
+    let [_, open, space, close, name, ..] = tokens else {
+        return None;
+    };
+    if open.text != "<" || space.text != "private" || close.text != ">" || name.kind != Kind::Ident
+    {
+        return None;
+    }
+    let end = tokens.iter().position(|t| t.text == ";")?;
+    let rest = &tokens[5..end];
+    let semicolon = tokens[end].start;
+    // The `=` before the first value, which ends a token such as `>=` after a type's `>`.
+    let equals = rest
+        .iter()
+        .find(|t| matches!(t.text, "=" | ">=" | ">>="))
+        .map(|t| t.start + t.text.len() - 1);
+    let typed = rest.first().is_some_and(|t| t.text == ":");
+    let value = match equals {
+        Some(at) => source[at + 1..semicolon].trim().to_owned(),
+        None if typed => format!("{}()", source[rest[0].start + 1..semicolon].trim()),
+        None => return None,
+    };
+    Some((name.text, value))
 }
 
 /// The WGSL that calls a piece from its host's hook, which a piece's build adds last, without the
@@ -486,9 +580,12 @@ fn effect(input: EffectInput) -> vec4f {
 
     #[test]
     fn the_glue_and_the_effect_share_one_prefix() {
-        let glue = effect_glue(Some(
-            "fn load_effect_piece_uniforms(slot: u32) -> Uniforms {\n    var u: Uniforms;\n    return u;\n}\n",
-        ));
+        let glue = effect_glue(
+            "",
+            Some(
+                "fn load_effect_piece_uniforms(slot: u32) -> Uniforms {\n    var u: Uniforms;\n    return u;\n}\n",
+            ),
+        );
         let source = format!(
             "struct Uniforms {{ gain: f32 }}\nfn effect(input: EffectInput) -> vec4f {{ return input.color * uniforms.gain; }}\n{glue}"
         );
@@ -498,6 +595,50 @@ fn effect(input: EffectInput) -> vec4f {
         assert!(renamed.contains("return fx2_effect(input);"));
         assert!(renamed.contains("input.color * fx2_uniforms.gain"));
         assert!(renamed.contains("fn fx2_effect_piece_main(input: EffectInput, slot: u32)"));
+    }
+
+    #[test]
+    fn the_run_starts_each_private_variable_where_a_pass_of_its_own_starts() {
+        let source = "var<private> calls: f32;
+var<private> tint = vec3f(0.5, 0.25, 1.0);
+var<private> m: mat2x2<f32>= mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
+@group(1) @binding(0) var<uniform> shared_block: vec4f;
+#ifdef A
+#ifndef B
+var<private> a: i32 = 2;
+#else
+var<private> b: array<f32, 2>;
+#endif
+#endif
+fn effect(input: EffectInput) -> vec4f {
+    var local = 1.0;
+    return input.color * local;
+}
+";
+        assert_eq!(
+            private_resets(source),
+            "    calls = f32();
+    tint = vec3f(0.5, 0.25, 1.0);
+    m = mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
+#ifdef A
+#ifndef B
+    a = 2;
+#endif
+#endif
+#ifdef A
+#ifndef B
+#else
+    b = array<f32, 2>();
+#endif
+#endif
+"
+        );
+        let glue = effect_glue(source, None);
+        assert!(glue.contains("vec4f {\n    calls = f32();\n"), "{glue}");
+        assert!(
+            glue.contains("#endif\n    return effect(input);\n}"),
+            "{glue}"
+        );
     }
 
     #[test]
