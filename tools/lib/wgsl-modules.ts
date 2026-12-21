@@ -25,12 +25,14 @@ import {
 } from '../../packages/vite-plugin/src/shader-cache';
 import type { ShaderCompiler } from '../../packages/vite-plugin/src/shader-compiler';
 import {
+	compileKind,
 	compileLiteral,
 	compileWgslFile,
 	findTaggedWgsl,
 	WGSL_TAG,
 } from '../../packages/vite-plugin/src/wgsl';
 import { hashFiles, hashOf } from './build-cache';
+import { parsePartSpec, partShare, type WorkItem } from './part-share';
 import { filesBelow } from './walk';
 
 /** The folders whose modules hold the repository's own WGSL: the test sketches and the demos. */
@@ -44,6 +46,9 @@ const SERVED_FOLDERS = [...WGSL_FOLDERS, 'bench/pages', 'packages'];
 
 /** Folders below those that no page loads its WGSL from: built copies and generated modules. */
 const NOT_SERVED = ['dist', 'generated'];
+
+/** The cost of compiling WGSL that is no custom material, where a custom material counts 1. */
+const OTHER_WEIGHT = 0.1;
 
 /** A test of the repository's own, which no page loads. */
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -67,9 +72,40 @@ function modulesBelow(root: string, folders: readonly string[]): string[] {
 	return files.sort();
 }
 
-/** The packing test's modules: those of the test pages, the fixtures and the demos. */
-export function wgslModules(root: string): string[] {
-	return modulesBelow(root, WGSL_FOLDERS);
+/** The WGSL that a module compiles: a `.wgsl` file's text, or each tagged literal of a script. */
+function wgslOf(root: string, path: string): string[] {
+	const code = readFileSync(join(root, path), 'utf8');
+	return path.endsWith('.wgsl')
+		? [code]
+		: findTaggedWgsl(code, path).flatMap(({ source, substitution }) =>
+				substitution === null ? [source] : [],
+			);
+}
+
+/**
+ * The packing test's modules: those of the test pages, the fixtures and the demos. A module's
+ * weight is the cost of its compile, where a custom material counts 1: it builds into every variant
+ * of the engine's standard material, and any other WGSL into a few builds of its own.
+ */
+export function wgslModules(root: string): WorkItem[] {
+	return modulesBelow(root, WGSL_FOLDERS).map((name) => ({
+		name,
+		weight: wgslOf(root, name).reduce(
+			(sum, source) => sum + (compileKind(source) === 'material' ? 1 : OTHER_WEIGHT),
+			0,
+		),
+	}));
+}
+
+/**
+ * The names of the modules of part `k` of `n`, from a share written `k/n`, in their order, or of
+ * every module without a share. The parts take about equal time to compile.
+ */
+export function moduleShare(modules: readonly WorkItem[], share?: string): string[] {
+	const names = modules.map(({ name }) => name);
+	if (!share) return names;
+	const part = partShare(modules, parsePartSpec(share));
+	return names.filter((name) => part.has(name));
 }
 
 /** Every module whose WGSL the dev server compiles for the test pages. */
@@ -81,16 +117,10 @@ export function servedWgslModules(root: string): string[] {
  * The items of part `k` of `n`, from a share written `k/n`: every n-th item from the k-th, so the
  * parts split the items evenly by count. Without a share, every item.
  */
-export function moduleShare<T>(items: readonly T[], share?: string): T[] {
+function evenShare<T>(items: readonly T[], share?: string): T[] {
 	if (!share) return [...items];
-	const match = /^(\d+)\/(\d+)$/.exec(share);
-	const part = Number(match?.[1]);
-	const parts = Number(match?.[2]);
-	if (!match || part < 1 || part > parts)
-		throw new Error(
-			`a share of the modules is k/n with k from 1 to n, such as 1/4, not '${share}'`,
-		);
-	return items.filter((_, i) => i % parts === part - 1);
+	const { index, count } = parsePartSpec(share);
+	return items.filter((_, i) => i % count === index - 1);
 }
 
 /**
@@ -152,7 +182,7 @@ export async function compileServed(
 	const compiler = new ShaderCache(() => root, new ShaderCache(() => earlier, pool, { version }), {
 		version,
 	});
-	const compiles = moduleShare(servedCompiles(root), share);
+	const compiles = evenShare(servedCompiles(root), share);
 	try {
 		await Promise.all(compiles.map((compile) => compile(compiler)));
 	} finally {

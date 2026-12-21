@@ -351,6 +351,11 @@ function planOf(path: string, source: string, hint: string, glsl: boolean): Comp
 	return { kind: 'shader', pipelines: shape.pipelines, variants, builds: Object.keys(variants) };
 }
 
+/** What a compile of a project's WGSL of `source` builds, or `problem` for WGSL that builds nothing. */
+export function compileKind(source: string): CompilePlan['kind'] {
+	return planOf('', source, '', true).kind;
+}
+
 /** An effect's or a tone curve's compile as the result of compiling WGSL from a project. */
 function effectOutcome(result: EffectResult, glsl: boolean): WgslCompile {
 	// Effects and tone curves build for the paths that the compile ships.
