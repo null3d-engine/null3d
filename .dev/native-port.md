@@ -1407,7 +1407,7 @@ log. The production runner starts from it, and reads one result format from ever
 | Pixel 9 | Mali | Every milestone |
 | Galaxy S25 | Adreno | Every milestone from A2 |
 | Galaxy S20 with Android 10 | Mali or Adreno, by region | A1 for the start only. It is too old for a release by the [age rule](decisions/D-482-native-release-devices.md#phones-that-are-too-old) |
-| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. A5 stays open until it has run. Until then the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
+| Oppo A96 with Android 11 | Adreno 610 | A5, as the oldest real phone. It is on TestMu AI. Its small scene passed on 20 December; the pass list has not run. Until it runs, the Moto G71 5G with Android 11 on BrowserStack is an extra check of the system, outside the count. Android 10 is checked on the emulator only |
 | Pixel 10 | PowerVR | A5, as a wider check |
 | Galaxy Tab A9 Plus | Adreno 619, 4 GB of memory | A5, as the low end |
 
@@ -1695,6 +1695,74 @@ run, which it must refuse.
 
 iOS follows when Android is complete, with the same rule and the same pass list. App Automate already
 lists iPhones and iPads of many ages. Android and iOS are the only platforms in this work.
+
+### Phones that are too weak for a game
+
+The app shows "This device is not powerful enough for this game." when a game names itself too heavy
+for the device. The game calls `Null3dSceneView.showTooHeavy()` when its lightest form still fails
+the engine's measurement. The owner ruled that Creek need not run on phones with an Adreno 610, 619
+or 642L GPU ([D-482](decisions/D-482-native-release-devices.md)). null3D supports those phones with
+lighter scenes.
+
+On 20 December the live app ran the small CI sketch on six of those phones, on the WebGPU path, one
+start each. The app drew a picture on all six. The start passed on five; the Huawei Nova 11 SE took
+10,546 ms against the 10,000 ms limit.
+
+| Phone | Android | GPU | Where | First picture | Picture | Start line |
+| --- | --- | --- | --- | ---: | --- | --- |
+| Oppo A96 | 11 | Adreno 610 | TestMu AI | 8,672 ms | passed, 0.003% of pixels, mean 0.288 | passed |
+| Vivo T1 5G | 12 | Adreno 619 | TestMu AI | 7,531 ms | passed, 0.002%, mean 0.036 | passed |
+| HONOR X9a 5G | 13 | Adreno 619 | TestMu AI | 6,819 ms | passed, 0.002%, mean 0.036 | passed |
+| OnePlus Nord CE 3 | 14 | Adreno 642L | TestMu AI | 4,148 ms | passed, 0.002%, mean 0.036 | passed |
+| Galaxy Tab A9+ | 14 | Adreno 619 | BrowserStack | 7,949 ms | passed, 0.002%, mean 0.036 | passed |
+| Huawei Nova 11 SE | 12 | Adreno 610 | BrowserStack | 10,546 ms | passed, 0.003%, mean 0.288 | failed |
+
+The picture limits are those of [a phone with no reference](#a-phone-with-no-reference), against the
+Pixel 9's picture. One start for each phone gives no repeat, and these rows say nothing about a game.
+
+Creek at Low ran on the same GPU families in the live app on 20 December. Almost every figure rests
+on one start. The table here holds 16:9 pictures from the app:
+
+| Phone | Drawn pixels | Expected | Seen | GPU time of a picture |
+| --- | --- | --- | --- | --- |
+| Oppo A96 (610) | 320 x 180 | kept | kept, 167 s | 2,183 ms, 2,013 to 2,272 of 3 readings |
+| Oppo A96 (610) | 384 x 216 | no statement | lost 6 times in 340 s | none |
+| Vivo T1 5G (619) | 528 x 297 | kept, about 1,885 ms | lost 2 times in 144 s, first after 30 pictures | none |
+| Vivo T1 5G (619) | 595 x 335 | lost, about 2,285 ms | lost 8 times in 334 s | none |
+| HONOR X9a 5G (619) | 528 x 297 | kept, about 1,885 ms | lost 5 times in 333 s | none |
+| HONOR X9a 5G (619) | 595 x 335 | lost, about 2,285 ms | lost 8 times in 339 s | none |
+| OnePlus Nord CE 3 (642L) | 768 x 432 | kept, about 1,430 ms | kept, 145 s | 1,334 ms, 1,288 to 1,374 of 4 readings |
+
+The largest size that held at Low was 320 x 180 on the Oppo A96. On the Vivo T1 5G and the HONOR
+X9a 5G it was 480 x 270. On the OnePlus Nord CE 3 it was 768 x 432. One start ran for each size.
+
+Creek whole and in pieces ran from 20:10 to 20:57 on 20 December. The owner ended the series at
+20:51. So the Vivo T1 5G has no whole run here, and no row has the repeats that a verdict needs.
+
+These runs drew the phone's own upright screen at commit `fa7b45d9b2e1`. Their pixel counts must
+not stand beside the 16:9 table above. A start can lose the GPU several times, because the app
+starts again after a loss.
+
+| Phone | Drawn pixels | Form | Starts | Seconds | GPU lost | Longest piece |
+| --- | --- | --- | --- | --- | --- | --- |
+| Galaxy Tab A9+ (619) | 420 x 635 | whole | 1 | 420 | 0 | |
+| Galaxy Tab A9+ (619) | 420 x 635 | 8 strips | 2 | 420 and about 160 | 0 | 1,229 and 1,266 ms |
+| Galaxy Tab A9+ (619) | 744 x 1123 | whole | 2 | 180 each | 4 and 4 | |
+| Galaxy Tab A9+ (619) | 744 x 1123 | each pass alone | 1 | 80 | 2, then the app ended | 2,030 ms |
+| Galaxy Tab A9+ (619) | 744 x 1123 | 8 strips | 1 | 80 | 2, then the app ended | one of 3,292 ms lived |
+| Galaxy Tab A9+ (619) | 1200 x 1812 | 8 strips | 1 | 75 | 2, then the app ended | 2,024 ms |
+| Oppo A96 (610) | 216 x 433 | whole | 2 | 190 each | 0 | |
+| Oppo A96 (610) | 216 x 433 | 8 strips | 1 | 190 | 0 | no plants on screen yet |
+| Oppo A96 (610) | 243 x 487 | whole | 1 | 300 | 0 | |
+| Oppo A96 (610) | 270 x 541 | whole | 2 | 300 and 420 | 5 and 1 | |
+| Oppo A96 (610) | 540 x 1081 | 8 strips | 1 | 180 | 4 | |
+
+Strips keep each piece short, but 8 strips do not save a picture of 744 x 1123 on an Adreno 619.
+One strip holds most of the plants there. No size ran both ways with a different result.
+
+[Tested devices](../docs/concepts/tested-devices.md) lists the five phones that passed the app's
+small check, under the native app. Its app rows hold only that check of the engine. They do not say
+that a game such as Creek runs on those phones.
 
 ### What CI draws
 
