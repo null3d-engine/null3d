@@ -132,7 +132,9 @@ import {
 	SHADING_CUSTOM_ROW_VALUES,
 	SHADING_CUSTOM_TEXTURE_SHIFT,
 	SHADING_CUSTOM_TRANSMISSION,
+	SHADING_LINE,
 	SHADING_LIT,
+	SHADING_SPRITE,
 	SHADING_TEXCOORDS,
 	SHADING_UNLIT,
 	SHADING_UNLIT_MAP,
@@ -157,10 +159,11 @@ import {
 } from '../generated/gpu';
 import type { ShaderVariants } from '../generated/shaders';
 import { linearToSrgb } from '../math/color';
+import { F32_LIMIT, fitsF32 } from '../math/hex';
 import type { CustomShader } from '../shared/images';
 import { planEnded, planStarted, planTurn } from '../shared/task-pending';
 import type { WgslUpdate } from '../shared/wgsl-updates';
-import { type ColorInput, linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, type ColorInput, linearColor, writeHexColor, writeLinearColor } from './color';
 import type { SceneInput } from './features';
 import type { PiecesData } from './gltf-parse';
 import type { LevelsTaskOutput, TaskLevel } from './levels-task';
@@ -2030,7 +2033,8 @@ export type Blending = 'normal' | 'additive' | 'multiply' | 'weighted';
 export interface DepthBias {
 	/**
 	 * Steps of the depth buffer's smallest difference. A fraction rounds to the nearest whole
-	 * number, as WebGPU takes it. The default is 0.
+	 * number, as WebGPU takes it. WebGPU takes a 32-bit whole number, so a constant past that range
+	 * moves the surface as far as the end of the range does. The default is 0.
 	 */
 	constant?: number;
 	/**
@@ -2050,8 +2054,8 @@ export interface StandardValues extends MaterialOptions {
 	/** How rough the surface is, from 0 (a mirror) to 1 (fully matte). The default is 1. */
 	roughness?: number;
 	/**
-	 * The color the surface gives off without any light, in the forms that `color` takes. The
-	 * default is black, which gives off nothing.
+	 * The color the surface gives off without any light, in the forms that `color` takes. Its linear
+	 * components run from 0 to 65504. The default is black, which gives off nothing.
 	 */
 	emissive?: ColorInput;
 	/** The factor of the emissive color: 0 or more. The default is 1. */
@@ -2572,6 +2576,11 @@ export interface StandardOptions extends StandardBaseOptions, StandardMaps {}
  * @category api/materials
  */
 export interface UnlitValues extends MaterialOptions {
+	/**
+	 * The color that the surface shows whatever the lights: a hex string or a number in sRGB, or
+	 * three linear components from 0 to 65504. Above 1, the surface is brighter than white.
+	 */
+	color?: ColorInput;
 	/** Where the map sits on the texture coordinates. The default leaves it as it is. */
 	uvTransform?: UvTransform;
 	/** The map's own transform, where a file gives it one, as it does each of its textures. */
@@ -2891,23 +2900,26 @@ type Ranged =
 	| 'anisotropy'
 	| 'edgeFade';
 
-/** Each value that is a number, and the most it takes, or none above 0. */
+/**
+ * Each value that is a number, and the most it takes: 1, or the most that stays finite as a 32-bit
+ * float for a value with no other upper limit, since the material rows are 32-bit.
+ */
 const RANGED: readonly (readonly [Ranged, number])[] = [
 	['opacity', 1],
 	['alphaCutoff', 1],
 	['metalness', 1],
 	['roughness', 1],
-	['emissiveIntensity', Number.POSITIVE_INFINITY],
-	['aoMapIntensity', Number.POSITIVE_INFINITY],
-	['lightMapIntensity', Number.POSITIVE_INFINITY],
-	['lightMapMinRadiance', Number.POSITIVE_INFINITY],
+	['emissiveIntensity', F32_LIMIT],
+	['aoMapIntensity', F32_LIMIT],
+	['lightMapIntensity', F32_LIMIT],
+	['lightMapMinRadiance', F32_LIMIT],
 	['specularIntensity', 1],
-	['envIntensity', Number.POSITIVE_INFINITY],
+	['envIntensity', F32_LIMIT],
 	['transmission', 1],
-	['thickness', Number.POSITIVE_INFINITY],
-	['dispersion', Number.POSITIVE_INFINITY],
+	['thickness', F32_LIMIT],
+	['dispersion', F32_LIMIT],
 	['diffuseTransmission', 1],
-	['subsurfaceRadius', Number.POSITIVE_INFINITY],
+	['subsurfaceRadius', F32_LIMIT],
 	['clearcoat', 1],
 	['clearcoatRoughness', 1],
 	['sheenRoughness', 1],
@@ -2915,9 +2927,6 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['anisotropy', 1],
 	['edgeFade', 1],
 ];
-
-/** The highest value that each ranged value takes, by its name. */
-const ONE_VALUE_MAX: ReadonlyMap<string, number> = new Map(RANGED);
 
 /** Each whole-number value's name, in `RANGED`'s order, for the development checks. */
 const RANGED_NAMES: readonly string[] = [
@@ -3286,43 +3295,53 @@ function hasLayers(options: StandardOptions): boolean {
 	);
 }
 
-/** Throws E1108 for a pair or a transform with a number that is not finite. */
+/**
+ * Throws, for each number of the scales and the transforms of `values`, E1203 for one that is not
+ * finite and E1108 for one that becomes infinity as a 32-bit float.
+ */
 function checkNumbers(values: AnyValues, call: string): void {
-	const {
-		normalScale,
-		clearcoatNormalScale,
-		uvTransform,
-		bumpScale,
-		displacementScale,
-		displacementBias,
-	} = values;
-	const numbers = [
-		...(normalScale ?? []),
-		...(clearcoatNormalScale ?? []),
-		...(uvTransform?.offset ?? []),
-		...(uvTransform?.repeat ?? []),
-		uvTransform?.rotation ?? 0,
-		bumpScale ?? 0,
-		displacementScale ?? 0,
-		displacementBias ?? 0,
-	];
-	for (const transform of Object.values(values.mapUvTransforms ?? {}))
-		if (transform !== undefined)
-			numbers.push(
-				...(transform.offset ?? []),
-				...(transform.repeat ?? []),
-				transform.rotation ?? 0,
-			);
-	if (!numbers.every(Number.isFinite))
-		throw new EngineError(
-			'E1108',
-			`${call}() got a normalScale, clearcoatNormalScale, uvTransform, mapUvTransforms, bumpScale, displacementScale or displacementBias that is not finite.`,
-		);
+	checkComponents(call, 'normalScale', values.normalScale);
+	checkComponents(call, 'clearcoatNormalScale', values.clearcoatNormalScale);
+	checkTransform(call, 'uvTransform', values.uvTransform);
+	for (const [slot, transform] of Object.entries(values.mapUvTransforms ?? {}))
+		checkTransform(call, `${slot} transform`, transform);
+	for (const name of ['bumpScale', 'displacementScale', 'displacementBias'] as const) {
+		const value = values[name];
+		if (value !== undefined) checkNumber(call, name, value);
+	}
 }
 
 /**
- * Throws E1108 for each number of `values` outside its range, and E1217 for a light map decode
- * that the engine does not know. Call it inside `if (DEV)`.
+ * Throws, for each number of the texture transform `transform`, which messages name `label`, E1203
+ * for one that is not finite and E1108 for one that becomes infinity as a 32-bit float.
+ */
+function checkTransform(call: string, label: string, transform: UvTransform | undefined): void {
+	if (transform === undefined) return;
+	checkComponents(call, `${label} offset`, transform.offset);
+	checkComponents(call, `${label} repeat`, transform.repeat);
+	if (transform.rotation !== undefined) checkNumber(call, `${label} rotation`, transform.rotation);
+}
+
+/**
+ * Throws, for each number of `numbers`, a pair or a scale of the material value `label`, E1203 for
+ * one that is not finite and E1108 for a finite one outside `least` to `most`.
+ */
+function checkComponents(
+	call: string,
+	label: string,
+	numbers: readonly number[] | undefined,
+	least?: number,
+	most?: number,
+): void {
+	if (numbers === undefined) return;
+	for (let k = 0; k < numbers.length; k++)
+		checkNumber(call, label, numbers[k] as number, least, most);
+}
+
+/**
+ * Throws, for the numbers of `values`, E1203 for one that is not finite and E1108 for a finite one
+ * outside its range, and E1217 for a light map decode that the engine does not know. Call it
+ * inside `if (DEV)`.
  */
 function checkValues(values: AnyValues, call: string): void {
 	checkNumbers(values, call);
@@ -3337,7 +3356,8 @@ function checkValues(values: AnyValues, call: string): void {
 		['lightMapRepeat', values.lightMapRepeat],
 	] as const) {
 		if (pair === undefined) continue;
-		if (!(pair.length === 2 && pair.every(Number.isFinite)))
+		checkComponents(call, name, pair);
+		if (pair.length !== 2)
 			throw new EngineError(
 				'E1108',
 				`${call}() got the ${name} ${JSON.stringify(pair)}; it takes two finite numbers.`,
@@ -3349,66 +3369,81 @@ function checkValues(values: AnyValues, call: string): void {
 		iridescenceThicknessRange?: readonly [number, number];
 		anisotropyRotation?: number;
 	};
-	if (
-		iridescenceIor !== undefined &&
-		!(iridescenceIor >= 1 && iridescenceIor < Number.POSITIVE_INFINITY)
-	)
-		throw new EngineError(
-			'E1108',
-			`${call}() got the iridescenceIor ${iridescenceIor}; it takes a finite 1 or more.`,
-		);
-	if (
-		iridescenceThicknessRange !== undefined &&
-		!(
-			iridescenceThicknessRange.length === 2 &&
-			iridescenceThicknessRange[0] >= 0 &&
-			iridescenceThicknessRange[0] <= iridescenceThicknessRange[1] &&
-			Number.isFinite(iridescenceThicknessRange[1])
+	if (iridescenceIor !== undefined)
+		checkNumber(call, 'iridescenceIor', iridescenceIor, 1, F32_LIMIT);
+	if (iridescenceThicknessRange !== undefined) {
+		checkComponents(call, 'iridescenceThicknessRange', iridescenceThicknessRange, 0);
+		if (
+			!(
+				iridescenceThicknessRange.length === 2 &&
+				iridescenceThicknessRange[0] <= iridescenceThicknessRange[1]
+			)
 		)
-	)
-		throw new EngineError(
-			'E1108',
-			`${call}() got the iridescenceThicknessRange ${JSON.stringify(iridescenceThicknessRange)}; it takes two thicknesses in nanometers, the first no larger than the second.`,
-		);
-	if (anisotropyRotation !== undefined && !Number.isFinite(anisotropyRotation))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the anisotropyRotation ${anisotropyRotation}; it takes a finite number of radians.`,
-		);
-	if (
-		angleFade !== undefined &&
-		!(
-			angleFade.length === 2 &&
-			angleFade[0] >= 0 &&
-			angleFade[0] <= angleFade[1] &&
-			angleFade[1] <= Math.PI
-		)
-	)
-		throw new EngineError(
-			'E1108',
-			`${call}() got the angleFade ${JSON.stringify(angleFade)}; it takes two angles from 0 to π, the first no larger than the second.`,
-		);
-	if (ior !== undefined && !(ior >= 1 && ior < Number.POSITIVE_INFINITY))
-		throw new EngineError('E1108', `${call}() got the ior ${ior}; it takes a finite 1 or more.`);
-	if (distance !== undefined && !(distance > 0))
-		throw new EngineError(
-			'E1108',
-			`${call}() got the attenuationDistance ${distance}; it takes more than 0, or Infinity.`,
-		);
+			throw new EngineError(
+				'E1108',
+				`${call}() got the iridescenceThicknessRange ${JSON.stringify(iridescenceThicknessRange)}; it takes two thicknesses in nanometers, the first no larger than the second.`,
+			);
+	}
+	if (anisotropyRotation !== undefined) checkNumber(call, 'anisotropyRotation', anisotropyRotation);
+	if (angleFade !== undefined) {
+		checkComponents(call, 'angleFade', angleFade, 0, Math.PI);
+		if (!(angleFade.length === 2 && angleFade[0] <= angleFade[1]))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the angleFade ${JSON.stringify(angleFade)}; it takes two angles from 0 to π, the first no larger than the second.`,
+			);
+	}
+	if (ior !== undefined) checkNumber(call, 'ior', ior, 1, F32_LIMIT);
+	if (distance !== undefined && distance !== Number.POSITIVE_INFINITY) {
+		checkFinite(call, 'attenuationDistance', distance);
+		if (!(distance > 0 && distance <= F32_LIMIT))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the attenuationDistance ${distance}; it takes more than 0 up to the largest 32-bit float, or Infinity.`,
+			);
+	}
 	for (let k = 0; k < RANGED.length; k++) {
 		const [key, most] = RANGED[k] as readonly [Ranged, number];
 		const value = values[key];
-		if (value === undefined) continue;
-		if (!(value >= 0 && value <= most)) {
-			const name = RANGED_NAMES[k] as string;
-			throw new EngineError(
-				'E1108',
-				most === 1
-					? `${call}() got the ${name} ${value}, outside 0 to 1.`
-					: `${call}() got the ${name} ${value}; it takes 0 or more.`,
-			);
-		}
+		if (value !== undefined) checkNumber(call, RANGED_NAMES[k] as string, value, 0, most);
 	}
+}
+
+/** Throws E1203 for a number `value` of the material value `label` that is not finite. */
+function checkFinite(call: string, label: string, value: number): void {
+	if (!Number.isFinite(value))
+		throw new EngineError(
+			'E1203',
+			`${call}() got ${String(value)} for the ${label}, which takes a finite number.`,
+		);
+}
+
+/** How a message names `bound`, one end of a material number's range. */
+function boundName(bound: number): string {
+	if (bound === F32_LIMIT) return 'the largest 32-bit float, about 3.4e38';
+	if (bound === -F32_LIMIT) return 'minus the largest 32-bit float';
+	if (bound === Math.PI) return 'π';
+	return String(bound);
+}
+
+/**
+ * Throws E1203 for a number `value` of the material value `label` that is not finite, and E1108
+ * for a finite one outside `least` to `most`, which default to the most that stays finite as a
+ * 32-bit float on either side.
+ */
+function checkNumber(
+	call: string,
+	label: string,
+	value: number,
+	least = -F32_LIMIT,
+	most = F32_LIMIT,
+): void {
+	checkFinite(call, label, value);
+	if (value < least || value > most)
+		throw new EngineError(
+			'E1108',
+			`${call}() got the ${label} ${value}, outside ${boundName(least)} to ${boundName(most)}.`,
+		);
 }
 
 /**
@@ -3490,9 +3525,7 @@ function writeValues(
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
 			scaled.lightMapIntensity[0] = value;
-			const strength = value * scaled.bakeScale;
-			if (DEV) warnLightMapStrength(strength, id, call);
-			numbers[0] = strength;
+			numbers[0] = value * scaled.bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 			numbers[0] = scaled.bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_BAKE_SCALE, call);
@@ -3755,50 +3788,70 @@ function sendFlag(core: CoreMemory, id: number, flag: number, on: boolean, call:
 }
 
 /**
- * The core's parameter of each standard value that `setUniform` writes by name: the numbers and the
- * colors that a sketch changes in every frame. A value that takes more than one parameter, as the
- * texture transform, the normal scales, the angle fade and the index of refraction do, goes through
- * `set`.
+ * The core's parameter of each standard color that `setUniform` writes by name. A value that takes
+ * more than one parameter, as the texture transform, the normal scales, the angle fade and the
+ * index of refraction do, goes through `set`.
  */
-const ONE_VALUE_PARAMS: ReadonlyMap<string, number> = new Map<string, number>([
+const ONE_COLORS: ReadonlyMap<string, number> = new Map<string, number>([
 	['color', MATERIAL_PARAM_COLOR],
 	['emissive', MATERIAL_PARAM_EMISSIVE],
 	['specularColor', MATERIAL_PARAM_SPECULAR_COLOR],
 	['attenuationColor', MATERIAL_PARAM_ATTENUATION_COLOR],
 	['sheenColor', MATERIAL_PARAM_SHEEN_COLOR],
-	['opacity', MATERIAL_PARAM_OPACITY],
-	['alphaCutoff', MATERIAL_PARAM_ALPHA_CUTOFF],
-	['metalness', MATERIAL_PARAM_METALNESS],
-	['roughness', MATERIAL_PARAM_ROUGHNESS],
-	['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
-	['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
-	['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
-	['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
-	['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],
-	['envIntensity', MATERIAL_PARAM_ENV_INTENSITY],
-	['transmission', MATERIAL_PARAM_TRANSMISSION],
-	['thickness', MATERIAL_PARAM_THICKNESS],
-	['dispersion', MATERIAL_PARAM_DISPERSION],
-	['diffuseTransmission', MATERIAL_PARAM_DIFFUSE_TRANSMISSION],
-	['subsurfaceRadius', MATERIAL_PARAM_SUBSURFACE_RADIUS],
-	['clearcoat', MATERIAL_PARAM_CLEARCOAT],
-	['clearcoatRoughness', MATERIAL_PARAM_CLEARCOAT_ROUGHNESS],
-	['sheenRoughness', MATERIAL_PARAM_SHEEN_ROUGHNESS],
-	['iridescence', MATERIAL_PARAM_IRIDESCENCE],
-	['iridescenceIor', MATERIAL_PARAM_IRIDESCENCE_IOR],
-	['anisotropy', MATERIAL_PARAM_ANISOTROPY],
-	['anisotropyRotation', MATERIAL_PARAM_ANISOTROPY_ROTATION],
-	['edgeFade', MATERIAL_PARAM_DECAL_EDGE_FADE],
 ]);
 
-/** The values of `ONE_VALUE_PARAMS` that take a color; every other takes a number. */
-const COLOR_VALUES: ReadonlySet<string> = new Set([
-	'color',
-	'emissive',
-	'specularColor',
-	'attenuationColor',
-	'sheenColor',
-]);
+/**
+ * A standard number that `setUniform` writes by name: the core's parameter, the lowest and the
+ * highest value that it takes, and how messages name it.
+ */
+type OneNumber = readonly [param: number, least: number, most: number, label: string];
+
+/**
+ * The standard number of `name` and the core's parameter `param`. Each ranged value starts at 0,
+ * the thin film's index of refraction at 1, and the stretch's direction takes any angle.
+ */
+function oneNumber(name: string, param: number): readonly [string, OneNumber] {
+	if (name === 'iridescenceIor') return [name, [param, 1, F32_LIMIT, name]];
+	if (name === 'anisotropyRotation') return [name, [param, -F32_LIMIT, F32_LIMIT, name]];
+	const k = RANGED.findIndex(([key]) => key === name);
+	const most = (RANGED[k] as readonly [Ranged, number])[1];
+	return [name, [param, 0, most, RANGED_NAMES[k] as string]];
+}
+
+/**
+ * Each standard number that `setUniform` writes by name, the numbers that a sketch changes in
+ * every frame, so a call or a track finds the parameter and both ends of the range with one
+ * lookup.
+ */
+const ONE_NUMBERS: ReadonlyMap<string, OneNumber> = new Map<string, OneNumber>(
+	(
+		[
+			['opacity', MATERIAL_PARAM_OPACITY],
+			['alphaCutoff', MATERIAL_PARAM_ALPHA_CUTOFF],
+			['metalness', MATERIAL_PARAM_METALNESS],
+			['roughness', MATERIAL_PARAM_ROUGHNESS],
+			['emissiveIntensity', MATERIAL_PARAM_EMISSIVE_INTENSITY],
+			['aoMapIntensity', MATERIAL_PARAM_OCCLUSION_STRENGTH],
+			['lightMapIntensity', MATERIAL_PARAM_LIGHT_MAP_INTENSITY],
+			['lightMapMinRadiance', MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE],
+			['specularIntensity', MATERIAL_PARAM_SPECULAR_INTENSITY],
+			['envIntensity', MATERIAL_PARAM_ENV_INTENSITY],
+			['transmission', MATERIAL_PARAM_TRANSMISSION],
+			['thickness', MATERIAL_PARAM_THICKNESS],
+			['dispersion', MATERIAL_PARAM_DISPERSION],
+			['diffuseTransmission', MATERIAL_PARAM_DIFFUSE_TRANSMISSION],
+			['subsurfaceRadius', MATERIAL_PARAM_SUBSURFACE_RADIUS],
+			['clearcoat', MATERIAL_PARAM_CLEARCOAT],
+			['clearcoatRoughness', MATERIAL_PARAM_CLEARCOAT_ROUGHNESS],
+			['sheenRoughness', MATERIAL_PARAM_SHEEN_ROUGHNESS],
+			['iridescence', MATERIAL_PARAM_IRIDESCENCE],
+			['iridescenceIor', MATERIAL_PARAM_IRIDESCENCE_IOR],
+			['anisotropy', MATERIAL_PARAM_ANISOTROPY],
+			['anisotropyRotation', MATERIAL_PARAM_ANISOTROPY_ROTATION],
+			['edgeFade', MATERIAL_PARAM_DECAL_EDGE_FADE],
+		] as const
+	).map(([name, param]) => oneNumber(name, param)),
+);
 
 /**
  * The material values that take a pair of numbers: where the maps sit on the texture coordinates.
@@ -3815,8 +3868,8 @@ const UV_VALUES: ReadonlySet<string> = new Set(['uvOffset', 'uvScale']);
  */
 export function materialValueComponents(name: string): number {
 	if (UV_VALUES.has(name)) return 2;
-	if (!ONE_VALUE_PARAMS.has(name)) return 0;
-	return COLOR_VALUES.has(name) ? 3 : 1;
+	if (ONE_COLORS.has(name)) return 3;
+	return ONE_NUMBERS.has(name) ? 1 : 0;
 }
 
 /** The name that messages give `setUniform`, from a material's `set` call string. */
@@ -3824,59 +3877,37 @@ function setUniformCall(call: string): string {
 	return call.replace(/\.set$/, '.setUniform');
 }
 
-/** The core's parameter of the standard value `name`, or E1216 for a name that `setUniform` does not take. */
-function oneValueParam(name: string, call: string): number {
-	const param = ONE_VALUE_PARAMS.get(name);
-	if (param === undefined)
+/** The standard number `name`, or E1216 for a name that `setUniform` takes as no number or color. */
+function numberValue(name: string, call: string): OneNumber {
+	const number = ONE_NUMBERS.get(name);
+	if (number === undefined)
 		throw new EngineError(
 			'E1216',
 			`${call}() got ${name}, which it does not take: a number or a color that set() takes on its own, such as roughness or color, or a uniform of a custom material's WGSL.`,
 		);
-	return param;
+	return number;
 }
 
 /**
- * Sends material `id`'s standard number `name` from the first of the core's call values, where the
+ * Sends material `id`'s standard number `number` from the first of the core's call values, where the
  * setter wrote it in its own body, and the light map intensity times the bake's scale that `scaled`
  * holds. A fraction passed on to a call that the browser does not inline becomes an object of its
- * own, so this takes none. Throws E1216 for a name that `setUniform` does not take, and, in a
- * development build, E1203 or E1108 for a number that the value does not take.
+ * own, so this takes none. Throws, in a development build, E1203 or E1108 for a number that the
+ * value does not take.
  */
 function sendOneNumber(
 	core: CoreMemory,
 	id: number,
 	call: string,
-	name: string,
+	number: OneNumber,
 	scaled: BakeScaled,
 ): void {
-	const param = oneValueParam(name, call);
-	if (DEV) {
-		const value = core.callValues()[0] as number;
-		if (!Number.isFinite(value))
-			throw new EngineError(
-				'E1203',
-				`${call}() got ${String(value)} for ${name}, which takes a finite number.`,
-			);
-		for (let k = 0; k < RANGED.length; k++) {
-			const [key, most] = RANGED[k] as readonly [string, number];
-			if (key !== name) continue;
-			if (value < 0 || value > most) {
-				const label = RANGED_NAMES[k] as string;
-				throw new EngineError(
-					'E1108',
-					most === 1
-						? `${call}() got the ${label} ${value}, outside 0 to 1.`
-						: `${call}() got the ${label} ${value}; it takes 0 or more.`,
-				);
-			}
-			break;
-		}
-	}
+	const param = number[0];
+	if (DEV) checkNumber(call, number[3], core.callValues()[0] as number, number[1], number[2]);
 	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
 		const numbers = core.callValues();
 		scaled.lightMapIntensity[0] = numbers[0] as number;
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
-		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_MIN_RADIANCE) {
 		const numbers = core.callValues();
@@ -3892,9 +3923,9 @@ function sendOneNumber(
 
 /**
  * Writes one standard value of material `id` that is not a plain number, by name, through the core's
- * call values: a color, which may be a hex number. It allocates nothing. Throws E1216 for a name that
- * `setUniform` does not take, and, in a development build, E1203 for a value that is no number where
- * the value takes one.
+ * call values: a color, which may be a hex number and whose range `shading` decides. It allocates
+ * nothing. Throws E1216 for a name that `setUniform` does not take, and, in a development build,
+ * E1203 for a value that is no number where the value takes one.
  */
 function writeOneValue(
 	core: CoreMemory,
@@ -3903,25 +3934,27 @@ function writeOneValue(
 	name: string,
 	value: number | ColorInput,
 	scaled: BakeScaled,
+	shading: number,
 ): void {
-	const param = oneValueParam(name, call);
-	if (COLOR_VALUES.has(name)) {
+	const color = ONE_COLORS.get(name);
+	if (color !== undefined) {
 		sendColor(
 			core,
 			id,
-			param,
-			writeLinearColor(core.callValues(), value as ColorInput, call),
+			color,
+			writeLinearColor(core.callValues(), value as ColorInput, call, 0, mostOf(name, shading)),
 			call,
 		);
 		return;
 	}
+	const number = numberValue(name, call);
 	if (DEV)
 		throw new EngineError(
 			'E1203',
 			`${call}() got ${String(value)} for ${name}, which takes a finite number.`,
 		);
 	core.callValues()[0] = value as number;
-	sendOneNumber(core, id, call, name, scaled);
+	sendOneNumber(core, id, call, number, scaled);
 }
 
 /**
@@ -3935,34 +3968,6 @@ interface BakeScaled {
 	readonly bakeScale: number;
 	readonly lightMapIntensity: Float64Array;
 	readonly lightMapMinRadiance: Float64Array;
-}
-
-/**
- * The range of values that half precision keeps: WebGL2 shaders on some drivers keep the floats
- * of a struct at half precision, read a smaller value as 0 and a larger one as the largest
- * (hard rule 23).
- */
-const HALF_SMALLEST = 2 ** -14;
-const HALF_LARGEST = 65504;
-
-/** The materials whose light map strength a development build warned of, by id. */
-const strengthWarned = new Set<number>();
-
-/**
- * Warns once per material, in a development build, of a light map strength that half precision
- * cannot keep: the intensity times the bake's scale, above 0 and outside half precision's range.
- */
-function warnLightMapStrength(strength: number, id: number, call: string): void {
-	if (strength === 0 || (strength >= HALF_SMALLEST && strength <= HALF_LARGEST)) return;
-	if (strengthWarned.has(id)) return;
-	strengthWarned.add(id);
-	const fault =
-		strength < HALF_SMALLEST
-			? 'Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.'
-			: 'Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.';
-	console.warn(
-		`${call}() gave a light map a strength of ${strength}: its lightMapIntensity times the bake's scale. ${fault}`,
-	);
 }
 
 /** Sets material `id`'s color `param` to a linear color. */
@@ -3993,13 +3998,37 @@ const SCATTER = new Float64Array(3);
 const SHEEN = new Float64Array(3);
 const UNIFORM_COLOR = new Float64Array(3);
 
-/** The linear value of a color option in `out`, or none when it is not set. */
+/**
+ * The most that a linear component of the color value `name` takes on a material of `shading`. A
+ * color that is light goes past 1: the emissive color, and the color of a material that the lights
+ * do not reach, which an unlit surface, a sprite, a point and an unlit line are. The specular color
+ * has no upper limit, as glTF's specular color factor has none. The shaders limit its product with
+ * the reflectance of the index of refraction to 1.
+ *
+ * @internal
+ */
+export function mostOf(name: string, shading: number): number {
+	if (name === 'emissive') return BRIGHTEST;
+	if (name === 'specularColor') return F32_LIMIT;
+	const unlit =
+		shading === SHADING_UNLIT ||
+		shading === SHADING_UNLIT_MAP ||
+		shading === SHADING_SPRITE ||
+		shading === SHADING_LINE;
+	return unlit && name === 'color' ? BRIGHTEST : 1;
+}
+
+/**
+ * The linear value of a color option in `out`, or none when it is not set. Its components run from 0
+ * to `most`.
+ */
 function linearOrNone(
 	color: ColorInput | undefined,
 	call: string,
 	out: Float64Array,
+	most = 1,
 ): Float64Array | undefined {
-	return color === undefined ? undefined : writeLinearColor(out, color, call);
+	return color === undefined ? undefined : writeLinearColor(out, color, call, 0, most);
 }
 
 /** A linear RGB color as an sRGB hex string, for the inspector's color fields. */
@@ -4030,25 +4059,6 @@ const INSPECTOR_NUMBERS = [
 const INSPECTOR_DEFAULTS = [1, 0, 1, 1, 1.5, 1, 1, 0, 0, 0] as const;
 
 /**
- * The linear value of a specular color option in `out`, or none when it is not set. Its three
- * linear components may exceed 1, as glTF's specular color factor may.
- */
-function specularOrNone(color: ColorInput | undefined, call: string): Float64Array | undefined {
-	if (Array.isArray(color) && color.length === 3) {
-		const r = color[0];
-		const g = color[1];
-		const b = color[2];
-		if (r >= 0 && r < Infinity && g >= 0 && g < Infinity && b >= 0 && b < Infinity) {
-			SPECULAR[0] = r;
-			SPECULAR[1] = g;
-			SPECULAR[2] = b;
-			return SPECULAR;
-		}
-	}
-	return linearOrNone(color, call, SPECULAR);
-}
-
-/**
  * The dielectric reflectance at normal incidence of a surface with index of refraction `ior`, by
  * the Fresnel equations, as three.js's physical material computes it.
  */
@@ -4073,8 +4083,9 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 };
 
 /**
- * Throws E1217 for an option that fixes the material's pipeline but takes no such value, and
- * E1203 for a depth bias that is not a finite number. Call it inside `if (DEV)`.
+ * Throws E1217 for an option that fixes the material's pipeline but takes no such value, and, for
+ * a number of the depth bias, E1203 for one that is not finite and E1108 for one that becomes
+ * infinity as a 32-bit float. Call it inside `if (DEV)`.
  */
 function checkFeatures(options: StandardOptions, call: string): void {
 	const { alphaMode, blending, depthBias, transmission } = options;
@@ -4136,11 +4147,8 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the blending ${JSON.stringify(blending)}; it takes 'normal', 'additive', 'multiply' or 'weighted'.`,
 		);
-	for (const key of ['constant', 'slopeScale'] as const) {
-		const value = depthBias?.[key] ?? 0;
-		if (!Number.isFinite(value))
-			throw new EngineError('E1203', `${call}() got ${value} for depthBias.${key}.`);
-	}
+	for (const key of ['constant', 'slopeScale'] as const)
+		checkNumber(call, `depthBias.${key}`, depthBias?.[key] ?? 0);
 }
 
 /**
@@ -4386,24 +4394,24 @@ function numberFits(type: CompiledUniform['type'], value: number): boolean {
 }
 
 /**
- * Throws E1216 for a value of another kind than `uniform` takes: a number, a whole number for an
- * integer, or an array of as many numbers as the type holds. A `vec3f` takes an sRGB color too,
- * which converts to linear. It allocates nothing.
+ * Throws E1216 for a value of another kind than `uniform` takes: a number that stays finite as a
+ * 32-bit float, a whole number for an integer, or an array of as many such numbers as the type
+ * holds. A `vec3f` takes an sRGB color too, which converts to linear. It allocates nothing.
  */
 function checkUniform(uniform: CompiledUniform, value: UniformValue, call: string): void {
 	const { type } = uniform;
 	if (type === 'vec3f' && !Array.isArray(value)) {
-		writeLinearColor(UNIFORM_COLOR, value as ColorInput, call);
+		writeHexColor(UNIFORM_COLOR, value as string | number, call);
 		return;
 	}
 	const count = UNIFORM_FLOATS[type];
 	if (typeof value === 'number') {
-		if (Number.isFinite(value) && numberFits(type, value)) return;
+		if (fitsF32(value) && numberFits(type, value)) return;
 	} else if (Array.isArray(value)) {
 		let fits = value.length === count;
 		for (let k = 0; fits && k < count; k++) {
 			const number = value[k];
-			fits = typeof number === 'number' && Number.isFinite(number);
+			fits = typeof number === 'number' && fitsF32(number);
 		}
 		if (fits && (type === 'f32' || type.startsWith('vec') || Number.isInteger(value[0]))) return;
 	}
@@ -4451,16 +4459,17 @@ function checkUniforms(
 }
 
 /**
- * True when the first `count` call values fit a uniform of `type`: each is finite, and an integer
- * type's one number is whole. It reads them from the typed array and tests them with arithmetic,
- * because a middle tier of the browser's compiler turns a fraction into an object of its own when it
- * passes one to a call or reads one from an array of numbers.
+ * True when the first `count` call values fit a uniform of `type`: each stays finite as a 32-bit
+ * float, and an integer type's one number is whole. It reads them from the typed array and tests
+ * them with comparisons, as `fitsF32` does, because a middle tier of the browser's compiler turns a
+ * fraction into an object of its own when it passes one to a call or reads one from an array of
+ * numbers.
  */
 function numbersFit(type: CompiledUniform['type'], numbers: Float64Array, count: number): boolean {
 	for (let k = 0; k < count; k++) {
 		const number = numbers[k] as number;
-		// A difference that is not 0 marks NaN and both infinities.
-		if (number - number !== 0) return false;
+		// NaN fails both comparisons.
+		if (!(number >= -F32_LIMIT && number <= F32_LIMIT)) return false;
 	}
 	const first = numbers[0] as number;
 	return type === 'f32' || count > 1 || Math.floor(first) === first;
@@ -4481,7 +4490,7 @@ function readUniform(
 	const { type } = uniform;
 	if (!Array.isArray(value)) {
 		if (type !== 'vec3f') return false;
-		writeLinearColor(numbers, value as ColorInput, call);
+		writeHexColor(numbers, value as string | number, call);
 		return true;
 	}
 	const count = UNIFORM_FLOATS[type];
@@ -4517,7 +4526,7 @@ function writeUniforms(
 		if (value === undefined) continue;
 		const uniform = uniforms.get(name) as CompiledUniform;
 		if (Array.isArray(value)) numbers.set(value);
-		else if (uniform.type === 'vec3f') writeLinearColor(numbers, value as ColorInput, call);
+		else if (uniform.type === 'vec3f') writeHexColor(numbers, value as string | number, call);
 		else numbers[0] = value as number;
 		sendUniform(core, id, uniform, call);
 	}
@@ -4877,8 +4886,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	}
 
 	/**
-	 * @internal Records the values that the inspector shows. Even `set` writes only into arrays and
-	 * fields, because a sketch may call it in every frame. A production build does nothing here.
+	 * @internal Records the values that the inspector shows, which the material has checked. Even
+	 * `set` writes only into arrays and fields, because a sketch may call it in every frame. A
+	 * production build does nothing here.
 	 */
 	recordInspector(options: Values, defaults: boolean): void {
 		if (!DEV) return;
@@ -4886,7 +4896,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (this.inspectorColor === undefined) this.inspectorColor = new Float64Array(3);
 		const color = this.inspectorColor;
 		if (values.color !== undefined) {
-			writeLinearColor(color, values.color, 'a material');
+			writeLinearColor(color, values.color, 'a material', 0, BRIGHTEST);
 			this.inspectorColorGiven = true;
 		} else if (defaults) {
 			color.set([1, 1, 1]);
@@ -4895,7 +4905,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		if (this.inspectorEmissive === undefined) this.inspectorEmissive = new Float64Array(3);
 		const emissive = this.inspectorEmissive;
 		if (values.emissive !== undefined) {
-			writeLinearColor(emissive, values.emissive, 'a material');
+			writeLinearColor(emissive, values.emissive, 'a material', 0, BRIGHTEST);
 			this.inspectorEmissiveGiven = true;
 		} else if (defaults) {
 			emissive.fill(0);
@@ -4980,9 +4990,15 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const values = options as AnyValues;
 		const id = this.id;
 		if (DEV) checkValues(values, call);
-		const color = linearOrNone(values.color, call, COLOR);
-		const emissive = linearOrNone(values.emissive, call, EMISSIVE);
-		const specular = specularOrNone(values.specularColor, call);
+		const { shading } = this;
+		const color = linearOrNone(values.color, call, COLOR, mostOf('color', shading));
+		const emissive = linearOrNone(values.emissive, call, EMISSIVE, mostOf('emissive', shading));
+		const specular = linearOrNone(
+			values.specularColor,
+			call,
+			SPECULAR,
+			mostOf('specularColor', shading),
+		);
 		const attenuation = linearOrNone(values.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(values.diffuseTransmissionColor, call, THROUGH);
 		const scatter = linearOrNone(values.subsurfaceColor, call, SCATTER);
@@ -5109,9 +5125,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const bakeScale = next.lightMap?.bakeScale ?? 1;
 		if (bakeScale !== this.bakeScale) {
 			this.bakeScale = bakeScale;
-			const strength = (this.lightMapIntensity[0] as number) * bakeScale;
-			if (DEV) warnLightMapStrength(strength, id, call);
-			core.callValues()[0] = strength;
+			core.callValues()[0] = (this.lightMapIntensity[0] as number) * bakeScale;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 			// The least radiance keeps its own units, so the row takes it divided by the new scale.
 			core.callValues()[0] =
@@ -5208,14 +5222,22 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	sendNumber(name: string): void {
 		const { core } = this;
 		this.noteLighting();
-		if (COLOR_VALUES.has(name))
-			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number, this);
-		else sendOneNumber(core, this.id, this.oneCall, name, this);
+		if (ONE_COLORS.has(name))
+			writeOneValue(
+				core,
+				this.id,
+				this.oneCall,
+				name,
+				core.callValues()[0] as number,
+				this,
+				this.shading,
+			);
+		else sendOneNumber(core, this.id, this.oneCall, numberValue(name, this.oneCall), this);
 	}
 
 	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
 	writeValue(name: string, value: unknown): void {
-		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this);
+		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput, this, this.shading);
 		this.noteLighting();
 	}
 
@@ -5228,12 +5250,12 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		this.noteLighting();
 		if (typeof value === 'number') {
-			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
-			core.callValues()[0] = Math.max(0, Math.min(value, most));
-			sendOneNumber(core, this.id, this.oneCall, name, this);
+			const number = numberValue(name, this.oneCall);
+			core.callValues()[0] = Math.max(number[1], Math.min(value, number[2]));
+			sendOneNumber(core, this.id, this.oneCall, number, this);
 			return;
 		}
-		writeOneValue(core, this.id, this.oneCall, name, value, this);
+		writeOneValue(core, this.id, this.oneCall, name, value, this, this.shading);
 	}
 
 	/**
@@ -5332,7 +5354,6 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		const call = `${this.call.replace(/\.set$/, '')}.destroy`;
 		core.check(core.glue.destroyMaterial(this.id), call, undefined, true);
-		if (DEV) strengthWarned.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
 		this.noteLighting();
@@ -5388,7 +5409,7 @@ class ShaderMaterial extends Material<ShaderValues> {
 		}
 		const { core, oneCall } = this;
 		const numbers = core.callValues();
-		if (uniform.type === 'vec3f') writeLinearColor(numbers, numbers[0] as number, oneCall);
+		if (uniform.type === 'vec3f') writeHexColor(numbers, numbers[0] as number, oneCall);
 		else if (!(UNIFORM_FLOATS[uniform.type] === 1 && numbersFit(uniform.type, numbers, 1)))
 			checkUniform(uniform, numbers[0] as number, oneCall);
 		sendUniform(core, this.id, uniform, oneCall);
@@ -5513,9 +5534,14 @@ export class Materials {
 		lightMapIntensity: number;
 		lightMapMinRadiance: number;
 	} {
-		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
-		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
-		const specular = specularOrNone(options.specularColor, call);
+		const [r, g, b] = linearColor(options.color ?? '#ffffff', call, mostOf('color', shading));
+		const emissive = linearOrNone(options.emissive, call, EMISSIVE, mostOf('emissive', shading));
+		const specular = linearOrNone(
+			options.specularColor,
+			call,
+			SPECULAR,
+			mostOf('specularColor', shading),
+		);
 		const attenuation = linearOrNone(options.attenuationColor, call, ATTENUATION);
 		const through = linearOrNone(options.diffuseTransmissionColor, call, THROUGH);
 		const scatter = linearOrNone(options.subsurfaceColor, call, SCATTER);
@@ -5752,15 +5778,8 @@ export class Materials {
 				'E1217',
 				`${call}() got a clear coat, a sheen or iridescence, but its WGSL never names the surface's layers, so it has no builds that light them. Set them in fn surface, such as s.clearcoat = 1.0 or s.sheenColor = vec3f(1.0).`,
 			);
-		if (
-			DEV &&
-			options.swayDistance !== undefined &&
-			!(Number.isFinite(options.swayDistance) && options.swayDistance >= 0)
-		)
-			throw new EngineError(
-				'E1108',
-				`${call}() got the swayDistance ${options.swayDistance}; it takes a finite 0 or more, and leaves it out for an offset that moves at every distance.`,
-			);
+		if (DEV && options.swayDistance !== undefined)
+			checkNumber(call, 'swayDistance', options.swayDistance, 0, F32_LIMIT);
 		const uniforms = new Map(compiled.uniforms.map((u) => [u.name, u]));
 		for (const name of uniforms.keys())
 			if (STANDARD_VALUES.has(name))

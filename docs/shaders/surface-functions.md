@@ -154,7 +154,7 @@ banded.set({ count: 6, roughness: 0.3 });
 
 - The `uniforms` option gives each uniform its first value. A uniform without one starts at 0.
 - `set()` takes uniforms and standard values in one call. It changes only what you pass, and it checks every value before it changes any.
-- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. A `vec3f` also takes a color, as `color` takes it, and converts it from sRGB to linear. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
+- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. A `vec3f` also takes a hex color, as `color` takes it, and converts it from sRGB to linear. Its array takes any three numbers that stay finite as 32-bit floats. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
 - The uniforms fit in 32 numbers, less one for each texture. Each `vec3f` and `vec4f` starts a group of four, and each `vec2f` starts at an even place, so order small fields after large ones to fit more.
 - A field cannot have the name of a standard value, such as `color` or `roughness`, because `set()` takes those too.
 - Each material made from the WGSL has its own values, so one WGSL serves many looks.

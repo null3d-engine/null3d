@@ -1666,8 +1666,8 @@
       "category": "Math",
       "three": "Color.set / setHex / setHSL / setRGB / lerp",
       "status": "changed",
-      "target": "'#rrggbb' or '#rgb' strings, 0xrrggbb numbers, or [r, g, b] linear arrays from 0 to 1; color.fromHex, color.fromSrgb and color.fromHsl give linear RGB",
-      "notes": "Hex values are sRGB, as `setHex` and `setStyle` read them, and the engine converts them to linear. `[r, g, b]` arrays are linear, as `setRGB` reads them, so the color helpers' results go straight into color options and instance colors. `color.fromSrgb` converts sRGB components, `color.fromHsl` gives what `setHSL` gives, and `vec3.lerp` blends two colors.",
+      "target": "'#rrggbb' or '#rgb' strings, 0xrrggbb numbers, or [r, g, b] linear arrays; color.fromHex, color.fromSrgb and color.fromHsl give linear RGB",
+      "notes": "Hex values are sRGB, as `setHex` and `setStyle` read them, and the engine converts them to linear. `[r, g, b]` arrays are linear, as `setRGB` reads them, so the color helpers' results go straight into color options and instance colors. `color.fromSrgb` converts sRGB components, `color.fromHsl` gives what `setHSL` gives, and `vec3.lerp` blends two colors. Components run from 0 to 1 for a reflectance and a light's color. Colors that are light, such as the fog, the background, `emissive` and unlit colors, run to 65504.",
       "details": "`color.srgbToLinear` and `color.linearToSrgb` convert one component by the same curve as `SRGBToLinear` and `LinearToSRGB`.",
       "docs": "concepts/color-management",
       "detect": "\\.set(Hex|HSL|RGB|Style)\\s*\\("

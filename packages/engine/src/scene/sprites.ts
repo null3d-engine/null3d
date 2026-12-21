@@ -11,6 +11,7 @@
 // this module the engine's geometry and materials.
 
 import * as C from '../generated/core';
+import type { ColorInput } from './color';
 import type { CoreMemory, ViewHolder } from './memory';
 import type {
 	ObjectEventHandler,
@@ -49,7 +50,13 @@ export interface SpriteAtlas {
  *
  * @category api/sprites
  */
-export type SpriteValues = MaterialOptions;
+export interface SpriteValues extends MaterialOptions {
+	/**
+	 * The color that multiplies every sprite's color: a hex string or a number in sRGB, or three
+	 * linear components from 0 to 65504. Above 1, the sprites are brighter than white.
+	 */
+	color?: ColorInput;
+}
 
 /**
  * Options of `scene.createSprites`. The look of the sprites takes the options of an unlit
@@ -337,7 +344,13 @@ export class SpriteBatch implements ViewHolder {
  *
  * @category api/points
  */
-export type PointValues = MaterialOptions;
+export interface PointValues extends MaterialOptions {
+	/**
+	 * The color that multiplies every point's color: a hex string or a number in sRGB, or three
+	 * linear components from 0 to 65504. Above 1, the points are brighter than white.
+	 */
+	color?: ColorInput;
+}
 
 /**
  * Options of `scene.createPoints`. The look of the points takes the options of an unlit material.

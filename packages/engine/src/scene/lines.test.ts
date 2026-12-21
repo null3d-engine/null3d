@@ -9,10 +9,12 @@ import {
 	LINE_MODE_STRIP,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
+	MATERIAL_PARAM_COLOR,
 	SHADING_LINE,
 	SHADING_LINE_LIT,
 } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
+import { BRIGHTEST } from './color';
 import { withCallValues } from './fake-call-values';
 import { LineBatch, type LineBatchRows, type LineChecks, lineParts } from './lines';
 import { CoreMemory } from './memory';
@@ -25,12 +27,12 @@ beforeEach(() => setErrorFixes(ERROR_FIXES));
 const fieldAddress = (field: number) => 4096 * (field + 2);
 
 /**
- * A core that records the line materials it creates, with their features and custom values, the
- * meshes it makes, the line batches it creates and the widths it sets, and that gives each batch
- * array a block of its memory.
+ * A core that records the line materials it creates, with their features, colors and custom
+ * values, the meshes it makes, the line batches it creates and the widths it sets, and that gives
+ * each batch array a block of its memory.
  */
 function fakeCore() {
-	const materials: { shading: number; features: number; custom: number[] }[] = [];
+	const materials: { shading: number; features: number; color: number[]; custom: number[] }[] = [];
 	const meshes: number[][] = [];
 	const batches: unknown[][] = [];
 	const widths: number[][] = [];
@@ -39,9 +41,13 @@ function fakeCore() {
 		createLineBatch: (...args: unknown[]) => batches.push(args),
 		setLineWidth: (batch: number, width: number) => widths.push([batch, width]) && 0,
 		setBatchLayers: () => 0,
-		createMaterial: (shading: number, features: number) =>
-			materials.push({ shading, features, custom: [] }),
-		setMaterialValue: () => 0,
+		createMaterial: (shading: number, features: number, r: number, g: number, b: number) =>
+			materials.push({ shading, features, color: [r, g, b], custom: [] }),
+		setMaterialValue: (material: number, param: number, x: number, y: number, z: number) => {
+			const made = materials[material - 1];
+			if (made && param === MATERIAL_PARAM_COLOR) made.color = [x, y, z];
+			return 0;
+		},
 		setMaterialValues: (material: number, at: number, count: number, ...values: number[]) => {
 			const custom = materials[material - 1]?.custom;
 			if (custom) {
@@ -227,6 +233,33 @@ describe('scene.createLines', () => {
 		expect(infinite.code).toBe('E1203');
 		const gap = await rejected(() => scene.createLines({ positions: SQUARE, gapSize: -1 }));
 		expect(gap.code).toBe('E1108');
+	});
+});
+
+describe('colors of lines', () => {
+	/** A color past 1, with the largest component that a color of light takes. */
+	const BRIGHT = [0.3, 1.5, BRIGHTEST] as const;
+
+	test("an unlit line's color runs to the largest half float, and a lit line's stops at 1", async () => {
+		const { scene, materials, batches } = fakeCore();
+		const unlit = await scene.createLines({ positions: SQUARE, color: BRIGHT });
+		expect(materials[0]?.color).toEqual([...BRIGHT]);
+		unlit.material.set({ color: [4, 1.2, 0.4] });
+		expect(materials[0]?.color).toEqual([4, 1.2, 0.4]);
+		const range = (most: number) => `Its linear components run from 0 to ${most}.`;
+		expect(() => unlit.material.set({ color: [0, BRIGHTEST + 1, 0] })).toThrow(range(BRIGHTEST));
+		const lit = await scene.createLines({ positions: SQUARE, lit: true, color: [1, 1, 1] });
+		expect(() => lit.material.set({ color: BRIGHT })).toThrow(range(1));
+		const error = await rejected(() =>
+			scene.createLines({ positions: SQUARE, lit: true, color: BRIGHT }),
+		);
+		expect(error.code).toBe('E1204');
+		expect(error.message).toContain(range(1));
+		expect(materials.map((material) => material.color)).toEqual([
+			[4, 1.2, 0.4],
+			[1, 1, 1],
+		]);
+		expect(batches).toHaveLength(2);
 	});
 });
 

@@ -135,6 +135,31 @@ describe('post.addEffect', () => {
 		expect(effects[0]?.values.slice(0, 7)).toEqual([0.5, 4, 0, 0, 0.25, 0.5, 0.75]);
 	});
 
+	it('takes any three finite numbers for a vec3f uniform, and names no range for a bad color', () => {
+		const { post: output, effects } = post();
+		const wgsl = effectWgsl([{ name: 'tint', type: 'vec3f', offset: 4 }]);
+		const tint = () => effects[0]?.values.slice(4, 7);
+		const effect = output.addEffect({ wgsl, uniforms: { tint: [0.5, 1, 1.5] } });
+		expect(tint()).toEqual([0.5, 1, 1.5]);
+		output.setEffectUniform(effect, 'tint', [70_000, -1, 0.5]);
+		expect(tint()).toEqual([70_000, -1, 0.5]);
+		expect(() => output.setEffectUniform(effect, 'tint', [1e39, 0, 0])).toThrow('E1216');
+		for (const call of [
+			() => output.addEffect({ wgsl, uniforms: { tint: 'glow' } }),
+			() => output.setEffectUniform(effect, 'tint', 'glow'),
+		]) {
+			let message = '';
+			try {
+				call();
+			} catch (error) {
+				message = (error as EngineError).message;
+			}
+			expect(message).toContain('E1204: post.');
+			expect(message).toContain('got the color "glow".');
+			expect(message).not.toContain('Its linear components');
+		}
+	});
+
 	it('refuses WGSL that is not an effect, a wrong uniform, and a ninth effect', () => {
 		const { post: output } = post();
 		const code = (call: () => unknown) => {
@@ -152,6 +177,10 @@ describe('post.addEffect', () => {
 		const loose = effect as Effect<Record<string, unknown>>;
 		expect(code(() => output.setEffectUniform(loose, 'speed', 1))).toBe('E1216');
 		expect(code(() => output.setEffectUniform(loose, 'amount', [1, 2]))).toBe('E1216');
+		// A number that becomes infinity as a 32-bit float meets the refusal of an infinite one.
+		for (const amount of [Number.POSITIVE_INFINITY, 1e39, -1e39])
+			expect(code(() => output.setEffectUniform(loose, 'amount', amount))).toBe('E1216');
+		output.setEffectUniform(loose, 'amount', 3.4028235e38);
 		expect(code(() => output.addEffect({ wgsl, order: Number.NaN }))).toBe('E1203');
 		for (let k = 1; k < C.EFFECT_MAX; k++) output.addEffect({ wgsl });
 		expect(code(() => output.addEffect({ wgsl }))).toBe('E1213');

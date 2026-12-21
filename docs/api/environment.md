@@ -523,7 +523,7 @@ scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
 
 | Option | Curves | Default | What it sets |
 | --- | --- | --- | --- |
-| `color` | All | none | The fog's color, in any form that `setBackground` takes |
+| `color` | All | none | The fog's color, in any form that `setBackground` takes. Its linear components run from 0 to 65504, so fog can be [brighter than white](../concepts/color-management.md#the-range-of-a-color) |
 | `curve` | All | `'exponential'` | How the fog thickens: `'exponential'`, `'exp2'` or `'linear'` |
 | `density` | Exponential and exp2 | 0.01 | How fast the fog thickens, 0 or more. At 0.01, exponential fog hides about two thirds of an object 100 units away |
 | `near` | Linear | 1 | The distance where the fog starts |
@@ -629,7 +629,7 @@ The browser still makes an object of each fraction that one step of the sky mode
 | [E1101](../errors/E1101.md) | A call on a background, environment, probe or grid that was destroyed. |
 | [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
-| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read. |
+| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read, or a linear component outside 0 to 65504. |
 | [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, or a probe option that probes do not take. Development builds throw it. |
 | [E1215](../errors/E1215.md) | WGSL that `setSkyLayer` cannot draw with, such as a module that the null3D Vite plugin did not compile. |
 | [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |

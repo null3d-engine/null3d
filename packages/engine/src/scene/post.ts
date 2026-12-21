@@ -15,11 +15,11 @@ import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import * as C from '../generated/core';
-import { hexValue, invalidColor } from '../math/hex';
+import { F32_LIMIT, hexValue, invalidColor } from '../math/hex';
 import type { Vec3Like } from '../math/types';
 import { importOnce } from '../shared/import-once';
 import type { Quality } from '../sketch/quality';
-import { type ColorInput, writeLinearColor } from './color';
+import { type ColorInput, isComponent, writeLinearColor } from './color';
 import { type Effect, EffectChain, type EffectOptions } from './effects';
 import type { FeatureEffect, FeatureEffectOptions } from './feature-effects';
 import type { FeatureDescription } from './features';
@@ -1173,19 +1173,17 @@ export class Post implements ViewHolder {
 }
 
 /**
- * The largest 32-bit float. The core keeps each post-processing value in one, so a larger value
- * would become infinite there, and an infinite exposure turns black pixels into NaN.
+ * Throws E1203 for a value that is not a finite number, and E1213 for one out of its range. The
+ * core keeps each post-processing value in 32 bits, so a value that rounds past the largest 32-bit
+ * float would become infinite there, and an infinite exposure turns black pixels into NaN.
  */
-const F32_MAX = 3.4028234663852886e38;
-
-/** Throws E1203 for a value that is not a finite number, and E1213 for one out of its range. */
-function checkNumber(name: string, value: number | undefined, max = F32_MAX) {
+function checkNumber(name: string, value: number | undefined, max = F32_LIMIT) {
 	if (value === undefined) return;
 	if (!Number.isFinite(value))
 		throw new EngineError('E1203', `post.set() got ${value} for ${name}.`);
 	if (value < 0 || value > max) {
 		const range =
-			max === F32_MAX
+			max === F32_LIMIT
 				? 'outside 0 to the largest 32-bit float, about 3.4e38'
 				: `outside 0 to ${max}`;
 		throw new EngineError('E1213', `post.set() got ${value} for ${name}, ${range}.`);
@@ -1482,10 +1480,10 @@ const within = (value: number, low: number, high: number): number =>
 function displayColor(color: ColorInput, call: string): Rgb {
 	if (typeof color === 'string' || typeof color === 'number') {
 		const value = hexValue(color);
-		if (value < 0) throw invalidColor(color, call);
+		if (value < 0) throw invalidColor(color, call, 1);
 		return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 	}
-	if (color?.length !== 3 || !color.every((c) => c >= 0 && c <= 1)) throw invalidColor(color, call);
+	if (color?.length !== 3 || !color.every(isComponent)) throw invalidColor(color, call, 1);
 	return [color[0], color[1], color[2]];
 }
 

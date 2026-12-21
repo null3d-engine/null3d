@@ -99,7 +99,7 @@ Effects import from the shader library as materials do, such as `#import null3d:
 Declare uniforms as `struct Uniforms`, and read them as `uniforms.name`. A custom material reads its own as `material.name`, but the other rules are the same:
 
 - The types are `f32`, `i32`, `u32`, `vec2f`, `vec3f` and `vec4f`, in at most 32 numbers. Each `vec3f` and `vec4f` starts a group of four.
-- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear.
+- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear. Its array takes any three numbers that stay finite as 32-bit floats, which the shader reads as they are.
 - The `uniforms` option gives the first values, and a uniform without one starts at 0.
 - TypeScript types the `uniforms` option and `setEffectUniform` from the struct, so a wrong name fails the type check. At run time a wrong name or value throws [E1216](../errors/E1216.md).
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place, rather than a new array each frame.
@@ -348,7 +348,9 @@ A pass that sees a point or spot light keeps its own list of lights, as the came
 
 </details>
 
-The texture holds linear color after the exposure, so a material that shows it gives the camera the light that the pass saw. On devices that draw 8-bit color, each material tone maps its own color. In compatibility mode with MSAA, the texture holds that color turned back to linear, so the tone curve applies twice and the image looks a little lighter in the middle tones. On WebGL2 devices without float targets, the texture holds display color, which looks brighter and flatter.
+The texture holds linear color after the exposure, and a material that shows it multiplies it by the exposure again. So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, an unlit material with a `color` of 1 divided by the exposure gives that light. That `color` stops at 65504, so this works up to an EV100 of about 15.7 with `exposure` at 1 ([Lighting](../concepts/lighting.md#units-and-exposure)).
+
+On devices that draw 8-bit color, each material tone maps its own color. In compatibility mode with MSAA, the texture holds that color turned back to linear, so the tone curve applies twice and the image looks a little lighter in the middle tones. On WebGL2 devices without float targets, the texture holds display color, which looks brighter and flatter.
 
 ## Reflections
 

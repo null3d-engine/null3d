@@ -67,7 +67,7 @@ Roughness and metalness.
 | `alphaCutoff` | 0 to 1 | 0.5 | With the `mask` alpha mode, the alpha below which the surface draws nothing |
 | `metalness` | 0 to 1 | 0 | 0 is a surface such as paint or plastic, and 1 is a metal |
 | `roughness` | 0 to 1 | 1 | 0 is a mirror finish with a small, sharp highlight, and 1 is fully matte |
-| `emissive` | An sRGB color | Black | Light that the surface gives off itself, whatever the lights |
+| `emissive` | A [color](#color), which may go past 1 | Black | Light that the surface gives off itself, whatever the lights |
 | `emissiveIntensity` | 0 or more | 1 | The factor of the emissive color |
 | `normalScale` | Two finite numbers | `[1, 1]` | How strongly the normal map bends normals along u and v |
 | `bumpScale` | A finite number | 1 | How strongly the bump map bends normals. Negative values turn bumps into dents |
@@ -106,13 +106,21 @@ Roughness and metalness.
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
 
+A number that takes 0 or more, or 1 or more, stops at the largest 32-bit float, about 3.4e38. So do the two thicknesses of `iridescenceThicknessRange`. Every other number stays within that float on either side, such as `anisotropyRotation`, each number of a scale or a texture transform, and the depth bias.
+
+The GPU takes a depth bias's `constant` as a 32-bit whole number. A constant past that range moves the surface as far as the end of the range does.
+
+The material's values reach the GPU as 32-bit floats. A number a little past the largest 32-bit float rounds to that float there, such as 3.4028235e38, which is how Rust and numpy print it. A number that rounds past that float would be infinity there. A development build refuses such a number, as [Ranges](#ranges) says.
+
 The next page, [Material layers](material-layers.md), explains the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](environment.md#the-environment).
 
 ## Color
 
-`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
+`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
 
-The linear components of `specularColor` may also exceed 1, as glTF allows.
+Linear components run from 0 to 1. `emissive` and the `color` of an unlit material are light themselves, so theirs run from 0 to 65504. The components of `specularColor` take any number from 0 to the largest 32-bit float, as glTF allows. The shader limits the reflectance that it gives to 1. `set`, `setUniform` and an animation's track take each color in the same range. See [The range of a color](../concepts/color-management.md#the-range-of-a-color).
+
+For a glowing surface, give the hue in `emissive`, from 0 to 1. Give the strength in `emissiveIntensity`, as glTF files and three.js do. `emissive: [4, 1, 0]` and `emissive: [1, 0.25, 0], emissiveIntensity: 4` draw the same.
 
 ## Texture maps
 
@@ -208,7 +216,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 `set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table.
 
-An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`. Its `color` may go [past 1](#color).
 
 `set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `lightMapMinRadiance`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 
@@ -705,11 +713,13 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 
 ## Ranges
 
-When a factory or `set` gets a value that the tables above do not allow, development builds throw an error:
+When a factory, `set` or `setUniform` gets a value that the tables above do not allow, development builds throw an error:
 
-- A value outside its range in the Standard values or Decals table throws [E1108](../errors/E1108.md). So does a number in `uvTransform` or `mapUvTransforms` that is not finite.
+- A number that is not finite, such as NaN or infinity, throws [E1203](../errors/E1203.md). This applies to each number of the Standard values and Decals tables, and to a depth bias. It also applies to the numbers of a pair or a transform, such as `lightMapRepeat` or `uvTransform`, and to a custom material's `swayDistance`. Only `attenuationDistance` takes Infinity.
+- A finite number outside its range throws [E1108](../errors/E1108.md). A number that becomes infinity as a 32-bit float is outside every range.
 - An `alphaMode` or `blending` that the engine does not know throws [E1217](../errors/E1217.md). So does a `lightMapDirection` without a `lightMap`, and the `weighted` blending on a custom material or on a material with `transmission`. A map that `setMaps` cannot give throws E1217 too: [Changing the maps](#changing-the-maps) lists them.
-- A depth bias that is not a finite number throws [E1203](../errors/E1203.md).
+
+A release build leaves these number checks out, so a number outside its range reaches the GPU as it is. The color checks run in every build: a color outside its range throws [E1204](../errors/E1204.md) from a factory, `set` or `setUniform`, release builds included.
 
 ## Limits
 

@@ -1564,6 +1564,7 @@ export interface LineOptions extends LineValues, Pick<MaterialFeatures, 'depthBi
 }
 
 export interface LineValues extends Omit<MaterialOptions, 'alphaCutoff'>, Pick<StandardValues, 'emissive' | 'emissiveIntensity' | 'metalness' | 'roughness'> {
+	color?: ColorInput;
 	dashOffset?: number;
 	dashScale?: number;
 	dashSize?: number;
@@ -2199,7 +2200,9 @@ export interface PointOptions extends PointValues, Omit<MaterialFeatures, 'doubl
 	sizeAttenuation?: boolean;
 }
 
-export type PointValues = MaterialOptions;
+export interface PointValues extends MaterialOptions {
+	color?: ColorInput;
+}
 
 export interface PointerLockOptions {
 	unadjustedMovement?: boolean;
@@ -2953,7 +2956,9 @@ export interface SpriteOptions extends SpriteValues, Omit<MaterialFeatures, 'dou
 	sizeAttenuation?: boolean;
 }
 
-export type SpriteValues = MaterialOptions;
+export interface SpriteValues extends MaterialOptions {
+	color?: ColorInput;
+}
 
 export interface SsrSettings {
 	intensity?: number;
@@ -3314,6 +3319,7 @@ export interface UnlitOptions extends UnlitValues, MaterialFeatures, MaterialNam
 }
 
 export interface UnlitValues extends MaterialOptions {
+	color?: ColorInput;
 	mapUvTransforms?: MapUvTransforms;
 	uvTransform?: UvTransform;
 }

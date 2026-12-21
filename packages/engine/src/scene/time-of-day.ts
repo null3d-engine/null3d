@@ -147,9 +147,9 @@ const DUSK_SUN = -1.2;
 const NIGHTFALL = [-6, -12] as const;
 
 /**
- * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights and fog take
- * colors from 0 to 1, and a sun of about 3. This scale brings the sky to the lights' range, so the
- * fog's color can match the horizon and the sun outshines the sky.
+ * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights take colors
+ * from 0 to 1, and a sun of about 3. This scale brings the sky to the lights' range, so the fog's
+ * color can match the horizon and the sun outshines the sky.
  */
 const DAY_SKY = 0.15;
 /**
@@ -343,8 +343,7 @@ export function timeOfDay(
 			ambient[c] = (ambient[c] as number) + (MOON_SKY_AVERAGE[c] as number) * moonSkyIntensity;
 		}
 	}
-	const fogPeak = Math.max(fogColor[0], fogColor[1], fogColor[2]);
-	if (fogPeak > 1) scale(fogColor, fogColor, 1 / fogPeak);
+	holdFogPeak(fogColor);
 	// An ambient light of intensity 1 and color L lights a surface as a whole sky of light L / π.
 	const brightest = Math.max(ambient[0], ambient[1], ambient[2], 1e-9);
 	scale(ambient, ambient, 1 / brightest);
@@ -634,8 +633,7 @@ function physicalDay(
 	const fogColor = out.fog.color;
 	scale(fogColor, SET_MEAN, sunShare);
 	add(fogColor, fogColor, scale(MOON_HORIZON, MOON_HORIZON, moonSkyShare));
-	const fogPeak = Math.max(fogColor[0], fogColor[1], fogColor[2]);
-	if (fogPeak > 1) scale(fogColor, fogColor, 1 / fogPeak);
+	holdFogPeak(fogColor);
 	// The mean over the sphere takes the dark ground below the horizon, so the sky above holds
 	// about twice it. An ambient light of intensity 1 and color L lights as a whole sky of L / π.
 	scale(SKY_MEAN, SET_MEAN, sunShare);
@@ -712,6 +710,15 @@ function between(
 	}
 	const last = (table[table.length - 1] as readonly [number, number])[1];
 	return table.length === 1 && last === 0 ? first : last;
+}
+
+/**
+ * Scales the fog's color down until its brightest channel is at most 1. `setFog` takes brighter
+ * colors, but the look of every day-cycle scene was tuned with this limit, so it holds.
+ */
+function holdFogPeak(fog: Vec3): void {
+	const peak = Math.max(fog[0], fog[1], fog[2]);
+	if (peak > 1) scale(fog, fog, 1 / peak);
 }
 
 /** `v` scaled by `factor`, into `out`. `out` may be `v`. */

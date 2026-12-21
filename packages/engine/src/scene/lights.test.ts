@@ -822,6 +822,15 @@ describe('development checks', () => {
 		).toStartWith('E1108: createDirectionalLight() got the direction (0, 0, 0)');
 		expect(thrown(() => scene.createAmbientLight({ intensity: Number.NaN })).code).toBe('E1203');
 		expect(thrown(() => scene.createHemisphereLight({ groundColor: 'dirt' })).code).toBe('E1204');
+		// A light's color stops at 1, because its intensity makes it brighter.
+		const bright = [0, 1.6, 0] as const;
+		for (const call of [
+			() => scene.createPointLight({ range: 1, color: bright }),
+			() => scene.createDirectionalLight({ color: bright }),
+			() => scene.createHemisphereLight({ groundColor: bright }),
+			() => scene.createAmbientLight().setColor(bright),
+		])
+			expect(thrown(call).message).toContain('Its linear components run from 0 to 1.');
 		expect(thrown(() => scene.createPointLight({ range: 1, layers: 0.5 })).code).toBe('E1207');
 	});
 });

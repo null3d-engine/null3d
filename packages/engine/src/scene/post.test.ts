@@ -208,6 +208,8 @@ describe('post.set', () => {
 		expect(bad({ outline: { width: Number.NaN } })).toThrow('E1203');
 		expect(bad({ outline: { color: 'red' } })).toThrow('E1204');
 		expect(bad({ outline: { hiddenColor: [2, 0, 0] } })).toThrow('E1204');
+		expect(bad({ outline: { color: [null, 0, 0] } })).toThrow('E1204');
+		expect(bad({ outline: { color: ['0.5', 0, 0] } })).toThrow('E1204');
 		expect(bad({ outline: 3 })).toThrow('E1213');
 	});
 
@@ -647,6 +649,14 @@ describe('post.set', () => {
 		// The refused EV100 is not kept.
 		output.set({ exposure: 1 });
 		expect(calls[1]).toEqual([C.TONE_MAPPING_AGX_PUNCHY, 1]);
+	});
+
+	it('takes a value that rounds to the largest 32-bit float, and refuses one that becomes infinity', () => {
+		const { post: output } = post();
+		output.set({ vignette: { size: 3.4028235e38 } });
+		expect(() => output.set({ vignette: { size: 3.4028236e38 } })).toThrow(
+			'post.set() got 3.4028236e+38 for vignette.size, outside 0 to the largest 32-bit float',
+		);
 	});
 
 	it('refuses a value that is not a finite number with E1203', () => {

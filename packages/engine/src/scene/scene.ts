@@ -52,7 +52,7 @@ import {
 	type SkyLayerOptions,
 } from './background';
 import type { ChunkRowWriter } from './chunk-rows';
-import { type ColorInput, linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, type ColorInput, linearColor, writeLinearColor } from './color';
 import { Environment, type EnvironmentOptions, SceneEnvironment } from './environment';
 import type {
 	FeatureDraw,
@@ -159,6 +159,7 @@ import {
 	Material,
 	type MeshGeometry,
 	materialValueComponents,
+	mostOf,
 	type ShaderOptions,
 } from './resources';
 import { quaternionLookAt } from './rotation';
@@ -3772,11 +3773,11 @@ function writeProperty(
 		const value = (values[at + c] as number) * weight + (base[c] as number) * rest;
 		return Number.isFinite(value) ? value : (base[c] as number);
 	};
-	/** The color of components 0 to 2, each between 0 and 1. */
-	const color = () => {
-		PROPERTY_COLOR[0] = between(mixed(0), 0, 1);
-		PROPERTY_COLOR[1] = between(mixed(1), 0, 1);
-		PROPERTY_COLOR[2] = between(mixed(2), 0, 1);
+	/** The color of components 0 to 2, each between 0 and `most`. */
+	const color = (most: number) => {
+		PROPERTY_COLOR[0] = between(mixed(0), 0, most);
+		PROPERTY_COLOR[1] = between(mixed(1), 0, most);
+		PROPERTY_COLOR[2] = between(mixed(2), 0, most);
 		return PROPERTY_COLOR;
 	};
 	if (what === PROPERTY_MATERIAL) {
@@ -3789,7 +3790,7 @@ function writeProperty(
 			return;
 		}
 		if (binding.components === 1) material.writeUniform(binding.name, mixed(0));
-		else material.writeUniform(binding.name, color());
+		else material.writeUniform(binding.name, color(mostOf(binding.name, material.shading)));
 		return;
 	}
 	const object = target as Object3D;
@@ -3799,7 +3800,7 @@ function writeProperty(
 			(target as Light).setIntensity(between(mixed(0), 0));
 			return;
 		case PROPERTY_LIGHT_COLOR:
-			(target as Light).setColor(color());
+			(target as Light).setColor(color(1));
 			return;
 		case PROPERTY_LIGHT_RANGE:
 			(target as PointLight).setRange(between(mixed(0), SMALLEST));
@@ -6161,11 +6162,11 @@ export class Scene implements ViewHolder {
 	 * the GPU, and again if the texture is destroyed. A color takes the place of any other
 	 * background. Exposure and tone mapping change the background with the rest of the scene.
 	 * Without a background, the canvas shows black, or the page behind it on a transparent canvas.
-	 * Settings are values, not shader builds, and the call allocates nothing, so a sketch can move
-	 * the sky's sun or turn a cube map every frame. Throws E1204 for a color it cannot read, E1203
-	 * for a number that is not finite, E1108 for a number out of its range, E1213 for an option that
-	 * the background does not take, and E1101 for a texture, an environment or a cube map that was
-	 * destroyed.
+	 * A color's linear components run from 0 to 65504. Settings are values, not shader builds, and
+	 * the call allocates nothing, so a sketch can move the sky's sun or turn a cube map every frame.
+	 * Throws E1204 for a color it cannot read, E1203 for a number that is not finite, E1108 for a
+	 * number out of its range, E1213 for an option that the background does not take, and E1101 for
+	 * a texture, an environment or a cube map that was destroyed.
 	 */
 	setBackground(background: ColorInput | BackgroundSource, options?: BackgroundOptions): void {
 		// No closure here: one that reads `this` would make every call allocate a context.
@@ -6180,7 +6181,7 @@ export class Scene implements ViewHolder {
 			this.sceneBackground.set(background, options);
 			return;
 		}
-		writeLinearColor(this.core.callValues(), background, 'setBackground');
+		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
 	}

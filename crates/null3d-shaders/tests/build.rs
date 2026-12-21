@@ -2137,6 +2137,26 @@ fn the_half_builds_keep_roughness_to_the_fourth_power_a_normal_16_bit_float() {
 }
 
 #[test]
+fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
+    // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
+    // times that infinity is NaN. A negative texel, which a filter can leave, gives negative
+    // infinity. The limit takes either infinity within the largest 16-bit float and NaN to 0
+    // before the diffuse color multiplies it, at full and at half precision.
+    for (name, product) in [
+        ("lighting", "return limited * brdf_lambert(m.diffuse)"),
+        ("half", "return vec3f(vec3h(limited) * diffuse"),
+    ] {
+        let module = library_module(name);
+        let ambient = function_text(&module, "indirect_diffuse");
+        assert!(
+            ambient.contains("let limited = max(limit_hdr(irradiance), vec3f(-HDR_LIMIT));"),
+            "{name}: {ambient}"
+        );
+        assert!(ambient.contains(product), "{name}: {ambient}");
+    }
+}
+
+#[test]
 fn the_sun_shadow_loops_run_the_same_passes_at_every_pixel() {
     // Adreno 830 ran a loop the wrong number of times when its pass count differed between pixels.
     // The cascade count comes from the uniforms, so it is the same at every pixel of a draw. A
@@ -2179,4 +2199,49 @@ fn hdr_color_stops_one_step_below_the_largest_16_bit_float() {
     let tonemap = library_module("tonemap");
     let finish = function_text(&tonemap, "finish");
     assert!(finish.contains("limit_hdr(c)"), "{finish}");
+}
+
+#[test]
+fn the_temporal_resolve_limits_each_scene_color_that_it_reads() {
+    // A sum in the scene color can pass the largest 16-bit float, which some GPUs store as
+    // infinity. The neighborhood's spread turns infinity into NaN, which the history then keeps.
+    let path = format!("{}/wgsl/taa.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let taa = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let read = function_text(&taa, "color_at");
+    assert!(
+        read.contains("return vec4f(limit_hdr(color.rgb), color.a);"),
+        "{read}"
+    );
+    let reads = |texture: &str| -> Vec<&str> {
+        taa.lines()
+            .filter(|line| line.contains(&format!("textureLoad({texture},")))
+            .map(str::trim)
+            .collect()
+    };
+    let scene = reads("scene_color");
+    assert!(scene.len() == 1 && read.contains(scene[0]), "{scene:?}");
+    let opaque = reads("opaque_color");
+    assert!(
+        opaque.len() == 1 && opaque[0].contains("limit_hdr(textureLoad(opaque_color"),
+        "{opaque:?}"
+    );
+}
+
+#[test]
+fn the_temporal_resolve_limits_the_color_that_becomes_its_history() {
+    // The box clamps each YCoCg channel apart, so a history clamped to a corner of the box can
+    // pass every neighbor's RGB value and the largest 16-bit float. What the resolve writes is
+    // the next frame's history, so every color that it returns takes the scene color's limit.
+    let path = format!("{}/wgsl/taa.wgsl", env!("CARGO_MANIFEST_DIR"));
+    let taa = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let resolve = function_text(&taa, "resolve");
+    let writes: Vec<&str> = resolve
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("return "))
+        .collect();
+    assert!(
+        !writes.is_empty() && writes.iter().all(|line| line.contains("limit_hdr(")),
+        "{writes:?}"
+    );
 }
