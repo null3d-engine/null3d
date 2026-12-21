@@ -159,7 +159,7 @@
 # index-read instances, and loads on first use. Custom materials build it only where their WGSL
 # names the surface's diffuse transmission or its color. LOD_FADE draws a level of detail inside
 # the band where it hands over to the next: each instance's fade value and a 4 × 4 ordered dither
-# keep the pixels of its side of the band, after the mask's own test by its cutoff or by coverage.
+# keep the pixels of its side of the band, with the mask's own test by its cutoff or by coverage.
 # It builds without skins, morph targets, the alpha hash, transmission and index-read instances,
 # and loads on first use. Custom materials build it too, which their levels use.
 # CARDS thins a mesh's leaf cards with distance (null3d::vertex, `card_place`): each vertex moves

@@ -116,6 +116,11 @@ import {
 	THREADED_MODES,
 } from './engine-checks.ts';
 import { type GeneratorResult, generatorReport } from './environment-generator-checks.ts';
+import {
+	type FadingLeavesResult,
+	fadingLeavesNote,
+	fadingLeavesProblems,
+} from './fading-leaves.ts';
 import { type FirstDrawResult, firstDrawNote, firstDrawProblems } from './first-draw-checks.ts';
 import {
 	type GpuPath,
@@ -245,6 +250,8 @@ export type Check =
 	| { kind: 'skin-pass'; tier: Tier }
 	/** The first-draw page: a device's first pass of indirect draws, bare and after the engine's. */
 	| { kind: 'first-draw'; tier: Tier }
+	/** The fading-leaves page: whether the driver builds the plants' shader that cuts out and fades leaves. */
+	| { kind: 'fading-leaves'; tier: Tier }
 	| { kind: 'quality' }
 	/** The quality page with a scene too heavy for the GPU: the preset check lowers the preset. */
 	| { kind: 'preset-check' }
@@ -490,6 +497,14 @@ export function benchItem(
 /** The checks plan's first load of the capabilities page, which its last load is compared with. */
 const CAPABILITIES = 'capabilities';
 
+/** The page that tells whether a driver builds the plants' shader that cuts out and fades leaves. */
+const FADING_LEAVES: PlanItem<Check> = pageItem(
+	'fading-leaves',
+	'fading-leaves',
+	{ kind: 'fading-leaves', tier: 'webgpu' },
+	{ switches: ['gpu=webgpu', 'preset=low', 'render=main'], timeoutSeconds: 180 },
+);
+
 /** The name of the checks plan's item for one run of the image test manifest. */
 const imageItemId = (runId: string) => `image-${runId}`;
 
@@ -707,6 +722,7 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 				{ switches: [`gpu=${path}`] },
 			),
 		),
+		FADING_LEAVES,
 		// The device's own check each run, never one that an earlier run stored.
 		pageItem('quality', 'quality', { kind: 'quality' }, { switches: ['check=fresh'] }),
 		...TIERS.map((tier) =>
@@ -910,6 +926,7 @@ const SMOKE_KINDS: ReadonlySet<Check['kind']> = new Set([
 	'ktx2',
 	'skin-pass',
 	'first-draw',
+	'fading-leaves',
 	'environment-generator',
 ]);
 
@@ -3509,6 +3526,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'island-phones': islandPhonesPlan,
 	'canvas-cost': canvasCostPlan,
 	'wind-stress': windStressPlan,
+	'fading-leaves': () => [FADING_LEAVES],
 	'webgpu-stall': webgpuStallPlan,
 	reflection: reflectionPlan,
 	occlusion: occlusionPlan,
@@ -4356,6 +4374,11 @@ export function judge(
 			const first = result as unknown as FirstDrawResult;
 			context?.note?.(firstDrawNote(first));
 			return firstDrawProblems(first);
+		}
+		case 'fading-leaves': {
+			const leaves = result as unknown as FadingLeavesResult;
+			context?.note?.(fadingLeavesNote(leaves));
+			return fadingLeavesProblems(leaves);
 		}
 		case 'uploads': {
 			const sizes = (result.sizes ?? []) as number[];
