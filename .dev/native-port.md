@@ -1706,21 +1706,28 @@ the engine's measurement. The owner ruled that Creek need not run on phones with
 or 642L GPU ([D-482](decisions/D-482-native-release-devices.md)). null3D supports those phones with
 lighter scenes.
 
-On 20 December the live app ran the small CI sketch on six of those phones, on the WebGPU path, one
-start each. The app drew a picture on all six. The start passed on five; the Huawei Nova 11 SE took
-10,546 ms against the 10,000 ms limit.
+On 21 December the live app ran the small CI sketch on six of those phones on the WebGPU path, one
+start each. The app was built from `ce6b5ce05` (`light2.apk`, SHA-256 `b045359e9f91...`). The app
+drew a picture on all six, and the start passed on five. An earlier run on 20 December used the
+build of `d9e44d9e5`.
+
+The Huawei Nova 11 SE failed the start line again. Its first picture took 10,356 ms against the
+10,000 ms limit; the earlier build of `d9e44d9e5` took 10,546 ms. Its picture passed. The limit
+stays, and the owner has been told of the gap.
 
 | Phone | Android | GPU | Where | First picture | Picture | Start line |
 | --- | --- | --- | --- | ---: | --- | --- |
-| Oppo A96 | 11 | Adreno 610 | TestMu AI | 8,672 ms | passed, 0.003% of pixels, mean 0.288 | passed |
-| Vivo T1 5G | 12 | Adreno 619 | TestMu AI | 7,531 ms | passed, 0.002%, mean 0.036 | passed |
-| HONOR X9a 5G | 13 | Adreno 619 | TestMu AI | 6,819 ms | passed, 0.002%, mean 0.036 | passed |
-| OnePlus Nord CE 3 | 14 | Adreno 642L | TestMu AI | 4,148 ms | passed, 0.002%, mean 0.036 | passed |
-| Galaxy Tab A9+ | 14 | Adreno 619 | BrowserStack | 7,949 ms | passed, 0.002%, mean 0.036 | passed |
-| Huawei Nova 11 SE | 12 | Adreno 610 | BrowserStack | 10,546 ms | passed, 0.003%, mean 0.288 | failed |
+| Oppo A96 | 11 | Adreno 610 | TestMu AI | 8,757 ms | passed, 0.003% of pixels, mean 0.288 | passed |
+| Vivo T1 5G | 12 | Adreno 619 | TestMu AI | 6,651 ms | passed, 0.002%, mean 0.036 | passed |
+| HONOR X9a 5G | 13 | Adreno 619 | TestMu AI | 7,185 ms | passed, 0.002%, mean 0.036 | passed |
+| OnePlus Nord CE 3 | 14 | Adreno 642L | TestMu AI | 4,116 ms | passed, 0.002%, mean 0.036 | passed |
+| Galaxy Tab A9+ | 14 | Adreno 619 | BrowserStack | 8,691 ms | passed, 0.002%, mean 0.036 | passed |
+| Huawei Nova 11 SE | 12 | Adreno 610 | BrowserStack | 10,356 ms | passed, 0.003%, mean 0.288 | failed |
 
-The picture limits are those of [a phone with no reference](#a-phone-with-no-reference), against the
-Pixel 9's picture. One start for each phone gives no repeat, and these rows say nothing about a game.
+The table holds one run for each phone on build `light2.apk` `b045359e9f91` at commit `ce6b5ce05`.
+Its SHA-256 is `b045359e9f91505a3a7e6bdbafc7e1f3c6ef88a85d53560dfe9957c3e01a473f`. The picture
+limits are those of [a phone with no reference](#a-phone-with-no-reference), against the Pixel 9's
+picture. One start for each phone gives no repeat, and these rows say nothing about a game.
 
 Creek at Low ran on the same GPU families in the live app on 20 December. Almost every figure rests
 on one start. The table here holds 16:9 pictures from the app:
