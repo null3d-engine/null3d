@@ -2,7 +2,7 @@ enable f16;
 #define_import_path null3d::half
 #import null3d::color::{ACES_INPUT, ACES_OUTPUT, AGX_INSET, AGX_MAX_EV, AGX_MIN_EV, AGX_OUTSET}
 #import null3d::color::{AGX_PUNCHY_POWER, AGX_PUNCHY_SATURATION, agx_contrast, luminance}
-#import null3d::color::{LINEAR_REC2020_TO_LINEAR_SRGB, LINEAR_SRGB_TO_LINEAR_REC2020, limit_hdr}
+#import null3d::color::{HDR_LIMIT, LINEAR_REC2020_TO_LINEAR_SRGB, LINEAR_SRGB_TO_LINEAR_REC2020, limit_hdr}
 #import null3d::lighting::{PbrMaterial, Reflected}
 #import null3d::math::{half_vector}
 #ifdef COAT_SHEEN
@@ -155,9 +155,11 @@ fn indirect_diffuse(m: PbrMaterial, irradiance: vec3f, dfg: vec2f) -> vec3f {
     let multi = single * average / (1.0h - missing * average) * missing;
     let diffuse = INV_PI * vec3h(m.diffuse);
     // A surface whose diffuse color is zero reflects no light from around it, and an infinite or
-    // NaN irradiance would multiply that zero into a NaN. The limit keeps the product finite, and
-    // within a 16-bit float.
-    return vec3f(vec3h(limit_hdr(irradiance)) * diffuse * (1.0h - single - multi));
+    // NaN irradiance would multiply that zero into a NaN. The limit on both sides keeps the product
+    // finite, and within a 16-bit float, as a light map's negative texel times a large strength
+    // gives negative infinity.
+    let limited = max(limit_hdr(irradiance), vec3f(-HDR_LIMIT));
+    return vec3f(vec3h(limited) * diffuse * (1.0h - single - multi));
 }
 
 /// A linear color as the tone mapping curves take it, scaled down where a channel passes

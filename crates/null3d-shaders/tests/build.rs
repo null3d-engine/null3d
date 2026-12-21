@@ -2038,17 +2038,22 @@ fn the_half_builds_keep_roughness_to_the_fourth_power_a_normal_16_bit_float() {
 }
 
 #[test]
-fn the_ambient_light_limits_its_irradiance_at_both_precisions() {
+fn the_ambient_light_limits_its_irradiance_on_both_sides_at_both_precisions() {
     // A light map's texel times its strength can pass the largest 32-bit float, and a texel of 0
-    // times that infinity is NaN. The limit takes infinity below the largest 16-bit float and NaN
-    // to 0 before the diffuse color multiplies it, at full and at half precision.
-    for name in ["lighting", "half"] {
+    // times that infinity is NaN. A negative texel, which a filter can leave, gives negative
+    // infinity. The limit takes either infinity within the largest 16-bit float and NaN to 0
+    // before the diffuse color multiplies it, at full and at half precision.
+    for (name, product) in [
+        ("lighting", "return limited * brdf_lambert(m.diffuse)"),
+        ("half", "return vec3f(vec3h(limited) * diffuse"),
+    ] {
         let module = library_module(name);
         let ambient = function_text(&module, "indirect_diffuse");
         assert!(
-            ambient.contains("limit_hdr(irradiance)"),
+            ambient.contains("let limited = max(limit_hdr(irradiance), vec3f(-HDR_LIMIT));"),
             "{name}: {ambient}"
         );
+        assert!(ambient.contains(product), "{name}: {ambient}");
     }
 }
 
