@@ -21,7 +21,7 @@ import { fileHash, SCENE_RECORD, sceneInputs, writeSceneRecord } from '../lib/na
 import { normalizeNativeSourceMap } from '../lib/native-source-map.ts';
 import { refuseInQuietWindow } from '../lib/quiet-window.ts';
 import { copyNamedSamples } from '../lib/samples.ts';
-import { ensureShaderModules } from '../lib/shader-modules.ts';
+import { APP_SHADERS, ensureShaderModules, shaderSetAlias } from '../lib/shader-modules.ts';
 import { sourceResolve } from '../lib/source-condition.ts';
 
 const ROOT = join(import.meta.dirname, '../..');
@@ -103,9 +103,10 @@ refuseStaleCore(ROOT);
 const givenSamplesBase = process.env.VITE_NULL3D_SAMPLES_BASE;
 if (process.env.VITE_NULL3D_SAMPLES_BASE === undefined)
 	process.env.VITE_NULL3D_SAMPLES_BASE = samplesBase;
-// The checkout keeps its full set of shader modules, which CI takes from the build job. The plugin
-// narrows the copies in the output to the sketch's list.
-ensureShaderModules(ROOT);
+// An app draws with WebGPU alone, so it is built from a set of shader modules without WebGL2, in a
+// folder of its own. The web's set is neither built nor read. The plugin narrows the copies in the
+// output to the sketch's list.
+ensureShaderModules(ROOT, APP_SHADERS);
 const copyDirs: { source: string; dest: string }[] = [];
 for (const spec of args.get('--copy-dir') ?? []) {
 	const at = spec.indexOf(':');
@@ -150,7 +151,7 @@ try {
 		configFile: false,
 		logLevel: 'warn',
 		publicDir: false,
-		resolve: sourceResolve,
+		resolve: { ...sourceResolve, alias: [shaderSetAlias(ROOT, APP_SHADERS)] },
 		plugins: [
 			null3d({
 				shaders: hasList ? { list: listForPlugin } : {},

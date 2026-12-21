@@ -107,23 +107,24 @@ impl Drop for Scratch {
     }
 }
 
-/// An entry file's name without the key of the build that wrote it: `cull.<key>.json` reads as
-/// `cull.json`, so a test names an entry as the shader that holds it.
+/// An entry file's name without the key of the build that wrote it: `cull.webgpu.<key>.json`
+/// reads as `cull.webgpu.json`, so a test names an entry as the shader and half that hold it.
 fn entry_name(file: &str) -> String {
     match file
         .strip_suffix(".json")
-        .and_then(|stem| stem.split_once('.'))
+        .and_then(|stem| stem.rsplit_once('.'))
     {
         Some((name, _key)) => format!("{name}.json"),
         None => file.to_owned(),
     }
 }
 
-/// The files of the entries built under `name`, by file name, from a map of the whole folder.
-fn prefixed(files: &BTreeMap<String, String>, name: &str) -> BTreeMap<String, String> {
+/// The files of the halves of `shader`'s entry, by file name, from a map of the whole folder.
+fn prefixed(files: &BTreeMap<String, String>, shader: &str) -> BTreeMap<String, String> {
+    let prefix = format!("{shader}.");
     files
         .iter()
-        .filter(|(file, _)| entry_name(file) == name)
+        .filter(|(file, _)| entry_name(file).starts_with(&prefix))
         .map(|(file, text)| (file.clone(), text.clone()))
         .collect()
 }
@@ -196,6 +197,52 @@ fn the_build_writes_the_modules_and_replaces_a_hand_edit() {
     assert!(text(&unchanged.stdout).contains("already up to date"));
 }
 
+/// The set for WebGPU alone sits in a folder of its own, leaves the web's set as it is, and holds
+/// the same WGSL files, byte for byte.
+#[test]
+fn a_set_for_webgpu_has_its_own_folder_and_the_same_wgsl_files() {
+    let scratch = Scratch::new();
+    let web = scratch.0.join(OUTPUT_DIR);
+    let small = scratch.0.join("target/webgpu-set");
+    let run = |folder: &str| {
+        Command::new(env!("CARGO_BIN_EXE_shader-build"))
+            .arg("--root")
+            .arg(&scratch.0)
+            .args(["--webgpu-only", folder])
+            .output()
+            .expect("the shader-build command runs")
+    };
+    let built = run("target/webgpu-set");
+    assert!(built.status.success(), "{}", text(&built.stderr));
+    assert!(text(&built.stdout).contains("Wrote the shader modules in target/webgpu-set."));
+    assert!(!web.exists(), "the web's folder stays empty");
+
+    assert!(scratch.run().status.success());
+    let (web, small) = (modules(&web), modules(&small));
+    let is_wgsl = |name: &&String| name.contains("-wgsl");
+    let wgsl: Vec<&String> = web.keys().filter(is_wgsl).collect();
+    assert!(wgsl.len() > 1, "{wgsl:?}");
+    assert_eq!(small.keys().filter(is_wgsl).collect::<Vec<_>>(), wgsl);
+    for name in wgsl {
+        assert!(web[name] == small[name], "{name} differs");
+    }
+    assert!(web.keys().any(|name| name.contains("-glsl")));
+    assert!(
+        small.values().all(|text| !text.contains("#version 300 es")),
+        "the small set holds a WebGL2 shader"
+    );
+    assert!(
+        small["shader-permutations.ts"]
+            .contains("SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = ['webgpu'];")
+    );
+
+    for folder in [OUTPUT_DIR, "./packages/engine/src/generated/"] {
+        let refused = run(folder);
+        assert!(!refused.status.success());
+        assert!(text(&refused.stderr).contains("other than the web's modules"));
+    }
+}
+
 #[test]
 fn separate_runs_write_the_same_modules() {
     let first = Scratch::new();
@@ -253,13 +300,13 @@ fn changing_one_entry_compiles_only_that_entry() {
     );
     let after = scratch.cache_files();
     // The edited entry adds a build under a new key, and its older build stays.
-    let was = prefixed(&before, "cull.json");
-    let now = prefixed(&after, "cull.json");
+    let was = prefixed(&before, "cull");
+    let now = prefixed(&after, "cull");
     assert_eq!(now.len(), was.len() + 1);
     for (file, text) in &was {
         assert_eq!(now.get(file), Some(text), "the older build of `cull` stays");
     }
-    for name in ["test_mesh.json", "mipmap.json"] {
+    for name in ["test_mesh", "mipmap"] {
         assert_eq!(
             prefixed(&after, name),
             prefixed(&before, name),
@@ -328,10 +375,10 @@ fn changing_a_library_module_compiles_only_its_importers() {
     assert_eq!(stats(&run), (1, CACHE_SHADERS.len() - 1));
     let after = scratch.cache_files();
     assert_ne!(
-        prefixed(&after, "test_mesh.json"),
-        prefixed(&before, "test_mesh.json")
+        prefixed(&after, "test_mesh"),
+        prefixed(&before, "test_mesh")
     );
-    for name in ["cull.json", "mipmap.json"] {
+    for name in ["cull", "mipmap"] {
         assert_eq!(
             prefixed(&after, name),
             prefixed(&before, name),
@@ -348,13 +395,18 @@ fn a_corrupted_or_missing_cache_entry_compiles_again_with_identical_output() {
     let expected = modules(&clean.0.join(OUTPUT_DIR));
 
     assert!(scratch.run_cached().status.success());
-    fs::write(scratch.cache_entry("cull.json"), "{ not a cache entry").unwrap();
+    // A shader with both paths has a half for each, and either half being lost compiles it again.
+    fs::write(
+        scratch.cache_entry("cull.webgpu.json"),
+        "{ not a cache entry",
+    )
+    .unwrap();
     let corrupted = scratch.run_cached();
     assert!(corrupted.status.success(), "{}", text(&corrupted.stderr));
     assert_eq!(stats(&corrupted), (1, CACHE_SHADERS.len() - 1));
     assert_eq!(modules(&scratch.0.join(OUTPUT_DIR)), expected);
 
-    fs::remove_file(scratch.cache_entry("mipmap.json")).unwrap();
+    fs::remove_file(scratch.cache_entry("mipmap.webgl2.json")).unwrap();
     let missing = scratch.run_cached();
     assert!(missing.status.success(), "{}", text(&missing.stderr));
     assert_eq!(stats(&missing), (1, CACHE_SHADERS.len() - 1));

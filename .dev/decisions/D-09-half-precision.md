@@ -2,7 +2,7 @@
 
 Status: decided by the rule: half precision stays off on both paths. Built: the HALF builds and `?half=on`, which keeps half precision for measurement. The iPad's image check with half precision on has too few pages to judge, and cannot change the decision. Task: M1-H5. Test: T-22.
 
-Summary: Color math at half precision sits behind `?half=on`, and stays off on both paths. No GPU saved 5%. The iPad's WebGPU saved 1.5% in S4 and lost 1% in S3, and the S24+ showed no gain and failed one image test.
+Summary: Color math at half precision sits behind `?half=on`, and stays off on both paths. A native app leaves these builds out ([D-484](D-484-app-shader-set.md)). No GPU saved 5%. The iPad's WebGPU saved 1.5% in S4 and lost 1% in S3, and the S24+ showed no gain and failed one image test.
 
 ## Question
 

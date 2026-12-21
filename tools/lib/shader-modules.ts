@@ -53,7 +53,7 @@ import {
 } from './build-cache';
 import { refuseInQuietWindow } from './quiet-window';
 
-/** The folder that the shader build writes its modules into. */
+/** The folder that the shader build writes the web's modules into. */
 export const MODULE_DIR = 'packages/engine/src/generated';
 /** The crate whose `shader-build` command writes the modules. */
 const SHADER_CRATE = 'crates/null3d-shaders';
@@ -96,6 +96,65 @@ function withoutPackageVersion(text: string): string {
 const SKIPPED_FOLDERS = new Set(['tests', 'benches', 'examples', 'target']);
 /** The record of the inputs and modules of the last build. Cleaning `target` forces a new build. */
 export const RECORD = 'target/shader-modules.json';
+
+/** A set of shader modules that a checkout holds, in a folder and with a record of its own. */
+export interface ShaderSet {
+	/** What the set is for, as messages name it. */
+	readonly name: string;
+	/** The folder of the modules, relative to the checkout. */
+	readonly dir: string;
+	/** The record of the inputs and modules of the set's last build, relative to the checkout. */
+	readonly record: string;
+	/** The GPU paths that the set leaves out, as its keys name them: nothing for the whole set. */
+	readonly narrowed: string;
+	/** The arguments that the shader build program takes for this set. */
+	readonly args: readonly string[];
+	/** The CI artifact that carries the set from the build job. */
+	readonly artifact: string;
+}
+
+/**
+ * The web's set, which pages, tests and the published packages read: the builds of both GPU paths.
+ */
+export const WEB_SHADERS: ShaderSet = {
+	name: 'the web',
+	dir: MODULE_DIR,
+	record: RECORD,
+	narrowed: '',
+	args: [],
+	artifact: 'page-wasm',
+};
+
+/** The folder of the app's set. */
+const APP_MODULE_DIR = 'target/app-shaders';
+
+/**
+ * The set that a native app is built from: the WebGPU builds alone, because an app has no WebGL2.
+ * Its folder is not the web's, so neither can take the other's place, and a checkout may hold both.
+ * The two share the per-entry cache, so each takes what the other compiled for WebGPU.
+ */
+export const APP_SHADERS: ShaderSet = {
+	name: 'an app',
+	dir: APP_MODULE_DIR,
+	record: 'target/app-shaders.json',
+	narrowed: 'webgpu',
+	args: ['--webgpu-only', APP_MODULE_DIR],
+	artifact: 'app-shaders',
+};
+
+/** An import of one of the engine's shader modules, from a file at any depth of its source. */
+const SHADER_IMPORT = /^(?:\.\.?\/)+generated\/(shader[a-z0-9-]*)$/;
+
+/**
+ * Vite's alias that gives the engine's source the modules of `set` in place of the ones in its own
+ * folder.
+ */
+export function shaderSetAlias(
+	root: string,
+	set: ShaderSet,
+): { find: RegExp; replacement: string } {
+	return { find: SHADER_IMPORT, replacement: `${join(root, set.dir)}/$1` };
+}
 /**
  * The folder that holds the modules of a build, keyed by the hash of its inputs, shared by every
  * checkout on the machine. A checkout whose inputs match a folder there takes its modules instead of
@@ -395,6 +454,12 @@ export function inputHash(root: string, crate = SHADER_CRATE): string {
 	return list.length === 0 ? files : hashOf(files, list);
 }
 
+/** The hash of every input of a build of `set`, which its record holds. */
+function setInputs(root: string, set: ShaderSet): string {
+	const inputs = inputHash(root);
+	return set.narrowed === '' ? inputs : hashOf(inputs, set.narrowed);
+}
+
 /**
  * True when the environment asks the build to ignore its per-entry shader cache, so every entry
  * compiles again.
@@ -531,13 +596,15 @@ function compilerFingerprint(root: string): string {
  * sources the build reads and the permutation list. A compiler source change that leaves the
  * program identical, such as a comment, keeps the key and reuses the set; a change that alters the
  * program, a shader source or the list gives another key, and the build writes a set of its own.
+ * A set that leaves out a GPU path has a key of its own too.
  */
-export function moduleSetKey(root: string): string {
-	return hashOf(
+export function moduleSetKey(root: string, set: ShaderSet = WEB_SHADERS): string {
+	const key = hashOf(
 		compilerFingerprint(root),
 		...shaderSourceFiles(root).flatMap((file) => [file, readFileSync(join(root, file))]),
 		permutationListText(),
 	);
+	return set.narrowed === '' ? key : hashOf(key, set.narrowed);
 }
 
 /**
@@ -546,7 +613,7 @@ export function moduleSetKey(root: string): string {
  * compile, else the folder that this compiler's program chooses.
  */
 export function moduleSetFolder(root: string): string {
-	const recorded = readRecord(root)?.set;
+	const recorded = readRecord(root, WEB_SHADERS)?.set;
 	return join(modulesCacheDir(), recorded ?? moduleSetKey(root));
 }
 
@@ -555,13 +622,13 @@ export function moduleSetFolder(root: string): string {
  * module that it loads is. A partial set is never fresh, so the build runs again rather than reporting
  * an incomplete set as up to date.
  */
-export function moduleHash(root: string): string | null {
-	const folder = join(root, MODULE_DIR);
+export function moduleHash(root: string, set: ShaderSet = WEB_SHADERS): string | null {
+	const folder = join(root, set.dir);
 	if (!folderIsComplete(folder)) return null;
 	const names = readdirSync(folder).filter(isShaderModule).sort();
 	return hashFiles(
 		root,
-		names.map((name) => `${MODULE_DIR}/${name}`),
+		names.map((name) => `${set.dir}/${name}`),
 	);
 }
 
@@ -592,9 +659,9 @@ export function setIsComplete(cache: string): boolean {
 	});
 }
 
-function readRecord(root: string): ModuleRecord | null {
+function readRecord(root: string, set: ShaderSet): ModuleRecord | null {
 	try {
-		return JSON.parse(readFileSync(join(root, RECORD), 'utf8')) as ModuleRecord;
+		return JSON.parse(readFileSync(join(root, set.record), 'utf8')) as ModuleRecord;
 	} catch {
 		return null;
 	}
@@ -605,11 +672,10 @@ function readRecord(root: string): ModuleRecord | null {
  * times, such as CI's archive, keeps too. Reading it takes a listing and a stat of each file, where
  * `moduleHash` reads every byte of the set, gigabytes of it.
  */
-function moduleStats(root: string): string {
-	const folder = join(root, MODULE_DIR);
-	const names = existsSync(folder) ? readdirSync(folder).filter(isShaderModule).sort() : [];
+function moduleStats(root: string, set: ShaderSet): string {
+	const folder = join(root, set.dir);
 	return hashOf(
-		names
+		moduleNames(root, set)
 			.map((name) => {
 				const stat = statSync(join(folder, name));
 				return `${name}\t${stat.size}\t${Math.floor(stat.mtimeMs / 1000)}`;
@@ -624,13 +690,13 @@ function moduleStats(root: string): string {
  * hashed, and no byte is read. Otherwise the bytes decide, and a set whose bytes still match keeps
  * its files' new sizes and times in the record, so the next check reads none.
  */
-function isFresh(root: string, inputs: string): boolean {
-	const record = readRecord(root);
+function isFresh(root: string, set: ShaderSet, inputs: string): boolean {
+	const record = readRecord(root, set);
 	if (record?.inputs !== inputs) return false;
-	const stats = moduleStats(root);
+	const stats = moduleStats(root, set);
 	if (record.stats === stats) return true;
-	if (record.modules !== moduleHash(root)) return false;
-	writeRecord(root, record);
+	if (record.modules !== moduleHash(root, set)) return false;
+	writeRecord(root, set, record);
 	return true;
 }
 
@@ -641,8 +707,8 @@ function isFresh(root: string, inputs: string): boolean {
  * stay quiet. The answer is a snapshot: a source that changes afterwards makes it stale, and the
  * build that follows decides for itself.
  */
-export function shaderModulesFresh(root: string): boolean {
-	return isFresh(root, inputHash(root));
+export function shaderModulesFresh(root: string, set: ShaderSet = WEB_SHADERS): boolean {
+	return isFresh(root, set, setInputs(root, set));
 }
 
 /**
@@ -668,12 +734,12 @@ function nameList(names: readonly string[]): string {
  * file shows up. A run that narrows the set with a list can never match the build job's full set, so
  * its message names the list.
  */
-function staleSetMessage(root: string): string {
+function staleSetMessage(root: string, set: ShaderSet): string {
 	const list = permutationListFile();
 	if (list !== undefined)
-		return `the shader modules in ${MODULE_DIR} are not the set of the list that NULL3D_SHADER_PERMUTATIONS names, ${list}. This run takes the modules from the build job, because NULL3D_REQUIRE_FRESH_SHADERS is set, and the build job writes the full set. Leave NULL3D_SHADER_PERMUTATIONS unset, and narrow the output with the Vite plugin's shaders.list option.`;
-	const names = readRecord(root)?.names;
-	const here = moduleNames(root);
+		return `the shader modules in ${set.dir} are not the set of the list that NULL3D_SHADER_PERMUTATIONS names, ${list}. This run takes the modules from the build job, because NULL3D_REQUIRE_FRESH_SHADERS is set, and the build job writes the full set. Leave NULL3D_SHADER_PERMUTATIONS unset, and narrow the output with the Vite plugin's shaders.list option.`;
+	const names = readRecord(root, set)?.names;
+	const here = moduleNames(root, set);
 	const missing = names ? names.filter((name) => !here.includes(name)) : [];
 	const extra = names ? here.filter((name) => !names.includes(name)) : [];
 	const faults = [
@@ -681,9 +747,9 @@ function staleSetMessage(root: string): string {
 		extra.length > 0 ? `it holds ${nameList(extra)}, which the record does not name` : '',
 	].filter((fault) => fault !== '');
 	return (
-		`the shader modules in ${MODULE_DIR} are not the set that ${RECORD} records` +
+		`the shader modules in ${set.dir} are not the set that ${set.record} records` +
 		(faults.length > 0 ? `: ${faults.join('; ')}` : '') +
-		`. This run takes the modules from the build job, because NULL3D_REQUIRE_FRESH_SHADERS is set, so it never builds them. A file that the shader build writes is missing from the artifact that carried them: add its path to the page-wasm artifact in .github/workflows/ci.yml.`
+		`. This run takes the modules from the build job, because NULL3D_REQUIRE_FRESH_SHADERS is set, so it never builds them. A file that the shader build writes is missing from the artifact that carried them: add its path to the ${set.artifact} artifact in .github/workflows/ci.yml.`
 	);
 }
 
@@ -733,11 +799,11 @@ export function announceColdBuild(entries: string): void {
  */
 export function shaderModulesUnlessBusy(root: string): boolean {
 	refuseInQuietWindow('The shader build');
-	const inputs = inputHash(root);
-	if (isFresh(root, inputs)) return true;
+	const inputs = setInputs(root, WEB_SHADERS);
+	if (isFresh(root, WEB_SHADERS, inputs)) return true;
 	// A run that takes the modules from the build job has no toolchain to name the compiler with,
 	// and its set must match its record or stop the run, so it never reads the shared cache.
-	if (!freshShadersRequired() && restoreFromCache(root, inputs)) return true;
+	if (!freshShadersRequired() && restoreFromCache(root, WEB_SHADERS, inputs)) return true;
 	const holder = freshShadersRequired() ? undefined : liveLockHolder(shaderLock(inputs));
 	if (holder !== undefined && folderIsComplete(join(root, MODULE_DIR))) {
 		const who = holder > 0 ? `process ${holder}` : 'another process';
@@ -991,17 +1057,16 @@ export function buildEntriesShard(
 	return { stored, folder };
 }
 
-/** The names of the shader modules on disk, in order. */
-function moduleNames(root: string): string[] {
-	const folder = join(root, MODULE_DIR);
+/** The names of a set's modules on disk, in order. */
+function moduleNames(root: string, set: ShaderSet): string[] {
+	const folder = join(root, set.dir);
 	return existsSync(folder) ? readdirSync(folder).filter(isShaderModule).sort() : [];
 }
 
-/** Writes the record of a build, in place. */
-/** Writes the record of the modules on disk, with their files' sizes and times as they are now. */
-function writeRecord(root: string, record: ModuleRecord): void {
-	const kept = { ...record, stats: moduleStats(root) };
-	writeFileAtomic(join(root, RECORD), `${JSON.stringify(kept, null, '\t')}\n`);
+/** Writes the record of a set's modules on disk, with their files' sizes and times as they are now. */
+function writeRecord(root: string, set: ShaderSet, record: ModuleRecord): void {
+	const kept = { ...record, stats: moduleStats(root, set) };
+	writeFileAtomic(join(root, set.record), `${JSON.stringify(kept, null, '\t')}\n`);
 }
 
 /**
@@ -1023,21 +1088,21 @@ function placeModule(): (source: string, path: string) => void {
 }
 
 /**
- * Puts the modules of this source state in place from the shared cache, when it holds them, so a
+ * Puts the modules of `set` in place from the shared cache, when it holds them, so a
  * checkout with none builds nothing. Returns true when it did.
  */
-function restoreFromCache(root: string, inputs: string): boolean {
+function restoreFromCache(root: string, set: ShaderSet, inputs: string): boolean {
 	const dir = modulesCacheDir();
-	const set = moduleSetKey(root);
-	const cache = join(dir, set);
+	const key = moduleSetKey(root, set);
+	const cache = join(dir, key);
 	// A partial entry is a miss, and so is one whose record does not match its files: an entry that a
 	// stopped or two racing builds left half written must never be handed back as a built set.
 	if (!setIsComplete(cache)) return false;
 	const names = filesIn(cache, isShaderModule);
-	const folder = join(root, MODULE_DIR);
+	const folder = join(root, set.dir);
 	mkdirSync(folder, { recursive: true });
 	const wanted = new Set(names);
-	for (const name of moduleNames(root))
+	for (const name of moduleNames(root, set))
 		if (!wanted.has(name)) rmSync(join(folder, name), { force: true });
 	const place = placeModule();
 	try {
@@ -1047,9 +1112,9 @@ function restoreFromCache(root: string, inputs: string): boolean {
 		// A module that cannot take its place is a miss; the build then writes the whole set itself.
 		return false;
 	}
-	const modules = moduleHash(root);
+	const modules = moduleHash(root, set);
 	if (modules === null) return false;
-	writeRecord(root, { inputs, set, modules, names: moduleNames(root) });
+	writeRecord(root, set, { inputs, set: key, modules, names: moduleNames(root, set) });
 	touchCacheEntry(cache);
 	console.error(`the shader modules came from the shared cache (${dir})`);
 	return true;
@@ -1067,27 +1132,31 @@ export function adoptModules(root: string): void {
 		throw new Error(
 			`the shader modules in ${MODULE_DIR} are incomplete: a module that shaders.ts loads is missing`,
 		);
-	writeRecord(root, { inputs: inputHash(root), modules, names: moduleNames(root) });
+	writeRecord(root, WEB_SHADERS, {
+		inputs: setInputs(root, WEB_SHADERS),
+		modules,
+		names: moduleNames(root, WEB_SHADERS),
+	});
 }
 
 /**
- * Copies the modules on disk into the shared cache, so another checkout need not build them, with a
+ * Copies the modules of `set` on disk into the shared cache under `key`, so another checkout need not build them, with a
  * record of each file's bytes. The record is what makes a half-copied set, or one whose files were
  * truncated, a miss for the next checkout instead of a set that looks complete.
  */
-function saveToCache(root: string, set: string): void {
-	const folder = join(root, MODULE_DIR);
+function saveToCache(root: string, set: ShaderSet, key: string): void {
+	const folder = join(root, set.dir);
 	// Only a complete set is stored: a partial set, from a build that wrote less than it declared,
 	// would otherwise be handed to every checkout.
 	if (!folderIsComplete(folder)) return;
-	const names = moduleNames(root);
+	const names = moduleNames(root, set);
 	const record: Record<string, string> = {};
 	const sources = names.map((name) => {
 		const path = join(folder, name);
 		record[name] = hashOf(readFileSync(path));
 		return [name, path] as const;
 	});
-	const cache = join(modulesCacheDir(), set);
+	const cache = join(modulesCacheDir(), key);
 	if (!copyFolderAtomic(cache, sources)) return;
 	writeFileAtomic(join(cache, SET_RECORD), `${JSON.stringify(record, null, '\t')}\n`);
 	touchCacheEntry(cache);
@@ -1107,20 +1176,20 @@ function pruneCaches(): void {
 }
 
 /**
- * Builds the shader modules unless the record shows that they match their inputs. It takes them
+ * Builds the modules of `set` unless the record shows that they match their inputs. It takes them
  * from the shared cache of every checkout when that holds them, so a fresh worktree builds nothing.
  * Returns true when it ran the build.
  */
-export function ensureShaderModules(root: string): boolean {
+export function ensureShaderModules(root: string, set: ShaderSet = WEB_SHADERS): boolean {
 	refuseInQuietWindow('The shader build');
-	const inputs = inputHash(root);
-	if (isFresh(root, inputs)) return false;
-	if (freshShadersRequired()) throw new Error(staleSetMessage(root));
+	const inputs = setInputs(root, set);
+	if (isFresh(root, set, inputs)) return false;
+	if (freshShadersRequired()) throw new Error(staleSetMessage(root, set));
 	// A set that the shared cache holds needs no build, so it is taken without the lock: a checkout
 	// whose set is cached never waits for a build. Each module takes its place whole, and a set that
 	// lacks its record is a miss, so a restore beside a build that stores the same set reads the
 	// whole set or nothing.
-	if (restoreFromCache(root, inputs)) return false;
+	if (restoreFromCache(root, set, inputs)) return false;
 	// A queue job that starts a build holds its slot for however long the queue runs it, and at
 	// background priority one such build can wait 71 minutes on three hundredths of a second of
 	// processor time, while picture runs behind it cannot start. A job that reaches this line needs
@@ -1128,15 +1197,15 @@ export function ensureShaderModules(root: string): boolean {
 	// job slow.
 	if (process.env.NULL3D_HEAVY_SLOT)
 		throw new Error(
-			`the shader modules of ${root} are neither built nor cached, and building them inside the job queue holds a slot of the queue for tens of minutes, and longer at background priority, while other jobs wait for it. Run \`bun tools/shaders.ts\` in that checkout outside the queue first, which takes under two minutes at normal priority, then run this job again. The queue sets NULL3D_HEAVY_SLOT, which is how this check knows it is inside one.`,
+			`the shader modules of ${root} are neither built nor cached, and building them inside the job queue holds a slot of the queue for tens of minutes, and longer at background priority, while other jobs wait for it. Run \`bun tools/shaders.ts${set === APP_SHADERS ? ' --app' : ''}\` in that checkout outside the queue first, which takes under two minutes at normal priority, then run this job again. The queue sets NULL3D_HEAVY_SLOT, which is how this check knows it is inside one.`,
 		);
 	let built = false;
 	withLock(inputs, () => {
 		// Another process may have built them, or another checkout may hold them, while this one waited.
-		if (isFresh(root, inputs)) return;
-		if (restoreFromCache(root, inputs)) return;
-		runShaderBuild(root);
-		const modules = moduleHash(root);
+		if (isFresh(root, set, inputs)) return;
+		if (restoreFromCache(root, set, inputs)) return;
+		runShaderBuild(root, set.args);
+		const modules = moduleHash(root, set);
 		if (modules === null)
 			throw new Error(
 				'the shader build wrote an incomplete set: a module that shaders.ts loads is missing',
@@ -1146,14 +1215,14 @@ export function ensureShaderModules(root: string): boolean {
 		// never recorded and never stored, because a record would hand the output of the edited file
 		// to every checkout whose sources match `inputs`. The caller is told to run again: a set that
 		// the build read from two versions of its sources is not a set to build a page from.
-		if (inputHash(root) !== inputs)
+		if (setInputs(root, set) !== inputs)
 			throw new Error(
 				'the shader sources changed while the build ran, so the modules are not the ones this build started from; run the command again',
 			);
-		const set = moduleSetKey(root);
-		writeRecord(root, { inputs, set, modules, names: moduleNames(root) });
+		const key = moduleSetKey(root, set);
+		writeRecord(root, set, { inputs, set: key, modules, names: moduleNames(root, set) });
 		built = true;
-		saveToCache(root, set);
+		saveToCache(root, set, key);
 		pruneCaches();
 	});
 	return built;

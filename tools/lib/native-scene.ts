@@ -57,7 +57,7 @@ const INPUTS = [
  * while it runs, tests and Markdown.
  */
 const NOT_INPUTS =
-	/(^|\/)(node_modules|target|\.[^/]+)$|^packages\/[^/]+\/(lib|docs)$|^packages\/vite-plugin\/dist$|^packages\/engine\/src\/generated\/shader[^/]*$|\.(test\.ts|md)$/;
+	/(^|\/)(node_modules|target|\.[^/]+)$|^packages\/[^/]+\/(lib|docs)$|^packages\/vite-plugin\/dist$|^packages\/engine\/src\/generated\/shader[^/]*$|^target\/app-shaders\/|\.(test\.ts|md)$/;
 
 export interface SceneRecord {
 	version: number;

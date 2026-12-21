@@ -17,6 +17,7 @@ pub fn narrowed(inputs: &Inputs, names: &[&str]) -> Inputs {
         manifest: inputs.manifest.clone(),
         files: inputs.files.clone(),
         only: inputs.only.clone(),
+        webgpu_only: inputs.webgpu_only,
         parts: inputs
             .parts
             .iter()

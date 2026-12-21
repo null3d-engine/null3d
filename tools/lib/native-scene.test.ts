@@ -129,6 +129,24 @@ describe('the scene that an app packs', () => {
 		expect(sceneFault(root, staged, library)?.message).toContain('another native library');
 	});
 
+	test('is refused when a shader changed although the scene names a module built from it', () => {
+		// The scene's source map names a module of the app's shader set, which a build writes again
+		// from the shader sources. The sources decide, so the module itself is no input.
+		const module = 'target/app-shaders/shaders.ts';
+		write(module, 'modules of clouds one');
+		write(`${OUT}/sketch.js.map`, JSON.stringify({ sources: [SKETCH, module] }));
+		const inputs = sceneInputs(root);
+		const out = join(root, OUT);
+		const build = { options: OPTIONS, extraInputs: [] };
+		const record = writeSceneRecord(root, out, fileHash(library), inputs, build);
+		expect(record.extraInputs).toEqual([]);
+		stageScene();
+		write(module, 'the same modules, written again');
+		expect(sceneFault(root, staged, library)).toBeNull();
+		write(SHADER, 'clouds two');
+		expect(sceneFault(root, staged, library)?.message).toContain('from other sources');
+	});
+
 	test('is refused when the library changed while the scene was built', () => {
 		buildScene(() => write('target/libnull3d_native.so', 'library two'));
 		stageScene();

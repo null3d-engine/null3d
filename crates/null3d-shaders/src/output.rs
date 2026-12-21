@@ -74,6 +74,10 @@ pub struct Output {
     /// nothing.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub listed: BTreeSet<u32>,
+    /// For a build that leaves out WebGL2, the permutation words that only WebGL2 builds, without
+    /// the bits that a device fixes. None for a build of both paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webgl2_words: Option<BTreeSet<u32>>,
 }
 
 /// The features whose builds load on first use: the feature of each shader whose builds all belong

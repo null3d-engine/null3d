@@ -51,6 +51,7 @@ pub fn project(source: &str, variants: &[(&str, &str)], library: &[(&str, &str)]
         files,
         parts: BTreeMap::new(),
         only: Default::default(),
+        webgpu_only: false,
     }
 }
 

@@ -23,6 +23,7 @@ import {
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import MagicString from 'magic-string';
 import {
+	type Alias,
 	normalizePath,
 	type Plugin,
 	parseAst,
@@ -145,6 +146,7 @@ export interface NativeState {
 	tableFiles: string[];
 	outDir?: string;
 	define?: Record<string, unknown>;
+	resolveAlias?: Alias[];
 	resolveConditions?: readonly string[];
 	resolveDedupe?: readonly string[];
 }
@@ -1661,6 +1663,7 @@ export async function finishNative(
 			logLevel: config.logLevel === 'silent' ? 'silent' : 'warn',
 			publicDir: false,
 			resolve: {
+				alias: state.resolveAlias,
 				conditions: state.resolveConditions as string[] | undefined,
 				dedupe: state.resolveDedupe as string[] | undefined,
 			},
