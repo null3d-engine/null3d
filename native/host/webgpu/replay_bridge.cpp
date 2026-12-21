@@ -157,6 +157,36 @@ TexelCopyTextureInfoDesc TextureLocation(
 	return info;
 }
 
+constexpr uint32_t kSkyAlignment = 256;
+constexpr uint32_t kSkyBytes = 64;
+constexpr uint32_t kLayerValuesBytes = 28;
+constexpr uint32_t kShareOffset = 28;
+constexpr uint32_t kCaptureTexels = 16;
+constexpr uint32_t kCaptureBytes = kCaptureTexels * 16;
+constexpr uint32_t kSkyWordLayer = 20;
+constexpr uint32_t kLightBufferWord = 28;
+constexpr uint32_t kCloudStepsWord = 29;
+constexpr uint32_t kCloudFieldWord = 30;
+
+uint32_t SkyRowBytes(uint32_t size) {
+	return ((6 * size * 4 + kSkyAlignment - 1) / kSkyAlignment) * kSkyAlignment;
+}
+
+uint32_t SkyChainLevels(uint32_t size) {
+	uint32_t levels = 1;
+	for (uint32_t side = size; side > 1; side >>= 1) levels++;
+	return levels;
+}
+
+uint32_t SkyFirstBlend(uint32_t size, uint32_t levels) {
+	return SkyChainLevels(size) + levels - 1;
+}
+
+double SkyLevelWeight(uint32_t size, uint32_t level) {
+	const uint32_t side = size >> level;
+	return static_cast<double>(side) * static_cast<double>(side) * static_cast<double>(1u << level);
+}
+
 } // namespace
 
 struct ReplayAsyncMemory {
@@ -762,6 +792,573 @@ void ReplaySession::SetGeneratorCallback(GeneratorCallback callback) {
 	generator_callback_ = std::move(callback);
 }
 
+void ReplaySession::SetGeneratorSetupCallback(GeneratorSetupCallback callback) {
+	if (!OnOwnerThread(nullptr)) return;
+	generator_setup_callback_ = std::move(callback);
+}
+
+void ReplaySession::SetGeneratorPipeline(
+	uint32_t kind, WGPUTextureFormat format, std::shared_ptr<RenderPipeline> pipeline) {
+	if (!OnOwnerThread(nullptr)) return;
+	if (kind == 0)
+		generator_mip_pipelines_[format] = std::move(pipeline);
+	else if (kind == 1)
+		generator_scale_pipelines_[format] = std::move(pipeline);
+}
+
+bool ReplaySession::SetSkyMap(
+	uint32_t target_id, SkyMapResources resources, std::string* error) {
+	if (!OnOwnerThread(error)) return false;
+	auto found = textures_.find(target_id);
+	if (found == textures_.end() || !found->second.texture) {
+		if (error != nullptr)
+			*error = "sky map target " + std::to_string(target_id) + " does not exist";
+		return false;
+	}
+	if (!resources.chain || !resources.fresh || !resources.staging || !resources.strip ||
+		!resources.finished || !resources.uniforms || !resources.sky || !resources.layer_values ||
+		!resources.capture_step || !resources.pipeline_sky || !resources.pipeline_panorama ||
+		!resources.pipeline_blend || !resources.pipeline_prefilter || !resources.group_sky ||
+		!resources.group_chain || !resources.group_blend) {
+		if (error != nullptr) *error = "sky map resources are incomplete";
+		return false;
+	}
+	SkyMapState state;
+	state.resources = std::move(resources);
+	state.target = found->second.texture;
+	state.size = state.target->width();
+	state.levels = std::max(1u, state.target->mip_level_count());
+	state.chained = SkyChainLevels(state.size);
+	state.blend_from = SkyFirstBlend(state.size, state.levels);
+	state.offsets.push_back(0);
+	for (uint32_t level = 0; level < state.levels; level++) {
+		const uint32_t side = state.size >> level;
+		state.offsets.push_back(state.offsets[level] + SkyRowBytes(side) * side);
+	}
+	// The chain's draws come first, then the filtered levels of the map, then the blends.
+	uint32_t row = 0;
+	for (uint32_t level = 0; level < state.chained; level++) {
+		const uint32_t side = state.size >> level;
+		SkyStep step;
+		step.level = level;
+		step.size = side;
+		step.row = row;
+		step.source_sky = true;
+		step.into_chain = true;
+		step.into_target = level == 0;
+		state.steps.push_back(step);
+		row += side;
+	}
+	for (uint32_t level = 1; level < state.levels; level++) {
+		SkyStep step;
+		step.level = level;
+		step.size = state.size >> level;
+		step.row = 0;
+		step.into_target = true;
+		state.steps.push_back(step);
+	}
+	for (uint32_t level = 0; level < state.levels; level++) {
+		SkyStep step;
+		step.level = level;
+		step.size = state.size >> level;
+		step.row = state.steps[level].row;
+		state.steps.push_back(step);
+	}
+	// The first six stages draw one face of every chain level each; the filtered levels follow in
+	// whole-face groups; a final stage copies the finished levels into the map.
+	for (uint32_t face = 0; face < 6; face++) {
+		std::vector<SkyPart> parts;
+		for (uint32_t step = 0; step < state.chained; step++)
+			parts.push_back(SkyPart{step, face, 1});
+		state.stages.push_back(std::move(parts));
+	}
+	if (state.levels > 1) {
+		const double weight_one = SkyLevelWeight(state.size, 1);
+		for (uint32_t level = 1; level < state.levels; level++) {
+			const uint32_t step = state.chained + level - 1;
+			const double weight = SkyLevelWeight(state.size, level);
+			const uint32_t count = weight_one > 0.0
+				? static_cast<uint32_t>(std::ceil(6.0 * weight / weight_one))
+				: 6;
+			const uint32_t faces = count > 0 ? static_cast<uint32_t>(std::ceil(6.0 / count)) : 6;
+			for (uint32_t first = 0; first < 6; first += faces) {
+				std::vector<SkyPart> parts;
+				parts.push_back(SkyPart{step, first, std::min(faces, 6 - first)});
+				state.stages.push_back(std::move(parts));
+			}
+		}
+	}
+	state.stages.push_back({});
+	TextureViewDescriptor view_desc;
+	state.staging_view = state.resources.staging->CreateView(view_desc, error);
+	if (!state.staging_view) return false;
+	if (state.resources.capture_target) {
+		TextureViewDescriptor capture_desc;
+		state.capture_view = state.resources.capture_target->CreateView(capture_desc, error);
+		if (!state.capture_view) return false;
+	}
+	sky_maps_.insert_or_assign(target_id, std::move(state));
+	return true;
+}
+
+bool ReplaySession::SetProbeFilter(std::vector<ProbeDraw> draws, std::string* error) {
+	if (!OnOwnerThread(error)) return false;
+	for (const ProbeDraw& draw : draws) {
+		if (!draw.view || !draw.pipeline || !draw.group) {
+			if (error != nullptr) *error = "a probe filter draw is incomplete";
+			return false;
+		}
+	}
+	probe_draws_ = std::move(draws);
+	return true;
+}
+
+bool ReplaySession::EnsureSkyMap(
+	const uint32_t* operands, uint32_t length, SkyMapState** map, std::string* error) {
+	if (length < 31 || operands == nullptr) {
+		if (error != nullptr) *error = "SkyMapStep needs 31 operands";
+		return false;
+	}
+	const uint32_t target_id = operands[0];
+	const uint32_t panorama_id = operands[3];
+	const uint32_t layer_id = operands[kSkyWordLayer];
+	const uint32_t cloud_steps = operands[kCloudStepsWord];
+	const uint32_t noise_id = cloud_steps > 0 ? operands[kCloudFieldWord] : 0;
+	const uint32_t light_id =
+		operands[kLightBufferWord] != 0 && !capture_target_ ? operands[kLightBufferWord] : 0;
+	auto found = sky_maps_.find(target_id);
+	const bool matches = found != sky_maps_.end() &&
+		found->second.resources.panorama_id == panorama_id &&
+		found->second.resources.noise_id == noise_id &&
+		found->second.resources.layer_id == layer_id &&
+		found->second.resources.light_id == light_id &&
+		(found->second.resources.cloud_steps > 0) == (cloud_steps > 0);
+	if (!matches) {
+		if (!generator_setup_callback_) {
+			if (error != nullptr) *error = "no sky map setup callback is set";
+			return false;
+		}
+		std::string setup_error;
+		if (!generator_setup_callback_(55, operands, length, &setup_error)) {
+			if (error != nullptr)
+				*error = setup_error.empty() ? "the sky map could not set up" : setup_error;
+			return false;
+		}
+		found = sky_maps_.find(target_id);
+		if (found == sky_maps_.end()) {
+			if (error != nullptr) *error = "the sky map setup registered no resources";
+			return false;
+		}
+	}
+	*map = &found->second;
+	return true;
+}
+
+bool ReplaySession::NativeSkyMapStep(
+	const uint32_t* operands, uint32_t length, std::string* error) {
+	SkyMapState* map = nullptr;
+	if (!EnsureSkyMap(operands, length, &map, error)) return false;
+	if (!EnsureEncoder(error)) return false;
+	std::shared_ptr<Buffer> readback;
+	if (map->resources.light_id != 0) {
+		auto found = buffers_.find(map->resources.light_id);
+		if (found != buffers_.end()) readback = found->second.buffer;
+	}
+	return map->NativeStage(
+		operands, device_, encoder_, capture_target_ != nullptr, readback, error);
+}
+
+bool ReplaySession::SkyMapState::CopyFaces(
+	const std::shared_ptr<CommandEncoder>& encoder, const std::shared_ptr<Buffer>& from,
+	uint32_t start, const std::shared_ptr<Texture>& into, uint32_t level, uint32_t first,
+	uint32_t faces, std::string* error) {
+	const uint32_t side = size >> level;
+	const uint32_t stride = SkyRowBytes(side);
+	for (uint32_t face = first; face < first + faces; face++) {
+		TexelCopyBufferInfoDesc source;
+		source.buffer = from;
+		source.layout.offset = static_cast<uint64_t>(start) + static_cast<uint64_t>(face) * side * 4;
+		source.layout.bytes_per_row = stride;
+		source.layout.rows_per_image = side;
+		TexelCopyTextureInfoDesc destination;
+		destination.texture = into;
+		destination.mip_level = level;
+		destination.origin_x = 0;
+		destination.origin_y = 0;
+		destination.origin_z = face;
+		Extent3DDesc copy_size;
+		copy_size.width = side;
+		copy_size.height = side;
+		copy_size.depth_or_array_layers = 1;
+		if (!encoder->CopyBufferToTexture(source, destination, copy_size, error)) return false;
+	}
+	return true;
+}
+
+bool ReplaySession::SkyMapState::CopyOut(
+	const std::shared_ptr<CommandEncoder>& encoder, const SkyPart& part, std::string* error) {
+	if (part.step >= steps.size()) {
+		if (error != nullptr) *error = "sky map part names a step that does not exist";
+		return false;
+	}
+	const SkyStep& step = steps[part.step];
+	const uint32_t side = step.size;
+	const uint32_t across = part.first * side * 4;
+	const uint32_t stride = SkyRowBytes(side);
+	TexelCopyTextureInfoDesc source;
+	source.texture = resources.staging;
+	source.mip_level = 0;
+	source.origin_x = part.first * side;
+	source.origin_y = step.row;
+	source.origin_z = 0;
+	Extent3DDesc copy_size;
+	copy_size.width = part.faces * side;
+	copy_size.height = side;
+	copy_size.depth_or_array_layers = 1;
+	if (step.into_chain) {
+		TexelCopyBufferInfoDesc destination;
+		destination.buffer = resources.strip;
+		destination.layout.offset = across;
+		destination.layout.bytes_per_row = stride;
+		destination.layout.rows_per_image = side;
+		if (!encoder->CopyTextureToBuffer(source, destination, copy_size, error)) return false;
+		if (!CopyFaces(
+				encoder, resources.strip, 0, resources.chain, step.level, part.first, part.faces,
+				error))
+			return false;
+	}
+	if (step.into_target) {
+		TexelCopyBufferInfoDesc destination;
+		destination.buffer = resources.finished;
+		destination.layout.offset = offsets[step.level] + across;
+		destination.layout.bytes_per_row = stride;
+		destination.layout.rows_per_image = side;
+		if (!encoder->CopyTextureToBuffer(source, destination, copy_size, error)) return false;
+	}
+	return true;
+}
+
+bool ReplaySession::SkyMapState::Draw(
+	const uint32_t* operands, const std::shared_ptr<Device>& device,
+	const std::shared_ptr<CommandEncoder>& encoder, std::string* error) {
+	const uint32_t stage = operands[2];
+	if (stage >= stages.size()) {
+		if (error != nullptr) *error = "sky map stage is outside its plan";
+		return false;
+	}
+	const std::vector<SkyPart>& parts = stages[stage];
+	const bool layer_active = resources.pipeline_layer_sky != nullptr;
+	const bool clouded = operands[kCloudStepsWord] > 0 && resources.group_noise != nullptr;
+	RenderPassDesc pass;
+	pass.label = "sky map";
+	RenderPassColorAttachmentDesc color;
+	color.view = staging_view;
+	color.load_op = WGPULoadOp_Clear;
+	color.store_op = WGPUStoreOp_Store;
+	color.clear_r = 0;
+	color.clear_g = 0;
+	color.clear_b = 0;
+	color.clear_a = 0;
+	if (!pass.color_attachments.push_back(std::move(color))) {
+		if (error != nullptr) *error = "too many color attachments";
+		return false;
+	}
+	auto render = encoder->BeginRenderPass(pass, error);
+	if (!render) return false;
+	const uint32_t panorama = operands[3];
+	for (const SkyPart& part : parts) {
+		if (part.step >= steps.size()) {
+			if (error != nullptr) *error = "sky map part names a step that does not exist";
+			render->End();
+			return false;
+		}
+		const SkyStep& step = steps[part.step];
+		const bool reread = panorama != 0 && step.source_sky;
+		const bool drawn = layer_active && step.source_sky;
+		std::shared_ptr<RenderPipeline> cloud;
+		if (clouded && !drawn) {
+			if (reread) cloud = resources.pipeline_cloud_panorama;
+			else if (step.source_sky) cloud = resources.pipeline_cloud_sky;
+		}
+		if (!render->SetViewport(
+				static_cast<float>(part.first * step.size), static_cast<float>(step.row),
+				static_cast<float>(part.faces * step.size), static_cast<float>(step.size), 0.0f,
+				1.0f, error)) {
+			render->End();
+			return false;
+		}
+		const uint32_t offset = part.step * kSkyAlignment;
+		std::shared_ptr<RenderPipeline> pipeline;
+		std::shared_ptr<BindGroup> group;
+		if (cloud) {
+			const float steps_float = static_cast<float>(operands[kCloudStepsWord]);
+			if (!device || !resources.uniforms) {
+				if (error != nullptr) *error = "sky map uniforms are missing";
+				render->End();
+				return false;
+			}
+			std::string write_error;
+			device->WriteBuffer(
+				resources.uniforms,
+				static_cast<uint64_t>(part.step) * kSkyAlignment + 24,
+				reinterpret_cast<const uint8_t*>(&steps_float), sizeof(steps_float), &write_error);
+			if (!write_error.empty()) {
+				if (error != nullptr) *error = write_error;
+				render->End();
+				return false;
+			}
+			pipeline = cloud;
+			if (!render->SetPipeline(pipeline, error)) {
+				render->End();
+				return false;
+			}
+			if (!render->SetBindGroup(
+					0, reread ? resources.group_cloud_panorama : resources.group_cloud_sky, &offset, 1,
+					error) ||
+				!render->SetBindGroup(1, resources.group_noise, nullptr, 0, error)) {
+				render->End();
+				return false;
+			}
+		} else {
+			if (drawn) {
+				pipeline = reread ? resources.pipeline_layer_panorama : resources.pipeline_layer_sky;
+				group = reread ? resources.group_layer_panorama : resources.group_layer_sky;
+			} else if (reread) {
+				pipeline = resources.pipeline_panorama;
+				group = resources.group_panorama;
+			} else if (step.source_sky) {
+				pipeline = resources.pipeline_sky;
+				group = resources.group_sky;
+			} else {
+				pipeline = resources.pipeline_prefilter;
+				group = resources.group_chain;
+			}
+			if (!pipeline || !group) {
+				if (error != nullptr) *error = "sky map draw has no pipeline or bind group";
+				render->End();
+				return false;
+			}
+			if (!render->SetPipeline(pipeline, error)) {
+				render->End();
+				return false;
+			}
+			if (!render->SetBindGroup(0, group, &offset, 1, error)) {
+				render->End();
+				return false;
+			}
+		}
+		if (!render->Draw(3, 1, 0, 0, error)) {
+			render->End();
+			return false;
+		}
+	}
+	render->End();
+	for (const SkyPart& part : parts)
+		if (!CopyOut(encoder, part, error)) return false;
+	return true;
+}
+
+bool ReplaySession::SkyMapState::Blend(
+	const std::shared_ptr<Device>& device, const std::shared_ptr<CommandEncoder>& encoder,
+	int32_t step, std::string* error) {
+	if (step == 0) {
+		for (uint32_t level = 0; level < levels; level++)
+			if (!CopyFaces(
+					encoder, resources.finished, offsets[level], resources.fresh, level, 0, 6,
+					error))
+				return false;
+		return true;
+	}
+	const uint32_t count = static_cast<uint32_t>(stages.size());
+	const float share = 1.0f / static_cast<float>(count - static_cast<uint32_t>(step) + 1);
+	if (!device) {
+		if (error != nullptr) *error = "the device is not active";
+		return false;
+	}
+	for (uint32_t level = 0; level < levels; level++) {
+		const uint32_t slot = blend_from + level;
+		const uint64_t offset = static_cast<uint64_t>(slot) * kSkyAlignment + kShareOffset;
+		std::string write_error;
+		device->WriteBuffer(
+			resources.uniforms, offset, reinterpret_cast<const uint8_t*>(&share), sizeof(share),
+			&write_error);
+		if (!write_error.empty()) {
+			if (error != nullptr) *error = write_error;
+			return false;
+		}
+	}
+	RenderPassDesc pass;
+	pass.label = "sky map blend";
+	RenderPassColorAttachmentDesc color;
+	color.view = staging_view;
+	color.load_op = WGPULoadOp_Clear;
+	color.store_op = WGPUStoreOp_Store;
+	color.clear_r = 0;
+	color.clear_g = 0;
+	color.clear_b = 0;
+	color.clear_a = 0;
+	if (!pass.color_attachments.push_back(std::move(color))) {
+		if (error != nullptr) *error = "too many color attachments";
+		return false;
+	}
+	auto render = encoder->BeginRenderPass(pass, error);
+	if (!render) return false;
+	if (!render->SetPipeline(resources.pipeline_blend, error)) {
+		render->End();
+		return false;
+	}
+	for (uint32_t level = 0; level < levels; level++) {
+		const uint32_t slot = blend_from + level;
+		const SkyStep& step_info = steps[slot];
+		if (!render->SetViewport(
+				0.0f, static_cast<float>(step_info.row), static_cast<float>(6 * step_info.size),
+				static_cast<float>(step_info.size), 0.0f, 1.0f, error)) {
+			render->End();
+			return false;
+		}
+		const uint32_t offset = slot * kSkyAlignment;
+		if (!render->SetBindGroup(0, resources.group_blend, &offset, 1, error) ||
+			!render->Draw(3, 1, 0, 0, error)) {
+			render->End();
+			return false;
+		}
+	}
+	render->End();
+	for (uint32_t level = 0; level < levels; level++) {
+		const SkyStep& step_info = steps[blend_from + level];
+		const uint32_t side = step_info.size;
+		const uint32_t stride = SkyRowBytes(side);
+		TexelCopyTextureInfoDesc source;
+		source.texture = resources.staging;
+		source.mip_level = 0;
+		source.origin_x = 0;
+		source.origin_y = step_info.row;
+		source.origin_z = 0;
+		TexelCopyBufferInfoDesc destination;
+		destination.buffer = resources.strip;
+		destination.layout.offset = 0;
+		destination.layout.bytes_per_row = stride;
+		destination.layout.rows_per_image = side;
+		Extent3DDesc copy_size;
+		copy_size.width = 6 * side;
+		copy_size.height = side;
+		copy_size.depth_or_array_layers = 1;
+		if (!encoder->CopyTextureToBuffer(source, destination, copy_size, error)) return false;
+		if (!CopyFaces(encoder, resources.strip, 0, target, level, 0, 6, error)) return false;
+	}
+	return true;
+}
+
+bool ReplaySession::SkyMapState::Capture(
+	const std::shared_ptr<CommandEncoder>& encoder, const std::shared_ptr<Buffer>& readback,
+	std::string* error) {
+	if (!resources.capture_target || !capture_view || !resources.group_capture ||
+		!resources.pipeline_feedback || !resources.capture_step) {
+		if (error != nullptr) *error = "sky map light capture is missing its resources";
+		return false;
+	}
+	if (!readback) {
+		if (error != nullptr) *error = "sky map light capture buffer does not exist";
+		return false;
+	}
+	RenderPassDesc pass;
+	pass.label = "sky map capture";
+	RenderPassColorAttachmentDesc color;
+	color.view = capture_view;
+	color.load_op = WGPULoadOp_Clear;
+	color.store_op = WGPUStoreOp_Store;
+	color.clear_r = 0;
+	color.clear_g = 0;
+	color.clear_b = 0;
+	color.clear_a = 0;
+	if (!pass.color_attachments.push_back(std::move(color))) {
+		if (error != nullptr) *error = "too many color attachments";
+		return false;
+	}
+	auto render = encoder->BeginRenderPass(pass, error);
+	if (!render) return false;
+	if (!render->SetPipeline(resources.pipeline_feedback, error)) {
+		render->End();
+		return false;
+	}
+	const uint32_t zero = 0;
+	if (!render->SetBindGroup(0, resources.group_capture, &zero, 1, error) ||
+		!render->Draw(3, 1, 0, 0, error)) {
+		render->End();
+		return false;
+	}
+	render->End();
+	TexelCopyTextureInfoDesc source;
+	source.texture = resources.capture_target;
+	source.mip_level = 0;
+	source.origin_x = 0;
+	source.origin_y = 0;
+	source.origin_z = 0;
+	TexelCopyBufferInfoDesc destination;
+	destination.buffer = readback;
+	destination.layout.offset = 0;
+	destination.layout.bytes_per_row = kCaptureBytes;
+	destination.layout.rows_per_image = 1;
+	Extent3DDesc copy_size;
+	copy_size.width = kCaptureTexels;
+	copy_size.height = 1;
+	copy_size.depth_or_array_layers = 1;
+	return encoder->CopyTextureToBuffer(source, destination, copy_size, error);
+}
+
+bool ReplaySession::SkyMapState::NativeStage(
+	const uint32_t* operands, const std::shared_ptr<Device>& device,
+	const std::shared_ptr<CommandEncoder>& encoder, bool capture_active,
+	const std::shared_ptr<Buffer>& readback_buffer, std::string* error) {
+	const uint32_t stage = operands[2];
+	const uint32_t count = static_cast<uint32_t>(stages.size());
+	const int32_t blend_step = stage >= count ? static_cast<int32_t>(stage - count) : -1;
+	if (capture_active && blend_step > 0) return true;
+	const bool layer_active = resources.pipeline_layer_sky != nullptr;
+	const bool readback = layer_active && resources.light_id != 0;
+	if (blend_step >= 0) {
+		if (!Blend(device, encoder, blend_step, error)) return false;
+		if (readback && !Capture(encoder, readback_buffer, error)) return false;
+		return true;
+	}
+	if (stage >= count) {
+		if (error != nullptr) *error = "sky map stage is outside its plan";
+		return false;
+	}
+	if (stage == 0) {
+		if (!device) {
+			if (error != nullptr) *error = "the device is not active";
+			return false;
+		}
+		std::string write_error;
+		device->WriteBuffer(
+			resources.sky, 0, reinterpret_cast<const uint8_t*>(operands + 4), kSkyBytes,
+			&write_error);
+		if (!write_error.empty()) {
+			if (error != nullptr) *error = write_error;
+			return false;
+		}
+		if (layer_active) {
+			device->WriteBuffer(
+				resources.layer_values, 0, reinterpret_cast<const uint8_t*>(operands + 21),
+				kLayerValuesBytes, &write_error);
+			if (!write_error.empty()) {
+				if (error != nullptr) *error = write_error;
+				return false;
+			}
+		}
+	}
+	if (!stages[stage].empty()) {
+		if (!Draw(operands, device, encoder, error)) return false;
+	} else {
+		for (uint32_t level = 0; level < levels; level++)
+			if (!CopyFaces(encoder, resources.finished, offsets[level], target, level, 0, 6, error))
+				return false;
+	}
+	if (readback && !Capture(encoder, readback_buffer, error)) return false;
+	return true;
+}
+
 void ReplaySession::SetImageResolver(ImageResolver resolver) {
 	if (!OnOwnerThread(nullptr)) return;
 	image_resolver_ = std::move(resolver);
@@ -1100,6 +1697,8 @@ bool ReplaySession::ReleaseTexture(uint32_t id, std::string* error) {
 	texture_tokens_.erase(id);
 	binding_views_.erase(id);
 	target_views_.erase(id);
+	mip_chains_.erase(id);
+	sky_maps_.erase(id);
 	return true;
 }
 
@@ -2093,10 +2692,253 @@ int32_t ReplaySession::ClearTexture(
 
 int32_t ReplaySession::GenerateMipmaps(uint32_t texture, uint32_t layer) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
-	const uint32_t operands[2] = {texture, layer};
+	auto found = textures_.find(texture);
+	if (found == textures_.end() || !found->second.texture)
+		return Fail(
+			"draw list names texture " + std::to_string(texture) + ", which does not exist");
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!FormatFromCode(found->second.format, canvas_format_, &format))
+		return Fail("the texture has an unknown format");
+	if (generator_mip_pipelines_.find(format) == generator_mip_pipelines_.end()) {
+		if (generator_setup_callback_) {
+			const uint32_t operands[2] = {texture, layer};
+			std::string setup_error;
+			if (!generator_setup_callback_(15, operands, 2, &setup_error))
+				return Fail(
+					setup_error.empty() ? "the mip generator could not set up" : setup_error);
+		} else if (generator_callback_) {
+			const uint32_t operands[2] = {texture, layer};
+			std::string local_error;
+			if (!ProcessGeneratorCommand(15, operands, 2, &local_error)) return Fail(local_error);
+			return 0;
+		}
+	}
 	std::string local_error;
-	if (!ProcessGeneratorCommand(15, operands, 2, &local_error)) return Fail(local_error);
+	if (!NativeGenerateMipmaps(texture, layer, 0, &local_error)) return Fail(local_error);
 	return 0;
+}
+
+bool ReplaySession::EnsureGeneratorSetup(
+	uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+	if (!generator_setup_callback_) return false;
+	std::string setup_error;
+	if (!generator_setup_callback_(op, operands, length, &setup_error)) {
+		if (error != nullptr)
+			*error = setup_error.empty() ? "the generator could not set up" : setup_error;
+		return false;
+	}
+	return true;
+}
+
+bool ReplaySession::NativeGenerateMipmaps(
+	uint32_t id, uint32_t layer, uint32_t levels, std::string* error) {
+	auto found = textures_.find(id);
+	if (found == textures_.end() || !found->second.texture) {
+		if (error != nullptr)
+			*error = "draw list names texture " + std::to_string(id) + ", which does not exist";
+		return false;
+	}
+	TextureEntry& entry = found->second;
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!FormatFromCode(entry.format, canvas_format_, &format)) {
+		if (error != nullptr) *error = "the texture has an unknown format";
+		return false;
+	}
+	auto piped = generator_mip_pipelines_.find(format);
+	if (piped == generator_mip_pipelines_.end() || !piped->second) return true;
+	const std::shared_ptr<RenderPipeline> pipeline = piped->second;
+	if (!generator_mip_sampler_) {
+		SamplerDesc sampler;
+		sampler.label = "mip sampler";
+		sampler.mag_filter = WGPUFilterMode_Linear;
+		sampler.min_filter = WGPUFilterMode_Linear;
+		std::string sampler_error;
+		generator_mip_sampler_ = device_->CreateSampler(sampler, &sampler_error);
+		if (!generator_mip_sampler_) {
+			if (error != nullptr)
+				*error = sampler_error.empty() ? "could not create the mip sampler" : sampler_error;
+			return false;
+		}
+	}
+	const uint32_t mips = entry.texture->mip_level_count();
+	auto chained = mip_chains_.find(id);
+	if (chained == mip_chains_.end() || chained->second.layer != layer ||
+		chained->second.pipeline != pipeline) {
+		MipChain chain;
+		chain.layer = layer;
+		chain.pipeline = pipeline;
+		std::string layout_error;
+		auto layout = pipeline->GetBindGroupLayout(0, &layout_error);
+		if (!layout) {
+			if (error != nullptr)
+				*error = layout_error.empty() ? "the mip pipeline has no layout" : layout_error;
+			return false;
+		}
+		for (uint32_t level = 1; level < mips; level++) {
+			TextureViewDescriptor source_desc;
+			source_desc.label = "mip source";
+			source_desc.dimension = WGPUTextureViewDimension_2DArray;
+			source_desc.base_mip_level = level - 1;
+			source_desc.mip_level_count = 1;
+			source_desc.usage = WGPUTextureUsage_TextureBinding;
+			auto source = entry.texture->CreateView(source_desc, error);
+			if (!source) return false;
+			BindGroupDesc group_desc;
+			group_desc.label = "mip levels";
+			group_desc.layout = layout;
+			BindGroupEntryDesc source_entry;
+			source_entry.binding = 0;
+			source_entry.kind = BindGroupEntryDesc::ResourceKind::TextureView;
+			source_entry.view = source;
+			group_desc.entries.push_back(std::move(source_entry));
+			BindGroupEntryDesc sampler_entry;
+			sampler_entry.binding = 1;
+			sampler_entry.kind = BindGroupEntryDesc::ResourceKind::Sampler;
+			sampler_entry.sampler = generator_mip_sampler_;
+			group_desc.entries.push_back(std::move(sampler_entry));
+			auto group = device_->CreateBindGroup(group_desc, error);
+			if (!group) return false;
+			chain.groups.push_back(std::move(group));
+			TextureViewDescriptor target_desc;
+			target_desc.label = "mip target";
+			target_desc.dimension = WGPUTextureViewDimension_2D;
+			target_desc.base_mip_level = level;
+			target_desc.mip_level_count = 1;
+			target_desc.base_array_layer = layer;
+			target_desc.array_layer_count = 1;
+			target_desc.usage = WGPUTextureUsage_RenderAttachment;
+			auto target = entry.texture->CreateView(target_desc, error);
+			if (!target) return false;
+			RenderPassDesc pass;
+			pass.label = "mip level";
+			RenderPassColorAttachmentDesc color;
+			color.view = target;
+			color.load_op = WGPULoadOp_Clear;
+			color.store_op = WGPUStoreOp_Store;
+			color.clear_r = 0;
+			color.clear_g = 0;
+			color.clear_b = 0;
+			color.clear_a = 0;
+			if (!pass.color_attachments.push_back(std::move(color))) {
+				if (error != nullptr) *error = "too many color attachments";
+				return false;
+			}
+			chain.passes.push_back(std::move(pass));
+		}
+		chained = mip_chains_.insert_or_assign(id, std::move(chain)).first;
+	}
+	MipChain& chain = chained->second;
+	const uint32_t count = levels == 0 ? mips : std::min(levels, mips);
+	if (!EnsureEncoder(error)) return false;
+	for (uint32_t level = 1; level < count && level - 1 < chain.passes.size(); level++) {
+		auto pass = encoder_->BeginRenderPass(chain.passes[level - 1], error);
+		if (!pass) return false;
+		if (!pass->SetPipeline(pipeline, error)) return false;
+		if (!pass->SetBindGroup(0, chain.groups[level - 1], nullptr, 0, error)) return false;
+		if (!pass->Draw(3, 1, 0, layer, error)) return false;
+		pass->End();
+	}
+	return true;
+}
+
+bool ReplaySession::NativeCopyIntoImage(const uint32_t* operands, std::string* error) {
+	const uint32_t source_id = operands[0];
+	const uint32_t source_layer = operands[1];
+	const uint32_t dest_id = operands[2];
+	const uint32_t dest_layer = operands[3];
+	const uint32_t size = operands[4];
+	const uint32_t levels = operands[5];
+	auto source = textures_.find(source_id);
+	auto dest = textures_.find(dest_id);
+	if (source == textures_.end() || !source->second.texture ||
+		dest == textures_.end() || !dest->second.texture) {
+		if (error != nullptr) *error = "CopyIntoImage names a texture that does not exist";
+		return false;
+	}
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!FormatFromCode(dest->second.format, canvas_format_, &format)) {
+		if (error != nullptr) *error = "the destination texture has an unknown format";
+		return false;
+	}
+	auto piped = generator_scale_pipelines_.find(format);
+	if (piped == generator_scale_pipelines_.end() || !piped->second) return true;
+	const std::shared_ptr<RenderPipeline> pipeline = piped->second;
+	if (!generator_mip_sampler_) {
+		SamplerDesc sampler;
+		sampler.label = "mip sampler";
+		sampler.mag_filter = WGPUFilterMode_Linear;
+		sampler.min_filter = WGPUFilterMode_Linear;
+		std::string sampler_error;
+		generator_mip_sampler_ = device_->CreateSampler(sampler, &sampler_error);
+		if (!generator_mip_sampler_) {
+			if (error != nullptr)
+				*error = sampler_error.empty() ? "could not create the mip sampler" : sampler_error;
+			return false;
+		}
+	}
+	TextureViewDescriptor source_desc;
+	source_desc.label = "scale source";
+	source_desc.dimension = WGPUTextureViewDimension_2DArray;
+	source_desc.base_mip_level = 0;
+	source_desc.mip_level_count = 1;
+	source_desc.usage = WGPUTextureUsage_TextureBinding;
+	auto source_view = source->second.texture->CreateView(source_desc, error);
+	if (!source_view) return false;
+	std::string layout_error;
+	auto layout = pipeline->GetBindGroupLayout(0, &layout_error);
+	if (!layout) {
+		if (error != nullptr)
+			*error = layout_error.empty() ? "the scale pipeline has no layout" : layout_error;
+		return false;
+	}
+	BindGroupDesc group_desc;
+	group_desc.label = "image scale";
+	group_desc.layout = layout;
+	BindGroupEntryDesc source_entry;
+	source_entry.binding = 0;
+	source_entry.kind = BindGroupEntryDesc::ResourceKind::TextureView;
+	source_entry.view = source_view;
+	group_desc.entries.push_back(std::move(source_entry));
+	BindGroupEntryDesc sampler_entry;
+	sampler_entry.binding = 1;
+	sampler_entry.kind = BindGroupEntryDesc::ResourceKind::Sampler;
+	sampler_entry.sampler = generator_mip_sampler_;
+	group_desc.entries.push_back(std::move(sampler_entry));
+	auto group = device_->CreateBindGroup(group_desc, error);
+	if (!group) return false;
+	TextureViewDescriptor target_desc;
+	target_desc.label = "image scale target";
+	target_desc.dimension = WGPUTextureViewDimension_2D;
+	target_desc.base_mip_level = 0;
+	target_desc.mip_level_count = 1;
+	target_desc.base_array_layer = dest_layer;
+	target_desc.array_layer_count = 1;
+	target_desc.usage = WGPUTextureUsage_RenderAttachment;
+	auto target = dest->second.texture->CreateView(target_desc, error);
+	if (!target) return false;
+	RenderPassDesc pass;
+	pass.label = "image scale";
+	RenderPassColorAttachmentDesc color;
+	color.view = target;
+	color.load_op = WGPULoadOp_Clear;
+	color.store_op = WGPUStoreOp_Store;
+	color.clear_r = 0;
+	color.clear_g = 0;
+	color.clear_b = 0;
+	color.clear_a = 0;
+	if (!pass.color_attachments.push_back(std::move(color))) {
+		if (error != nullptr) *error = "too many color attachments";
+		return false;
+	}
+	if (!EnsureEncoder(error)) return false;
+	auto encoder_pass = encoder_->BeginRenderPass(pass, error);
+	if (!encoder_pass) return false;
+	if (!encoder_pass->SetPipeline(pipeline, error)) return false;
+	if (!encoder_pass->SetBindGroup(0, group, nullptr, 0, error)) return false;
+	if (!encoder_pass->SetScissorRect(0, 0, size, size, error)) return false;
+	if (!encoder_pass->Draw(3, 1, 0, size | (source_layer << 10), error)) return false;
+	encoder_pass->End();
+	return NativeGenerateMipmaps(dest_id, dest_layer, levels, error);
 }
 
 int32_t ReplaySession::GenerateTexture(const uint32_t* operands, uint32_t length) {
@@ -2109,6 +2951,10 @@ int32_t ReplaySession::GenerateTexture(const uint32_t* operands, uint32_t length
 int32_t ReplaySession::SkyMapStep(const uint32_t* operands, uint32_t length) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	std::string local_error;
+	if (generator_setup_callback_) {
+		if (!NativeSkyMapStep(operands, length, &local_error)) return Fail(local_error);
+		return 0;
+	}
 	if (!ProcessGeneratorCommand(55, operands, length, &local_error)) return Fail(local_error);
 	return 0;
 }
@@ -2116,6 +2962,37 @@ int32_t ReplaySession::SkyMapStep(const uint32_t* operands, uint32_t length) {
 int32_t ReplaySession::ProbeFilter(const uint32_t* operands, uint32_t length) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	std::string local_error;
+	if (generator_setup_callback_) {
+		std::string setup_error;
+		if (!generator_setup_callback_(56, operands, length, &setup_error))
+			return Fail(
+				setup_error.empty() ? "the probe filter could not set up" : setup_error);
+		if (!EnsureEncoder(&local_error)) return Fail(local_error);
+		for (const ProbeDraw& draw : probe_draws_) {
+			RenderPassDesc pass;
+			pass.label = "probe filter";
+			RenderPassColorAttachmentDesc color;
+			color.view = draw.view;
+			color.load_op = WGPULoadOp_Clear;
+			color.store_op = WGPUStoreOp_Store;
+			color.clear_r = 0;
+			color.clear_g = 0;
+			color.clear_b = 0;
+			color.clear_a = 0;
+			if (!pass.color_attachments.push_back(std::move(color)))
+				return Fail("too many color attachments");
+			auto render = encoder_->BeginRenderPass(pass, &local_error);
+			if (!render) return Fail(local_error);
+			if (!render->SetPipeline(draw.pipeline, &local_error) ||
+				!render->SetBindGroup(0, draw.group, &draw.offset, 1, &local_error) ||
+				!render->Draw(3, 1, 0, 0, &local_error)) {
+				render->End();
+				return Fail(local_error);
+			}
+			render->End();
+		}
+		return 0;
+	}
 	if (!ProcessGeneratorCommand(56, operands, length, &local_error)) return Fail(local_error);
 	return 0;
 }
@@ -2123,7 +3000,23 @@ int32_t ReplaySession::ProbeFilter(const uint32_t* operands, uint32_t length) {
 int32_t ReplaySession::CopyIntoImage(const uint32_t* operands, uint32_t length) {
 	if (const int32_t ready = BeginOperation(); ready != 0) return ready;
 	std::string local_error;
-	if (!ProcessGeneratorCommand(59, operands, length, &local_error)) return Fail(local_error);
+	if (length < 6 || !operands) return Fail("CopyIntoImage needs six operands");
+	auto dest = textures_.find(operands[2]);
+	if (dest != textures_.end() && dest->second.texture) {
+		WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+		if (FormatFromCode(dest->second.format, canvas_format_, &format) &&
+			generator_scale_pipelines_.find(format) == generator_scale_pipelines_.end()) {
+			if (generator_setup_callback_) {
+				if (!EnsureGeneratorSetup(59, operands, length, &local_error))
+					return Fail(local_error);
+			} else if (generator_callback_) {
+				if (!ProcessGeneratorCommand(59, operands, length, &local_error))
+					return Fail(local_error);
+				return 0;
+			}
+		}
+	}
+	if (!NativeCopyIntoImage(operands, &local_error)) return Fail(local_error);
 	return 0;
 }
 

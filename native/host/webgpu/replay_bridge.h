@@ -18,6 +18,52 @@ class ReplayTimer;
 struct ReplayAsyncMemory;
 struct ReplayRetiredTextures;
 
+// The GPU resources that a sky map keeps, registered by the host so that stages of it run here.
+// One draw of a reflection probe's filter, registered by the host so that the filter runs here.
+struct ProbeDraw {
+	std::shared_ptr<TextureView> view;
+	std::shared_ptr<RenderPipeline> pipeline;
+	std::shared_ptr<BindGroup> group;
+	uint32_t offset = 0;
+};
+
+struct SkyMapResources {
+	std::shared_ptr<Texture> chain;
+	std::shared_ptr<Texture> fresh;
+	std::shared_ptr<Texture> staging;
+	std::shared_ptr<Texture> capture_target;
+	std::shared_ptr<Buffer> strip;
+	std::shared_ptr<Buffer> finished;
+	std::shared_ptr<Buffer> uniforms;
+	std::shared_ptr<Buffer> sky;
+	std::shared_ptr<Buffer> layer_values;
+	std::shared_ptr<Buffer> capture_step;
+	std::shared_ptr<RenderPipeline> pipeline_sky;
+	std::shared_ptr<RenderPipeline> pipeline_panorama;
+	std::shared_ptr<RenderPipeline> pipeline_blend;
+	std::shared_ptr<RenderPipeline> pipeline_prefilter;
+	std::shared_ptr<RenderPipeline> pipeline_layer_sky;
+	std::shared_ptr<RenderPipeline> pipeline_layer_panorama;
+	std::shared_ptr<RenderPipeline> pipeline_feedback;
+	std::shared_ptr<RenderPipeline> pipeline_cloud_sky;
+	std::shared_ptr<RenderPipeline> pipeline_cloud_panorama;
+	std::shared_ptr<BindGroup> group_sky;
+	std::shared_ptr<BindGroup> group_chain;
+	std::shared_ptr<BindGroup> group_blend;
+	std::shared_ptr<BindGroup> group_layer_sky;
+	std::shared_ptr<BindGroup> group_layer_panorama;
+	std::shared_ptr<BindGroup> group_panorama;
+	std::shared_ptr<BindGroup> group_cloud_sky;
+	std::shared_ptr<BindGroup> group_cloud_panorama;
+	std::shared_ptr<BindGroup> group_noise;
+	std::shared_ptr<BindGroup> group_capture;
+	uint32_t panorama_id = 0;
+	uint32_t noise_id = 0;
+	uint32_t layer_id = 0;
+	uint32_t light_id = 0;
+	uint32_t cloud_steps = 0;
+};
+
 // Holds the draw-list resource tables and the command encoder of one replay session. Rust decodes
 // commands and drives the state machine; this class resolves draw-list ids to Dawn objects and
 // records their operations on the device.
@@ -51,8 +97,19 @@ public:
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
 	using GeneratorCallback = std::function<bool(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
+	using GeneratorSetupCallback = std::function<bool(
+		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error)>;
 	void SetPipelineCallback(PipelineCallback callback);
 	void SetGeneratorCallback(GeneratorCallback callback);
+	// Called once for a generator that has no native pipeline yet, to have the host register it.
+	void SetGeneratorSetupCallback(GeneratorSetupCallback callback);
+	// Host-registered generator pipelines: kind 0 makes mip levels, kind 1 scales an image.
+	void SetGeneratorPipeline(
+		uint32_t kind, WGPUTextureFormat format, std::shared_ptr<RenderPipeline> pipeline);
+	// Registers the resources of the sky map in texture `target_id` before its stages run here.
+	bool SetSkyMap(uint32_t target_id, SkyMapResources resources, std::string* error);
+	// Registers the draws of the probe filter that the next ProbeFilter command records.
+	bool SetProbeFilter(std::vector<ProbeDraw> draws, std::string* error);
 	// Resolves an image that the host owns when an upload names one that is not registered, and
 	// hears when an upload releases an image.
 	using ImageResolver = std::function<bool(uint32_t id, std::string* error)>;
@@ -195,6 +252,8 @@ private:
 		uint32_t slot = 0;
 	};
 
+	struct SkyMapState;
+
 	void ClearError();
 	int32_t Fail(const std::string& message);
 	int32_t BeginOperation();
@@ -212,6 +271,65 @@ private:
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
 	bool ProcessGeneratorCommand(
 		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
+	bool EnsureGeneratorSetup(
+		uint32_t op, const uint32_t* operands, uint32_t length, std::string* error);
+	bool NativeGenerateMipmaps(
+		uint32_t id, uint32_t layer, uint32_t levels, std::string* error);
+	bool NativeCopyIntoImage(const uint32_t* operands, std::string* error);
+	bool EnsureSkyMap(
+		const uint32_t* operands, uint32_t length, SkyMapState** map, std::string* error);
+	bool NativeSkyMapStep(const uint32_t* operands, uint32_t length, std::string* error);
+
+	struct MipChain {
+		uint32_t layer = 0;
+		std::shared_ptr<RenderPipeline> pipeline;
+		std::vector<std::shared_ptr<BindGroup>> groups;
+		std::vector<RenderPassDesc> passes;
+	};
+
+	struct SkyPart {
+		uint32_t step = 0;
+		uint32_t first = 0;
+		uint32_t faces = 0;
+	};
+
+	struct SkyStep {
+		uint32_t level = 0;
+		uint32_t size = 0;
+		uint32_t row = 0;
+		bool source_sky = false;
+		bool into_chain = false;
+		bool into_target = false;
+	};
+
+	struct SkyMapState {
+		SkyMapResources resources;
+		std::shared_ptr<Texture> target;
+		uint32_t size = 0;
+		uint32_t levels = 1;
+		uint32_t chained = 1;
+		uint32_t blend_from = 0;
+		std::vector<SkyStep> steps;
+		std::vector<std::vector<SkyPart>> stages;
+		std::vector<uint32_t> offsets;
+		std::shared_ptr<TextureView> staging_view;
+		std::shared_ptr<TextureView> capture_view;
+		bool NativeStage(const uint32_t* operands, const std::shared_ptr<Device>& device,
+			const std::shared_ptr<CommandEncoder>& encoder, bool capture_active,
+			const std::shared_ptr<Buffer>& readback, std::string* error);
+		bool Draw(const uint32_t* operands, const std::shared_ptr<Device>& device,
+			const std::shared_ptr<CommandEncoder>& encoder, std::string* error);
+		bool CopyOut(const std::shared_ptr<CommandEncoder>& encoder, const SkyPart& part,
+			std::string* error);
+		bool CopyFaces(const std::shared_ptr<CommandEncoder>& encoder,
+			const std::shared_ptr<Buffer>& from, uint32_t start,
+			const std::shared_ptr<Texture>& into, uint32_t level, uint32_t first,
+			uint32_t faces, std::string* error);
+		bool Blend(const std::shared_ptr<Device>& device,
+			const std::shared_ptr<CommandEncoder>& encoder, int32_t step, std::string* error);
+		bool Capture(const std::shared_ptr<CommandEncoder>& encoder,
+			const std::shared_ptr<Buffer>& readback, std::string* error);
+	};
 
 	std::shared_ptr<Device> device_;
 	std::shared_ptr<CanvasContext> canvas_;
@@ -257,6 +375,13 @@ private:
 	std::vector<PendingRead> pending_reads_;
 	PipelineCallback pipeline_callback_;
 	GeneratorCallback generator_callback_;
+	GeneratorSetupCallback generator_setup_callback_;
+	std::unordered_map<WGPUTextureFormat, std::shared_ptr<RenderPipeline>> generator_mip_pipelines_;
+	std::unordered_map<WGPUTextureFormat, std::shared_ptr<RenderPipeline>> generator_scale_pipelines_;
+	std::shared_ptr<Sampler> generator_mip_sampler_;
+	std::unordered_map<uint32_t, MipChain> mip_chains_;
+	std::unordered_map<uint32_t, SkyMapState> sky_maps_;
+	std::vector<ProbeDraw> probe_draws_;
 	ImageResolver image_resolver_;
 	std::function<void(uint32_t)> image_release_callback_;
 	LayoutResolver layout_resolver_;

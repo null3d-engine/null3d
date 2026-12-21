@@ -13,9 +13,16 @@ import type {
 } from '../../host/types';
 import { GpuLostError } from '../../render/loss';
 import type { ImageTable } from '../../shared/images';
-import { CLOUD_FIELD_WORD, CLOUD_STEPS_WORD, LIGHT_BUFFER_WORD } from '../environment-words';
+import {
+	CLOUD_FIELD_WORD,
+	CLOUD_STEPS_WORD,
+	LAYER_WORD,
+	LIGHT_BUFFER_WORD,
+} from '../environment-words';
+import { variantFor } from '../variants';
 import { WebGPUBackend } from './backend';
 import { type FrameTimer, NativeReplayTimer } from './gpu-timer';
+import type { Generators } from './probes';
 
 /** The draw-list image format codes for uploads: RGBA8 and BGRA8 pixels. */
 const IMAGE_FORMAT_RGBA8 = 2;
@@ -91,6 +98,10 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 			},
 			generator: (op, operands) => {
 				this.generatorCommand(op, operands);
+				return true;
+			},
+			generatorSetup: (op, operands) => {
+				this.generatorSetup(op, operands);
 				return true;
 			},
 			imageResolver: (id) => this.registerImage(id),
@@ -260,6 +271,77 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		for (let index = 0; index < length; index++) words[index + 1] = operands[index] as number;
 		this.listing.add(op, words, 1);
 		this.createPipeline(op, words, 1, false);
+	}
+
+	/** Registers the pipelines that a generator needs the first time the session runs it. */
+	private generatorSetup(op: number, operands: readonly number[]): void {
+		switch (op) {
+			case G.OP_GENERATE_MIPMAPS: {
+				const texture = this.cachedTexture(operands[0] as number);
+				const pipeline = this.mipPipeline(texture.format);
+				this.session.setGeneratorPipeline(0, texture.format, pipeline ?? null);
+				return;
+			}
+			case G.OP_COPY_INTO_IMAGE: {
+				const dest = this.cachedTexture(operands[2] as number);
+				const pipeline = this.scalePipeline(dest.format);
+				this.session.setGeneratorPipeline(1, dest.format, pipeline ?? null);
+				return;
+			}
+			case G.OP_SKY_MAP_STEP: {
+				const targetId = operands[0] as number;
+				const code = this.images.generatorCodeFor<Generators>(operands[1] as number).environment;
+				this.generators = code;
+				if (!code.nativeSky) throw new Error('the environment generator has no native sky map');
+				const panoramaId = operands[3] as number;
+				const layerId = operands[LAYER_WORD] as number;
+				const cloudSteps = operands[CLOUD_STEPS_WORD] as number;
+				const noiseId = cloudSteps > 0 ? (operands[CLOUD_FIELD_WORD] as number) : 0;
+				const capture = operands[LIGHT_BUFFER_WORD] as number;
+				const lightId = capture !== 0 && this.canvasTarget === undefined ? capture : 0;
+				const layer =
+					layerId === 0
+						? undefined
+						: variantFor(this.images.shaders.get(layerId)?.variants ?? {}, 0, 'wgsl');
+				const result = code.nativeSky(this.device, this.cachedTexture(targetId), {
+					panoramaId,
+					noiseId,
+					layerId,
+					lightId,
+					cloudSteps,
+					panorama: panoramaId === 0 ? undefined : this.cachedTexture(panoramaId),
+					noise: noiseId === 0 ? undefined : this.cachedTexture(noiseId),
+					layer,
+					capture: lightId !== 0 && layer !== undefined && layerId !== 0,
+				});
+				if (result.created) {
+					this.gpuMemory.addTextures(result.textureBytes);
+					this.gpuMemory.addBuffers(result.bufferBytes);
+				}
+				this.session.setSkyMap(targetId, result.resources);
+				return;
+			}
+			case G.OP_PROBE_FILTER: {
+				const code = this.images.generatorCodeFor<Generators>(operands[3] as number).probes;
+				if (!code.native) throw new Error('the probe filter has no native description');
+				const probes = this.cachedTexture(operands[0] as number);
+				const chain = this.cachedTexture(operands[1] as number);
+				for (let face = 0; face < 6; face++)
+					this.probeFaces[face] = this.cachedTexture(operands[4 + face] as number);
+				const draws = code.native(
+					this.device,
+					probes,
+					chain,
+					operands[2] as number,
+					this.probeFaces,
+					this.gpuMemory,
+				);
+				this.session.setProbeFilter(draws);
+				return;
+			}
+			default:
+				throw new Error(`no native setup for generator command ${op}`);
+		}
 	}
 
 	/** Carries out a generator command that the session calls back for. */

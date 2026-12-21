@@ -4,11 +4,13 @@ import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
 import { HostImageBitmap } from '../../host/helpers';
 import type {
+	NativeGpuProbeDraw,
 	NativeGpuReplayCallbacks,
 	NativeGpuReplayHooks,
 	NativeGpuReplaySession,
 	NativeGpuReplayStats,
 	NativeGpuReplayTimerResult,
+	NativeGpuSkyMapResources,
 } from '../../host/types';
 import { ImageTable } from '../../shared/images';
 import { createMetricsBuffer, MetricsReader, Role } from '../../shared/metrics';
@@ -157,6 +159,9 @@ class FakeSession implements NativeGpuReplaySession {
 	textureLookups = new Map<number, number>();
 	textureTokens = new Map<number, number>();
 	clearedImages: number[] = [];
+	generatorPipelines = new Map<string, GPURenderPipeline | null>();
+	skyMaps = new Map<number, NativeGpuSkyMapResources>();
+	probeDraws: readonly NativeGpuProbeDraw[] = [];
 	timerCancelled = 0;
 	timerThrows = false;
 	textures = new Map<number, GPUTexture>();
@@ -197,6 +202,19 @@ class FakeSession implements NativeGpuReplaySession {
 	}
 	clearLayout(id: number): void {
 		this.layouts.delete(id);
+	}
+	setGeneratorPipeline(
+		kind: number,
+		format: GPUTextureFormat,
+		pipeline: GPURenderPipeline | null,
+	): void {
+		this.generatorPipelines.set(`${kind}:${format}`, pipeline);
+	}
+	setSkyMap(targetId: number, resources: NativeGpuSkyMapResources): void {
+		this.skyMaps.set(targetId, resources);
+	}
+	setProbeFilter(draws: readonly NativeGpuProbeDraw[]): void {
+		this.probeDraws = draws;
 	}
 	setRenderPipeline(id: number, pipeline: GPURenderPipeline | null, _lines: boolean): void {
 		this.renderPipelines.set(id, pipeline);

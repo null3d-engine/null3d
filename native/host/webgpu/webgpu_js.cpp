@@ -6455,6 +6455,7 @@ struct ReplayHolder : public std::enable_shared_from_this<ReplayHolder> {
 	N3dReplayState* state = nullptr;
 	JSObjectRef pipeline_callback = nullptr;
 	JSObjectRef generator_callback = nullptr;
+	JSObjectRef generator_setup_callback = nullptr;
 	JSObjectRef image_resolver = nullptr;
 	JSObjectRef image_release = nullptr;
 	JSObjectRef layout_resolver = nullptr;
@@ -6491,6 +6492,7 @@ void ClearReplaySession(ReplayHolder& holder) {
 	if (holder.session) {
 		holder.session->SetPipelineCallback({});
 		holder.session->SetGeneratorCallback({});
+		holder.session->SetGeneratorSetupCallback({});
 		holder.session->SetImageResolver({});
 		holder.session->SetImageReleaseCallback({});
 		holder.session->SetLayoutResolver({});
@@ -6501,8 +6503,9 @@ void ClearReplaySession(ReplayHolder& holder) {
 		holder.state = nullptr;
 	}
 	for (JSObjectRef* ref :
-		 {&holder.pipeline_callback, &holder.generator_callback, &holder.image_resolver,
-		  &holder.image_release, &holder.layout_resolver, &holder.control_buffer}) {
+		 {&holder.pipeline_callback, &holder.generator_callback, &holder.generator_setup_callback,
+		  &holder.image_resolver, &holder.image_release, &holder.layout_resolver,
+		  &holder.control_buffer}) {
 		ReplaceProtected(holder, ref, nullptr);
 	}
 }
@@ -6680,6 +6683,256 @@ JSValueRef ReplayClearLayout(
 		return JSValueMakeUndefined(context);
 	}
 	holder->session->ClearLayout(id);
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetGeneratorPipeline(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t kind = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "generator pipeline kind", &kind, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string format_name;
+	if (!ReadString(context, Arg(context, argc, argv, 1), &format_name, exception))
+		return JSValueMakeUndefined(context);
+	WGPUTextureFormat format = WGPUTextureFormat_Undefined;
+	if (!TextureFormatFromString(format_name, &format)) {
+		ThrowTypeError(context, exception, "unknown texture format " + format_name);
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef pipeline_value = Arg(context, argc, argv, 2);
+	if (IsUndefinedOrNull(context, pipeline_value)) {
+		holder->session->SetGeneratorPipeline(kind, format, nullptr);
+		return JSValueMakeUndefined(context);
+	}
+	std::shared_ptr<RenderPipeline> pipeline;
+	if (!ReadRenderPipelineObject(context, pipeline_value, &pipeline, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	holder->session->SetGeneratorPipeline(kind, format, std::move(pipeline));
+	return JSValueMakeUndefined(context);
+}
+
+bool ReadObjectProperty(
+	JSContextRef context, JSObjectRef object, const char* name, JSObjectRef* out,
+	JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!GetProperty(context, object, name, &value, exception)) return false;
+	if (value == nullptr || !JSValueIsObject(context, value)) {
+		ThrowTypeError(context, exception, std::string("expected an object for ") + name);
+		return false;
+	}
+	*out = JSValueToObject(context, value, exception);
+	return *out != nullptr && (exception == nullptr || *exception == nullptr);
+}
+
+bool ReadResourceValue(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	JSValueRef* out, JSValueRef* exception) {
+	if (!GetProperty(context, object, name, out, exception)) return false;
+	if (IsUndefinedOrNull(context, *out)) {
+		if (required) {
+			ThrowTypeError(context, exception, std::string("missing sky map field ") + name);
+			return false;
+		}
+		*out = nullptr;
+	}
+	return true;
+}
+
+bool ReadTextureField(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	std::shared_ptr<Texture>* out, JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!ReadResourceValue(context, object, name, required, &value, exception)) return false;
+	if (value == nullptr) {
+		out->reset();
+		return true;
+	}
+	return ReadTextureObject(context, value, out, exception);
+}
+
+bool ReadBufferField(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	std::shared_ptr<Buffer>* out, JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!ReadResourceValue(context, object, name, required, &value, exception)) return false;
+	if (value == nullptr) {
+		out->reset();
+		return true;
+	}
+	return ReadBufferObject(context, value, out, exception);
+}
+
+bool ReadPipelineField(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	std::shared_ptr<RenderPipeline>* out, JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!ReadResourceValue(context, object, name, required, &value, exception)) return false;
+	if (value == nullptr) {
+		out->reset();
+		return true;
+	}
+	return ReadRenderPipelineObject(context, value, out, exception);
+}
+
+bool ReadTextureViewField(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	std::shared_ptr<TextureView>* out, JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!ReadResourceValue(context, object, name, required, &value, exception)) return false;
+	if (value == nullptr) {
+		out->reset();
+		return true;
+	}
+	return ReadTextureViewObject(context, value, out, exception);
+}
+
+bool ReadGroupField(
+	JSContextRef context, JSObjectRef object, const char* name, bool required,
+	std::shared_ptr<BindGroup>* out, JSValueRef* exception) {
+	JSValueRef value = nullptr;
+	if (!ReadResourceValue(context, object, name, required, &value, exception)) return false;
+	if (value == nullptr) {
+		out->reset();
+		return true;
+	}
+	return ReadBindGroupObject(context, value, out, exception);
+}
+
+JSValueRef ReplaySetProbeFilter(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSValueRef draws_value = Arg(context, argc, argv, 0);
+	if (draws_value == nullptr || !JSValueIsArray(context, draws_value)) {
+		ThrowTypeError(context, exception, "setProbeFilter needs an array of draws");
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef array = JSValueToObject(context, draws_value, exception);
+	if (array == nullptr) return JSValueMakeUndefined(context);
+	JSValueRef length_value = nullptr;
+	if (!GetProperty(context, array, "length", &length_value, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t count = 0;
+	if (!ReadUint32(context, length_value, "probe filter draw count", &count, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::vector<ProbeDraw> draws;
+	draws.reserve(count);
+	for (uint32_t i = 0; i < count; i++) {
+		JSValueRef item = JSObjectGetPropertyAtIndex(context, array, i, exception);
+		if (item == nullptr || (exception != nullptr && *exception != nullptr)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (!JSValueIsObject(context, item)) {
+			ThrowTypeError(context, exception, "expected a probe filter draw object");
+			return JSValueMakeUndefined(context);
+		}
+		JSObjectRef draw_object = JSValueToObject(context, item, exception);
+		if (draw_object == nullptr) return JSValueMakeUndefined(context);
+		ProbeDraw draw;
+		JSValueRef value = nullptr;
+		if (!ReadTextureViewField(context, draw_object, "view", true, &draw.view, exception) ||
+			!ReadPipelineField(context, draw_object, "pipeline", true, &draw.pipeline, exception) ||
+			!ReadGroupField(context, draw_object, "group", true, &draw.group, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		if (!GetProperty(context, draw_object, "offset", &value, exception) ||
+			!ReadUint32(context, value, "probe filter offset", &draw.offset, exception)) {
+			return JSValueMakeUndefined(context);
+		}
+		draws.push_back(std::move(draw));
+	}
+	std::string error;
+	if (!holder->session->SetProbeFilter(std::move(draws), &error)) {
+		ThrowError(
+			context, exception, error.empty() ? "the probe filter was not registered" : error);
+		return JSValueMakeUndefined(context);
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef ReplaySetSkyMap(
+	JSContextRef context, JSObjectRef, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	std::shared_ptr<ReplayHolder> holder;
+	if (!GetReplayHolder(context, this_object, &holder, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	uint32_t target_id = 0;
+	if (!ReadUint32(context, Arg(context, argc, argv, 0), "sky map target", &target_id, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef bundle = ToObject(
+		context, Arg(context, argc, argv, 1), "sky map resources", exception);
+	if (bundle == nullptr) return JSValueMakeUndefined(context);
+	SkyMapResources resources;
+	const auto read_number = [&](const char* name, uint32_t* out) -> bool {
+		JSValueRef value = nullptr;
+		if (!GetProperty(context, bundle, name, &value, exception)) return false;
+		return ReadUint32(context, value, name, out, exception);
+	};
+	if (!read_number("panoramaId", &resources.panorama_id) ||
+		!read_number("noiseId", &resources.noise_id) ||
+		!read_number("layerId", &resources.layer_id) ||
+		!read_number("lightId", &resources.light_id) ||
+		!read_number("cloudSteps", &resources.cloud_steps)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!ReadTextureField(context, bundle, "chain", true, &resources.chain, exception) ||
+		!ReadTextureField(context, bundle, "fresh", true, &resources.fresh, exception) ||
+		!ReadTextureField(context, bundle, "staging", true, &resources.staging, exception) ||
+		!ReadTextureField(context, bundle, "captureTarget", false, &resources.capture_target, exception) ||
+		!ReadBufferField(context, bundle, "strip", true, &resources.strip, exception) ||
+		!ReadBufferField(context, bundle, "finished", true, &resources.finished, exception) ||
+		!ReadBufferField(context, bundle, "uniforms", true, &resources.uniforms, exception) ||
+		!ReadBufferField(context, bundle, "sky", true, &resources.sky, exception) ||
+		!ReadBufferField(context, bundle, "layerValues", true, &resources.layer_values, exception) ||
+		!ReadBufferField(context, bundle, "captureStep", true, &resources.capture_step, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	JSObjectRef pipelines = nullptr;
+	JSObjectRef groups = nullptr;
+	if (!ReadObjectProperty(context, bundle, "pipelines", &pipelines, exception) ||
+		!ReadObjectProperty(context, bundle, "groups", &groups, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	if (!ReadPipelineField(context, pipelines, "sky", true, &resources.pipeline_sky, exception) ||
+		!ReadPipelineField(context, pipelines, "panorama", true, &resources.pipeline_panorama, exception) ||
+		!ReadPipelineField(context, pipelines, "blend", true, &resources.pipeline_blend, exception) ||
+		!ReadPipelineField(context, pipelines, "prefilter", true, &resources.pipeline_prefilter, exception) ||
+		!ReadPipelineField(context, pipelines, "layerSky", false, &resources.pipeline_layer_sky, exception) ||
+		!ReadPipelineField(context, pipelines, "layerPanorama", false, &resources.pipeline_layer_panorama, exception) ||
+		!ReadPipelineField(context, pipelines, "feedback", false, &resources.pipeline_feedback, exception) ||
+		!ReadPipelineField(context, pipelines, "cloudSky", false, &resources.pipeline_cloud_sky, exception) ||
+		!ReadPipelineField(context, pipelines, "cloudPanorama", false, &resources.pipeline_cloud_panorama, exception) ||
+		!ReadGroupField(context, groups, "sky", true, &resources.group_sky, exception) ||
+		!ReadGroupField(context, groups, "chain", true, &resources.group_chain, exception) ||
+		!ReadGroupField(context, groups, "blend", true, &resources.group_blend, exception) ||
+		!ReadGroupField(context, groups, "layerSky", false, &resources.group_layer_sky, exception) ||
+		!ReadGroupField(context, groups, "layerPanorama", false, &resources.group_layer_panorama, exception) ||
+		!ReadGroupField(context, groups, "panorama", false, &resources.group_panorama, exception) ||
+		!ReadGroupField(context, groups, "cloudSky", false, &resources.group_cloud_sky, exception) ||
+		!ReadGroupField(context, groups, "cloudPanorama", false, &resources.group_cloud_panorama, exception) ||
+		!ReadGroupField(context, groups, "noise", false, &resources.group_noise, exception) ||
+		!ReadGroupField(context, groups, "capture", false, &resources.group_capture, exception)) {
+		return JSValueMakeUndefined(context);
+	}
+	std::string error;
+	if (!holder->session->SetSkyMap(target_id, std::move(resources), &error)) {
+		ThrowError(context, exception, error.empty() ? "the sky map was not registered" : error);
+		return JSValueMakeUndefined(context);
+	}
 	return JSValueMakeUndefined(context);
 }
 
@@ -6894,12 +7147,30 @@ JSValueRef ReplaySetCallbacks(
 		!ReplaceCallback(
 			context, options, "generator", *holder, &holder->generator_callback, exception) ||
 		!ReplaceCallback(
+			context, options, "generatorSetup", *holder, &holder->generator_setup_callback,
+			exception) ||
+		!ReplaceCallback(
 			context, options, "imageResolver", *holder, &holder->image_resolver, exception) ||
 		!ReplaceCallback(
 			context, options, "imageRelease", *holder, &holder->image_release, exception) ||
 		!ReplaceCallback(
 			context, options, "layoutResolver", *holder, &holder->layout_resolver, exception)) {
 		return JSValueMakeUndefined(context);
+	}
+	if (holder->generator_setup_callback == nullptr) {
+		holder->session->SetGeneratorSetupCallback({});
+	} else {
+		std::weak_ptr<ReplayHolder> weak = holder;
+		holder->session->SetGeneratorSetupCallback(
+			[weak](uint32_t op, const uint32_t* operands, uint32_t length, std::string* error) {
+				auto alive = weak.lock();
+				if (!alive) {
+					if (error != nullptr) *error = "the replay session is inactive";
+					return false;
+				}
+				return InvokeReplayCallback(
+					*alive, alive->generator_setup_callback, op, operands, length, error);
+			});
 	}
 	return JSValueMakeUndefined(context);
 }
@@ -7403,6 +7674,9 @@ JSClassRef ReplaySessionClass() {
 	static const JSStaticFunction functions[] = {
 		{"registerLayout", &ReplayRegisterLayout, kJSPropertyAttributeNone},
 		{"clearLayout", &ReplayClearLayout, kJSPropertyAttributeNone},
+		{"setGeneratorPipeline", &ReplaySetGeneratorPipeline, kJSPropertyAttributeNone},
+		{"setSkyMap", &ReplaySetSkyMap, kJSPropertyAttributeNone},
+		{"setProbeFilter", &ReplaySetProbeFilter, kJSPropertyAttributeNone},
 		{"setRenderPipeline", &ReplaySetRenderPipeline, kJSPropertyAttributeNone},
 		{"clearRenderPipeline", &ReplayClearRenderPipeline, kJSPropertyAttributeNone},
 		{"setComputePipeline", &ReplaySetComputePipeline, kJSPropertyAttributeNone},
