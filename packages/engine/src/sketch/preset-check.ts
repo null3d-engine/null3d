@@ -55,8 +55,6 @@ export interface CheckHost {
 	 * stall, or work that the sketch named and that failed.
 	 */
 	failed(): boolean;
-	/** The heaviest preset that the GPU path allows. */
-	readonly highest: QualityPreset;
 	/** True when the device is a desktop, where an upward trial may run. */
 	readonly desktop: boolean;
 	/** True when the visitor chose the preset, which an upward trial never goes above. */
@@ -265,18 +263,16 @@ export async function checkPreset(
 		await host.change(ended(first.preset), first.preset);
 		return (await settle(host)) ? keep() : undefined;
 	};
-	// A first High that holds comfortably trials the next preset above it, where the GPU path and
-	// the device allow. The visitor's own choice is never trialled above.
+	// A first High that holds comfortably trials Ultra on a desktop, on every GPU path. The visitor's
+	// own choice is never trialled above.
 	const trialsUp =
 		begin.rounds.length === 0 &&
 		first.preset === 'high' &&
-		host.highest === 'ultra' &&
 		host.desktop &&
 		!host.userChosen &&
 		holdsComfortably(first, targetFps);
 	if (trialsUp) {
-		const above = host.highest;
-		await host.change(pass(), above);
+		await host.change(pass(), 'ultra');
 		if (!(await settle(host))) return undefined;
 		const trial = await measure(host, timing);
 		if (!trial) return undefined;

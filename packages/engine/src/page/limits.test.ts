@@ -36,6 +36,7 @@ const MIB = 1024 * 1024;
 const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	webgl2: false,
 	softwareRenderer: false,
+	effectsAtStart: false,
 	storageBindingBytes,
 	capabilities: 0,
 	maxTextureSize: 0,
@@ -694,6 +695,25 @@ describe('effectsOutput', () => {
 			FORMAT_RGBA16_FLOAT,
 		]);
 		expect(device.effectsAntialias).toBe(C.ANTIALIAS_FXAA);
+	});
+
+	it("starts on HDR color with FXAA where a preset's light needs it and MSAA keeps the 8-bit path", () => {
+		const light = { ...PLAIN, hdrLight: true };
+		const compat = coreDevice('webgpu-compat', report({}), light);
+		expect([compat.sceneColor, compat.antialias, compat.effectsAtStart]).toEqual([
+			FORMAT_RGBA16_FLOAT,
+			C.ANTIALIAS_FXAA,
+			true,
+		]);
+		// Without that light, compatibility mode's MSAA keeps the 8-bit path.
+		const plain = coreDevice('webgpu-compat', report({}), PLAIN);
+		expect([plain.sceneColor, plain.effectsAtStart]).toEqual([FORMAT_CANVAS, false]);
+		// A device on HDR color already, and one whose effects have no HDR color, keep their output.
+		const webgpu = coreDevice('webgpu', report({}), light);
+		expect([webgpu.antialias, webgpu.effectsAtStart]).toEqual([C.ANTIALIAS_MSAA, false]);
+		const clipped = { rgba16f: { ...HDR_TARGETS.rgba16f, readsBack: false } };
+		const flat = coreDevice('webgl2', report({ floatRenderTargets: clipped }), light);
+		expect([flat.sceneColor, flat.effectsAtStart]).toEqual([FORMAT_CANVAS, false]);
 	});
 
 	it('stays on the 8-bit path where the device has no HDR target, or the page turns HDR off', () => {

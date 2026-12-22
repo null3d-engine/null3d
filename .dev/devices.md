@@ -310,7 +310,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `car-paint-cost` plan measures what the car paint costs at each preset, for [D-255](decisions/D-255-car-paint-glints.md). Its page (`tests/pages/car-paint-cost.html`) fills the view with one panel of the paint add-on. It times that panel against the same clear-coated metal without the flakes, the seams and the weave, in turns. The paint's flakes count their facets for each light, so its cost is per pixel.
 - The page draws none of the preset's own screen-space passes, so a preset changes the pixel count alone. The page holds its render scale with the governor off, and takes the sides in the opposite order on alternate rounds. It measures each side for 1 second, six rounds each, and reports each round's GPU time and each round's difference. Where the browser has a GPU timer, the difference is the paint's cost; without one, the frame interval gives it.
-- The plan runs the page at each preset that a GPU path allows. Core WebGPU runs Low to Ultra. Compatibility mode and WebGL2 cap the preset at Medium. The capabilities page comes first, so a device without WebGPU skips those pages.
+- The plan runs the page at every preset, Low to Ultra, on every GPU path. The capabilities page comes first, so a device without WebGPU skips those pages.
 - Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan car-paint-cost`. A Mac times the same page in the pinned Chrome for Testing, in a quiet window: `NULL3D_PAINT_COST=1 bun run test:browser -- car-paint-cost.spec.ts --workers=1`.
 - The `car-paint-loop` plan measures the flake count's own steps, apart from the rest of the lobe. Its two pages give the flakes a footprint whose count lands in the exact branch at each buffer the page draws. One catches the light at every flake, so the count takes many steps. The other catches it at none, so the count breaks at its first compare. Each page's difference from its plain side holds what the two share; the difference between those differences is the loop.
 - Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan car-paint-loop`, and set `NULL3D_PAINT_VARIANT=loop` or `loop-0` for a Mac.
@@ -330,7 +330,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `impostor-frame` plan times the impostors demo, for the far-tree task's frame check: the demo that draws the far cards must hold the frame ceiling of [D-241](decisions/D-241-vegetation-foundation.md) at each preset. Its page is `tests/pages/demo-device.html`, which the vegetation and terrain plans also use.
 - Each page fixes its GPU path and its preset, and sets the governor's target at 1 frame a second, so the render scale stays at 1 and each preset's own cost shows. The page starts the demo live, waits for its first frame, and measures five seconds.
-- Core WebGPU runs Low to Ultra. WebGL2 and compatibility mode cap the preset at Medium, so they run Low and Medium. The capabilities page comes first, so a device without WebGPU skips those pages.
+- Every GPU path runs Low to Ultra. The capabilities page comes first, so a device without WebGPU skips those pages.
 - A Mac times the plan in its installed Chrome: `bun tests/real-browsers.ts --plan impostor-frame "Google Chrome"`. Run it on a phone with `bun run devices:cloud --only bsgalaxys25-chrome --plan impostor-frame`.
 
 ## The environment load plan
@@ -450,8 +450,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   `vegetation-creek-high-still`, settles for no time.
 - Split the plan with `--shard 1/2` and `--shard 2/2` when a session may not hold it all. The
   shards balance the pages by their expected time, not by demo.
-- WebGL2 and compatibility mode cap the preset at Medium ([the chooser](../packages/engine/src/quality/chooser.ts)).
-  A run measures Low and Medium on those paths, and every preset on core WebGPU.
+- A run measures every preset on every GPU path.
 - Each page sets `?target-fps=1`, so the quality governor holds the whole render scale and each
   preset's own cost shows. Without it, a phone's governor lowers the scale under a heavy scene and the
   figures mix the preset with the scale it chose.
@@ -495,8 +494,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
   frame, measures five seconds, and then reads the stats overlay for the triangles and the GPU's
   memory. It reports the frame interval, the CPU time per frame, the GPU time per pass and the
   bytes that the page downloaded.
-- WebGL2 and compatibility mode cap the preset at Medium ([the chooser](../packages/engine/src/quality/chooser.ts)),
-  so those paths run Low and Medium, and core WebGPU runs every preset.
+- Every GPU path runs every preset.
 - Each page sets `?target-fps=1`, so the quality governor holds the whole render scale and each
   preset's own cost shows. The ground's own detail follows the preset, through its level-of-detail
   threshold, so the triangle counts fall from High to Low.

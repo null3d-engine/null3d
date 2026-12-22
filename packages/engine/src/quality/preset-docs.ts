@@ -361,7 +361,7 @@ export const DEVICE_DOCS: Record<DeviceKind, { name: string; pointer: string; sc
 	desktop: { name: 'Desktop or laptop', pointer: 'fine', screen: 'any' },
 };
 
-/** Each GPU path's name in the table of the highest presets. */
+/** Each GPU path's name, as the preset tables print it. */
 export const TIER_DOCS: Record<Tier, string> = {
 	webgpu: 'WebGPU',
 	'webgpu-compat': "WebGPU's compatibility mode",

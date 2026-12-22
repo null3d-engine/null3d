@@ -167,7 +167,7 @@
 		],
 		"steps": "Join the three files in a row with a label under each.",
 		"alt": "The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.",
-		"caption": "One sketch on each tier. Compatibility mode and WebGL2 run at most the Medium preset, so they look a little softer.",
+		"caption": "One sketch on each tier, at the same preset. Each tier draws it with its own techniques, so edges and light differ a little.",
 		"files": [
 			"examples/environment/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-environment.png",

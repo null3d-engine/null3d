@@ -195,8 +195,8 @@ export function checkConditions(
 /**
  * The preset that the visitor picked in the page's controls for the sketch at `sketchUrl`, which
  * a start runs instead of the engine's own choice, or undefined when the visitor made none. The
- * choice belongs to one sketch and one browser. The start caps it at the GPU path's highest
- * preset, and a crashed start can still lower it.
+ * choice belongs to one sketch and one browser. It runs on every GPU path, and a crashed start can
+ * still lower it.
  */
 export function readPresetChoice(
 	sketchUrl: string,

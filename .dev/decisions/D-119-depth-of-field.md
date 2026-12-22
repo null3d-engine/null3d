@@ -118,7 +118,7 @@ The start grows by about 0.5 KB: the setter of `post.set`, the camera's focal le
 
 ### Image tests
 
-`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for a Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. WebGL2 and compatibility mode run Medium at most, so their references draw 22 taps, and core WebGPU's draw High's 43.
+`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for a Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. Every GPU path's references draw High's 43 taps.
 
 ## Decision
 

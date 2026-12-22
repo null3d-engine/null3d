@@ -904,6 +904,28 @@ export function presetValue<K extends QualitySettingName>(
 	return settingValue(setting, preset, tier === 'webgl2') as SettingValue<K>;
 }
 
+/**
+ * True when `settings` draw light that only HDR color holds: the screen-space bounce light or the
+ * subsurface blur. On a device that keeps to the 8-bit path for MSAA alone, such as compatibility
+ * mode, which cannot multisample float targets, they move the engine to HDR color with FXAA, as
+ * bloom does, so High and Ultra draw their light on every GPU path.
+ */
+export function drawsHdrLight(
+	settings: Pick<QualitySettings, 'bounceRays' | 'subsurfaceSamples'>,
+): boolean {
+	return settings.bounceRays > 0 || settings.subsurfaceSamples > 0;
+}
+
+/**
+ * `size`, a shadow map's or tile's texels on a side, within a device whose textures reach
+ * `maxTextureSize` texels on a side: the largest power of two that fits where `size` does not. 0
+ * stands for a device whose GPU path's limit holds every preset's sizes, as WebGPU's does.
+ */
+export function fitTextureSize(size: number, maxTextureSize: number): number {
+	if (maxTextureSize <= 0 || size <= maxTextureSize) return size;
+	return 2 ** Math.floor(Math.log2(maxTextureSize));
+}
+
 /** The floor of a page that caps the pixel ratio itself: one device pixel per CSS pixel. */
 const CAPPED_MIN_PIXEL_RATIO = 1;
 

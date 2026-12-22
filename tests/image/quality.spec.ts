@@ -1,5 +1,5 @@
 // The quality presets in the browser. The ?preset= switch fixes the preset on each GPU path, and
-// the engine and the sketch report the same one. The GPU path caps the preset, and the engine
+// the engine and the sketch report the same one, every preset on every GPU path, and the engine
 // chooses from the device. The preset check then lowers a preset that the GPU cannot draw the
 // scene at, during play or before it, as ?preset-check= says. Each preset's texture settings reach
 // the core. Starts that crash the tab make the next start lighter. The crash note stays out of
@@ -210,17 +210,22 @@ async function inTabOf(context: BrowserContext, storage: TabStorage): Promise<Pa
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
-	test(`?preset= fixes each preset up to the GPU path's highest on ${gpu}`, async ({ page }) => {
+	test(`?preset= fixes each preset, High and Ultra included, on ${gpu}`, async ({ page }) => {
 		for (const preset of ['low', 'medium', 'high', 'ultra']) {
 			const result = await openQuality(page, `gpu=${gpu}&preset=${preset}`);
-			const expected = gpu === 'webgpu' || preset === 'low' ? preset : 'medium';
-			expect([preset, result.mode.preset, result.sketch.preset]).toEqual([
-				preset,
-				expected,
-				expected,
-			]);
-			const settings = presetSettings(expected as QualityPreset, {}, result.tier);
+			expect([preset, result.mode.preset, result.sketch.preset]).toEqual([preset, preset, preset]);
+			// WebGL2 has no compute passes, so occlusion culling on the GPU stays off there.
+			const settings = presetSettings(
+				preset as QualityPreset,
+				gpu === 'webgl2' ? { gpuOcclusion: false } : {},
+				result.tier,
+			);
 			expect(settingsOf(result.sketch)).toEqual(settings);
+			// High and Ultra draw bounce light and the subsurface blur, which need HDR color. In
+			// compatibility mode, which cannot multisample float targets, they draw HDR color with
+			// FXAA in place of MSAA, as bloom does.
+			const drawn = gpu === 'compat' && settings.bounceRays > 0 ? 'fxaa' : settings.antialias;
+			expect(result.quality.antialias).toBe(drawn);
 			// The core took the preset's texture settings before the sketch's setup ran.
 			expect(result.sketch.core).toEqual({
 				uploadBudget: settings.uploadBytesPerFrame,
@@ -234,9 +239,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	});
 }
 
-test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", async ({
-	page,
-}) => {
+test("the engine chooses High on a desktop's WebGPU and on its WebGL2", async ({ page }) => {
 	const webgpu = await openQuality(page, 'gpu=webgpu');
 	expect(webgpu.hints.coarsePointer).toBe(false);
 	// A desktop frees each texture's copy once its upload is done (D-164).
@@ -247,7 +250,7 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	expect(webgpu.mode.presetCheck?.rounds.at(-1)?.preset).toBe(webgpu.mode.preset);
 	expect(webgpu.notesAtFirstFrame).toHaveLength(1);
 	const webgl2 = await openQuality(page, 'gpu=webgl2');
-	expect(chosen(webgl2)).toBe('medium');
+	expect(chosen(webgl2)).toBe('high');
 	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
 	expect(webgpu.sketch.settings.governor).toBe(false);
 	expect(webgl2.sketch.settings.governor).toBe(false);
@@ -307,8 +310,8 @@ test.describe('on a phone', () => {
 
 	for (const [gpu, highest] of [
 		['webgpu', 'high'],
-		['compat', 'medium'],
-		['webgl2', 'medium'],
+		['compat', 'high'],
+		['webgl2', 'high'],
 	] as const)
 		test(`a first run calibrates the preset once, for 10 seconds at most, on ${gpu}`, async ({
 			page,
@@ -430,7 +433,7 @@ test.describe('on a phone', () => {
 				unfinished: true,
 			};
 			localStorage.setItem(
-				'null3d.calibration:unfinished',
+				'null3d.calibration:webgpu:unfinished',
 				JSON.stringify({ ended: false, loads: 0, unfinished }),
 			);
 			localStorage.setItem('null3d.preset:unfinished', 'high');
@@ -542,10 +545,11 @@ test.describe('on a phone', () => {
 	});
 });
 
-test('the preset option names the preset, and the GPU path still caps it', async ({ page }) => {
+test('the preset option names the preset on every GPU path', async ({ page }) => {
 	expect((await openQuality(page, 'gpu=webgpu&option=ultra')).mode.preset).toBe('ultra');
 	expect((await openQuality(page, 'gpu=webgpu&option=low')).mode.preset).toBe('low');
-	expect((await openQuality(page, 'gpu=webgl2&option=ultra')).mode.preset).toBe('medium');
+	expect((await openQuality(page, 'gpu=webgl2&option=ultra')).mode.preset).toBe('ultra');
+	expect((await openQuality(page, 'gpu=compat&option=ultra')).mode.preset).toBe('ultra');
 	// The switch wins over the option.
 	expect((await openQuality(page, 'gpu=webgpu&option=low&preset=high')).mode.preset).toBe('high');
 	// The engine checks only a preset that it chose itself.
@@ -785,8 +789,8 @@ const heavySpheres = process.env.CI ? HEAVY_SPHERES_SOFTWARE : HEAVY_SPHERES;
 
 for (const [gpu, highest] of [
 	['webgpu', 'high'],
-	['compat', 'medium'],
-	['webgl2', 'medium'],
+	['compat', 'high'],
+	['webgl2', 'high'],
 ] as const) {
 	test(`the preset check lowers the preset of a scene too heavy for the GPU on ${gpu}`, async ({
 		page,
@@ -819,7 +823,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	}
 
 	test(`setPreset goes up from Low with a start at Low's settings on ${gpu}`, async ({ page }) => {
-		const up = { from: 'low', to: gpu === 'webgpu' ? 'high' : 'medium' } as const;
+		const up = { from: 'low', to: 'high' } as const;
 		const result = await openPresetChange(
 			page,
 			[`gpu=${gpu}`, ...presetChangeSwitches(up)].join('&'),

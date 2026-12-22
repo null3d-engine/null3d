@@ -187,7 +187,7 @@ quality.set({ dofSamples: 16 });
 post.set({ dof: { aperture: 2 } });
 ```
 
-WebGL2 and WebGPU's compatibility mode run Medium at most, so they draw 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
+Every GPU path draws the preset's taps. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
 
 ### What depth of field costs
 

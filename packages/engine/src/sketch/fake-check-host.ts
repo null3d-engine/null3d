@@ -43,7 +43,6 @@ export interface HostOptions {
 	hitch?: { preset: QualityPreset; fps: number; untilMs: number };
 	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
 	losesAt?: QualityPreset;
-	highest?: QualityPreset;
 	desktop?: boolean;
 	userChosen?: boolean;
 }
@@ -99,7 +98,6 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		now: () => clock,
 		settled: () => clock >= settledAt,
 		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
-		highest: options.highest ?? 'ultra',
 		desktop: options.desktop ?? false,
 		userChosen: options.userChosen ?? false,
 		timing: options.timing,

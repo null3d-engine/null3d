@@ -19,7 +19,7 @@ beforeEach(() => setErrorFixes(ERROR_FIXES));
 /** A sketch's quality API on `preset`, with no page options. */
 function qualityOn(preset: QualityPreset = 'medium'): SketchQuality {
 	return new SketchQuality(
-		{ preset, settings: presetSettings(preset), options: {}, highest: 'ultra' },
+		{ preset, settings: presetSettings(preset), options: {} },
 		() => {},
 		async () => {},
 		() => 1,

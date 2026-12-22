@@ -49,15 +49,8 @@ test.use(TIMING_BROWSER);
 const presets = (process.env.NULL3D_LENS_PRESETS ?? 'low,medium,high,ultra').split(',');
 const paths = (process.env.NULL3D_LENS_GPUS ?? 'webgpu,compat,webgl2').split(',');
 const marks = (process.env.NULL3D_LENS_MARKS ?? '').split(',').filter(Boolean);
-/**
- * The presets that each GPU path allows, from the lightest to the heaviest. The chooser caps
- * compatibility mode and WebGL2 at Medium, so a heavier preset there draws Medium's settings.
- */
-const PATH_PRESETS: Readonly<Record<string, readonly string[]>> = {
-	webgpu: ['low', 'medium', 'high', 'ultra'],
-	compat: ['low', 'medium'],
-	webgl2: ['low', 'medium'],
-};
+/** The presets that the timings cover, from the lightest to the heaviest, on every GPU path. */
+const PRESETS: readonly string[] = ['low', 'medium', 'high', 'ultra'];
 /** The marks that draw the add-on's effect, which the page repeats. */
 const EFFECT_MARKS = new Set(['aberration', 'streak', 'grain', 'speed']);
 /** How many times the page draws the effect in each frame. */
@@ -300,7 +293,7 @@ for (const gpu of paths)
 
 for (const mark of marks)
 	for (const gpu of paths)
-		for (const preset of PATH_PRESETS[gpu] ?? ['medium'])
+		for (const preset of PRESETS)
 			test(`lens kit's ${mark} on ${gpu} at ${preset}, timed off and on`, async ({ page }) => {
 				test.skip(!process.env.NULL3D_LENS_COST, 'set NULL3D_LENS_COST to time the lens kit');
 				await timeLook(page, { gpu, preset, mark });

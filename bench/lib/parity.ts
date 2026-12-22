@@ -863,8 +863,8 @@ export function pagePath(scene: RunScene, kind: BenchPageKind, switches = ''): s
 
 /**
  * The quality preset switch of every page whose frame a test compares with an image from elsewhere.
- * The references and three.js's frames come from desktops, where the engine chooses High within
- * each GPU path's ceiling. A phone or a tablet would choose a lighter preset, whose anti-aliasing
+ * The references and three.js's frames come from desktops, where the engine chooses High on every
+ * GPU path. A phone or a tablet would choose a lighter preset, whose anti-aliasing
  * and anisotropy change the image, so each such page names High and every device draws the
  * desktop's settings. The switch also keeps the engine's crash marker from lowering the preset.
  */

@@ -1666,11 +1666,14 @@ export function alphaMaskPlan(): PlanItem<Check>[] {
 	return items;
 }
 
-/** The GPU paths of the car-paint cost plan, each with the presets that its ceiling allows. */
-const CAR_PAINT_PATHS = [
+/**
+ * The GPU paths of the cost plans' pages, each with every preset, from the lightest to the
+ * heaviest: every path runs every preset. A compatibility page reports the WebGPU tier.
+ */
+const PRESET_PATHS = [
 	{ path: 'webgpu', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
-	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium'] },
-	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium'] },
+	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
+	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium', 'high', 'ultra'] },
 ] as const;
 
 /**
@@ -1689,7 +1692,7 @@ export function carPaintCostPlan(): PlanItem<Check>[] {
 	const items: PlanItem<Check>[] = [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
 	];
-	for (const { path, tier, presets } of CAR_PAINT_PATHS)
+	for (const { path, tier, presets } of PRESET_PATHS)
 		for (const preset of presets)
 			items.push(
 				pageItem(
@@ -1756,17 +1759,6 @@ export function impostorCostPlan(): PlanItem<Check>[] {
 }
 
 /**
- * The GPU paths of the impostor frame plan's pages, and the presets that each one draws. WebGL2 and
- * compatibility mode cap the preset at Medium, so a page above the cap would draw Medium again
- * under another name.
- */
-const IMPOSTOR_FRAME_PATHS = [
-	{ path: 'webgpu', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
-	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium'] },
-	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium'] },
-] as const;
-
-/**
  * How long one page of the impostor frame plan may take: the demo builds its forest in code, draws
  * its first frame, measures five seconds and reads the overlay.
  */
@@ -1783,7 +1775,7 @@ export function impostorFramePlan(): PlanItem<Check>[] {
 	const items: PlanItem<Check>[] = [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
 	];
-	for (const { path, tier, presets } of IMPOSTOR_FRAME_PATHS)
+	for (const { path, tier, presets } of PRESET_PATHS)
 		for (const preset of presets)
 			items.push(
 				pageItem(
@@ -2035,8 +2027,8 @@ export function vegetationPlan(): PlanItem<Check>[] {
 	// The same scenes as an app runs them, with the display as the target, so the row says what the
 	// device actually holds. Phones and tablets run the governor, and the settle gives its steps time
 	// to answer. A desktop leaves it off, so its rows show the frames that the whole picture costs.
-	// Three windows say whether the answer held. Only the core WebGPU path takes these: the others cap
-	// the preset at Medium, where the governor's heavy steps have nothing to do.
+	// Three windows say whether the answer held. Only the core WebGPU path takes these, which keeps
+	// the plan's length: the governor takes the same steps on every path.
 	for (const demo of VEGETATION_DEMOS)
 		for (const preset of ['medium', 'high', 'ultra'] as const)
 			items.push(
@@ -2113,17 +2105,6 @@ export function vegetationPlan(): PlanItem<Check>[] {
 }
 
 /**
- * The GPU paths of the grass plan's pages, with the presets that each one draws. WebGL2 and
- * compatibility mode cap the preset at Medium, so a page above the cap would draw Medium again
- * under another name.
- */
-const VEGETATION_GRASS_PATHS = [
-	{ path: 'webgpu', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
-	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium'] },
-	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium'] },
-] as const;
-
-/**
  * What the grass on one hill costs at each preset that a GPU path draws, for M3-V8: the frame's
  * GPU time, its per-pass breakdown where the device times passes, the CPU time and the draw calls.
  * The page places 20,000 tufts at High, culls each view, thins the far tufts, draws a preset's
@@ -2135,7 +2116,7 @@ const VEGETATION_GRASS_PATHS = [
  */
 export function vegetationGrassPlan(): PlanItem<Check>[] {
 	const items: PlanItem<Check>[] = [];
-	for (const { path, tier, presets } of VEGETATION_GRASS_PATHS)
+	for (const { path, tier, presets } of PRESET_PATHS)
 		for (const preset of presets)
 			items.push(
 				pageItem(
@@ -2279,17 +2260,6 @@ export function windReaderCostPlan(): PlanItem<Check>[] {
 }
 
 /**
- * The GPU paths of the terrain plan's pages, and the presets that each one draws. WebGL2 and
- * compatibility mode cap the preset at Medium, so a page above the cap would draw Medium again
- * under another name.
- */
-const TERRAIN_PATHS = [
-	{ path: 'webgpu', tier: 'webgpu', presets: ['low', 'medium', 'high', 'ultra'] },
-	{ path: 'compat', tier: 'webgpu', presets: ['low', 'medium'] },
-	{ path: 'webgl2', tier: 'webgl2', presets: ['low', 'medium'] },
-] as const;
-
-/**
  * How long one page of the terrain plan may take: the demo builds its ground, its layers and its
  * boulders, draws its first frame, then measures five seconds and reads the overlay.
  */
@@ -2306,7 +2276,7 @@ export function terrainPlan(): PlanItem<Check>[] {
 	const items: PlanItem<Check>[] = [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
 	];
-	for (const { path, tier, presets } of TERRAIN_PATHS)
+	for (const { path, tier, presets } of PRESET_PATHS)
 		for (const preset of presets) {
 			items.push(
 				pageItem(
@@ -2536,7 +2506,7 @@ export function reflectionMotionPlan(): PlanItem<Check>[] {
 
 /**
  * The presets that the Skyway plan fixes on each GPU path. High is a Mac's target: the display's
- * rate at DPR 2. A WebGL2 device caps it at Medium, and its page draws that preset instead.
+ * rate at DPR 2.
  */
 const SKYWAY_PRESETS = ['low', 'medium', 'high'] as const;
 /** How long each Skyway page measures, in seconds: the route's opening hold and the glide after it. */
@@ -4690,7 +4660,7 @@ const chosenPreset = ({ mode }: QualityResult) => mode.presetCheck?.from ?? mode
 function qualityProblems(result: QualityResult, context?: JudgeContext): string[] {
 	const { mode, tier, hints } = result;
 	const chosen = chosenPreset(result);
-	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts }, tier);
+	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts });
 	const memory = hints.deviceMemoryGB === null ? 'no memory reading' : `${hints.deviceMemoryGB} GB`;
 	const check = mode.presetCheck
 		? `the preset check measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`

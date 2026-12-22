@@ -17,7 +17,6 @@ import {
 	defaultMinPixelRatio,
 	LIVE_SETTINGS,
 	presetArgument,
-	presetIndex,
 	presetSettings,
 	type QualityPreset,
 	type QualitySettingName,
@@ -38,8 +37,6 @@ export interface QualityStart {
 	 * tier's own, which every preset keeps once the tier has ended.
 	 */
 	optionsAfterTier?: Partial<QualitySettings>;
-	/** The GPU path's highest preset, which caps the presets that `setPreset` gets. */
-	highest: QualityPreset;
 	/**
 	 * The most texture memory in MiB that a preset gives on this kind of device, unless the page's
 	 * options give the texture memory. Without it, there is no cap.
@@ -271,14 +268,9 @@ export interface Quality {
 	/** The preset that the engine runs. */
 	readonly preset: QualityPreset;
 	/**
-	 * The heaviest preset that the GPU path allows. `setPreset` caps a heavier request at this one,
-	 * so a page can tell which presets this device cannot run.
-	 */
-	readonly highest: QualityPreset;
-	/**
 	 * Who chose the preset, for a menu to mark: `'auto'` when the engine did, or the preset that the
-	 * player picked with `setPreset` or the page named. The engine can run a lighter preset than the
-	 * one picked, which `preset` gives: the GPU path caps it, and a start after a crash lowers it.
+	 * player picked with `setPreset` or the page named. A start after a crash runs a lighter preset
+	 * than the one picked, which `preset` gives.
 	 */
 	readonly choice: QualityPreset | 'auto';
 	/**
@@ -321,7 +313,7 @@ export interface Quality {
 	 * Switches to another preset at a point that the sketch picks, such as a menu or a loading
 	 * screen. Every setting takes the new preset's value, including the settings that `set`
 	 * changed, apart from those that the page's options give and `gpuOcclusion`, which is fixed when
-	 * the engine starts. The GPU path caps the preset, as it caps the page's choice. The promise
+	 * the engine starts. Every preset runs on every GPU path. The promise
 	 * resolves once the engine has drawn a frame at the new preset with all of its pipelines built.
 	 * Until then the last frame stays on screen, and the sketch's frames wait.
 	 *
@@ -488,7 +480,6 @@ export class SketchQuality implements Quality {
 	 * when the engine starts, at their start values.
 	 */
 	private options: Partial<QualitySettings>;
-	readonly highest: QualityPreset;
 	choice: QualityPreset | 'auto';
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
@@ -516,7 +507,6 @@ export class SketchQuality implements Quality {
 		this.tier = start.tier;
 		this.settings = { ...start.settings };
 		this.options = this.withStartValues(start.options);
-		this.highest = start.highest;
 		this.choice = start.choice ?? 'auto';
 		this.automatic = start.automatic ?? start.preset;
 		this.textureCapMiB = start.textureCapMiB ?? Number.POSITIVE_INFINITY;
@@ -619,9 +609,8 @@ export class SketchQuality implements Quality {
 
 	setPreset(preset: QualityPreset | 'auto'): Promise<void> {
 		const wanted = presetArgument(preset);
-		const named = wanted === 'auto' ? this.automatic : wanted;
-		const next = presetIndex(named) > presetIndex(this.highest) ? this.highest : named;
-		this.choice = wanted === 'auto' ? wanted : next;
+		const next = wanted === 'auto' ? this.automatic : wanted;
+		this.choice = wanted;
 		this.requests++;
 		this.owned.clear();
 		return this.update(next, this.presetValues(next, this.options), undefined, this.choice);

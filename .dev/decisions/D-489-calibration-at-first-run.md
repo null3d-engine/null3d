@@ -19,7 +19,7 @@ The owner's rules:
 
 The design:
 
-5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
+5. It starts at the device's preset and goes up one at a time, to High, on every GPU path. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
 6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
 7. The 10 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
     - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.

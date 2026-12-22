@@ -47,7 +47,7 @@ const lower = (quality: SketchQuality, check?: PresetCheck) =>
 	quality.step(check, lowered(quality.preset, 1));
 
 /**
- * A sketch's quality API on Medium, with the page's options and highest preset from `start`, the
+ * A sketch's quality API on Medium, with the page's options and GPU path from `start`, the
  * updates that it applied, the names that changed in each, and the times that it waited for a
  * restart's frame.
  */
@@ -57,7 +57,7 @@ function medium(start: Partial<QualityStart> = {}) {
 	const settled = { count: 0 };
 	let scale = 0.8;
 	const quality = new SketchQuality(
-		{ preset: 'medium', settings: MEDIUM, options: {}, highest: 'ultra', ...start },
+		{ preset: 'medium', settings: MEDIUM, options: {}, ...start },
 		(update, changed) => {
 			applied.push(update);
 			changes.push(changed);
@@ -250,7 +250,6 @@ describe('SketchQuality', () => {
 			preset: 'medium',
 			settings: { ...MEDIUM, ...tier },
 			options: tier,
-			highest: 'ultra',
 		} as const;
 		const quality = new SketchQuality(start, () => {}, undefined, undefined, inTier);
 		expect(quality.settings.maxRenderScale).toBe(LOWEST_TIER_SCALE);
@@ -391,18 +390,23 @@ describe('SketchQuality.setPreset', () => {
 		expect(quality.settings).toEqual(fromMedium('ultra', { maxPixelRatio: 1 }));
 	});
 
-	it("caps the preset at the GPU path's highest", async () => {
-		const { quality } = medium({ highest: 'medium' });
-		await quality.setPreset('ultra');
-		expect(quality.preset).toBe('medium');
-		await quality.setPreset('low');
-		expect(quality.preset).toBe('low');
+	it("runs every preset that the sketch names on every GPU path, with that path's values", async () => {
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const preset of ['high', 'ultra'] as const) {
+				const { quality } = medium({ tier });
+				await quality.setPreset(preset);
+				expect([tier, quality.preset, quality.choice]).toEqual([tier, preset, preset]);
+				// Occlusion culling is fixed at the start, so every preset keeps the start's value.
+				expect(quality.settings).toEqual(
+					presetSettings(preset, { gpuOcclusion: MEDIUM.gpuOcclusion }, tier),
+				);
+			}
 	});
 
 	it('keeps a pick of the preset that already runs as the visitor choice, without a new frame', async () => {
-		const { quality, applied, settled } = medium({ highest: 'medium' });
-		await quality.setPreset('high');
-		// High caps to Medium, which already runs: no setting changes, but the pick is kept.
+		const { quality, applied, settled } = medium();
+		await quality.setPreset('medium');
+		// Medium already runs: no setting changes, but the pick is kept.
 		expect(applied).toEqual([{ preset: 'medium', settings: MEDIUM, choice: 'medium' }]);
 		expect(settled.count).toBe(0);
 		expect(quality.takeRestart()).toBe(false);
@@ -465,7 +469,7 @@ describe('SketchQuality.setPreset', () => {
 	it("ends each of the check's steps on the settings that a start with its stored result takes", async () => {
 		for (const options of [{}, { antialias: 'none' as const, maxPixelRatio: 1 }]) {
 			const quality = new SketchQuality(
-				{ preset: 'ultra', settings: presetSettings('ultra', options), options, highest: 'ultra' },
+				{ preset: 'ultra', settings: presetSettings('ultra', options), options },
 				() => {},
 			);
 			for (const to of ['high', 'medium', 'low'] as const) {

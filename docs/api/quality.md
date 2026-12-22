@@ -97,7 +97,7 @@ page.onMessage(async (name, data) => {
 
 The preset check is different: when it lowers the preset after the setup, the settings that the setup changed with `set` keep their values.
 
-The GPU path caps the preset: `setPreset('ultra')` on WebGL2 runs Medium. `quality.highest` names that cap, so a menu shows the presets above it as unavailable. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
+Every GPU path runs every preset, so a menu offers all four. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
 
 ```ts
 export default defineSketch(({ quality, page }) => {

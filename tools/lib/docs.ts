@@ -26,16 +26,13 @@ import {
 	DEVICE_PRESETS,
 	type DeviceKind,
 	LOW_MEMORY_GB,
-	TIER_CEILINGS,
 } from '../../packages/engine/src/quality/chooser.ts';
 import {
 	CHANGE_DOCS,
 	DEVICE_DOCS,
 	settingRows,
-	TIER_DOCS,
 } from '../../packages/engine/src/quality/preset-docs.ts';
 import { QUALITY_PRESETS } from '../../packages/engine/src/quality/presets.ts';
-import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 import { type ApiReference, readApi, renderReference, tableCell } from './api-docs';
 import { DEVICE_PAGE_ID, devicePage, readmePartProblems } from './device-page';
 import { readIfExists, walkFiles } from './files';
@@ -163,7 +160,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'concepts/backends', group: 'Devices and quality' },
 	{ id: 'concepts/tested-devices', title: 'Tested devices', summary: 'The phones, tablets and computers that pass null3D\'s device tests, with the browser, the GPU path and the date of each.', group: 'Devices and quality', generated: true },
 	{ id: 'concepts/quality-presets', group: 'Devices and quality' },
-	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, GPU path caps, check rules and settings.", group: 'Devices and quality', generated: true },
+	{ id: 'concepts/quality-preset-tables', title: 'Quality preset tables', summary: "Each preset's starting devices, check rules and settings.", group: 'Devices and quality', generated: true },
 	{ id: 'concepts/color-management', group: 'Drawing a frame' },
 	{ id: 'concepts/materials', group: 'Drawing a frame' },
 	{ id: 'concepts/lighting', group: 'Drawing a frame' },
@@ -302,15 +299,6 @@ export function presetDeviceTable(): string {
 A memory reading under ${LOW_MEMORY_GB} GB lowers the starting preset by one.`;
 }
 
-/** The highest preset of each GPU path, from the chooser's constants. */
-export function presetCeilingTable(): string {
-	const rows = (Object.keys(TIER_CEILINGS) as Tier[]).map((tier) => [
-		TIER_DOCS[tier],
-		presetTitle(TIER_CEILINGS[tier]),
-	]);
-	return markdownTable(['GPU path', 'Highest preset'], rows);
-}
-
 /**
  * Every quality setting with its value on each preset, from the preset table. Each setting's name
  * links the page that explains it, relative to the tables' page.
@@ -371,10 +359,6 @@ export function presetTablesPage(text: PageText): string {
 ## Starting preset of each device
 
 ${presetDeviceTable()}
-
-## Highest preset of each GPU path
-
-${presetCeilingTable()}
 
 ## Rules of the preset check
 

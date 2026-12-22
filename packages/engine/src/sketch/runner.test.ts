@@ -613,7 +613,6 @@ const MEDIUM: QualityStart = {
 	preset: 'medium',
 	settings: presetSettings('medium', GOVERNED),
 	options: GOVERNED,
-	highest: 'ultra',
 };
 
 /**
@@ -802,6 +801,7 @@ async function start(
 			device: {
 				webgl2: true,
 				softwareRenderer: false,
+				effectsAtStart: false,
 				storageBindingBytes: 0,
 				capabilities: 0,
 				maxTextureSize: 4096,
@@ -2387,14 +2387,20 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
-	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {
+	it('moves an 8-bit device to HDR color once the preset, the page or the sketch gives it HDR light', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
-		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
-		const preset = await start(() => ({}), undefined, { quality: high, device: eightBit });
-		preset.runner.step(0);
-		expect(preset.context.quality.settings.subsurfaceSamples).toBeGreaterThan(0);
-		expect(moves(preset.calls)).toEqual([]);
+		// High's bounce light and subsurface blur move it on every GPU path.
+		for (const tier of ['webgpu-compat', 'webgl2'] as const) {
+			const high: QualityStart = {
+				...MEDIUM,
+				preset: 'high',
+				settings: presetSettings('high', {}, tier),
+			};
+			const preset = await start(() => ({}), undefined, { quality: high, device: eightBit });
+			preset.runner.step(0);
+			expect([tier, moves(preset.calls).length]).toEqual([tier, 1]);
+		}
 		const chosen = await start(() => ({}), undefined, { device: eightBit });
 		chosen.runner.step(0);
 		chosen.context.quality.set({ subsurfaceSamples: 0 });
@@ -2416,6 +2422,35 @@ describe('SketchRunner', () => {
 		});
 		page.runner.step(0);
 		expect(moves(page.calls)).toHaveLength(1);
+	});
+
+	it("keeps HDR color from a start that High's light moved there, through a change of preset", async () => {
+		// Compatibility mode's MSAA keeps the 8-bit path, and its effects draw HDR color with FXAA.
+		const msaa: SceneOutput = {
+			...output,
+			sceneColor: FORMAT_CANVAS,
+			effectsSceneColor: FORMAT_RGBA16_FLOAT,
+			effectsAntialias: C.ANTIALIAS_FXAA,
+		};
+		const compat = {
+			...msaa,
+			sceneColor: FORMAT_RGBA16_FLOAT,
+			antialias: C.ANTIALIAS_FXAA,
+			effectsAtStart: true,
+			outputs: { ...outputsOf(msaa), msaa },
+		};
+		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
+		const { runner, context, calls } = await start(() => ({}), undefined, {
+			quality: high,
+			device: compat,
+		});
+		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
+		runner.step(0);
+		expect(moves()).toEqual([]);
+		void context.quality.setPreset('medium');
+		runner.step(1000 / 60);
+		expect(context.quality.preset).toBe('medium');
+		expect(moves()).toEqual([]);
 	});
 
 	it("gives new directional lights the preset's shadow cascades, map size and hero tile size", async () => {

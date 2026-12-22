@@ -2,8 +2,7 @@
 
 Status: decided by task M3-F12. The owner amended the Done-when's third clause
 to the picture tolerance that the technique can meet, and the test holds that clause. The feature
-draws on High and Ultra, and on WebGL2's Medium,
-which is that path's highest preset. It takes one bounce of the indirect light that the camera's
+draws on High and Ultra on every GPU path, and on WebGL2's Medium. It takes one bounce of the indirect light that the camera's
 view showed in the frame before. It draws at half the render size, and a spatial filter denoises
 it.
 It feeds the opaque pass's indirect light, in place of the environment's diffuse light, before the
@@ -34,7 +33,7 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   each surface samples it, rather than a ray marched through the depth.
 - It draws at half the render size on ambient occlusion's grid, so it follows the render scale.
 - It is off on Low and Medium, because the cost is not worth the look there. High draws 4 rays a
-  texel, and Ultra draws 8. WebGL2 caps at Medium, so its Medium draws 4.
+  texel, and Ultra draws 8. WebGL2's Medium draws 4 too.
 - It adds to the ambient and hemisphere lights. It replaces the environment's diffuse light by
   its share, as the light probe grid does ([D-146](D-146-light-probe-grid.md)). The environment
   keeps the light of the directions whose rays left the screen. The two do not count the same
@@ -122,8 +121,9 @@ The figures are in "Figures", from the cost page and the image test.
    counting of the environment with an added term is avoided.
 5. **The preset table turns it on at High and above, and at WebGL2's Medium.** The row is
    `bounceRays`: 0, 0, 4, 8 on the presets, and 0, 4, 4, 8 on WebGL2.
-6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode draws
-   that path, so it draws no bounce light.
+6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode keeps
+   that path only for MSAA, so a preset with bounce light starts it on HDR color with FXAA, and the
+   light draws there too ([D-499](D-499-every-preset-on-every-path.md)).
 7. **The light is off while a light probe grid is set.** The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the

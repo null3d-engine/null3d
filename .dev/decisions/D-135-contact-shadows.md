@@ -117,7 +117,7 @@ Contact shadows draw for the main directional light alone. A spot light needs it
 | High | 8 | 8 |
 | Ultra | 16 | 16 |
 
-WebGL2 draws the depth prepass on every preset, so its Medium pays only the copy and the march. On WebGPU, Medium would also pay the prepass. Phones start at Low and take none, unless a page asks for a heavier preset. Desktops on WebGL2 stop at Medium, so they take 4 steps there. WebGPU's compatibility mode stops at Medium too, and takes none.
+WebGL2 draws the depth prepass on every preset, so its Medium pays only the copy and the march. On WebGPU, Medium would also pay the prepass. Phones start at Low and take none, unless a page asks for a heavier preset. A desktop on WebGL2 that the check lowers to Medium takes 4 steps there, and WebGPU's compatibility mode takes none at Medium. High and Ultra take 8 and 16 steps on every GPU path.
 
 ## The governor
 

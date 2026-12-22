@@ -8,6 +8,8 @@ import {
 	checkedSettings,
 	checkSettings,
 	describeValues,
+	drawsHdrLight,
+	fitTextureSize,
 	LIVE_SETTINGS,
 	LOWEST_TIER_REFLECTION,
 	LOWEST_TIER_SCALE,
@@ -777,5 +779,40 @@ describe('the lowest quality tier', () => {
 		expect(settings.bloom).toBe(false);
 		expect(settings.depthPrepass).toBe(false);
 		expect(checkedSettings('low', 'low', tier, 'webgl2')).toEqual(settings);
+	});
+});
+
+describe('drawsHdrLight', () => {
+	it('is true on High and Ultra on every GPU path, whose bounce light and blur need HDR color', () => {
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const preset of ['high', 'ultra'] as const)
+				expect([tier, preset, drawsHdrLight(presetSettings(preset, {}, tier))]).toEqual([
+					tier,
+					preset,
+					true,
+				]);
+	});
+
+	it("is false on Low and on WebGPU's Medium, which draw neither", () => {
+		expect(drawsHdrLight(presetSettings('low'))).toBe(false);
+		expect(drawsHdrLight(presetSettings('medium', {}, 'webgpu-compat'))).toBe(false);
+		expect(drawsHdrLight(presetSettings('medium', { bounceRays: 4 }))).toBe(true);
+	});
+});
+
+describe('fitTextureSize', () => {
+	it("keeps each preset's shadow sizes where the device's textures hold them", () => {
+		for (const name of ['shadowMapSize', 'heroTileSize', 'shadowTileSize'] as const)
+			for (const preset of QUALITY_PRESETS) {
+				const size = presetValue(name, preset, 'webgl2');
+				expect(fitTextureSize(size, 4096)).toBe(size);
+				expect(fitTextureSize(size, 0)).toBe(size);
+			}
+	});
+
+	it("draws Ultra's maps at the largest size that a smaller device holds", () => {
+		expect(fitTextureSize(4096, 2048)).toBe(2048);
+		expect(fitTextureSize(4096, 3000)).toBe(2048);
+		expect(fitTextureSize(1024, 2048)).toBe(1024);
 	});
 });

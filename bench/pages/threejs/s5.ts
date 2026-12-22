@@ -38,8 +38,7 @@ import { runThreePage } from './harness';
 runThreePage(
 	's5',
 	async (three, scene, options, context) => {
-		const tier = context.rendererName === 'webgl' ? 'webgl2' : 'webgpu';
-		const preset = chosenPreset(tier, context.params);
+		const preset = chosenPreset(context.params);
 		const settings = twinSettings(preset);
 		const data = createS5(options.count ?? S5_DEFAULT_COUNT);
 

@@ -3484,9 +3484,9 @@
 				"a material past the units that its device reports gets E1209 with both counts": 1
 			},
 			"quality.spec.ts": {
-				"?preset= fixes each preset up to the GPU path's highest on compat": 8,
-				"?preset= fixes each preset up to the GPU path's highest on webgl2": 3,
-				"?preset= fixes each preset up to the GPU path's highest on webgpu": 9,
+				"?preset= fixes each preset, High and Ultra included, on compat": 8,
+				"?preset= fixes each preset, High and Ultra included, on webgl2": 3,
+				"?preset= fixes each preset, High and Ultra included, on webgpu": 9,
 				"a confirmed check that never ended runs the preset it lowered to, and this start goes on from its rounds": 20,
 				"a later start takes the stored preset check, and ?check=fresh measures again": 22,
 				"a new pipeline without a warm-up skips the draws that need it on compat": 0,
@@ -3521,13 +3521,13 @@
 				"setPreset changes every setting and draws no frame without its pipelines on webgpu, sketch on the main thread": 11,
 				"storage that the browser refuses counts as a normal start": 10,
 				"the crash note leaves once the engine has drawn for its first seconds": 16,
-				"the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2": 16,
+				"the engine chooses High on a desktop's WebGPU and on its WebGL2": 16,
 				"the page's antialias option replaces the preset's mode, which a sketch cannot change": 4,
 				"the preset check lowers the preset of a scene too heavy for the GPU on compat": 19,
 				"the preset check lowers the preset of a scene too heavy for the GPU on webgl2": 16,
 				"the preset check lowers the preset of a scene too heavy for the GPU on webgpu": 26,
 				"the preset check measures during play by default, and before play with ?preset-check=before-play": 21,
-				"the preset option names the preset, and the GPU path still caps it": 9
+				"the preset option names the preset on every GPU path": 9
 			},
 			"raycast-rows.spec.ts": {
 				"raycasts hit sprites, points and lines as three.js's Raycaster does and as the frame draws them, and clicks reach them, on compat": 4,

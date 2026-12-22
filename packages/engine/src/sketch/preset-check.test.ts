@@ -169,8 +169,8 @@ test("a check goes on from an earlier start's rounds, and reports them with its 
 	expect(result?.rounds[0]).toEqual(earlier.rounds[0]);
 });
 
-test('a desktop with core WebGPU trials Ultra after High holds comfortably', async () => {
-	const check = host({ rates: { high: 60, ultra: 60 }, desktop: true, highest: 'ultra' });
+test('a desktop on any GPU path trials Ultra after High holds comfortably', async () => {
+	const check = host({ rates: { high: 60, ultra: 60 }, desktop: true });
 	const result = await checkPreset(check);
 	expect(check.restoreCalls).toEqual(['ultra']);
 	expect(result?.rounds.map((round) => round.preset)).toEqual(['high', 'ultra']);
@@ -178,19 +178,15 @@ test('a desktop with core WebGPU trials Ultra after High holds comfortably', asy
 });
 
 test('a missing Ultra trial takes High back, and the start keeps it', async () => {
-	const check = host({ rates: { high: 60, ultra: 40 }, desktop: true, highest: 'ultra' });
+	const check = host({ rates: { high: 60, ultra: 40 }, desktop: true });
 	const result = await checkPreset(check);
 	expect(check.restoreCalls).toEqual(['ultra', 'high']);
 	expect(result?.rounds.map((round) => round.preset)).toEqual(['high', 'ultra']);
 	expect(result?.endedAt).toBe('high');
 });
 
-test('no upward trial runs off a desktop, above a visitor choice, or where the path caps High', async () => {
-	for (const options of [
-		{ desktop: false, highest: 'ultra' as const },
-		{ desktop: true, highest: 'ultra' as const, userChosen: true },
-		{ desktop: true, highest: 'medium' as const },
-	]) {
+test('no upward trial runs off a desktop, or above a visitor choice', async () => {
+	for (const options of [{ desktop: false }, { desktop: true, userChosen: true }]) {
 		const check = host({ ...options, rates: { high: 60 } });
 		const result = await checkPreset(check);
 		expect(check.restoreCalls).toEqual([]);
@@ -200,7 +196,7 @@ test('no upward trial runs off a desktop, above a visitor choice, or where the p
 
 test('High that holds only just does not trial Ultra', async () => {
 	// 57 frames a second holds the target at 90%, but not comfortably.
-	const check = host({ rates: { high: 57 }, desktop: true, highest: 'ultra' });
+	const check = host({ rates: { high: 57 }, desktop: true });
 	const result = await checkPreset(check);
 	expect(check.restoreCalls).toEqual([]);
 	expect(result?.endedAt).toBe('high');

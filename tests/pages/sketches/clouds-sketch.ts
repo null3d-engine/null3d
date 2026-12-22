@@ -3,9 +3,8 @@
 // `?mode=physical` draws the physical sky and its map. `?mode=layers` draws the physical sky's
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
-// spheres. The step count comes from the page's
-// `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
-// Medium draws the tier too.
+// spheres. The step count comes from the page's `?cloudSteps=` switch, which the manifest sets for
+// each tier, so the picture holds whatever the preset gives.
 import { defineSketch, timeOfDay } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;

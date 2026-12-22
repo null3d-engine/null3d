@@ -37,18 +37,16 @@ import {
 	deviceKind,
 	governorRuns,
 	gpuOcclusionChoice,
-	memoryPreset,
 	type PresetRequest,
-	presetCapped,
 	textureMemoryCap,
 	visitorPreset,
-	withinTier,
 } from '../quality/chooser';
 import { readDeviceHints } from '../quality/device-hints';
 import {
 	capTextureMemory,
 	checkedSettings,
 	checkSettings,
+	drawsHdrLight,
 	lowestTierSettings,
 	presetCheckOption,
 	presetOption,
@@ -245,9 +243,9 @@ export interface EngineOptions {
 	sketchData?: unknown;
 	/**
 	 * The quality preset: `auto`, the default, lets the engine choose one for the device, and
-	 * `low`, `medium`, `high` or `ultra` names one. The GPU path caps it: WebGL2 and WebGPU's
-	 * compatibility mode run at most `medium`. After a start that crashed the tab, the engine starts
-	 * a preset lower. Another value fails with E1213. The `?preset=` switch wins over it.
+	 * `low`, `medium`, `high` or `ultra` names one, which runs on every GPU path. After a start that
+	 * crashed the tab, the engine starts a preset lower. Another value fails with E1213. The
+	 * `?preset=` switch wins over it.
 	 */
 	preset?: 'auto' | QualityPreset;
 	/**
@@ -399,11 +397,10 @@ export interface EngineOptions {
 	 * The steps of each ray of the sky's volumetric cloud tier when the engine starts, a whole
 	 * number from 0 to 64. Above 0 the sky draws volumetric clouds in place of the flat layer, from
 	 * the same cloud settings; 0 draws the flat layer. Without it, the quality preset sets it: 0 on
-	 * Low and Medium, 32 on High and 48 on Ultra. It lets a page on WebGL2 or in compatibility mode,
-	 * whose presets stop at Medium, draw the tier. The sky's environment map marches at most 16
-	 * steps, and draws them only when this option is above 0, because the map picks its tier's
-	 * shaders at the page's start. A sketch can change the sky's count during play with
-	 * `quality.set`. Another value fails with E1213.
+	 * Low and Medium, 32 on High and 48 on Ultra. It lets a page at a lighter preset draw the tier.
+	 * The sky's environment map marches at most 16 steps, and draws them only when this option is
+	 * above 0, because the map picks its tier's shaders at the page's start. A sketch can change the
+	 * sky's count during play with `quality.set`. Another value fails with E1213.
 	 */
 	cloudSteps?: number;
 	/**
@@ -1017,9 +1014,6 @@ function resetMissingWords(): void {
 	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
-
-/** True once an engine on the page has warned that a named preset ran on WebGL2 without WebGPU. */
-let warnedCappedPreset = false;
 
 /**
  * The page's video calls. The video support's code loads at the first call, and the calls that come
@@ -2895,7 +2889,7 @@ async function startEngine(
 	const maximumMiB = memoryMaximumMiB(
 		options.memory?.maximumMiB,
 		switches.memoryMiB,
-		presetValue('memoryMaximumMiB', memoryPreset(presetRequest)),
+		presetValue('memoryMaximumMiB', choosePreset(presetRequest)),
 	);
 	// Checked before any download, so an old browser learns at once why the engine cannot run.
 	checkBrowser();
@@ -3913,13 +3907,13 @@ async function startEngine(
 		// Where the page draws, it moves the label elements right after each frame it draws.
 		const labels = new PageLabels(views, renderThread === 'main');
 		pageLabels = labels;
-		const chosen = choosePreset(presetRequest, tier);
+		const chosen = choosePreset(presetRequest);
 		// A preset that the visitor picked in the sketch's controls belongs to this sketch on this
-		// browser. It replaces the engine's own choice, capped by the GPU path and still lowered by a
-		// crashed start, and the check never measures it: the visitor's choice stands.
+		// browser. It replaces the engine's own choice, still lowered by a crashed start, and the
+		// check never measures it: the visitor's choice stands.
 		const visitorChoice =
 			choiceAllowed && !switches.freshCheck ? readPresetChoice(gameKey) : undefined;
-		const chosenByVisitor = visitorPreset(visitorChoice, tier, history.crashed);
+		const chosenByVisitor = visitorPreset(visitorChoice, history.crashed);
 		// The engine checks a preset that it chose itself, when a lighter one exists. A preset that the
 		// page, a switch, the visitor or hold mode fixes stays as it is. A start after a crash measures
 		// again, and so does one that ?check=fresh asks to. Otherwise the result of an earlier check of
@@ -3948,9 +3942,7 @@ async function startEngine(
 		// The preset at which the game seems to have died in this tab, which takes its note out.
 		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
 		if (firstRunParts) {
-			const store = new firstRunParts.CalibrationStore(gameKey, {
-				highest: withinTier('ultra', tier),
-			});
+			const store = new firstRunParts.CalibrationStore(gameKey, { tier });
 			calibrationStore = store;
 			calibration = new firstRunParts.CalibrationProgress(
 				(progress) => onProgress('calibration', progress),
@@ -3971,7 +3963,7 @@ async function startEngine(
 		const calibrated =
 			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
 		runsCalibrated = calibrated !== undefined;
-		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
+		const calibrateTo = calibrationCeiling(presetRequest.hints);
 		const calibrates =
 			calibrationStore !== undefined &&
 			replay === undefined &&
@@ -3986,27 +3978,12 @@ async function startEngine(
 				? undefined
 				: calibrationStore?.result;
 		const automatic = kept
-			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
+			? afterCrashes(checkedPreset(kept), calibrated?.crashes ?? 0)
 			: earlier
 				? checkedPreset(earlier)
-				: choosePreset({ ...presetRequest, wanted: 'auto' }, tier);
+				: choosePreset({ ...presetRequest, wanted: 'auto' });
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
-		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
-		// the browser reports WebGPU but offers no adapter, the browser's start switch is the cause.
-		if (
-			DEV &&
-			!warnedCappedPreset &&
-			tier === 'webgl2' &&
-			presetCapped(presetRequest.wanted, tier) &&
-			report.webgpu.available &&
-			!report.webgpu.compatibilityAdapter
-		) {
-			warnedCappedPreset = true;
-			console.warn(
-				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
-			);
-		}
 		const kind = deviceKind(presetRequest.hints);
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
@@ -4046,7 +4023,6 @@ async function startEngine(
 			optionsAfterTier,
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
-			highest: withinTier('ultra', tier),
 			desktop: kind === 'desktop',
 			userChosen: chosenByVisitor !== undefined,
 			// A replay steps through its recording, which leaves no frames of play to measure.
@@ -4154,6 +4130,7 @@ async function startEngine(
 			largeWorld: options.largeWorld === true,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
+			hdrLight: drawsHdrLight(quality.settings),
 		});
 		// A live start keeps the list of its first frame's pipelines, and builds the list that the last
 		// start at the same preset kept as soon as the thread that draws can. A hold, a replay and a

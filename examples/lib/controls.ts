@@ -326,40 +326,20 @@ function presetNames(from: QualityPreset): string {
 	return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
 }
 
-/** Why a preset that the GPU path cannot run is disabled. */
-export function presetCapReason(preset: QualityPreset, highest: QualityPreset): string | undefined {
-	if (presetRank(preset) <= presetRank(highest)) return undefined;
-	return `${presetLabel(preset)} is not available. This device is held to ${presetLabel(highest)}, and the heavier presets need a graphics processor that this browser does not offer.`;
-}
-
 /**
- * Why a feature that needs a heavier preset is disabled: the device cannot reach that preset, or
- * the preset in use is lighter than the one the feature needs.
+ * Why a feature that needs a heavier preset is disabled: the preset in use is lighter than the one
+ * the feature needs.
  */
-export function presetFeatureReason(
-	option: HudOption,
-	current: QualityPreset,
-	highest: QualityPreset,
-): string | undefined {
+export function presetFeatureReason(option: HudOption, current: QualityPreset): string | undefined {
 	const needed = option.minPreset;
 	if (needed === undefined || presetRank(current) >= presetRank(needed)) return undefined;
-	const names = presetNames(needed);
-	if (presetRank(highest) < presetRank(needed))
-		return `Needs ${names}. This device is held to ${presetLabel(highest)}.`;
-	return `Needs ${names}. Choose a higher quality preset.`;
+	return `Needs ${presetNames(needed)}. Choose a higher quality preset.`;
 }
 
 /**
  * Why the fog's lit part cannot run at this preset: a preset whose fog has no slices gives the
  * light nothing to cross, so the shafts stay off there.
  */
-export function fogSlicesReason(
-	slices: number,
-	current: QualityPreset,
-	highest: QualityPreset,
-): string | undefined {
-	if (slices > 0) return undefined;
-	if (presetRank(current) >= presetRank(highest))
-		return `Needs a preset with fog slices. This device is held to ${presetLabel(highest)}.`;
-	return 'Needs a preset with fog slices. Choose a higher quality preset.';
+export function fogSlicesReason(slices: number): string | undefined {
+	return slices > 0 ? undefined : 'Needs a preset with fog slices. Choose a higher quality preset.';
 }

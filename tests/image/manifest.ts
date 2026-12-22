@@ -245,11 +245,10 @@ const CREEK_WATER_SIZE = [640, 360] as const;
 /**
  * The volumetric fog: the sun's rays between the pillars, and the street lamps' cones at night with
  * the shadow of the box under the middle lamp, each beside the same fog with its sun glow alone, on
- * every tier. With Medium's coarse grid, which WebGL2 and compatibility mode draw at most, every
- * tier must draw the first tier's image, with no cell's edge showing. Turned on during play, it
- * draws the image of turning it on in the setup. At half the render scale the apply step draws into
- * the corner of its target. With no slices, as on Low, and
- * on a device with no HDR target, which the page's switch that turns HDR off stands in for, the fog
+ * every tier. With Medium's coarse grid every tier must draw the first tier's image, with no
+ * cell's edge showing. Turned on during play, it draws the image of turning it on in the setup. At
+ * half the render scale the apply step draws into the corner of its target. With no slices, as on
+ * Low, and on a device with no HDR target, which the page's switch that turns HDR off stands in for, the fog
  * keeps its glow and draws the image without the volumetric fog.
  */
 function fogVolumeTests(): ImageTest[] {
@@ -1482,7 +1481,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The sky's volumetric cloud tier: the flat layer that the lighter presets draw, the High
 	// tier's march and the Ultra tier's, then the sky's environment map with the clouds on spheres
 	// from mirror to rough, for the analytic sky and for the physical sky. Each test sets the step
-	// count itself, so a GPU path whose preset stops at Medium draws the tier too.
+	// count itself, so its picture holds whatever the preset gives.
 	{
 		name: 'clouds-flat',
 		sketch: 'tests/pages/sketches/clouds-sketch.ts?mode=sky',
@@ -2053,8 +2052,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	),
 	// Car-sized boxes standing on a street, in the last cascade from above, and from a low angle in
 	// the first cascade and in the last. Each box's shadow must meet its base with no lit line
-	// between them. The bounce light draws on WebGPU and WebGL2 but not on compatibility mode's
-	// 8-bit path (D-284), so every tier keeps a picture of its own.
+	// between them. Compatibility mode draws High's bounce light on HDR color with FXAA, and its
+	// edges differ from MSAA's, so every tier keeps a picture of its own.
 	...['', 'near', 'far'].map(
 		(view): ImageTest => ({
 			name: view === '' ? 'shadows-contact' : `shadows-contact-${view}`,
@@ -2179,7 +2178,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	),
 	// Point light shadows: one point light among casters on every side, whose shadows fall across
 	// the six tiles of its cube onto the ground and a wall. The switch turns point light shadows
-	// on, as the presets of WebGL2 and compatibility mode leave them off.
+	// on at every preset.
 	{
 		name: 'point-shadows',
 		sketch: 'tests/pages/sketches/point-shadows-sketch.ts',
@@ -2537,9 +2536,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 60,
-			// Compatibility mode draws the 8-bit path, where the light draws nothing, so there the
-			// bounce test draws the plain room's picture. The other tiers show the light.
-			...(variant === 'bounce' && { samePicture: 'bounce-off' }),
 		}),
 	),
 	// The same room with a polished metal floor and a white diffuse box on it. The metal floor's
@@ -2556,8 +2552,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 60,
-			// Compatibility mode draws no bounce light, so there its picture is the plain room's.
-			...(variant === 'bounce' && { samePicture: 'bounce-gloss-off' }),
 		}),
 	),
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
@@ -2682,7 +2676,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// colored squares, over a floor, a wall and a sphere in the beam. The map's colors tint the
 	// light, and its pattern shows the projection on both GPU paths and in compatibility mode. The
 	// bounce light adds the beam's reflected light to the wall beside the sphere and to the sphere's
-	// lower edge on WebGPU and WebGL2, but not on compatibility mode's 8-bit path (D-284), so every
+	// lower edge on every GPU path. Compatibility mode draws it on HDR color with FXAA, so every
 	// tier keeps a picture of its own.
 	{
 		name: 'spot-map',

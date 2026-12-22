@@ -21,7 +21,6 @@ import {
 	type HudOption,
 	LIGHTING,
 	POST,
-	presetCapReason,
 	presetFeatureReason,
 	QUALITY,
 	radioGroup,
@@ -234,14 +233,12 @@ export function createShowcaseEffects(
 		set,
 		groups: (): readonly HudGroup[] => {
 			const current = quality.preset;
-			const highest = quality.highest;
-			// A feature that needs a heavier preset, and a preset above the device's cap, are both
-			// shown disabled with a plain reason rather than hidden or silently ignored.
+			// A feature that needs a heavier preset is shown disabled with a plain reason rather than
+			// hidden or silently ignored. Every preset can be picked on every GPU path.
 			const feature = (option: HudOption) =>
 				option.id === 'shafts'
-					? fogSlicesReason(quality.settings.fogSlices, current, highest)
-					: presetFeatureReason(option, current, highest);
-			const preset = (option: HudOption) => presetCapReason(option.id as QualityPreset, highest);
+					? fogSlicesReason(quality.settings.fogSlices)
+					: presetFeatureReason(option, current);
 			return [
 				{
 					name: 'hour',
@@ -289,7 +286,7 @@ export function createShowcaseEffects(
 				toggleGroup('post', 'Post', POST, supported.post, (id) => on[id] ?? false, feature),
 				...(options.extra?.() ?? []),
 				{
-					...radioGroup('quality', 'Quality', QUALITY, current, preset),
+					...radioGroup('quality', 'Quality', QUALITY, current),
 					// The level of detail is a quality setting, and a threshold of 0 draws every mesh at
 					// its fullest, which is what turning it off means.
 					extras: [

@@ -60,8 +60,11 @@ import {
 } from '../page/limits';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
+import { CALIBRATION_CEILING } from '../quality/chooser';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
+	drawsHdrLight,
+	fitTextureSize,
 	lowestTierCuts,
 	lowestTierSettings,
 	presetSettings,
@@ -1173,6 +1176,7 @@ export class SketchRunner {
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		this.output = device;
+		this.effectsHdr = device.effectsAtStart;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -2032,7 +2036,6 @@ export class SketchRunner {
 			now: () => performance.now(),
 			settled: () => this.sceneSettled(),
 			failed: () => this.settleFailed,
-			highest: quality.highest,
 			desktop: this.sketch.quality.desktop === true,
 			userChosen: this.sketch.quality.userChosen === true,
 			timing: this.sketch.quality.checkTiming,
@@ -2054,7 +2057,7 @@ export class SketchRunner {
 		);
 		return calibration
 			? calibration.calibratePreset(host, {
-					highest: calibrateTo ?? quality.highest,
+					highest: calibrateTo ?? CALIBRATION_CEILING,
 					start,
 					loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
 					spentMs: readMs,
@@ -3046,18 +3049,25 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core the sizes that only a preset changes: the shadow atlas, the morph targets, and
-	 * the cascades, map size and hero tile size of the directional lights that name none.
+	 * the cascades, map size and hero tile size of the directional lights that name none. On WebGL2
+	 * each shadow size keeps within the device's largest texture, so a device whose textures stop
+	 * below Ultra's maps draws them at its largest size.
 	 */
 	private applyPresetSizes(settings: QualitySettings): void {
-		const { glue } = this.sketch;
-		glue.setShadowTiles(settings.shadowTiles, settings.shadowTileSize, settings.pointLightShadows);
+		const { glue, device } = this.sketch;
+		const fit = (size: number) => fitTextureSize(size, device.maxTextureSize);
+		glue.setShadowTiles(
+			settings.shadowTiles,
+			fit(settings.shadowTileSize),
+			settings.pointLightShadows,
+		);
 		glue.setMorphTargets(settings.morphTargets);
 		const values = this.core.callValues();
 		values[0] = settings.shadowCascades;
 		glue.setLightDefault(LIGHT_VALUE_SHADOW_CASCADES);
-		values[0] = settings.shadowMapSize;
+		values[0] = fit(settings.shadowMapSize);
 		glue.setLightDefault(LIGHT_VALUE_SHADOW_MAP_SIZE);
-		values[0] = settings.heroTileSize;
+		values[0] = fit(settings.heroTileSize);
 		glue.setLightDefault(LIGHT_VALUE_HERO_SIZE);
 	}
 
@@ -3307,12 +3317,12 @@ export class SketchRunner {
 	/**
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
 	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
-	 * curve, a reflection pass or volumetric fog with slices to draw turns on, or the page or the
-	 * sketch itself gives the subsurface blur taps,
-	 * on a device that started on the 8-bit path only for MSAA, the core moves to HDR color with
-	 * FXAA for the engine's life. A preset's taps alone do not move it. Returns true then: the frame
-	 * has new targets and pipelines, so the thread that draws holds it until they are built, and the
-	 * frame before stays on screen meanwhile.
+	 * curve, a reflection pass, volumetric fog with slices to draw, the bounce light or the subsurface
+	 * blur turns on, on a device that started on the 8-bit path only for MSAA, the core moves to HDR
+	 * color with FXAA for the engine's life. A preset's bounce light and blur move it too, so High
+	 * and Ultra draw their light on every GPU path. Returns true then: the frame has new targets and
+	 * pipelines, so the thread that draws holds it until they are built, and the frame before stays
+	 * on screen meanwhile.
 	 */
 	private followBloom(): boolean {
 		const on = this.post.bloomOn;
@@ -3322,11 +3332,11 @@ export class SketchRunner {
 		}
 		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
 		const { quality } = this;
-		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
+		const light = drawsHdrLight(quality.settings);
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.
-		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
+		if (!this.post.needsHdr && !fog && !light && !this.render.hasReflection) return false;
 		if (this.output.effectsSceneColor === FORMAT_CANVAS) return false;
 		this.effectsHdr = true;
 		return this.setOutput(this.output, 'post.set');

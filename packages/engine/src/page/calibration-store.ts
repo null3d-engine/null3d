@@ -12,10 +12,13 @@
 // preset. After an end later in play it rests for one start (see play-note.ts).
 // A calibration whose time ended before it had measured the next preset is no result yet: the store
 // keeps its preset apart, the next start calibrates again, and after the second such run the heavier
-// preset of the two stays. Storage that cannot be read or written counts as empty.
+// preset of the two stays. Each GPU path keeps a result of its own, since one path's frame times say
+// nothing of another's: a start that moves to WebGL2 after crashes never runs what WebGPU measured.
+// Storage that cannot be read or written counts as empty.
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
+import type { Tier } from '../shared/tier';
 import { isCheck } from './check-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
@@ -123,8 +126,8 @@ export interface CalibrationResult {
 interface StoreOptions {
 	/** Stands in for the page's localStorage in tests. */
 	storage?: Storage;
-	/** The heaviest preset that the GPU path runs, so a heavier one that is stored runs as that one. */
-	highest?: QualityPreset;
+	/** The GPU path of the start, whose own result the store keeps. */
+	tier?: Tier;
 	/** This page load, which stands in for the page's own in tests. */
 	page?: number;
 }
@@ -133,18 +136,16 @@ interface StoreOptions {
 export class CalibrationStore {
 	private readonly key: string;
 	private readonly storage: Storage | undefined;
-	private readonly highest: QualityPreset;
 	private readonly page: number;
 	/** True in a start that rests, so it neither calibrates nor runs the stored preset. */
 	private rested = false;
 
 	constructor(
 		game: string,
-		{ storage = pageStorage(), highest = 'ultra', page = thisPage() }: StoreOptions = {},
+		{ storage = pageStorage(), tier = 'webgpu', page = thisPage() }: StoreOptions = {},
 	) {
-		this.key = KEY_PREFIX + game;
+		this.key = `${KEY_PREFIX}${tier}:${game}`;
 		this.storage = storage;
-		this.highest = highest;
 		this.page = page;
 	}
 
@@ -194,7 +195,7 @@ export class CalibrationStore {
 	 */
 	private restAfter(died: QualityPreset): void {
 		const { rests = 0, ...stored } = this.stored();
-		if (died !== 'low' && stored.ended && stored.check && died === this.runs(stored.check))
+		if (died !== 'low' && stored.ended && stored.check && died === stored.check.endedAt)
 			this.write({ ...stored, rests: Math.max(rests, RESTS[0]) });
 	}
 
@@ -204,11 +205,6 @@ export class CalibrationStore {
 		this.rested = rests > 0;
 		if (this.rested) this.write({ ...stored, rests: rests - 1 });
 		else if (!stored.ended) this.write(this.blank());
-	}
-
-	/** The preset that a start runs with the result `check`, on this GPU path. */
-	private runs({ endedAt }: CheckWithPreset): QualityPreset {
-		return presetIndex(endedAt) > presetIndex(this.highest) ? this.highest : endedAt;
 	}
 
 	/**

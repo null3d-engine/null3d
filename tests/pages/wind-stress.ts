@@ -8,7 +8,7 @@ import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const wanted = params.get('preset');
-/** The preset that the page asks for, which the engine caps at the path's highest. */
+/** The preset that the page asks for, which the engine runs on every GPU path. */
 const preset = (wanted ?? 'auto') as 'auto' | QualityPreset;
 const cards = Number(params.get('cards') ?? '400000');
 /** The cards that stand during the motion reading, which the capture can read on every device. */

@@ -138,7 +138,7 @@ The preset rows follow from the table that the runner prints for each device. It
 
 #### Results
 
-All four devices ran main at e06b0daba with the `occlusion-s6` plan. The cloud phones ran in BrowserStack Automate sessions, and the iPad on the local network. WebGL2's highest preset is Medium, so the loads that asked for High ran at Medium. The figures below are per frame, with culling on against off.
+All four devices ran main at e06b0daba with the `occlusion-s6` plan. The cloud phones ran in BrowserStack Automate sessions, and the iPad on the local network. The WebGL2 loads that asked for High drew Medium's settings in that run. The figures below are per frame, with culling on against off.
 
 | Device | Hidden in view | Draw calls fewer | Added worker time | Saved render time | Pays |
 | --- | --- | --- | --- | --- | --- |

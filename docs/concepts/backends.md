@@ -79,7 +79,7 @@ Browser support changes often, so this table can go out of date. At run time, th
 
 ![The same sphere gallery drawn on WebGPU, WebGPU compatibility mode and WebGL2.](../images/concepts/backends/three-tiers.webp)
 
-One sketch on each tier. Compatibility mode and WebGL2 run at most the Medium preset, so they look a little softer.
+One sketch on each tier, at the same preset. Each tier draws it with its own techniques, so edges and light differ a little.
 
 ## How each path draws
 
@@ -119,13 +119,13 @@ Shadows, skinned and morphed meshes, debug views and custom materials draw the s
 
 ## Quality presets on each tier
 
-WebGL2 and WebGPU's compatibility mode run at most the Medium [quality preset](quality-presets.md), even when the page, the `?preset=` switch or `quality.setPreset` asks for more. So on those tiers the preset's pixel ratio cap is at most 2. Its anisotropic filtering cap is at most 4x, and its texture upload budget at most 4 MiB per frame. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
+Every tier runs every [quality preset](quality-presets.md), from Low to Ultra, as the engine, the page, the `?preset=` switch or `quality.setPreset` picks it. Where WebGL2 or compatibility mode lacks a feature that a heavier preset uses, that preset draws the closest look the tier has. [Every preset on every GPU path](quality-presets.md#every-preset-on-every-gpu-path) lists each one. An option that the page sets, such as `maxPixelRatio`, still replaces the preset's value.
 
 ## Color and anti-aliasing on each tier
 
 The anti-aliasing mode smooths the jagged edges of objects. The quality preset picks it: FXAA on Low, and MSAA from Medium up. A phone or tablet with full WebGPU and transient attachments takes MSAA on Low too ([Anti-aliasing](quality-presets.md#anti-aliasing)). The `antialias` option of `createEngine` replaces the preset's mode. The mode stays fixed while the engine runs, because the scene's targets and pipelines depend on it.
 
-Three cases move it. When the start-up preset check lowers the preset, the engine draws with the lower preset's mode. In compatibility mode with MSAA, the first effect that needs HDR color moves the engine to FXAA ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. A sketch's own preset change never moves it.
+Three cases move it. When the start-up preset check lowers the preset, the engine draws with the lower preset's mode. In compatibility mode with MSAA, High and Ultra start with FXAA, and the first effect that needs HDR color moves the engine to FXAA, as a change to High or Ultra does ([The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color)). A phone or tablet whose device reports no transient attachments draws with FXAA at every preset, because its multisampled targets stay in memory and Safari's GPU process has a small budget. A sketch's own preset change moves it in that one case alone.
 
 | Mode | How the frame draws it |
 | --- | --- |

@@ -64,8 +64,7 @@ runThreePage(
 		const started = performance.now();
 		const seconds = () => (performance.now() - started) / 1000;
 		const { rendererName, renderer, camera } = context;
-		const tier = rendererName === 'webgl' ? 'webgl2' : 'webgpu';
-		const preset = chosenPreset(tier, context.params);
+		const preset = chosenPreset(context.params);
 		const settings = twinSettings(preset);
 		camera.near = S6_CAMERA.near;
 		camera.far = S6_CAMERA.far;
