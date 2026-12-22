@@ -1,6 +1,7 @@
 # D-491: A native app keeps its compiled shaders, behind a guard against bad drivers
 
-Status: decided by the owner; built for Android and accepted by reading. The trial phone results are below; measurements of the branch head are pending.
+Status: decided by the owner; built for Android and accepted by reading. The counted phone results on
+final code head `34c4e1d92` are below; the earlier trial results are labelled trial only.
 
 Summary: A native app keeps the shaders that the phone's driver compiled in one file and reads them in
 its next start. In a trial, Creek's first picture came after 4 seconds instead of 9 to 10 on a Pixel 9,
@@ -47,10 +48,10 @@ until its battery temperature returns and the system reports no heat limit. The 
 temperature, the heat state and the rest for each start. A session that reaches the heat limit ends, and
 its pairs are listed and not counted.
 
-## Trial phone checks
+## Trial phone checks, old build
 
-These ran the trial app files, built before commits 726b6b170 and 60188e522, at a third of the size
-unless the text says otherwise: the live app file, SHA-256
+These results are trial only. They ran the trial app files, built before commits 726b6b170 and
+60188e522, at a third of the size unless the text says otherwise: the live app file, SHA-256
 `8de1a493749d91014224b6580c6758fbdca9cbf2f90bf93d83e466b049b93283`; the faults app file, SHA-256
 `f87528521f0203be12af79dd62806c1b7f26f8b297e9bc834d515a18a484d9ee`; and the island app file, SHA-256
 `8babd12e7172316382c9e2d7311412920d613a2a28d0ee56b784a5c28ab09551`. All three carry the same
@@ -88,6 +89,81 @@ store code.
   pair 3. Pair 1 passed: filling divided by without the store was 1.002 for the first picture and
   0.970 for the complete scene. Pair 2 missed: 1.055 and 1.118. No result is claimed for the Huawei
   here, which needs its 5 pairs with a middle ratio of at most 1.05.
+
+## Counted phone checks on the final app
+
+These ran the app files built from final code head `34c4e1d9245142049f325527ac1539cf3bc1957b`:
+the live app file, SHA-256 `bc4d2706877d6e80f575c738b5490d468c678ba73d0a6cb5e9052313a1d6d925`; the
+faults app file, SHA-256 `5ec72eb23b0589321999fded147c80f211bad79eba33ca702bf52d146f5b9f17`; and the
+island app file, SHA-256 `d4a13a57b2273fe41ce347d075a41a44a7cb23ac773edee2971c150b08c3ff96`. All three
+carry the same store code. The private-data search is clean for all three.
+
+- **Pixel 9 pictures, at full size (live app `bc4d2706`).** Six captures (three without the store,
+  one filling and two reading) were equal: 0 changed pixels and largest step 0, at 960 x 540 and
+  ratio 1. The filling start wrote 206 pieces and 5,537,830 bytes; both read starts read 206 pieces
+  and compiled no new piece.
+- **Pixel 9 sizes, at a third of the size (live app `bc4d2706`).** Low wrote 239 pieces and
+  5,756,400 bytes; Medium wrote 296 pieces and 8,790,973 bytes; High wrote 364 pieces and
+  10,461,135 bytes. Each start drew the preset asked for, with no fault.
+- **Galaxy S24, none, at a third of the size (live app `bc4d2706`).** Three starts completed. The
+  first wrote 238 pieces and 3,487,099 bytes. The second read 273 pieces, compiled 1 new piece and
+  wrote 239 pieces and 3,487,227 bytes. The third read 274 pieces and compiled none.
+- **Vivo Y22, none, half size (live app `bc4d2706`).** Three starts completed. The first wrote 233
+  pieces and 6,864,762 bytes; the second and third read 191 pieces and compiled none.
+- **OnePlus Nord CE 3, the real case at half size (live app `bc4d2706`).** Three starts completed
+  with no restart by the store. The first wrote 239 pieces and 7,849,461 bytes; the second and
+  third read 274 pieces and compiled none. The phone refused no pipeline in this build, so the
+  check that it refuses one did not show.
+- **Planted faults, Pixel 9 (faults app `5ec72eb2`).** None passed: fill wrote 239 pieces and
+  5,756,400 bytes; the second start read 273 pieces and compiled 1 new piece; the third read 274
+  pieces and compiled none. A planted refused pipeline was named after 22 pieces, the next device
+  built it without old pieces and the store dropped the file (drop 1), and the start after it
+  began empty and wrote 239 pieces. A planted crash after 20 pictures: the next start named the
+  crash after its first picture ("the last start ended while it loaded, after its first picture,
+  by a crash or a hang") and dropped the file (drop 1); it began empty and wrote 239 pieces, and
+  the start after it read 273 pieces and compiled 1 new piece. Two planted hangs, where the player
+  left before a picture, were named on the next start ("starts one after the other were left
+  before any picture"), which dropped the file (drop 1), began empty and wrote 239 pieces. One
+  script check is not shown: "the scene is complete in the same start" for the refused fault,
+  because the script stops waiting at the drop before the first frame. The lost-GPU fault is not
+  included; it is reported as before.
+- **Island scene size, at a third of the size (island app `d4a13a57`).** One filling start at Low
+  wrote 329 pieces and 7,664,587 bytes, with the scene drawn and no fault.
+- **Proof pairs, Pixel 9 at full size (live app `bc4d2706`).** 8 pairs passed: the middle ratio of
+  filling divided by no store was 0.978 for the first picture and 0.983 for the complete scene, both
+  at most 1.05. The three uncounted starts took 8.32/16.34, 8.34/16.68 and 8.11/16.15 s for the
+  first picture and complete scene. The per-pair ratios (first picture/complete) were 0.977/0.982,
+  0.989/1.001, 0.978/0.983, 0.998/0.990, 0.991/1.004, 0.950/0.950, 0.944/0.944 and 0.975/0.946.
+  All 19 starts rested 62 s at 26 C battery with heat state 0; each filling start wrote 235 pieces
+  and 5,653,711 bytes.
+- **Proof pairs, Huawei Nova 11 SE at a third of the size (live app `bc4d2706`).** NOT OBTAINED
+  on this head. The first session ended before any pair with "five uncounted starts do not agree
+  within 5 per cent: the session is not used": its five uncounted starts took 126.69, 146.25,
+  127.41, 254.01 and 130.74 s for the complete scene (first picture 33.42, 55.33, 32.80, 52.84
+  and 44.79 s), at 31 C battery with heat state 0 and rests of 182 to 183 s. The automatic second
+  session was stopped to return the phone to the speed series; no retry is claimed. The old-build
+  trial (pair 1 passed 1.002 / 0.970, pair 2 missed 1.055 / 1.118) stays trial only. The 5 per
+  cent bound is proven on the Pixel 9; it is not obtained on the Huawei on this head, and is never
+  claimed as a pass on both.
+- **Filled-store limit, 12 pairs.** NOT RUN on this head: the app has no start option for the
+  limit of 2 shader builds at once (`BuildQueue::kAtOnce` is fixed at 2 since `a47b4caf9`, and the
+  store does not change the build queue). The design says the test waits until that switch is in
+  the app.
+- **Leaves on the final app, store off (measuring build `cfa64d987ace`, `gap-reopen-34c4e1d92.apk`).**
+  This is a close-path check of the final head, not a store check; the measuring build is not the
+  live store app `bc4d2706`. Pixel 9 repeat: PASSED, one process, 5 of 5 leaves hit open builds
+  before ready; closes 0.43, 0.67, 0.65, 0.87 and 0.72 s; heard 4 to 32 ms; other threads 26 to
+  26; files 137 to 137; memory closes 1 and 2 220.7 MB, closes 4 and 5 233.0 MB, limit 242.8 MB
+  (ratio 1.055; 0.986 after heap purge). Galaxy S21: PASSED, one process, 5 of 5; closes 0.41,
+  0.67, 0.54, 0.73 and 0.44 s; other threads 30 to 30; files 108 to 108; purged memory 258.9 to
+  259.8 MB, limit 271.8 MB; step close 1 to 2 +6.6 MB; 20 s memory ratio 1.036 (1.023 purged). An
+  earlier Pixel 9 run failed point 4 with files 128 to 136 (rests 128, 128, 128, 136, 137, 136). A
+  scratch fd-listing app (`gap-fd-diag.apk`, `8bd96f50671b`) of the final tree held files=136 at
+  all five rests with the same 90 fd target groups summing to 136 at every rest, other threads 25
+  to 26 and binder threads 6 to 13 (inside the 16 call-thread limit): one-time lazy system
+  descriptors, not a per-leaf leak. The passing repeat stands.
+- **Not claimed on this head.** No final-head log exists for a changed shader again with the real
+  code, the Huawei back-and-return during load, a planted lost GPU, or closing from behind a call.
 
 ## Look
 
