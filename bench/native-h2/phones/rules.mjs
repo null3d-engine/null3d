@@ -248,7 +248,8 @@ const BROWSER_WEBGPU_ANDROID = 12;
 /**
  * What a game picture is compared with. The phone's own browser draws the best reference, under the
  * limits for one GPU. Where that browser lacks the GPU path of the app, the accepted phone's picture and its limits
- * take its place, and the text says so. `browser` is the record of the browser on this phone.
+ * take its place, and the text says so. `browser` is the record of the browser on this phone. A phone
+ * whose service offers no Chrome carries `noBrowser`, the reason, and uses the same fallback.
  *
  * @param {{ reference: any, limits: any, browser?: any }} given
  * @returns {{ reference?: any, limits?: any, text?: string, problem?: string }}
@@ -257,7 +258,10 @@ export function sceneReference({ reference, limits, browser }, phone) {
 	const other = (why) => ({ reference, limits, text: `${why}, so compared with another phone` });
 	const android = Number.parseInt(phone.osVersion, 10);
 	if (android < BROWSER_WEBGPU_ANDROID) return other(`Chrome has no WebGPU on Android ${android}`);
-	if (!browser) return { problem: "nobody asked this phone's Chrome for its picture" };
+	if (!browser) {
+		if (phone.noBrowser) return other(phone.noBrowser);
+		return { problem: "nobody asked this phone's Chrome for its picture" };
+	}
 	if (browser.device !== phone.device || Number.parseInt(browser.osVersion, 10) !== android)
 		return { problem: `the browser picture is of ${browser.device}, Android ${browser.osVersion}` };
 	if (browser.webgpu === false) return other(`this phone's Chrome offered ${browser.offered}`);

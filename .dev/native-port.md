@@ -1726,7 +1726,8 @@ Chrome on some phones cannot draw Creek on the app's GPU path. It has no WebGPU 
 on phones with Xclipse, and only the compatibility mode on an Adreno 610. There the Pixel 9's picture
 is the reference, under limits that were fixed before any run (`limits-release-creek.json`), and the
 row says so. The runner does not assume this on Android 12 or later: the phone's Chrome must be asked,
-and its answer is kept.
+and its answer is kept. Where the service offers no Chrome on a phone, the phone's Chrome cannot be
+asked: the Pixel 9's picture is the reference under `limits-release-creek.json`, and the row says so.
 
 Two checks hold for every game picture and for the two pictures of the screen in each long run. One color
 may cover at most half of the picture, so a black game area fails, also under a panel. And a pixel must

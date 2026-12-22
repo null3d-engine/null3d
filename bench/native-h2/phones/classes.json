@@ -135,7 +135,8 @@
 					"service": "browserstack",
 					"gpu": "Adreno 610",
 					"gpuSource": "https://gadgets.beebom.com/mobile/huawei-nova-11-se",
-					"listed": "api"
+					"listed": "api",
+					"noBrowser": "the rental services offer no Chrome on this phone, and its Adreno 610 draws Chrome only in compatibility mode, not on the app's WebGPU path"
 				},
 				{
 					"key": "galaxy-tab-a9-plus",

@@ -44,6 +44,7 @@ interface Phone {
 	readonly device: string;
 	readonly later?: boolean;
 	readonly standsInFor?: string;
+	readonly noBrowser?: string;
 	readonly key: string;
 	readonly service: string;
 	readonly brand: string;
@@ -375,6 +376,33 @@ describe('every line refuses a broken run', () => {
 			const old = sceneReference(good, { ...phone, osVersion: '11.0' });
 			expect(old.reference).toBe(good.reference);
 			expect(old.text).toContain('Android 11');
+		},
+		WHOLE_PICTURES_MS,
+	);
+	test(
+		'game picture: a phone whose service offers no Chrome uses the Pixel 9 reference',
+		() => {
+			const huawei = phonesOf(table).find(
+				(phone: Phone) => phone.key === 'huawei-nova-11-se',
+			) as Phone;
+			expect(huawei.noBrowser).toBeTruthy();
+			const good = sceneRun();
+			const declared = sceneReference(good, huawei);
+			expect(declared.reference).toBe(good.reference);
+			expect(declared.limits).toBe(good.limits);
+			expect(declared.text).toContain(huawei.noBrowser as string);
+			expect(judgeRun('scene', good, huawei).scene.passed).toBe(true);
+			// A phone with no declared reason still needs its own Chrome picture.
+			const undeclared = { ...huawei, noBrowser: undefined };
+			expect(sceneReference(good, undeclared).problem).toBe(
+				"nobody asked this phone's Chrome for its picture",
+			);
+			expect(judgeRun('scene', good, undeclared).scene.passed).toBe(false);
+			const pixel = phonesOf(table).find((phone: Phone) => phone.key === 'pixel-9') as Phone;
+			expect(pixel.noBrowser).toBeUndefined();
+			expect(sceneReference(good, pixel).problem).toBe(
+				"nobody asked this phone's Chrome for its picture",
+			);
 		},
 		WHOLE_PICTURES_MS,
 	);
