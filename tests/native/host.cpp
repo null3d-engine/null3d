@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -35,7 +36,10 @@
 #include <utility>
 #include <vector>
 
+#include <dlfcn.h>
 #include <mach/mach.h>
+#include <mach/thread_info.h>
+#include <pthread.h>
 
 #ifndef NULL3D_EXPECTED_CORE_CALLS
 #error "build tools/native/build-host.ts so NULL3D_EXPECTED_CORE_CALLS comes from null3d.h"
@@ -1086,16 +1090,60 @@ globalThis.ok = 0; globalThis.failed = 0;
 	return true;
 }
 
+// Whether a thread is an idle worker of the system dispatch pool. Such a thread is unnamed, waits
+// for the system to give it work, and has done no work yet. The system adds and retires these
+// workers as it sees fit, so they belong to no host or library.
+bool IdleSystemWorker(thread_act_t thread) {
+	char name[64] = {};
+	pthread_t pthread = pthread_from_mach_thread_np(thread);
+	if (pthread != nullptr && pthread_getname_np(pthread, name, sizeof(name)) == 0 &&
+		name[0] != '\0') {
+		return false;
+	}
+	thread_basic_info_data_t basic{};
+	mach_msg_type_number_t basic_count = THREAD_BASIC_INFO_COUNT;
+	if (thread_info(thread, THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&basic),
+			&basic_count) != KERN_SUCCESS) {
+		return false;
+	}
+	if (basic.run_state != TH_STATE_WAITING) return false;
+	uint64_t pc = 0;
+#if defined(__arm64__)
+	arm_thread_state64_t state{};
+	mach_msg_type_number_t state_count = ARM_THREAD_STATE64_COUNT;
+	if (thread_get_state(thread, ARM_THREAD_STATE64, reinterpret_cast<thread_state_t>(&state),
+			&state_count) == KERN_SUCCESS) {
+		pc = reinterpret_cast<uint64_t>(state.__pc) & 0x0000ffffffffffffULL;
+	}
+#elif defined(__x86_64__)
+	x86_thread_state64_t state{};
+	mach_msg_type_number_t state_count = x86_THREAD_STATE64_COUNT;
+	if (thread_get_state(thread, x86_THREAD_STATE64, reinterpret_cast<thread_state_t>(&state),
+			&state_count) == KERN_SUCCESS) {
+		pc = state.__rip;
+	}
+#endif
+	if (pc == 0) {
+		return basic.user_time.seconds == 0 && basic.user_time.microseconds == 0 &&
+			   basic.system_time.seconds == 0 && basic.system_time.microseconds == 0;
+	}
+	Dl_info info{};
+	if (dladdr(reinterpret_cast<void*>(pc), &info) == 0 || info.dli_sname == nullptr) return false;
+	return std::strcmp(info.dli_sname, "__workq_kernreturn") == 0;
+}
+
 size_t ProcessThreads() {
 	thread_act_array_t threads = nullptr;
 	mach_msg_type_number_t count = 0;
 	if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
+	size_t live = 0;
 	for (mach_msg_type_number_t i = 0; i < count; ++i) {
+		if (!IdleSystemWorker(threads[i])) ++live;
 		mach_port_deallocate(mach_task_self(), threads[i]);
 	}
 	vm_deallocate(
 		mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_act_t));
-	return count;
+	return live;
 }
 
 // A host closed with a long build in work, while its platform is destroyed at once: the reaper ends
