@@ -4,7 +4,7 @@
 // that it chose. A round after a switch also gives the switch's time and the pipelines that the switch
 // built, where the engine reports them. ?demo= names the demo, and the engine's own switches, such as
 // ?gpu=, ?preset-check=first-run and ?check=fresh, reach the engine from the page's address.
-import { createEngine, type QualityPreset } from '@null3d/engine';
+import { createEngine, type Engine, type QualityPreset } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { expectEnd, progress, run } from './lib/result';
 
@@ -43,6 +43,11 @@ run('demo-calibration', async () => {
 		};
 	}
 	const startedAt = performance.now();
+	// The GPU memory of every texture and target as the calibration begins, after any trial frames of
+	// heavier presets: with their targets freed, it matches a start that ran none.
+	let gpuBytesAtStart: number | null | undefined;
+	/** The engine, once `createEngine` resolved: a calibration before play reports before that. */
+	let started: Engine | undefined;
 	progress(`starting the ${demo.name} demo`);
 	const engine = await createEngine({
 		canvas,
@@ -56,6 +61,12 @@ run('demo-calibration', async () => {
 		storageKey: `null3d-calibration-page:${demo.name}:${location.pathname}`,
 		onProgress: (stage, report) => {
 			if (stage !== 'calibration' || !report) return;
+			if (gpuBytesAtStart === undefined && started) {
+				gpuBytesAtStart = null;
+				void started.measure(0.05).then((metrics) => {
+					gpuBytesAtStart = metrics.textures?.gpuBytes ?? null;
+				});
+			}
 			steps.push({
 				atMs: Math.round(performance.now()),
 				done: Math.round(report.done),
@@ -64,6 +75,7 @@ run('demo-calibration', async () => {
 			});
 		},
 	});
+	started = engine;
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
 	// When the scene stood built and settled, or why it never did: a calibration waits for both.
@@ -122,6 +134,8 @@ run('demo-calibration', async () => {
 		failures,
 		logged,
 		outcomes,
+		gpuBytesAtStart: gpuBytesAtStart ?? null,
+		gpuBytesAtEnd: metrics.textures?.gpuBytes ?? null,
 		storage: Object.keys(localStorage),
 	};
 	progress(JSON.stringify(result));
