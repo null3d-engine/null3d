@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
 	analyticVelocity,
 	createPushRing,
@@ -10,8 +11,22 @@ import {
 import { createWindMath, useWindMath, type WindMath } from './math-wasm';
 import { createWind } from './wind';
 
+const WASM = fileURLToPath(new URL('../dist/wind.wasm', import.meta.url));
+const built = existsSync(WASM);
+const inCI = Boolean(process.env.CI);
+const missing = `the built wind math module is missing at ${WASM}; run \`bun run build\` to run these tests`;
+
+if (!built && !inCI) console.warn(`${missing}.`);
+
+// CI's build job uploads the module with the page's other WebAssembly, so a missing file there is
+// a broken upload rather than a checkout that has not built yet.
+test.skipIf(!inCI)('CI hands the unit tests the wind math module', () => {
+	if (!built)
+		throw new Error(`${missing}. CI's build job uploads it with the page's other WebAssembly.`);
+});
+
 function moduleOf(): WebAssembly.Module {
-	const bytes = readFileSync(new URL('../dist/wind.wasm', import.meta.url));
+	const bytes = readFileSync(WASM);
 	return new WebAssembly.Module(new Uint8Array(bytes));
 }
 
@@ -48,7 +63,7 @@ function writeState(math: WindMath, state: FieldState, slots: readonly Push[]): 
 	}
 }
 
-describe('the synchronous wind WebAssembly', () => {
+describe.skipIf(!built)('the synchronous wind WebAssembly', () => {
 	test('gives the air that the TypeScript analytic field gives', () => {
 		const math = mathOf();
 		const state: FieldState = {
@@ -171,7 +186,7 @@ describe('the synchronous wind WebAssembly', () => {
 	});
 });
 
-describe('the add-on through the loaded wind module', () => {
+describe.skipIf(!built)('the add-on through the loaded wind module', () => {
 	test('samples and updates through the module as the TypeScript field does', () => {
 		const math = mathOf();
 		const camera = {

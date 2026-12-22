@@ -1,11 +1,26 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { mat4 } from '@null3d/engine';
 import { createParticleMath, type ParticleMath, useParticleMath } from './math-wasm';
 import { ParticleSystem } from './system';
 
+const WASM = fileURLToPath(new URL('../dist/particles.wasm', import.meta.url));
+const built = existsSync(WASM);
+const inCI = Boolean(process.env.CI);
+const missing = `the built particles math module is missing at ${WASM}; run \`bun run build\` to run these tests`;
+
+if (!built && !inCI) console.warn(`${missing}.`);
+
+// CI's build job uploads the module with the page's other WebAssembly, so a missing file there is
+// a broken upload rather than a checkout that has not built yet.
+test.skipIf(!inCI)('CI hands the unit tests the particles math module', () => {
+	if (!built)
+		throw new Error(`${missing}. CI's build job uploads it with the page's other WebAssembly.`);
+});
+
 function moduleOf(): WebAssembly.Module {
-	const bytes = readFileSync(new URL('../dist/particles.wasm', import.meta.url));
+	const bytes = readFileSync(WASM);
 	return new WebAssembly.Module(new Uint8Array(bytes));
 }
 
@@ -13,7 +28,7 @@ function mathOf(): ParticleMath {
 	return createParticleMath(new WebAssembly.Instance(moduleOf(), {}));
 }
 
-describe('the particles WebAssembly', () => {
+describe.skipIf(!built)('the particles WebAssembly', () => {
 	test('gives the frame numbers and new time that the TypeScript system gives', () => {
 		const math = mathOf();
 		const cases = [
@@ -107,7 +122,7 @@ describe('the particles WebAssembly', () => {
 	});
 });
 
-describe('the add-on through the loaded particles module', () => {
+describe.skipIf(!built)('the add-on through the loaded particles module', () => {
 	test('updates a system and inverts its matrices through the module', () => {
 		const math = mathOf();
 		const frames: number[][] = [];

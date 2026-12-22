@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
 	createWaterMath,
 	MAX_RIVER_SEGMENTS,
@@ -11,8 +12,22 @@ import { waterBody } from './shape';
 import { createUnderwater } from './underwater';
 import { waveHeight } from './water';
 
+const WASM = fileURLToPath(new URL('../dist/water.wasm', import.meta.url));
+const built = existsSync(WASM);
+const inCI = Boolean(process.env.CI);
+const missing = `the built water math module is missing at ${WASM}; run \`bun run build\` to run these tests`;
+
+if (!built && !inCI) console.warn(`${missing}.`);
+
+// CI's build job uploads the module with the page's other WebAssembly, so a missing file there is
+// a broken upload rather than a checkout that has not built yet.
+test.skipIf(!inCI)('CI hands the unit tests the water math module', () => {
+	if (!built)
+		throw new Error(`${missing}. CI's build job uploads it with the page's other WebAssembly.`);
+});
+
 function moduleOf(): WebAssembly.Module {
-	const bytes = readFileSync(new URL('../dist/water.wasm', import.meta.url));
+	const bytes = readFileSync(WASM);
 	return new WebAssembly.Module(new Uint8Array(bytes));
 }
 
@@ -59,7 +74,7 @@ function upload(math: WaterMath): { offset: number; count: number } {
 	return { offset, count };
 }
 
-describe('the water WebAssembly', () => {
+describe.skipIf(!built)('the water WebAssembly', () => {
 	test('gives the wave height that the TypeScript form gives', () => {
 		const math = mathOf();
 		let worst = 0;
@@ -133,7 +148,7 @@ describe('the water WebAssembly', () => {
 	});
 });
 
-describe('the add-on through the loaded water module', () => {
+describe.skipIf(!built)('the add-on through the loaded water module', () => {
 	test('uses the module for sampling, bodies and the underwater view', () => {
 		const math = mathOf();
 		const bodyBefore = waterBody(SHAPE);
