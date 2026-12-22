@@ -18,14 +18,9 @@ import type { CoreGlue } from '../shared/core';
 import type { ViewHolder } from '../shared/memory-views';
 import type { CoreMemory } from './memory';
 
-/** The core calls that the batch records instead of running at once. */
-const BATCHED = new Set([
-	'setMaterialValue',
-	'setMaterialValues',
-	'emitParticleFrame',
-	'markParticleValues',
-	'setBackgroundSource',
-]);
+/** A core function as the batch's proxy holds it, and the forwarding form the wrappers call. */
+type CoreFunction = (...args: never[]) => unknown;
+type ForwardFunction = (...args: unknown[]) => unknown;
 
 /**
  * The core calls whose result the recorded writes cannot change. They run without a flush, so a
@@ -62,6 +57,8 @@ const READ_ONLY = new Set([
 /** The numbers of one record's values, kept as 64-bit floats in two 32-bit words each. */
 const scratchFloat = new Float64Array(4);
 const scratchWords = new Uint32Array(scratchFloat.buffer);
+/** What a drained callback slot holds, so the queue keeps no callback object. */
+const NO_CALLBACK = (): void => undefined;
 
 /** One frame's recorded scene API writes, in the core's block. */
 export class SceneBatch implements ViewHolder {
@@ -72,14 +69,21 @@ export class SceneBatch implements ViewHolder {
 	private viewGeneration = -1;
 	private records = 0;
 	private after: (() => void)[] = [];
-	/** The layer each texture handle had when this batch last read it, until another core call. */
+	private afterCount = 0;
+	private afterSpare: (() => void)[] = [];
+	/** The layer each texture handle had at the epoch of its last read. */
+	private layerEpoch = 1;
 	private readonly layers = new Map<number, number>();
-	/** The world matrix of each handle read since the last core call that can change transforms. */
+	private readonly layerEpochs = new Map<number, number>();
+	/** The world matrix of each handle at the epoch of its last read. */
+	private matrixEpoch = 1;
 	private readonly matrices = new Map<number, Float64Array>();
+	private readonly matrixEpochs = new Map<number, number>();
 	/** True while a background source record waits for its flush. */
 	private backgroundPending = false;
-	/** The particle systems whose frame emits wait in the batch. */
-	private readonly emittedParticles = new Set<number>();
+	/** The epoch of the current records, which each particle frame emit joins. */
+	private emitEpoch = 1;
+	private readonly emittedParticles = new Map<number, number>();
 
 	constructor(
 		private readonly core: CoreMemory,
@@ -102,20 +106,28 @@ export class SceneBatch implements ViewHolder {
 	/** Discards pending records and callbacks, for an engine that has stopped. */
 	stop(): void {
 		this.records = 0;
-		this.after = [];
+		this.afterCount = 0;
+		this.after.length = 0;
+		this.afterSpare.length = 0;
 		this.backgroundPending = false;
 		this.emittedParticles.clear();
-		this.clearReads();
+		this.layers.clear();
+		this.layerEpochs.clear();
+		this.matrices.clear();
+		this.matrixEpochs.clear();
+		this.layerEpoch++;
+		this.matrixEpoch++;
 		this.dropViews();
 	}
 
 	/** Runs `callback` after the pending writes reach the core, or now when none are pending. */
 	afterWrites(callback: () => void): void {
-		if (!this.enabled || (this.records === 0 && this.after.length === 0)) {
+		if (!this.enabled || (this.records === 0 && this.afterCount === 0)) {
 			callback();
 			return;
 		}
-		this.after.push(callback);
+		// The queue keeps its arrays and counts so a frame's callbacks make no new array or entry.
+		this.after[this.afterCount++] = callback;
 	}
 
 	/** Applies the pending records in order and then runs the callbacks that waited for them. */
@@ -125,17 +137,26 @@ export class SceneBatch implements ViewHolder {
 		if (records !== 0) {
 			this.records = 0;
 			this.backgroundPending = false;
-			this.emittedParticles.clear();
+			this.emitEpoch++;
 			const status = this.raw.flushSceneBatch(records);
 			if (status !== 0) {
-				this.after = [];
+				this.afterCount = 0;
+				this.after.length = 0;
+				this.afterSpare.length = 0;
 				this.core.check(status, 'the scene batch', undefined, true);
 			}
 		}
-		if (this.after.length !== 0) {
-			const callbacks = this.after;
-			this.after = [];
-			for (const callback of callbacks) callback();
+		if (this.afterCount !== 0) {
+			const pending = this.after;
+			const count = this.afterCount;
+			this.after = this.afterSpare;
+			this.afterSpare = pending;
+			this.afterCount = 0;
+			for (let i = 0; i < count; i++) {
+				const callback = pending[i];
+				pending[i] = NO_CALLBACK;
+				callback?.();
+			}
 		}
 	}
 
@@ -150,7 +171,7 @@ export class SceneBatch implements ViewHolder {
 				if (typeof value !== 'function') return value;
 				let wrapped = wrappers.get(property);
 				if (wrapped === undefined) {
-					wrapped = this.wrapper(property, value as (...args: unknown[]) => unknown, target);
+					wrapped = this.wrapper(property, value as CoreFunction, target);
 					wrappers.set(property, wrapped);
 				}
 				return wrapped;
@@ -160,6 +181,7 @@ export class SceneBatch implements ViewHolder {
 
 	/** The world matrix of `handle` read since the last core call that can change transforms. */
 	cachedWorldMatrix(handle: number): Float64Array | undefined {
+		if (this.matrixEpochs.get(handle) !== this.matrixEpoch) return undefined;
 		return this.matrices.get(handle);
 	}
 
@@ -171,6 +193,7 @@ export class SceneBatch implements ViewHolder {
 			this.matrices.set(handle, held);
 		}
 		held.set(matrix);
+		this.matrixEpochs.set(handle, this.matrixEpoch);
 	}
 
 	/** Flushes a pending background write before its values block is written again. */
@@ -180,17 +203,17 @@ export class SceneBatch implements ViewHolder {
 
 	/** Flushes a pending emit of `id` before its emitter block or records are written again. */
 	prepareParticleWrite(id: number): void {
-		if (this.emittedParticles.has(id)) this.flush();
+		if (this.emittedParticles.get(id) === this.emitEpoch) this.flush();
 	}
 
 	/** Forgets cached texture layers after a core call that can change them. */
 	invalidateLayers(): void {
-		this.layers.clear();
+		this.layerEpoch++;
 	}
 
 	/** Forgets cached world matrices after a core call that can change transforms. */
 	invalidateMatrices(): void {
-		this.matrices.clear();
+		this.matrixEpoch++;
 	}
 
 	/** Forgets the cached core readings after a core call outside this batch. */
@@ -200,87 +223,178 @@ export class SceneBatch implements ViewHolder {
 
 	/** Forgets every value read from core state that a later core call can change. */
 	private clearReads(): void {
-		this.layers.clear();
-		this.matrices.clear();
+		this.layerEpoch++;
+		this.matrixEpoch++;
 	}
 
-	private wrapper(
-		property: string,
-		fn: (...args: unknown[]) => unknown,
-		target: CoreGlue,
-	): (...args: unknown[]) => unknown {
-		if (BATCHED.has(property)) return (...args: unknown[]) => this.record(property, args);
-		if (property === 'textureLayer') {
-			return (handle: unknown) => {
-				const id = handle as number;
-				const held = this.layers.get(id);
-				if (held !== undefined) return held;
-				const value = fn.call(target, id) as number;
-				this.layers.set(id, value);
-				return value;
-			};
-		}
-		if (READ_ONLY.has(property)) {
-			return (...args: unknown[]) => {
-				const result = fn.apply(target, args);
-				return result;
-			};
-		}
-		return (...args: unknown[]) => {
-			this.flush();
-			this.clearReads();
-			const result = fn.apply(target, args);
-			this.clearReads();
-			return result;
-		};
-	}
-
-	private record(property: string, args: unknown[]): number {
-		if (this.records >= SCENE_BATCH_CAPACITY) this.flush();
-		// The setter's numbers sit in the core's call values now, and a later setter overwrites
-		// them, so they are copied into the record before any other call runs.
-		const values =
-			property === 'setMaterialValue' || property === 'setMaterialValues'
-				? this.core.callValues()
-				: undefined;
-		const view = this.words();
-		const at = this.records * SCENE_BATCH_WORDS;
+	private wrapper(property: string, fn: CoreFunction, target: CoreGlue): CoreFunction {
 		switch (property) {
-			case 'setMaterialValue': {
-				view[at] = SCENE_BATCH_MATERIAL_VALUE;
-				view[at + 1] = args[0] as number;
-				view[at + 2] = args[1] as number;
-				view[at + 3] = 0;
-				this.writeValues(view, at, values as Float64Array, 3);
-				break;
-			}
-			case 'setMaterialValues': {
-				view[at] = SCENE_BATCH_MATERIAL_VALUES;
-				view[at + 1] = args[0] as number;
-				view[at + 2] = args[1] as number;
-				view[at + 3] = args[2] as number;
-				this.writeValues(view, at, values as Float64Array, 4);
-				break;
-			}
+			case 'setMaterialValue':
+				return (material: number, param: number) => this.recordMaterialValue(material, param);
+			case 'setMaterialValues':
+				return (material: number, at: number, count: number) =>
+					this.recordMaterialValues(material, at, count);
 			case 'emitParticleFrame':
-				view[at] = SCENE_BATCH_EMIT_PARTICLE_FRAME;
-				view[at + 1] = args[0] as number;
-				this.emittedParticles.add(args[0] as number);
-				break;
+				return (id: number) => this.recordParticleFrame(id);
 			case 'markParticleValues':
-				view[at] = SCENE_BATCH_MARK_PARTICLE_VALUES;
-				view[at + 1] = args[0] as number;
-				break;
+				return (id: number) => this.recordParticleValues(id);
 			case 'setBackgroundSource':
-				view[at] = SCENE_BATCH_BACKGROUND_SOURCE;
-				view[at + 1] = args[0] as number;
-				view[at + 2] = args[1] as number;
-				this.backgroundPending = true;
-				break;
-			default:
-				throw new Error(`the scene batch has no record for ${property}`);
+				return (kind: number, texture: number) => this.recordBackgroundSource(kind, texture);
+			case 'textureLayer':
+				return (handle: unknown) => {
+					const id = handle as number;
+					if (this.layerEpochs.get(id) === this.layerEpoch) return this.layers.get(id);
+					const value = (fn as ForwardFunction).call(target, id) as number;
+					this.layers.set(id, value);
+					this.layerEpochs.set(id, this.layerEpoch);
+					return value;
+				};
 		}
-		this.records++;
+		return this.forward(fn as ForwardFunction, target, !READ_ONLY.has(property));
+	}
+
+	/** Core calls through the batch's wrapper, by the function's own argument count. */
+	private forward(fn: ForwardFunction, target: CoreGlue, raw: boolean): CoreFunction {
+		switch (fn.length) {
+			case 0:
+				return () => {
+					if (!raw) return fn.call(target);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target);
+					this.clearReads();
+					return result;
+				};
+			case 1:
+				return (a0: unknown) => {
+					if (!raw) return fn.call(target, a0);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0);
+					this.clearReads();
+					return result;
+				};
+			case 2:
+				return (a0: unknown, a1: unknown) => {
+					if (!raw) return fn.call(target, a0, a1);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0, a1);
+					this.clearReads();
+					return result;
+				};
+			case 3:
+				return (a0: unknown, a1: unknown, a2: unknown) => {
+					if (!raw) return fn.call(target, a0, a1, a2);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0, a1, a2);
+					this.clearReads();
+					return result;
+				};
+			case 4:
+				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown) => {
+					if (!raw) return fn.call(target, a0, a1, a2, a3);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0, a1, a2, a3);
+					this.clearReads();
+					return result;
+				};
+			case 5:
+				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown) => {
+					if (!raw) return fn.call(target, a0, a1, a2, a3, a4);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0, a1, a2, a3, a4);
+					this.clearReads();
+					return result;
+				};
+			case 6:
+				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown) => {
+					if (!raw) return fn.call(target, a0, a1, a2, a3, a4, a5);
+					this.flush();
+					this.clearReads();
+					const result = fn.call(target, a0, a1, a2, a3, a4, a5);
+					this.clearReads();
+					return result;
+				};
+			default:
+				// Calls with more arguments are setup calls, which may allocate their argument list.
+				return (...args: unknown[]) => {
+					if (!raw) return fn.apply(target, args);
+					this.flush();
+					this.clearReads();
+					const result = fn.apply(target, args);
+					this.clearReads();
+					return result;
+				};
+		}
+	}
+	/** The record index that the next write uses after making room in the block. */
+	private nextRecord(): number {
+		if (this.records >= SCENE_BATCH_CAPACITY) this.flush();
+		return this.records;
+	}
+
+	private recordMaterialValue(material: number, param: number): number {
+		const index = this.nextRecord();
+		const values = this.core.callValues();
+		const view = this.words();
+		const at = index * SCENE_BATCH_WORDS;
+		view[at] = SCENE_BATCH_MATERIAL_VALUE;
+		view[at + 1] = material;
+		view[at + 2] = param;
+		view[at + 3] = 0;
+		this.writeValues(view, at, values, 3);
+		this.records = index + 1;
+		return 0;
+	}
+
+	private recordMaterialValues(material: number, at: number, count: number): number {
+		const index = this.nextRecord();
+		const values = this.core.callValues();
+		const view = this.words();
+		const start = index * SCENE_BATCH_WORDS;
+		view[start] = SCENE_BATCH_MATERIAL_VALUES;
+		view[start + 1] = material;
+		view[start + 2] = at;
+		view[start + 3] = count;
+		this.writeValues(view, start, values, 4);
+		this.records = index + 1;
+		return 0;
+	}
+
+	private recordParticleFrame(id: number): number {
+		const index = this.nextRecord();
+		const view = this.words();
+		const at = index * SCENE_BATCH_WORDS;
+		view[at] = SCENE_BATCH_EMIT_PARTICLE_FRAME;
+		view[at + 1] = id;
+		this.emittedParticles.set(id, this.emitEpoch);
+		this.records = index + 1;
+		return 0;
+	}
+
+	private recordParticleValues(id: number): number {
+		const index = this.nextRecord();
+		const view = this.words();
+		const at = index * SCENE_BATCH_WORDS;
+		view[at] = SCENE_BATCH_MARK_PARTICLE_VALUES;
+		view[at + 1] = id;
+		this.records = index + 1;
+		return 0;
+	}
+
+	private recordBackgroundSource(kind: number, texture: number): number {
+		const index = this.nextRecord();
+		const view = this.words();
+		const at = index * SCENE_BATCH_WORDS;
+		view[at] = SCENE_BATCH_BACKGROUND_SOURCE;
+		view[at + 1] = kind;
+		view[at + 2] = texture;
+		this.backgroundPending = true;
+		this.records = index + 1;
 		return 0;
 	}
 
