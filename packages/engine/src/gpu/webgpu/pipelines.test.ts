@@ -37,6 +37,32 @@ const LIMITS = {
 
 const STAGES = { vertex: 1, fragment: 2, compute: 4 };
 
+type Limits = typeof LIMITS;
+type StageName = keyof typeof STAGES;
+
+/**
+ * The storage buffers that the vertex stage of a mesh's builds reads at every preset: the copies'
+ * matrices, their entries and their buckets. Compatibility mode's default allows none there, and the
+ * devices that the engine draws on in that mode grant them, so the check holds every build to the
+ * mesh builds' own count: no pass of a heavier preset may add one.
+ */
+const MESH_VERTEX_STORAGE_BUFFERS = 3;
+
+/**
+ * The limits of each shader stage: WebGPU's defaults in every stage, and compatibility mode's lower
+ * ones, which allow no storage texture in the vertex stage and 4 storage buffers and 4 storage
+ * textures in the fragment stage.
+ */
+const STAGE_LIMITS: Record<'core' | 'compat', (stage: StageName) => Limits> = {
+	core: () => LIMITS,
+	compat: (stage) =>
+		stage === 'vertex'
+			? { ...LIMITS, storageBuffers: MESH_VERTEX_STORAGE_BUFFERS, storageTextures: 0 }
+			: stage === 'fragment'
+				? { ...LIMITS, storageBuffers: 4, storageTextures: 4 }
+				: LIMITS,
+};
+
 /** Every combination of the bits of `bits`. */
 function combinations(bits: number): number[] {
 	const words = [0];
@@ -110,7 +136,11 @@ function stageCounts(entries: readonly GPUBindGroupLayoutEntry[], stage: number)
  * resources over every entry of every group of the layout, whether or not the shader reads them,
  * so this is what the device validates.
  */
-function faults(layout: GPUPipelineLayoutDescriptor, vertexBuffers: number): string[] {
+function faults(
+	layout: GPUPipelineLayoutDescriptor,
+	vertexBuffers: number,
+	level: keyof typeof STAGE_LIMITS = 'core',
+): string[] {
 	const groups = [...layout.bindGroupLayouts] as unknown as GPUBindGroupLayoutDescriptor[];
 	const entries = groups.flatMap((group) => [...group.entries]);
 	const found: string[] = [];
@@ -119,8 +149,9 @@ function faults(layout: GPUPipelineLayoutDescriptor, vertexBuffers: number): str
 	};
 	for (const [name, stage] of Object.entries(STAGES)) {
 		const counts = stageCounts(entries, stage);
+		const limits = STAGE_LIMITS[level](name as StageName);
 		for (const [kind, count] of Object.entries(counts))
-			check(`${name} ${kind}`, count, LIMITS[kind as keyof typeof counts]);
+			check(`${name} ${kind}`, count, limits[kind as keyof typeof counts]);
 	}
 	check('bind groups', groups.length, LIMITS.bindGroups);
 	check(
@@ -158,13 +189,17 @@ function layoutOf(descriptor: GPURenderPipelineDescriptor | GPUComputePipelineDe
  * The faults of every build of render template `id` that its shader has on this device, by build.
  * A build the shader lacks is one the engine never makes a pipeline from, so it is no fault.
  */
-function templateFaults(pipelines: Pipelines, id: number): string[] {
+function templateFaults(
+	pipelines: Pipelines,
+	id: number,
+	level: keyof typeof STAGE_LIMITS = 'core',
+): string[] {
 	const found: string[] = [];
 	for (const { permutation, wgsl } of Object.values(pipelines.variants(id))) {
 		if (!wgsl) continue;
 		const descriptor = renderDescriptor(pipelines, id, permutation);
 		const buffers = [...(descriptor.vertex.buffers ?? [])].length;
-		for (const fault of faults(layoutOf(descriptor), buffers))
+		for (const fault of faults(layoutOf(descriptor), buffers, level))
 			found.push(`${descriptor.label} (permutation ${permutation}): ${fault}`);
 	}
 	return found;
@@ -191,6 +226,17 @@ describe('the WebGPU pipeline layouts', () => {
 			const templates = renderTemplates(pipelines);
 			expect(templates).toContain(G.TEMPLATE_DECAL_MAPS);
 			expect(templates.flatMap((id) => templateFaults(pipelines, id))).toEqual([]);
+		},
+		scaledBudget(120_000),
+	);
+
+	// Compatibility mode runs every preset, so every pass that High and Ultra add builds there too.
+	it(
+		"keep every build of every template within compatibility mode's lower limits per shader stage",
+		() => {
+			const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+			const templates = renderTemplates(pipelines);
+			expect(templates.flatMap((id) => templateFaults(pipelines, id, 'compat'))).toEqual([]);
 		},
 		scaledBudget(120_000),
 	);
@@ -337,7 +383,7 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(render(G.PERMUTATION_PREPASS).fragment?.entryPoint).toBe('fs_mask');
 	});
 
-	it('keep the compute pipelines within the default limits', () => {
+	it("keep the compute pipelines within the default limits and compatibility mode's", () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];
 		for (const id of [
@@ -354,8 +400,9 @@ describe('the WebGPU pipeline layouts', () => {
 			G.TEMPLATE_FEATURE_ROWS,
 		]) {
 			const descriptor = pipelines.compute(id, 0);
-			for (const fault of faults(layoutOf(descriptor), 0))
-				found.push(`${descriptor.label}: ${fault}`);
+			for (const level of ['core', 'compat'] as const)
+				for (const fault of faults(layoutOf(descriptor), 0, level))
+					found.push(`${descriptor.label} (${level}): ${fault}`);
 		}
 		expect(found).toEqual([]);
 	});

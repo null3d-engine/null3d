@@ -1176,7 +1176,6 @@ export class SketchRunner {
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		this.output = device;
-		this.effectsHdr = device.effectsAtStart;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
 			sketch.jobWorkers,
@@ -3317,10 +3316,10 @@ export class SketchRunner {
 	/**
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
 	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
-	 * curve, a reflection pass, volumetric fog with slices to draw, the bounce light or the subsurface
-	 * blur turns on, on a device that started on the 8-bit path only for MSAA, the core moves to HDR
-	 * color with FXAA for the engine's life. A preset's bounce light and blur move it too, so High
-	 * and Ultra draw their light on every GPU path. Returns true then: the frame has new targets and
+	 * curve, a reflection pass, volumetric fog with slices to draw, or bounce light or a subsurface
+	 * blur that will draw turns on, on a device that started on the 8-bit path only for MSAA, the core
+	 * moves to HDR color with FXAA for the engine's life. High's and Ultra's light moves it too, so
+	 * those presets draw it on every GPU path. Returns true then: the frame has new targets and
 	 * pipelines, so the thread that draws holds it until they are built, and the frame before stays
 	 * on screen meanwhile.
 	 */
@@ -3332,7 +3331,13 @@ export class SketchRunner {
 		}
 		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
 		const { quality } = this;
-		const light = drawsHdrLight(quality.settings);
+		const light = drawsHdrLight({
+			settings: quality.settings,
+			preset: quality.preset,
+			chose: (name) => quality.chose(name),
+			probeGrid: this.context.scene.probeGridOn,
+			scatters: this.context.materials.scatters,
+		});
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.

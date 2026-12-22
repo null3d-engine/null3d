@@ -904,16 +904,35 @@ export function presetValue<K extends QualitySettingName>(
 	return settingValue(setting, preset, tier === 'webgl2') as SettingValue<K>;
 }
 
+/** The settings whose light only HDR color holds. */
+type HdrLightSetting = 'bounceRays' | 'subsurfaceSamples';
+
+/** What decides whether the light that only HDR color holds draws in a frame. */
+export interface HdrLightFacts {
+	settings: Pick<QualitySettings, HdrLightSetting>;
+	preset: QualityPreset;
+	/** True when the page's options or the sketch give the setting, not the preset. */
+	chose: (name: HdrLightSetting) => boolean;
+	/** True while the scene sets a light probe grid, which replaces the bounce light. */
+	probeGrid: boolean;
+	/** True while a live material has a scatter radius, which the subsurface blur spreads. */
+	scatters: boolean;
+}
+
 /**
- * True when `settings` draw light that only HDR color holds: the screen-space bounce light or the
- * subsurface blur. On a device that keeps to the 8-bit path for MSAA alone, such as compatibility
- * mode, which cannot multisample float targets, they move the engine to HDR color with FXAA, as
- * bloom does, so High and Ultra draw their light on every GPU path.
+ * True when the frame draws light that only HDR color holds: the screen-space bounce light while
+ * no light probe grid replaces it, and the subsurface blur while a material scatters. A preset
+ * gives that light where its WebGPU values draw it, as High and Ultra do; WebGL2's Medium bounce
+ * light draws only where the device's color is HDR already. A page or a sketch that gives the
+ * setting itself asks for it at any preset. On a device that keeps to the 8-bit path for MSAA
+ * alone, such as compatibility mode, which cannot multisample float targets, this light moves the
+ * engine to HDR color with FXAA, as bloom does.
  */
-export function drawsHdrLight(
-	settings: Pick<QualitySettings, 'bounceRays' | 'subsurfaceSamples'>,
-): boolean {
-	return settings.bounceRays > 0 || settings.subsurfaceSamples > 0;
+export function drawsHdrLight(facts: HdrLightFacts): boolean {
+	const asks = (name: HdrLightSetting): boolean =>
+		facts.settings[name] > 0 &&
+		(facts.chose(name) || presetValue(name, facts.preset, 'webgpu') > 0);
+	return (asks('bounceRays') && !facts.probeGrid) || (asks('subsurfaceSamples') && facts.scatters);
 }
 
 /**

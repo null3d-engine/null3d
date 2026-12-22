@@ -5452,6 +5452,8 @@ class ShaderMaterial extends Material<ShaderValues> {
 export class Materials {
 	/** The materials that this made and that a destroy has not freed. */
 	private readonly made = new Set<Material>();
+	/** The live materials with a scatter radius, whose light the subsurface blur spreads. */
+	private readonly scattering = new Set<Material>();
 	/**
 	 * @internal True while the scene's lighting check runs, which reads the rows of the materials
 	 * that changed since its last run.
@@ -5474,9 +5476,15 @@ export class Materials {
 		return this.templates;
 	}
 
+	/** @internal True while a live material has a scatter radius, so the subsurface blur draws it. */
+	get scatters(): boolean {
+		return this.scattering.size > 0;
+	}
+
 	/** @internal Forgets a material that `destroy` freed. */
 	forget(material: Material): void {
 		this.made.delete(material);
+		this.scattering.delete(material);
 	}
 
 	/**
@@ -5486,6 +5494,7 @@ export class Materials {
 	destroyAllForSwap(): void {
 		for (const material of [...this.made]) if (material.live) material.destroyForSwap();
 		this.made.clear();
+		this.scattering.clear();
 	}
 
 	/**
@@ -5503,6 +5512,7 @@ export class Materials {
 		const { id, owners, wholeOnly, facesBoth } = made;
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		if (made.features & MATERIAL_FEATURE_SUBSURFACE) this.scattering.add(material);
 		material.givenName = nameOf(options, call);
 		material.bakeScale = made.bakeScale;
 		material.lightMapIntensity[0] = made.lightMapIntensity;

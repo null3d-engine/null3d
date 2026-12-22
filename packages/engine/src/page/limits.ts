@@ -179,12 +179,6 @@ export interface CoreDevice extends SceneOutput {
 	/** The output for each anti-aliasing mode, which a change of preset moves the canvas between. */
 	outputs: Readonly<Record<AntialiasMode, SceneOutput>>;
 	/**
-	 * True when the device starts on its effects' output, HDR color, where its anti-aliasing mode
-	 * alone would draw the 8-bit path: the starting preset's light needs HDR color. The engine then
-	 * keeps HDR color for its life, as after an effect's move.
-	 */
-	effectsAtStart: boolean;
-	/**
 	 * True when the device draws into the float targets of ambient occlusion's steps: always on
 	 * WebGPU, and on WebGL2 where the 32-bit and the 16-bit float targets pass the device check.
 	 */
@@ -334,12 +328,6 @@ export type DeviceOptions = Pick<
 	 * place of MSAA, whose samples stay in the GPU's memory there.
 	 */
 	mobile?: boolean;
-	/**
-	 * True when the starting preset draws light that only HDR color holds, such as High's bounce
-	 * light. A device that would keep the 8-bit path only for MSAA then starts on the effects'
-	 * output, HDR color with FXAA, as bloom moves it during play.
-	 */
-	hdrLight?: boolean;
 };
 
 /**
@@ -566,19 +554,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		fxaa: sceneOutput(tier, report, { ...options, antialias: 'fxaa' }),
 		msaa: sceneOutput(tier, report, { ...options, antialias: 'msaa' }),
 	};
-	const modeOutput = outputs[options.antialias];
-	const effectsAtStart =
-		options.hdrLight === true &&
-		modeOutput.sceneColor === FORMAT_CANVAS &&
-		modeOutput.effectsSceneColor !== FORMAT_CANVAS;
-	const output = effectsAtStart
-		? {
-				...modeOutput,
-				sceneColor: modeOutput.effectsSceneColor,
-				sceneColorTruncates: modeOutput.effectsSceneColorTruncates,
-				antialias: modeOutput.effectsAntialias,
-			}
-		: modeOutput;
+	const output = outputs[options.antialias];
 	const toneMap = output.sceneColor === FORMAT_CANVAS ? PERMUTATION_TONE_MAP : 0;
 	const half = halfPrecision(tier, report, options.half);
 	const common = {
@@ -586,7 +562,6 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		freshShaders: options.freshShaders,
 		...output,
 		outputs,
-		effectsAtStart,
 		directDraws: drawPath(tier, report, options.direct).directDraws,
 		softwareRenderer: softwareRenderer(report),
 		occlusionTargets: tier !== 'webgl2' || webgl2DrawsOcclusion(report.webgl2),

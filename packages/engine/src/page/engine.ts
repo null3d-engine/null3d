@@ -46,7 +46,6 @@ import {
 	capTextureMemory,
 	checkedSettings,
 	checkSettings,
-	drawsHdrLight,
 	lowestTierSettings,
 	presetCheckOption,
 	presetOption,
@@ -4130,7 +4129,6 @@ async function startEngine(
 			largeWorld: options.largeWorld === true,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
-			hdrLight: drawsHdrLight(quality.settings),
 		});
 		// A live start keeps the list of its first frame's pipelines, and builds the list that the last
 		// start at the same preset kept as soon as the thread that draws can. A hold, a replay and a

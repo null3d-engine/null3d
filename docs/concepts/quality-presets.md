@@ -92,15 +92,17 @@ WebGPU, its compatibility mode and WebGL2 all run Low, Medium, High and Ultra. M
 
 | Setting | On compatibility mode | On WebGL2 |
 | --- | --- | --- |
-| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color, and compatibility mode cannot multisample float targets. So High and Ultra start on HDR color with FXAA in place of MSAA, as bloom does, and both draw. | They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets, and with FXAA where it draws them only at one sample. |
-| Anti-aliasing (`antialias`) | The frames draw FXAA on High and Ultra, for the HDR color above, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA, and Low and Medium draw it. | The preset's mode. |
+| Bounce light and subsurface blur (`bounceRays`, `subsurfaceSamples`) | They need HDR color, and compatibility mode cannot multisample float targets. So when High's or Ultra's light will draw, the engine moves to HDR color with FXAA in place of MSAA, as bloom does. | They draw on HDR color with MSAA where the device draws multisampled 16-bit float targets. Where it draws them only at one sample, the engine moves to HDR color with FXAA as in compatibility mode. |
+| Anti-aliasing (`antialias`) | The frames draw FXAA once that move is made, and `engine.quality.antialias` reports it. The setting keeps the preset's MSAA. | As in compatibility mode, on a device that draws 16-bit float targets only at one sample. Otherwise the preset's mode. |
 | Automatic exposure's meter (`exposureMeter`) | The histogram, as on WebGPU. | The 16 x 16 cells, since WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | Runs, as on WebGPU. | Off, since it needs compute shaders. Every object then draws, and the picture is the same. |
 | Shadow map and hero tile size (`shadowMapSize`, `heroTileSize`) | Ultra's 4,096 texels fit compatibility mode's texture limit. | A device whose textures stop below a size draws the largest power of two that it holds. WebGL2 devices hold at least 2,048. |
 
 Ambient occlusion, contact shadows and every effect that needs HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change that.
 
-In compatibility mode, High and Ultra take FXAA even when the page's `antialias` option asks for MSAA, so that their light draws. Low and Medium keep the page's mode until an effect that needs HDR color turns on.
+The move to FXAA happens only when the light will really draw. The bounce light draws while the scene sets no light probe grid, which replaces it. The subsurface blur draws while a material has a scatter radius. A scene with a probe grid and no such material keeps MSAA at High and Ultra. The move happens once, during the first frames or later in play when a scattering material arrives, and the engine keeps HDR color for its life. It holds even when the page's `antialias` option asks for MSAA.
+
+At Low and Medium nothing moves for this light. WebGL2's Medium gives the bounce light a few rays, which draw only where the device's color is HDR already, as before. A page or a sketch that gives `bounceRays` or `subsurfaceSamples` itself moves the engine at any preset, once the light will draw.
 
 ## Starts that crashed the tab
 

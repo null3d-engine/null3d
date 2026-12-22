@@ -122,8 +122,9 @@ The figures are in "Figures", from the cost page and the image test.
 5. **The preset table turns it on at High and above, and at WebGL2's Medium.** The row is
    `bounceRays`: 0, 0, 4, 8 on the presets, and 0, 4, 4, 8 on WebGL2.
 6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode keeps
-   that path only for MSAA, so a preset with bounce light starts it on HDR color with FXAA, and the
-   light draws there too ([D-499](D-499-every-preset-on-every-path.md)).
+   that path only for MSAA. When High's or Ultra's light will draw, the engine moves it to HDR
+   color with FXAA, as bloom does, and the light draws there too. WebGL2's Medium rays draw only
+   where the device's color is HDR already ([D-499](D-499-every-preset-on-every-path.md)).
 7. **The light is off while a light probe grid is set.** The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import { DEFAULT_MAXIMUM_MIB, MAX_MAXIMUM_MIB, MIN_MAXIMUM_MIB } from '../page/loader';
+import type { Tier } from '../shared/tier';
 import { PLANNED_SETTINGS, SETTING_DOCS, settingRows } from './preset-docs';
 import {
 	capTextureMemory,
@@ -783,20 +784,44 @@ describe('the lowest quality tier', () => {
 });
 
 describe('drawsHdrLight', () => {
+	type Facts = Parameters<typeof drawsHdrLight>[0];
+	/** A scene at `preset` on `tier`, with a material that scatters and no light probe grid. */
+	const facts = (preset: QualityPreset, tier: Tier, more: Partial<Facts> = {}): Facts => ({
+		settings: presetSettings(preset, {}, tier),
+		preset,
+		chose: () => false,
+		probeGrid: false,
+		scatters: true,
+		...more,
+	});
+
 	it('is true on High and Ultra on every GPU path, whose bounce light and blur need HDR color', () => {
 		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
 			for (const preset of ['high', 'ultra'] as const)
-				expect([tier, preset, drawsHdrLight(presetSettings(preset, {}, tier))]).toEqual([
-					tier,
-					preset,
-					true,
-				]);
+				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, true]);
 	});
 
-	it("is false on Low and on WebGPU's Medium, which draw neither", () => {
-		expect(drawsHdrLight(presetSettings('low'))).toBe(false);
-		expect(drawsHdrLight(presetSettings('medium', {}, 'webgpu-compat'))).toBe(false);
-		expect(drawsHdrLight(presetSettings('medium', { bounceRays: 4 }))).toBe(true);
+	it('is false at Low and Medium, whose WebGL2 bounce light draws only where the color is HDR already', () => {
+		for (const tier of ['webgpu', 'webgpu-compat', 'webgl2'] as const)
+			for (const preset of ['low', 'medium'] as const)
+				expect([tier, preset, drawsHdrLight(facts(preset, tier))]).toEqual([tier, preset, false]);
+		expect(presetSettings('medium', {}, 'webgl2').bounceRays).toBeGreaterThan(0);
+	});
+
+	it('is false where the light would draw nothing: a light probe grid replaces the bounce light, and no material scatters', () => {
+		expect(drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true }))).toBe(true);
+		expect(drawsHdrLight(facts('high', 'webgpu-compat', { scatters: false }))).toBe(true);
+		expect(
+			drawsHdrLight(facts('high', 'webgpu-compat', { probeGrid: true, scatters: false })),
+		).toBe(false);
+	});
+
+	it('is true at any preset where the page or the sketch gives the light itself', () => {
+		const medium = facts('medium', 'webgpu-compat', {
+			settings: presetSettings('medium', { bounceRays: 4 }),
+		});
+		expect(drawsHdrLight(medium)).toBe(false);
+		expect(drawsHdrLight({ ...medium, chose: (name) => name === 'bounceRays' })).toBe(true);
 	});
 });
 

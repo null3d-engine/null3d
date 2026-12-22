@@ -2429,9 +2429,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
-	// Compatibility mode takes the 8-bit path, which averages the samples of antialiased edges after
-	// the tone mapping, so its edges differ from the HDR path's and it keeps references of its own.
-	{ name: 'vertex-formats-compat', ...VERTEX_FORMATS, tiers: ['compat'], expect: { hdr: false } },
+	// Compatibility mode draws High's bounce light on HDR color with FXAA, as it cannot multisample
+	// float targets, so its edges differ from MSAA's and it keeps references of its own.
+	{ name: 'vertex-formats-compat', ...VERTEX_FORMATS, tiers: ['compat'], expect: { hdr: true } },
 	// Meshes whose positions, normals, tangents, texture coordinates, colors, joints and weights
 	// are 8-bit and 16-bit integers, normalized and plain, and their float twins, which hold the
 	// values that shaders read from the integers. Each tier must draw the integers as it draws the
@@ -2460,9 +2460,9 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sameOnEveryTier: true,
 		tolerance: { maxDiffRatio: 0.005 },
 	},
-	// Compatibility mode's 8-bit path averages antialiased edges after the tone mapping, so it keeps
-	// references of its own.
-	{ name: 'generators-compat', ...GENERATORS, tiers: ['compat'], expect: { hdr: false } },
+	// Compatibility mode draws High's bounce light on HDR color with FXAA, so its edges differ from
+	// MSAA's and it keeps references of its own.
+	{ name: 'generators-compat', ...GENERATORS, tiers: ['compat'], expect: { hdr: true } },
 	// Towers on a floor that runs into fog, lit and unlit, and two towers whose materials turn fog
 	// off: each fog curve, fog that thins with height, and fog that glows toward a low sun. The
 	// parity test compares the linear and exponential squared images with three.js's `Fog` and
