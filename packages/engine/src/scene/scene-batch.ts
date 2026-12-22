@@ -253,83 +253,22 @@ export class SceneBatch implements ViewHolder {
 		return this.forward(fn as ForwardFunction, target, !READ_ONLY.has(property));
 	}
 
-	/** Core calls through the batch's wrapper, by the function's own argument count. */
+	/**
+	 * Core calls through the batch's wrapper. The wrapper passes the call's own arguments through
+	 * unchanged, which includes calls whose core function another proxy wraps.
+	 */
 	private forward(fn: ForwardFunction, target: CoreGlue, raw: boolean): CoreFunction {
-		switch (fn.length) {
-			case 0:
-				return () => {
-					if (!raw) return fn.call(target);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target);
-					this.clearReads();
-					return result;
-				};
-			case 1:
-				return (a0: unknown) => {
-					if (!raw) return fn.call(target, a0);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0);
-					this.clearReads();
-					return result;
-				};
-			case 2:
-				return (a0: unknown, a1: unknown) => {
-					if (!raw) return fn.call(target, a0, a1);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0, a1);
-					this.clearReads();
-					return result;
-				};
-			case 3:
-				return (a0: unknown, a1: unknown, a2: unknown) => {
-					if (!raw) return fn.call(target, a0, a1, a2);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0, a1, a2);
-					this.clearReads();
-					return result;
-				};
-			case 4:
-				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown) => {
-					if (!raw) return fn.call(target, a0, a1, a2, a3);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0, a1, a2, a3);
-					this.clearReads();
-					return result;
-				};
-			case 5:
-				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown) => {
-					if (!raw) return fn.call(target, a0, a1, a2, a3, a4);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0, a1, a2, a3, a4);
-					this.clearReads();
-					return result;
-				};
-			case 6:
-				return (a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown) => {
-					if (!raw) return fn.call(target, a0, a1, a2, a3, a4, a5);
-					this.flush();
-					this.clearReads();
-					const result = fn.call(target, a0, a1, a2, a3, a4, a5);
-					this.clearReads();
-					return result;
-				};
-			default:
-				// Calls with more arguments are setup calls, which may allocate their argument list.
-				return (...args: unknown[]) => {
-					if (!raw) return fn.apply(target, args);
-					this.flush();
-					this.clearReads();
-					const result = fn.apply(target, args);
-					this.clearReads();
-					return result;
-				};
-		}
+		const batch = this;
+		return function (this: unknown) {
+			// biome-ignore lint/complexity/noArguments: forwards exact arguments without making a rest array.
+			const passed = arguments;
+			if (!raw) return Reflect.apply(fn, target, passed);
+			batch.flush();
+			batch.clearReads();
+			const result = Reflect.apply(fn, target, passed);
+			batch.clearReads();
+			return result;
+		};
 	}
 	/** The record index that the next write uses after making room in the block. */
 	private nextRecord(): number {
