@@ -19,6 +19,9 @@ export interface Reading extends NativeAudioStats {
 	readonly silent: boolean;
 }
 
+/** The seconds in which a phone may still make the ear filters, from the first sound on. */
+const FILTER_SECONDS = 5;
+
 /** The readings in a device log, in the order of their seconds. */
 export function readingsOf(log: string): Reading[] {
 	const found = new Map<number, Reading>();
@@ -50,4 +53,51 @@ export function problemsOf(
 		.filter((reading) => reading.silentFrames > reading.frames * MOST_SILENT)
 		.map((reading) => `second ${reading.second} is silent`);
 	return { silence, rest };
+}
+
+/** What shows that a run of the ear filters played without them. */
+function filterProblems(readings: readonly Reading[]): string[] {
+	const plain = readings.filter((reading) => reading.second > FILTER_SECONDS && !reading.hrtf);
+	return plain.length === 0
+		? []
+		: [`${plain.length} reading${plain.length === 1 ? '' : 's'} ran without the ear filters`];
+}
+
+/** The problems of a run: the silence rules, and the ear filters when it is not the silent control. */
+export function phoneProblems(
+	readings: readonly Reading[],
+	log: string,
+	silent: boolean,
+): string[] {
+	const { silence, rest } = problemsOf(readings, log);
+	if (silent)
+		return [
+			...rest,
+			// The silent control has no sound from a place, so it does not make the ear filters.
+			...(silence.length === SECONDS ? [] : ['the silent control has sound']),
+		];
+	return [...rest, ...filterProblems(readings), ...silence];
+}
+
+/** Requires that the rules refuse a good run once each fault is added to it. */
+export function checkRules(readings: readonly Reading[], log: string): string[] {
+	const middle = SECONDS / 2;
+	const later = (change: (reading: Reading) => Reading, only = false) =>
+		readings.map((reading, i) =>
+			i === middle || (i > middle && !only) ? change(reading) : reading,
+		);
+	const faults: [string, readonly Reading[], string?][] = [
+		['one underrun', later((reading) => ({ ...reading, underruns: reading.underruns + 1 }))],
+		['a missing second', readings.filter((_, i) => i !== middle)],
+		['a stopped output', later((reading) => ({ ...reading, running: false }), true)],
+		['a silent second', later((reading) => ({ ...reading, silentFrames: reading.frames }), true)],
+		['equal-power panning', later((reading) => ({ ...reading, hrtf: false }), true)],
+		['a file that did not load', readings, 'null3D sound: bird.wav did not load'],
+	];
+	return faults.map(([name, changed, line = '']) => {
+		const { silence, rest } = problemsOf(changed, `${log}\n${line}`);
+		if (silence.length + rest.length + filterProblems(changed).length === 0)
+			throw new Error(`the check passes with ${name}`);
+		return name;
+	});
 }

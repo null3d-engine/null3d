@@ -4,8 +4,8 @@
 // what the audio output took, for a minute, and it plays on after that. SoundActivity of the live app
 // shows it, and tests/native/sound-phone.ts makes the files, runs the app and reads the log.
 //
-// The app's global `__null3dSoundSilent` makes the check's control: the same output runs, with every
-// sound at level zero.
+// The app's global `__null3dSoundSilent` makes the check's control: the same output runs, with only
+// the non-positional rain loop at level zero and no sound from a place.
 //
 // The picture looks down on the listener, who stays in the middle and faces the top of the screen. An
 // orange ball marks the engine's sound while it circles, so a person can hear whether the sound comes

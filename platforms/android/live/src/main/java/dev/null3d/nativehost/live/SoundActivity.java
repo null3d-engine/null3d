@@ -14,7 +14,8 @@ import dev.null3d.nativehost.Null3dSceneView;
 /**
  * Plays the staged sketch with its sounds until the person leaves the screen, for the sound check on
  * a phone and for a person's listen. The sketch logs what the audio output took. The boolean extra
- * "silent" tells the sketch to play every sound at level zero, which the check must refuse.
+ * "silent" tells the sketch to play only the non-positional rain loop at level zero, with no sound
+ * from a place, which the check must refuse.
  */
 public final class SoundActivity extends Activity implements SurfaceHolder.Callback {
     private static final String TAG = "Null3DSound";

@@ -8,9 +8,10 @@
 //   bun tests/native/sound-phone.ts cloud --device <name> --os <version> [--silent] --app <apk> [--evidence <file>]
 //       plays on a BrowserStack App Automate phone
 //
-// The app holds tests/pages/sketches/native-sound-sketch.ts. With --silent the app plays every sound at
-// level zero, and the check must refuse it for silence and for nothing else. A passing run is also read
-// again with one fault at a time added to its readings, and each copy must fail.
+// The app holds tests/pages/sketches/native-sound-sketch.ts. With --silent the app plays only its
+// non-positional rain loop at level zero, with no sound from a place; the check must refuse it for
+// silence and for nothing else. A passing run is also read again with one fault at a time added to
+// its readings, and each copy must fail.
 
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ import { logText } from '../../bench/native-h2/runner/lib/marker.mjs';
 import { buildStamp } from '../../bench/native-h2/runner/lib/util.mjs';
 import { androidAdb } from '../../tools/lib/android-device.ts';
 import { samplesDir } from '../../tools/lib/samples.ts';
-import { FAILURES, problemsOf, type Reading, readingsOf, SECONDS } from './sound-rules.ts';
+import { checkRules, FAILURES, phoneProblems, readingsOf } from './sound-rules.ts';
 import { SCENE_HOST, sceneFiles } from './sound-scene.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
@@ -43,38 +44,6 @@ const ACTIVITY = `${PACKAGE}/.SoundActivity`;
 const LONGEST_WAIT = 300;
 /** The lines that the evidence keeps. */
 const NOTES = /NULL3D_SOUND|null3D sound:|FATAL EXCEPTION|\[error\]/;
-
-/** The seconds in which a phone may still make the ear filters, from the first sound on. */
-const FILTER_SECONDS = 5;
-
-/** What shows that a run of the ear filters played without them. */
-function filterProblems(readings: readonly Reading[]): string[] {
-	const plain = readings.filter((reading) => reading.second > FILTER_SECONDS && !reading.hrtf);
-	return plain.length === 0 ? [] : [`${plain.length} readings ran without the ear filters`];
-}
-
-/** Requires that the rules refuse a good run once each fault is added to it. */
-function checkRules(readings: readonly Reading[], log: string): string[] {
-	const middle = SECONDS / 2;
-	const later = (change: (reading: Reading) => Reading, only = false) =>
-		readings.map((reading, i) =>
-			i === middle || (i > middle && !only) ? change(reading) : reading,
-		);
-	const faults: [string, readonly Reading[], string?][] = [
-		['one underrun', later((reading) => ({ ...reading, underruns: reading.underruns + 1 }))],
-		['a missing second', readings.filter((_, i) => i !== middle)],
-		['a stopped output', later((reading) => ({ ...reading, running: false }), true)],
-		['a silent second', later((reading) => ({ ...reading, silentFrames: reading.frames }), true)],
-		['equal-power panning', later((reading) => ({ ...reading, hrtf: false }), true)],
-		['a file that did not load', readings, 'null3D sound: bird.wav did not load'],
-	];
-	return faults.map(([name, changed, line = '']) => {
-		const { silence, rest } = problemsOf(changed, `${log}\n${line}`);
-		if (silence.length + rest.length + filterProblems(changed).length === 0)
-			throw new Error(`the check passes with ${name}`);
-		return name;
-	});
-}
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -191,14 +160,7 @@ if (mode === 'files') {
 	const apk = resolve(needed('--app'));
 	const { log, device } = await (mode === 'run' ? playHere(apk) : playInCloud(apk));
 	const readings = readingsOf(log);
-	const { silence, rest } = problemsOf(readings, log);
-	const problems = silent
-		? [
-				...rest,
-				...filterProblems(readings),
-				...(silence.length === SECONDS ? [] : ['the silent control has sound']),
-			]
-		: [...rest, ...filterProblems(readings), ...silence];
+	const problems = phoneProblems(readings, log, silent);
 	const refused = problems.length === 0 && !silent ? checkRules(readings, log) : [];
 	const most = Math.max(...readings.map((one) => one.silentFrames / one.frames));
 	console.log(
@@ -214,7 +176,7 @@ if (mode === 'files') {
 					at: new Date().toISOString(),
 					device,
 					apk: { name: basename(apk), sha256: createHash('sha256').update(bytes).digest('hex') },
-					control: silent ? 'every sound at level zero' : null,
+					control: silent ? 'only the non-positional rain loop at level zero' : null,
 					passes: problems.length === 0,
 					problems,
 					refusedFaults: refused,

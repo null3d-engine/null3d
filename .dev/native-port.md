@@ -2258,9 +2258,11 @@ Sound has no picture, so it has three checks of its own:
   direction must fail.
   The scripted scene and the mixed scene also run on the library that a phone gets.
   `tests/native/sound-android.ts` records every call of both on the computer, and a program on the
-  device replays them. The plain replay passed on an Android 16 emulator, with the same 0.02 dB.
-  The ear-filter replay has not run on a device yet. The panner's 299 places and the ear filters'
-  70 directions run on the computer alone.
+  device replays them. Both replays passed on an Android 16 emulator: 6,000 blocks are equal bit
+  for bit, plain panning is within 0.018 dB in 1,068 blocks and the ear filters within 0.484 dB in
+  1,083 blocks, the 13 MP3 files decode as in Chrome, and the output opened and closed 20 times.
+  The log is `bench/native-h2/sound/results/sound-android-emulator-3cfaa516.log`. The panner's
+  299 places and the ear filters' 70 directions run on the computer alone.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
   `SoundActivity` of the live app plays the mixed sound's scene again and again, over rain from an MP3
@@ -2270,15 +2272,21 @@ Sound has no picture, so it has three checks of its own:
   `tests/native/sound-phone.ts` runs it on a connected device or a cloud phone. It passes when the
   output runs in all 60 readings and takes 60 seconds of samples within 1%. At most a tenth of a
   second's samples may be under -60 dB, and no underrun may come after the first reading. The sound
-  add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays every
-  sound at level zero, which the check must refuse for silence alone. One added underrun, a missing
-  second, a stopped output, a silent second, an equal-power reading after the first 5 seconds and a
-  file that did not load must each fail too. One run of the finished app at High on a phone is open.
+  add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays only
+  the non-positional rain loop at level zero, which the check must refuse for silence alone. One
+  added underrun, a missing second, a stopped output, a silent second, an equal-power reading after
+  the first 5 seconds and a file that did not load must each fail too. One run of the finished app
+  at High on a phone for the timing rule (D-499, limits 3 and 4) is open.
 
 The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
 Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
 Pixel 9 is refused for silence alone. The records are in `bench/native-h2/sound/results/`. No person
 has listened yet, so the third check is open until someone does.
+
+The app of commit 3cfaa516 passes the same check on a Pixel 9 with Android 17. Its normal run held 60
+readings with no underrun and at most 1.7% of a second silent. Its silent run was refused for silence
+alone. The records are `bench/native-h2/sound/results/sound-phone-pixel9-3cfaa516.json` and
+`sound-phone-pixel9-silent-3cfaa516.json`.
 
 An emulator on a busy computer fails this check. Three runs of the same app failed on an Android 16
 emulator while the computer's load was 43 to 55: they took 45.4, 30.0 and 13.7 seconds of samples, with 2
