@@ -220,6 +220,20 @@ void TestDamage() {
 	for (const size_t size : {size_t{0}, size_t{1}, size_t{56}, size_t{72}, size_t{100}, size_t{168}, good.size() - 1})
 		refused(good.substr(0, size), "cut off at " + std::to_string(size));
 	refused(good + "x", "a byte too many");
+	// Whole files of pseudo-random bytes, the same on every run, of lengths around the real file.
+	uint64_t state = 0x9e3779b97f4a7c15ULL;
+	const auto next = [&state]() {
+		state ^= state << 13;
+		state ^= state >> 7;
+		state ^= state << 17;
+		return state;
+	};
+	for (int round = 0; round < 12; ++round) {
+		const size_t size = static_cast<size_t>(next() % (good.size() + 64));
+		std::string bytes(size, '\0');
+		for (char& byte : bytes) byte = static_cast<char>(next());
+		refused(bytes, "random bytes " + std::to_string(round));
+	}
 
 	// A whole piece under the entry of another key: its own hash stands in front of it.
 	std::string swapped = good;
@@ -1103,7 +1117,10 @@ void TestRealCrash() {
 }
 
 // Android's numbers for the end of a process: 0 unknown, 1 by itself, 2 a signal, 3 low memory, 4 a
-// crash in Java, 5 a crash in native code, 6 a hang, 7 to 16 the system, the player or an update.
+// crash in Java, 5 a crash in native code, 6 a hang, 7 initialization failure, 8 changed permission,
+// 9 excessive resource use, 10 and 11 the player, 12 a dependency died, 13 other, 14 the freezer,
+// 15 package state change and 16 package update. Only the system, the player, an update, changed
+// permissions, a Java crash or the app itself counts as harmless: every other reason is a fault.
 void TestAndroidRecords() {
 	using null3d::host::HowEnded;
 	using null3d::host::ProcessRecord;
@@ -1111,13 +1128,16 @@ void TestAndroidRecords() {
 		const std::vector<ProcessRecord> records = {{7, 500, 5, 11}, {8, 2000, 5, 11}, {7, 1500, reason, status}};
 		return HowEnded(records, 7, 1000);
 	};
+	const std::vector<int64_t> harmless = {1, 3, 4, 8, 9, 10, 11, 12, 14, 15, 16};
 	for (int64_t reason = 0; reason <= 20; ++reason) {
-		const bool fault = reason == 0 || reason == 5 || reason == 6 || reason > 16;
 		if (reason == 2) continue;
-		Check(judge(reason, 0) == (fault ? ProcessEnd::LikeADriverFault : ProcessEnd::Harmless), "Android's reason " + std::to_string(reason) + " was judged wrongly");
+		const bool kept = std::find(harmless.begin(), harmless.end(), reason) != harmless.end();
+		Check(judge(reason, 0) == (kept ? ProcessEnd::Harmless : ProcessEnd::LikeADriverFault), "Android's reason " + std::to_string(reason) + " was judged wrongly");
 	}
 	Check(judge(2, 9) == ProcessEnd::Harmless, "the system's kill counts as a fault");
 	Check(judge(2, 11) == ProcessEnd::LikeADriverFault, "another signal counts as harmless");
+	Check(judge(13, 0) == ProcessEnd::LikeADriverFault, "Android's other reason counts as harmless");
+	Check(judge(7, 0) == ProcessEnd::LikeADriverFault, "an initialization failure counts as harmless");
 	Check(HowEnded({{7, 500, 3, 0}}, 7, 1000) == ProcessEnd::NotFound, "an older record with the same number was taken");
 	Check(HowEnded({{8, 2000, 3, 0}}, 7, 1000) == ProcessEnd::NotFound, "the record of another process was taken");
 }

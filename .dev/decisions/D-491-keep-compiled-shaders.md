@@ -49,12 +49,16 @@ its pairs are listed and not counted.
 
 ## Trial phone checks
 
-These ran the trial app file, SHA-256 `8de1a493749d91014224b6580c6758fbdca9cbf2f90bf93d83e466b049b93283`,
-built before commits 726b6b170 and 60188e522, at a third of the size unless the text says otherwise.
+These ran the trial app files, built before commits 726b6b170 and 60188e522, at a third of the size
+unless the text says otherwise: the live app file, SHA-256
+`8de1a493749d91014224b6580c6758fbdca9cbf2f90bf93d83e466b049b93283`; the faults app file, SHA-256
+`f87528521f0203be12af79dd62806c1b7f26f8b297e9bc834d515a18a484d9ee`; and the island app file, SHA-256
+`8babd12e7172316382c9e2d7311412920d613a2a28d0ee56b784a5c28ab09551`. All three carry the same
+store code.
 
-- **Pixel 9 pictures.** Three captures without the store and three with it were equal: 0 changed pixels
-  and largest step 0. The filling start wrote 206 pieces and 5,537,830 bytes; both read starts compiled no
-  new piece.
+- **Pixel 9 pictures, at full size.** Three captures without the store and three with it were equal:
+  0 changed pixels and largest step 0. The filling start wrote 206 pieces and 5,537,830 bytes; both
+  read starts compiled no new piece.
 - **Galaxy S24.** Three starts completed. The first wrote 238 pieces and 3,419,984 bytes. The second read
   238 pieces, compiled one new piece and wrote 239 pieces; the third read 274 pieces and compiled none.
 - **OnePlus Nord CE 3 and Vivo T1 5G, the real case at half size.** Neither phone refused a pipeline in
@@ -80,7 +84,10 @@ built before commits 726b6b170 and 60188e522, at a third of the size unless the 
 - **Proof pairs, Pixel 9 at full size.** 8 pairs passed: the middle ratio of filling divided by no store was
   0.984 for the first picture and 0.978 for the complete scene. Each filling start wrote 235 pieces and
   5,653,711 bytes. Every start rested 62 s at 30.4 C battery and heat state 0.
-- **Proof pairs, Huawei Nova 11 SE at a third of the size.** Pending.
+- **Proof pairs, Huawei Nova 11 SE at a third of the size.** The trial run stopped during the fill of
+  pair 3. Pair 1 passed: filling divided by without the store was 1.002 for the first picture and
+  0.970 for the complete scene. Pair 2 missed: 1.055 and 1.118. No result is claimed for the Huawei
+  here, which needs 5 passing pairs.
 
 ## Look
 
@@ -96,7 +103,12 @@ it on, and every app log names the state it ran in.
   trusts each driver's maker to change the driver's version. So the hash of our library and the system's
   build also stand in the file, and another value in either drops it.
 - **A guard file** holds a mark while a start reads old pieces. [The plan](../native-port.md#compiled-shaders-between-two-starts)
-  lists its rules.
+  lists its rules. After a mark, Android's end reasons count as harmless only for the app's own end
+  (1), signal 9 (2 with status 9), low memory (3), a Java crash (4), a changed permission (8),
+  excessive resource use (9), the player (10 and 11), a dependency that died (12), the freezer (14),
+  a package state change (15) and a package update (16). A signal other than 9, an unknown reason
+  (0), a native crash (5), a hang (6), an initialization failure (7), other (13) or any reason above
+  16 counts as a driver fault and drops the file.
 - **A build without an error** proves that old pieces were bad only when a later picture on the same
   device is finished. Dawn also ends the open builds of a lost GPU without an error.
 - **A pipeline that is always refused** is remembered for this library and system by a hash of its shaders

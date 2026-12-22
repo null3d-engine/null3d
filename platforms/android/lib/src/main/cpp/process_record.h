@@ -21,21 +21,36 @@ static_assert(sizeof(ProcessRecord) == 4 * sizeof(int64_t), "Java writes four nu
 // again, so an older record with the same number says nothing.
 inline webgpu::ProcessEnd HowEnded(
 	const std::vector<ProcessRecord>& records, int64_t process, int64_t after_ms) {
+	// Android's ApplicationExitInfo reasons that say the system, the player, an update or the app
+	// itself ended the process. Every other reason, including an unknown one, is treated as a fault.
 	enum Reason : int64_t {
+		Unknown = 0,
 		ExitSelf = 1,
 		Signaled = 2,
 		LowMemory = 3,
 		CrashInJava = 4,
+		CrashInNative = 5,
+		Hang = 6,
 		InitializationFailure = 7,
+		PermissionChange = 8,
+		ExcessiveResourceUsage = 9,
+		UserRequested = 10,
+		UserStopped = 11,
+		DependencyDied = 12,
+		Other = 13,
+		Freezer = 14,
+		PackageStateChange = 15,
 		PackageUpdated = 16,
 	};
 	constexpr int64_t kKilled = 9;
 	for (const ProcessRecord& record : records) {
 		if (record.process != process || record.ended_ms < after_ms) continue;
 		const int64_t reason = record.reason;
-		const bool harmless = (reason == Signaled && record.status == kKilled) || reason == ExitSelf ||
-			reason == LowMemory || reason == CrashInJava ||
-			(reason >= InitializationFailure && reason <= PackageUpdated);
+		const bool harmless = (reason == Signaled && record.status == kKilled) ||
+			reason == ExitSelf || reason == LowMemory || reason == CrashInJava ||
+			reason == PermissionChange || reason == ExcessiveResourceUsage ||
+			reason == UserRequested || reason == UserStopped || reason == DependencyDied ||
+			reason == Freezer || reason == PackageStateChange || reason == PackageUpdated;
 		return harmless ? webgpu::ProcessEnd::Harmless : webgpu::ProcessEnd::LikeADriverFault;
 	}
 	return webgpu::ProcessEnd::NotFound;
