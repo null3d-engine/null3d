@@ -61,7 +61,7 @@ The design:
 | Name | What it is |
 | --- | --- |
 | `presetCheck: 'first-run'`, `?preset-check=first-run` | Turns the calibration on. It is the default on phones and tablets. `'during-play'` or `'before-play'`, from the option or the switch, turns it off there |
-| `engine.mode.presetCheckTiming` | The timing that the start took: from the switch, the option or the device's kind |
+| `engine.mode.presetCheckTiming` | How the start measures: `first-run` for a calibration, the check's timing for a check, null where nothing measures |
 | `storageKey` | The game's name for the player's pick and the result. With the calibration the default is the page's address without its query and fragment, which a release does not change. A gallery that picks its game from the query needs one name for each game, or its games share one result. The demos page gives each demo its own name. The sketch's address, the default of other pages, can hold a bundler's hash. A site that shows the game at several addresses, or a host that puts each release in its own folder, needs the option: each address would otherwise calibrate on its own |
 | `onProgress('calibration', { done, total, unit: 'ms', preset })` | The share that has passed, and the preset on trial. The last report is full |
 | `defineSketch(setup, { calibrateOnCall: true })`, `ctx.quality.calibrate()` | A game with a menu starts the calibration itself, with a demanding view on screen. It does nothing when a result or a pick exists |

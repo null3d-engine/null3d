@@ -902,7 +902,7 @@ export interface EngineMode {
 	/**
 	 * How this start measures its preset: `first-run` for a calibration, the check's own timing for
 	 * a check, or null where it measures nothing, as with a stored result, a preset that the page, a
-	 * switch or the player names, or hold mode. It keeps its value once the measurement ends. A
+	 * switch or the player names, hold mode, or a check at the lowest preset. It keeps its value once the measurement ends. A
 	 * loading screen that gives up on a scene after a fixed time reads it, because a calibration
 	 * holds the settled signal until it ends.
 	 */

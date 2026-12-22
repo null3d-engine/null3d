@@ -307,7 +307,7 @@ test.describe('on a phone', () => {
 		expect([result.mode.preset, result.sketch.preset]).toEqual(['low', 'low']);
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the check during play does not run.
-		expect(result.mode.presetCheckTiming).toBe('during-play');
+		expect(result.mode.presetCheckTiming).toBeNull();
 		expect(result.mode.presetCheck).toBeNull();
 	});
 
@@ -323,7 +323,8 @@ test.describe('on a phone', () => {
 			page,
 			'gpu=webgpu&target-fps=2&key=phone-off&preset-check=during-play',
 		);
-		expect(off.mode.presetCheckTiming).toBe('during-play');
+		// The check during play has no lighter preset to try at Low, so nothing measures.
+		expect(off.mode.presetCheckTiming).toBeNull();
 		expect([off.mode.presetCheck, off.calibration]).toEqual([null, []]);
 		// A named preset skips the calibration whatever the timing.
 		const named = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-named&preset=low');
