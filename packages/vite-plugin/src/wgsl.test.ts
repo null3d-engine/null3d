@@ -1,5 +1,12 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { build, createServer, type Rollup } from 'vite';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
@@ -742,11 +749,18 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 	type HotPayload = { type: string; event?: string; data?: unknown; err?: { message: string } };
 
 	/**
+	 * The cache folder that the projects of `hotServer` share, so WGSL that several tests load
+	 * compiles once. An entry is keyed by all that decides its shader, so no test reads another's.
+	 */
+	const hotCache = ENABLED ? fixture({}) : '';
+
+	/**
 	 * A dev server of a project with `files`, and `change`, which changes a file and returns what the
 	 * dev server sent the pages about it. The project lists the shared modules of `modules`.
 	 */
 	async function hotServer(files: Record<string, string>, modules: readonly string[] = []) {
 		const root = project(files);
+		symlinkSync(hotCache, join(root, 'node_modules/.cache'));
 		const server = await createServer({
 			root,
 			configFile: false,
@@ -1400,7 +1414,7 @@ export { text };
 				await server.close();
 			}
 		},
-		scaledBudget(180_000),
+		scaledBudget(300_000),
 	);
 
 	it(
@@ -1448,7 +1462,7 @@ export { text };
 				await server.close();
 			}
 		},
-		scaledBudget(60_000),
+		scaledBudget(120_000),
 	);
 
 	it(

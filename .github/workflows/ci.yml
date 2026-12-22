@@ -1252,7 +1252,9 @@ jobs:
     # The Vite plugin's tests through the build job's shader compiler: the plugin's calls of the
     # compiler, its WGSL in a project, its declarations, its compiler pool, and the packing of every
     # compiled shader of the repository's test pages and demos. They read the compiler and the shader
-    # modules that the build job made, and build no Rust, so they need no toolchain. The packing test
+    # modules that the build job made, and build no Rust, so they need no toolchain. The WGSL tests are
+    # a part of their own: beside the other files they took 19 of the job's 20 minutes on a slow
+    # runner, which can take twice a fast one's time (runs 51033694142, 50930732152). The packing test
     # runs in 4 parts of its own, each with its share of the modules, a pass and a cache of its own:
     # after a change to the shader crates, one part compiled every module for 7.5 minutes in run
     # 40085184470, the end of that run, while the others had ended by 5.9. The shares hold about
@@ -1262,7 +1264,7 @@ jobs:
     # hold, the plugin and the test helpers that its tests import, and the repository's WGSL that the
     # part compiles: the modules with WGSL of the test pages, the fixtures and the demos for the
     # packing test, which tools/lib/wgsl-modules.ts lists, and the two files whose declarations the
-    # plugin's tests compare for the other part.
+    # plugin's tests compare for the other two parts.
     name: shader-compiler-plugin (${{ matrix.script }}${{ matrix.share && format(' {0}', matrix.share) || '' }})
     needs: [build, passes]
     if: ${{ !contains(fromJSON(needs.passes.outputs.passed), 'shader-compiler-plugin') }}
@@ -1273,6 +1275,7 @@ jobs:
       matrix:
         include:
           - script: test:shader-compiler:plugin
+          - script: test:shader-compiler:wgsl
           - { script: test:shader-compiler:pack, share: 1/4 }
           - { script: test:shader-compiler:pack, share: 2/4 }
           - { script: test:shader-compiler:pack, share: 3/4 }
