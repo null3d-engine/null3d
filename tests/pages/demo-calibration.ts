@@ -1,0 +1,100 @@
+// Times the calibration of a demo's first run on a device: it starts the demo live with a fresh
+// calibration, follows the calibration's progress, and reports when the first frame drew, when the
+// calibration began and ended, when it came to each preset, what each round measured, and the preset
+// that it chose. A round after a switch also gives the switch's time and the pipelines that the switch
+// built, where the engine reports them. ?demo= names the demo, and the engine's own switches, such as
+// ?gpu=, ?preset-check=first-run and ?check=fresh, reach the engine from the page's address.
+import { createEngine, type QualityPreset } from '@null3d/engine';
+import { DEMOS } from '../../examples/demos';
+import { expectEnd, progress, run } from './lib/result';
+
+const params = new URLSearchParams(location.search);
+
+/**
+ * How long the page waits for the calibration to end, from the page's start. Creek's garden and full
+ * textures arrive about a minute and a half after the first frame on a weak phone, and the
+ * calibration waits for them.
+ */
+const LIMIT_MS = 480_000;
+
+/** A report of the calibration's progress, with the page's time when it came. */
+interface Step {
+	atMs: number;
+	done: number;
+	total: number;
+	preset?: QualityPreset;
+}
+
+run('demo-calibration', async () => {
+	const name = params.get('demo') ?? 'creek';
+	const demo = DEMOS.find((candidate) => candidate.name === name);
+	if (!demo) throw new Error(`Add ?demo= with the name of a demo, not ${name}.`);
+	const canvas = document.querySelector('canvas');
+	if (!canvas) throw new Error('the page has no canvas');
+	expectEnd(LIMIT_MS / 1000);
+	const steps: Step[] = [];
+	const startedAt = performance.now();
+	progress(`starting the ${demo.name} demo`);
+	const engine = await createEngine({
+		canvas,
+		sketch: demo.sketch,
+		largeWorld: demo.largeWorld,
+		hdr: demo.hdr,
+		momentTransparency: demo.momentTransparency,
+		stats: false,
+		storageKey: `null3d-calibration-page:${demo.name}`,
+		onProgress: (stage, report) => {
+			if (stage !== 'calibration' || !report) return;
+			steps.push({
+				atMs: Math.round(performance.now()),
+				done: Math.round(report.done),
+				total: report.total,
+				preset: report.preset,
+			});
+		},
+	});
+	const failures: string[] = [];
+	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
+	const startPreset = engine.mode.preset;
+	progress(`the engine started at ${startPreset} on ${engine.capabilities.tier}`);
+	await engine.firstFrame;
+	const firstFrameAt = Math.round(performance.now());
+	progress('the first frame drew');
+	const ended = await Promise.race([
+		engine.presetChecked.then(() => true),
+		new Promise<false>((resolve) => setTimeout(() => resolve(false), LIMIT_MS)),
+	]);
+	const endedAt = Math.round(performance.now());
+	progress(ended ? 'the calibration ended' : 'the calibration did not end in time');
+	const metrics = await engine.measure(0.1);
+	const check = engine.mode.presetCheck;
+	// Where the reports came to each preset: the calibration's switches, on its own clock.
+	const presets = steps
+		.filter((step, k) => k === 0 || step.preset !== steps[k - 1]?.preset)
+		.map(({ atMs, done, preset }) => ({ atMs, done, preset }));
+	const began = steps.find((step) => step.done > 0) ?? steps[0];
+	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
+	const result = {
+		demo: demo.name,
+		tier: engine.capabilities.tier,
+		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
+		startPreset,
+		endPreset: engine.mode.preset,
+		ended,
+		firstFrameMs: metrics.load.firstFrameMs,
+		firstFrameAtMs: firstFrameAt - Math.round(startedAt),
+		warmUpMs: metrics.load.warmUpMs,
+		firstFramePipelines: metrics.load.firstFramePipelines,
+		calibrationBeganAtMs: began ? began.atMs - firstFrameAt : null,
+		calibrationEndedAtMs: endedAt - firstFrameAt,
+		calibrationMs: steps.at(-1)?.done ?? null,
+		limitMs: steps.at(-1)?.total ?? null,
+		presets,
+		check,
+		refreshHz: metrics.refreshHz,
+		failures,
+	};
+	progress(JSON.stringify(result));
+	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
+	return result;
+});

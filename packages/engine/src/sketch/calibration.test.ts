@@ -31,6 +31,36 @@ test('goes up one preset at a time while each holds, and ends at the ceiling', a
 	expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS);
 });
 
+test('a round after a switch gives the switch time and the pipelines that it built', async () => {
+	const { result } = await calibrate({ buildMs: { medium: 400, high: 600 } });
+	const [low, medium, high] = result?.rounds ?? [];
+	expect(low?.switchMs).toBeUndefined();
+	expect(medium?.pipelines).toBeGreaterThan(0);
+	expect(medium?.switchMs).toBeGreaterThanOrEqual(400);
+	expect(high?.switchMs).toBeGreaterThanOrEqual(600);
+});
+
+test('a switch to a preset whose pipelines were built ahead builds none and costs a few frames', async () => {
+	const { result } = await calibrate({
+		buildMs: { medium: 400, high: 600 },
+		prebuilt: ['medium', 'high'],
+	});
+	const switches = result?.rounds.slice(1) ?? [];
+	expect(switches.map((round) => round.pipelines)).toEqual([0, 0]);
+	for (const round of switches) expect(round.switchMs).toBeLessThan(100);
+});
+
+test('a phone that holds High climbs from Low inside the limit, with time for one more measurement', async () => {
+	const { host, result, measured } = await calibrate({
+		prebuilt: ['medium', 'high'],
+		hitch: { preset: 'medium', fps: 40, untilMs: 600 },
+	});
+	expect(measured).toEqual(['low', 'medium', 'medium', 'high']);
+	expect(result).toMatchObject({ endedAt: 'high' });
+	expect(result?.unfinished).toBeUndefined();
+	expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS);
+});
+
 test('never tries a preset above the ceiling', async () => {
 	const { measured, host } = await calibrate({}, { highest: 'medium' });
 	expect(measured).toEqual(['low', 'medium']);
@@ -157,7 +187,7 @@ test('each switch tells the page the preset to keep should the tab die', async (
 });
 
 test('reports the share that has passed, which never falls and never passes the total', async () => {
-	const { reports } = await calibrate({ buildMs: { medium: 2000 } });
+	const { reports } = await calibrate({ buildMs: { medium: 500 } });
 	expect(reports.length).toBeGreaterThan(20);
 	let last = -1;
 	for (const [done, total] of reports) {
@@ -185,7 +215,7 @@ test('says that it is unfinished when its time ends before the next preset was m
 		true,
 	]);
 	// Medium held so late that no trial of High fits, so no switch to it begins.
-	const late = await calibrate({ buildMs: { medium: 5500 } });
+	const late = await calibrate({ buildMs: { medium: 2000 } });
 	expect(late.result).toMatchObject({ endedAt: 'medium', unfinished: true });
 	expect(late.reports.map(([, , preset]) => preset)).not.toContain('high');
 	// The heaviest preset held, or a preset was measured and missed.

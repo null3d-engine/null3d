@@ -304,7 +304,7 @@ A page that turns that off with `?load-frames=off` can capture the scene before 
 
 Pass `preset: 'low'` to `createEngine` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). The engine picks a preset from the device's pointer, screen and memory. It never reads the GPU's name ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)).
 
-The GPU path caps the preset it picks at Medium on WebGL2. A software runner reports the hints of a desktop, so the engine starts it at High. A memory reading under 4 GB lowers the start by one. The preset check then spends seconds measuring frames that the CPU cannot draw in time.
+The GPU path caps the preset it picks at Medium on WebGL2. A software runner reports the hints of a desktop, so the engine starts it at High. A memory reading under 4 GB lowers the start by one. The preset check then spends seconds measuring frames that the CPU cannot draw in time. A test browser that emulates touch and a small screen counts as a phone or a tablet, and then calibrates at its first run, for up to 5 seconds after the scene settles.
 
 Naming the preset skips the preset check. `presetCheck` takes only `'during-play'`, `'before-play'` or `'first-run'`, and the API has no value that turns the check off ([check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts)). The check runs only when the engine chooses the preset itself, so a named preset skips it ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Hold mode skips it too.
 

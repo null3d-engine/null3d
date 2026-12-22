@@ -206,8 +206,9 @@ export const InputOff = 62;
  */
 export const WebglCompiling = 41;
 /**
- * Nonzero when the WebGL2 context that the engine draws with has `KHR_parallel_shader_compile`, for
- * the development probe of the two-step pass.
+ * Nonzero when the WebGL2 context that the engine draws with compiles its programs in the
+ * background with `KHR_parallel_shader_compile`. The calibration of a first run builds the heavier
+ * presets' programs ahead only then, and the development probe of the two-step pass reads it.
  */
 export const WebglParallel = 42;
 /**

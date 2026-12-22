@@ -14,7 +14,7 @@ import {
 	PERMUTATION_LOD_FADE,
 	PERMUTATION_UPSCALE,
 } from '../../packages/engine/src/generated/gpu.ts';
-import type { PresetCheck } from '../../packages/engine/src/quality/check.ts';
+import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
 	lowered,
@@ -310,7 +310,7 @@ test.describe('on a phone', () => {
 		['compat', 'medium'],
 		['webgl2', 'medium'],
 	] as const)
-		test(`a first run calibrates the preset once, for 10 seconds at most, on ${gpu}`, async ({
+		test(`a first run calibrates the preset once, for 5 seconds at most, on ${gpu}`, async ({
 			page,
 		}) => {
 			// A low target holds on a slow test machine too, so the calibration goes up from Low.
@@ -324,10 +324,10 @@ test.describe('on a phone', () => {
 			// The setup ran at the device's preset, and the sketch plays at the calibrated one.
 			expect([first.sketch.preset, first.played.preset]).toEqual(['low', preset]);
 			const { calibration } = first;
-			expect(calibration.map(({ done, total }) => done <= total && total === 10_000)).not.toContain(
-				false,
-			);
-			expect(calibration.at(-1)).toMatchObject({ done: 10_000, preset });
+			expect(
+				calibration.map(({ done, total }) => done <= total && total === CALIBRATION_LIMIT_MS),
+			).not.toContain(false);
+			expect(calibration.at(-1)).toMatchObject({ done: CALIBRATION_LIMIT_MS, preset });
 			expect([first.cardSeen, first.cardLeft]).toEqual([true, false]);
 			// The next start plays at once, under the game's name and not the sketch's address.
 			const kept = await keptRun(page, query, first);

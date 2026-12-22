@@ -149,8 +149,14 @@ export async function calibratePreset(
 		endedAt: preset,
 		...(unfinished && { unfinished }),
 	});
-	/** Measures the preset that runs, at most `tries` times while it misses and time is left. */
-	const trial = async (tries: number): Promise<Trial> => {
+	/**
+	 * Measures the preset that runs, at most `tries` times while it misses and time is left. The
+	 * first round carries `switched`, what the switch to the preset took, where one came first.
+	 */
+	const trial = async (
+		tries: number,
+		switched?: Pick<PresetCheckRound, 'switchMs' | 'pipelines'>,
+	): Promise<Trial> => {
 		let found: Trial = 'untested';
 		for (let k = 0; k < tries && left() >= trialMs; k++) {
 			const uploadWaitMs = Math.min(timing.uploadWaitMs, left() - trialMs);
@@ -159,7 +165,7 @@ export async function calibratePreset(
 			if (lost()) return 'lost';
 			if (round === null) break;
 			targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
-			rounds.push(round);
+			rounds.push(k === 0 && switched ? { ...round, ...switched } : round);
 			if (holdsTarget(round, targetFps)) return 'holds';
 			found = 'misses';
 		}
@@ -170,13 +176,18 @@ export async function calibratePreset(
 	 * trial fits any more, which the trial then finds.
 	 */
 	const change = async (to: QualityPreset, check: PresetCheck, tries: number): Promise<Trial> => {
+		const from = clock.now();
+		const builds = host.pipelinesStarted?.() ?? 0;
 		await host.change(check, to, () => {
 			tick();
 			return left() >= trialMs;
 		});
 		const waitMs = Math.min(CHECK_SETTLE_WAIT_MS, Math.max(0, left() - trialMs));
 		if (!(await settle(clock, waitMs))) return 'stopped';
-		return lost() ? 'lost' : trial(tries);
+		if (lost()) return 'lost';
+		const switchMs = Math.round(clock.now() - from);
+		const pipelines = (host.pipelinesStarted?.() ?? 0) - builds;
+		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};
 	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */
 	const back = async (to: QualityPreset, found: Trial): Promise<PresetCheck> => {

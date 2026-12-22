@@ -4939,6 +4939,65 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
+	it(
+		'builds the heavier presets ahead in frames that draw nothing, before the calibration measures',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			// WebGL2 compiles in the background here, so the start builds ahead.
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				drawing,
+				control,
+			});
+			stopDrawing();
+			expect(context.quality.preset).toBe('high');
+			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
+				'low',
+				'medium',
+				'high',
+			]);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const steps = calls.filter(
+				(call) => call[0] === 'setMorphTargets' || call[0] === 'recordFrame',
+			);
+			const sizes = steps
+				.filter((call) => call[0] === 'setMorphTargets')
+				.map((call) => call[1])
+				.filter((size, at, all) => size !== all[at - 1]);
+			// One frame for Medium and one for High, each back to Low, and then the calibration's climb.
+			expect(sizes).toEqual(
+				(['low', 'medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+			);
+			// Each frame that builds ahead draws nothing.
+			for (const preset of ['medium', 'high'] as const) {
+				const at = steps.findIndex(
+					(call) => call[0] === 'setMorphTargets' && call[1] === morph(preset),
+				);
+				const record = steps.slice(at).find((call) => call[0] === 'recordFrame');
+				expect(record?.[6]).toBe(0);
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it('builds nothing ahead on WebGL2 without background compiles', async () => {
+		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
+		const { calls, stopDrawing } = await start(() => ({}), undefined, {
+			quality: FIRST_RUN,
+			drawing,
+		});
+		stopDrawing();
+		const sizes = calls
+			.filter((call) => call[0] === 'setMorphTargets')
+			.map((call) => call[1])
+			.filter((size, at, all) => size !== all[at - 1]);
+		expect(sizes).toEqual(
+			(['low', 'medium', 'high'] as const).map((preset) => presetSettings(preset).morphTargets),
+		);
+	});
+
 	it('starts the target at the refresh rate read before the check, which its load cannot lower', async () => {
 		// A GPU that falls behind slows the frame callbacks, which then read as a slower display.
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {

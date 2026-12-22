@@ -669,11 +669,19 @@ export class SketchQuality implements Quality {
 	 * which the page hears of with the new preset.
 	 */
 	step(check: PresetCheck | undefined, to: QualityPreset): Promise<void> {
+		return this.update(to, this.stepSettings(to), check);
+	}
+
+	/**
+	 * The settings that a step to the preset `to` runs with: the preset's, with the values that the
+	 * page's options give and those that the sketch chose itself.
+	 */
+	stepSettings(to: QualityPreset): QualitySettings {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
 		for (const name of this.owned) kept[name] = current[name];
 		if (this.owned.has('minRenderScale')) kept.minPixelRatio ??= 0;
-		return this.update(to, this.presetValues(to, kept as Partial<QualitySettings>), check);
+		return this.presetValues(to, kept as Partial<QualitySettings>);
 	}
 
 	/** The settings of `preset`, with `kept`'s values, under the device's texture memory cap. */

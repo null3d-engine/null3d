@@ -339,6 +339,9 @@ export async function startDemo({
 			...(demo.pagePart ? { input: false } : {}),
 			preset,
 			antialias,
+			// The examples page shows every demo at one address, so each demo keeps its calibration and
+			// its visitor's pick under its own name.
+			storageKey: `null3d-demo:${demo.name}`,
 			...settings,
 			// Collapsed, the overlay stays small until clicked.
 			stats: stats && { collapsed: true },
@@ -425,7 +428,7 @@ export async function startDemo({
 	);
 	void engine.firstFrame.then(
 		() => {
-			if (new URLSearchParams(location.search).get('preset-check') === 'first-run') return;
+			if (running.mode.presetCheckTiming === 'first-run') return;
 			const limit = setTimeout(() => {
 				if (shown) return;
 				console.warn(

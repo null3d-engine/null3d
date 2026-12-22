@@ -90,6 +90,8 @@ export interface CheckHost {
 	resumes(): number;
 	/** How many times the browser took the GPU away, after which every pipeline builds again. */
 	losses(): number;
+	/** How many pipelines the thread that draws started to build since the engine started. */
+	pipelinesStarted?(): number;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */

@@ -14,6 +14,9 @@ const FRAME_MS = 1000 / 60;
 /** How long after the scene settled the GPU is lost, past the check's quiet time. */
 const LOSS_MS = 1000;
 
+/** The pipelines that a switch builds for a preset whose pipelines were not built. */
+const PRESET_PIPELINES = 12;
+
 /** What a test's host answers. */
 export interface HostOptions {
 	/** The frame rate at each preset; an absent preset draws at 60. */
@@ -33,6 +36,8 @@ export interface HostOptions {
 	timing?: Partial<CalibrationTiming>;
 	/** The time, in ms, that each preset's pipelines take to build at its first switch. */
 	buildMs?: Partial<Record<QualityPreset, number>>;
+	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
+	prebuilt?: readonly QualityPreset[];
 	/** The engine stops once the check has switched back to this preset. */
 	stopsAfterRestore?: QualityPreset;
 	/** The display's refresh rate, 60 without it. */
@@ -71,6 +76,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	let resumed = false;
 	let resumes = 0;
 	let losses = 0;
+	let pipelines = 0;
 	/** When the preset that runs drew first. */
 	let switchedAt = 0;
 	const lowerCalls: QualityPreset[] = [];
@@ -79,7 +85,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const held: QualityPreset[] = [];
 	const heard: PresetCheck[] = [];
 	/** The presets whose pipelines are built. */
-	const built = new Set<QualityPreset>([start]);
+	const built = new Set<QualityPreset>([start, ...(options.prebuilt ?? [])]);
 	let draws = 0;
 	let restoredAt = 0;
 	const host: CheckHost & {
@@ -123,6 +129,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			(restores ? restoreCalls : lowerCalls).push(to);
 			heard.push(check);
 			preset = to;
+			if (!built.has(to)) pipelines += PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
 			while (clock < builtAt) {
 				clock += FRAME_MS;
@@ -178,6 +185,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		maxTargetFps: 60,
 		resumes: () => resumes,
 		losses: () => losses,
+		pipelinesStarted: () => pipelines,
 	};
 	return host;
 }

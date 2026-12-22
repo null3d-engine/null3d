@@ -2739,6 +2739,44 @@ export function skywayStallPlan(): PlanItem<Check>[] {
 	];
 }
 
+/** Fresh loads of each GPU path in the calibration plan, unless the plan names another number. */
+const CALIBRATION_RUNS = 3;
+/** How long a load of the calibration plan may take: Creek's load on a weak phone included. */
+const CALIBRATION_TIMEOUT_SECONDS = 540;
+
+/**
+ * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
+ * page's production build, with fresh shaders and a fresh calibration, as a first visit is. It reports
+ * the first frame, when the calibration began and ended, each switch and the preset that it chose, on
+ * core WebGPU, in compatibility mode and on WebGL2. The capabilities page comes first, so a device
+ * without core WebGPU skips that path.
+ */
+export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...(['webgpu', 'compat', 'webgl2'] as const).flatMap((path) =>
+			Array.from({ length: runs }, (_, k) =>
+				pageItem(
+					`calibration-creek-${path}-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path === 'webgl2' ? 'webgl2' : 'webgpu' },
+					{
+						switches: [
+							`gpu=${path}`,
+							'demo=creek',
+							'preset-check=first-run',
+							'check=fresh',
+							'shaders=fresh',
+						],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key: runnerKey(`calibration-${path}-${k + 1}`) },
+					},
+				),
+			),
+		),
+	];
+}
+
 /** The showcase demos that the demos plan measures. */
 const MEASURED_DEMOS = ['skyway', 'island', 'showroom'] as const;
 
@@ -3567,6 +3605,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	sky: skyPlan,
 	aurora: auroraPlan,
 	demos: demosPlan,
+	calibration: calibrationPlan,
 	'showroom-shadow': showroomShadowPlan,
 	'showroom-fps': showroomFpsPlan,
 	skyway: skywayPlan,

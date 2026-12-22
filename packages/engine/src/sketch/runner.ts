@@ -64,8 +64,10 @@ import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
 	lowestTierSettings,
+	presetIndex,
 	presetSettings,
 	presetValue,
+	QUALITY_PRESETS,
 	type QualityPreset,
 	type QualitySettings,
 	SKETCH_SETTINGS,
@@ -1123,6 +1125,22 @@ export class SketchRunner {
 	private switching: PresetSwitch | undefined;
 	/** True while the calibration's frames only build pipelines or read the display's rate. */
 	private drawsNothing = false;
+	/**
+	 * The settings of the heavier presets whose pipelines the next frames build ahead of the
+	 * calibration, one frame for each.
+	 */
+	private readonly probes: QualitySettings[] = [];
+	/** True when the sketch starts the calibration itself, with `calibrateOnCall`. */
+	private calibratesOnCall = false;
+	/** True once this start queued the heavier presets' builds, or found that it builds none. */
+	private prebuildQueued = false;
+	/**
+	 * True from the queue of those builds until every frame up to the last of them has its pipelines
+	 * built. Setup frames then hold for no build, so the scene's uploads go on meanwhile.
+	 */
+	private prebuilding = false;
+	/** The last frame that built a heavier preset's pipelines ahead. */
+	private probeFrame = 0;
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
 	/** True while a calibration runs. */
@@ -1573,6 +1591,7 @@ export class SketchRunner {
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
 			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
+			this.calibratesOnCall = options.calibrateOnCall === true;
 			if (check === 'first-run') {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
 				// check to wait for.
@@ -2015,6 +2034,8 @@ export class SketchRunner {
 			this.drawsNothing = false;
 		}
 		if (calibrates && this.setupRefreshHz === 0) this.setupRefreshHz = refreshRate(this.metrics);
+		// The calibration waits for the scene to settle, and the builds ahead are part of that wait.
+		if (calibrates) this.prebuildPresets();
 		const [{ checkPreset, checkStart }, calibration] = await loading;
 		const step = async (check: PresetCheck, to: QualityPreset, building?: () => boolean) => {
 			this.switching = { building, drawFrame, requests: quality.presetRequests };
@@ -2045,6 +2066,7 @@ export class SketchRunner {
 			maxTargetFps,
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
+			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 		};
 		const start = checkStart(
 			quality.preset,
@@ -2082,6 +2104,97 @@ export class SketchRunner {
 			this.drawsNothing = false;
 		}
 		return false;
+	}
+
+	/**
+	 * Queues the builds of the pipelines of the presets above the one that runs, up to the
+	 * calibration's ceiling, on a start that calibrates, once the pipelines of the preset that runs
+	 * are built. One frame for each preset records with that preset's settings, and draws nothing,
+	 * so its targets and pipelines are created. The core keeps every pipeline that it created, so
+	 * the calibration's switch to such a preset then finds its pipelines built. Pipelines must build
+	 * in the background: on WebGPU always, on WebGL2 only with parallel compiles, since a program
+	 * that compiles in the frame would stop the thread that draws.
+	 */
+	private prebuildPresets(): void {
+		if (this.prebuildQueued || this.holdsFrames) return;
+		this.prebuildQueued = true;
+		const { calibrateTo } = this.sketch.quality;
+		if (calibrateTo === undefined || this.calibrated || this.quality.picked || this.lacksPart())
+			return;
+		const { slots } = this.sketch.control;
+		if (this.sketch.capabilities.tier === 'webgl2' && Atomics.load(slots, Slot.WebglParallel) === 0)
+			return;
+		for (let k = presetIndex(this.quality.preset) + 1; k <= presetIndex(calibrateTo); k++) {
+			const preset = QUALITY_PRESETS[k] as QualityPreset;
+			this.probes.push(this.quality.stepSettings(preset));
+		}
+		this.prebuilding = this.probes.length > 0;
+	}
+
+	/**
+	 * Applies the settings of the next preset whose pipelines this frame builds ahead, and returns
+	 * true when the frame does so: it then draws nothing. A frame whose GPU pick waits must draw, so
+	 * the build waits for the next frame. A scene whose calibration waits for the work that the
+	 * setup named, or for the sketch's call, queues the builds once the first frame of play has its
+	 * pipelines. `built` is the newest frame whose pipelines are built.
+	 */
+	private takeProbe(built: number): boolean {
+		if (
+			!this.prebuildQueued &&
+			this.setUp &&
+			!this.firstFramePending &&
+			(this.calibratesSettled || this.calibratesOnCall)
+		)
+			this.prebuildPresets();
+		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame))
+			this.prebuilding = false;
+		const settings = this.probes[0];
+		if (!settings || this.sketch.glue.pickWaiting() !== 0) return false;
+		this.probes.shift();
+		this.applyProbe(settings);
+		return true;
+	}
+
+	/**
+	 * Gives the core, for one frame, the settings of a heavier preset that decide which targets and
+	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
+	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
+	 * loads nothing that the scene does not load already.
+	 */
+	private applyProbe(settings: QualitySettings): void {
+		this.followAntialias(settings);
+		this.applyPresetSizes(settings);
+		const { glue } = this.sketch;
+		this.core.callValues()[0] = settings.shadowCascadeBlend;
+		if (
+			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
+			glue.setShadowQuality(
+				settings.shadowFilter,
+				settings.farCascadeInterval,
+				settings.followMovingCasters,
+			) !== 0 ||
+			glue.setBloomChain(settings.bloomSize, 0) !== 0 ||
+			glue.setAoScale(Math.round(settings.aoScale * FULL_SCALE)) !== 0 ||
+			glue.setSsrQuality(Math.round(settings.ssrScale * FULL_SCALE), settings.ssrSteps) !== 0 ||
+			glue.setBounceRays(settings.bounceRays) !== 0 ||
+			glue.setContactSteps(settings.contactShadowSteps) !== 0 ||
+			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
+			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
+			glue.setFogSlices(settings.fogSlices) !== 0 ||
+			glue.setFogHalvings(0) !== 0 ||
+			this.setReflectionScale(settings.reflectionScale) !== 0 ||
+			glue.setProbeSize(settings.probeSize) !== 0 ||
+			glue.setAreaLightCap(settings.areaLights) !== 0 ||
+			glue.setLightFit(settings.lightFit ? 1 : 0) !== 0 ||
+			this.setLevelQuality(settings.lodFade) !== 0 ||
+			glue.setPhysicalSky(settings.physicalSky) !== 0 ||
+			glue.setCloudSteps(settings.cloudSteps) !== 0 ||
+			glue.setParallax(settings.parallax) !== 0 ||
+			glue.setMomentTransparency(settings.momentTransparency) !== 0 ||
+			glue.setSoftParticles(settings.softParticles) !== 0
+		)
+			this.report(coreFailure(glue, 'the calibration'));
 	}
 
 	/** Makes the promise that the current setup's `ctx.engine.firstFrame` gives, and returns it. */
@@ -2200,6 +2313,7 @@ export class SketchRunner {
 	 */
 	private sceneSettled(): boolean {
 		if (
+			this.prebuilding ||
 			this.residency.loads !== 0 ||
 			Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0
 		)
@@ -2222,6 +2336,7 @@ export class SketchRunner {
 	private checkSettled(): void {
 		if (this.settledReported || !this.setUp || this.firstFramePending) return;
 		const busy =
+			this.prebuilding ||
 			this.settleHolds > 0 ||
 			!this.allFullResident ||
 			this.residency.loads !== 0 ||
@@ -2635,7 +2750,7 @@ export class SketchRunner {
 		)
 			await reached(slots, Slot.FramesTaken, this.recorded.frame);
 		const frame = this.frame(false);
-		if (this.holdsPipelines) Atomics.store(slots, Slot.PipelineHold, frame);
+		if (this.holdsPipelines && !this.prebuilding) Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
 		return frame;
@@ -3098,12 +3213,12 @@ export class SketchRunner {
 	 * governor never thins every plant's cards at once, and the fading bands. Returns the core's
 	 * result: 0 when it took them.
 	 */
-	private setLevelQuality(): number {
+	private setLevelQuality(lodFade = this.lodFade): number {
 		const values = this.core.callValues();
 		values[0] = this.lodThreshold * this.governor.detailFactor;
 		values[1] = this.lodShadowThreshold * this.governor.detailFactor;
 		values[2] = this.cardThinning * this.lodThreshold;
-		return this.sketch.glue.setLevelQuality(this.lodFade, this.governor.detailFactor > 1);
+		return this.sketch.glue.setLevelQuality(lodFade, this.governor.detailFactor > 1);
 	}
 
 	/** Gives the core the share of the render size that reflection targets take by default. */
@@ -3975,8 +4090,9 @@ export class SketchRunner {
 		this.textures.pollProgress();
 		this.checkResidency();
 		this.checkSettled();
-		const loadsOnly = this.loadsOnlyFrame(play);
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		const probe = this.takeProbe(built);
+		const loadsOnly = probe || this.loadsOnlyFrame(play);
 		for (let place = Slot.JoinFailed0; place <= Slot.JoinFailed7; place++) {
 			const joinFailed = Atomics.exchange(slots, place, 0);
 			if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -4006,6 +4122,11 @@ export class SketchRunner {
 			}
 		}
 		const recorded = glue.recordFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
+		// The frame after a frame that builds ahead records with the settings that run.
+		if (probe) {
+			this.probeFrame = frame;
+			this.applyFrameSettings(this.quality.settings);
+		}
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);

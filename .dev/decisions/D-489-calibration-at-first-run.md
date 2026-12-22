@@ -1,8 +1,8 @@
 # D-489: A game calibrates its quality preset once, at its first run
 
-Status: decided by the owner, and built for the engine on the web. An app takes it as its default on phones and tablets with the native host, whose store it needs. `presetCheck: 'first-run'` and `?preset-check=first-run` turn it on. The web keeps the check during play ([D-386](D-386-preset-check-during-play.md)) as its default. Not yet measured on phones: the calibration's own times, which [Times to confirm on phones](#times-to-confirm-on-phones) lists.
+Status: decided by the owner, and built for the engine on the web and in an app. It is the default on phones and tablets, the kinds of device that the hints give, on the web and in an app. A desktop keeps the check during play ([D-386](D-386-preset-check-during-play.md)). The page's `presetCheck` option and the `?preset-check=` switch win over the default in both directions. The times come from runs of Creek on phones: [The times](#the-times).
 
-Summary: At a game's first run on a device, once its scene stands whole, a calibration of 10 seconds at most goes up from the device's preset while each preset holds the target, to High at most. The last preset that held is the result. The browser keeps it for good under the game's name, and the player's own pick replaces it. Every setting of a preset now follows a change of the preset, apart from GPU occlusion, so a trial draws what a start at that preset draws.
+Summary: At a game's first run on a phone or a tablet, once its scene stands whole, a calibration of 5 seconds at most goes up from the device's preset while each preset holds the target, to High at most. The shaders of the presets that it can try are built during the load, so a switch costs a few frames. The last preset that held is the result. The browser keeps it for good under the game's name, and the player's own pick replaces it. Every setting of a preset follows a change of the preset, apart from GPU occlusion, so a trial draws what a start at that preset draws.
 
 ## Question
 
@@ -12,7 +12,7 @@ A phone starts at Low and a tablet at Medium, whatever its GPU can do, and no ch
 
 The owner's rules:
 
-1. The calibration runs when a game runs for the first time on a device, takes 10 seconds at most, and is visible to the player. It begins only when the scene is loaded.
+1. The calibration runs when a game runs for the first time on a device, takes 5 seconds at most, and is visible to the player. It begins only when the scene is loaded. It is on by default on phones and tablets, and a desktop keeps the check during play.
 2. Its result is the preset to start with. After it the preset is the player's: the player can change it in the game's settings, and the engine never overrules that pick.
 3. It leaves no margin for heat. The frame-budget governor lowers the quality during play when the device gets hot.
 4. One calibration, at the first run. A later start uses the stored result, and calibrates only when there is none. Play loads no heavier preset for a later start.
@@ -21,7 +21,7 @@ The design:
 
 5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down one step, under D-472's rule of a 10% gain.
 6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
-7. The 10 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
+7. The 5 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
     - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
     - The store keeps that first preset until a later run ends. It stays also when the player leaves the second run, or when its page vanishes. After the second unfinished run the heavier preset of the two is the result, unless the second run measured it and left it.
     - A preset that was measured and missed, a lost GPU and a frozen picture are results at once. A page that vanishes during a trial is no result: rule 14 says what follows.
@@ -39,7 +39,7 @@ The design:
     - The engine sees the failure only when the work's promise rejects, so a sketch that catches the error must throw it again. Other failed loads do not count: one harmless file that is missing would stop the calibration at every start.
     - Any other scene is measured before play. The wait for it ends after 10 s, and play starts at the device's preset. The next start tries again. The store counts these starts, and after two a start waits 2 s.
     - On the sketch's call during play, the page hears at once that the calibration waits (`done` is 0), and the card shows. The wait ends after 10 s.
-    - The time that the meter needs to read the display, at most 1.2 s, counts in the 10 seconds of the calibration.
+    - The time that the meter needs to read the display, at most 1.2 s, counts in the 5 seconds of the calibration.
     - `calibrate()` resolves with true when it measured a preset, and with false when it did not.
 13. A player can go back to the engine's choice with "Automatic". That forgets the pick and runs the stored result, or the device's preset while there is none. It measures nothing. The calibration runs once, and after it the player changes the level in the game's settings.
 14. A page that vanished changes no preset for good. It can have died because the preset was too heavy, or the player can have closed it in a way that the page never heard of. No sign tells the two apart in every browser, and a normal close must never lower a preset for good. So the game rests at a lighter preset, and then tries again.
@@ -78,11 +78,11 @@ The core reads each of them in every frame, so nothing needed them fixed. They n
 
 ## A switch that can stop
 
-A change of preset used to publish one frame that waits for all of its pipelines, and no later frame can pass it. Shader builds that take longer than the 10 seconds would then hold the screen. The calibration instead draws frames that create their resources and draw nothing ([D-425](D-425-software-upload-frames.md) made them for texture uploads). The frame before stays on screen, and the switch can stop after any of them. The way back draws at once, since the preset that held has its pipelines. After a lost GPU the way back waits for them, because the new device has none.
+An ordinary change of preset publishes one frame that waits for all of its pipelines, and no later frame can pass it. Shader builds that take longer than the 5 seconds would then hold the screen. The calibration instead draws frames that create their resources and draw nothing ([D-425](D-425-software-upload-frames.md) made them for texture uploads). The frame before stays on screen, and the switch can stop after any of them. The way back draws at once, since the preset that held has its pipelines. After a lost GPU the way back waits for them, because the new device has none.
 
 A preset can give the reflection probes another size, and each probe then captures again. A frame that draws nothing must not count as that capture, so `probes.rs` keeps the request until a frame draws.
 
-## Times to confirm on phones
+## The times
 
 | Part | Time | Why |
 | --- | --- | --- |
@@ -201,4 +201,4 @@ Each of these costs one lighter start for nothing, or leaves a heavy preset in p
 
 ## Open
 
-- A device that needs seconds for one frame gets no measurement of even the first preset in 10 seconds. The store then keeps nothing, and each start calibrates again.
+- A device that needs seconds for one frame gets no measurement of even the first preset in 5 seconds. The store then keeps nothing, and each start calibrates again.

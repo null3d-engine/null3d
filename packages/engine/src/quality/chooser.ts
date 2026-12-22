@@ -7,6 +7,7 @@
 
 import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
+import type { PresetCheckTiming } from './check';
 import { lowered, presetIndex, type QualityPreset, type QualitySettings } from './presets';
 
 /**
@@ -92,6 +93,16 @@ export function antialiasChoice(
  */
 export function governorRuns(kind: DeviceKind, startsLowest: boolean): boolean {
 	return kind !== 'desktop' || startsLowest;
+}
+
+/**
+ * When the preset check measures on a kind of device, where the page and the switch name no timing.
+ * A phone or a tablet calibrates once, at the game's first run: it starts at a light preset, and
+ * only a calibration goes up from there. A desktop starts at High, and its check during play lowers
+ * the preset where the device misses the target (D-489).
+ */
+export function presetCheckDefault(kind: DeviceKind): PresetCheckTiming {
+	return kind === 'desktop' ? 'during-play' : 'first-run';
 }
 
 /** A memory reading under this many GB lowers the preset by one. */

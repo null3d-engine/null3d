@@ -36,9 +36,9 @@ const engine = await createEngine({
   sketch: new URL('./sketch.ts', import.meta.url),   // the sketch module
   preset: 'auto',        // 'auto' | 'low' | 'medium' | 'high' | 'ultra'; WebGL2 runs at most 'medium'
   targetFps: 'display',  // the frame rate that the preset check and governor defend: 'display' for 120 or 144 Hz games, or a whole number; default the display's rate, at most 60
-  presetCheck: 'during-play',  // the default: the preset check measures the first frames of play; 'before-play' makes createEngine wait for it behind the loading screen; 'first-run' calibrates once, at a game's first run, up to High in 10 seconds at most
+  presetCheck: 'during-play',  // a desktop's default: the preset check measures the first frames of play; 'before-play' makes createEngine wait for it behind the loading screen; 'first-run', the default on phones and tablets, calibrates once, at a game's first run, up to High in 5 seconds at most
   calibrationScreen: true,   // the default: the engine's small card during that calibration; false when the game draws its own from onProgress's 'calibration' stage
-  storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address with 'first-run', else the sketch's address, which a new build can change
+  storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address, without its query, on a start that calibrates, else the sketch's address, which a new build can change
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap
   minPixelRatio: 1,      // fewest device pixels per CSS pixel that the scene draws at: a floor for the render scale that follows the pixel ratio; default 1 where maxPixelRatio is below the preset's cap, else none; 0 takes it away
   antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; on a phone or tablet with full WebGPU: MSAA at every preset with transient attachments, FXAA at every preset without them)

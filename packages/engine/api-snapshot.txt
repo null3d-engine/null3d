@@ -638,6 +638,7 @@ export interface EngineMode {
 	memoryMaximumMiB: null | number;
 	preset: QualityPreset;
 	presetCheck: PresetCheck | null;
+	presetCheckTiming: PresetCheckTiming | null;
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
@@ -2337,8 +2338,10 @@ export interface PresetCheck {
 
 export interface PresetCheckRound {
 	completedFps: number;
+	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;
+	switchMs?: number;
 }
 
 export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';

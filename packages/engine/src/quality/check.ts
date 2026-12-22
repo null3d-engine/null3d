@@ -101,13 +101,13 @@ export const CHECK_TIMING: CheckTiming = {
  * settled. Shader builds and switches between presets count. The load of the scene before it and
  * time in the background do not.
  */
-export const CALIBRATION_LIMIT_MS = 10_000;
+export const CALIBRATION_LIMIT_MS = 5000;
 /** How long the calibration draws the settled scene before its first measurement, in ms. */
-export const CALIBRATION_WARM_UP_MS = 1000;
+export const CALIBRATION_WARM_UP_MS = 500;
 /** How long the calibration draws before it measures after a switch to another preset, in ms. */
-export const CALIBRATION_GRACE_MS = 300;
+export const CALIBRATION_GRACE_MS = 250;
 /** How long the calibration measures each preset, in ms. */
-export const CALIBRATION_WINDOW_MS = 1000;
+export const CALIBRATION_WINDOW_MS = 750;
 
 /**
  * The longest time in ms that a calibration waits for the scene to settle before it begins. What
@@ -160,6 +160,17 @@ export interface PresetCheckRound {
 	presentedFps: number;
 	/** Frames per second that the GPU finished. */
 	completedFps: number;
+	/**
+	 * For a round of a first run's calibration that follows a switch to its preset: the ms from the
+	 * switch until the preset drew at play's rate, before the round's own grace and window.
+	 */
+	switchMs?: number;
+	/**
+	 * For the same round: the pipelines that the switch started to build. The engine builds the
+	 * heavier presets' pipelines while the scene loads, so it is 0 when those builds covered the
+	 * preset.
+	 */
+	pipelines?: number;
 }
 
 /**

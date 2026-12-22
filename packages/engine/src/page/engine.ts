@@ -40,6 +40,7 @@ import {
 	memoryPreset,
 	type PresetRequest,
 	presetCapped,
+	presetCheckDefault,
 	textureMemoryCap,
 	visitorPreset,
 	withinTier,
@@ -261,7 +262,9 @@ export interface EngineOptions {
 	targetFps?: TargetFps;
 	/**
 	 * When the preset check measures, on a start where the engine checks the preset that it chose.
-	 * With `during-play`, the default, the scene shows at its first frame: `createEngine` resolves
+	 * Without it, a phone or a tablet calibrates at its first run (`first-run`), and a desktop
+	 * checks during play (`during-play`). The device's kind comes from `deviceKind` and the hints in
+	 * `engine.report`. With `during-play`, the scene shows at its first frame: `createEngine` resolves
 	 * once the setup has run, and `engine.firstFrame` once the GPU has finished the first frame. The
 	 * check then measures the first frames of play, a lighter preset applies in front of the viewer,
 	 * and `engine.presetChecked` resolves once the check has ended. With `before-play`, the check
@@ -269,10 +272,12 @@ export interface EngineOptions {
 	 * resolves after it, so a loading screen hides the check and any change of preset. A start that
 	 * takes the stored result of an earlier check, or that runs no check, plays at once either way.
 	 *
-	 * With `first-run`, the game calibrates at its first run on a device, before play and for 10
+	 * With `first-run`, the game calibrates at its first run on a device, before play and for 5
 	 * seconds at most. It starts at the device's preset and goes up one preset at a time while each
-	 * holds the target, up to High, or Medium where the GPU path allows no more. The result holds
-	 * for good, until the player picks a preset through `quality.setPreset` in the sketch.
+	 * holds the target, up to High, or Medium where the GPU path allows no more. While the scene
+	 * loads, the engine builds the pipelines of those heavier presets, so a switch during the
+	 * calibration waits for none. The result holds for good, until the player picks a preset
+	 * through `quality.setPreset` in the sketch.
 	 * `onProgress` reports the `calibration` stage, and `calibrationScreen` turns the engine's own
 	 * screen off. Another value fails with E1213. The `?preset-check=` switch wins over it.
 	 */
@@ -286,9 +291,11 @@ export interface EngineOptions {
 	/**
 	 * The name under which the engine keeps what belongs to the game and its player in this browser:
 	 * the preset that the player picked and the result of the first run's calibration. Without it,
-	 * the page's address is the name with `presetCheck: 'first-run'`, and the sketch's address
-	 * otherwise, which a new build can change. Give a fixed name, such as `my-game`, to keep both
-	 * through every release and at every address, and to tell two games of one page apart.
+	 * a start that calibrates, as on a phone or a tablet, takes the page's address without its query
+	 * and its fragment, and other starts take the sketch's address, which a new build can change.
+	 * Give a fixed name, such as `my-game`, to keep both through every release and at every
+	 * address. A page that shows several games at one address, such as a gallery that names each
+	 * game in its query, gives each game a name of its own, or every game shares one result.
 	 */
 	storageKey?: string;
 	/**
@@ -892,6 +899,14 @@ export interface EngineMode {
 	 * its own check goes on from there, with the earlier rounds first.
 	 */
 	presetCheck: PresetCheck | null;
+	/**
+	 * How this start measures its preset: `first-run` for a calibration, the check's own timing for
+	 * a check, or null where it measures nothing, as with a stored result, a preset that the page, a
+	 * switch or the player names, or hold mode. It keeps its value once the measurement ends. A
+	 * loading screen that gives up on a scene after a fixed time reads it, because a calibration
+	 * holds the settled signal until it ends.
+	 */
+	presetCheckTiming: PresetCheckTiming | null;
 	/**
 	 * The starts of this sketch before this one that crashed the tab, one after another, as the
 	 * engine's note in `localStorage` records them. After one, the engine starts a preset lower, and
@@ -2843,7 +2858,9 @@ async function startEngine(
 	const optionTarget = targetFpsOption(options.targetFps);
 	const maxTarget = maxTargetFps(switches.targetFps ?? optionTarget, switches.fps);
 	const optionCheck = presetCheckOption(options.presetCheck);
-	const checkTiming = switches.presetCheck ?? optionCheck ?? 'during-play';
+	const hints = readDeviceHints();
+	const kind = deviceKind(hints);
+	const checkTiming = switches.presetCheck ?? optionCheck ?? presetCheckDefault(kind);
 	/** True where the engine or the visitor chooses the preset, and not the page, a switch or a hold. */
 	const choiceAllowed =
 		optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
@@ -2880,7 +2897,7 @@ async function startEngine(
 	checkSettings('createEngine()', pageSettings);
 	const presetRequest: PresetRequest = {
 		wanted: switches.preset ?? optionPreset,
-		hints: readDeviceHints(),
+		hints,
 		crashedStarts: history.crashed,
 	};
 	/**
@@ -2888,10 +2905,7 @@ async function startEngine(
 	 * phone or a tablet, which is likeliest to lose its GPU, unless the page's option says
 	 * otherwise (D-164).
 	 */
-	const keepTextureCopies = keepTextureCopiesOption(
-		options.keepTextureCopies,
-		deviceKind(presetRequest.hints) !== 'desktop',
-	);
+	const keepTextureCopies = keepTextureCopiesOption(options.keepTextureCopies, kind !== 'desktop');
 	const maximumMiB = memoryMaximumMiB(
 		options.memory?.maximumMiB,
 		switches.memoryMiB,
@@ -3946,7 +3960,7 @@ async function startEngine(
 		// the result's.
 		const firstRunParts = firstRun && (await abortable(firstRun, signal));
 		// The preset at which the game seems to have died in this tab, which takes its note out.
-		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
+		const died = firstRunParts?.takePlayEnd(gameKey, kind !== 'desktop');
 		if (firstRunParts) {
 			const store = new firstRunParts.CalibrationStore(gameKey, {
 				highest: withinTier('ultra', tier),
@@ -4007,7 +4021,6 @@ async function startEngine(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
-		const kind = deviceKind(presetRequest.hints);
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
 		const gpuOcclusion =
@@ -4071,6 +4084,7 @@ async function startEngine(
 			hold: hold ?? null,
 			preset,
 			presetCheck: storedCheck ?? calibrated?.check ?? null,
+			presetCheckTiming: quality.check ?? null,
 			crashedStarts: history.crashed,
 			webgpuRefusal: tier === 'webgl2' ? (refusal ?? null) : null,
 			memoryMaximumMiB: threaded ? maximumMiB : null,

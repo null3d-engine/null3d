@@ -187,6 +187,9 @@ class WebGL2SceneRenderer implements Renderer {
 			device.multiDraw,
 		);
 		this.slots = new Int32Array(control);
+		// The calibration builds the heavier presets' programs ahead only where they compile in the
+		// background.
+		Atomics.store(this.slots, Slot.WebglParallel, this.backend.parallelCompile ? 1 : 0);
 		this.backend.moreShaders = shaders;
 		const reports = new GpuReports(gpuError);
 		this.backend.refused = (pipeline, reason) =>
@@ -215,10 +218,9 @@ class WebGL2SceneRenderer implements Renderer {
 		try {
 			const ready = this.frames.prepare(frame);
 			if (DEV) {
-				// The development probe of the two-step pass reads what this path knew at the frame:
-				// how many programs may still compile, and whether the context has the extension.
+				// The development probe of the two-step pass reads how many programs may still compile at
+				// the frame.
 				Atomics.store(this.slots, Slot.WebglCompiling, this.backend.compilingCount);
-				Atomics.store(this.slots, Slot.WebglParallel, this.backend.parallelCompile ? 1 : 0);
 			}
 			return ready;
 		} catch (error) {
