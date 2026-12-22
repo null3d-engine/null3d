@@ -988,6 +988,17 @@ export default data;
 		expect(unsupportedApi('const { document } = globalThis;')).toBe('document');
 		expect(unsupportedApi('globalThis.console.log("document")')).toBeUndefined();
 		expect(unsupportedApi('self.postMessage(1)')).toBeUndefined();
+		expect(
+			unsupportedApi(
+				'interface A { window(batch: number): void; caches: string }\ntype B = { document: number }; type C = typeof localStorage;',
+			),
+		).toBeUndefined();
+		expect(unsupportedApi('const visited = (window as any).flag;')).toBe('window');
+		expect(
+			unsupportedApi(
+				'function window(x: number): number { return x; }\nexport const y = window(1);\nconst self = { flag: true };\nexport const z = self.flag;',
+			),
+		).toBeUndefined();
 	});
 
 	it('accepts project strings that name unsupported APIs and stops on real uses', async () => {
