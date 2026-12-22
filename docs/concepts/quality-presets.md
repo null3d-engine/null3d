@@ -333,6 +333,8 @@ The presets do not cap the count of point and spot lights. The camera lists up t
 
 The pixel ratio cap is the cheapest large saving on phones. The GPU fills each device pixel, and a screen's device pixels grow with the square of its ratio. So a ratio of 3 fills 2.25 times the pixels of a ratio of 2. The `maxPixelRatio` option of `createEngine` replaces the preset's cap, and `quality.set({ maxPixelRatio })` changes it during play.
 
+A cap below the preset's own also [stops the render scale](#a-floor-in-css-pixels) at 1 device pixel for each CSS pixel.
+
 ### Shadow memory
 
 The shadow settings set the GPU memory that shadows take. The shadow map stores 2 bytes per texel. The atlas stores 4: the tiles of spot and point lights, and the sun's hero tile. The table gives the memory with every tile in use.
@@ -540,7 +542,9 @@ export default defineSketch(({ quality, page }) => {
 });
 ```
 
-A `minRenderScale` of 1 keeps the whole canvas. Hold mode draws at `maxRenderScale`, so tests draw the same image on every run. Below a scale of 1, the final pass runs in two steps. [The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale) gives both steps, the effect of `sharpen` and the two costs that a lowest scale of 1 avoids.
+A `minRenderScale` of 1 keeps the whole canvas. [A floor in CSS pixels](#a-floor-in-css-pixels) follows the pixel ratio of each device instead.
+
+Hold mode draws at `maxRenderScale`, so tests draw the same image on every run. Below a scale of 1, the final pass runs in two steps. [The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale) gives both steps, the effect of `sharpen` and the two costs that a lowest scale of 1 avoids.
 
 <details>
 <summary>Technical details: the 8-bit GPU paths</summary>
@@ -548,6 +552,48 @@ A `minRenderScale` of 1 keeps the whole canvas. Hold mode draws at `maxRenderSca
 Some GPU paths draw the scene's color in 8 bits: WebGPU's compatibility mode, and WebGL2 devices that cannot draw multisampled float targets. There, with MSAA, a lowest scale below 1 adds the final pass, which copies the image to the canvas. At a lowest scale of 1, the scene's render pass writes straight to the canvas.
 
 </details>
+
+### A floor in CSS pixels
+
+The render scale is a part of the canvas, and the canvas already has fewer pixels where the pixel ratio is capped. The two multiply. A phone at a cap of 1 and a scale of 0.5 draws one device pixel for each two CSS pixels in each direction.
+
+The `minPixelRatio` setting is a floor for the product of the two: the fewest device pixels per CSS pixel that the scene draws at. The engine works out the render scale for it from the canvas's pixel ratio. It does so again when a resize, a zoom or another display changes that ratio:
+
+| Pixel ratio of the canvas | Lowest scale with `minPixelRatio: 1` |
+| --- | --- |
+| 1 | 1, the whole canvas |
+| 1.5 | 0.667 |
+| 2 | 0.5 |
+| 3 | 0.334 |
+
+```ts
+const engine = await createEngine({ canvas, sketch, minPixelRatio: 1 });
+```
+
+`quality.set({ minPixelRatio })` changes the floor during play. The higher of this floor and `minRenderScale` holds, up to `maxRenderScale`. The floor also holds in the [lowest quality tier](#the-lowest-quality-tier), whose own floor is lower.
+
+A page that sets no floor gets one only where it caps the pixel ratio below the preset's cap. That page chose fewer pixels already, so its floor is 1, or the cap where the cap is below 1. Every other page gets no floor. `minPixelRatio: 0` takes the default away, and so does a `minRenderScale` that the sketch sets itself.
+
+A floor costs frame rate on a phone that cannot hold the target. There the governor still lowers the sketch's budgets, the shadows and the effects, but it takes no more pixels away. Where the floor is the whole canvas, the governor does not enter the lowest quality tier at all.
+
+Two starts ignore the floor, because the next step down is a game that ends. They are a start after two crashes of the tab, and a start after a [lost GPU](../guides/loading-screens.md#when-the-gpu-goes-away). The floor holds again once the governor leaves the tier.
+
+### Thin geometry at a low render scale
+
+Stair treads, roof edges, railings, fence pickets and wires are often about a pixel wide on a phone. At a low render scale they become thinner than a pixel of the scene. A pixel then takes a line's color or misses it, so the line breaks into dashes and stripes. The breaks crawl along the line while the camera moves.
+
+![The same fences and power wires three times. At a third of the scale, the wires are dots and the wire fence is broken bars. At the whole canvas with FXAA, the wires are dashes. With MSAA they are whole.](../images/concepts/quality-presets/thin-geometry.webp)
+
+One view at one device pixel per CSS pixel: a third of the render scale with FXAA, the whole canvas with FXAA, and the whole canvas with MSAA.
+
+Two settings prevent it:
+
+- **`minPixelRatio: 1`** keeps enough pixels for a line that is one CSS pixel wide. Without it, no anti-aliasing brings the line back.
+- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed.
+
+A line can also be a part of a texture, such as the boards of a far fence. Its mipmaps then blend it away smoothly at every scale. A [level of detail](lod.md) that leaves out the thinnest parts at a distance does the same for meshes.
+
+`?min-ratio=1`, `?aa=msaa` and `?tier=lowest` try these settings on a phone without a code change ([Common switches](../guides/testing.md#common-switches)). On the page, [`engine.quality`](../api/engine.md#what-the-engine-reports) says what the frames draw with.
 
 ## The frame-budget governor
 
@@ -615,9 +661,11 @@ Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for the phones, tablets and other devices that cannot hold the target at their preset's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
-The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
+The tier cuts the render scale's floor to one third of the canvas's width and height, on phones too. At a pixel ratio of 1.5, the scene then has half a device pixel per CSS pixel, and [thin geometry breaks up](#thin-geometry-at-a-low-render-scale). A [`minPixelRatio`](#a-floor-in-css-pixels) stops the scale earlier.
+
+The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 
 The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
@@ -641,7 +689,7 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 A lost GPU can start the tier too, on every device. The engine then begins again in the tier when the pictures before the loss had held for less than a minute, or when the losses repeat. It goes below a fixed preset and below `lowestTier: false`, because the other way is the end of the game. It leaves the tier as described above, and stores nothing. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) has the rules.
 
-`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
+`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, or at the scale of its `minPixelRatio`, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 
@@ -659,5 +707,5 @@ A setting that names a `governor` follows that share: a count shrinks with it, a
 - [Loading screens and warm-up](../guides/loading-screens.md): the preset check during loading, and a preset change behind a loading screen.
 - [Phones and tablets](../guides/phones.md): pixel ratios, memory and testing on real devices.
 - [GPU tiers and backends](backends.md): how the engine picks the GPU path.
-- [Page API: createEngine](../api/engine.md): the `preset`, `maxPixelRatio` and `memory` options, and `engine.mode`.
+- [Page API: createEngine](../api/engine.md): the `preset`, `maxPixelRatio`, `minPixelRatio` and `memory` options, `engine.mode` and `engine.quality`.
 - [The Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway): a demo that runs each preset on a real scene.

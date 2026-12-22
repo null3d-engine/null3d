@@ -362,6 +362,16 @@ export class Governor {
 	/** The render scale's range while the tier is off, which its exit gives back, in thousandths. */
 	private lowestLow = FULL_SCALE;
 	private lowestHigh = FULL_SCALE;
+	/** The render scale's range before the pixel floor, in thousandths. */
+	private rangeLow = FULL_SCALE;
+	private rangeHigh = FULL_SCALE;
+	/**
+	 * The scale in thousandths at which the scene draws the fewest device pixels per CSS pixel that
+	 * the settings allow, or 0 for no such floor.
+	 */
+	private pixelFloor = 0;
+	/** True when the pixel floor also wins over the highest scale of the lowest quality tier. */
+	private floorOverTier = true;
 	/** The time before which no entry into the tier follows an exit, in whole ms, or -1. */
 	private lowestWait = -1;
 	/** True when the page started in the tier, which the governor's own switch does not end. */
@@ -434,13 +444,41 @@ export class Governor {
 			if (high !== LOWEST_FLOOR) this.lowestHigh = high;
 			if (!ownFloor) floor = Math.min(low, LOWEST_FLOOR);
 		}
-		if (floor !== this.low || high !== this.high) {
+		this.rangeLow = floor;
+		this.rangeHigh = high;
+		this.takeNewRange();
+	}
+
+	/**
+	 * Sets the floor that keeps the scene's device pixels per CSS pixel: a render scale in
+	 * thousandths, or 0 for none. It holds in every tier, up to the highest scale of the range. With
+	 * `overTier`, it also raises the highest scale of a start in the lowest quality tier. Without it,
+	 * that tier's scale stays, as after a lost GPU, which needs the smaller picture.
+	 */
+	setPixelFloor(floor: number, overTier: boolean): void {
+		if (floor === this.pixelFloor && overTier === this.floorOverTier) return;
+		this.pixelFloor = floor;
+		this.floorOverTier = overTier;
+		this.takeNewRange();
+	}
+
+	/** Applies the pixel floor to the range, and forgets the trials when the range moved. */
+	private takeNewRange(): void {
+		const { low, high } = this;
+		this.applyRange();
+		if (this.low !== low || this.high !== high) {
 			this.forgetTrials();
 			this.floorWindows = 0;
 		}
-		this.low = floor;
-		this.high = high;
-		this.scale = this.on ? Math.min(high, Math.max(floor, this.scale)) : high;
+		if (!this.on) this.scale = this.high;
+	}
+
+	/** Works out the range that frames draw in from the pixel floor, and brings the scale into it. */
+	private applyRange(): void {
+		const { pixelFloor, rangeHigh } = this;
+		this.high = this.lowest && this.floorOverTier ? Math.max(rangeHigh, pixelFloor) : rangeHigh;
+		this.low = Math.min(this.high, Math.max(this.rangeLow, pixelFloor));
+		this.scale = Math.min(this.high, Math.max(this.low, this.scale));
 	}
 
 	/**
@@ -459,7 +497,8 @@ export class Governor {
 		this.lowest = true;
 		this.lowestLow = restoreLow;
 		this.lowestHigh = restoreHigh;
-		this.low = Math.min(this.low, LOWEST_FLOOR);
+		this.rangeLow = Math.min(this.rangeLow, LOWEST_FLOOR);
+		this.applyRange();
 		this.tierChanges++;
 	}
 
@@ -809,9 +848,10 @@ export class Governor {
 	private enterLowest(now: number): void {
 		const { state } = this;
 		this.lowest = true;
-		this.lowestLow = this.low;
-		this.lowestHigh = this.high;
-		this.low = Math.min(this.low, LOWEST_FLOOR);
+		this.lowestLow = this.rangeLow;
+		this.lowestHigh = this.rangeHigh;
+		this.rangeLow = Math.min(this.rangeLow, LOWEST_FLOOR);
+		this.applyRange();
 		this.floorWindows = 0;
 		this.tierChanges++;
 		state[LOWERED_AT] = now;
@@ -830,9 +870,9 @@ export class Governor {
 		const { state } = this;
 		this.lowest = false;
 		this.pinned = false;
-		this.low = this.lowestLow;
-		this.high = this.lowestHigh;
-		this.scale = Math.min(this.high, Math.max(this.low, this.scale));
+		this.rangeLow = this.lowestLow;
+		this.rangeHigh = this.lowestHigh;
+		this.applyRange();
 		this.lowestWait = now + RAISE_AFTER_MS;
 		this.floorWindows = 0;
 		state[LOWERED_TIER] = 0;
@@ -854,9 +894,9 @@ export class Governor {
 		floorAfter[level] = Math.min(LONGEST_RAISE_AFTER_MS, wait * 2);
 		this.lowest = false;
 		this.pinned = false;
-		this.low = this.lowestLow;
-		this.high = this.lowestHigh;
-		this.scale = Math.min(this.high, Math.max(this.low, this.scale));
+		this.rangeLow = this.lowestLow;
+		this.rangeHigh = this.lowestHigh;
+		this.applyRange();
 		this.lowestWait = now + RAISE_AFTER_MS;
 		this.floorWindows = 0;
 		state[LOWERED_AT] = -1;
@@ -869,9 +909,9 @@ export class Governor {
 	private leaveLowest(): void {
 		this.lowest = false;
 		this.pinned = false;
-		this.low = this.lowestLow;
-		this.high = this.lowestHigh;
-		this.scale = Math.min(this.high, Math.max(this.low, this.scale));
+		this.rangeLow = this.lowestLow;
+		this.rangeHigh = this.lowestHigh;
+		this.applyRange();
 		this.floorWindows = 0;
 		this.tierChanges++;
 	}

@@ -62,6 +62,14 @@ interface QualityResult {
 		memoryMaximumMiB: number | null;
 		keepTextureCopies: boolean;
 	};
+	/** What the page reads in `engine.quality` as the page ends. */
+	quality: {
+		preset: QualityPreset;
+		antialias: QualitySettings['antialias'];
+		pixelRatio: number;
+		renderScale: number;
+		lowestTier: boolean;
+	};
 	/** What the preset check had measured when createEngine resolved. */
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
@@ -668,7 +676,11 @@ for (const mode of ENGINE_MODES) {
 			page,
 			`gpu=webgpu&preset=high&set=${JSON.stringify({ maxPixelRatio: 1.25 })}&${mode.query}`,
 		);
-		expect(result.changed?.settings).toEqual({ ...presetSettings('high'), maxPixelRatio: 1.25 });
+		expect(result.changed?.settings).toEqual({
+			...presetSettings('high'),
+			maxPixelRatio: 1.25,
+			minPixelRatio: 1,
+		});
 		expect(result.refused).toBeUndefined();
 	});
 }
@@ -687,6 +699,29 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 			...changes,
 		});
 		expect(result.changed?.core).toEqual({ uploadBudget: 1024 * 1024, maxAnisotropy: 2 });
+	});
+}
+
+for (const gpu of ['webgpu', 'webgl2'] as const) {
+	test(`the page reads what the frames draw with, and ?aa= and ?min-ratio= change it on ${gpu}`, async ({
+		page,
+	}) => {
+		const query = `gpu=${gpu}&preset=low&tier=lowest`;
+		const { quality } = await openQuality(page, query);
+		expect(quality).toEqual({
+			preset: 'low',
+			antialias: 'fxaa',
+			pixelRatio: 1,
+			renderScale: 0.333,
+			lowestTier: true,
+		});
+		const held = await openQuality(page, `${query}&aa=msaa&min-ratio=1`);
+		expect(held.quality).toEqual({
+			...quality,
+			antialias: 'msaa',
+			renderScale: 1,
+		});
+		expect(held.sketch.settings.minPixelRatio).toBe(1);
 	});
 }
 
@@ -715,7 +750,7 @@ test('a sketch that changes a setting the engine does not take gets E1213', asyn
 	// is thrown; the hint is not what this test checks.
 	const refused = (result.refused ?? '').replace(/ See https:\/\/\S+$/, '');
 	expect(refused).toContain(
-		'E1213: quality.set() got "shadows", which is not a setting it takes. It takes maxPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+		'E1213: quality.set() got "shadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 	);
 });
 

@@ -51,6 +51,12 @@ const ANTIALIAS_CODES: Record<AntialiasMode, number> = {
 	msaa: C.ANTIALIAS_MSAA,
 };
 
+/** The anti-aliasing mode of the core's `code`. */
+export function antialiasMode(code: number): AntialiasMode {
+	if (code === C.ANTIALIAS_MSAA) return 'msaa';
+	return code === C.ANTIALIAS_FXAA ? 'fxaa' : 'none';
+}
+
 /** The core's code of each way that a prepass starts its stand-in color, and the default. */
 const PREPASS_COLOR_CODES: Record<PrepassColor, number> = {
 	load: C.PREPASS_COLOR_LOAD,

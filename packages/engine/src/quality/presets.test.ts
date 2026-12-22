@@ -22,6 +22,7 @@ import {
 	presetValue,
 	QUALITY_PRESETS,
 	QUALITY_SETTINGS,
+	type QualityPreset,
 	type QualitySettingName,
 	type QualitySettings,
 	type Setting,
@@ -121,6 +122,7 @@ describe('the preset table', () => {
 		for (const name of Object.keys(PLANNED_SETTINGS)) expect(name in QUALITY_SETTINGS).toBe(false);
 		expect(ROWS.filter((row) => row.built).map((row) => row.name)).toEqual([
 			'maxPixelRatio',
+			'minPixelRatio',
 			'minRenderScale',
 			'maxRenderScale',
 			'antialias',
@@ -187,6 +189,7 @@ describe('the preset table', () => {
 		expect(sameNames).toBe(true);
 		expect(SKETCH_SETTINGS).toEqual([
 			'maxPixelRatio',
+			'minPixelRatio',
 			'minRenderScale',
 			'maxRenderScale',
 			'maxAnisotropy',
@@ -238,6 +241,7 @@ describe('the preset table', () => {
 		]);
 		expect(LIVE_SETTINGS).toEqual([
 			'maxPixelRatio',
+			'minPixelRatio',
 			'minRenderScale',
 			'maxRenderScale',
 			'maxAnisotropy',
@@ -321,6 +325,7 @@ describe('presetSettings', () => {
 		};
 		expect(presetSettings('low')).toEqual({
 			maxPixelRatio: 1.5,
+			minPixelRatio: 0,
 			minRenderScale: 0.5,
 			...full,
 			bloomSize: 64,
@@ -366,6 +371,7 @@ describe('presetSettings', () => {
 		});
 		expect(presetSettings('medium')).toEqual({
 			maxPixelRatio: 2,
+			minPixelRatio: 0,
 			minRenderScale: 0.6,
 			...full,
 			bloomSize: 512,
@@ -411,6 +417,7 @@ describe('presetSettings', () => {
 		});
 		expect(presetSettings('high')).toEqual({
 			maxPixelRatio: 2,
+			minPixelRatio: 0,
 			minRenderScale: 0.75,
 			...full,
 			bloomSize: 512,
@@ -456,6 +463,7 @@ describe('presetSettings', () => {
 		});
 		expect(presetSettings('ultra')).toEqual({
 			maxPixelRatio: Number.POSITIVE_INFINITY,
+			minPixelRatio: 0,
 			minRenderScale: 1,
 			...full,
 			bloomSize: 512,
@@ -499,6 +507,22 @@ describe('presetSettings', () => {
 			lightFit: true,
 			morphTargets: 64,
 		});
+	});
+
+	it('floors a scene at one device pixel per CSS pixel where the page caps the ratio below the preset', () => {
+		const floor = (preset: QualityPreset, options: Partial<QualitySettings>) =>
+			presetSettings(preset, options).minPixelRatio;
+		expect(floor('low', { maxPixelRatio: 1 })).toBe(1);
+		expect(floor('medium', { maxPixelRatio: 1.5 })).toBe(1);
+		// A cap below one keeps the canvas that the page asked for.
+		expect(floor('low', { maxPixelRatio: 0.75 })).toBe(0.75);
+		// A cap at the preset's own value or above it takes no pixels that the preset gives.
+		expect(floor('low', { maxPixelRatio: 1.5 })).toBe(0);
+		expect(floor('low', { maxPixelRatio: 2 })).toBe(0);
+		expect(floor('low', {})).toBe(0);
+		// The page's own floor wins, and 0 takes the default off.
+		expect(floor('low', { maxPixelRatio: 1, minPixelRatio: 0 })).toBe(0);
+		expect(floor('low', { minPixelRatio: 1.25 })).toBe(1.25);
 	});
 
 	it("takes the page's option over the preset's value", () => {
@@ -579,7 +603,7 @@ describe('checkSettings', () => {
 		expect(() =>
 			checkSettings('quality.set()', { sunShadows: { cascades: 2 } }, LIVE_SETTINGS),
 		).toThrow(
-			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 		);
 		// A setting whose feature is not built yet, and one that is fixed before the engine loads.
 		expect(() => checkSettings('quality.set()', { shadowCascades: 2 }, LIVE_SETTINGS)).toThrow(

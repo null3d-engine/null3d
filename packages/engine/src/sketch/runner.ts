@@ -58,7 +58,7 @@ import {
 	materialTableWarning,
 	type SceneOutput,
 } from '../page/limits';
-import { FULL_SCALE, thousandths } from '../quality/budget';
+import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
@@ -994,6 +994,11 @@ export class SketchRunner {
 	private tierRestore: Partial<QualitySettings> | undefined;
 	/** The `Slot.LossLevel` that a GPU loss put the level at, or 0 while no loss holds it down. */
 	private lossLevel = 0;
+	/**
+	 * True while the page's start in the lowest quality tier after crashes lasts, whose small picture
+	 * the settings' pixel floor does not raise.
+	 */
+	private crashTier = false;
 	/** The GPU epoch whose start level the sketch has taken. */
 	private levelEpoch = 0;
 	/** The budgets' count of changes when the governor last took the steps that they allow. */
@@ -1049,6 +1054,8 @@ export class SketchRunner {
 	private fogSetting = 0;
 	/** The render scale in thousandths where the governor does not move it: the highest. */
 	private heldScale = FULL_SCALE;
+	/** Whether the core knows that the scale can drop below the whole canvas, once it was told. */
+	private scales: boolean | undefined;
 	/** The sketch's debug drawing, in development builds only, which is also its `ctx.debug`. */
 	private readonly debugDraw: DebugDraw | undefined;
 	/**
@@ -1319,6 +1326,7 @@ export class SketchRunner {
 				thousandths(presetValue('minRenderScale', preset, path)),
 				thousandths(presetValue('maxRenderScale', preset, path)),
 			);
+			this.crashTier = sketch.quality.afterCrashes === true;
 			this.tierRestore = tierRestoreSettings(presetSettings(preset, {}, path));
 			this.tierChanges = this.governor.tierChanges;
 		}
@@ -2698,6 +2706,7 @@ export class SketchRunner {
 		viewport.pixelRatio = slotFloats[Slot.PixelRatio] as number;
 		this.core.callValues()[0] = viewport.pixelRatio;
 		this.sketch.glue.setPixelRatio();
+		this.applyRenderRange(this.quality.settings);
 	}
 
 	/**
@@ -2936,13 +2945,15 @@ export class SketchRunner {
 	private applyFrameSettings(settings: QualitySettings): void {
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
-		const low = thousandths(settings.minRenderScale);
-		const high = thousandths(settings.maxRenderScale);
-		this.heldScale = high;
 		const { governor } = this;
 		governor.setOn(settings.governor);
 		governor.setLevelSteps(settings.governorLevels);
-		governor.setRange(low, high, this.quality.owns('minRenderScale'));
+		governor.setRange(
+			thousandths(settings.minRenderScale),
+			thousandths(settings.maxRenderScale),
+			this.quality.owns('minRenderScale'),
+		);
+		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.lodThreshold = settings.lodThreshold;
@@ -2965,7 +2976,6 @@ export class SketchRunner {
 		this.stepChanges = governor.stepChanges;
 		const { glue } = this.sketch;
 		if (
-			glue.setRenderScaling((settings.governor ? low : high) < FULL_SCALE) !== 0 ||
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
 			this.setShadowQuality() !== 0 ||
 			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
@@ -2991,6 +3001,26 @@ export class SketchRunner {
 			glue.setSoftParticles(settings.softParticles) !== 0
 		)
 			this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/**
+	 * Holds the render scale at the settings' fewest device pixels per CSS pixel, for the canvas's
+	 * pixel ratio now, and tells the core whether the scale can drop below the whole canvas. A start
+	 * after crashes and a lost GPU need the smaller picture, so there the floor does not raise the
+	 * lowest quality tier's scale.
+	 */
+	private applyRenderRange(settings: QualitySettings): void {
+		const { governor } = this;
+		const { glue } = this.sketch;
+		governor.setPixelFloor(
+			pixelFloorScale(settings.minPixelRatio, this.viewport.pixelRatio),
+			!this.crashTier && this.lossLevel === 0,
+		);
+		this.heldScale = governor.high;
+		const scales = (settings.governor ? governor.low : governor.high) < FULL_SCALE;
+		if (scales === this.scales) return;
+		this.scales = scales;
+		if (glue.setRenderScaling(scales) !== 0) this.report(coreFailure(glue, 'quality.set'));
 	}
 
 	/**
@@ -3142,6 +3172,7 @@ export class SketchRunner {
 		} else if (this.tierRestore) {
 			const restore = { ...this.tierRestore };
 			this.tierRestore = undefined;
+			this.crashTier = false;
 			if (lossLevel !== 0) {
 				this.lossLevel = 0;
 				// The thread that draws judges a loss soon after this raise by it.
@@ -3966,6 +3997,8 @@ export class SketchRunner {
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
 		Atomics.store(slots, Slot.RenderScale, scale);
+		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
+		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
 		// Input names frames in the engine's count, so each frame of the setup and of the preset
 		// check keeps its own camera: a click can come while any of them is on screen.
 		this.context.scene.keepFrameCamera(frame, width, height);

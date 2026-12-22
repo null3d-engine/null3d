@@ -40,6 +40,7 @@ const engine = await createEngine({
   calibrationScreen: true,   // the default: the engine's small card during that calibration; false when the game draws its own from onProgress's 'calibration' stage
   storageKey: 'my-game',     // the name of the player's pick and the calibration's result in localStorage; default the page's address with 'first-run', else the sketch's address, which a new build can change
   maxPixelRatio: 2,      // cap for devicePixelRatio in place of the preset's cap
+  minPixelRatio: 1,      // fewest device pixels per CSS pixel that the scene draws at: a floor for the render scale that follows the pixel ratio; default 1 where maxPixelRatio is below the preset's cap, else none; 0 takes it away
   antialias: 'msaa',     // 'msaa' | 'fxaa' | 'none' in place of the preset's mode (FXAA on Low, MSAA above; FXAA at every preset on a phone or tablet without transient attachments)
   depthPrepass: false,   // true draws opaque depth first, so each pixel shades once; presets: on for WebGL2, off for WebGPU
   gpuOcclusion: false,   // false keeps the GPU from skipping what large opaque objects hide (WebGPU only); on at High and Ultra on desktops
@@ -92,6 +93,7 @@ engine.setPaused(true);                  // the first step after resuming counts
 await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
 engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
 engine.mode;          // { build, latency, sketchThread, renderThread, jobWorkers, hold, preset, presetCheck, crashedStarts, memoryMaximumMiB, renderFallback, keepTextureCopies }
+engine.quality;       // how the newest frame drew: { preset, antialias, pixelRatio, renderScale, lowestTier }; a new snapshot at each read
 const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity, textures.residentBytes of textures.budgetBytes
 //   metrics.updatedFps: frames per second whose scene update ran to its end; metrics.updateErrors: frames whose update threw
 engine.stats(true);                               // the stats overlay on or off from the page, or options; the sketch's debug.stats shares it
@@ -811,6 +813,7 @@ quality.settings.maxPixelRatio;         // the settings in use
 quality.set({ maxPixelRatio: 1.5 });    // from the next frame; E1213 for another setting or value
 quality.renderScale;                    // the part of the canvas's width and height the scene draws at now
 quality.set({ minRenderScale: 0.5, maxRenderScale: 1 });  // the range dynamic resolution moves in; 1 and 1 turn it off
+quality.set({ minPixelRatio: 1 });      // stops the scale at 1 device pixel per CSS pixel, in the lowest tier too, on every device
 quality.set({ maxAnisotropy: 4, uploadBytesPerFrame: 2 * 1024 * 1024 });  // texture sampling cap, upload bytes per frame
 quality.settings.antialias;             // 'msaa' | 'fxaa' | 'none', changes only with the preset; createEngine's option fixes it for every preset
 quality.settings.depthPrepass;          // true when opaque depth draws first; changes during play
@@ -822,7 +825,7 @@ quality.set({ shadowCascadeBlend: 0.2 });  // blend each cascade into the next o
 quality.set({ lodThreshold: 1, lodShadowThreshold: 1, cardThinning: 12, lodFade: true });  // levels of detail: pixels, shadow map texels, leaf card pixels where thinning starts (0 off), distance band fades
 quality.governor.steps;                 // the governor's steps past the render scale; onChange runs after each
 quality.governor.farCascadeInterval;    // the shadow settings drawn now, which the governor may lower
-quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third, and bloom off; the sun's shadows stay on
+quality.governor.lowest;                // true in the lowest tier: the render scale's floor at a third (or at minPixelRatio's scale), and bloom off; the sun's shadows stay on
 quality.set({ governor: true });        // the governor on every device; by default phones and tablets run it, desktops do not
 quality.set({ governor: false });       // no governor: maxRenderScale, full budgets, and the shadow settings as set
 quality.settings.shadowCascades;        // cascades of lights that name none; changes only with the preset, as shadowMapSize does

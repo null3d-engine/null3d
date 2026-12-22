@@ -93,7 +93,7 @@ The first step tone maps the image at the render size into an 8-bit target. The 
 
 The two steps also draw at the whole canvas's scale while the sketch sets `sharpen`, since the sharpening reads display color. Without it, one pass does the work there, as the sections below describe.
 
-Two costs come with the split. Both go away while the render scale cannot drop, as on desktops by default. `quality.set({ minRenderScale: 1 })` keeps it there on phones and tablets:
+Two costs come with the split. Both go away while the render scale cannot drop, as on desktops by default. `quality.set({ minRenderScale: 1 })` keeps it there on phones and tablets, and so does a [`minPixelRatio`](quality-presets.md#a-floor-in-css-pixels) as high as the canvas's pixel ratio:
 
 - While the scale can drop, the frame holds an extra 8-bit target the size of the canvas: 4 bytes for each canvas pixel, about 33 MB at 3840 x 2160. A frame at the whole canvas's scale does not draw into it.
 - While the scale can drop, the last pass of custom effects does not fold into the final pass. The engine still joins effects into fewer passes at every scale.

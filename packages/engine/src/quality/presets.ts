@@ -69,6 +69,14 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: { min: 0.5, max: Number.POSITIVE_INFINITY },
 	},
+	// The fewest device pixels per CSS pixel that the scene draws at, which holds the render scale up
+	// on a canvas of a low pixel ratio. 0 sets no floor. A page that caps the pixel ratio below the
+	// preset's cap gets a floor of 1 unless it names one (`defaultMinPixelRatio`).
+	minPixelRatio: {
+		presets: [0, 0, 0, 0],
+		changes: 'live',
+		values: { min: 0, max: Number.POSITIVE_INFINITY },
+	},
 	// The range of the render scale, the part of the canvas's width and height that the scene draws
 	// at. Dynamic resolution moves the scale within it (resolution.ts).
 	minRenderScale: {
@@ -465,6 +473,18 @@ export interface QualitySettings {
 	 * its new size within a frame or two.
 	 */
 	maxPixelRatio: number;
+	/**
+	 * The fewest device pixels per CSS pixel that the scene draws at, a number from 0 up. Where the
+	 * canvas's pixel ratio times the render scale would go below it, the render scale stops. It holds
+	 * in the lowest quality tier too, and follows the canvas's pixel ratio as the window changes
+	 * screen or zoom. It never draws more pixels than the canvas has at `maxRenderScale`. 0 sets no
+	 * floor. It changes during play.
+	 *
+	 * Every preset's value is 0. Where the page or the sketch sets `maxPixelRatio` below the
+	 * preset's value and sets no `minPixelRatio`, it is 1, or that cap where the cap is below 1. A
+	 * sketch that sets `minRenderScale` itself takes that default off.
+	 */
+	minPixelRatio: number;
 	/**
 	 * The lowest render scale: the smallest part of the canvas's width and height that the scene
 	 * draws at when frames take too long. The engine draws the scene at a render scale between this
@@ -881,6 +901,25 @@ export function presetValue<K extends QualitySettingName>(
 	return settingValue(setting, preset, tier === 'webgl2') as SettingValue<K>;
 }
 
+/** The floor of a page that caps the pixel ratio itself: one device pixel per CSS pixel. */
+const CAPPED_MIN_PIXEL_RATIO = 1;
+
+/**
+ * The `minPixelRatio` of a page or a sketch that names none, where it set the pixel ratio cap to
+ * `cap`, or to no cap of its own with undefined. A cap below the preset's has already taken the
+ * pixels that the author means to give up. A render scale on top of it would draw fewer than one
+ * device pixel per CSS pixel, where thin lines break up.
+ */
+export function defaultMinPixelRatio(
+	preset: QualityPreset,
+	cap: number | undefined,
+	tier?: Tier,
+): number {
+	return cap !== undefined && cap < presetValue('maxPixelRatio', preset, tier)
+		? Math.min(CAPPED_MIN_PIXEL_RATIO, cap)
+		: presetValue('minPixelRatio', preset, tier);
+}
+
 /**
  * The lowest quality tier's render scale floor: a third of the canvas's width and height, below
  * Low's half. The governor enters the tier when the render scale has held at the preset's floor
@@ -949,6 +988,8 @@ export function presetSettings(
 	const settings: Record<string, unknown> = {};
 	for (const name of SKETCH_SETTINGS)
 		settings[name] = (options as Record<string, unknown>)[name] ?? presetValue(name, preset, tier);
+	settings.minPixelRatio =
+		options.minPixelRatio ?? defaultMinPixelRatio(preset, options.maxPixelRatio, tier);
 	return settings as unknown as QualitySettings;
 }
 

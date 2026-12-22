@@ -48,9 +48,15 @@ The engine caps the ratio at the preset's value, which is lowest on the Low pres
 
 ## Render scale
 
-When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels.
+
+If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
 
 Text and fine lines in the scene get softer at a lower scale. On Low, the final pass still smooths edges with FXAA at the render size. It then scales the image up to the canvas with an edge-aware upscaler.
+
+Thin geometry suffers most. Stair treads, roof edges and railings break into stripes when the scene has less than one device pixel per CSS pixel. Pass `minPixelRatio: 1` to `createEngine` to stop the scale there.
+
+A page that caps `maxPixelRatio` below the preset's cap gets that floor by default. [Thin geometry at a low render scale](../concepts/quality-presets.md#thin-geometry-at-a-low-render-scale) shows the fault and the settings that prevent it.
 
 Draw your interface in HTML over the canvas, where it stays sharp. To keep the whole canvas on a device, set `quality.set({ minRenderScale: 1 })`. The savings of the pixel ratio cap and the render scale multiply. At a ratio of 1.5 and a scale of 0.5, the phone above fills 0.19 million pixels.
 
@@ -184,6 +190,7 @@ Desktop browsers that emulate a phone show neither its GPU nor its heat, so test
 - Install the root of the page's certificate on the device. Chrome keeps no file in its cache from a site whose certificate it accepted after a warning. Every load is then as slow as a first visit.
 - Check the preset that the engine chose in `engine.mode.preset`. The capability report in `engine.report` holds the facts that it chose from: `coarsePointer`, `screenMinEdge` and `deviceMemoryGB`.
 - Add `?preset=low`, `?preset=medium`, `?preset=high` or `?preset=ultra` to the page's address to test each preset on one device. The GPU path still caps the preset.
+- Add `?aa=msaa` or `?min-ratio=1` to compare the picture and the frame rate with another anti-aliasing mode or pixel floor. `engine.quality` says what the frames draw with.
 - Add `?gpu=webgl2` to test the WebGL2 path, which many phones use.
 - Start with a cool, charged device, with its battery saver off and its display at a fixed refresh rate.
 - Debug the page on the device from your computer. For Chrome on Android, turn on USB debugging on the phone, and open `chrome://inspect` in Chrome on the computer. For Safari on an iPhone or iPad, turn on Web Inspector in Safari's advanced settings on the device. Then open the device from the Develop menu of Safari on a Mac. [Debugging](debugging.md) covers the console and the engine's errors.

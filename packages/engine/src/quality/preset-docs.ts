@@ -62,6 +62,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/quality-presets.md#pixel-ratio-cap',
 		print: (value) => (value === Number.POSITIVE_INFINITY ? 'none' : String(value)),
 	},
+	minPixelRatio: {
+		label: 'Lowest pixel ratio of the scene',
+		page: 'concepts/quality-presets.md#a-floor-in-css-pixels',
+		print: (value) => (value === 0 ? 'none' : String(value)),
+	},
 	minRenderScale: {
 		label: 'Lowest render scale',
 		page: 'concepts/quality-presets.md#dynamic-resolution',

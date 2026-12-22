@@ -18,6 +18,7 @@
 // in a pass each, none joined, for pages that measure what joining saves. ?replay-delay= makes the
 // thread that draws wait before it replays each frame's list, for a test of memory that the sketch
 // thread frees while the list may still point at it. ?hold starts hold mode for image tests, ?preset= fixes the quality preset,
+// ?aa= fixes the anti-aliasing mode, ?min-ratio= sets the fewest device pixels per CSS pixel,
 // ?tier=lowest starts in the lowest quality tier, ?target-fps= sets the frame rate that the
 // engine defends, ?preset-check= says whether the preset check measures during play or before it,
 // ?bench publishes the running engine
@@ -36,7 +37,12 @@ import {
 } from '../debug/view-names';
 import { EngineError } from '../errors/engine-error';
 import { PRESET_CHECK_TIMINGS, type PresetCheckTiming, type TargetFps } from '../quality/check';
-import { QUALITY_PRESETS, QUALITY_SETTINGS, type QualityPreset } from '../quality/presets';
+import {
+	QUALITY_PRESETS,
+	QUALITY_SETTINGS,
+	type QualityPreset,
+	type QualitySettings,
+} from '../quality/presets';
 import { DEV } from '../shared/dev';
 
 export type GpuSwitch = 'auto' | 'webgpu' | 'compat' | 'webgl2';
@@ -327,6 +333,16 @@ export interface Switches {
 	 */
 	preset: QualityPreset | undefined;
 	/**
+	 * The anti-aliasing mode that ?aa= names, which wins over the page's `antialias` option, or
+	 * undefined without the switch or with another name.
+	 */
+	antialias: QualitySettings['antialias'] | undefined;
+	/**
+	 * The fewest device pixels per CSS pixel that ?min-ratio= sets, a number from 0 up, which wins
+	 * over the page's `minPixelRatio` option. Undefined without the switch or with another value.
+	 */
+	minPixelRatio: number | undefined;
+	/**
 	 * `'lowest'` when ?tier=lowest starts the page in the lowest quality tier: the render scale at
 	 * a third, bloom off, and WebGL2's depth prepass off. The tier exists for tests, devices and a
 	 * known weak class, while the governor is the default path to it. Undefined for any other name,
@@ -485,6 +501,11 @@ function statsSwitch(value: string | null): StatsRequest | undefined {
 function positive(value: string | null): number | undefined {
 	const n = Number(value);
 	return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** A finite number from 0 up, or undefined for a missing or unusable value. */
+function fromZero(value: string | null): number | undefined {
+	return value?.trim() && Number(value) === 0 ? 0 : positive(value);
 }
 
 /** A whole number from 1 to `max`, or undefined for a missing or unusable value. */
@@ -663,6 +684,8 @@ function readSwitches(params: SwitchValues): Switches {
 		queue: params.get('queue') === 'off' ? Number.POSITIVE_INFINITY : whole(params.get('queue')),
 		memoryMiB: within(whole(params.get('memory')), MEMORY_MIB.min, MEMORY_MIB.max),
 		preset: oneOf(params.get('preset'), QUALITY_PRESETS),
+		antialias: oneOf(params.get('aa'), QUALITY_SETTINGS.antialias.values),
+		minPixelRatio: fromZero(params.get('min-ratio')),
 		lowestTier: oneOf(params.get('tier'), LOWEST_TIERS),
 		hold: params.get('hold') ?? undefined,
 		replay: params.get('replay') ?? undefined,

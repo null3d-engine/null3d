@@ -287,3 +287,10 @@ export const LossLevel = 81;
  * gives them, or 0 while it has not.
  */
 export const LevelRaisedAt = 82;
+/**
+ * The anti-aliasing mode that the newest recorded frame draws with, as an `ANTIALIAS_` code of the
+ * core. It can differ from the setting, as where a device keeps multisampled targets in memory.
+ */
+export const Antialias = 83;
+/** Nonzero while the lowest quality tier applies to the newest recorded frame. */
+export const LowestTier = 84;

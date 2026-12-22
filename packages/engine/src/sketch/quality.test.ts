@@ -100,13 +100,37 @@ describe('SketchQuality', () => {
 		const { quality, applied, changes, settled } = medium();
 		await quality.set({ maxPixelRatio: 1.25 });
 		expect(quality.settings.maxPixelRatio).toBe(1.25);
-		expect(applied).toEqual([{ preset: 'medium', settings: { ...MEDIUM, maxPixelRatio: 1.25 } }]);
-		expect(changes).toEqual([['maxPixelRatio']]);
+		expect(applied).toEqual([
+			{ preset: 'medium', settings: { ...MEDIUM, maxPixelRatio: 1.25, minPixelRatio: 1 } },
+		]);
+		expect(changes).toEqual([['maxPixelRatio', 'minPixelRatio']]);
 		expect(quality.takeChange()).toBe(LIVE_CHANGE);
 		expect(quality.takeChange()).toBe(NO_CHANGE);
 		// A live change waits for no frame.
 		expect(quality.takeRestart()).toBe(false);
 		expect(settled.count).toBe(0);
+	});
+
+	it('keeps one device pixel per CSS pixel while the sketch caps the ratio, unless it sets a floor', async () => {
+		const { quality } = medium();
+		const floor = () => quality.settings.minPixelRatio;
+		quality.set({ maxPixelRatio: 1 });
+		expect(floor()).toBe(1);
+		// A higher cap gives the preset's floor back.
+		quality.set({ maxPixelRatio: 3 });
+		expect(floor()).toBe(0);
+		// The sketch's own render scale floor is the one that it wants, in the same call or later.
+		quality.set({ maxPixelRatio: 1, minRenderScale: 0.5 });
+		expect(floor()).toBe(0);
+		await quality.step(undefined, 'low');
+		expect(floor()).toBe(0);
+		// Its own pixel floor holds beside both, and through a step of the preset check.
+		quality.set({ minPixelRatio: 0.8 });
+		quality.set({ maxPixelRatio: 1.25 });
+		await quality.step(undefined, 'medium');
+		expect(floor()).toBe(0.8);
+		await quality.setPreset('medium');
+		expect(floor()).toBe(0);
 	});
 
 	it('names only the settings that took new values', () => {
@@ -289,7 +313,7 @@ describe('SketchQuality.step', () => {
 	it('keeps the settings that the sketch chose itself and those of the page', async () => {
 		const { quality, changes } = medium({
 			options: { maxPixelRatio: 1 },
-			settings: { ...MEDIUM, maxPixelRatio: 1 },
+			settings: { ...MEDIUM, maxPixelRatio: 1, minPixelRatio: 1 },
 		});
 		quality.set({ maxAnisotropy: 16 });
 		quality.own('uploadBytesPerFrame');
@@ -298,6 +322,7 @@ describe('SketchQuality.step', () => {
 		expect(quality.settings).toEqual({
 			...presetSettings('low'),
 			maxPixelRatio: 1,
+			minPixelRatio: 1,
 			maxAnisotropy: 16,
 			uploadBytesPerFrame: MEDIUM.uploadBytesPerFrame,
 			gpuOcclusion: MEDIUM.gpuOcclusion,
@@ -327,7 +352,7 @@ describe('the texture memory cap of phones and tablets', () => {
 describe('SketchQuality.setPreset', () => {
 	it("gives every setting the new preset's value, and waits for the new preset's frame", async () => {
 		const { quality, applied, changes, settled } = medium();
-		quality.set({ maxPixelRatio: 1 });
+		quality.set({ maxAnisotropy: 1 });
 		quality.takeChange();
 		await quality.setPreset('low');
 		expect(quality.preset).toBe('low');
@@ -349,7 +374,7 @@ describe('SketchQuality.setPreset', () => {
 	it("keeps the settings that the page's options give", async () => {
 		const { quality } = medium({
 			options: { maxPixelRatio: 1 },
-			settings: { ...MEDIUM, maxPixelRatio: 1 },
+			settings: { ...MEDIUM, maxPixelRatio: 1, minPixelRatio: 1 },
 		});
 		await quality.setPreset('ultra');
 		expect(quality.settings).toEqual(fromMedium('ultra', { maxPixelRatio: 1 }));
@@ -378,7 +403,7 @@ describe('SketchQuality.setPreset', () => {
 		quality.set({ maxPixelRatio: 1 });
 		await quality.setPreset('medium');
 		expect(quality.settings).toEqual(MEDIUM);
-		expect(changes.at(-1)).toEqual(['maxPixelRatio']);
+		expect(changes.at(-1)).toEqual(['maxPixelRatio', 'minPixelRatio']);
 		expect(settled.count).toBe(0);
 		expect(quality.takeRestart()).toBe(false);
 	});

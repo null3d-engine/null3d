@@ -274,7 +274,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1407](../errors/E1407.md) | The `hold` option or the `?hold=` switch gives a time that is not a number of seconds from 0 to 600. |
 | [E1415](../errors/E1415.md) | The sketch would run on the page's main thread, where another engine still runs its sketch. |
 | [E1419](../errors/E1419.md) | The canvas belongs to another engine that has not stopped, or its worker drew for an engine with other thread options. |
-| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
+| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `minPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
@@ -319,7 +319,8 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `storageKey` | The sketch's address, or the page's address with `presetCheck: 'first-run'` | The name under which the browser keeps the player's preset and the result of the first run's calibration. A new build can change the sketch's address. Give a fixed name, such as `'my-game'`, to keep both at every address |
 | `targetFps` | The display's rate, at most 60 | The frame rate that the engine defends. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number caps the target at that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
 | `maxPixelRatio` | The preset's cap | Caps the screen's pixel ratio that the engine draws at, in place of the preset's cap |
-| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier) |
+| `minPixelRatio` | 1 where `maxPixelRatio` is below the preset's cap, and no floor otherwise | The fewest device pixels per CSS pixel that the scene draws at, from 0 up. The render scale stops there: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). The `?min-ratio=` switch wins over it. |
+| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). The `?aa=` switch wins over it. |
 | `hdr` | The device's path | `false` draws the scene into 8-bit color, where each material's shader applies the output transform, instead of HDR color, which the final pass tone maps. Both paths honor a material's `toneMapped: false`, and the 8-bit path also honors it on a blended surface: [Materials that keep their display color](../concepts/color-management.md#materials-that-keep-their-display-color). The `?hdr=off` switch takes that path too. |
 | `shadowTiles`, `shadowTileSize`, `pointLightShadows` | The preset's values | The shadows of spot and point lights, in place of the preset's settings: [Shadows](../concepts/shadows.md#settings). Each is fixed while the engine runs. |
 | `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. WebGL2 and compatibility mode stop at Medium, so a page there reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
@@ -407,8 +408,20 @@ The engine holds up to 1,024 materials at once, on both GPU paths and on every d
 
 - `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, the most objects it draws and the most materials it holds. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
 - `engine.mode` gives how the engine runs on this device: its build, its threads, its quality preset and its memory maximum. [EngineMode](reference/engine.md#enginemode) lists every field. `presetCheck` is null while a check runs during play, and `engine.presetChecked` resolves when the check is done. The job workers start as the work grows ([Architecture](../concepts/architecture.md#when-the-job-workers-start)).
+- `engine.quality` gives how the engine draws now: the preset, the anti-aliasing mode, the canvas's pixel ratio, the render scale, and whether the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) applies. Each read gives a new snapshot of the newest frame. [EngineQuality](reference/engine.md#enginequality) lists every field.
 - `engine.report` holds every result of the start's tests, as plain JSON.
 - `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset. [device-hints.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/device-hints.ts) reads them.
+
+A page or a device test reads `engine.quality` to say why a picture looks as it does:
+
+```ts
+const { preset, antialias, pixelRatio, renderScale, lowestTier } = engine.quality;
+// Device pixels per CSS pixel that the scene draws at, before the final pass scales it up.
+const scenePixelRatio = pixelRatio * renderScale;
+console.log(preset, antialias, scenePixelRatio, lowestTier); // 'low', 'fxaa', 0.75, false
+```
+
+The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that [would keep MSAA's targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
 
 These values are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 

@@ -23,7 +23,7 @@
       "three": "renderer.setPixelRatio(devicePixelRatio)",
       "status": "changed",
       "target": "createEngine({ maxPixelRatio }) and the quality presets; quality.set({ maxPixelRatio }) in the sketch",
-      "notes": "The engine sizes the canvas to its CSS size times the screen's pixel ratio, up to the quality preset's cap. The option replaces the cap, and quality.set changes it during play.",
+      "notes": "The engine sizes the canvas to its CSS size times the screen's pixel ratio, up to the quality preset's cap. The option replaces the cap, and quality.set changes it during play. A cap below the preset's cap also keeps the scene at 1 device pixel per CSS pixel, unless `minPixelRatio` says otherwise.",
       "docs": "concepts/quality-presets",
       "detect": "\\.setPixelRatio\\s*\\("
     },

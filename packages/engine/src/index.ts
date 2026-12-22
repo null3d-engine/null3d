@@ -69,6 +69,7 @@ export type {
 	EngineCapabilities,
 	EngineMode,
 	EngineOptions,
+	EngineQuality,
 	RenderFallback,
 	SceneSwapOptions,
 	StartupProgress,

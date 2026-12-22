@@ -162,6 +162,7 @@ import { captureInput } from './input';
 import { lostIsolationWarning, pageIsolation } from './isolation-check';
 import { type EngineLabels, labelCapacity, labelCapacity3d, PageLabels } from './labels';
 import {
+	antialiasMode,
 	coreDevice,
 	drawPath,
 	keepTextureCopiesOption,
@@ -294,6 +295,15 @@ export interface EngineOptions {
 	 * cap. `ctx.quality.set` changes it during play.
 	 */
 	maxPixelRatio?: number;
+	/**
+	 * The fewest device pixels per CSS pixel that the scene draws at, a number from 0 up. The render
+	 * scale stops there, in the lowest quality tier too, and the engine follows the canvas's pixel
+	 * ratio as it changes. 1 keeps thin lines whole, such as stair treads and railings. 0 sets no
+	 * floor. Without it, a page that caps `maxPixelRatio` below the preset's cap gets 1, or that cap
+	 * where the cap is below 1, and any other page gets no floor. `ctx.quality.set` changes it
+	 * during play. Another value fails with E1213.
+	 */
+	minPixelRatio?: number;
 	/** Forces a GPU tier, for testing only. */
 	gpu?: 'auto' | 'webgpu' | 'webgl2';
 	/**
@@ -912,6 +922,32 @@ export interface EngineMode {
 }
 
 /**
+ * How the engine draws now, as `engine.quality` reads it for the page: a plain object that does not
+ * change after the read. It holds what the newest frame drew with, so a page or a test can tell why
+ * a picture looks as it does. The sketch changes these through `ctx.quality`.
+ *
+ * @category api/engine
+ */
+export interface EngineQuality {
+	/** The quality preset that the engine runs, as `mode.preset`. */
+	readonly preset: QualityPreset;
+	/**
+	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA.
+	 */
+	readonly antialias: 'none' | 'fxaa' | 'msaa';
+	/**
+	 * Device pixels per CSS pixel of the canvas, after the `maxPixelRatio` setting. Times
+	 * `renderScale`, it gives the device pixels per CSS pixel that the scene draws at.
+	 */
+	readonly pixelRatio: number;
+	/** The part of the canvas's width and height that the scene draws at, up to 1. */
+	readonly renderScale: number;
+	/** True while the lowest quality tier applies. */
+	readonly lowestTier: boolean;
+}
+
+/**
  * Why the engine draws on the page's thread when its options asked a worker to draw:
  * - `no-answer`: the probe worker, and a second one after it, gave no answer within their time
  *   limits. A stalled GPU call or a very busy machine causes this.
@@ -1005,6 +1041,12 @@ export interface Engine {
 	readonly report: CapabilityReport;
 	/** How the engine runs on this device. */
 	readonly mode: EngineMode;
+	/**
+	 * How the engine draws now: the preset, the anti-aliasing mode, the canvas's pixel ratio, the
+	 * render scale and whether the lowest quality tier applies. Each read gives a new snapshot, so a
+	 * page that shows the values reads them again.
+	 */
+	readonly quality: EngineQuality;
 	/**
 	 * Resolves once the GPU has finished the first frame after the setup, so it is on screen: the
 	 * moment to remove a loading screen. It rejects when the engine stops drawing first, with the
@@ -2817,7 +2859,8 @@ async function startEngine(
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
-		antialias: options.antialias,
+		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
+		antialias: switches.antialias ?? options.antialias,
 		shadowCascades: options.shadowCascades,
 		shadowMapSize: options.shadowMapSize,
 		shadowTiles: options.shadowTiles,
@@ -4005,6 +4048,7 @@ async function startEngine(
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
 			resume: storedCheck ? undefined : stored,
 			lowest: startLowest,
+			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
 		};
@@ -4778,6 +4822,15 @@ async function startEngine(
 			capabilities,
 			report,
 			mode,
+			get quality() {
+				return {
+					preset: mode.preset,
+					antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+					pixelRatio: views.slotFloats[Slot.PixelRatio] as number,
+					renderScale: Atomics.load(slots, Slot.RenderScale) / 1000,
+					lowestTier: Atomics.load(slots, Slot.LowestTier) !== 0,
+				};
+			},
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
 			sceneBuilt: sceneBuilt.promise,
