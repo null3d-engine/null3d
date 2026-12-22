@@ -810,6 +810,18 @@ function isNonReference(node: AstNode, ancestors: readonly AstNode[]): boolean {
 		if (parent.key === node && parent.computed !== true) return true;
 	}
 	if (
+		parent.type === 'TSMethodSignature' ||
+		parent.type === 'TSPropertySignature' ||
+		parent.type === 'TSEnumMember' ||
+		parent.type === 'TSTypeReference' ||
+		parent.type === 'TSTypeQuery' ||
+		parent.type === 'TSInterfaceHeritage' ||
+		parent.type === 'TSClassImplements' ||
+		parent.type === 'TSExpressionWithTypeArguments' ||
+		parent.type === 'TSQualifiedName'
+	)
+		return true;
+	if (
 		parent.type === 'LabeledStatement' ||
 		parent.type === 'BreakStatement' ||
 		parent.type === 'ContinueStatement' ||
@@ -853,10 +865,74 @@ function isNonReference(node: AstNode, ancestors: readonly AstNode[]): boolean {
 	return false;
 }
 
+/** The names that a binding pattern declares. */
+function addedBindings(pattern: AstNode | null | undefined, into: Set<string>): void {
+	if (pattern == null) return;
+	if (pattern.type === 'Identifier') {
+		into.add(pattern.name as string);
+		return;
+	}
+	if (pattern.type === 'AssignmentPattern') {
+		addedBindings(pattern.left as AstNode | undefined, into);
+		return;
+	}
+	if (pattern.type === 'RestElement') {
+		addedBindings(pattern.argument as AstNode | undefined, into);
+		return;
+	}
+	if (pattern.type === 'ObjectPattern') {
+		for (const property of (pattern.properties as AstNode[] | undefined) ?? []) {
+			if (property.type === 'Property') addedBindings(property.value as AstNode | undefined, into);
+			else addedBindings(property, into);
+		}
+		return;
+	}
+	if (pattern.type === 'ArrayPattern') {
+		for (const element of (pattern.elements as (AstNode | null)[] | undefined) ?? [])
+			addedBindings(element ?? undefined, into);
+	}
+}
+
+/** The declarations at the top level of a module, whose names shadow the browser globals. */
+function topLevelBindings(ast: AstNode): Set<string> {
+	const names = new Set<string>();
+	const declaration = (node: AstNode | null | undefined): void => {
+		if (node == null) return;
+		if (node.type === 'VariableDeclaration') {
+			for (const declarator of (node.declarations as AstNode[] | undefined) ?? [])
+				addedBindings(declarator.id as AstNode | undefined, names);
+		} else if (
+			(node.type === 'FunctionDeclaration' ||
+				node.type === 'ClassDeclaration' ||
+				node.type === 'TSEnumDeclaration' ||
+				node.type === 'TSModuleDeclaration') &&
+			(node.id as AstNode | undefined)?.type === 'Identifier'
+		) {
+			names.add((node.id as AstNode).name as string);
+		} else if (node.type === 'ImportEqualsDeclaration') {
+			addedBindings(node.id as AstNode | undefined, names);
+		}
+	};
+	for (const statement of (ast.body as AstNode[] | null | undefined) ?? []) {
+		if (statement == null) continue;
+		if (
+			statement.type === 'ExportNamedDeclaration' ||
+			statement.type === 'ExportDefaultDeclaration'
+		)
+			declaration(statement.declaration as AstNode | null | undefined);
+		else if (statement.type === 'ImportDeclaration') {
+			for (const specifier of (statement.specifiers as AstNode[] | undefined) ?? [])
+				addedBindings(specifier.local as AstNode | null | undefined, names);
+		} else declaration(statement);
+	}
+	return names;
+}
+
 /** The unsupported API uses in a parsed module. */
 function apiUsesIn(ast: AstNode): ApiUse[] {
 	const uses: ApiUse[] = [];
 	const seen = new Set<string>();
+	const bindings = topLevelBindings(ast);
 	const add = (
 		api: string,
 		start: number,
@@ -896,12 +972,15 @@ function apiUsesIn(ast: AstNode): ApiUse[] {
 		return base === undefined ? undefined : { root: base.root, names: [...base.names, name] };
 	};
 	const globalObject = (node: AstNode | undefined): boolean =>
-		node?.type === 'Identifier' && (node.name === 'globalThis' || node.name === 'self');
+		node?.type === 'Identifier' &&
+		!bindings.has(node.name as string) &&
+		(node.name === 'globalThis' || node.name === 'self');
 	/** The members of a navigator or crypto container, direct or through a global object. */
 	const memberContainer = (
 		expr: AstNode | undefined,
 	): Readonly<Record<string, string>> | undefined => {
-		if (expr?.type === 'Identifier') return MEMBER_APIS[expr.name as string];
+		if (expr?.type === 'Identifier' && !bindings.has(expr.name as string))
+			return MEMBER_APIS[expr.name as string];
 		if (expr?.type !== 'MemberExpression') return undefined;
 		const path = memberPath(expr);
 		if (path === undefined || !globalObject(path.root) || path.names.length !== 1) return undefined;
@@ -934,7 +1013,7 @@ function apiUsesIn(ast: AstNode): ApiUse[] {
 		if (node.type === 'Identifier') {
 			const name = node.name as string;
 			const api = GLOBAL_APIS[name];
-			if (api === undefined || isNonReference(node, ancestors)) return;
+			if (api === undefined || bindings.has(name) || isNonReference(node, ancestors)) return;
 			const parent = ancestors.at(-1);
 			if (parent?.type === 'Property' && parent.shorthand === true && parent.value === node) {
 				add(api, node.start, node.end, { start: parent.start, end: parent.end, name });
@@ -960,6 +1039,7 @@ function apiUsesIn(ast: AstNode): ApiUse[] {
 				return;
 			}
 			if (path.names.length !== 1 || rootName === undefined) return;
+			if (bindings.has(rootName)) return;
 			const members = MEMBER_APIS[rootName];
 			const api = members?.[path.names[0] as string];
 			if (api === undefined) return;
