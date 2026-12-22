@@ -29,6 +29,7 @@ import {
 } from '../quality/check';
 import {
 	afterCrashes,
+	antialiasChoice,
 	calibrationCeiling,
 	choosePreset,
 	crashLowest,
@@ -320,8 +321,9 @@ export interface EngineOptions {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
-	 * sets the mode: FXAA on Low, MSAA from Medium up. Each mode works on every GPU path, and the
-	 * mode stays fixed while the engine runs. Another value fails with E1213.
+	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
+	 * transient attachments takes MSAA on Low too, and one without them always takes FXAA on
+	 * WebGPU. The mode stays fixed while the engine runs. Another value fails with E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -4005,12 +4007,11 @@ async function startEngine(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
+		const kind = deviceKind(presetRequest.hints);
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
 		const gpuOcclusion =
-			tier === 'webgl2'
-				? false
-				: gpuOcclusionChoice(deviceKind(presetRequest.hints), pageSettings.gpuOcclusion);
+			tier === 'webgl2' ? false : gpuOcclusionChoice(kind, pageSettings.gpuOcclusion);
 		// A start that crashed the tab twice begins in the lowest tier, as a page's switch does: the
 		// engine has already lowered the preset, and the tier is the last step down (D-382).
 		// The `?tier=off` switch keeps the governor out of the tier, and a start keeps its values.
@@ -4021,13 +4022,19 @@ async function startEngine(
 				(switches.preset === undefined && crashLowest(history.crashed)));
 		const optionsAfterTier = {
 			...pageSettings,
+			antialias: antialiasChoice(
+				kind,
+				tier,
+				report.webgpu.transientAttachments,
+				pageSettings.antialias,
+			),
 			gpuOcclusion,
-			governor: governorRuns(deviceKind(presetRequest.hints), startLowest),
+			governor: governorRuns(kind, startLowest),
 		};
 		const tierSettings = startLowest
 			? { ...optionsAfterTier, ...lowestTierSettings(tier) }
 			: optionsAfterTier;
-		const textureCapMiB = textureMemoryCap(deviceKind(presetRequest.hints));
+		const textureCapMiB = textureMemoryCap(kind);
 		const quality: QualityStart = {
 			preset,
 			settings: capTextureMemory(
@@ -4040,7 +4047,7 @@ async function startEngine(
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
-			desktop: deviceKind(presetRequest.hints) === 'desktop',
+			desktop: kind === 'desktop',
 			userChosen: chosenByVisitor !== undefined,
 			// A replay steps through its recording, which leaves no frames of play to measure.
 			check:
@@ -4141,7 +4148,7 @@ async function startEngine(
 			// The switch and the option can both only take the 8-bit path, and the switch wins.
 			hdr: switches.hdr && options.hdr !== false,
 			antialias: quality.settings.antialias,
-			mobile: deviceKind(presetRequest.hints) !== 'desktop',
+			mobile: kind !== 'desktop',
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,

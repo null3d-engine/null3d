@@ -28,7 +28,7 @@ Low, the phone's preset, leaves out the costliest work:
 
 - Ambient occlusion draws nothing on Low and Medium, even when the sketch turns it on.
 - Bloom's chain starts from a base of 64 pixels, an eighth of the base on the other presets.
-- FXAA smooths edges in place of MSAA, whose samples cost a phone's GPU more memory traffic. On a phone or tablet whose device reports no transient attachments, FXAA smooths edges at every preset, because the multisampled targets stay in memory and Safari's GPU process has a small budget.
+- FXAA smooths edges in place of MSAA on WebGL2 and in compatibility mode. With full WebGPU, a phone or tablet with transient attachments uses MSAA at every preset, which keeps thin lines ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). One without them uses FXAA at every preset, because the multisampled targets stay in memory and Safari's GPU process has a small budget.
 - On WebGL2, each object keeps only its 8 largest morph target weights.
 - On WebGL2, the depth prepass draws on every preset. In the S4 benchmark on an iPad, it took Low from 38 to 60 frames per second ([Performance guide](performance.md#the-depth-prepass)).
 
@@ -52,7 +52,7 @@ When frames take too long, the engine draws the scene at a lower render scale ([
 
 If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
 
-Text and fine lines in the scene get softer at a lower scale. On Low, the final pass still smooths edges with FXAA at the render size. It then scales the image up to the canvas with an edge-aware upscaler.
+Text and fine lines in the scene get softer at a lower scale. The anti-aliasing works at the render size. The final pass then scales the image up to the canvas with an edge-aware upscaler.
 
 Thin geometry suffers most. Stair treads, roof edges and railings break into stripes when the scene has less than one device pixel per CSS pixel. Pass `minPixelRatio: 1` to `createEngine` to stop the scale there.
 

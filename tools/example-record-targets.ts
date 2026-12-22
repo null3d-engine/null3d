@@ -6,9 +6,9 @@ import { COMPARISONS } from '../examples/compare/comparisons.ts';
 import { DEMOS } from '../examples/demos.ts';
 import {
 	LIVE_PRESETS,
-	RECORD_GPUS,
 	RECORD_PRESETS,
 	type RecordTarget,
+	recordSwitches,
 } from '../packages/cli/src/shader-record.js';
 
 /** The examples' shader list, from the repository root, which the website ships the demos with. */
@@ -22,6 +22,10 @@ export const EXAMPLES_WORD_LIST = 'examples/shader-permutations.txt';
  */
 const RECORD_QUERY: Readonly<Record<string, string>> = { island: '&walkers=18' };
 
+/** The address switches of one run, joined for a page's address. */
+const query = (switches: Readonly<Record<string, string>>): string =>
+	new URLSearchParams(switches).toString();
+
 /**
  * Every demo of the examples page, held at each preset and live at every preset on each GPU path;
  * then the null3D half of every comparison, live at every preset on each path. A comparison runs
@@ -30,30 +34,22 @@ const RECORD_QUERY: Readonly<Record<string, string>> = { island: '&walkers=18' }
  */
 export function exampleTargets(pageRoot: string): RecordTarget[] {
 	const targets: RecordTarget[] = [];
+	const held = recordSwitches(RECORD_PRESETS).map(query);
+	const live = recordSwitches(LIVE_PRESETS).map(query);
 	for (const demo of DEMOS) {
-		const query = RECORD_QUERY[demo.name] ?? '';
-		for (const gpu of RECORD_GPUS) {
-			for (const preset of RECORD_PRESETS)
-				targets.push({
-					path: `${pageRoot}?demo=${demo.name}&hold=${demo.hold}&gpu=${gpu}&preset=${preset}${query}`,
-					live: false,
-				});
-			// A live page advances the scene, and a showcase scene also offers its controls, so the
-			// run sweeps its HUD and moves through the scene, which reveals what a held frame may not
-			// show. It runs at every preset, so a switch to one asks for that preset's words.
-			for (const preset of LIVE_PRESETS)
-				targets.push({
-					path: `${pageRoot}?demo=${demo.name}&gpu=${gpu}&preset=${preset}${query}`,
-					live: true,
-				});
-		}
+		const page = `${pageRoot}?demo=${demo.name}${RECORD_QUERY[demo.name] ?? ''}`;
+		for (const switches of held)
+			targets.push({ path: `${page}&hold=${demo.hold}&${switches}`, live: false });
+		// A live page advances the scene, and a showcase scene also offers its controls, so the run
+		// sweeps its HUD and moves through the scene, which reveals what a held frame may not show. It
+		// runs at every preset, so a switch to one asks for that preset's words.
+		for (const switches of live) targets.push({ path: `${page}&${switches}`, live: true });
 	}
 	for (const comparison of COMPARISONS)
-		for (const gpu of RECORD_GPUS)
-			for (const preset of LIVE_PRESETS)
-				targets.push({
-					path: `${pageRoot}?compare=${comparison.name}&engine=null3d&walkthrough=off&count=${comparison.hold.count}&gpu=${gpu}&preset=${preset}`,
-					live: true,
-				});
+		for (const switches of live)
+			targets.push({
+				path: `${pageRoot}?compare=${comparison.name}&engine=null3d&walkthrough=off&count=${comparison.hold.count}&${switches}`,
+				live: true,
+			});
 	return targets;
 }

@@ -283,7 +283,7 @@ describe('the preset table', () => {
 		]);
 	});
 
-	it('takes FXAA on Low, which phones draw, and MSAA from Medium up', () => {
+	it('takes FXAA on Low, and MSAA from Medium up', () => {
 		expect(QUALITY_SETTINGS.antialias.presets).toEqual(['fxaa', 'msaa', 'msaa', 'msaa']);
 		expect(QUALITY_SETTINGS.antialias.changes).toBe('preset');
 	});

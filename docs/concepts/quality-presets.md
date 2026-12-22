@@ -384,7 +384,17 @@ The sketch reads the memory and the dropped levels in `quality.textureMemory`: [
 
 ### Anti-aliasing
 
-Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel, which costs a phone's GPU memory and bandwidth. FXAA draws one sample and smooths edges in the final pass, at a small cost in sharpness.
+Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel. FXAA draws one sample and smooths edges in the final pass, but it breaks lines thinner than a pixel.
+
+A phone or tablet with full WebGPU and transient attachments draws with MSAA on Low too. The engine lets such a device keep the samples in its GPU's tile memory. On three phones, MSAA at Low cost between 0.3 ms less and 1.8 ms more GPU time per frame than FXAA:
+
+| Phone, Chrome 152 | S4, the town, at a pixel ratio of 1: FXAA, MSAA | S4 at Low's cap of 1.5: FXAA, MSAA | S1, 1,280 x 720 pixels full of small boxes: FXAA, MSAA |
+| --- | --- | --- | --- |
+| Galaxy S25 (Adreno 830) | 9.8 ms, 9.5 ms | 15.1 ms, 15.6 ms | 20.8 ms, 22.2 ms |
+| Pixel 9 (Mali-G715) | 5.7 ms, 5.8 ms | 8.5 ms, 8.6 ms | 13.9 ms, 15.7 ms |
+| Pixel 10 (PowerVR D-Series) | 9.6 ms, 9.6 ms | 16.0 ms, 16.5 ms | 27.0 ms, 27.7 ms |
+
+A phone on WebGL2 or in compatibility mode keeps FXAA on Low. Pass `antialias: 'msaa'` there when the scene has thin lines, and measure the frame rate on the phone. MSAA's samples can take memory on those paths. Pass `antialias: 'fxaa'` when a scene full of edges needs the last milliseconds on a phone.
 
 [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) compares the modes, and gives the `antialias` option and the cases that move the mode.
 
@@ -589,7 +599,7 @@ One view at one device pixel per CSS pixel: a third of the render scale with FXA
 Two settings prevent it:
 
 - **`minPixelRatio: 1`** keeps enough pixels for a line that is one CSS pixel wide. Without it, no anti-aliasing brings the line back.
-- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed.
+- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Phones with full WebGPU and transient attachments use MSAA [at every preset](#anti-aliasing).
 
 A line can also be a part of a texture, such as the boards of a far fence. Its mipmaps then blend it away smoothly at every scale. A [level of detail](lod.md) that leaves out the thinnest parts at a distance does the same for meshes.
 

@@ -366,7 +366,8 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: 'flag',
 	},
-	// FXAA on Low, which phones draw: MSAA's samples cost them more memory traffic.
+	// FXAA on Low, for devices that keep MSAA's samples in memory. The chooser gives MSAA to a phone
+	// or tablet that keeps them in tile memory.
 	antialias: {
 		presets: ['fxaa', 'msaa', 'msaa', 'msaa'],
 		changes: 'preset',
@@ -744,7 +745,9 @@ export interface QualitySettings {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. The mode changes with the
-	 * preset. The page's `antialias` option of `createEngine` fixes it, and `set` does not take it.
+	 * preset, and is `msaa` at each preset on a phone or tablet with full WebGPU and transient
+	 * attachments. The page's `antialias` option of `createEngine` fixes it, and `set` does not take
+	 * it.
 	 */
 	antialias: 'none' | 'fxaa' | 'msaa';
 	/**

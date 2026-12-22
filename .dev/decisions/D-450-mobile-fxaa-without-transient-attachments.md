@@ -1,6 +1,6 @@
 # D-450: A phone or tablet without transient attachments smooths with FXAA
 
-Status: decided and built. It extends the anti-aliasing rules that [D-417](D-417-preset-values.md) sets.
+Status: decided and built. It extends the anti-aliasing rules that [D-417](D-417-preset-values.md) sets. [D-498](D-498-msaa-on-low-phones.md) gives the phones that have transient attachments MSAA at Low.
 
 Summary: A phone or tablet whose WebGPU device reports no transient attachments takes FXAA in place of the preset's MSAA. Safari keeps its multisampled scene and reflection targets in memory, where Chrome and Android Chrome keep them in tile memory, and Safari's GPU process has a 300 to 450 MiB budget. At an iPad's canvas the MSAA targets alone take about 288 MiB.
 
@@ -40,7 +40,7 @@ How the data was produced: the syslog and crash report from the owner's iPad whi
 
 ## Look
 
-FXAA blurs thin lines a little, as [the backends page](../../docs/concepts/backends.md) says; MSAA keeps sharper edges. The demos are still readable at Low, which already uses FXAA on every device. The alternative, halving the render scale, softens every edge and the text in the scene, so it looks worse for the same memory. MSAA with a smaller canvas costs the same as FXAA and looks worse.
+FXAA blurs thin lines a little, as [the backends page](../../docs/concepts/backends.md) says; MSAA keeps sharper edges. The demos are still readable at Low, which uses FXAA on every device outside [D-498](D-498-msaa-on-low-phones.md). The alternative, halving the render scale, softens every edge and the text in the scene, so it looks worse for the same memory. MSAA with a smaller canvas costs the same as FXAA and looks worse.
 
 ## Decision
 

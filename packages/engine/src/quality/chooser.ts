@@ -7,7 +7,7 @@
 
 import { MOBILE_TEXTURE_MEMORY_MIB } from '../../quality/settings.js';
 import type { Tier } from '../shared/tier';
-import { lowered, presetIndex, type QualityPreset } from './presets';
+import { lowered, presetIndex, type QualityPreset, type QualitySettings } from './presets';
 
 /**
  * The facts about the device that the engine chooses a quality preset from. The page reads them
@@ -66,6 +66,22 @@ export function gpuOcclusionChoice(
 ): boolean | undefined {
 	if (page !== undefined) return page;
 	return kind === 'desktop' ? undefined : false;
+}
+
+/**
+ * The page's anti-aliasing mode on a kind of device: its own where it made one, else MSAA on a phone
+ * or tablet that draws with full WebGPU and has transient attachments. Its samples stay in tile
+ * memory there, so MSAA costs little at every preset, and it keeps thin lines that FXAA breaks
+ * (D-498). `undefined` leaves the mode to the preset.
+ */
+export function antialiasChoice(
+	kind: DeviceKind,
+	tier: Tier,
+	transientAttachments: boolean,
+	page: QualitySettings['antialias'] | undefined,
+): QualitySettings['antialias'] | undefined {
+	if (page !== undefined) return page;
+	return kind !== 'desktop' && tier === 'webgpu' && transientAttachments ? 'msaa' : undefined;
 }
 
 /**

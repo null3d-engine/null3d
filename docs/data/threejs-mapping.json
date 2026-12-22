@@ -13,7 +13,7 @@
       "three": "WebGLRenderer / WebGPURenderer",
       "status": "changed",
       "target": "createEngine({ canvas, sketch }) on the page; scene code moves to sketch.ts inside defineSketch()",
-      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. The default `powerPreference` is `'high-performance'`.",
+      "notes": "The engine picks WebGPU or WebGL2 itself. `antialias: true` becomes `createEngine({ antialias: 'msaa' })`, and `false` becomes `'none'`. `alpha: true` becomes `transparent: true`, and `powerPreference` keeps its name. Without `antialias`, the quality preset picks FXAA on Low and MSAA 4x from Medium up. Phones with full WebGPU and transient attachments take MSAA on Low too. The default `powerPreference` is `'high-performance'`.",
       "docs": "getting-started/first-scene",
       "detect": "\\b(WebGL|WebGPU)Renderer\\b"
     },
@@ -1719,7 +1719,7 @@
       "category": "Post-processing",
       "three": "FXAAPass / FXAAShader / SMAAPass / TAARenderPass / SSAARenderPass",
       "status": "changed",
-      "target": "createEngine({ antialias: 'fxaa' }); the quality presets take MSAA 4x from Medium, and FXAA on Low",
+      "target": "createEngine({ antialias: 'fxaa' }); the quality presets take MSAA 4x from Medium, and FXAA on Low (MSAA on many WebGPU phones)",
       "notes": "FXAA runs inside the final pass, where three.js adds `FXAAPass` after `OutputPass`. A still view blends jittered frames into a sharper picture, then rests. A moving view takes null3D's opt-in temporal anti-aliasing, `post.set({ taa })`. SMAAPass and SSAARenderPass have no counterpart. `sampleLevel` has no counterpart.",
       "details": "SMAA 1x smooths the moment transparency layer's edges under the share that its moments cover. The rest of the image keeps MSAA's samples or FXAA. The motion debug view reads the motion vectors that the engine records for each object.",
       "docs": "concepts/quality-presets",
@@ -1730,7 +1730,7 @@
       "category": "Post-processing",
       "three": "TRAANode / traa() / TAAUNode / TemporalReprojectNode",
       "status": "changed",
-      "target": "post.set({ taa: { feedback: 0.9 } }); the quality presets keep MSAA 4x from Medium up, and FXAA on Low",
+      "target": "post.set({ taa: { feedback: 0.9 } }); the quality presets keep MSAA 4x from Medium up, and FXAA on Low (MSAA on many WebGPU phones)",
       "notes": "null3D has no temporal upscaler. Its temporal anti-aliasing resolves a moving view at the render scale and turns still-camera accumulation off. The preset's MSAA or FXAA still applies. For speed on phones, the governor lowers the render scale, and the final pass scales the image up.",
       "docs": "api/post",
       "detect": "\\b(TRAA|TAAU|TemporalReproject)Node\\b|\\btraa\\s*\\("

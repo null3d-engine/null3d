@@ -130,6 +130,7 @@ run('quality', async () => {
 		presetCheckAtStart,
 		tier: engine.capabilities.tier,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
+		transientAttachments: engine.report.webgpu.transientAttachments,
 		sketch,
 		played,
 		changed,

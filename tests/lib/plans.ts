@@ -4478,7 +4478,8 @@ export function judge(
 			if (context && typeof result.frame === 'string') {
 				const folder = join(context.imageDir, 'frames');
 				mkdirSync(folder, { recursive: true });
-				const name = `${check.scene}-${check.page}-live.png`;
+				const variant = check.variant ? `-${check.variant.replaceAll(/[=&]/g, '-')}` : '';
+				const name = `${check.scene}-${check.page}${variant}-live.png`;
 				writeFileSync(join(folder, name), Buffer.from(result.frame, 'base64'));
 			}
 			const frames = Number(result.frames ?? 0);

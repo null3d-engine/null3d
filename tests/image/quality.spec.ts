@@ -74,6 +74,7 @@ interface QualityResult {
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
+	transientAttachments: boolean;
 	/** The sketch's preset and settings during its setup. */
 	sketch: SketchReport & { preset: string };
 	/** The same once the preset check or the calibration has ended. */
@@ -290,6 +291,18 @@ test.describe('on a phone', () => {
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
 		// No preset is lighter than Low, so the engine does not check it.
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
+		page,
+	}) => {
+		const webgpu = await openQuality(page, 'gpu=webgpu&preset=low');
+		const mode = webgpu.transientAttachments ? 'msaa' : 'fxaa';
+		expect([webgpu.sketch.settings.antialias, webgpu.quality.antialias]).toEqual([mode, mode]);
+		const asked = await openQuality(page, 'gpu=webgpu&preset=low&aa=fxaa');
+		expect([asked.sketch.settings.antialias, asked.quality.antialias]).toEqual(['fxaa', 'fxaa']);
+		const webgl2 = await openQuality(page, 'gpu=webgl2&preset=low');
+		expect(webgl2.quality.antialias).toBe('fxaa');
 	});
 
 	for (const [gpu, highest] of [
