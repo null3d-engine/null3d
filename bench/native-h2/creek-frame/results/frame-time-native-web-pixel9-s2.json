@@ -1,0 +1,1866 @@
+{
+	"tool": "bench/native-h2/creek-frame/web/phone-paired.mjs",
+	"generatedAt": "2026-12-22T00:58:51.901Z",
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+	"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+	"source": "frozen-export",
+	"sourceDirty": false,
+	"serveDir": "target/ws4/export-39fe1c35b",
+	"servedCoreVerified": true,
+	"harness": {
+		"path": "bench/native-h2/creek-frame/web/phone-paired.mjs",
+		"sha256": "c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96",
+		"helper": {
+			"path": "bench/native-h2/creek-frame/web/phone-web.mjs",
+			"sha256": "f913980976625a37562ab167e629ab76d07c9fb52f90d096ae5f1186097436c2"
+		}
+	},
+	"apk": {
+		"path": "target/ws4/final-39fe1c35b.apk",
+		"fileName": "final-39fe1c35b.apk",
+		"sizeBytes": 121305321,
+		"sha256": "1fbe0b33a5f9a1075624dff947c6b5c8d54710330bf4cd2ba8af3663229b2977",
+		"appUrl": "bs://97975cd2b5bf44455b460bc1749d6826c1bb9c53",
+		"assets": {
+			"assets/boot.js": {
+				"sha256": "7a381e62903c40479c5aa54a8b7c9d671e4f0f42c81a3d71547ea40c58420a79",
+				"exportPath": "target/ws4/export-39fe1c35b/platforms/android/live/src/main/assets/boot.js",
+				"matches": true,
+				"matchesCommit": true
+			},
+			"assets/sketch.js": {
+				"sha256": "0600eb8b7a2e568a7e86b4a13e0107c777ee9541f5b7232dc211fe9689c7ea6a",
+				"exportPath": "target/ws4/export-39fe1c35b/platforms/android/live/src/main/assets/sketch.js",
+				"matches": true
+			},
+			"assets/worker.js": {
+				"sha256": "010324ba925575dfa3b0780f4c6d1fa156fe35f7b9d84988c53b6a4217046e29",
+				"exportPath": "target/ws4/export-39fe1c35b/platforms/android/live/src/main/assets/worker.js",
+				"matches": true
+			},
+			"assets/native/libnull3d_native.so": {
+				"sha256": "c13a11730488bc9073e0a7e056792b3842690f4e678390dbde1189f494674d1d",
+				"exportPath": "target/ws4/export-39fe1c35b/platforms/android/live/src/main/assets/native/libnull3d_native.so",
+				"matches": true
+			}
+		},
+		"source": "file",
+		"customId": "creek-live-1fbe0b33",
+		"uploadedAt": "2026-12-22T00:54:01.299Z"
+	},
+	"serverLog": {
+		"path": "target/ws4/server-paired-pixel9-s2.log",
+		"eventsCheck": "page reload|hmr update|Failed to resolve|Pre-transform error|Internal server error|\\[vite\\].*\\[console\\.error\\]|server restarted"
+	},
+	"baseline": {
+		"path": "bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json",
+		"sha256": "e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec",
+		"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+		"runCommit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+		"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+		"device": "Google Pixel 9",
+		"pairs": 7,
+		"seconds": 60,
+		"medianRatio": 0.9763282553552142,
+		"sampleStandardDeviation": 0.12839077608746693,
+		"sampleStandardDeviationPercentOfMean": 13.419535449252852,
+		"formulaPairs": 35,
+		"leastPairs": 59,
+		"mostPairs": 118,
+		"requiredPairs": 59,
+		"rule": "sample SD <= 5% needs 7 pairs; above it needs max(7, ceil(21 * (SD / 0.10)^2)) pairs; never fewer than the least count of the phone model; more than twice that count leaves the phone undecided"
+	},
+	"conditions": {
+		"webQuery": "demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&narrow=off&render-scale=1&still-route&creek-probe",
+		"nativeUrlOptions": "render-scale=1&still-route",
+		"seconds": 60,
+		"pairs": 59,
+		"slowMs": 50,
+		"windowTolerance": 0.02,
+		"presentTolerance": 0.02,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"preset": "low",
+		"drawPath": "indirect",
+		"wholeAdapter": true,
+		"governor": "off",
+		"renderScale": 1,
+		"cameraTime": "pinned",
+		"cameraPin": "still-route",
+		"freshPagePerRun": true,
+		"freshAppPerRun": true,
+		"orderSwap": "odd pairs native first, even pairs web first",
+		"maxAttemptsPerRun": 3,
+		"note": "Native against Chrome on the same phone model. Each run gets a fresh app process or page load and its own session; one session runs at a time. Frame time is measured seconds times 1000 divided by frames drawn; the pair ratio is native over web."
+	},
+	"sessions": [
+		"0a3e6fb6afed23ec453c0d416b088f79545002ca",
+		"479631af65d1aa848daa6f1225cbb6d51bcfa56e",
+		"6367445ee738f6420ba87fbd5686f00440d0f152"
+	],
+	"sessionDetails": [
+		{
+			"id": "0a3e6fb6afed23ec453c0d416b088f79545002ca",
+			"kind": "native",
+			"product": "app-automate",
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-22T00:54:24.564Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"apkSha256": "1fbe0b33a5f9a1075624dff947c6b5c8d54710330bf4cd2ba8af3663229b2977",
+			"harnessSha256": "c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96",
+			"acceptedRuns": 0,
+			"error": "run 1 is not comparable: the native app drew 841 frames and handed 694 to the display",
+			"log": "target/ws4/native-logs-pixel9-s2/20261222-085340/native-pair1-run1-attempt1-2026-12-22-00-55-48.log",
+			"unit": {
+				"boot": "763c6b554050",
+				"android": "34aff2aea1ee"
+			}
+		},
+		{
+			"id": "479631af65d1aa848daa6f1225cbb6d51bcfa56e",
+			"kind": "native",
+			"product": "app-automate",
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-22T00:56:49.400Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"apkSha256": "1fbe0b33a5f9a1075624dff947c6b5c8d54710330bf4cd2ba8af3663229b2977",
+			"harnessSha256": "c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96",
+			"acceptedRuns": 0,
+			"error": "run 1 is not comparable: the native app drew 851 frames and handed 644 to the display",
+			"log": "target/ws4/native-logs-pixel9-s2/20261222-085619/native-pair1-run1-attempt1-2026-12-22-00-58-13.log",
+			"unit": {
+				"boot": "4fcdb06e23e9",
+				"android": "5c1e9e3084c3"
+			}
+		},
+		{
+			"id": "6367445ee738f6420ba87fbd5686f00440d0f152",
+			"kind": "native",
+			"product": "app-automate",
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-22T00:59:11.820Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"apkSha256": "1fbe0b33a5f9a1075624dff947c6b5c8d54710330bf4cd2ba8af3663229b2977",
+			"harnessSha256": "c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96",
+			"acceptedRuns": 0,
+			"error": "run 1 is not comparable: the native app drew 852 frames and handed 655 to the display",
+			"log": "target/ws4/native-logs-pixel9-s2/20261222-085843/native-pair1-run1-attempt1-2026-12-22-01-00-35.log",
+			"unit": {
+				"boot": "4a7666c23e8c",
+				"android": "c97a6750602e"
+			}
+		}
+	],
+	"pairs": [],
+	"failedAttempts": [
+		{
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"kind": "native",
+			"attempt": 1,
+			"session": "0a3e6fb6afed23ec453c0d416b088f79545002ca",
+			"error": "run 1 is not comparable: the native app drew 841 frames and handed 694 to the display",
+			"diagnostics": {
+				"probeOk": true,
+				"steady": {
+					"inlineWorkers": false,
+					"inputProbe": false,
+					"urlOptions": "render-scale=1&still-route",
+					"userAgent": "Mozilla/5.0 (Linux; Android 17; Pixel 9) null3D",
+					"seconds": 60.032,
+					"secondsExact": 60.032379628,
+					"frameTimeMs": 71.382,
+					"frames": 841,
+					"presentedFrames": 841,
+					"presentedFps": 14.028,
+					"updatedFps": 14.028,
+					"cpuMs": {
+						"count": 841,
+						"median": 62.51012992858887,
+						"p95": 79.29398393630981,
+						"p99": 82.07563285827636,
+						"max": 89.36006736755371,
+						"min": 2.546222984790802,
+						"mean": 45.83302806702295
+					},
+					"intervalMs": {
+						"count": 841,
+						"median": 66.78755950927734,
+						"p95": 166.776123046875,
+						"p99": 183.95419616699218,
+						"max": 201.178466796875,
+						"min": 14.699177742004395,
+						"mean": 71.28831250829164
+					},
+					"gpuMs": {
+						"count": 77,
+						"median": 76.34944152832031,
+						"p95": 128.0442352294922,
+						"p99": 131.7247344970703,
+						"max": 131.92396545410156,
+						"min": 57.54060745239258,
+						"mean": 87.84462465558734
+					},
+					"gpuLatencyMs": {
+						"count": 842,
+						"median": 79.90252685546875,
+						"p95": 134.01450881958007,
+						"p99": 139.94189880371096,
+						"max": 147.3357696533203,
+						"min": 58.14863967895508,
+						"mean": 93.31552193340383
+					},
+					"refreshHz": 60,
+					"drawCalls": {
+						"count": 841,
+						"median": 529,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 651.9785969084423
+					},
+					"triangles": {
+						"count": 841,
+						"median": 268952,
+						"p95": 506324,
+						"p99": 506324,
+						"max": 506324,
+						"min": 268920,
+						"mean": 387493.7598097503
+					},
+					"uploadBytes": {
+						"count": 841,
+						"median": 453564,
+						"p95": 466528,
+						"p99": 466995.2,
+						"max": 467680,
+						"min": 64396,
+						"mean": 288037.8168846611
+					},
+					"slowMs": 50,
+					"slowFrames": 578,
+					"gpuLosses": 0,
+					"updateErrors": 0,
+					"perSecond": [
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 17,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						}
+					],
+					"phases": {
+						"update": {
+							"count": 841,
+							"median": 1.4441320896148682,
+							"p95": 6.633178234100342,
+							"p99": 8.163948249816897,
+							"max": 12.270466804504395,
+							"min": 0.30635499954223633,
+							"mean": 2.125100993160402
+						},
+						"commands": {
+							"count": 841,
+							"median": 0.02042599953711033,
+							"p95": 0.04988599941134453,
+							"p99": 0.0997478008270271,
+							"max": 3.2969560623168945,
+							"min": 0.00964299961924553,
+							"mean": 0.030500227176804676
+						},
+						"transforms": {
+							"count": 841,
+							"median": 0.016927000135183334,
+							"p95": 0.05236700177192688,
+							"p99": 0.19508480131626266,
+							"max": 0.5236809849739075,
+							"min": 0.008055999875068665,
+							"mean": 0.027525395927917518
+						},
+						"batches": {
+							"count": 841,
+							"median": 0.053711000829935074,
+							"p95": 0.13358600437641144,
+							"p99": 0.32425120472908137,
+							"max": 3.0937910079956055,
+							"min": 0.02490299940109253,
+							"mean": 0.07546678965293341
+						},
+						"cull": {
+							"count": 841,
+							"median": 0.06502299755811691,
+							"p95": 0.18684899806976318,
+							"p99": 0.3247555911540986,
+							"max": 0.496053010225296,
+							"min": 0.030355000868439674,
+							"mean": 0.09091227464422176
+						},
+						"record": {
+							"count": 841,
+							"median": 1.2010090351104736,
+							"p95": 4.714314937591553,
+							"p99": 6.083724498748781,
+							"max": 9.985432624816895,
+							"min": 0.21850599348545074,
+							"mean": 1.696919701382181
+						},
+						"replay": {
+							"count": 841,
+							"median": 57.11234664916992,
+							"p95": 76.18973541259766,
+							"p99": 78.9302734375,
+							"max": 82.72721099853516,
+							"min": 1.6673170328140259,
+							"mean": 41.71891806057602
+						}
+					},
+					"view": {
+						"canvasWidth": 960,
+						"canvasHeight": 540,
+						"cssWidth": 960,
+						"cssHeight": 540,
+						"rectWidth": 960,
+						"rectHeight": 540,
+						"pixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 540,
+						"hidden": false,
+						"hostVisible": true,
+						"hostFocused": true
+					},
+					"visibility": {
+						"hiddenAtStart": false,
+						"changes": 0,
+						"hiddenAtEnd": false
+					},
+					"inputProbeStats": null,
+					"inputProbeError": null,
+					"mainThread": null,
+					"mode": {
+						"build": "single",
+						"latency": "single",
+						"sketchThread": "main",
+						"renderThread": "main",
+						"jobWorkers": 0,
+						"hold": null,
+						"preset": "low",
+						"presetCheck": null,
+						"crashedStarts": 0,
+						"webgpuRefusal": null,
+						"memoryMaximumMiB": null,
+						"renderFallback": null,
+						"keepTextureCopies": true
+					},
+					"capabilities": {
+						"tier": "webgpu",
+						"sceneColorRounding": "toward-zero",
+						"threaded": false,
+						"features": [
+							"atomic-vec2u-min-max",
+							"bgra8unorm-storage",
+							"core-features-and-limits",
+							"depth-clip-control",
+							"depth32float-stencil8",
+							"dual-source-blending",
+							"float32-blendable",
+							"float32-filterable",
+							"indirect-first-instance",
+							"primitive-index",
+							"rg11b10ufloat-renderable",
+							"shader-f16",
+							"subgroup-size-control",
+							"subgroups",
+							"texture-component-swizzle",
+							"texture-compression-astc",
+							"texture-compression-astc-sliced-3d",
+							"texture-compression-etc2",
+							"texture-compression-unaligned",
+							"texture-formats-tier1",
+							"texture-formats-tier2",
+							"timestamp-query"
+						],
+						"limits": {
+							"maxBindGroups": 4,
+							"maxBindGroupsPlusVertexBuffers": 24,
+							"maxBindingsPerBindGroup": 1000,
+							"maxBufferSize": 8589934592,
+							"maxColorAttachmentBytesPerSample": 256,
+							"maxColorAttachments": 8,
+							"maxComputeInvocationsPerWorkgroup": 1024,
+							"maxComputeWorkgroupSizeX": 1024,
+							"maxComputeWorkgroupSizeY": 1024,
+							"maxComputeWorkgroupSizeZ": 1024,
+							"maxComputeWorkgroupStorageSize": 32768,
+							"maxComputeWorkgroupsPerDimension": null,
+							"maxDynamicStorageBuffersPerPipelineLayout": 16,
+							"maxDynamicUniformBuffersPerPipelineLayout": 16,
+							"maxInterStageShaderVariables": 30,
+							"maxSampledTexturesPerShaderStage": 48,
+							"maxSamplersPerShaderStage": 16,
+							"maxStorageBufferBindingSize": 2147483648,
+							"maxStorageBuffersPerShaderStage": 16,
+							"maxStorageBuffersInVertexStage": 16,
+							"maxStorageBuffersInFragmentStage": 16,
+							"maxStorageTexturesPerShaderStage": 8,
+							"maxStorageTexturesInVertexStage": 8,
+							"maxStorageTexturesInFragmentStage": 8,
+							"maxTextureArrayLayers": 4096,
+							"maxTextureDimension1D": 65536,
+							"maxTextureDimension2D": 65536,
+							"maxTextureDimension3D": 65536,
+							"maxUniformBufferBindingSize": 2147483648,
+							"maxUniformBuffersPerShaderStage": 12,
+							"maxVertexAttributes": 30,
+							"maxVertexBufferArrayStride": 2048,
+							"maxVertexBuffers": 8,
+							"minStorageBufferOffsetAlignment": 64,
+							"minUniformBufferOffsetAlignment": 16,
+							"maxImmediateSize": 64
+						},
+						"hdr": true,
+						"halfPrecision": false,
+						"maxInstances": 8388480,
+						"maxMaterials": 1024,
+						"maxCanvasSize": 8192,
+						"depth": "reversed",
+						"directDraws": false,
+						"drawPath": "no-probe"
+					},
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					}
+				},
+				"memory": {
+					"steadySeconds": 60,
+					"elapsedMs": 60201,
+					"inputProbe": false,
+					"pssBeforeKb": 1016558,
+					"pssAfterKb": 1054154,
+					"rssBeforeKb": 1153508,
+					"rssAfterKb": 1192288,
+					"nativeHeapBeforeBytes": 195100272,
+					"nativeHeapAfterBytes": 193710432,
+					"gcCountDelta": 5,
+					"gcTimeMsDelta": 85,
+					"javaAllocatedBytesDelta": 29933664,
+					"javaFreedBytesDelta": 26325056
+				},
+				"replayProfile": {
+					"inlineWorkers": false,
+					"jsWrapped": true,
+					"error": null,
+					"recording": {
+						"count": 0
+					},
+					"finish": {
+						"count": 0
+					},
+					"submitCall": {
+						"count": 0
+					},
+					"onSubmittedWorkDone": {
+						"count": 0
+					},
+					"native": {
+						"submitCalls": 927,
+						"submitMs": 2082.120359000001,
+						"presentCalls": 694,
+						"presentMs": 13665.037114999988,
+						"processEventsCalls": 2761,
+						"processEventsMs": 393.52138299999905
+					}
+				}
+			},
+			"serverLog": {
+				"fromByte": 2149,
+				"toByte": 2149,
+				"truncated": false,
+				"events": []
+			}
+		},
+		{
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"kind": "native",
+			"attempt": 1,
+			"session": "479631af65d1aa848daa6f1225cbb6d51bcfa56e",
+			"error": "run 1 is not comparable: the native app drew 851 frames and handed 644 to the display",
+			"diagnostics": {
+				"probeOk": true,
+				"steady": {
+					"inlineWorkers": false,
+					"inputProbe": false,
+					"urlOptions": "render-scale=1&still-route",
+					"userAgent": "Mozilla/5.0 (Linux; Android 17; Pixel 9) null3D",
+					"seconds": 60.036,
+					"secondsExact": 60.03557660900001,
+					"frameTimeMs": 70.547,
+					"frames": 851,
+					"presentedFrames": 851,
+					"presentedFps": 14.164,
+					"updatedFps": 14.164,
+					"cpuMs": {
+						"count": 851,
+						"median": 63.237914085388184,
+						"p95": 79.06496167182922,
+						"p99": 82.48134219646454,
+						"max": 84.89196968078613,
+						"min": 1.959065020084381,
+						"mean": 45.176705904769
+					},
+					"intervalMs": {
+						"count": 851,
+						"median": 66.75809478759766,
+						"p95": 167.00740814208984,
+						"p99": 183.98958587646484,
+						"max": 216.4956817626953,
+						"min": 15.421671867370605,
+						"mean": 70.60216852248625
+					},
+					"gpuMs": {
+						"count": 78,
+						"median": 72.28620910644531,
+						"p95": 124.56427650451658,
+						"p99": 135.31086593627933,
+						"max": 141.16455078125,
+						"min": 58.58918380737305,
+						"mean": 81.70406723022461
+					},
+					"gpuLatencyMs": {
+						"count": 850,
+						"median": 77.95619583129883,
+						"p95": 137.31559600830076,
+						"p99": 143.33325378417967,
+						"max": 151.0738525390625,
+						"min": 57.37284469604492,
+						"mean": 93.31442325816435
+					},
+					"refreshHz": 60,
+					"drawCalls": {
+						"count": 851,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.2749706227967
+					},
+					"triangles": {
+						"count": 851,
+						"median": 506296,
+						"p95": 506324,
+						"p99": 506324,
+						"max": 506324,
+						"min": 268924,
+						"mean": 387774.51703877794
+					},
+					"uploadBytes": {
+						"count": 851,
+						"median": 453532,
+						"p95": 466624,
+						"p99": 467408,
+						"max": 467616,
+						"min": 64364,
+						"mean": 288738.17626321974
+					},
+					"slowMs": 50,
+					"slowFrames": 566,
+					"gpuLosses": 0,
+					"updateErrors": 0,
+					"perSecond": [
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						}
+					],
+					"phases": {
+						"update": {
+							"count": 851,
+							"median": 0.9649659991264343,
+							"p95": 6.364664554595947,
+							"p99": 7.962341070175171,
+							"max": 11.342896461486816,
+							"min": 0.30460602045059204,
+							"mean": 1.7242794591587662
+						},
+						"commands": {
+							"count": 851,
+							"median": 0.017211999744176865,
+							"p95": 0.042460501194000244,
+							"p99": 0.05737300030887127,
+							"max": 0.24755899608135223,
+							"min": 0.00980599969625473,
+							"mean": 0.02156317040442405
+						},
+						"transforms": {
+							"count": 851,
+							"median": 0.014200999401509762,
+							"p95": 0.04677350074052811,
+							"p99": 0.1255895048379898,
+							"max": 0.2224539965391159,
+							"min": 0.007242999970912933,
+							"mean": 0.02041801056615597
+						},
+						"batches": {
+							"count": 851,
+							"median": 0.04622400179505348,
+							"p95": 0.11574350297451019,
+							"p99": 0.25946100801229477,
+							"max": 4.291097164154053,
+							"min": 0.0220940001308918,
+							"mean": 0.06524383920856634
+						},
+						"cull": {
+							"count": 851,
+							"median": 0.055744998157024384,
+							"p95": 0.1632080003619194,
+							"p99": 0.25500498712062836,
+							"max": 5.5920820236206055,
+							"min": 0.025064999237656593,
+							"mean": 0.08010083314394699
+						},
+						"record": {
+							"count": 851,
+							"median": 1.0375980138778687,
+							"p95": 4.329447507858276,
+							"p99": 5.8343095779418945,
+							"max": 9.821859359741211,
+							"min": 0.22184200584888458,
+							"mean": 1.3554209776651704
+						},
+						"replay": {
+							"count": 851,
+							"median": 59.9791259765625,
+							"p95": 75.6376953125,
+							"p99": 79.45005416870117,
+							"max": 81.30741119384766,
+							"min": 1.298218011856079,
+							"mean": 41.8566425563866
+						}
+					},
+					"view": {
+						"canvasWidth": 960,
+						"canvasHeight": 540,
+						"cssWidth": 960,
+						"cssHeight": 540,
+						"rectWidth": 960,
+						"rectHeight": 540,
+						"pixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 540,
+						"hidden": false,
+						"hostVisible": true,
+						"hostFocused": true
+					},
+					"visibility": {
+						"hiddenAtStart": false,
+						"changes": 0,
+						"hiddenAtEnd": false
+					},
+					"inputProbeStats": null,
+					"inputProbeError": null,
+					"mainThread": null,
+					"mode": {
+						"build": "single",
+						"latency": "single",
+						"sketchThread": "main",
+						"renderThread": "main",
+						"jobWorkers": 0,
+						"hold": null,
+						"preset": "low",
+						"presetCheck": null,
+						"crashedStarts": 0,
+						"webgpuRefusal": null,
+						"memoryMaximumMiB": null,
+						"renderFallback": null,
+						"keepTextureCopies": true
+					},
+					"capabilities": {
+						"tier": "webgpu",
+						"sceneColorRounding": "toward-zero",
+						"threaded": false,
+						"features": [
+							"atomic-vec2u-min-max",
+							"bgra8unorm-storage",
+							"core-features-and-limits",
+							"depth-clip-control",
+							"depth32float-stencil8",
+							"dual-source-blending",
+							"float32-blendable",
+							"float32-filterable",
+							"indirect-first-instance",
+							"primitive-index",
+							"rg11b10ufloat-renderable",
+							"shader-f16",
+							"subgroup-size-control",
+							"subgroups",
+							"texture-component-swizzle",
+							"texture-compression-astc",
+							"texture-compression-astc-sliced-3d",
+							"texture-compression-etc2",
+							"texture-compression-unaligned",
+							"texture-formats-tier1",
+							"texture-formats-tier2",
+							"timestamp-query"
+						],
+						"limits": {
+							"maxBindGroups": 4,
+							"maxBindGroupsPlusVertexBuffers": 24,
+							"maxBindingsPerBindGroup": 1000,
+							"maxBufferSize": 8589934592,
+							"maxColorAttachmentBytesPerSample": 256,
+							"maxColorAttachments": 8,
+							"maxComputeInvocationsPerWorkgroup": 1024,
+							"maxComputeWorkgroupSizeX": 1024,
+							"maxComputeWorkgroupSizeY": 1024,
+							"maxComputeWorkgroupSizeZ": 1024,
+							"maxComputeWorkgroupStorageSize": 32768,
+							"maxComputeWorkgroupsPerDimension": null,
+							"maxDynamicStorageBuffersPerPipelineLayout": 16,
+							"maxDynamicUniformBuffersPerPipelineLayout": 16,
+							"maxInterStageShaderVariables": 30,
+							"maxSampledTexturesPerShaderStage": 48,
+							"maxSamplersPerShaderStage": 16,
+							"maxStorageBufferBindingSize": 2147483648,
+							"maxStorageBuffersPerShaderStage": 16,
+							"maxStorageBuffersInVertexStage": 16,
+							"maxStorageBuffersInFragmentStage": 16,
+							"maxStorageTexturesPerShaderStage": 8,
+							"maxStorageTexturesInVertexStage": 8,
+							"maxStorageTexturesInFragmentStage": 8,
+							"maxTextureArrayLayers": 4096,
+							"maxTextureDimension1D": 65536,
+							"maxTextureDimension2D": 65536,
+							"maxTextureDimension3D": 65536,
+							"maxUniformBufferBindingSize": 2147483648,
+							"maxUniformBuffersPerShaderStage": 12,
+							"maxVertexAttributes": 30,
+							"maxVertexBufferArrayStride": 2048,
+							"maxVertexBuffers": 8,
+							"minStorageBufferOffsetAlignment": 64,
+							"minUniformBufferOffsetAlignment": 16,
+							"maxImmediateSize": 64
+						},
+						"hdr": true,
+						"halfPrecision": false,
+						"maxInstances": 8388480,
+						"maxMaterials": 1024,
+						"maxCanvasSize": 8192,
+						"depth": "reversed",
+						"directDraws": false,
+						"drawPath": "no-probe"
+					},
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					}
+				},
+				"memory": {
+					"steadySeconds": 60,
+					"elapsedMs": 60107,
+					"inputProbe": false,
+					"pssBeforeKb": 1000579,
+					"pssAfterKb": 955840,
+					"rssBeforeKb": 1152452,
+					"rssAfterKb": 1201936,
+					"nativeHeapBeforeBytes": 206075920,
+					"nativeHeapAfterBytes": 206317024,
+					"gcCountDelta": 5,
+					"gcTimeMsDelta": 77,
+					"javaAllocatedBytesDelta": 28983392,
+					"javaFreedBytesDelta": 29356128
+				},
+				"replayProfile": {
+					"inlineWorkers": false,
+					"jsWrapped": true,
+					"error": null,
+					"recording": {
+						"count": 0
+					},
+					"finish": {
+						"count": 0
+					},
+					"submitCall": {
+						"count": 0
+					},
+					"onSubmittedWorkDone": {
+						"count": 0
+					},
+					"native": {
+						"submitCalls": 932,
+						"submitMs": 1831.5702779999992,
+						"presentCalls": 644,
+						"presentMs": 13962.095632000002,
+						"processEventsCalls": 2737,
+						"processEventsMs": 369.6119119999994
+					}
+				}
+			},
+			"serverLog": {
+				"fromByte": 2150,
+				"toByte": 2150,
+				"truncated": false,
+				"events": []
+			}
+		},
+		{
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"kind": "native",
+			"attempt": 1,
+			"session": "6367445ee738f6420ba87fbd5686f00440d0f152",
+			"error": "run 1 is not comparable: the native app drew 852 frames and handed 655 to the display",
+			"diagnostics": {
+				"probeOk": true,
+				"steady": {
+					"inlineWorkers": false,
+					"inputProbe": false,
+					"urlOptions": "render-scale=1&still-route",
+					"userAgent": "Mozilla/5.0 (Linux; Android 17; Pixel 9) null3D",
+					"seconds": 60.043,
+					"secondsExact": 60.043276111999994,
+					"frameTimeMs": 70.473,
+					"frames": 852,
+					"presentedFrames": 852,
+					"presentedFps": 14.194,
+					"updatedFps": 14.194,
+					"cpuMs": {
+						"count": 852,
+						"median": 62.87445229291916,
+						"p95": 78.23926264047623,
+						"p99": 81.62878856658936,
+						"max": 91.09354972839355,
+						"min": 2.2059730291366577,
+						"mean": 45.42571531585964
+					},
+					"intervalMs": {
+						"count": 852,
+						"median": 66.74881744384766,
+						"p95": 150.3928680419922,
+						"p99": 183.84922103881837,
+						"max": 216.9142608642578,
+						"min": 12.378336906433105,
+						"mean": 70.45418854050793
+					},
+					"gpuMs": {
+						"count": 78,
+						"median": 71.82745361328125,
+						"p95": 127.96559562683105,
+						"p99": 131.02088424682617,
+						"max": 131.72735595703125,
+						"min": 57.999359130859375,
+						"mean": 80.46728544968825
+					},
+					"gpuLatencyMs": {
+						"count": 852,
+						"median": 78.07572555541992,
+						"p95": 134.92725524902343,
+						"p99": 141.2968862915039,
+						"max": 144.7653350830078,
+						"min": 59.62919235229492,
+						"mean": 92.7380003145603
+					},
+					"refreshHz": 60,
+					"drawCalls": {
+						"count": 852,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.1326291079812
+					},
+					"triangles": {
+						"count": 852,
+						"median": 387622,
+						"p95": 506324,
+						"p99": 506324,
+						"max": 506324,
+						"min": 268920,
+						"mean": 387634.7558685446
+					},
+					"uploadBytes": {
+						"count": 852,
+						"median": 453564,
+						"p95": 466510.4,
+						"p99": 467087.68,
+						"max": 467584,
+						"min": 64396,
+						"mean": 289428.3661971831
+					},
+					"slowMs": 50,
+					"slowFrames": 567,
+					"gpuLosses": 0,
+					"updateErrors": 0,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						}
+					],
+					"phases": {
+						"update": {
+							"count": 852,
+							"median": 1.283956527709961,
+							"p95": 6.109586763381957,
+							"p99": 7.880226302146913,
+							"max": 16.15596580505371,
+							"min": 0.3048909902572632,
+							"mean": 1.8775019880401695
+						},
+						"commands": {
+							"count": 852,
+							"median": 0.019124499522149563,
+							"p95": 0.04526544995605945,
+							"p99": 0.09344920054078133,
+							"max": 0.46785399317741394,
+							"min": 0.008870000019669533,
+							"mean": 0.024592761718777355
+						},
+						"transforms": {
+							"count": 852,
+							"median": 0.015421000309288502,
+							"p95": 0.04874245207756757,
+							"p99": 0.10342365965247158,
+							"max": 1.0202230215072632,
+							"min": 0.007813000120222569,
+							"mean": 0.023923375654720785
+						},
+						"batches": {
+							"count": 852,
+							"median": 0.052041999995708466,
+							"p95": 0.13270065262913697,
+							"p99": 0.25745876491069797,
+							"max": 1.2111010551452637,
+							"min": 0.022338999435305595,
+							"mean": 0.06904897421703372
+						},
+						"cull": {
+							"count": 852,
+							"median": 0.059122998267412186,
+							"p95": 0.17687575370073313,
+							"p99": 0.3672051373124124,
+							"max": 4.2881269454956055,
+							"min": 0.029255999252200127,
+							"mean": 0.08779157401705293
+						},
+						"record": {
+							"count": 852,
+							"median": 1.0567220449447632,
+							"p95": 4.635407018661498,
+							"p99": 5.5156255722045895,
+							"max": 9.261799812316895,
+							"min": 0.21097800135612488,
+							"mean": 1.5186169946942252
+						},
+						"replay": {
+							"count": 852,
+							"median": 58.55440330505371,
+							"p95": 74.96796493530273,
+							"p99": 78.80231071472168,
+							"max": 84.95211029052734,
+							"min": 1.5165610313415527,
+							"mean": 41.76266102038079
+						}
+					},
+					"view": {
+						"canvasWidth": 960,
+						"canvasHeight": 540,
+						"cssWidth": 960,
+						"cssHeight": 540,
+						"rectWidth": 960,
+						"rectHeight": 540,
+						"pixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 540,
+						"hidden": false,
+						"hostVisible": true,
+						"hostFocused": true
+					},
+					"visibility": {
+						"hiddenAtStart": false,
+						"changes": 0,
+						"hiddenAtEnd": false
+					},
+					"inputProbeStats": null,
+					"inputProbeError": null,
+					"mainThread": null,
+					"mode": {
+						"build": "single",
+						"latency": "single",
+						"sketchThread": "main",
+						"renderThread": "main",
+						"jobWorkers": 0,
+						"hold": null,
+						"preset": "low",
+						"presetCheck": null,
+						"crashedStarts": 0,
+						"webgpuRefusal": null,
+						"memoryMaximumMiB": null,
+						"renderFallback": null,
+						"keepTextureCopies": true
+					},
+					"capabilities": {
+						"tier": "webgpu",
+						"sceneColorRounding": "toward-zero",
+						"threaded": false,
+						"features": [
+							"atomic-vec2u-min-max",
+							"bgra8unorm-storage",
+							"core-features-and-limits",
+							"depth-clip-control",
+							"depth32float-stencil8",
+							"dual-source-blending",
+							"float32-blendable",
+							"float32-filterable",
+							"indirect-first-instance",
+							"primitive-index",
+							"rg11b10ufloat-renderable",
+							"shader-f16",
+							"subgroup-size-control",
+							"subgroups",
+							"texture-component-swizzle",
+							"texture-compression-astc",
+							"texture-compression-astc-sliced-3d",
+							"texture-compression-etc2",
+							"texture-compression-unaligned",
+							"texture-formats-tier1",
+							"texture-formats-tier2",
+							"timestamp-query"
+						],
+						"limits": {
+							"maxBindGroups": 4,
+							"maxBindGroupsPlusVertexBuffers": 24,
+							"maxBindingsPerBindGroup": 1000,
+							"maxBufferSize": 8589934592,
+							"maxColorAttachmentBytesPerSample": 256,
+							"maxColorAttachments": 8,
+							"maxComputeInvocationsPerWorkgroup": 1024,
+							"maxComputeWorkgroupSizeX": 1024,
+							"maxComputeWorkgroupSizeY": 1024,
+							"maxComputeWorkgroupSizeZ": 1024,
+							"maxComputeWorkgroupStorageSize": 32768,
+							"maxComputeWorkgroupsPerDimension": null,
+							"maxDynamicStorageBuffersPerPipelineLayout": 16,
+							"maxDynamicUniformBuffersPerPipelineLayout": 16,
+							"maxInterStageShaderVariables": 30,
+							"maxSampledTexturesPerShaderStage": 48,
+							"maxSamplersPerShaderStage": 16,
+							"maxStorageBufferBindingSize": 2147483648,
+							"maxStorageBuffersPerShaderStage": 16,
+							"maxStorageBuffersInVertexStage": 16,
+							"maxStorageBuffersInFragmentStage": 16,
+							"maxStorageTexturesPerShaderStage": 8,
+							"maxStorageTexturesInVertexStage": 8,
+							"maxStorageTexturesInFragmentStage": 8,
+							"maxTextureArrayLayers": 4096,
+							"maxTextureDimension1D": 65536,
+							"maxTextureDimension2D": 65536,
+							"maxTextureDimension3D": 65536,
+							"maxUniformBufferBindingSize": 2147483648,
+							"maxUniformBuffersPerShaderStage": 12,
+							"maxVertexAttributes": 30,
+							"maxVertexBufferArrayStride": 2048,
+							"maxVertexBuffers": 8,
+							"minStorageBufferOffsetAlignment": 64,
+							"minUniformBufferOffsetAlignment": 16,
+							"maxImmediateSize": 64
+						},
+						"hdr": true,
+						"halfPrecision": false,
+						"maxInstances": 8388480,
+						"maxMaterials": 1024,
+						"maxCanvasSize": 8192,
+						"depth": "reversed",
+						"directDraws": false,
+						"drawPath": "no-probe"
+					},
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					}
+				},
+				"memory": {
+					"steadySeconds": 60,
+					"elapsedMs": 60195,
+					"inputProbe": false,
+					"pssBeforeKb": 1050387,
+					"pssAfterKb": 1021198,
+					"rssBeforeKb": 1194136,
+					"rssAfterKb": 1159160,
+					"nativeHeapBeforeBytes": 235055088,
+					"nativeHeapAfterBytes": 196319904,
+					"gcCountDelta": 5,
+					"gcTimeMsDelta": 91,
+					"javaAllocatedBytesDelta": 28819552,
+					"javaFreedBytesDelta": 27099200
+				},
+				"replayProfile": {
+					"inlineWorkers": false,
+					"jsWrapped": true,
+					"error": null,
+					"recording": {
+						"count": 0
+					},
+					"finish": {
+						"count": 0
+					},
+					"submitCall": {
+						"count": 0
+					},
+					"onSubmittedWorkDone": {
+						"count": 0
+					},
+					"native": {
+						"submitCalls": 935,
+						"submitMs": 1924.4092580000006,
+						"presentCalls": 655,
+						"presentMs": 13798.672125999998,
+						"processEventsCalls": 2719,
+						"processEventsMs": 390.4281930000007
+					}
+				}
+			},
+			"serverLog": {
+				"fromByte": 2149,
+				"toByte": 2149,
+				"truncated": false,
+				"events": []
+			}
+		}
+	],
+	"status": "failed",
+	"pairsCompleted": 0,
+	"runsCompleted": 0,
+	"frameTimesMs": [],
+	"ratios": [],
+	"error": "run 1 native failed after 1 attempt(s) of 3: run 1 is not comparable: the native app drew 852 frames and handed 655 to the display",
+	"partialRun": {
+		"pair": 1,
+		"run": 1,
+		"slot": 1,
+		"kind": "native",
+		"attempt": 1
+	}
+}

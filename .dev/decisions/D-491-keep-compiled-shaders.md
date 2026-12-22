@@ -87,7 +87,7 @@ store code.
 - **Proof pairs, Huawei Nova 11 SE at a third of the size.** The trial run stopped during the fill of
   pair 3. Pair 1 passed: filling divided by without the store was 1.002 for the first picture and
   0.970 for the complete scene. Pair 2 missed: 1.055 and 1.118. No result is claimed for the Huawei
-  here, which needs 5 passing pairs.
+  here, which needs its 5 pairs with a middle ratio of at most 1.05.
 
 ## Look
 

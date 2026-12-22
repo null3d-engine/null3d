@@ -2406,3 +2406,200 @@ The baseline loop freed the phone slots after each pair. The gap before pair 1 i
 counts as a job. The gaps before pairs 2 to 7 were 25 or 26 s long, with a wait of 0 or 1 s, and no
 other job ran in them. No job ran inside any baseline pair. The result will list the baselines'
 jobs beside those of the Pixel 9 pairs.
+### The Pixel 9 series of 39fe1c35b ends at 0 pairs, and the app is fixed
+
+The first series of the app of `39fe1c35b` ended at pair 1 with no pair complete. Three starts of the
+native run were refused, each by the handed-to-display rule (the app must hand at least 98% of its
+drawn frames to the display): 841 frames with 694 handed, 851 with 644, and 852 with 655. No Chrome
+run of the pair was made. The record is `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-s2.json`
+(status failed, 0 pairs, 3 failed attempts; app `1fbe0b33a5f9a1075624dff947c6b5c8d54710330bf4cd2ba8af3663229b2977`,
+baseline `e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec`, pair program
+`c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96`). The gaps before the three starts
+were 25 s each with no other job, and the gap before pair 1 is unknown (`target/ws4/gaps-pixel9-s2.txt`).
+
+The rule was right and the counts were real: the app called `wgpuSurfacePresent` 694, 644 and 655
+times for 841, 851 and 852 drawn frames (82.5%, 75.7% and 76.9%), and the app logged no present
+failure (its settled-line counters, taken before the window, showed `surfacePresentFailures` 0 with
+`surfacePresents` equal to the 108, 128 and 113 frames drawn by then). An uncounted diagnostic build
+of `39fe1c35b` with extra counters (one 60 s Pixel 9 window, `diag.apk` 69d3d53d...) showed the
+cause: the native sound player's frame callback asks for the next frame at the start of each frame,
+and with the frame callback stalled 59.7 ms median in the upload bounds (the 64-write cap was hit
+every frame: 71,960 waits, 32.2 s in 60 s), the next frame task was posted before the deferred
+present task. The next frame drew into the held texture and its submit joined the pending present:
+850 frames, 625 presents, 279 schedule calls skipped as already scheduled, no PresentSurface skip.
+
+Two fixes landed on the branch and were accepted by the reviewer: `da59852f2` (frame requests made
+during a frame delivery are held until delivery ends, one platform tick after the callbacks, so the
+present task is queued first; and a held-texture flush at a new frame's start) and `726b6b170` (the
+accepted upload bounds stay 1 MB bytes, 64 write calls and 256 KB large write; only a steady drawn
+frame's uploads may reach 1024 write calls; the held flush moved to the explicit frame boundary
+`ReplaySession::BeginFrame`). `60188e522` skips a frame request made during a close and adds the
+host tests that pin the ordering and the held texture. An uncounted diagnostic build of the fixed
+tree (one 60 s Pixel 9 window, `diag2.apk` 74f783de...) gave 912 drawn frames, 912 presented, steady
+present delta 912 = surface presents 912, failures 0, schedule skipped scheduled 0, upload wait
+58.6 ms in 60 s (max 0.94 ms) against 32,190 ms, replay median 10.96 ms against 59.7 ms, and cpu
+median 16.88 ms. The diagnostic files are under `target/ws10/speed/diag/` and `target/ws10/speed/diag2/`.
+
+The second statement of this series tests the app built from the final head `34c4e1d9` on
+`d7f09dcdb`: the shader store (`37bf8c006`, with its fixes `7df0b57cb`, `5c4ecf710` and `34c4e1d92`
+and the live-app fix `ed63c57f5`) keeps compiled shaders between app starts, and every test start
+of the live app runs with the store off unless the `shader_store` start option asks for it, so
+counted runs run with the store off and each app log names its state. The engine core is unchanged
+(`f6361ea2...`); the engine's page code changed in the calibration, shader-store and GPU-loss paths,
+outside the frame loop and the measuring code, so the Chrome page of the second statement is built
+from the same sources except those paths.
+
+### The second Pixel 9 series, stated before its first pair
+
+The tested app is commit `34c4e1d9245142049f325527ac1539cf3bc1957b`, APK SHA-256
+`4ca7da78fe149f832153127a78f3ae827d4657469105b0394497b1e4b10c4717`. It has the rule change above, the app of the first
+statement of this series (`39fe1c35b`), and these changes that landed after it: keeping one presented frame per drawn
+frame (`da59852f2`); the upload bound scoped to steady drawn frames (`726b6b170`); a frame request made during a close
+skipped (`60188e522`); compiled shaders kept between app starts (`37bf8c006`), which the live test app leaves off in
+every test start unless the `shader_store` start option asks for it, so counted speed runs run with the store off and
+each app log names its state; the native target's browser-API scan ignoring TypeScript type names and local bindings
+(`ff73d2d9d`); the host test that no longer counts idle system dispatch workers (`d7f09dcdb`); the shader store's
+strict Android end reasons and its off setting for every test start (`7df0b57cb`); the calibration and store rules,
+where a lost GPU on a device that read kept shaders ends the calibration without a result and a start after a crash
+with old pieces stores no level, which also changed the engine's page code in the calibration, shader-store and
+GPU-loss paths outside the frame loop and the measuring code (`5c4ecf710`); the live app's Android 10 fix and the
+quality-preset wording (`ed63c57f5`); the recovery fix that keeps the no-result note when an old-shader loss ends the
+engine (`34c4e1d92`); and the docs commits that carry the first statement, its pair count, its two baseline records
+and the shader store's trial phone results (`9d754bf43`, `836d5d4b4`, `cf78ba313`, `b5c591ea6`).
+Its scene, its shaders, its engine library and its host library come from a build of that commit in a new checkout, where no earlier build of them was
+used. Three more libraries in it are ready-made files: the GPU library, the script engine and the C++ runtime. Before each session a check compares
+every file under assets/ and lib/ in the app with that build and that commit. The APK hash covers the rest of the app. The hash over the list of
+these files is `adef2dbbf47a3eacff4346bd9d913b315b127785ec5b6b667d30a625f2308168`.
+The app and Chrome use the same engine core, `f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca`. Chrome's page is served from an export of the app's own commit. The pair program is
+`phone-paired.mjs` `c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96` with `phone-web.mjs` `f913980976625a37562ab167e629ab76d07c9fb52f90d096ae5f1186097436c2`. The baselines come from `phone-steady.mjs` `d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2`. The program reads
+the app's log with `phone-log.mjs` `16f089eb52b061b47aee6d1d25532569e8dd4bc35f152d4e60b4643d1c8af8f0`, and the rules that find a failure in it are in `app-log.mjs` `ff1b67756ab163e5abb9cf2da4a7def2cefecfdcd9d69308ceb7dc3a560418eb`.
+
+The test is the old one: N pairs on each phone, where N is set below, the median of the pair ratios (native frame time divided by
+Chrome's), and a limit of 1.05. The 60 s window and every condition of a run stay too. No pair of an ended series counts. What was already
+known when this was written: the eight ratios of the ended eight-pair series; the three refused starts of the first series of this app, which
+gave no pair; and the uncounted diagnostic runs of the app of `39fe1c35b` and of the fixed tree on the Pixel 9. They change nothing in the test.
+The earlier app and Chrome runs drew the Creek scene of commit `30c41fd26`. The cloud shader changed in one line after them, so their times are not times of
+the app tested here. On the Galaxy S25 this pass has no native time yet.
+
+One uncounted trial pair ran on a Pixel 9 on 20 December, before N was set: one window of 10 s for the app of commit `a48029b58`, and one for Chrome. It
+showed an error in how the engine measured, and it does not count. `engine.measure()` began to count the frames at the call, but it started the clock
+only after its own code for the figures had loaded. Chrome loads that code through the tunnel, and the app has it built in. So the seconds were too
+few for the frames, and Chrome's frame time came out too short. The trial's ratio was 1.026 with that clock and 0.985 by the gaps between the frames. In
+the 60 s windows recorded before, Chrome's frame time was too short by 0.43 to 0.91% on the Pixel 9 and by 0.03 to 1.23% on the Galaxy S25. The
+error worked against the app: it could not cause a false pass, but it could cause a false fail. So the fix lowers the app's ratio. In the
+eight pairs of the ended series the ratio was 0.006 to 0.012 too high. Commit `6a4dd5f4a` ends it, and the app and the page tested
+here both hold that commit. The seconds and the frames now cover the same time, from the call to the end of the window. The frame time stays the
+seconds divided by the frames. This way of counting does not change after this statement.
+The app's last changes did not change the engine core, so the two baselines stay as settled on this core before
+the first series' first native pair. They are not run again. The engine's page code changed in `5c4ecf710` and `34c4e1d92`,
+in the calibration, the shader store and the report of a lost GPU; the frame loop and the measuring code did not
+change, and the shared control block gained one slot for the loss report, written only when a GPU is lost. The
+steady window runs the same frame loop and measuring code as the baselines, on the same engine core. The records
+are:
+
+| Phone | Record | SHA-256 |
+| --- | --- | --- |
+| Google Pixel 9 | `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` | `e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec` |
+| Samsung Galaxy S25 | `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25-s2-final.json` | `8cbd75920c5a3d951eda5a409a7b29192bd81ceb06ef4cfcafda1300f77a7179` |
+
+Each record holds seven complete Chrome-against-Chrome pairs from the frozen export of commit `39fe1c35b`,
+run under the first statement of this series. Both records name that commit and the same engine core, and the
+rule ties the baselines to the core. The pair count N comes from the formula already in use:
+21 * (s / 0.10)^2, rounded up, where s is the sample standard deviation of the seven baseline ratios. N is
+never below the old counts, 59 on the Pixel 9 and 88 on the Galaxy S25, because a calm baseline of seven pairs
+can be luck. The floor stays 88, as it was set before. If the formula asks for more than twice those counts,
+118 or 176, no native pair runs on that phone and its result is "not decided". A smaller count is never used
+in its place.
+On the Google Pixel 9 s is 0.128391: the formula gives 34.62, rounded up 35, and the floor of 59 stands, so N
+is 59, fixed before its first pair and unchanged. On the Samsung Galaxy S25 s is 0.292861: the formula gives
+180.11, rounded up 181, more than twice its floor of 88, so no native pair runs on that phone, its result is
+"not decided", and the uncounted native trial that the statement places before its first pair does not run.
+The limit of 1.05 and the median do not change.
+
+Each baseline is run once. A complete baseline is never repeated, and the old one is neither mixed in nor used in its place. A baseline that stops
+part-way goes on in the same record from the pair that was open, and never starts again from pair 1. The rules below for refused runs hold for the
+baselines too, and three failed starts of one pair stop a baseline until the team lead decides. A baseline is never stopped because of a frame time or
+a ratio. Its refused runs stay in the record and are listed in the result. If the engine core changes again, both baselines run again by the same rule. The limit of 1.05 and the median do not change.
+
+The result gives the chance of a wrong verdict at the count used: that an app 10% slower passes, or that an equal app fails. It is worked out twice,
+with the baseline's spread and with the spread of the native pairs. At the old spreads it is about 3% for 59 and 88 pairs.
+
+Chrome on the Galaxy S25 shows frames at 30 Hz at most, as stated above. That can favor the native side there, and the result will say so.
+
+How a phone is named. The pair program reads two values from outside the app, in the same way for the app and for Chrome: the ID that Android
+makes at each start (the boot ID), and the Android ID. It reads them after the measured window has ended and before the session closes, so the
+read cannot touch a measured frame. It stores a short hash of each. The boot ID is the phone's name. The Android ID only links two boot IDs of one
+phone that was restarted, and the result marks such a link. In a trial on 19 December one Pixel 9 gave the boot hash `f94895fcd9` to a Chrome
+session and to an app session. A value that cannot be read is stored as null.
+
+The phone never decides whether a run or a pair counts. The verdict uses all N pairs.
+
+What two phones do to one pair. BrowserStack picks the phone, so the two sides of a pair can run on two phones of one model. The pair's ratio then
+also holds the difference between those two phones. If both products draw from the same phones, this is noise, which adds spread and no lean. If the
+app and Chrome draw from different groups of phones, it is a lean, and more pairs do not remove it. It is not known which is true. The trial
+shows one phone that served both products, and nothing about the rest. Both sides of the baselines were browser sessions on phones without names, so
+the baselines say nothing about the app's phones.
+
+Two runs are on one phone when their boot IDs match or their Android IDs match. A null value matches nothing. For each side, the result gives
+the phones with their number of runs, and the share of the named runs that were on phones the other side also used. If either share is below
+50%, or if fewer than 80% of the runs have a name, the result says that the phones limit the verdict. The verdict itself does not change.
+
+Run order. Odd pairs run the app first and even pairs run Chrome first. One session runs at a time. The series can pause only between pairs, to
+share the phones with other work, and never because of a ratio.
+
+Other phone jobs. The series shares its two phone slots with other work. A job may run only between two pairs, never between the two runs of one
+pair: the loop holds both slots for the whole pair, also when a run is tried again. A job can warm a phone, and that would slow the first run of the next pair. So the
+jobs must fall evenly before the two orders. After a job has run before a pair that counts, the loop frees the slots again only before a pair of
+the other order. The loop applies this rule by itself, and nobody lets a job in or keeps it out because of a frame time or a ratio. The loop notes each
+gap: its start, its length, and whether a job ran in it. A gap counts as a job when the loop sees another owner of a slot, or when it waits more
+than 60 s to get both slots back. A gap that the loop did not watch is marked unknown and counts as a job too: the one before the first pair, and the
+one after the loop starts again. A restart can put such a gap before the same order twice, so the result lists the unknown gaps separately. The result gives the number of
+jobs before each order and, as information that cannot change the verdict, the median of the pairs with no job before them. The baselines follow the same rule
+that no job runs inside a pair, and their jobs are listed too.
+
+When a run is refused. A run is refused only for the conditions in this list, which the program checks, and for a hole in the app's log, described
+below. None of them looks at the mean frame time of a run or at the ratio of a pair:
+- the session, the page or the app fails, or gives no result in the time allowed;
+- the app's log shows a crash, a stop by the system, an engine or GPU error or a lost GPU; in Chrome, the engine reports a failure or a lost GPU from the
+  program's first look at the page after the engine exists. The GPU reports an error late, so both sides look once more three seconds after the result;
+- the app or the page was hidden or lost the screen during the window;
+- the scene's own code throws an error, or its update fails in a frame of the window. In the app an error counts from its start, and in Chrome from
+  the program's first look at the page after the engine exists. The count of failed updates covers the whole window on both sides;
+- the phone model, size, preset, build, threads, draw path, start options or camera is not the stated one;
+- the window's length is more than 2% away from 60 s. That takes more than 1.2 s of extra time: a long frame at the end, in Chrome a slow load of the
+  measuring code at the start, or both;
+- the app handed fewer than 98% of its frames to the display;
+- the two sides' mean draw calls differ by more than 5%, or their cameras differ;
+- the server that sends the page to Chrome logs a reload or an error.
+
+A run has at most three attempts. When a run cannot be used after them, or when the two sides of a pair cannot be compared, the whole pair is measured
+again. The good run of that pair is set aside, stays in the record, and is listed in the result. If one pair is started three times with no valid
+result, the series stops with no verdict, and the team lead decides. The loop that runs the pairs counts the starts in a file, so a restart of the loop
+does not reset them. A start that reaches no phone, as in a network fault, is logged and does not count. Every refused run stays in the record with
+its reason and, for the app, its log. If the program itself is stopped during an app run, the record keeps the run and the reason, but no log. A start
+that was stopped after it reached a phone counts as one of the three. The program is never stopped because of a frame time or a ratio.
+The program reads the app's log live from the phone. If a part of it is lost, an error that the scene throws outside its update could be missed. In the
+runs of the ended series that gave a result, the app wrote a line at least every 0.4 s during the window. So after each pair a check reads the app's saved
+log (`log-gaps.py` `ff07ba8ea05ac77e1d54c02efa37f9a4661897ef959e2681bc75c1d44753e290`). It refuses the run when the time between two of the app's own lines inside the window is more than 1 s longer than the app's longest frame in
+that window. The longest frame comes off because an app that stalls writes nothing: such a run is slow and still counts. The check does not use the run's
+mean frame time or the ratio. The pair of a refused run is measured again, whatever its result, and this start counts as one of its three. The refused
+run stays in the record with its reason and its log. The check does not see a lost piece shorter than about 1 s plus the longest frame, nor a loss
+before the window, when the app writes little.
+Chrome needs no such check. The page itself keeps the scene's errors and the count of failed updates until the program reads them, so a failed read loses
+none of them, and the program reads again.
+
+What ends a series. The last of the N pairs, three failed starts of one pair, or a change to the app, the engine core or a condition. A new series can
+act as a second try: with a true ratio of 1.10, one series of 59 pairs passes by chance about 3% of the time, and the better of two about 6%.
+So only a fault or a fix with a proved cause may end a series for a change, never a ratio. The result lists every series that was started,
+with its pairs, its median and why it ended. The first is the one of 8 pairs, with a median of 1.1528, which the rule change above ended. The
+second is the first series of the app of `39fe1c35b`, which three refused starts of its first pair ended with 0 pairs and no median: the app
+drew 841, 851 and 852 frames and handed 694, 644 and 655 of them to the display, below the 98% that a run needs, and the fix is the two
+changes named above. Its record is committed at `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-s2.json`. There is no early
+stop, no added pair and no new N from the paired figures. No ratio is quoted as a result before the last pair.
+
+Beside the verdict the result gives the paired SD, the standard error of the median, the refresh rate of both sides, and the number of refused app runs
+and refused Chrome runs with their reasons. It also gives, as information that cannot change the verdict, the median of the pairs whose
+two sides ran on one phone, with their number, and each phone's median frame time for each side.
+
+After N is committed, and before the first Galaxy S25 pair, there is one uncounted native trial, with its refresh rate and its presents for each frame. It checks the program
+and the log only, and it cannot change a rule.
