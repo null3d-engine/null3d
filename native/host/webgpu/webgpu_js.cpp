@@ -3059,7 +3059,7 @@ JSObjectRef MakeCanvasContextObject(
 
 void SettleLost(
 	EventLoop& loop, const std::shared_ptr<LostPromise>& lost, WGPUDeviceLostReason reason,
-	const std::string& message) {
+	const std::string& message, bool read_old) {
 	if (!lost || lost->settled) return;
 	lost->settled = true;
 	JSContextRef context = loop.context();
@@ -3069,11 +3069,12 @@ void SettleLost(
 													: std::string("Device was lost."))
 		: message;
 	JSObjectRef info = nullptr;
-	JSValueRef args[2] = {
+	JSValueRef args[3] = {
 		MakeJsStringValue(context, text.data(), text.size()),
-		MakeJsStringValue(context, reason_name.data(), reason_name.size())};
+		MakeJsStringValue(context, reason_name.data(), reason_name.size()),
+		JSValueMakeBoolean(context, read_old)};
 	JSValueRef failure = nullptr;
-	JSValueRef created = loop.CallHelper("makeGpuDeviceLostInfo", 2, args, &failure);
+	JSValueRef created = loop.CallHelper("makeGpuDeviceLostInfo", 3, args, &failure);
 	if (created != nullptr && failure == nullptr && JSValueIsObject(context, created)) {
 		info = JSValueToObject(context, created, nullptr);
 	} else {
@@ -3082,6 +3083,8 @@ void SettleLost(
 			JSValueRef ignored = nullptr;
 			SetStringProperty(context, info, "reason", reason_name, &ignored);
 			SetStringProperty(context, info, "message", text, &ignored);
+			JSObjectSetProperty(context, info, MakeJsString("readOldPieces", 13),
+				JSValueMakeBoolean(context, read_old), kJSPropertyAttributeNone, &ignored);
 		}
 	}
 	JSValueRef value = info != nullptr ? info : JSValueMakeUndefined(context);
@@ -3133,13 +3136,13 @@ JSObjectRef MakeDeviceObject(
 	std::weak_ptr<DeviceHolder> weak_holder = holder;
 	std::weak_ptr<EventLoop> weak_loop = loop.weak_from_this();
 	device->SetLostHandler(
-		[weak_holder, weak_loop](WGPUDeviceLostReason reason, const std::string& message) {
+		[weak_holder, weak_loop](WGPUDeviceLostReason reason, const std::string& message, bool read_old) {
 			std::shared_ptr<EventLoop> target = weak_loop.lock();
 			if (!target) return;
-			target->Post([weak_holder, reason, message] {
+			target->Post([weak_holder, reason, message, read_old] {
 				std::shared_ptr<DeviceHolder> alive = weak_holder.lock();
 				if (!alive || !alive->loop) return;
-				SettleLost(*alive->loop, alive->lost, reason, message);
+				SettleLost(*alive->loop, alive->lost, reason, message, read_old);
 			});
 		});
 	device->SetErrorHandler(

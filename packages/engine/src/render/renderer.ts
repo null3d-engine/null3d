@@ -26,7 +26,7 @@ import type { GlTimingMode } from '../page/switches';
 import type { ImageTable } from '../shared/images';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
-import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
+import { contextLoss, contextRestored, type GpuErrorReport, type LossReport } from './loss';
 import { freshSalt, saltShaders } from './shader-salt';
 
 export type { Tier } from '../shared/tier';
@@ -83,7 +83,7 @@ export interface Renderer extends CanvasHolder {
 		frame: number;
 	}>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	/**
 	 * The reason for a failed GPU call when the device was lost, else undefined. A loss may take a
 	 * task to be reported, so this waits briefly for a loss-like failure.

@@ -25,6 +25,7 @@ import {
 	deviceLoss,
 	type GpuErrorReport,
 	GpuErrorWatch,
+	type LossReport,
 	refusalText,
 } from './loss';
 import {
@@ -79,7 +80,7 @@ class WebGPURenderer implements Renderer {
 	readonly completions: QueueCompletion | undefined;
 	private simulated = false;
 	private readonly lossState: DeviceLossState;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly errors: GpuErrorWatch;
 
 	constructor(
@@ -194,7 +195,7 @@ class WebGPUSceneRenderer implements Renderer {
 	private culledLoading = false;
 	private destroyed = false;
 	private readonly lossState: DeviceLossState;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly errors: GpuErrorWatch;
 
 	/**

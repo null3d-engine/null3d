@@ -430,6 +430,10 @@ export interface NativeHostHooks {
 	 * whether the scene was too heavy for the GPU.
 	 */
 	reportSketchStopped?(failure: string | null, tooHeavy: boolean): void;
+	/** Whether the previous start read kept shaders and ended as a fault the guard saw. */
+	shaderStoreStartReadOldPieces?(): boolean;
+	/** Asks this start's shader store to read nothing and write nothing. */
+	shaderStoreReadNothing?(): void;
 	sceneCanvasToken?(): number;
 	displayIntervalMs?(): number;
 	thermal?(): string;

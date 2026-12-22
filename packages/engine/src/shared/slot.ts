@@ -287,3 +287,8 @@ export const LossLevel = 81;
  * gives them, or 0 while it has not.
  */
 export const LevelRaisedAt = 82;
+/**
+ * Nonzero when the GPU loss of the latest epoch was on a device that had read shaders kept from an
+ * earlier start. The calibration ends without a result and leaves the store unread next time.
+ */
+export const LossReadOld = 83;

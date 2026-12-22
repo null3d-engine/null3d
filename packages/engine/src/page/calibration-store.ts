@@ -16,6 +16,7 @@
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import { isCheck } from './check-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
@@ -55,6 +56,11 @@ interface StoredCalibration {
 	answersFor?: number;
 	/** True while the crashed starts in a row begin with that page load. */
 	spares?: boolean;
+	/**
+	 * The note beside the result: measure without the shader store. It stays until a result is
+	 * stored, so a start that is cut off leaves it for the next one.
+	 */
+	withoutStore?: boolean;
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -98,6 +104,7 @@ function parseCalibration(text: string | null): StoredCalibration {
 			rests: isCount(stored.rests) ? Math.min(stored.rests, Math.max(...RESTS)) : undefined,
 			answersFor: finite(stored.answersFor),
 			spares: stored.spares === true,
+			withoutStore: stored.withoutStore === true ? true : undefined,
 		};
 	} catch {
 		return NOTHING;
@@ -225,6 +232,19 @@ export class CalibrationStore {
 		return this.stored().ended;
 	}
 
+	/** True while the calibration asks the next starts to measure without the store. */
+	get withoutStore(): boolean {
+		return this.stored().withoutStore === true;
+	}
+
+	/**
+	 * Ends a calibration without a result and leaves the note to measure without the store, which
+	 * stays until a result is stored.
+	 */
+	measureWithoutStore(): void {
+		this.write({ ...this.blank(), withoutStore: true });
+	}
+
 	/** True in a start that rests, so it must not calibrate. */
 	get waits(): boolean {
 		return this.rested;
@@ -275,10 +295,11 @@ export class CalibrationStore {
 	 * target `maxTargetFps`. It also calibrates once more after the first one that ran out of time,
 	 * whose preset the store keeps until then.
 	 */
-	save(check: PresetCheck, ended: boolean, maxTargetFps: number): void {
+	save(check: CalibrationCheck, ended: boolean, maxTargetFps: number): void {
 		const stored = this.stored();
 		const { endedAt, rounds } = check;
-		if (slowDisplay(check.targetFps, maxTargetFps)) this.drop();
+		if (check.withoutStore) this.measureWithoutStore();
+		else if (slowDisplay(check.targetFps, maxTargetFps)) this.drop();
 		else if (rounds.length === 0) {
 			if (ended) this.write({ ...this.blank(), loads: stored.loads + 1 });
 		} else if (endedAt !== undefined) {
@@ -290,15 +311,25 @@ export class CalibrationStore {
 					? resultOf(kept)
 					: unfinished
 						? resultOf(heavier(unfinished, kept))
-						: { ...NOTHING, unfinished: kept };
+						: {
+								...NOTHING,
+								unfinished: kept,
+								...(stored.withoutStore && { withoutStore: true as const }),
+							};
 			this.write({ ...next, running: this.page });
 		}
 	}
 
 	/** No calibration, with what the store counts over several of them. */
 	private blank(): StoredCalibration {
-		const { loads, vanished, unfinished } = this.stored();
-		return { ended: false, loads, vanished, unfinished };
+		const { loads, vanished, unfinished, withoutStore } = this.stored();
+		return {
+			ended: false,
+			loads,
+			vanished,
+			unfinished,
+			...(withoutStore && { withoutStore: true as const }),
+		};
 	}
 
 	private stored(): StoredCalibration {
@@ -316,4 +347,32 @@ export class CalibrationStore {
 			// The next start calibrates again.
 		}
 	}
+}
+
+/** What the shader store host tells and receives at a start. */
+export interface StoreStartHost {
+	/** True when the previous start read kept shaders and ended as a fault the guard saw. */
+	startReadOldPieces(): boolean;
+	/** Asks this start's store to read nothing and write nothing. */
+	readNothing(): void;
+}
+
+/**
+ * Applies the shader store's note and crash fact to a start before its first GPU device. A start
+ * that finds the note asks the store to read nothing. A start after a crash the guard saw with old
+ * pieces stores no level, leaves the note, and does not calibrate. `pending` says that a
+ * calibration waits for a result on this start or a later one; false for a start that never
+ * calibrates. Returns whether this start calibrates.
+ */
+export function useShaderStoreAtStart(
+	calibration: CalibrationStore | undefined,
+	wouldCalibrate: boolean,
+	pending: boolean,
+	store: StoreStartHost | undefined,
+): boolean {
+	const crashWithOld = store?.startReadOldPieces() === true;
+	const readNothing = calibration?.withoutStore === true;
+	if (pending && crashWithOld) calibration?.measureWithoutStore();
+	if (readNothing) store?.readNothing();
+	return wouldCalibrate && !crashWithOld;
 }

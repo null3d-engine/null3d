@@ -52,6 +52,7 @@ import {
 } from '../host/services/page-workers';
 import { panoramaWorker } from '../host/services/panorama-thread';
 import { adoptSceneCanvas } from '../host/services/scene-canvas';
+import { shaderStore } from '../host/services/shader-store';
 import { taskWorker } from '../host/services/task-thread';
 import {
 	clearInterval,
@@ -2772,8 +2773,6 @@ async function startEngine(
 	/** True where the engine or the visitor chooses the preset, and not the page, a switch or a hold. */
 	const choiceAllowed =
 		optionPreset === 'auto' && switches.preset === undefined && hold === undefined;
-	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
-	// without a calibration.
 	const firstRun =
 		choiceAllowed && checkTiming === 'first-run'
 			? import('./first-run').catch((error) => logWarn(error))
@@ -2783,6 +2782,12 @@ async function startEngine(
 	const gameKey =
 		options.storageKey ??
 		(checkTiming === 'first-run' ? (pageUrl ?? sketchUrl).replace(/[?#].*/, '') : sketchUrl);
+	// The calibration's code downloads beside the core. A game whose copy does not arrive starts
+	// without a calibration. It is read before the GPU probe makes the first device, so the note
+	// to measure without the store can be given to the store in time.
+	const firstRunParts = firstRun && (await abortable(firstRun, signal));
+	if (firstRunParts !== undefined && new firstRunParts.CalibrationStore(gameKey).withoutStore)
+		shaderStore()?.readNothing();
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
@@ -3234,7 +3239,12 @@ async function startEngine(
 				notePlay();
 			}
 			if (update.check) {
-				if (update.checked) mode.presetCheck = update.check;
+				if (update.checked) {
+					const { withoutStore: _withoutStore, ...reported } = update.check as PresetCheck & {
+						withoutStore?: true;
+					};
+					mode.presetCheck = reported;
+				}
 				checkStore?.save(update.check, maxTarget);
 				calibrationStore?.save(update.check, update.checked === true, maxTarget);
 				runsCalibrated = calibrationStore?.settled === true;
@@ -3849,7 +3859,6 @@ async function startEngine(
 		// what is stored, a preset lower as any other choice, and leaves the calibration to a start
 		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
 		// the result's.
-		const firstRunParts = firstRun && (await abortable(firstRun, signal));
 		// The preset at which the game seems to have died in this tab, which takes its note out.
 		const died = firstRunParts?.takePlayEnd(gameKey, deviceKind(presetRequest.hints) !== 'desktop');
 		if (firstRunParts) {
@@ -3877,14 +3886,26 @@ async function startEngine(
 			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
 		runsCalibrated = calibrated !== undefined;
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
-		const calibrates =
+		const calibrationPending =
 			calibrationStore !== undefined &&
 			replay === undefined &&
 			(chosen !== 'low' || calibrateTo !== 'low') &&
 			choosesItself &&
 			!calibrationStore.waits &&
-			!calibrated &&
-			history.crashed === 0;
+			!calibrated;
+		const wouldCalibrate = calibrationPending && history.crashed === 0;
+		// The native store reports whether the start before this one read kept shaders and ended as a
+		// fault its guard saw. A note there asks the store to read nothing before the first GPU
+		// device is made, and a crash with old pieces stores no level.
+		const calibrates =
+			firstRunParts !== undefined
+				? firstRunParts.useShaderStoreAtStart(
+						calibrationStore,
+						wouldCalibrate,
+						calibrationPending,
+						shaderStore(),
+					)
+				: wouldCalibrate;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck

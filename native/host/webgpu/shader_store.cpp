@@ -230,6 +230,8 @@ void ShaderStore::Log(const std::string& text) const {
 }
 
 void ShaderStore::Open() {
+	start_read_old_ = false;
+	read_nothing_ = false;
 	const bool off = settings_.mode == ShaderStoreMode::Off;
 	if (!off && !MakeFolder(settings_.folder)) {
 		Log(std::string("off, its folder cannot be made: ") + std::strerror(errno));
@@ -282,6 +284,8 @@ void ShaderStore::Open() {
 			const char* why = end == ProcessEnd::LikeADriverFault ? "by a crash or a hang"
 				: end == ProcessEnd::NotFound                     ? "and the system does not know how"
 																  : "and this system does not tell how";
+			// Only a marked start reads old pieces, so the guard saw that start with them.
+			start_read_old_ = true;
 			DropLocked("the last start ended while it loaded, " + when + ", " + why);
 			note += "the file was dropped; ";
 		}
@@ -352,6 +356,13 @@ uint64_t ShaderStore::DropLocked(const std::string& why) {
 	return ChangeGuardLocked();
 }
 
+void ShaderStore::ReadNothing() {
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (read_nothing_) return;
+	read_nothing_ = true;
+	if (state_ == State::On) Log("this start reads and writes nothing, as the app asks");
+}
+
 ShaderStore::Reader* ShaderStore::AddDevice() {
 	std::lock_guard<std::mutex> lock(mutex_);
 	if (state_ == State::Off) return nullptr;
@@ -389,7 +400,7 @@ size_t ShaderStore::Load(
 		std::lock_guard<std::mutex> lock(mutex_);
 		asked_ms_ = settings_.now_ms();
 		const bool first = reader->asked.insert(hash).second;
-		if (state_ != State::On) return 0;
+		if (state_ != State::On || read_nothing_) return 0;
 		if (const auto made = fresh_.find(hash); made != fresh_.end()) {
 			piece = made->second;
 			if (piece->key_size != key_size) return 0;
@@ -441,7 +452,7 @@ void ShaderStore::Store(
 	piece->bytes.assign(value, value + value_size);
 	std::lock_guard<std::mutex> lock(mutex_);
 	asked_ms_ = settings_.now_ms();
-	if (state_ != State::On || writes_failed_) return;
+	if (state_ != State::On || writes_failed_ || read_nothing_) return;
 	PieceReference& slot = fresh_[hash];
 	if (slot) fresh_bytes_ -= slot->bytes.size();
 	slot = std::move(piece);
@@ -771,7 +782,9 @@ bool ShaderStore::AtRestLocked(int64_t time) const {
 bool ShaderStore::WantsPicture(int64_t* handed_over_ms) {
 	const int64_t now = settings_.now_ms();
 	std::lock_guard<std::mutex> lock(mutex_);
-	if (state_ == State::Off || waits_for_picture_ || paused_ || now < next_picture_ms_) return false;
+	if (state_ == State::Off || (read_nothing_ && state_ != State::Watching) || waits_for_picture_ || paused_ ||
+		now < next_picture_ms_)
+		return false;
 	if (work_.picture && built_serial_ == 0 && !(WaitsForRestLocked() && AtRestLocked(now))) return false;
 	waits_for_picture_ = true;
 	*handed_over_ms = now;

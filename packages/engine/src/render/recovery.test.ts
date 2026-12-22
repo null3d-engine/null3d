@@ -11,7 +11,7 @@ type Loop = { stop(): void; stopped: boolean; shown: () => void };
 type Size = { width: number; height: number };
 type FakeRenderer = Recoverable & {
 	canvas: Size;
-	lose(reason: string): void;
+	lose(reason: string, readOldPieces?: boolean): void;
 	/** Answers the proofs asked so far: true for a finished frame, false for a lost device. */
 	finish(alive: boolean): Promise<void>;
 	/** How long the GPU had its latest frame at its loss, in ms, and when it got that frame. */
@@ -32,9 +32,9 @@ type FakeRenderer = Recoverable & {
  * destroyed.
  */
 function fakeRenderer(): FakeRenderer {
-	let lose: (reason: string) => void = () => {};
-	const lost = new Promise<string>((resolve) => {
-		lose = resolve;
+	let lose: (reason: string, readOldPieces?: boolean) => void = () => {};
+	const lost = new Promise<{ reason: string; readOldPieces: boolean }>((resolve) => {
+		lose = (reason, readOldPieces = false) => resolve({ reason, readOldPieces });
 	});
 	let waiting: ((alive: boolean) => void)[] = [];
 	const renderer: FakeRenderer = {
@@ -158,6 +158,16 @@ describe('Drawing', () => {
 		expect(loops[0]?.stopped).toBe(true);
 		expect(Atomics.load(slots, Slot.GpuEpoch)).toBe(1);
 		expect(failures).toEqual([]);
+	});
+
+	it('carries whether the lost device had read old shaders', async () => {
+		const { slots, last } = setup();
+		last().lose('driver reset', true);
+		await settle();
+		expect(Atomics.load(slots, Slot.LossReadOld)).toBe(1);
+		last().lose('driver reset');
+		await settle();
+		expect(Atomics.load(slots, Slot.LossReadOld)).toBe(0);
 	});
 
 	it('says that the GPU is lost at once, and ready once the first frame after it is done', async () => {

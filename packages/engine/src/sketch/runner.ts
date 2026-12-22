@@ -92,6 +92,7 @@ import { ShaderPreloads } from '../scene/shader-preloads';
 import { ShaderTemplates } from '../scene/shader-templates';
 import { Textures } from '../scene/textures';
 import { awaitLater } from '../shared/await-later';
+import type { CalibrationCheck } from '../shared/calibration-check';
 import {
 	type ControlViews,
 	controlLabels,
@@ -1877,7 +1878,7 @@ export class SketchRunner {
 	 * with true when it measured.
 	 */
 	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
-		let check: PresetCheck | undefined;
+		let check: CalibrationCheck | undefined;
 		try {
 			check = await this.measurePreset(drawFrame);
 		} catch (error) {
@@ -1890,14 +1891,16 @@ export class SketchRunner {
 		} catch (error) {
 			logWarn(`null3D could not report the quality preset check: ${messageOf(error)}`);
 		}
-		return check !== undefined && check.rounds.length > 0;
+		return check !== undefined && check.rounds.length > 0 && check.withoutStore !== true;
 	}
 
 	/**
 	 * Runs the preset check with `drawFrame`, as `checkPreset` says, once the thread that draws has
 	 * built the pipelines that the scene needs; undefined when it stopped.
 	 */
-	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
+	private async measurePreset(
+		drawFrame: () => Promise<boolean>,
+	): Promise<CalibrationCheck | undefined> {
 		await this.warmUp();
 		if (!(await drawFrame())) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
@@ -1959,6 +1962,7 @@ export class SketchRunner {
 			maxTargetFps,
 			resumes: () => Atomics.load(this.sketch.control.slots, Slot.Resumes),
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
+			lossReadOldPieces: () => Atomics.load(this.sketch.control.slots, Slot.LossReadOld) !== 0,
 		};
 		const start = checkStart(
 			quality.preset,

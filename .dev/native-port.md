@@ -1116,6 +1116,11 @@ of each piece, and it compiles again when the sum does not fit. The store adds w
   A lost GPU counts here although the old pieces may have had no part in it. On a phone that loses its
   GPU by chance in more than about one start of a hundred, the store may therefore end switched off after
   some time, and gives little there.
+- **Calibration.** A lost GPU reports whether its device had read old pieces. If it had, the quality
+  calibration ends without a result and leaves a note to measure without the store; a start after a
+  crash that the guard saw with old pieces carries the same fact in its start options. A start that
+  finds the note asks the store to read nothing and write nothing: the file stays whole, the pieces it
+  makes are gone at its end, and an open suspicion is still answered and may drop the file.
 - **Writes.** One thread writes, at the lowest priority for processor and disk. While the scene loads, it
   writes at most every 20 seconds, and only when the new pieces are worth it. It writes once when the
   scene comes to rest. After that it writes only when the app leaves the screen, and then at normal

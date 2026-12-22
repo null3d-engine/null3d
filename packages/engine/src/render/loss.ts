@@ -77,15 +77,28 @@ export class DeviceLossState {
 	}
 }
 
+/** What a renderer's loss promise says: the reason, and whether the device had read old shaders. */
+export interface LossReport {
+	reason: string;
+	/** True when the device had read shaders kept from an earlier start, as the native store reports. */
+	readOldPieces: boolean;
+}
+
 /**
  * Resolves with the browser's reason when the device is lost. A device the renderer destroyed
  * itself never signals, unless `simulated` says it did so to act out a loss.
  */
-export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise<string> {
+export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise<LossReport> {
 	return new Promise((resolve) => {
 		void device.lost.then((info) => {
-			if (info.reason !== 'destroyed' || simulated())
-				resolve(info.message || 'the GPU device was lost');
+			if (info.reason !== 'destroyed' || simulated()) {
+				const readOldPieces = (info as GPUDeviceLostInfo & { readOldPieces?: unknown })
+					.readOldPieces;
+				resolve({
+					reason: info.message || 'the GPU device was lost',
+					readOldPieces: readOldPieces === true,
+				});
+			}
 		});
 	});
 }
@@ -97,12 +110,12 @@ export function deviceLoss(device: GPUDevice, simulated: () => boolean): Promise
 export function contextLoss(
 	canvas: OffscreenCanvas | HTMLCanvasElement,
 	released: HostAbortSignalLike,
-): Promise<string> {
+): Promise<LossReport> {
 	return new Promise((resolve) => {
 		const onLost = (event: Event) => {
 			// Without this, the browser never offers the context back.
 			event.preventDefault();
-			resolve('the WebGL2 context was lost');
+			resolve({ reason: 'the WebGL2 context was lost', readOldPieces: false });
 		};
 		for (const name of LOST_EVENTS)
 			(canvas as EventTarget).addEventListener(name, onLost, {

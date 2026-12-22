@@ -66,10 +66,11 @@ public:
 		fs::remove_all(fs::path(settings.folder).parent_path());
 	}
 
-	void Start() {
+	void Start(bool readNothing = false) {
 		store.reset();
 		log.clear();
 		store = std::make_unique<ShaderStore>(settings);
+		if (readNothing) store->ReadNothing();
 		NewDevice();
 	}
 	// The process is gone without any word to the store.
@@ -1121,6 +1122,79 @@ void TestRealCrash() {
 // 9 excessive resource use, 10 and 11 the player, 12 a dependency died, 13 other, 14 the freezer,
 // 15 package state change and 16 package update. Only the system, the player, an update, changed
 // permissions, a Java crash or the app itself counts as harmless: every other reason is a fault.
+// A start that asks the store to read nothing leaves the file as it was and keeps nothing it made.
+void TestReadNothing() {
+	Phone phone;
+	phone.Play({"a", "b"});
+	const std::string file = phone.Read("shaders.bin");
+	const std::string guard = phone.Read("guard");
+	phone.Start(true);
+	Check(phone.Logged("reads and writes nothing"), "the log does not say that the start reads nothing");
+	Check(!phone.Use("a") && !phone.Use("b"), "a piece was read in a start that asked for none");
+	phone.Make("c", Phone::Piece("c", 1000));
+	Check(phone.Count("wrote") == 0, "a read-nothing start started a write");
+	phone.Picture();
+	phone.ComeToRest();
+	phone.Leave();
+	phone.End();
+	Check(phone.Read("shaders.bin") == file, "a read-nothing start changed the shader file");
+	Check(phone.Read("guard") == guard, "a read-nothing start changed the guard file");
+	phone.Start();
+	Check(phone.Has("shaders.bin"), "the file went after a read-nothing start");
+	Check(!phone.Use("c"), "a piece made in a read-nothing start came back");
+	phone.End();
+
+	// An open suspicion is still answered in a start that reads nothing, and may drop the file.
+	Phone suspect;
+	suspect.Play({"a", "b"});
+	suspect.Start();
+	Check(suspect.Use("a"), "no old piece to suspect");
+	suspect.store->DeviceLost(suspect.device);
+	suspect.End(ProcessEnd::NotKept);
+	Check(suspect.Has("shaders.bin"), "the file went before the suspicion was answered");
+	suspect.Start(true);
+	Check(!suspect.Use("a") && !suspect.Use("b"), "a piece was read under a suspicion");
+	suspect.Wait(kSecond);
+	suspect.Picture();
+	suspect.ComeToRest();
+	Check(!suspect.Has("shaders.bin"), "an open suspicion was not answered in a read-nothing start");
+	suspect.End();
+}
+
+// A fault after a marked start with old pieces carries that fact into the start after it.
+void TestStartReadOldPieces() {
+	Phone phone;
+	phone.Play({"a"});
+	phone.Start();
+	Check(!phone.store->StartReadOldPieces(), "a normal start said that the last crashed with old pieces");
+	phone.Use("a");
+	phone.End(ProcessEnd::LikeADriverFault);
+	phone.Start();
+	Check(phone.store->StartReadOldPieces(), "a crash after old pieces was not carried to the next start");
+	Check(!phone.Use("a"), "a piece was read after the crash");
+	phone.End();
+
+	// A crash before any old piece was read carries no such fact.
+	Phone fresh;
+	fresh.Play({"a"});
+	fresh.Start();
+	fresh.End(ProcessEnd::LikeADriverFault);
+	fresh.Start();
+	Check(!fresh.store->StartReadOldPieces(), "a crash without old pieces carried the fact");
+	fresh.End();
+
+	// An end that the guard calls harmless carries no such fact.
+	Phone benign;
+	benign.Play({"a"});
+	benign.Start();
+	benign.Use("a");
+	benign.End(ProcessEnd::Harmless);
+	benign.Start();
+	Check(!benign.store->StartReadOldPieces(), "a harmless end carried the crash fact");
+	Check(benign.Use("a"), "a harmless end dropped the pieces");
+	benign.End();
+}
+
 void TestAndroidRecords() {
 	using null3d::host::HowEnded;
 	using null3d::host::ProcessRecord;
@@ -1165,6 +1239,8 @@ int main() {
 	TestReadDuringWrite();
 	TestSwitch();
 	TestRealCrash();
+	TestReadNothing();
+	TestStartReadOldPieces();
 	TestAndroidRecords();
 	if (g_failures != 0) {
 		std::fprintf(stderr, "shader store: %d checks failed\n", g_failures);

@@ -576,7 +576,7 @@ private:
 
 class Device : public std::enable_shared_from_this<Device> {
 public:
-	using LostHandler = std::function<void(WGPUDeviceLostReason, const std::string&)>;
+	using LostHandler = std::function<void(WGPUDeviceLostReason, const std::string&, bool)>;
 	using ErrorHandler = std::function<void(WGPUErrorType, const std::string&)>;
 
 	Device(

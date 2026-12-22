@@ -130,9 +130,10 @@ constexpr const char* kHelperScript = R"JS((function () {
     }
   }
   class GPUDeviceLostInfo {
-    constructor(message, reason) {
+    constructor(message, reason, readOldPieces) {
       this.message = String(message ?? '');
       this.reason = reason || 'unknown';
+      this.readOldPieces = readOldPieces === true;
     }
   }
   class GPUUncapturedErrorEvent {
@@ -312,8 +313,8 @@ constexpr const char* kHelperScript = R"JS((function () {
     makeGpuPipelineError: function (message, reason) {
       return new GPUPipelineError(message, { reason: reason });
     },
-    makeGpuDeviceLostInfo: function (message, reason) {
-      return new GPUDeviceLostInfo(message, reason);
+    makeGpuDeviceLostInfo: function (message, reason, readOldPieces) {
+      return new GPUDeviceLostInfo(message, reason, readOldPieces);
     },
     makeGpuUncapturedErrorEvent: function (error) {
       return new GPUUncapturedErrorEvent('uncapturederror', { error: error });
@@ -1236,6 +1237,30 @@ JSValueRef HostThermal(
 	return MakeJsStringValue(context, label, std::char_traits<char>::length(label));
 }
 
+JSValueRef HostShaderStoreStartReadOldPieces(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	(void)exception;
+	const webgpu::ShaderStore* store = webgpu::ShaderStore::ForProcess();
+	return JSValueMakeBoolean(context, store != nullptr && store->StartReadOldPieces());
+}
+
+JSValueRef HostShaderStoreReadNothing(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	(void)argc;
+	(void)argv;
+	(void)exception;
+	if (webgpu::ShaderStore* store = webgpu::ShaderStore::ForProcess()) store->ReadNothing();
+	return JSValueMakeUndefined(context);
+}
+
 bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception) {
 	JSContextRef context = loop.context();
 	const struct {
@@ -1266,6 +1291,8 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 		{"reportSketchStopped", &HostReportSketchStopped},
 		{"displayIntervalMs", &HostDisplayIntervalMs},
 		{"thermal", &HostThermal},
+		{"shaderStoreStartReadOldPieces", &HostShaderStoreStartReadOldPieces},
+		{"shaderStoreReadNothing", &HostShaderStoreReadNothing},
 	};
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {

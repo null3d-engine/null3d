@@ -2207,6 +2207,8 @@ void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message)
 	// The reaper may report the end of a silenced device on its own thread. It touches no build queue
 	// and calls no handler.
 	if (silenced_.load(std::memory_order_acquire)) return;
+	const bool read_old = reason == WGPUDeviceLostReason_Unknown && reader_ != nullptr &&
+		reader_->read_old.load(std::memory_order_acquire);
 	builds_.Lose();
 	StartBuilds();
 	LostHandler handler;
@@ -2214,7 +2216,7 @@ void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message)
 		std::lock_guard<std::mutex> lock(handler_mutex_);
 		handler = lost_handler_;
 	}
-	if (handler) handler(reason, message);
+	if (handler) handler(reason, message, read_old);
 }
 
 void Device::NotifyError(WGPUErrorType type, const std::string& message) {

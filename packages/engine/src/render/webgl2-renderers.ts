@@ -15,7 +15,7 @@ import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
-import { contextLoss, type GpuErrorReport, GpuReports, refusalText } from './loss';
+import { contextLoss, type GpuErrorReport, GpuReports, type LossReport, refusalText } from './loss';
 import {
 	type FrameInput,
 	linearToSrgb,
@@ -63,7 +63,7 @@ class WebGL2Renderer implements Renderer {
 	readonly transparent = false;
 	readonly completions: FenceCompletion | undefined;
 	private readonly release = createAbortController();
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 
 	constructor(
 		readonly canvas: RenderCanvas,
@@ -143,7 +143,7 @@ class WebGL2Renderer implements Renderer {
 class WebGL2SceneRenderer implements Renderer {
 	readonly tier: Tier = 'webgl2';
 	readonly transparent: boolean;
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	readonly completions: FenceCompletion | undefined;
 	/** GPU time per frame, where the context has timer queries and the page measures. */
 	private readonly timer: WebGL2GpuTimer | undefined;

@@ -90,6 +90,13 @@ public:
 	// The same store, or null before it is opened.
 	static ShaderStore* ForProcess();
 
+	// True when the start before this one read pieces of an earlier start and ended as a fault that
+	// the guard saw. The engine leaves its calibration without a result then.
+	bool StartReadOldPieces() const { return start_read_old_; }
+	// Asks this start to read nothing from the store and write nothing to it, leaving the file as
+	// it is. An open suspicion is still answered, and may drop the file.
+	void ReadNothing();
+
 	// A reader for a new device, or null when the device gets no store.
 	Reader* AddDevice();
 
@@ -252,6 +259,8 @@ private:
 	bool counted_good_ = false;
 	bool writes_failed_ = false;
 	bool waits_for_picture_ = false;
+	bool start_read_old_ = false;
+	bool read_nothing_ = false;
 	// When the next picture may be asked for, after one that proved nothing.
 	int64_t next_picture_ms_ = 0;
 	bool told_undecided_ = false;

@@ -177,14 +177,14 @@ int Start(const std::string& stage, const std::string& folder) {
 		// The driver refuses the pipeline, and builds it on the next device, at once or in the background. The
 		// build counts when the GPU has finished a later picture. One that is lost before says nothing.
 		bool lost = false;
-		device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&) { lost = true; });
+		device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&, bool) { lost = true; });
 		device->PipelineRefused(numbers[which]);
 		PumpUntil(*bridge, [&] { return lost; }, "the end of the device");
 		const std::string answer = "the driver built the refused pipeline without old pieces";
 		for (const bool lives : {false, true}) {
 			device = MakeDevice(bridge);
 			lost = false;
-			device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&) { lost = true; });
+			device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&, bool) { lost = true; });
 			BuildPipelines(bridge, device);
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			if (!lives) {
@@ -208,10 +208,15 @@ int Start(const std::string& stage, const std::string& folder) {
 	if (stage == "lost") {
 		if (work.read == 0) Fail(done);
 		bool lost = false;
-		device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&) { lost = true; });
+		bool read_old = false;
+		device->SetLostHandler([&](WGPUDeviceLostReason, const std::string&, bool read) {
+			lost = true;
+			read_old = read;
+		});
 		const std::string reason = "a test takes the GPU away";
 		wgpuDeviceForceLoss(device->handle(), WGPUDeviceLostReason_Unknown, {reason.data(), reason.size()});
 		PumpUntil(*bridge, [&] { return lost; }, "the loss");
+		if (!read_old) Fail("the loss did not carry that the device read old pieces");
 		if (log.find("the GPU was lost after the device read old pieces") == std::string::npos) Fail("the store does not know of the loss: " + log);
 		device = MakeDevice(bridge);
 		BuildPipelines(bridge, device);

@@ -14,6 +14,7 @@ import { now as hostNow, requestFrame, timeOrigin } from '../host/services/timer
 import { Slot } from '../shared/control';
 import type { GpuState, LossFacts } from '../shared/gpu-state';
 import { nextFrameTaken } from './loop';
+import type { LossReport } from './loss';
 import { LossRule, type LostDevice, workedLong } from './loss-rule';
 
 /**
@@ -21,7 +22,7 @@ import { LossRule, type LostDevice, workedLong } from './loss-rule';
  * simulated loss, and its canvas and GPU objects to release.
  */
 export interface Recoverable extends CanvasHolder {
-	readonly lost: Promise<string>;
+	readonly lost: Promise<LossReport>;
 	/** Knows how long the GPU had each of its latest frames. */
 	readonly completions?: Pick<Completion, 'longestUnproved'> | undefined;
 	/** True once the GPU has finished the frames so far, false when it was lost before that. */
@@ -150,9 +151,9 @@ export class Drawing<R extends Recoverable> {
 
 	private watch(): void {
 		const renderer = this.renderer;
-		void renderer.lost.then((reason) => {
+		void renderer.lost.then((loss) => {
 			if (!this.stopped && renderer === this.renderer) {
-				this.recovering = this.recover(reason);
+				this.recovering = this.recover(loss);
 				void this.recovering.finally(() => {
 					this.recovering = undefined;
 				});
@@ -164,13 +165,15 @@ export class Drawing<R extends Recoverable> {
 	 * Replaces the lost renderer. When the engine stops meanwhile, the new renderer starts no loop,
 	 * and the stop releases it.
 	 */
-	private async recover(reason: string): Promise<void> {
+	private async recover(loss: LossReport): Promise<void> {
 		const { slots, deeds, rule } = this;
+		const reason = loss.reason;
 		const at = wallMs();
 		const hidden = Atomics.load(slots, Slot.Hidden) !== 0;
 		const away = hidden || deeds.returns !== Atomics.load(slots, Slot.Resumes);
 		const worked = hidden ? undefined : this.worked();
 		this.losses++;
+		Atomics.store(slots, Slot.LossReadOld, loss.readOldPieces ? 1 : 0);
 		const facts = { losses: this.losses, milliseconds: worked };
 		this.loop.stop();
 		this.live = undefined;
