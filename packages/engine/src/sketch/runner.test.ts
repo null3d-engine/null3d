@@ -2587,6 +2587,61 @@ describe('SketchRunner', () => {
 			expect(scaleOf(calls)).toBe(scale);
 		});
 
+	it("gives every preset the page's own options back once a start in the tier has ended", async () => {
+		const optionsAfterTier = { minPixelRatio: 1, depthPrepass: true };
+		const options = { ...optionsAfterTier, ...lowestTierSettings('webgl2') };
+		const { runner, context } = await start(() => ({}), undefined, {
+			quality: {
+				...MEDIUM,
+				settings: { ...MEDIUM.settings, ...options },
+				options,
+				optionsAfterTier,
+				lowest: true,
+				afterCrashes: true,
+			},
+		});
+		governorOf(runner).exitLowest(0);
+		runner.step(0);
+		expect(context.quality.settings).toMatchObject({ maxRenderScale: 1, depthPrepass: true });
+		void context.quality.setPreset('low');
+		expect(context.quality.settings).toMatchObject({
+			minPixelRatio: 1,
+			maxRenderScale: 1,
+			depthPrepass: true,
+		});
+	});
+
+	it('draws the small picture after a lost GPU in a start whose switch asked for the tier', async () => {
+		const tier = { ...lowestTierSettings('webgl2'), minPixelRatio: 1 };
+		const { runner, calls } = await start(() => ({}), undefined, {
+			quality: {
+				...MEDIUM,
+				settings: { ...MEDIUM.settings, ...tier, governor: true },
+				options: tier,
+				lowest: true,
+			},
+		});
+		runner.step(0);
+		expect(scaleOf(calls)).toBe(500);
+		(runner as unknown as { lowerAfterLoss(level: number): void }).lowerAfterLoss(1);
+		runner.step(1000 / 60);
+		expect(scaleOf(calls)).toBe(333);
+	});
+
+	it('tells the page how frames will draw before the first one', async () => {
+		const control = controlViews(createControlBuffer(false));
+		await start(
+			({ quality }) => {
+				quality.set({ maxRenderScale: 0.8 });
+				return {};
+			},
+			undefined,
+			{ control },
+		);
+		expect(Atomics.load(control.slots, Slot.RenderScale)).toBe(800);
+		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_MSAA);
+	});
+
 	it('tells the page what the newest frame drew with', async () => {
 		const control = controlViews(createControlBuffer(false));
 		const { runner } = await start(() => ({}), undefined, { control });

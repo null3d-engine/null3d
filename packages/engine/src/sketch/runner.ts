@@ -1327,7 +1327,9 @@ export class SketchRunner {
 				thousandths(presetValue('maxRenderScale', preset, path)),
 			);
 			this.crashTier = sketch.quality.afterCrashes === true;
-			this.tierRestore = tierRestoreSettings(presetSettings(preset, {}, path));
+			this.tierRestore = tierRestoreSettings(
+				presetSettings(preset, sketch.quality.optionsAfterTier, path),
+			);
 			this.tierChanges = this.governor.tierChanges;
 		}
 		this.applyFrameSettings(this.quality.settings);
@@ -3017,10 +3019,19 @@ export class SketchRunner {
 			!this.crashTier && this.lossLevel === 0,
 		);
 		this.heldScale = governor.high;
+		this.publishQuality(this.renderScale());
 		const scales = (settings.governor ? governor.low : governor.high) < FULL_SCALE;
 		if (scales === this.scales) return;
 		this.scales = scales;
 		if (glue.setRenderScaling(scales) !== 0) this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/** Tells the page the render scale, the anti-aliasing mode and the tier that frames draw with. */
+	private publishQuality(scale: number): void {
+		const { slots } = this.sketch.control;
+		Atomics.store(slots, Slot.RenderScale, scale);
+		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
+		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
 	}
 
 	/**
@@ -3173,6 +3184,8 @@ export class SketchRunner {
 			const restore = { ...this.tierRestore };
 			this.tierRestore = undefined;
 			this.crashTier = false;
+			const { optionsAfterTier } = this.sketch.quality;
+			if (optionsAfterTier) quality.keepOptions(optionsAfterTier);
 			if (lossLevel !== 0) {
 				this.lossLevel = 0;
 				// The thread that draws judges a loss soon after this raise by it.
@@ -3191,6 +3204,7 @@ export class SketchRunner {
 			}
 			void quality.setGoverned(restore);
 		}
+		this.applyRenderRange(quality.settings);
 	}
 
 	/**
@@ -3996,9 +4010,7 @@ export class SketchRunner {
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
-		Atomics.store(slots, Slot.RenderScale, scale);
-		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
-		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
+		this.publishQuality(scale);
 		// Input names frames in the engine's count, so each frame of the setup and of the preset
 		// check keeps its own camera: a click can come while any of them is on screen.
 		this.context.scene.keepFrameCamera(frame, width, height);

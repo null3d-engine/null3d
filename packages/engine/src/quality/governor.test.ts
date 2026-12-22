@@ -1498,6 +1498,22 @@ describe('the lowest quality tier', () => {
 		expect([controller.lowest, controller.low]).toEqual([false, 500]);
 	});
 
+	it('never draws more pixels in the tier than the highest scale that the settings chose', () => {
+		const { controller, judge } = controlled(500, 600, 600);
+		controller.setLowestTier(true);
+		controller.setPixelFloor(FULL_SCALE, true);
+		for (let window = 0; window < SUSTAINED; window++) judge(SLOW);
+		expect([controller.lowest, controller.low, controller.high]).toEqual([true, 600, 600]);
+	});
+
+	it('ignores a pixel floor in the tier where a rescue needs the smaller picture', () => {
+		const { controller } = tiered();
+		controller.startLowest(500, FULL_SCALE);
+		controller.setPixelFloor(FULL_SCALE, false);
+		controller.setRange(LOWEST_FLOOR, FULL_SCALE);
+		expect(controller.low).toBe(LOWEST_FLOOR);
+	});
+
 	it('does not enter where the pixel floor is the whole canvas', () => {
 		const { controller, judge } = tiered();
 		controller.setPixelFloor(FULL_SCALE, true);

@@ -370,7 +370,7 @@ export class Governor {
 	 * the settings allow, or 0 for no such floor.
 	 */
 	private pixelFloor = 0;
-	/** True when the pixel floor also wins over the highest scale of the lowest quality tier. */
+	/** True when the pixel floor also holds in the lowest quality tier. */
 	private floorOverTier = true;
 	/** The time before which no entry into the tier follows an exit, in whole ms, or -1. */
 	private lowestWait = -1;
@@ -451,9 +451,9 @@ export class Governor {
 
 	/**
 	 * Sets the floor that keeps the scene's device pixels per CSS pixel: a render scale in
-	 * thousandths, or 0 for none. It holds in every tier, up to the highest scale of the range. With
-	 * `overTier`, it also raises the highest scale of a start in the lowest quality tier. Without it,
-	 * that tier's scale stays, as after a lost GPU, which needs the smaller picture.
+	 * thousandths, or 0 for none. It holds up to the highest scale of the range. With `overTier`, it
+	 * also holds in the lowest quality tier, and raises the cap that a start in the tier has. Without
+	 * it, the tier ignores the floor, as after a lost GPU, which needs the smaller picture.
 	 */
 	setPixelFloor(floor: number, overTier: boolean): void {
 		if (floor === this.pixelFloor && overTier === this.floorOverTier) return;
@@ -475,9 +475,12 @@ export class Governor {
 
 	/** Works out the range that frames draw in from the pixel floor, and brings the scale into it. */
 	private applyRange(): void {
-		const { pixelFloor, rangeHigh } = this;
-		this.high = this.lowest && this.floorOverTier ? Math.max(rangeHigh, pixelFloor) : rangeHigh;
-		this.low = Math.min(this.high, Math.max(this.rangeLow, pixelFloor));
+		const { lowest, rangeHigh } = this;
+		const floor = lowest && !this.floorOverTier ? 0 : this.pixelFloor;
+		// Only the tier's own cap gives way to the floor, so a highest scale that the settings chose stays.
+		const tierCap = lowest && rangeHigh === LOWEST_FLOOR;
+		this.high = tierCap ? Math.max(rangeHigh, floor) : rangeHigh;
+		this.low = Math.min(this.high, Math.max(this.rangeLow, floor));
 		this.scale = Math.min(this.high, Math.max(this.low, this.scale));
 	}
 

@@ -35,11 +35,11 @@ The floor looks better at every setting: a line one CSS pixel wide stays whole. 
 
 ## Decision
 
-- **A setting, `minPixelRatio`, on `createEngine` and in `quality.set`.** 0 is no floor, and every preset has 0. The engine divides it by the canvas's ratio and rounds the scale up, so the scene never falls below the floor. The higher of this floor and `minRenderScale` holds, up to `maxRenderScale`.
+- **A setting, `minPixelRatio`, on `createEngine` and in `quality.set`.** 0 is no floor, and every preset has 0. The engine divides it by the canvas's ratio and rounds the scale up, so the scene never falls below the floor. The higher of this floor and `minRenderScale` holds, up to `maxRenderScale`. In the lowest tier it raises only the tier's own cap, never a `maxRenderScale` that the sketch chose.
 - **A page that caps `maxPixelRatio` below the preset's cap gets a floor of 1**, or of its cap where that is lower. Such a page chose its pixels already, and the governor multiplied that saving a second time. `minPixelRatio: 0` takes the default away. A sketch that sets `minRenderScale` itself takes it away too, because it named the floor that it wants.
 - **The floor holds in the lowest tier**, and in a start with `?tier=lowest`. A floor that ends where the picture is worst would not help the page that asked for it. Where the floor is the whole canvas, the tier does not start, as [D-472](D-472-preset-check-trials-and-shadows.md) rules for a `minRenderScale` of 1.
-- **The floor does not hold after two crashed starts or a lost GPU** ([D-485](D-485-gpu-lost-and-ready-event.md)). There the alternative to a small picture is no picture. It holds again once the governor leaves the tier.
-- **`engine.quality` is a snapshot** of the preset, the anti-aliasing mode that draws, the canvas's ratio, the render scale and the tier. The thread that runs the sketch writes them to the shared control block with each frame, so a read costs no message.
+- **The floor does not hold after two crashed starts or a lost GPU** ([D-485](D-485-gpu-lost-and-ready-event.md)). There the alternative to a small picture is no picture. It holds again once the governor leaves the tier. A start in the tier then also stops giving its own cap of a third to the presets that `quality.setPreset` picks.
+- **`engine.quality` is a snapshot** of the preset, the anti-aliasing mode that draws, the canvas's ratio, the render scale and the tier. The thread that runs the sketch writes them to the shared control block when the settings change and with each frame. So a read costs no message, and it is right before the first frame too.
 - **`?min-ratio=` and `?aa=`** replace the two `createEngine` options. A sketch's own `quality.set` still wins, as over the option.
 
 Rejected:

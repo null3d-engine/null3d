@@ -133,6 +133,17 @@ describe('SketchQuality', () => {
 		expect(floor()).toBe(0);
 	});
 
+	it('keeps a start value that the options leave empty, at the start and after the lowest tier', async () => {
+		const settings = { ...presetSettings('low'), gpuOcclusion: false };
+		const options = { gpuOcclusion: undefined };
+		const { quality } = medium({ preset: 'low', settings, options });
+		await quality.setPreset('high');
+		expect(quality.settings.gpuOcclusion).toBe(false);
+		quality.keepOptions(options);
+		await quality.setPreset('ultra');
+		expect(quality.settings.gpuOcclusion).toBe(false);
+	});
+
 	it('names only the settings that took new values', () => {
 		const { quality, changes } = medium();
 		quality.set({

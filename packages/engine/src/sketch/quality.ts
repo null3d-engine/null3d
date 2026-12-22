@@ -33,6 +33,11 @@ export interface QualityStart {
 	settings: QualitySettings;
 	/** The settings that the page's options give, which every preset keeps. */
 	options: Partial<QualitySettings>;
+	/**
+	 * For a start in the lowest quality tier: the settings that the page's options give without the
+	 * tier's own, which every preset keeps once the tier has ended.
+	 */
+	optionsAfterTier?: Partial<QualitySettings>;
 	/** The GPU path's highest preset, which caps the presets that `setPreset` gets. */
 	highest: QualityPreset;
 	/**
@@ -482,7 +487,7 @@ export class SketchQuality implements Quality {
 	 * The settings that every preset keeps: those that the page's options give, and those fixed
 	 * when the engine starts, at their start values.
 	 */
-	private readonly options: Partial<QualitySettings>;
+	private options: Partial<QualitySettings>;
 	readonly highest: QualityPreset;
 	choice: QualityPreset | 'auto';
 	/** The preset of the engine's own choice. */
@@ -510,9 +515,7 @@ export class SketchQuality implements Quality {
 		this.preset = start.preset;
 		this.tier = start.tier;
 		this.settings = { ...start.settings };
-		const kept: Record<string, unknown> = { ...start.options };
-		for (const [name, value] of Object.entries(startValues(start.settings))) kept[name] ??= value;
-		this.options = kept as Partial<QualitySettings>;
+		this.options = this.withStartValues(start.options);
 		this.highest = start.highest;
 		this.choice = start.choice ?? 'auto';
 		this.automatic = start.automatic ?? start.preset;
@@ -635,6 +638,21 @@ export class SketchQuality implements Quality {
 	/** True when the sketch chose the setting itself since the preset it last asked for. */
 	owns(name: QualitySettingName): boolean {
 		return this.owned.has(name);
+	}
+
+	/**
+	 * Keeps `options` on every preset from now on, as after a start in the lowest quality tier,
+	 * whose own values end with the tier.
+	 */
+	keepOptions(options: Partial<QualitySettings>): void {
+		this.options = this.withStartValues(options);
+	}
+
+	/** `options` with the settings that are fixed when the engine starts, at their values in use. */
+	private withStartValues(options: Partial<QualitySettings>): Partial<QualitySettings> {
+		const kept: Record<string, unknown> = { ...options };
+		for (const [name, value] of Object.entries(startValues(this.settings))) kept[name] ??= value;
+		return kept as Partial<QualitySettings>;
 	}
 
 	/**

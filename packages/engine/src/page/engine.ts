@@ -4019,12 +4019,14 @@ async function startEngine(
 			lowestAllowed &&
 			(switches.lowestTier === 'lowest' ||
 				(switches.preset === undefined && crashLowest(history.crashed)));
-		const tierSettings = {
+		const optionsAfterTier = {
 			...pageSettings,
 			gpuOcclusion,
 			governor: governorRuns(deviceKind(presetRequest.hints), startLowest),
-			...(startLowest ? lowestTierSettings(tier) : {}),
 		};
+		const tierSettings = startLowest
+			? { ...optionsAfterTier, ...lowestTierSettings(tier) }
+			: optionsAfterTier;
 		const textureCapMiB = textureMemoryCap(deviceKind(presetRequest.hints));
 		const quality: QualityStart = {
 			preset,
@@ -4034,6 +4036,7 @@ async function startEngine(
 				textureCapMiB,
 			),
 			options: tierSettings,
+			optionsAfterTier,
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
