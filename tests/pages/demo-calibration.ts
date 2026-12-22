@@ -66,6 +66,21 @@ run('demo-calibration', async () => {
 	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
+	// When the scene stood built and settled, or why it never did: a calibration waits for both.
+	const outcomes: Record<string, string> = {};
+	const follow = (name: string, signal: Promise<unknown>) =>
+		signal.then(
+			() => {
+				outcomes[name] = `resolved at ${Math.round(performance.now() - startedAt)} ms`;
+			},
+			(error: unknown) => {
+				outcomes[name] =
+					`rejected at ${Math.round(performance.now() - startedAt)} ms: ${String(error).slice(0, 300)}`;
+			},
+		);
+	follow('sceneBuilt', engine.sceneBuilt);
+	follow('settled', engine.settled);
+	follow('presetChecked', engine.presetChecked);
 	const startPreset = engine.mode.preset;
 	progress(`the engine started at ${startPreset} on ${engine.capabilities.tier}`);
 	await engine.firstFrame;
@@ -106,6 +121,7 @@ run('demo-calibration', async () => {
 		refreshHz: metrics.refreshHz,
 		failures,
 		logged,
+		outcomes,
 		storage: Object.keys(localStorage),
 	};
 	progress(JSON.stringify(result));
