@@ -269,6 +269,8 @@ export type Check =
 			page: BenchPageKind;
 			jobs?: number;
 			reflection?: ReflectionSize;
+			/** The page switches that a comparison varies, which name its row of the summary. */
+			variant?: string;
 			/** A showcase scene's sustained run, which must hold its target frame rate. */
 			sustained?: true;
 	  }
@@ -456,6 +458,11 @@ export interface BenchSwitches {
 	capture?: boolean;
 	/** S1's water with a reflection pass of this share of the render size, or undefined for none. */
 	reflection?: ReflectionSize;
+	/**
+	 * More page switches, such as `antialias=msaa`, for a comparison of settings. They name the
+	 * page's row of the summary.
+	 */
+	variant?: string;
 }
 
 /** The reflection pass's sizes that S1's `reflection` switch takes. */
@@ -469,7 +476,7 @@ export type ReflectionSize = 'quarter' | 'half' | 'full';
 export function benchItem(
 	id: string,
 	page: BenchPageKind,
-	{ seconds, n, jobs, capture, reflection }: BenchSwitches = {},
+	{ seconds, n, jobs, capture, reflection, variant }: BenchSwitches = {},
 	scene: BenchScene = 's1',
 ): PlanItem<Check> {
 	const switches = [
@@ -477,6 +484,7 @@ export function benchItem(
 			value === undefined ? [] : [`${name}=${value}`],
 		),
 		...(capture ? ['capture'] : []),
+		...(variant ? [variant] : []),
 	];
 	const tier = gpuApiOfPage(page);
 	return {
@@ -490,6 +498,7 @@ export function benchItem(
 			page,
 			...(jobs !== undefined && { jobs }),
 			...(reflection && { reflection }),
+			...(variant && { variant }),
 		},
 	};
 }
@@ -3004,6 +3013,53 @@ export function reflectionPlan(): PlanItem<Check>[] {
 	).flat();
 }
 
+/** The anti-aliasing modes that the anti-aliasing plan compares, in the order of each turn. */
+const ANTIALIAS_MODES = ['fxaa', 'msaa'] as const;
+/**
+ * The scenes of the anti-aliasing plan and the pixel ratio cap of each, or undefined for the
+ * scene's own: S1, whose many small boxes put edges everywhere, and S4, the phone town, at one
+ * device pixel per CSS pixel and at Low's own cap.
+ */
+const ANTIALIAS_SCENES = [
+	['s1', undefined],
+	['s4', 1],
+	['s4', undefined],
+] as const;
+/** The anti-aliasing plan's rounds, and each page's warm-up and measured seconds. */
+const ANTIALIAS_ROUNDS = 4;
+const ANTIALIAS_SECONDS = 10;
+
+/**
+ * What MSAA costs against FXAA on Low, for the preset table's anti-aliasing: S1 and S4 at the Low
+ * preset with the governor off, on each of null3D's GPU paths. The modes take turns within a
+ * round, and swap their order in every second round, so a phone that warms up slows both alike.
+ */
+export function antialiasPlan(): PlanItem<Check>[] {
+	return Array.from({ length: ANTIALIAS_ROUNDS }, (_, round) =>
+		(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) =>
+			ANTIALIAS_SCENES.flatMap(([scene, ratio]) =>
+				(round % 2 === 0 ? ANTIALIAS_MODES : ANTIALIAS_MODES.toReversed()).map((mode) =>
+					benchItem(
+						`antialias-${scene}${ratio === undefined ? '' : `-ratio-${ratio}`}-${page}-${mode}-${round + 1}`,
+						page,
+						{
+							seconds: ANTIALIAS_SECONDS,
+							capture: round === 0,
+							variant: [
+								'preset=low',
+								'governor=off',
+								...(ratio === undefined ? [] : [`maxPixelRatio=${ratio}`]),
+								`antialias=${mode}`,
+							].join('&'),
+						},
+						scene,
+					),
+				),
+			),
+		),
+	).flat();
+}
+
 /** The environments that the load plan asks for: the built-in room, and HDR files of each kind. */
 const LOAD_SOURCES = [
 	['room', undefined],
@@ -3530,6 +3586,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'fading-leaves': () => [FADING_LEAVES],
 	'webgpu-stall': webgpuStallPlan,
 	reflection: reflectionPlan,
+	antialias: antialiasPlan,
 	occlusion: occlusionPlan,
 	'gpu-occlusion': gpuOcclusionPlan,
 	'occlusion-s6': occlusionS6Plan,
@@ -4677,12 +4734,14 @@ export function benchRows(
 				visual.set(visualName(check), result as unknown as VisualResult);
 		}
 		if (check.kind !== 'bench') continue;
-		const { scene, page, jobs, reflection, sustained } = check;
+		const { scene, page, jobs, reflection, variant, sustained } = check;
 		const kind = sustained
 			? `${page} sustained`
 			: reflection
 				? `${page} reflection=${reflection}`
-				: page;
+				: variant
+					? `${page} ${variant.replaceAll('&', ' ')}`
+					: page;
 		const key = `${scene} ${kind} ${jobs ?? ''}`;
 		const group = groups.get(key) ?? {
 			scene,
