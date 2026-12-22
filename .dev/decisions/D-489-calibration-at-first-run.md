@@ -60,13 +60,14 @@ The design:
 
 | Name | What it is |
 | --- | --- |
-| `presetCheck: 'first-run'`, `?preset-check=first-run` | Turns the calibration on |
-| `storageKey` | The game's name for the player's pick and the result. With the calibration the default is the page's address, which a release does not change. The sketch's address, the default of other pages, can hold a bundler's hash. A site that shows the game at several addresses, or a host that puts each release in its own folder, needs the option: each address would otherwise calibrate on its own |
+| `presetCheck: 'first-run'`, `?preset-check=first-run` | Turns the calibration on. It is the default on phones and tablets. `'during-play'` or `'before-play'`, from the option or the switch, turns it off there |
+| `engine.mode.presetCheckTiming` | The timing that the start took: from the switch, the option or the device's kind |
+| `storageKey` | The game's name for the player's pick and the result. With the calibration the default is the page's address without its query and fragment, which a release does not change. A gallery that picks its game from the query needs one name for each game, or its games share one result. The demos page gives each demo its own name. The sketch's address, the default of other pages, can hold a bundler's hash. A site that shows the game at several addresses, or a host that puts each release in its own folder, needs the option: each address would otherwise calibrate on its own |
 | `onProgress('calibration', { done, total, unit: 'ms', preset })` | The share that has passed, and the preset on trial. The last report is full |
 | `defineSketch(setup, { calibrateOnCall: true })`, `ctx.quality.calibrate()` | A game with a menu starts the calibration itself, with a demanding view on screen. It does nothing when a result or a pick exists |
 | `quality.setPreset('auto')`, `quality.choice` | Forgets the player's pick, and says who chose the preset: `'auto'` or the pick. Every page has them |
 | `calibrationScreen: false` | Turns off the engine's own card, for a game with a screen of its own |
-| `engine.mode.presetCheck` | The rounds and `endedAt`, as for the check. `unfinished` is true when the time ended before the next preset was measured. `reused` is true on later starts |
+| `engine.mode.presetCheck` | The rounds and `endedAt`, as for the check. `unfinished` is true when the time ended before the next preset was measured. `reused` is true on later starts. The first round after a switch gives the switch's time in `switchMs` and the pipelines that it built in `pipelines` |
 
 `createEngine` resolves after a calibration before play. It does not wait for one that the sketch starts, nor for one behind `engine.settled`. `engine.presetChecked` resolves after each of them. It also resolves at a failure of named work that the calibration waits for, and never for a scene that never settles.
 
@@ -75,6 +76,17 @@ The design:
 Nine settings were fixed at the start: anti-aliasing, the sun's cascades and map size, the shadow atlas and its tiles, the hero tile, point light shadows, moment transparency and the morph weights. The check already moved the anti-aliasing to a lighter mode. So a trial of High on a phone that started at Low drew Low's shadows with FXAA, and measured less than High costs at the next start.
 
 The core reads each of them in every frame, so nothing needed them fixed. They now change with the preset, from `quality.setPreset` and from the check, and `quality.set` still refuses them. Lights that name no cascades, map size or hero tile follow the preset, and a light's own numbers stay. The page works out the canvas's output for each anti-aliasing mode at the start, so a change takes exactly the output of a start in that mode. Only `gpuOcclusion` stays fixed, because the start decides its buffers; phones and tablets keep it off at every preset.
+
+## Shaders built ahead
+
+A switch to a heavier preset builds that preset's pipelines first. On a phone that took seconds, inside the limit: [The times](#the-times) gives the figures. So a start that calibrates builds them during the load.
+
+- Once the first frame has drawn, the sketch records one frame for each preset above the start's, up to the calibration's ceiling. That frame carries the preset's settings that decide which targets and pipelines a frame makes: the anti-aliasing mode, the shadow sizes, the effects' steps and sizes, the fog, the probes and the depth prepass. It draws nothing, and the next frame records with the settings that run. The render scale, the levels' thresholds and the texture settings stay as they run, so the frame loads nothing that the scene does not load already.
+- The core creates the pipelines that the frame needs, and keeps every pipeline that it created. The render worker builds them as it builds any other: with `createRenderPipelineAsync` on WebGPU, and with background compiles on WebGL2. A WebGL2 context without `KHR_parallel_shader_compile` builds nothing ahead, since a link in the frame would stop the thread that draws.
+- The scene settles only after the last of those frames has its pipelines, so the builds never fall inside a measurement. Setup frames hold for no build meanwhile, so the scene's uploads go on.
+- They run only on a start that calibrates: not with a stored result, a player's pick, a named preset, hold mode, a replay, the start after a crash, nor a scene whose named work failed.
+- The first frame's stored pipeline list ends at the first drawn frame, so it never holds them.
+- The price: `engine.sceneBuilt` and `engine.settled` wait for them, and so does a calibration before play, whose wait for the scene ends after 10 s. For one frame each, the GPU holds the targets of a heavier preset.
 
 ## A switch that can stop
 
@@ -104,7 +116,7 @@ For a settled scene, the measurements take the largest part, 2.6 to 3.9 s, and t
 
 ## In an app
 
-The app turns the calibration on by default, and the web leaves it off. An app that names a preset gets that preset and no calibration.
+The app calibrates by default on phones and tablets, as the web does. An app that names a preset gets that preset and no calibration.
 
 The host keeps the engine's notes: the result, the player's pick and the note of a crashed start. They go into the folder that Android leaves out of its backups (`Context.getNoBackupFilesDir()`).
 

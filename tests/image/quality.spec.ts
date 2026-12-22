@@ -14,7 +14,11 @@ import {
 	PERMUTATION_LOD_FADE,
 	PERMUTATION_UPSCALE,
 } from '../../packages/engine/src/generated/gpu.ts';
-import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../../packages/engine/src/quality/check.ts';
+import {
+	CALIBRATION_LIMIT_MS,
+	type PresetCheck,
+	type PresetCheckTiming,
+} from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
 	lowered,
@@ -58,6 +62,7 @@ interface QualityResult {
 	mode: {
 		preset: QualityPreset;
 		presetCheck: PresetCheck | null;
+		presetCheckTiming: PresetCheckTiming | null;
 		crashedStarts: number;
 		memoryMaximumMiB: number | null;
 		keepTextureCopies: boolean;
@@ -239,6 +244,8 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 }) => {
 	const webgpu = await openQuality(page, 'gpu=webgpu');
 	expect(webgpu.hints.coarsePointer).toBe(false);
+	// A desktop checks the preset during play by default, and calibrates nothing.
+	expect([webgpu.mode.presetCheckTiming, webgpu.calibration]).toEqual(['during-play', []]);
 	// A desktop frees each texture's copy once its upload is done (D-164).
 	expect(webgpu.mode.keepTextureCopies).toBe(false);
 	// The setup runs at the chosen preset, which the check measures first.
@@ -251,6 +258,16 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", 
 	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
 	expect(webgpu.sketch.settings.governor).toBe(false);
 	expect(webgl2.sketch.settings.governor).toBe(false);
+});
+
+test('a desktop calibrates its first run when the address asks for it', async ({ page }) => {
+	const result = await openQuality(
+		page,
+		'gpu=webgpu&preset-check=first-run&target-fps=2&key=desktop-first-run',
+	);
+	expect(result.mode.presetCheckTiming).toBe('first-run');
+	expect(result.mode.presetCheck).toMatchObject({ from: 'high', reused: false });
+	expect(result.calibration.length).toBeGreaterThan(0);
 });
 
 test("a recording on a desktop lists the shader that scales a phone's picture", async ({
@@ -283,14 +300,34 @@ test.describe('on a phone', () => {
 	});
 
 	test('the engine chooses Low from the coarse pointer and the small screen', async ({ page }) => {
-		const result = await openQuality(page, 'gpu=webgpu');
+		const result = await openQuality(page, 'gpu=webgpu&preset-check=during-play');
 		expect(result.hints).toMatchObject({ coarsePointer: true, screenMinEdge: 412 });
 		// A phone keeps each texture's copy, so its maps come back after a GPU loss (D-164).
 		expect(result.mode.keepTextureCopies).toBe(true);
 		expect([result.mode.preset, result.sketch.preset]).toEqual(['low', 'low']);
 		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
-		// No preset is lighter than Low, so the engine does not check it.
+		// No preset is lighter than Low, so the check during play does not run.
+		expect(result.mode.presetCheckTiming).toBe('during-play');
 		expect(result.mode.presetCheck).toBeNull();
+	});
+
+	test('a phone calibrates its first run by default, and the page or the address can turn it off', async ({
+		page,
+	}) => {
+		// A low target holds on a slow test machine too, so the calibration goes up from Low.
+		const first = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-default');
+		expect(first.mode.presetCheckTiming).toBe('first-run');
+		expect(first.mode.presetCheck).toMatchObject({ from: 'low', reused: false });
+		expect(first.calibration.length).toBeGreaterThan(0);
+		const off = await openQuality(
+			page,
+			'gpu=webgpu&target-fps=2&key=phone-off&preset-check=during-play',
+		);
+		expect(off.mode.presetCheckTiming).toBe('during-play');
+		expect([off.mode.presetCheck, off.calibration]).toEqual([null, []]);
+		// A named preset skips the calibration whatever the timing.
+		const named = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-named&preset=low');
+		expect([named.mode.presetCheck, named.calibration]).toEqual([null, []]);
 	});
 
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({

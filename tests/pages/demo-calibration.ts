@@ -33,6 +33,15 @@ run('demo-calibration', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	expectEnd(LIMIT_MS / 1000);
 	const steps: Step[] = [];
+	// The engine's warnings and errors on the page's thread, which say why a start calibrates nothing.
+	const logged: string[] = [];
+	for (const level of ['warn', 'error'] as const) {
+		const write = console[level].bind(console);
+		console[level] = (...args: unknown[]) => {
+			logged.push(`${level}: ${args.map(String).join(' ').slice(0, 300)}`);
+			write(...args);
+		};
+	}
 	const startedAt = performance.now();
 	progress(`starting the ${demo.name} demo`);
 	const engine = await createEngine({
@@ -42,7 +51,9 @@ run('demo-calibration', async () => {
 		hdr: demo.hdr,
 		momentTransparency: demo.momentTransparency,
 		stats: false,
-		storageKey: `null3d-calibration-page:${demo.name}`,
+		// Each load keeps its own result and crash note: a load ends right after its calibration, and
+		// the next load must not take that end for a crash.
+		storageKey: `null3d-calibration-page:${demo.name}:${location.pathname}`,
 		onProgress: (stage, report) => {
 			if (stage !== 'calibration' || !report) return;
 			steps.push({
@@ -77,6 +88,7 @@ run('demo-calibration', async () => {
 	const result = {
 		demo: demo.name,
 		tier: engine.capabilities.tier,
+		mode: engine.mode,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
 		startPreset,
 		endPreset: engine.mode.preset,
@@ -87,12 +99,14 @@ run('demo-calibration', async () => {
 		firstFramePipelines: metrics.load.firstFramePipelines,
 		calibrationBeganAtMs: began ? began.atMs - firstFrameAt : null,
 		calibrationEndedAtMs: endedAt - firstFrameAt,
-		calibrationMs: steps.at(-1)?.done ?? null,
+		calibrationLengthMs: steps.at(-1)?.done ?? null,
 		limitMs: steps.at(-1)?.total ?? null,
 		presets,
 		check,
 		refreshHz: metrics.refreshHz,
 		failures,
+		logged,
+		storage: Object.keys(localStorage),
 	};
 	progress(JSON.stringify(result));
 	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
