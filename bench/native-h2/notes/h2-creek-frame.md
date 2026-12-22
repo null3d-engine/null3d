@@ -2603,3 +2603,155 @@ two sides ran on one phone, with their number, and each phone's median frame tim
 
 After N is committed, and before the first Galaxy S25 pair, there is one uncounted native trial, with its refresh rate and its presents for each frame. It checks the program
 and the log only, and it cannot change a rule.
+### Result of the second Pixel 9 series on the Pixel 9
+
+Written 23 December 2026 by the speed operator from the record, the baseline, the gap files and the sessions.
+
+- Statement: commit `60cb33961e28c7057e63a98bf6d9e7cdd80cde00` (the note's section "The second Pixel 9 series, stated before its first pair").
+- Branch at writing: HEAD `5b2401388edefe5052709c63f64d760a43fe0c8c`; commits after the statement commit: 5b2401388 docs(native): record counted shader-store phone evidence on the final head (files: .dev/decisions/D-491-keep-compiled-shaders.md; documentation only). The app commit is still `34c4e1d9245142049f325527ac1539cf3bc1957b`; check-build2.sh passes at this head.
+- App: commit `34c4e1d9245142049f325527ac1539cf3bc1957b`, APK `target/ws4/final-34c4e1d92.apk` SHA-256 `4ca7da78fe149f832153127a78f3ae827d4657469105b0394497b1e4b10c4717`, app-files hash `adef2dbbf47a3eacff4346bd9d913b315b127785ec5b6b667d30a625f2308168`, engine core `f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca`.
+- Record: `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-s2s.json` SHA-256 `d8aee40bd71b7dd66e752bfc0adcf88418bfb6767ee43d893b5d183370a03a14`; status `complete`; 59 complete pairs, 118 runs, 124 sessions.
+- Baseline: `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` SHA-256 `e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec` (commit `39fe1c35b17bdafcac3d3f638ded470aad3c413f`, core `f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca`, seven pairs, sample SD 0.128391; formula 21 * (s / 0.10)^2 gives 35, floor 59, N = 59).
+
+#### Verdict
+
+**PASS.** The median of the 59 pair ratios (native frame time divided by Chrome's) is **0.9591**; the limit is 1.05. The rule: the native median pair ratio must be at most 1.05.
+
+| Figure | Value |
+| --- | ---: |
+| Pairs (N) | 59 |
+| Median pair ratio | 0.9591 |
+| Mean pair ratio | 0.9617 |
+| Paired sample SD (n - 1) | 0.1174 |
+| Population SD (n) | 0.1164 |
+| Standard error of the median (1.2533 * s / sqrt(n)) | 0.0192 |
+| Limit | 1.05 |
+
+Refresh rate of both sides (the display rate each side's engine measured from its frame callbacks): app 60 Hz in 59 of 59 runs; Chrome 60 Hz in 56 of 59 runs, 30 Hz in 2 of 59 runs, 15 Hz in 1 of 59 runs.
+
+Chrome reported less than 60 Hz in pair 26 (30 Hz: Chrome frame time 85.01 ms, app 66.41 ms, ratio 0.7811); pair 40 (30 Hz: Chrome frame time 69.31 ms, app 77.49 ms, ratio 1.1180); pair 47 (15 Hz: Chrome frame time 102.12 ms, app 66.40 ms, ratio 0.6502). These runs passed the checks and stay in their pairs; the rules refuse no run for its refresh rate. A lower refresh rate can favor the native side.
+
+Refused runs: 4 app runs and 0 Chrome runs (reasons below). All refused app runs were device-side interruptions of the visibility check; each refused pair was measured again and accepted.
+
+Galaxy S25: not decided. Its baseline `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25-s2-final.json` SHA-256 `8cbd75920c5a3d951eda5a409a7b29192bd81ceb06ef4cfcafda1300f77a7179` has sample SD 0.292861; the formula gives 181, more than twice its floor of 88 (176), so no native pair ran on that phone and it has no verdict. The uncounted native trial that the statement places before its first pair did not run. Chrome on the Galaxy S25 shows frames at 30 Hz at most; that can favor the native side there, and there is no native result to say it of.
+
+#### Chance of a wrong verdict at N = 59
+
+The chance that an app 10% slower passes, or that an equal app fails, worked out twice as the statement says: with the baseline's spread and with the spread of the native pairs. Formula: `1 - CDF(0.05 * sqrt(N) / (1.2533 * s))` (target/ws4/review/chance.py).
+
+| Spread | s | Chance at N = 59 |
+| --- | ---: | ---: |
+| Baseline spread (pixel9-s2 final) | 0.128391 | 0.8% |
+| Spread of the 59 native pairs | 0.117367 | 0.5% |
+
+#### The pairs
+
+The 59 ratios, in pair order: 0.9749, 0.9604, 0.8900, 0.9583, 0.9671, 0.9748, 1.0752, 1.0586, 0.9631, 1.0570, 0.9621, 0.8839, 0.9805, 0.9577, 1.1204, 0.8190, 0.8952, 0.9385, 0.8870, 0.9249, 0.8729, 0.8786, 1.0593, 1.0914, 0.8884, 0.7811, 0.8584, 1.1131, 1.1760, 0.9895, 0.9423, 0.8120, 1.1205, 0.9966, 1.0416, 1.0032, 0.8539, 0.9623, 1.0610, 1.1180, 0.9578, 0.9572, 0.9531, 0.9689, 1.3811, 0.9516, 0.6502, 0.7014, 1.0229, 0.9649, 1.1079, 0.9591, 1.0753, 0.9004, 0.9132, 0.8150, 0.8591, 0.8699, 0.8616.
+
+Frame times over all pairs: app median 66.5346 ms (range 65.45 to 94.65); Chrome median 69.6383 ms (range 67.13 to 102.12). Window lengths: app 60.003 to 60.064 s, Chrome 60.341 to 60.410 s (all within the 2% of 60 s).
+
+Odd pairs ran the app first and even pairs ran Chrome first. Each pair passed the program's checks: the phone model, window length, visibility, scene errors, GPU losses, draw-call means within 5% and camera pose equal.
+
+#### Refused runs and set-aside runs
+
+| Pair | Run | Slot | Side | Attempt | Session | Reason | Classification and evidence |
+| ---: | ---: | ---: | --- | ---: | --- | --- | --- |
+| 1 | 1 | 1 | native | 1 | `1b859b5d4f2a5391372764e96ffb8a199d3e82d9` | run 1 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":18,"hiddenAtEnd":false} | device-side interruption: 10 hide(ime()) calls and 6 audio stream stop/reopen cycles inside the steady window (13 and 9 in the full run log); the app makes no keyboard-hide call |
+| 20 | 40 | 2 | native | 1 | `9e76b97202331ec18c679c633707fc42d661751f` | run 40 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":2,"hiddenAtEnd":false} | device-side interruption: 1 hide(ime()) call and 1 audio stream stop/reopen cycle inside the steady window, at 12:44:17 (3 and 4 in the full run log); same system-focus interruption as pair 1 |
+| 30 | 60 | 2 | native | 1 | `2c684ec13d3c573c6c21fa319767f8ebc000bae1` | run 60 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":2,"hiddenAtEnd":false} | device-side interruption: 1 hide(ime()) call and 1 audio stream stop/reopen cycle inside the steady window, at 13:28:51 (2 and 4 in the full run log); external focus interruption |
+| 33 | 65 | 1 | native | 1 | `19eba17262207f5701fb1707a86dd243d466ea31` | run 65 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":6,"hiddenAtEnd":false} | device-side interruption: 3 hide(ime()) calls and 2 audio stream stop/reopen cycles inside the steady window (hide(ime) at 13:43:53.865, 13:43:55.995, 13:43:58.613; PlayerBase reopen at 13:43:56.131, 13:43:58.743) |
+
+Total refused: 4 app runs, 0 Chrome runs. Each refused pair was started once more and accepted on the retry; the starts file reads: pair 1 failed after session 0 2026-12-22T16:18:24; pair 20 failed after session 39 2026-12-22T20:40:42; pair 30 failed after session 61 2026-12-22T21:25:38; pair 33 failed after session 69 2026-12-22T21:41:58.
+
+Set-aside runs (the good run of a pair whose other side was refused; kept in the record, not counted in a pair):
+
+- Pair 20: the web run 39 (session `233528e505179e48d49133ecc659d8bbacce594f`) was set aside: run 40 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":2,"hiddenAtEnd":false}
+- Pair 30: the web run 59 (session `6fd131051397bf7400872a507a438cdc803667ed`) was set aside: run 60 is not comparable: the native page visibility was not steady: {"hiddenAtStart":false,"changes":2,"hiddenAtEnd":false}
+
+#### Phones
+
+How a phone is named: the pair program reads the boot ID and the Android ID after the measured window and before the session closes, and stores a short hash of each. The boot ID hash is the phone's name; the Android ID only links two boot IDs of one phone that was restarted. A value that cannot be read is null. Two runs are on one phone when their boot IDs match or their Android IDs match; a null value matches nothing.
+
+- app: 59 of 59 runs named (100.00%); boot hashes: `b3ad41d826ff` 12, `4fcdb06e23e9` 11, `dfdd5a0d7b18` 11, `3cf1ef1786e3` 8, `763c6b554050` 6, `c835503904c3` 5, `4a7666c23e8c` 4, `71dd13bf9228` 1, `e9f678b17ef2` 1.
+- Chrome: 59 of 59 runs named (100.00%); boot hashes: `c835503904c3` 11, `4a7666c23e8c` 10, `3cf1ef1786e3` 9, `4fcdb06e23e9` 8, `dfdd5a0d7b18` 8, `b3ad41d826ff` 7, `763c6b554050` 6.
+- Android-ID links: none (no Android ID appears with two boot hashes).
+- Shares: app runs on phones the Chrome side also used: 57 of 59 named runs (96.61%); Chrome runs on phones the app side also used: 59 of 59 named runs (100.00%).
+- Phones limit the verdict: **no** (the rule: yes when either share is below 50%, or fewer than 80% of the runs have a name). The verdict itself does not change.
+- Pairs whose two sides ran on one phone: 0 (information; it cannot change the verdict).
+
+Each phone's median frame time for each side (phones grouped by boot hash and Android-ID links):
+
+| Phone (boot hash) | App runs | App median ms | Chrome runs | Chrome median ms |
+| --- | ---: | ---: | ---: | ---: |
+| `4fcdb06e23e9` | 11 | 66.5378 | 8 | 69.5460 |
+| `b3ad41d826ff` | 12 | 69.9122 | 7 | 72.6245 |
+| `dfdd5a0d7b18` | 11 | 71.2301 | 8 | 75.8383 |
+| `3cf1ef1786e3` | 8 | 66.2607 | 9 | 68.8311 |
+| `c835503904c3` | 5 | 66.4063 | 11 | 69.9499 |
+| `4a7666c23e8c` | 4 | 71.9912 | 10 | 69.3780 |
+| `763c6b554050` | 6 | 65.9135 | 6 | 69.2030 |
+| `71dd13bf9228` | 1 | 65.5590 | 0 | n/a |
+| `e9f678b17ef2` | 1 | 66.2958 | 0 | n/a |
+
+#### Other phone jobs and gaps
+
+A job may run only between two pairs, never inside a pair: the loop holds both slots through each pair, also when a run is tried again. The loop writes a gap line at each start; the counted file holds one line per counted pair, the gap that started the start that completed it. A gap counts as a job when the loop sees another owner of a slot, or when it waits more than 60 s to get both slots back. A gap that the loop did not watch is marked unknown and counts as a job too: the one before the first pair and the one after the loop starts again. A restart can put such a gap before the same order twice, so the unknown gaps are listed separately.
+
+- Counted gaps (one per pair, `target/ws4/counted-gaps-pixel9-s2s.txt`): 59 lines. Counted job yes: before native-first pairs 1, 11; before web-first pairs 2. Every other counted gap is job no.
+- Unknown gaps, listed separately (unwatched, from the raw log `target/ws4/gaps-pixel9-s2s.txt`): pair 1 (native-first) at 2026-12-22T16:18:24, before the first pair; pair 5 (native-first) at 2026-12-22T18:41:32, after a loop restart; pair 5 (native-first) at 2026-12-22T19:01:51, after a loop restart. The rule counts each as a job before its order.
+- Jobs before each order (rule: counted job yes plus unknown gaps): before native-first pairs: 3 pairs (pairs 1, 5, 11); before web-first pairs: 1 pair (pair 2). From the counted lines alone: native-first 2, web-first 1; the unknown gaps add pair 5.
+- Other raw gap lines marked job yes (starts that reached no phone or were retried before the start that completed the pair; the counted line of each pair is the last one): pair 5 at 2026-12-22T17:59:06 (length 3253 s, wait 3228 s); pair 5 at 2026-12-22T18:07:10 (length 472 s, wait 447 s); pair 5 at 2026-12-22T18:09:47 (length 145 s, wait 120 s); pair 5 at 2026-12-22T18:17:01 (length 422 s, wait 397 s); pair 5 at 2026-12-22T18:25:04 (length 472 s, wait 447 s); pair 5 at 2026-12-22T18:59:09 (length 985 s, wait 960 s).
+- Median of the pairs with no job before them (information; it cannot change the verdict): 0.9578 over 55 pairs under the rule; from the counted lines alone 0.9580 over 56 pairs.
+- No job ran inside any pair: the loop holds both slots from the start of a pair through its end, including every retry of it, and opens one session at a time.
+
+Restarts of the pair loop. The loop exits when five starts in a row reach no phone; a supervisor watches the plan and restarts the loop when the slots are free.
+
+- Exit 1 at 18:25, five starts reached no phone: 17:59 pair 5, Automate Mobile held; 18:07 pair 5, Automate Mobile held; 18:09 pair 5, Automate Mobile held; 18:17 pair 5, Automate Mobile held; 18:25 pair 5, Automate Mobile held.
+- Exit 2 at 19:01, five starts reached no phone: 18:41 pair 5, both slots held; 18:42 pair 5, both slots held; 18:59 pair 5, App Automate held; 19:00 pair 5, App Automate held; 19:01 pair 5, App Automate held.
+- After the last restart 2 more start(s) reached no phone before a start ran: 19:01 pair 5, App Automate held; 19:02 pair 5, App Automate held.
+- Supervisor (`target/ws10/speed/work/supervisor-s2s.log`): 2026-12-22 18:27:32 supervisor start; 2026-12-22 18:27:32 loop not running (record paused, 4 pairs); watching the Automate Mobile plan; 2026-12-22 18:39:41 Automate Mobile plan free (0 of 1); starting the loop; 2026-12-22 19:01:25 loop not running (record paused, 4 pairs); watching the Automate Mobile plan; 2026-12-22 19:01:26 Automate Mobile plan free (0 of 1); starting the loop; 2026-12-22 20:44:42 record failed with 19 pairs: exit.
+- In the first block the Automate Mobile slot was held by a session outside this workstream (a Galaxy S25 Chrome build); in the second block Automate Mobile was held at 18:41 and 18:42 (App Automate also held then), and App Automate at 18:59, 19:00 and 19:01, while the store-evidence runs used the account. While the loop was stopped no phone session was opened and the record did not change. The supervisor exited at 20:44:42 when the record briefly read failed with 19 pairs; the loop kept running.
+
+- Baselines (the same rule, no job inside a pair): Pixel 9 baseline (`target/ws4/gaps-baseline-pixel9-s2.txt`): 7 gap lines, all before web-web pairs: unknown before pair 1 (the gap before the first pair; the rule counts it as a job); 0 job yes, 6 job no; the no-job gaps are 25 s long with waits up to 0 s. Galaxy S25 baseline (`target/ws4/gaps-baseline-galaxys25-s2.txt`): 7 gap lines, all before web-web pairs: unknown before pair 1 (the gap before the first pair; the rule counts it as a job); 0 job yes, 6 job no; the no-job gaps are 25 to 26 s long with waits up to 1 s.
+
+#### Series started
+
+The result lists every series that was started, with its pairs, its median and why it ended.
+
+| Series | App | Pairs | Median | Why it ended | Record |
+| --- | --- | ---: | ---: | --- | --- |
+| First | `30c41fd26` | 8 | 1.1528 | A change to the app: the clock of `engine.measure()` corrected (`6a4dd5f4a`); the rule change. No verdict. | `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-partial.json` |
+| Second (first series of the app of `39fe1c35b`) | `39fe1c35b` | 0 | none | Three refused starts of pair 1: the app handed fewer than 98% of its drawn frames to the display (drawn/handed 841/694, 851/644, 852/655). No verdict. | `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-s2.json` |
+| Third (this series) | `34c4e1d92` | 59 | 0.9591 | The last of its 59 pairs. | `bench/native-h2/creek-frame/results/frame-time-native-web-pixel9-s2s.json` |
+
+#### Conditions, hashes and sessions
+
+- Conditions: 60 s windows (`seconds` 60); 59 pairs; Low preset (`low`); 960 x 540 canvas at pixel ratio 1; indirect draw path; the whole adapter; governor off (render scale 1); camera pinned at the opening pose (`still-route`); a fresh app process and a fresh page load for every run; odd pairs app first, even pairs Chrome first; one session at a time. Web query: `demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&narrow=off&render-scale=1&still-route&creek-probe`; native URL options: `render-scale=1&still-route`. Tolerances: window 0.02, presented frames 0.02; slow frame 50 ms.
+- Device: Google Pixel 9, Android 17.0; Chrome 152.0.0.0 (`Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36`).
+- Hashes: app commit `34c4e1d9245142049f325527ac1539cf3bc1957b`; engine core `f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca`; APK `4ca7da78fe149f832153127a78f3ae827d4657469105b0394497b1e4b10c4717`; harness `bench/native-h2/creek-frame/web/phone-paired.mjs` `c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96`; helper `bench/native-h2/creek-frame/web/phone-web.mjs` `f913980976625a37562ab167e629ab76d07c9fb52f90d096ae5f1186097436c2`; baseline `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` `e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec`.
+- Frozen programs and rules: `phone-paired.mjs` `c8bb563e40ef9c1804c9a4ad4ce4cce2d88c697ee257444768e383c97dcebc96`, `phone-web.mjs` `f913980976625a37562ab167e629ab76d07c9fb52f90d096ae5f1186097436c2`, `phone-steady.mjs` `d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2`, `phone-log.mjs` `16f089eb52b061b47aee6d1d25532569e8dd4bc35f152d4e60b4643d1c8af8f0`, `app-log.mjs` `ff1b67756ab163e5abb9cf2da4a7def2cefecfdcd9d69308ceb7dc3a560418eb`, `log-gaps.py` `ff07ba8ea05ac77e1d54c02efa37f9a4661897ef959e2681bc75c1d44753e290`.
+- Sessions: 124 in all: 118 for the paired runs, 4 for refused attempts, 2 for set-aside runs.
+- Source: `frozen-export` from `target/ws4/export-34c4e1d92`; served core verified: True; source dirty: False; record written 2026-12-22T15:29:40.692Z.
+- Server log (Chrome page server): log `target/ws4/server-paired-pixel9-s2s.log`, event pattern `page reload|hmr update|Failed to resolve|Pre-transform error|Internal server error|\[vite\].*\[console\.error\]|server restarted`. Each Chrome run records the slice it read (from byte, to byte, truncated, events); the record check below tests that no run has an event and none is truncated.
+
+#### Record checks
+
+- OK: record status complete.
+- OK: 59 pairs.
+- OK: pairs numbered 1 to N in order.
+- OK: runsCompleted 118.
+- OK: no partialRun and no openPair.
+- OK: ratio rule text.
+- OK: record verdict matches the median and the limit.
+- OK: every pair run has the app commit, core, APK and harness, and ratio = native/web.
+- OK: every pair run is clean (no error, no loss, no server-log event) and runs in the stated order.
+- OK: record summary figures equal the figures from the pairs.
+- OK: no run was refused by the log check.
+- OK: every refused run has a classification.
+- OK: the starts file matches the refused attempts and no pair reached three failed starts.
+- OK: every session is a paired run, a refused attempt or a set-aside run.
+- OK: each boot hash has one Android ID.
+- OK: log-gaps.py exits 0 (no hole in any accepted app log).
+- OK: frozen programs and app-log.mjs and log-gaps.py unchanged.
+- OK: check-build2.sh passes (app, export, core, programs and the committed statement agree).
+- Largest log gap minus longest frame over the accepted app logs: 0.188 s (pair 6: gap 0.338 s at 11:11:07.173, longest frame 0.150 s; the limit is 1 s beyond the longest frame).
