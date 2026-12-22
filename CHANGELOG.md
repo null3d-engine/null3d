@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.5 - 2026-12-22
+
+### Features
+
+#### @null3d/engine
+
+- Keep thin geometry whole on phones ([#905](https://github.com/null3d-engine/null3d/pull/905), [ccdb2cc5a](https://github.com/null3d-engine/null3d/commit/ccdb2cc5a1b9ea0fbeaff662045f46bdb686739f))
+
+### Performance
+
+#### Other parts
+
+- **addons:** Run wind, water and particles scene math in wasm modules ([#904](https://github.com/null3d-engine/null3d/pull/904), [bc88b5758](https://github.com/null3d-engine/null3d/commit/bc88b57581b0aa84bce71d204966144bce1d0185))
+
+### Documentation
+
+#### Repository and tooling
+
+- Say what to do when a squash message is too long ([#903](https://github.com/null3d-engine/null3d/pull/903), [19d4b69e7](https://github.com/null3d-engine/null3d/commit/19d4b69e798d4b65049133b587727fbc79934327))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.4...0.3.5
+
 ## 0.3.4 - 2026-12-22
 
 ### Features
