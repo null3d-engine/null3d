@@ -22,8 +22,10 @@ import android.widget.FrameLayout;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
+import dev.null3d.nativehost.ShaderStore;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -102,6 +104,7 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
 
     @Override
     protected void onCreate(Bundle state) {
+        Log.i(TAG, "NULL3D_CREEK_OPEN");
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         captureMode = getIntent().getBooleanExtra("capture", false);
@@ -130,6 +133,10 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         interactionProbe = getIntent().getBooleanExtra("interaction_probe", false);
         fingerProbe = interactionProbe && getIntent().getBooleanExtra("finger_probe", false);
         interactive = !captureMode && !loadProbe && !steadyProbe && !tsReplay;
+        // A measured start compiles its shaders, unless the test asks for the store by name.
+        final String store = getIntent().getStringExtra("shader_store");
+        if (store != null) ShaderStore.use(ShaderStore.valueOf(store.toUpperCase(Locale.ROOT)));
+        else if (!interactive) ShaderStore.use(ShaderStore.OFF);
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
         view.getHolder().addCallback(this);

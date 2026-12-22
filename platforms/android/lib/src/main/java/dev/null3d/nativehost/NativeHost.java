@@ -121,7 +121,11 @@ public final class NativeHost implements AutoCloseable {
                     ScreenFacts.deviceMemoryGb(totalMemoryBytes(application)),
                     pointerCoarse,
                     prefersReducedMotion,
-                    colorScheme);
+                    colorScheme,
+                    ShaderStore.mode(),
+                    ShaderStore.folder(application),
+                    Build.FINGERPRINT,
+                    ShaderStore.processRecords(application));
         } finally {
             if (created == 0) PLACE.leave();
         }
@@ -203,6 +207,11 @@ public final class NativeHost implements AutoCloseable {
 
     public void resume() {
         handle.send(open -> nativeResume(open));
+    }
+
+    /** Tells the host that the app's window is out of sight, so the system may stop the app soon. */
+    void leftScreen() {
+        handle.send(open -> nativeLeftScreen(open));
     }
 
     /**
@@ -659,7 +668,11 @@ public final class NativeHost implements AutoCloseable {
             double deviceMemoryGb,
             boolean pointerCoarse,
             boolean prefersReducedMotion,
-            String colorScheme);
+            String colorScheme,
+            int shaderStore,
+            String shaderFolder,
+            String system,
+            long[] processRecords);
 
     private static native boolean nativeAttachSurface(long handle, Surface surface);
 
@@ -671,6 +684,8 @@ public final class NativeHost implements AutoCloseable {
     private static native void nativePause(long handle);
 
     private static native void nativeResume(long handle);
+
+    private static native void nativeLeftScreen(long handle);
 
     private static native void nativeSetSoundMuted(long handle, boolean muted);
 

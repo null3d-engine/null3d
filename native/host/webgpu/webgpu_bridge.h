@@ -3,6 +3,7 @@
 #include "build_queue.h"
 #include "platform.h"
 #include "bridge_bounds.h"
+#include "shader_store.h"
 #include "window_surface.h"
 
 #include <webgpu/webgpu.h>
@@ -179,6 +180,10 @@ struct ComputePipelineDesc {
 	std::string entry_point;
 	std::vector<ConstantEntryDesc> constants;
 };
+
+// A number that stands for the shaders and the whole state of a pipeline, the same in each start.
+uint64_t PipelineNumber(const RenderPipelineDesc& pipeline);
+uint64_t PipelineNumber(const ComputePipelineDesc& pipeline);
 
 struct BindGroupLayoutEntryDesc {
 	uint32_t binding = 0;
@@ -417,6 +422,11 @@ public:
 	WGPUInstance instance() const { return instance_; }
 	WindowSurface& window_surface() { return window_surface_; }
 	void KeepAlive(std::shared_ptr<void> box);
+	// Null on a platform that keeps no compiled shaders.
+	ShaderStore* shader_store() const { return shader_store_; }
+	// Counts the pipelines that the driver builds in the background.
+	void PipelineBuildBegins() { ++open_pipeline_builds_; }
+	void PipelineBuildEnds() { --open_pipeline_builds_; }
 	void SetDefer(std::function<bool(const std::function<void()>&)> defer);
 	// Sets the question whether the app ends, which a script that waits for the GPU asks. Call it before
 	// that script starts. Its wait then stops at once, so the script can save, and the stop of the
@@ -486,6 +496,8 @@ private:
 
 	Platform& platform_;
 	WGPUInstance instance_ = nullptr;
+	ShaderStore* shader_store_ = nullptr;
+	std::atomic<size_t> open_pipeline_builds_{0};
 	WindowSurface window_surface_{*this};
 	// Guards the hand-off to the reaper and the context-release signal. The reaper reads the signal.
 	std::mutex stop_mutex_;
@@ -570,7 +582,8 @@ public:
 	Device(
 		std::shared_ptr<Bridge> bridge, std::shared_ptr<Adapter> adapter, WGPUDevice handle,
 		std::vector<WGPUFeatureName> features, WGPULimits limits,
-		CompatibilityLimits compatibility_limits, std::shared_ptr<void> box);
+		CompatibilityLimits compatibility_limits, std::shared_ptr<void> box,
+		ShaderStore::Reader* reader);
 	~Device();
 
 	Device(const Device&) = delete;
@@ -588,6 +601,20 @@ public:
 	void SetErrorHandler(ErrorHandler handler);
 	void NotifyLost(WGPUDeviceLostReason reason, const std::string& message);
 	void NotifyError(WGPUErrorType type, const std::string& message);
+	// Ends this device when the driver refused a pipeline because of shaders of an earlier start, so that
+	// the engine's restart makes the pipeline from its source.
+	void PipelineRefused(uint64_t pipeline);
+	void PipelineBuildEnds(
+		WGPUCreatePipelineAsyncStatus status, const std::string& message, uint64_t pipeline);
+	// Makes a pipeline at once with `make`, and tells the shader store how it went.
+	template <typename Make> auto MakePipeline(uint64_t pipeline, const Make& make);
+	// The same for an error of a pipeline that is made at once, or that Dawn makes for its own work.
+	void NoteError(WGPUErrorType type, const std::string& message);
+	// Tells the shader store about the end of the picture that was handed over just now, when the
+	// store asks for one.
+	void WatchPicture();
+	// Counts the pixels of one render pass for the shader store.
+	void CountPass(uint64_t pixels);
 	void Destroy();
 	// Drops the builds that wait, and tells the script nothing more.
 	void Silence();
@@ -674,6 +701,12 @@ private:
 	WGPULimits limits_{};
 	CompatibilityLimits compatibility_limits_{};
 	std::shared_ptr<void> box_;
+	ShaderStore::Reader* const reader_;
+	// Whether a pipeline is made at once now, whether the driver refused it, and the open error scopes,
+	// which would keep that answer to themselves.
+	bool makes_pipeline_ = false;
+	bool pipeline_refused_ = false;
+	int open_error_scopes_ = 0;
 	std::shared_ptr<QueueWorkDoneChannel> work_done_;
 	PendingUploads uploads_;
 	BuildQueue builds_;
@@ -802,17 +835,20 @@ private:
 
 class TextureView {
 public:
-	TextureView(std::shared_ptr<Texture> texture, WGPUTextureView handle);
+	TextureView(std::shared_ptr<Texture> texture, WGPUTextureView handle, uint32_t base_mip_level);
 	~TextureView();
 
 	TextureView(const TextureView&) = delete;
 	TextureView& operator=(const TextureView&) = delete;
 
 	WGPUTextureView handle() const { return handle_; }
+	// The size of the view's first level.
+	uint64_t pixels() const { return pixels_; }
 
 private:
 	std::shared_ptr<Texture> texture_;
 	WGPUTextureView handle_;
+	uint64_t pixels_;
 };
 
 struct CanvasConfiguration {
@@ -882,7 +918,8 @@ private:
 
 class ShaderModule {
 public:
-	ShaderModule(std::shared_ptr<Device> device, WGPUShaderModule handle, std::string label);
+	ShaderModule(
+		std::shared_ptr<Device> device, WGPUShaderModule handle, std::string label, uint64_t number);
 	~ShaderModule();
 
 	ShaderModule(const ShaderModule&) = delete;
@@ -890,11 +927,14 @@ public:
 
 	WGPUShaderModule handle() const { return handle_; }
 	const std::string& label() const { return label_; }
+	// The number of the shader's text, or zero on a device that uses no shader store.
+	uint64_t number() const { return number_; }
 
 private:
 	std::shared_ptr<Device> device_;
 	WGPUShaderModule handle_;
 	std::string label_;
+	uint64_t number_;
 };
 
 class RenderPipeline {
@@ -1025,7 +1065,7 @@ class RenderPassEncoder {
 public:
 	RenderPassEncoder(
 		std::shared_ptr<Device> device, WGPURenderPassEncoder handle,
-		std::shared_ptr<CommandEncoder> encoder);
+		std::shared_ptr<CommandEncoder> encoder, uint64_t pixels);
 	~RenderPassEncoder();
 
 	RenderPassEncoder(const RenderPassEncoder&) = delete;
@@ -1068,6 +1108,9 @@ private:
 	std::shared_ptr<CommandEncoder> encoder_;
 	WGPURenderPassEncoder handle_;
 	bool ended_ = false;
+	// The pixels that the pass can draw: its largest viewport, or its whole target.
+	uint64_t pixels_;
+	uint64_t viewport_pixels_ = 0;
 };
 
 class ComputePassEncoder {

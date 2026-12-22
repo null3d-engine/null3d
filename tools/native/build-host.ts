@@ -78,6 +78,17 @@ mkdirSync(OUT, { recursive: true });
 const binary = join(OUT, 'null3d-host');
 
 const compiler = [native.cxx, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-pthread'];
+// What the graphics library and the macOS test platform need from the system.
+const FRAMEWORKS = [
+	'Foundation',
+	'Metal',
+	'ImageIO',
+	'QuartzCore',
+	'CoreGraphics',
+	'IOSurface',
+	'CoreVideo',
+	'IOKit',
+].flatMap((name) => ['-framework', name]);
 const command = [
 	...compiler,
 	`-DNULL3D_EXPECTED_CORE_CALLS=${expectedCalls}`,
@@ -109,6 +120,7 @@ const command = [
 	join(ROOT, 'native/host/worker.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
+	join(ROOT, 'native/host/webgpu/shader_store.cpp'),
 	join(ROOT, 'native/host/webgpu/replay_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_js.cpp'),
 	join(ROOT, 'native/host/label_snapshot.cpp'),
@@ -124,40 +136,49 @@ const command = [
 	'-lz',
 	'-framework',
 	'JavaScriptCore',
-	'-framework',
-	'Foundation',
-	'-framework',
-	'Metal',
-	'-framework',
-	'ImageIO',
-	'-framework',
-	'QuartzCore',
-	'-framework',
-	'CoreGraphics',
-	'-framework',
-	'IOSurface',
-	'-framework',
-	'CoreVideo',
-	'-framework',
-	'IOKit',
+	...FRAMEWORKS,
 	'-o',
 	binary,
 ];
 
-// The window rules need no GPU and no window, so they run as a program of their own.
-const windowCheck = join(OUT, 'window');
-await run([
-	...compiler,
-	'-I',
-	join(ROOT, 'native/host'),
-	'-I',
-	dawn.include_dir,
-	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
-	join(ROOT, 'tests/native/window.cpp'),
-	'-o',
-	windowCheck,
-]);
-await run([windowCheck]);
+// The rules for the window and for the store of compiled shaders need no GPU, so each runs as a
+// program of its own. A third one lets the store serve the real graphics library.
+const platform = ['platform', 'image_decode'].map((name) => join(ROOT, `native/host/${name}.cpp`));
+const programs: [test: string, sources: string[], link: string[]][] = [
+	['window', ['window_surface'], []],
+	['shader-store', ['shader_store'], []],
+	[
+		'shader-store-dawn',
+		['shader_store', 'window_surface', 'webgpu_bridge'],
+		[
+			...platform,
+			join(ROOT, 'platforms/macos/headless_platform.cpp'),
+			dawn.library,
+			`-Wl,-rpath,${dirname(dawn.library)}`,
+			...FRAMEWORKS,
+		],
+	],
+];
+for (const [test, sources, link] of programs) {
+	const check = join(OUT, test);
+	await run([
+		...compiler,
+		'-I',
+		join(ROOT, 'native/host'),
+		'-I',
+		join(ROOT, 'platforms/android/lib/src/main/cpp'),
+		'-I',
+		join(ROOT, 'platforms/macos'),
+		'-I',
+		dawn.include_dir,
+		...sources.map((source) => join(ROOT, `native/host/webgpu/${source}.cpp`)),
+		join(ROOT, `tests/native/${test}.cpp`),
+		...link,
+		'-o',
+		check,
+	]);
+	await run([check]);
+}
 await run(command);
 await run([binary, join(ROOT, 'tests/native/host.js')]);
 await run([binary, '--closing', await buildClosingGame()]);

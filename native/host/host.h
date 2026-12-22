@@ -74,6 +74,8 @@ public:
 	// Lifecycle: pause stops the frame clock and releases the surface; memory stays intact.
 	void Pause();
 	void Resume();
+	// The app is out of sight after a pause, and the system may stop it soon.
+	void LeftScreen();
 	bool paused() const { return platform_.paused(); }
 
 	// Job control words in the core's native memory, as the page's control block writes them.

@@ -593,7 +593,20 @@ void FillComputePipelineStorage(
 struct DeviceCallbacks {
 	std::mutex mutex;
 	std::weak_ptr<Device> device;
+	ShaderStore::Reader* reader = nullptr;
 };
+
+size_t LoadShaderPiece(
+	size_t key_size, const uint8_t* key, size_t value_size, uint8_t* value, void* userdata1, void*) {
+	auto* reader = static_cast<ShaderStore::Reader*>(userdata1);
+	return reader->store->Load(reader, key, key_size, value, value_size);
+}
+
+void StoreShaderPiece(
+	size_t key_size, const uint8_t* key, size_t value_size, const uint8_t* value, void* userdata1,
+	void*) {
+	static_cast<ShaderStore::Reader*>(userdata1)->store->Store(key, key_size, value, value_size);
+}
 
 void DeviceLostCallback(
 	WGPUDevice const* device, WGPUDeviceLostReason reason, WGPUStringView message, void* userdata1,
@@ -602,6 +615,8 @@ void DeviceLostCallback(
 	(void)userdata2;
 	auto* box = static_cast<DeviceCallbacks*>(userdata1);
 	if (box == nullptr) return;
+	if (box->reader != nullptr && reason == WGPUDeviceLostReason_Unknown)
+		box->reader->store->DeviceLost(box->reader);
 	std::shared_ptr<Device> owner;
 	{
 		std::lock_guard<std::mutex> lock(box->mutex);
@@ -768,7 +783,7 @@ void RequestDeviceCallback(
 		compatibility.maxStorageTexturesInFragmentStage};
 	auto wrapped = std::make_shared<Device>(
 		request->bridge, request->adapter, device, request->features, limits,
-		compatibility_limits, request->callbacks);
+		compatibility_limits, request->callbacks, request->callbacks->reader);
 	// A device that arrives after the bridge was handed to the reaper belongs to nobody: end it here,
 	// on the thread that answers the request (the script thread, or the reaper at the library end).
 	if (request->bridge->handedOff()) {
@@ -800,11 +815,74 @@ void BufferMapCallback(
 	}
 }
 
+// The pipeline's shaders and its whole state, without the label: several pipelines of one material share
+// a label, and a label may change with the order in which a game makes its materials.
+class PipelineText {
+public:
+	template <typename... Values> void Add(const Values&... values) { (AddOne(values), ...); }
+	void AddStage(
+		const std::shared_ptr<ShaderModule>& module, const std::string& entry,
+		const std::vector<ConstantEntryDesc>& constants) {
+		Add(module ? module->number() : 0, entry.size(), constants.size());
+		text_ += entry;
+		for (const ConstantEntryDesc& constant : constants) {
+			Add(constant.value, constant.key.size());
+			text_ += constant.key;
+		}
+	}
+	uint64_t number() const { return ShaderStore::NumberOf(text_); }
+
+private:
+	template <typename Value> void AddOne(const Value& value) {
+		static_assert(std::is_arithmetic_v<Value> || std::is_enum_v<Value>, "padding has no fixed content");
+		text_.append(reinterpret_cast<const char*>(&value), sizeof value);
+	}
+	std::string text_;
+};
+
+} // namespace
+
+uint64_t PipelineNumber(const RenderPipelineDesc& pipeline) {
+	PipelineText text;
+	text.AddStage(pipeline.vertex_module, pipeline.vertex_entry, pipeline.vertex_constants);
+	text.AddStage(pipeline.fragment_module, pipeline.fragment_entry, pipeline.fragment_constants);
+	text.Add(pipeline.vertex_buffers.size(), pipeline.targets.size());
+	for (const VertexBufferLayoutDesc& buffer : pipeline.vertex_buffers) {
+		text.Add(buffer.step_mode, buffer.array_stride, buffer.attributes.size());
+		for (const VertexAttributeDesc& attribute : buffer.attributes)
+			text.Add(attribute.format, attribute.offset, attribute.shader_location);
+	}
+	for (const ColorTarget& target : pipeline.targets) {
+		text.Add(target.format, target.has_blend, target.write_mask);
+		for (const BlendComponentDesc& blend : {target.blend.color, target.blend.alpha})
+			text.Add(blend.operation, blend.src_factor, blend.dst_factor);
+	}
+	text.Add(pipeline.auto_layout, pipeline.topology, pipeline.strip_index_format, pipeline.front_face,
+		pipeline.cull_mode, pipeline.unclipped_depth, pipeline.sample_count, pipeline.sample_mask,
+		pipeline.alpha_to_coverage, pipeline.has_depth_stencil);
+	const DepthStencilDesc& depth = pipeline.depth_stencil;
+	text.Add(depth.format, depth.depth_write_enabled, depth.depth_compare, depth.stencil_read_mask,
+		depth.stencil_write_mask, depth.depth_bias, depth.depth_bias_slope_scale, depth.depth_bias_clamp);
+	for (const WGPUStencilFaceState& face : {depth.stencil_front, depth.stencil_back})
+		text.Add(face.compare, face.failOp, face.depthFailOp, face.passOp);
+	return text.number();
+}
+
+uint64_t PipelineNumber(const ComputePipelineDesc& pipeline) {
+	PipelineText text;
+	text.AddStage(pipeline.module, pipeline.entry_point, pipeline.constants);
+	text.Add(pipeline.auto_layout);
+	return text.number();
+}
+
+namespace {
+
 struct PipelineRequest {
 	std::shared_ptr<Device> device;
 	std::shared_ptr<PipelineStorage> storage;
 	std::function<void(std::shared_ptr<RenderPipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 		done;
+	uint64_t number;
 };
 
 void RenderPipelineCallback(
@@ -821,6 +899,7 @@ void RenderPipelineCallback(
 		return;
 	}
 	device->BuildAnswered();
+	device->PipelineBuildEnds(status, FromStringView(message), request->number);
 	if (status != WGPUCreatePipelineAsyncStatus_Success || pipeline == nullptr) {
 		if (pipeline != nullptr) wgpuRenderPipelineRelease(pipeline);
 		if (request->done) {
@@ -840,6 +919,7 @@ struct ComputePipelineRequest {
 	std::shared_ptr<ComputePipelineStorage> storage;
 	std::function<void(std::shared_ptr<ComputePipeline>, WGPUCreatePipelineAsyncStatus, std::string)>
 		done;
+	uint64_t number;
 };
 
 void ComputePipelineCallback(
@@ -855,6 +935,7 @@ void ComputePipelineCallback(
 		return;
 	}
 	device->BuildAnswered();
+	device->PipelineBuildEnds(status, FromStringView(message), request->number);
 	if (status != WGPUCreatePipelineAsyncStatus_Success || pipeline == nullptr) {
 		if (pipeline != nullptr) wgpuComputePipelineRelease(pipeline);
 		if (request->done) {
@@ -869,6 +950,7 @@ void ComputePipelineCallback(
 }
 
 struct ErrorScopeRequest {
+	std::shared_ptr<Device> device;
 	std::function<void(WGPUPopErrorScopeStatus, WGPUErrorType, std::string)> done;
 };
 
@@ -878,7 +960,22 @@ void PopErrorScopeCallback(
 	(void)userdata2;
 	std::unique_ptr<ErrorScopeRequest> request(static_cast<ErrorScopeRequest*>(userdata1));
 	if (!request) return;
+	if (status == WGPUPopErrorScopeStatus_Success) request->device->NoteError(type, FromStringView(message));
 	if (request->done) request->done(status, type, FromStringView(message));
+}
+
+struct PictureProof {
+	ShaderStore::Reader* reader;
+	int64_t handed_over_ms;
+	WGPUBuffer buffer;
+};
+
+void PictureProofCallback(WGPUMapAsyncStatus status, WGPUStringView, void* userdata1, void*) {
+	std::unique_ptr<PictureProof> proof(static_cast<PictureProof*>(userdata1));
+	ShaderStore& store = *proof->reader->store;
+	if (status == WGPUMapAsyncStatus_Success) store.PictureFinished(proof->reader, proof->handed_over_ms);
+	else store.PictureLost();
+	wgpuBufferRelease(proof->buffer);
 }
 
 struct QueueWorkDoneRequest {
@@ -1460,6 +1557,8 @@ bool Bridge::Initialize(std::string* error) {
 		if (error != nullptr) *error = "wgpuCreateInstance returned null";
 		return false;
 	}
+	ShaderStoreSettings storage = platform_.ShaderStorage();
+	if (!storage.folder.empty()) shader_store_ = &ShaderStore::OpenForProcess(std::move(storage));
 	return true;
 }
 
@@ -1562,6 +1661,7 @@ void Bridge::ProcessEvents() {
 	if (window_surface_.IsStale() && !HasPendingCanvas()) window_surface_.Release();
 	window_surface_.Poll();
 	if (platform_.paused()) window_surface_.NotePause();
+	if (shader_store_ != nullptr) shader_store_->Tick(open_pipeline_builds_);
 	if (!replay_profile_enabled()) {
 		wgpuInstanceProcessEvents(instance_);
 	} else {
@@ -2018,6 +2118,18 @@ void Adapter::RequestDevice(
 	toggles.disabledToggleCount = std::size(disabled_toggles);
 	toggles.disabledToggles = disabled_toggles;
 	descriptor.nextInChain = &toggles.chain;
+	ShaderStore* const store = bridge_ ? bridge_->shader_store() : nullptr;
+	callback_box->reader = store != nullptr ? store->AddDevice() : nullptr;
+	WGPUDawnCacheDeviceDescriptor kept = WGPU_DAWN_CACHE_DEVICE_DESCRIPTOR_INIT;
+	if (callback_box->reader != nullptr) {
+		static const std::string owner = "null3d";
+		kept.isolationKey = ToStringView(owner);
+		kept.dawnLoadCacheDataCallbackInfo.callback = &LoadShaderPiece;
+		kept.dawnLoadCacheDataCallbackInfo.userdata1 = callback_box->reader;
+		kept.dawnStoreCacheDataCallbackInfo.callback = &StoreShaderPiece;
+		kept.dawnStoreCacheDataCallbackInfo.userdata1 = callback_box->reader;
+		toggles.chain.next = &kept.chain;
+	}
 	descriptor.uncapturedErrorCallbackInfo = error_callback;
 	descriptor.deviceLostCallbackInfo = lost_callback;
 	WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
@@ -2032,10 +2144,10 @@ void Adapter::RequestDevice(
 Device::Device(
 	std::shared_ptr<Bridge> bridge, std::shared_ptr<Adapter> adapter, WGPUDevice handle,
 	std::vector<WGPUFeatureName> features, WGPULimits limits,
-	CompatibilityLimits compatibility_limits, std::shared_ptr<void> box)
+	CompatibilityLimits compatibility_limits, std::shared_ptr<void> box, ShaderStore::Reader* reader)
 	: bridge_(std::move(bridge)), adapter_(std::move(adapter)), handle_(handle),
 	  features_(std::move(features)), limits_(limits),
-	  compatibility_limits_(compatibility_limits), box_(std::move(box)),
+	  compatibility_limits_(compatibility_limits), box_(std::move(box)), reader_(reader),
 	  work_done_(std::make_shared<QueueWorkDoneChannel>()) {
 	if (bridge_) bridge_->KeepAlive(work_done_);
 	if (handle_ != nullptr) queue_ = wgpuDeviceGetQueue(handle_);
@@ -2104,12 +2216,63 @@ void Device::NotifyLost(WGPUDeviceLostReason reason, const std::string& message)
 
 void Device::NotifyError(WGPUErrorType type, const std::string& message) {
 	if (silenced_.load(std::memory_order_acquire)) return;
+	NoteError(type, message);
 	ErrorHandler handler;
 	{
 		std::lock_guard<std::mutex> lock(handler_mutex_);
 		handler = error_handler_;
 	}
 	if (handler) handler(type, message);
+}
+
+void Device::PipelineBuildEnds(
+	WGPUCreatePipelineAsyncStatus status, const std::string& message, uint64_t pipeline) {
+	if (bridge_) bridge_->PipelineBuildEnds();
+	if (reader_ == nullptr) return;
+	if (status == WGPUCreatePipelineAsyncStatus_Success) reader_->store->PipelineBuilt(reader_, pipeline);
+	// Dawn gives the same status for a lost GPU and for a lack of memory.
+	else if (ShaderStore::IsRefusal(message)) PipelineRefused(pipeline);
+}
+
+void Device::NoteError(WGPUErrorType type, const std::string& message) {
+	if (reader_ == nullptr || type != WGPUErrorType_Internal || !ShaderStore::IsRefusal(message)) return;
+	if (makes_pipeline_) pipeline_refused_ = true;
+	else PipelineRefused(ShaderStore::NumberOf(message));
+}
+
+void Device::CountPass(uint64_t pixels) {
+	if (reader_ != nullptr) reader_->Draws(pixels);
+}
+
+void Device::PipelineRefused(uint64_t pipeline) {
+	if (reader_ == nullptr || handle_ == nullptr || !reader_->store->PipelineRefused(reader_, pipeline)) return;
+	wgpuDeviceForceLoss(
+		handle_, WGPUDeviceLostReason_Unknown,
+		ToStringView("the driver refused a pipeline after it had read shaders of an earlier start"));
+}
+
+void Device::WatchPicture() {
+	if (reader_ == nullptr) return;
+	reader_->PictureEnds();
+	int64_t handed_over_ms = 0;
+	if (!reader_->store->WantsPicture(&handed_over_ms)) return;
+	// A buffer that the GPU writes behind the picture. Its mapping fails when the GPU is lost, where the
+	// queue reports the end of its work as a success.
+	WGPUBufferDescriptor descriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
+	descriptor.size = 4;
+	descriptor.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+	const WGPUBuffer buffer = wgpuDeviceCreateBuffer(handle_, &descriptor);
+	const WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(handle_, nullptr);
+	wgpuCommandEncoderClearBuffer(encoder, buffer, 0, descriptor.size);
+	const WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, nullptr);
+	SubmitToQueue(queue_, 1, &commands);
+	wgpuCommandBufferRelease(commands);
+	wgpuCommandEncoderRelease(encoder);
+	WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+	callback.mode = WGPUCallbackMode_AllowProcessEvents;
+	callback.callback = &PictureProofCallback;
+	callback.userdata1 = new PictureProof{reader_, handed_over_ms, buffer};
+	wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, descriptor.size, callback);
 }
 
 void Device::Destroy() {
@@ -2258,7 +2421,20 @@ std::shared_ptr<ShaderModule> Device::CreateShaderModule(
 		if (error != nullptr) *error = "wgpuDeviceCreateShaderModule returned null";
 		return nullptr;
 	}
-	return std::make_shared<ShaderModule>(shared_from_this(), module, label);
+	return std::make_shared<ShaderModule>(
+		shared_from_this(), module, label, reader_ ? ShaderStore::NumberOf(code) : 0);
+}
+
+// Dawn reports a refusal before its call returns, unless an error scope is open.
+template <typename Make> auto Device::MakePipeline(uint64_t pipeline, const Make& make) {
+	if (reader_ == nullptr) return make();
+	makes_pipeline_ = true;
+	pipeline_refused_ = false;
+	const auto made = make();
+	makes_pipeline_ = false;
+	if (pipeline_refused_) PipelineRefused(pipeline);
+	else if (open_error_scopes_ == 0) reader_->store->PipelineBuilt(reader_, pipeline);
+	return made;
 }
 
 std::shared_ptr<RenderPipeline> Device::CreateRenderPipeline(
@@ -2274,7 +2450,9 @@ std::shared_ptr<RenderPipeline> Device::CreateRenderPipeline(
 	}
 	PipelineStorage storage;
 	FillPipelineStorage(descriptor, &storage);
-	WGPURenderPipeline pipeline = wgpuDeviceCreateRenderPipeline(handle_, &storage.descriptor);
+	WGPURenderPipeline pipeline = MakePipeline(reader_ ? PipelineNumber(descriptor) : 0, [&] {
+		return wgpuDeviceCreateRenderPipeline(handle_, &storage.descriptor);
+	});
 	if (pipeline == nullptr) {
 		if (error != nullptr) *error = "wgpuDeviceCreateRenderPipeline returned null";
 		return nullptr;
@@ -2299,12 +2477,15 @@ void Device::CreateRenderPipelineAsync(
 	}
 	auto storage = std::make_shared<PipelineStorage>();
 	FillPipelineStorage(descriptor, storage.get());
-	AddBuild([this, storage, done = std::move(done)] {
+	const uint64_t number = reader_ ? PipelineNumber(descriptor) : 0;
+	AddBuild([this, storage, number, done = std::move(done)] {
 		WGPUCreateRenderPipelineAsyncCallbackInfo callback =
 			WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
 		callback.mode = WGPUCallbackMode_AllowProcessEvents;
 		callback.callback = &RenderPipelineCallback;
-		callback.userdata1 = new PipelineRequest{shared_from_this(), storage, done};
+		auto* request = new PipelineRequest{shared_from_this(), storage, done, number};
+		if (bridge_) bridge_->PipelineBuildBegins();
+		callback.userdata1 = request;
 		wgpuDeviceCreateRenderPipelineAsync(handle_, &storage->descriptor, callback);
 	});
 }
@@ -2524,7 +2705,9 @@ std::shared_ptr<ComputePipeline> Device::CreateComputePipeline(
 	}
 	ComputePipelineStorage storage;
 	FillComputePipelineStorage(descriptor, &storage);
-	WGPUComputePipeline pipeline = wgpuDeviceCreateComputePipeline(handle_, &storage.descriptor);
+	WGPUComputePipeline pipeline = MakePipeline(reader_ ? PipelineNumber(descriptor) : 0, [&] {
+		return wgpuDeviceCreateComputePipeline(handle_, &storage.descriptor);
+	});
 	if (pipeline == nullptr) {
 		if (error != nullptr) *error = "wgpuDeviceCreateComputePipeline returned null";
 		return nullptr;
@@ -2549,12 +2732,15 @@ void Device::CreateComputePipelineAsync(
 	}
 	auto storage = std::make_shared<ComputePipelineStorage>();
 	FillComputePipelineStorage(descriptor, storage.get());
-	AddBuild([this, storage, done = std::move(done)] {
+	const uint64_t number = reader_ ? PipelineNumber(descriptor) : 0;
+	AddBuild([this, storage, number, done = std::move(done)] {
 		WGPUCreateComputePipelineAsyncCallbackInfo callback =
 			WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
 		callback.mode = WGPUCallbackMode_AllowProcessEvents;
 		callback.callback = &ComputePipelineCallback;
-		callback.userdata1 = new ComputePipelineRequest{shared_from_this(), storage, done};
+		auto* request = new ComputePipelineRequest{shared_from_this(), storage, done, number};
+		if (bridge_) bridge_->PipelineBuildBegins();
+		callback.userdata1 = request;
 		wgpuDeviceCreateComputePipelineAsync(handle_, &storage->descriptor, callback);
 	});
 }
@@ -2759,6 +2945,7 @@ void Device::PushErrorScope(WGPUErrorFilter filter, std::string* error) {
 		if (error != nullptr) *error = "the device is released";
 		return;
 	}
+	++open_error_scopes_;
 	wgpuDevicePushErrorScope(handle_, filter);
 }
 
@@ -2773,8 +2960,9 @@ void Device::PopErrorScope(
 	WGPUPopErrorScopeCallbackInfo callback = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
 	callback.mode = WGPUCallbackMode_AllowProcessEvents;
 	callback.callback = &PopErrorScopeCallback;
-	auto* request = new ErrorScopeRequest{std::move(done)};
+	auto* request = new ErrorScopeRequest{shared_from_this(), std::move(done)};
 	callback.userdata1 = request;
+	if (open_error_scopes_ > 0) --open_error_scopes_;
 	wgpuDevicePopErrorScope(handle_, callback);
 }
 
@@ -3081,7 +3269,7 @@ std::shared_ptr<TextureView> Texture::CreateView(
 		if (error != nullptr) *error = "wgpuTextureCreateView returned null";
 		return nullptr;
 	}
-	return std::make_shared<TextureView>(shared_from_this(), view);
+	return std::make_shared<TextureView>(shared_from_this(), view, descriptor.base_mip_level);
 }
 
 void Texture::Destroy() {
@@ -3089,8 +3277,11 @@ void Texture::Destroy() {
 	destroyed_ = true;
 }
 
-TextureView::TextureView(std::shared_ptr<Texture> texture, WGPUTextureView handle)
-	: texture_(std::move(texture)), handle_(handle) {}
+TextureView::TextureView(
+	std::shared_ptr<Texture> texture, WGPUTextureView handle, uint32_t base_mip_level)
+	: texture_(std::move(texture)), handle_(handle),
+	  pixels_(uint64_t{std::max(1u, texture_->width() >> base_mip_level)} *
+		  std::max(1u, texture_->height() >> base_mip_level)) {}
 
 TextureView::~TextureView() {
 	if (handle_ != nullptr) {
@@ -3502,12 +3693,13 @@ bool CanvasContext::PresentSurface(std::string* error) {
 		}
 		return false;
 	}
+	if (configuration_.device) configuration_.device->WatchPicture();
 	return true;
 }
 
 ShaderModule::ShaderModule(
-	std::shared_ptr<Device> device, WGPUShaderModule handle, std::string label)
-	: device_(std::move(device)), handle_(handle), label_(std::move(label)) {}
+	std::shared_ptr<Device> device, WGPUShaderModule handle, std::string label, uint64_t number)
+	: device_(std::move(device)), handle_(handle), label_(std::move(label)), number_(number) {}
 
 ShaderModule::~ShaderModule() {
 	if (handle_ != nullptr) {
@@ -3625,8 +3817,8 @@ CommandBuffer::~CommandBuffer() {
 
 RenderPassEncoder::RenderPassEncoder(
 	std::shared_ptr<Device> device, WGPURenderPassEncoder handle,
-	std::shared_ptr<CommandEncoder> encoder)
-	: device_(std::move(device)), encoder_(std::move(encoder)), handle_(handle) {}
+	std::shared_ptr<CommandEncoder> encoder, uint64_t pixels)
+	: device_(std::move(device)), encoder_(std::move(encoder)), handle_(handle), pixels_(pixels) {}
 
 RenderPassEncoder::~RenderPassEncoder() {
 	if (handle_ != nullptr) {
@@ -3742,6 +3934,7 @@ bool RenderPassEncoder::SetViewport(
 	std::string* error) {
 	if (!CheckOpen(error)) return false;
 	wgpuRenderPassEncoderSetViewport(handle_, x, y, width, height, min_depth, max_depth);
+	viewport_pixels_ = std::max(viewport_pixels_, static_cast<uint64_t>(std::max(0.0f, width * height)));
 	return true;
 }
 
@@ -3772,6 +3965,7 @@ void RenderPassEncoder::End() {
 	wgpuRenderPassEncoderRelease(handle_);
 	handle_ = nullptr;
 	ended_ = true;
+	device_->CountPass(viewport_pixels_ != 0 ? viewport_pixels_ : pixels_);
 }
 
 ComputePassEncoder::ComputePassEncoder(
@@ -3958,7 +4152,10 @@ std::shared_ptr<RenderPassEncoder> CommandEncoder::BeginRenderPass(
 		if (error != nullptr) *error = "wgpuCommandEncoderBeginRenderPass returned null";
 		return nullptr;
 	}
-	return std::make_shared<RenderPassEncoder>(device_, pass, shared_from_this());
+	uint64_t pixels = descriptor.depth_stencil.has_value() ? descriptor.depth_stencil->view->pixels() : 0;
+	for (const RenderPassColorAttachmentDesc& source : descriptor.color_attachments)
+		if (source.view) pixels = source.view->pixels();
+	return std::make_shared<RenderPassEncoder>(device_, pass, shared_from_this(), pixels);
 }
 
 std::shared_ptr<ComputePassEncoder> CommandEncoder::BeginComputePass(

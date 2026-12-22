@@ -106,6 +106,7 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/worker.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_bridge.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/window_surface.cpp"
+    "${NULL3D_ROOT}/native/host/webgpu/shader_store.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/replay_bridge.cpp"
     "${NULL3D_ROOT}/native/host/webgpu/webgpu_js.cpp"
     "${NULL3D_ROOT}/native/host/label_snapshot.cpp"
@@ -116,6 +117,13 @@ add_library(native_host SHARED
     frame_clock.cpp
     jni_host.cpp
 )
+
+# The store of compiled shaders trusts only pieces that this very library made. A changed library
+# runs this file again.
+file(SHA256 "${NULL3D_DAWN_LIB}" NULL3D_DAWN_HASH)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${NULL3D_DAWN_LIB}")
+set_source_files_properties(android_platform.cpp PROPERTIES
+    COMPILE_DEFINITIONS "NULL3D_DAWN_HASH=\"${NULL3D_DAWN_HASH}\"")
 
 target_include_directories(native_host PRIVATE
     "${NULL3D_ROOT}/native/host"

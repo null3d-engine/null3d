@@ -245,6 +245,13 @@ public final class SceneSurfaceView extends SurfaceView
     }
 
     @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        final NativeHost current = host;
+        if (visibility == GONE && current != null) current.leftScreen();
+    }
+
+    @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility != VISIBLE) {

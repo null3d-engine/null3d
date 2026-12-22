@@ -1309,6 +1309,14 @@ void AndroidPlatform::SetDeviceInfo(const DeviceFacts& facts) {
 	device_info_ = facts;
 }
 
+void AndroidPlatform::SetShaderStorage(webgpu::ShaderStoreSettings settings) {
+	shader_storage_ = std::move(settings);
+	shader_storage_.library = NULL3D_DAWN_HASH;
+	shader_storage_.log = [](const std::string& line) {
+		__android_log_write(ANDROID_LOG_INFO, kLogTag, line.c_str());
+	};
+}
+
 DeviceFacts AndroidPlatform::DeviceInfo() const {
 	return device_info_;
 }
