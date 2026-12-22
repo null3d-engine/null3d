@@ -35,15 +35,17 @@
 	},
 	"files": [
 		"lib",
+		"dist",
 		"LICENSE-MIT",
-		"LICENSE-APACHE"
+		"LICENSE-APACHE",
+		"THIRD-PARTY-NOTICES.txt"
 	],
 	"publishConfig": {
 		"access": "public",
 		"provenance": true
 	},
 	"scripts": {
-		"prepack": "bun ../../tools/build-package.ts water"
+		"prepack": "bun ../../tools/build-addon-wasm.ts && bun ../../tools/build-package.ts water"
 	},
 	"peerDependencies": {
 		"@null3d/engine": "workspace:*",

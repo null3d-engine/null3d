@@ -340,6 +340,10 @@ name = "null3d-gpu"
 version = "0.3.4"
 
 [[package]]
+name = "null3d-particles-wasm"
+version = "0.3.4"
+
+[[package]]
 name = "null3d-render"
 version = "0.3.4"
 dependencies = [
@@ -400,6 +404,10 @@ dependencies = [
  "null3d-render",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "null3d-water-wasm"
+version = "0.3.4"
 
 [[package]]
 name = "null3d-wind-wasm"

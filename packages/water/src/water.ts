@@ -19,6 +19,7 @@ import {
 } from '@null3d/engine';
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import { type Junctions, junctions } from './junction';
+import { startWaterMath, waterMath } from './math-wasm';
 import { bodyMesh, type MeshDetail } from './mesh';
 import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import waterShader from './water.wgsl';
@@ -282,6 +283,20 @@ function waveHeightAt(
 	settings: Float64Array,
 	out: Float64Array,
 ): void {
+	const math = waterMath();
+	if (math) {
+		out[0] = math.waveHeight(
+			place[0] as number,
+			place[1] as number,
+			place[2] as number,
+			settings[0] as number,
+			settings[1] as number,
+			settings[2] as number,
+			current[0] as number,
+			current[1] as number,
+		);
+		return;
+	}
 	const x = place[0] as number;
 	const z = place[1] as number;
 	const t = place[2] as number;
@@ -357,6 +372,7 @@ export function waveHeight(
 	ripple: number,
 	waveAmplitude = 1,
 ): number {
+	startWaterMath();
 	HEIGHT_PLACE[0] = x;
 	HEIGHT_PLACE[1] = z;
 	HEIGHT_PLACE[2] = t;
@@ -480,6 +496,7 @@ function stillWind(textures: Textures): { wind: Texture; airSettings: Texture } 
  * @category api/water
  */
 export function createWater(ctx: SketchContext, options: WaterOptions): Water {
+	startWaterMath();
 	const { scene, geometry, materials, textures, render, quality } = ctx;
 	const level = options.level ?? 0;
 	const waveAmplitude = options.waveAmplitude ?? WAVE_AMPLITUDE;

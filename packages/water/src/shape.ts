@@ -4,6 +4,7 @@
 // shape may answer the last two with functions of its own, for a bed or a current that a middle
 // line and a width do not describe.
 import { math } from '@null3d/engine';
+import { RIVER_SEGMENT_FLOATS, startWaterMath, waterMath } from './math-wasm';
 import type { MeshDetail } from './mesh';
 
 /**
@@ -294,6 +295,7 @@ function nearestSegment(
 
 /** Resolves a river shape into the body that the add-on draws. */
 function riverBody(shape: RiverShape): SampledBody {
+	startWaterMath();
 	const { middle } = shape;
 	if (!Array.isArray(middle) || middle.length < 2)
 		throw error('a river needs at least two points along its middle line');
@@ -367,7 +369,43 @@ function riverBody(shape: RiverShape): SampledBody {
 	const bed = shape.bed;
 	const flow = shape.current;
 	const flowInto = shape.currentInto;
+	// The segments' place in the module's buffer, taken once when it has loaded.
+	let wasmOffset = -1;
+	let wasmCount = 0;
+	const ensureWasm = () => {
+		const math = waterMath();
+		if (!math) return undefined;
+		if (wasmOffset < 0) {
+			const offset = math.reserveRiver(segments.length);
+			if (offset < 0) return undefined;
+			const data = math.riverData;
+			for (let i = 0; i < segments.length; i++) {
+				const segment = segments[i] as Segment;
+				const at = (offset + i) * RIVER_SEGMENT_FLOATS;
+				data[at] = segment.ax;
+				data[at + 1] = segment.az;
+				data[at + 2] = segment.dx;
+				data[at + 3] = segment.dz;
+				data[at + 4] = segment.length;
+				data[at + 5] = segment.halfA;
+				data[at + 6] = segment.halfB;
+				data[at + 7] = segment.depthA;
+				data[at + 8] = segment.depthB;
+			}
+			wasmOffset = offset;
+			wasmCount = segments.length;
+		}
+		return math;
+	};
 	const containsAt = (place: ArrayLike<number>): boolean => {
+		const math = ensureWasm();
+		if (math)
+			return math.riverContains(
+				wasmOffset,
+				wasmCount,
+				place[PLACE_X] as number,
+				place[PLACE_Z] as number,
+			);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return false;
@@ -391,6 +429,18 @@ function riverBody(shape: RiverShape): SampledBody {
 			out[1] = numberSetting(current[1], 'current z');
 			return;
 		}
+		const math = ensureWasm();
+		if (math) {
+			math.riverCurrent(
+				wasmOffset,
+				wasmCount,
+				place[PLACE_X] as number,
+				place[PLACE_Z] as number,
+				speed,
+				out,
+			);
+			return;
+		}
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment || speed === 0) {
@@ -405,6 +455,8 @@ function riverBody(shape: RiverShape): SampledBody {
 		const x = place[PLACE_X] as number;
 		const z = place[PLACE_Z] as number;
 		if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
+		const math = ensureWasm();
+		if (math) return math.riverDepth(wasmOffset, wasmCount, x, z);
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
 		if (!segment) return 0;
@@ -557,6 +609,7 @@ function lakeBody(shape: LakeShape): SampledBody {
  * @category api/water
  */
 export function waterBody(shape: WaterShape): WaterBody {
+	startWaterMath();
 	if (shape?.kind === 'river') return riverBody(shape);
 	if (shape?.kind === 'lake') return lakeBody(shape);
 	throw error('a shape must be a river or a lake');
