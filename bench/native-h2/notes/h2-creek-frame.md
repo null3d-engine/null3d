@@ -2374,8 +2374,8 @@ gaps. The records are:
 
 | Phone | Record | SHA-256 |
 | --- | --- | --- |
-| Google Pixel 9 | `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` | `9cb3ac480244beaca6dd9cc7baef5c2a90a0f6be00627c161e24d771f6547534` |
-| Samsung Galaxy S25 | `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25-s2-final.json` | `c3b24961b6f6028aec9a54cf22f7dffcd4527f3fb327da5944e6d060c8c50b5b` |
+| Google Pixel 9 | `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` | `e339684b84b26e7a5d730b3131e0655c5309986f8a4e61f3f487fddbebc34fec` |
+| Samsung Galaxy S25 | `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25-s2-final.json` | `8cbd75920c5a3d951eda5a409a7b29192bd81ceb06ef4cfcafda1300f77a7179` |
 
 Both records are complete: seven pairs each, fourteen sessions, no refused run, and every run on
 its first attempt. Their windows ran from 60.11 to 60.44 s. On the Pixel 9 both runs of every pair

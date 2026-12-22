@@ -1,0 +1,8421 @@
+{
+	"tool": "bench/native-h2/creek-frame/web/phone-steady.mjs",
+	"generatedAt": "2026-12-21T23:59:43.185Z",
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+	"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+	"source": "frozen-export",
+	"sourceDirty": false,
+	"serveDir": "target/ws4/export-39fe1c35b",
+	"servedCoreVerified": true,
+	"harness": {
+		"path": "bench/native-h2/creek-frame/web/phone-steady.mjs",
+		"sha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+		"helper": {
+			"path": "bench/native-h2/creek-frame/web/phone-web.mjs",
+			"sha256": "f913980976625a37562ab167e629ab76d07c9fb52f90d096ae5f1186097436c2"
+		}
+	},
+	"serverLog": {
+		"path": "target/ws4/server-baseline-pixel9-s2.log",
+		"eventsCheck": "page reload|hmr update|Failed to resolve|Pre-transform error|Internal server error|\\[vite\\].*\\[console\\.error\\]|server restarted"
+	},
+	"conditions": {
+		"query": "demo=creek&ui=off&preset=low&gpu=webgpu&threads=off&render=main&stats=off&bench&preset-check=off&direct=off&narrow=off&render-scale=1&still-route&creek-probe",
+		"seconds": 60,
+		"pairs": 7,
+		"slowMs": 50,
+		"width": 960,
+		"height": 540,
+		"pixelRatio": 1,
+		"preset": "low",
+		"drawPath": "indirect",
+		"narrow": "off",
+		"governor": "off",
+		"renderScale": 1,
+		"cameraTime": "pinned",
+		"cameraPin": "still-route",
+		"cameraProbe": "creek-probe",
+		"freshPagePerRun": true,
+		"sessionRunsLimit": 1,
+		"maxAttemptsPerRun": 3,
+		"note": "Web against web: both builds are the same page. The two runs in each pair are back-to-back, with a fresh page load before each; the order swap has no second build to swap to. A failed attempt ends its session and its retry starts a new one. The query pins the governor off and the render scale at 1, and pins the camera route at its opening pose."
+	},
+	"sessions": [
+		"8c1bfc4c0d95c9024c2daacb06a79a65858dce7e",
+		"d1910b3ee8e887086a2ec8175d2554ab119d7c52",
+		"3d9f11d366b2461ec1df6a77b3f0cc737d65c1f1",
+		"717ff637f2641a51416f5391b53044d85837a476",
+		"eab29b47bc19f28e864af96461983c7fde56fdc5",
+		"287f2cf0298bf998213d3d75bed8c0e8dff61a1f",
+		"234fb1949739db2346f90ac07f7926393e96af27",
+		"1479b1fd77b7257ad206e2b186f0319a88250f6d",
+		"486c92116696f7f3a835d5200570c04baad4b9f8",
+		"14794b373a6df983ab3ef582733bc1ea89ba32ad",
+		"349e5736e3f0c88d75baf431caae2f78541676a9",
+		"61025c3bba6a2e6d85b9d06527f0f3e8db63a699",
+		"a54217087b65ff9501bc3a50cfd215562f3c7bc5",
+		"bb06dcf9e21608f03538819a2c53eebe7b3426f3"
+	],
+	"sessionDetails": [
+		{
+			"id": "8c1bfc4c0d95c9024c2daacb06a79a65858dce7e",
+			"kind": "web",
+			"pair": 1,
+			"run": 1,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:33:55.495Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "d1910b3ee8e887086a2ec8175d2554ab119d7c52",
+			"kind": "web",
+			"pair": 1,
+			"run": 2,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:36:43.571Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "3d9f11d366b2461ec1df6a77b3f0cc737d65c1f1",
+			"kind": "web",
+			"pair": 2,
+			"run": 3,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:39:03.542Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "717ff637f2641a51416f5391b53044d85837a476",
+			"kind": "web",
+			"pair": 2,
+			"run": 4,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:40:58.597Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "eab29b47bc19f28e864af96461983c7fde56fdc5",
+			"kind": "web",
+			"pair": 3,
+			"run": 5,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:43:15.254Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "287f2cf0298bf998213d3d75bed8c0e8dff61a1f",
+			"kind": "web",
+			"pair": 3,
+			"run": 6,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:45:06.581Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "234fb1949739db2346f90ac07f7926393e96af27",
+			"kind": "web",
+			"pair": 4,
+			"run": 7,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:47:23.164Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "1479b1fd77b7257ad206e2b186f0319a88250f6d",
+			"kind": "web",
+			"pair": 4,
+			"run": 8,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:49:14.978Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "486c92116696f7f3a835d5200570c04baad4b9f8",
+			"kind": "web",
+			"pair": 5,
+			"run": 9,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:51:35.475Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "14794b373a6df983ab3ef582733bc1ea89ba32ad",
+			"kind": "web",
+			"pair": 5,
+			"run": 10,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:53:24.381Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "349e5736e3f0c88d75baf431caae2f78541676a9",
+			"kind": "web",
+			"pair": 6,
+			"run": 11,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:55:48.531Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "61025c3bba6a2e6d85b9d06527f0f3e8db63a699",
+			"kind": "web",
+			"pair": 6,
+			"run": 12,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:57:34.633Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "a54217087b65ff9501bc3a50cfd215562f3c7bc5",
+			"kind": "web",
+			"pair": 7,
+			"run": 13,
+			"slot": 1,
+			"attempt": 1,
+			"startedAt": "2026-12-21T23:59:53.954Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		},
+		{
+			"id": "bb06dcf9e21608f03538819a2c53eebe7b3426f3",
+			"kind": "web",
+			"pair": 7,
+			"run": 14,
+			"slot": 2,
+			"attempt": 1,
+			"startedAt": "2026-12-22T00:01:46.499Z",
+			"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+			"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+			"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+			"acceptedRuns": 1
+		}
+	],
+	"pairs": [
+		{
+			"pair": 1,
+			"order": "first-second",
+			"ratio": 0.9763282553552142,
+			"runs": [
+				{
+					"run": 1,
+					"session": "8c1bfc4c0d95c9024c2daacb06a79a65858dce7e",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.35874499999732,
+					"frames": 894,
+					"presentedFrames": 894,
+					"presentedFps": 14.821422984971127,
+					"updatedFps": 14.821422984971127,
+					"cpuMs": {
+						"count": 894,
+						"median": 4.449999988079071,
+						"p95": 5.948499929904937,
+						"p99": 6.811750060319899,
+						"max": 7.9100000858306885,
+						"min": 1.8350000381469727,
+						"mean": 4.327494405726725
+					},
+					"intervalMs": {
+						"count": 894,
+						"median": 66.70500183105469,
+						"p95": 83.4000015258789,
+						"p99": 83.47035102844238,
+						"max": 100.05999755859375,
+						"min": 49.875,
+						"mean": 67.46990494866766
+					},
+					"gpuMs": {
+						"count": 81,
+						"median": 64.09420776367188,
+						"p95": 74.44889831542969,
+						"p99": 76.58537139892579,
+						"max": 77.00479888916016,
+						"min": 58.32704162597656,
+						"mean": 67.08782780023269
+					},
+					"gpuLatencyMs": {
+						"count": 894,
+						"median": 122.03250122070312,
+						"p95": 131.05499267578125,
+						"p99": 133.71025161743162,
+						"max": 136.9149932861328,
+						"min": 107.80999755859375,
+						"mean": 122.00092282391235
+					},
+					"drawCalls": {
+						"count": 894,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.1308724832214
+					},
+					"triangles": {
+						"count": 894,
+						"median": 2047424,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549539,
+						"mean": 1917738.187919463
+					},
+					"uploadBytes": {
+						"count": 894,
+						"median": 453980,
+						"p95": 466496,
+						"p99": 466560,
+						"max": 466624,
+						"min": 64748,
+						"mean": 316181.0156599553
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 859,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 71399.98500000685,
+						"firstFrameMs": 80304.32006835938,
+						"firstFrameDoneMs": 80435.88989257812,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 67.51537472035494,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2118,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4237,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6360,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8493,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10612,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12735,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14853,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 16979,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19101,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21236,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23374,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25516,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27639,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29761,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31879,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34000,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36121,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38247,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40370,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42495,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44614,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46735,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48868,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 50993,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53112,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55265,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57391,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59510,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61634,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63760,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2637,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 2,
+					"session": "d1910b3ee8e887086a2ec8175d2554ab119d7c52",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.3699849999994,
+					"frames": 873,
+					"presentedFrames": 873,
+					"presentedFps": 14.468022973367965,
+					"updatedFps": 14.468022973367965,
+					"cpuMs": {
+						"count": 873,
+						"median": 4.354999899864197,
+						"p95": 6.015999865531921,
+						"p99": 6.525600061416622,
+						"max": 7.855000019073486,
+						"min": 1.7400000095367432,
+						"mean": 4.336861397529113
+					},
+					"intervalMs": {
+						"count": 873,
+						"median": 66.71499633789062,
+						"p95": 116.75499725341797,
+						"p99": 133.45640319824219,
+						"max": 199.97500610351562,
+						"min": 16.65999984741211,
+						"mean": 69.11794388499047
+					},
+					"gpuMs": {
+						"count": 80,
+						"median": 68.0263671875,
+						"p95": 75.24188232421875,
+						"p99": 76.43135894775389,
+						"max": 77.72569274902344,
+						"min": 58.06489562988281,
+						"mean": 67.40623321533204
+					},
+					"gpuLatencyMs": {
+						"count": 873,
+						"median": 119.30999755859375,
+						"p95": 130.8209991455078,
+						"p99": 138.51999694824218,
+						"max": 187.9149932861328,
+						"min": 67.44000244140625,
+						"mean": 117.46743976291512
+					},
+					"drawCalls": {
+						"count": 873,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.2749140893471
+					},
+					"triangles": {
+						"count": 873,
+						"median": 2047423,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549537,
+						"mean": 1917602.2416953035
+					},
+					"uploadBytes": {
+						"count": 873,
+						"median": 453948,
+						"p95": 466496,
+						"p99": 466976,
+						"max": 467040,
+						"min": 64428,
+						"mean": 315015.6609392898
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 775,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 16
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5335.204999998212,
+						"firstFrameMs": 14483.294921875,
+						"firstFrameDoneMs": 14673.35009765625,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 69.1523310423819,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2141,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4267,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6395,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8525,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10659,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12785,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14952,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17099,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19227,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21360,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23492,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25624,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27751,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29885,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 32030,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34182,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36332,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38464,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40595,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42721,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44849,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46989,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49124,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51251,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53380,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55507,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57637,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59767,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61895,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 64025,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2637,
+						"toByte": 2637,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 2,
+			"order": "first-second",
+			"ratio": 1.1833977149874082,
+			"runs": [
+				{
+					"run": 3,
+					"session": "3d9f11d366b2461ec1df6a77b3f0cc737d65c1f1",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.37409999999404,
+					"frames": 755,
+					"presentedFrames": 755,
+					"presentedFps": 12.499176378080403,
+					"updatedFps": 12.499176378080403,
+					"cpuMs": {
+						"count": 755,
+						"median": 4.694999933242798,
+						"p95": 7.274500095844268,
+						"p99": 8.840299720764163,
+						"max": 12.775000214576721,
+						"min": 2.0049999952316284,
+						"mean": 4.820715230111254
+					},
+					"intervalMs": {
+						"count": 755,
+						"median": 83.33499908447266,
+						"p95": 100,
+						"p99": 100.0795979309082,
+						"max": 116.7750015258789,
+						"min": 50,
+						"mean": 80.00527152762508
+					},
+					"gpuMs": {
+						"count": 69,
+						"median": 78.97087860107422,
+						"p95": 94.71262512207026,
+						"p99": 98.91217193603515,
+						"max": 99.0904312133789,
+						"min": 66.06028747558594,
+						"mean": 79.56925223530203
+					},
+					"gpuLatencyMs": {
+						"count": 755,
+						"median": 146.0500030517578,
+						"p95": 174.03500518798828,
+						"p99": 180.54919525146485,
+						"max": 185.77999877929688,
+						"min": 120.9800033569336,
+						"mean": 147.0225695982674
+					},
+					"drawCalls": {
+						"count": 755,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.3006622516556
+					},
+					"triangles": {
+						"count": 755,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549545,
+						"mean": 1915031.5774834438
+					},
+					"uploadBytes": {
+						"count": 755,
+						"median": 454108,
+						"p95": 466592,
+						"p99": 466688,
+						"max": 466752,
+						"min": 64780,
+						"mean": 327030.9245033113
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 754,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10502.29999999702,
+						"firstFrameMs": 20481.929931640625,
+						"firstFrameDoneMs": 20634.2099609375,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 79.96569536423051,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2124,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4245,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6376,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8498,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10620,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12745,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14871,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17003,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19127,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21251,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23372,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25521,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27640,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29775,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31907,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34028,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36146,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38267,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40391,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42519,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44642,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46769,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48898,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51020,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53141,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55273,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57416,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59537,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61662,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63791,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 4,
+					"session": "717ff637f2641a51416f5391b53044d85837a476",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.34265999999642,
+					"frames": 893,
+					"presentedFrames": 893,
+					"presentedFps": 14.795221633986337,
+					"updatedFps": 14.795221633986337,
+					"cpuMs": {
+						"count": 893,
+						"median": 4.434999942779541,
+						"p95": 5.976000094413757,
+						"p99": 6.531599988937379,
+						"max": 8.569999933242798,
+						"min": 1.5299999713897705,
+						"mean": 4.265414336293702
+					},
+					"intervalMs": {
+						"count": 893,
+						"median": 66.71499633789062,
+						"p95": 83.3949966430664,
+						"p99": 83.45580139160157,
+						"max": 133.4550018310547,
+						"min": 16.645000457763672,
+						"mean": 67.58938965151317
+					},
+					"gpuMs": {
+						"count": 81,
+						"median": 69.40262603759766,
+						"p95": 74.18675231933594,
+						"p99": 75.37950744628907,
+						"max": 75.69407653808594,
+						"min": 57.67168045043945,
+						"mean": 67.23912702960733
+					},
+					"gpuLatencyMs": {
+						"count": 893,
+						"median": 122.94000244140625,
+						"p95": 131.43599853515624,
+						"p99": 133.46239685058595,
+						"max": 137.9250030517578,
+						"min": 72.18499755859375,
+						"mean": 122.62793410451789
+					},
+					"drawCalls": {
+						"count": 893,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.2709966405375
+					},
+					"triangles": {
+						"count": 893,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549539,
+						"mean": 1916477.9428891377
+					},
+					"uploadBytes": {
+						"count": 893,
+						"median": 453916,
+						"p95": 466464,
+						"p99": 466528,
+						"max": 466592,
+						"min": 64748,
+						"mean": 303756.6942889138
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 882,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5168.344999998808,
+						"firstFrameMs": 13533.10009765625,
+						"firstFrameDoneMs": 13685.010009765625,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 67.57296752519197,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2134,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4258,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6388,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8508,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10660,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12801,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14922,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17045,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19173,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21293,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23417,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25547,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27672,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29792,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31923,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34048,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36170,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38291,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40427,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42557,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44692,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46817,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48943,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51074,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53202,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55331,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57462,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59606,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61738,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63865,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 3,
+			"order": "first-second",
+			"ratio": 0.9900988552922481,
+			"runs": [
+				{
+					"run": 5,
+					"session": "eab29b47bc19f28e864af96461983c7fde56fdc5",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.372660000003876,
+					"frames": 896,
+					"presentedFrames": 896,
+					"presentedFps": 14.845477795287772,
+					"updatedFps": 14.845477795287772,
+					"cpuMs": {
+						"count": 896,
+						"median": 4.4750001430511475,
+						"p95": 5.853750050067902,
+						"p99": 6.4517502665519695,
+						"max": 8.575000047683716,
+						"min": 1.699999988079071,
+						"mean": 4.343018976904984
+					},
+					"intervalMs": {
+						"count": 896,
+						"median": 66.75,
+						"p95": 83.43000030517578,
+						"p99": 83.48075332641602,
+						"max": 83.7249984741211,
+						"min": 49.95000076293945,
+						"mean": 67.36058035918644
+					},
+					"gpuMs": {
+						"count": 82,
+						"median": 67.99359893798828,
+						"p95": 73.59693145751953,
+						"p99": 74.95745391845703,
+						"max": 75.16979217529297,
+						"min": 58.982398986816406,
+						"mean": 67.14402952426818
+					},
+					"gpuLatencyMs": {
+						"count": 896,
+						"median": 122.38999938964844,
+						"p95": 130.32749557495117,
+						"p99": 132.6582489013672,
+						"max": 144.375,
+						"min": 108.2249984741211,
+						"mean": 122.11796320336205
+					},
+					"drawCalls": {
+						"count": 896,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.1316964285714
+					},
+					"triangles": {
+						"count": 896,
+						"median": 2047431,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549543,
+						"mean": 1918849.078125
+					},
+					"uploadBytes": {
+						"count": 896,
+						"median": 453980,
+						"p95": 466496,
+						"p99": 466560,
+						"max": 466592,
+						"min": 64748,
+						"mean": 312158.89285714284
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 890,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10476.380000002682,
+						"firstFrameMs": 20309.715087890625,
+						"firstFrameDoneMs": 20473.06494140625,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 67.38020089286147,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2128,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4261,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6388,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8509,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10639,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12760,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14883,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17016,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19145,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21273,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23425,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25544,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27681,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29805,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31943,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34071,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36196,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38320,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40442,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42581,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44726,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46851,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48989,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51118,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53243,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55373,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57505,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59630,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61759,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63889,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 6,
+					"session": "287f2cf0298bf998213d3d75bed8c0e8dff61a1f",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.36391000000388,
+					"frames": 887,
+					"presentedFrames": 887,
+					"presentedFps": 14.697129775612764,
+					"updatedFps": 14.697129775612764,
+					"cpuMs": {
+						"count": 887,
+						"median": 4.525000095367432,
+						"p95": 6.026999855041503,
+						"p99": 7.043499872684478,
+						"max": 9.78000020980835,
+						"min": 1.6899999976158142,
+						"mean": 4.388697858862033
+					},
+					"intervalMs": {
+						"count": 887,
+						"median": 66.70999908447266,
+						"p95": 83.46349716186523,
+						"p99": 133.39999389648438,
+						"max": 150.13499450683594,
+						"min": 16.65999984741211,
+						"mean": 68.04049601979563
+					},
+					"gpuMs": {
+						"count": 81,
+						"median": 69.20601654052734,
+						"p95": 74.31782531738281,
+						"p99": 75.90379638671875,
+						"max": 78.31552124023438,
+						"min": 56.88524627685547,
+						"mean": 67.11452785539038
+					},
+					"gpuLatencyMs": {
+						"count": 888,
+						"median": 118.60750198364258,
+						"p95": 129.17099990844727,
+						"p99": 134.89910034179687,
+						"max": 141.5,
+						"min": 66.75499725341797,
+						"mean": 117.48797311009588
+					},
+					"drawCalls": {
+						"count": 887,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.2694475760992
+					},
+					"triangles": {
+						"count": 887,
+						"median": 2047423,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549535,
+						"mean": 1918156.7091319053
+					},
+					"uploadBytes": {
+						"count": 887,
+						"median": 453916,
+						"p95": 466496,
+						"p99": 466650.88,
+						"max": 467072,
+						"min": 64460,
+						"mean": 318180.2615558061
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 776,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 16
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5154.045000001788,
+						"firstFrameMs": 13642.75,
+						"firstFrameDoneMs": 13792.219970703125,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 68.05401352875296,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2136,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4266,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6396,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8533,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10658,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12807,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14935,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17063,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19196,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21316,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23456,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25595,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27732,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29868,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31989,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34137,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36254,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38398,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40523,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42647,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44779,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46899,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49027,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51147,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53276,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55404,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57530,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59652,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61796,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63932,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 4,
+			"order": "first-second",
+			"ratio": 1.0025436853902128,
+			"runs": [
+				{
+					"run": 7,
+					"session": "234fb1949739db2346f90ac07f7926393e96af27",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.44016000000387,
+					"frames": 879,
+					"presentedFrames": 879,
+					"presentedFps": 14.539372319669805,
+					"updatedFps": 14.539372319669805,
+					"cpuMs": {
+						"count": 879,
+						"median": 4.414999961853027,
+						"p95": 6.025999879837035,
+						"p99": 6.747699975967408,
+						"max": 8.874999761581421,
+						"min": 1.7899999618530273,
+						"mean": 4.323100114777362
+					},
+					"intervalMs": {
+						"count": 879,
+						"median": 66.71499633789062,
+						"p95": 83.52600173950195,
+						"p99": 133.42999267578125,
+						"max": 150.1300048828125,
+						"min": 16.665000915527344,
+						"mean": 68.77876004641102
+					},
+					"gpuMs": {
+						"count": 80,
+						"median": 68.3212776184082,
+						"p95": 77.41112480163574,
+						"p99": 81.08113700866699,
+						"max": 82.11660766601562,
+						"min": 58.91686248779297,
+						"mean": 67.78716130256653
+					},
+					"gpuLatencyMs": {
+						"count": 878,
+						"median": 119.30249786376953,
+						"p95": 130.5502487182617,
+						"p99": 135.7167935180664,
+						"max": 139.71499633789062,
+						"min": 65.79000091552734,
+						"mean": 118.049402102251
+					},
+					"drawCalls": {
+						"count": 879,
+						"median": 529,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 651.9897610921502
+					},
+					"triangles": {
+						"count": 879,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549541,
+						"mean": 1916197.250284414
+					},
+					"uploadBytes": {
+						"count": 879,
+						"median": 453948,
+						"p95": 466496,
+						"p99": 466620.16000000003,
+						"max": 467072,
+						"min": 64428,
+						"mean": 307969.1467576792
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 801,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10852.519999995828,
+						"firstFrameMs": 20472.014892578125,
+						"firstFrameDoneMs": 20658.0048828125,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 68.76013651877574,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2151,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4275,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6401,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8533,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10666,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12802,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14934,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17060,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19192,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21316,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23442,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25572,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27704,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29831,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31959,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34086,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36213,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38343,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40480,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42615,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44746,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46891,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49030,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51177,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53304,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55439,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57561,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59693,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61823,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63952,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 8,
+					"session": "1479b1fd77b7257ad206e2b186f0319a88250f6d",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.35539500004053,
+					"frames": 880,
+					"presentedFrames": 880,
+					"presentedFps": 14.58414471310748,
+					"updatedFps": 14.58414471310748,
+					"cpuMs": {
+						"count": 880,
+						"median": 4.552500009536743,
+						"p95": 6.304999846220016,
+						"p99": 7.072050006389622,
+						"max": 8.15499997138977,
+						"min": 1.8850000500679016,
+						"mean": 4.488619318943132
+					},
+					"intervalMs": {
+						"count": 880,
+						"median": 66.71499633789062,
+						"p95": 116.74074783325196,
+						"p99": 133.44605514526367,
+						"max": 150.02499389648438,
+						"min": 16.65999984741211,
+						"mean": 68.56761364286596
+					},
+					"gpuMs": {
+						"count": 80,
+						"median": 68.4851188659668,
+						"p95": 74.65206108093261,
+						"p99": 77.52515708923339,
+						"max": 78.24998474121094,
+						"min": 57.08185577392578,
+						"mean": 67.15883545875549
+					},
+					"gpuLatencyMs": {
+						"count": 880,
+						"median": 117.54999923706055,
+						"p95": 130.27250442504882,
+						"p99": 134.38970153808594,
+						"max": 140.72999572753906,
+						"min": 66.87000274658203,
+						"mean": 116.09000564921986
+					},
+					"drawCalls": {
+						"count": 880,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.1340909090909
+					},
+					"triangles": {
+						"count": 880,
+						"median": 1917174,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549535,
+						"mean": 1917181.0977272727
+					},
+					"uploadBytes": {
+						"count": 880,
+						"median": 453948,
+						"p95": 466496,
+						"p99": 466560,
+						"max": 466976,
+						"min": 64428,
+						"mean": 308153.43636363634
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 783,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5765.055000007153,
+						"firstFrameMs": 15138.905029296875,
+						"firstFrameDoneMs": 15271.9951171875,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 68.58567613640969,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2130,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4262,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6390,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8514,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10642,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12769,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14892,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17033,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19157,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21282,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23412,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25535,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27672,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29806,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31947,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34083,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36220,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38347,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40477,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42602,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44736,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46853,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48984,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51117,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53245,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55376,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57514,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59641,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61777,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63908,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 5,
+			"order": "first-second",
+			"ratio": 0.7749263428865332,
+			"runs": [
+				{
+					"run": 9,
+					"session": "486c92116696f7f3a835d5200570c04baad4b9f8",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.37945000000298,
+					"frames": 896,
+					"presentedFrames": 896,
+					"presentedFps": 14.842723454050976,
+					"updatedFps": 14.842723454050976,
+					"cpuMs": {
+						"count": 896,
+						"median": 4.460000038146973,
+						"p95": 5.813750118017197,
+						"p99": 6.323749840259544,
+						"max": 8.204999923706055,
+						"min": 1.7799999713897705,
+						"mean": 4.345965403664325
+					},
+					"intervalMs": {
+						"count": 896,
+						"median": 66.76499938964844,
+						"p95": 83.44999694824219,
+						"p99": 83.56500244140625,
+						"max": 133.68499755859375,
+						"min": 16.684999465942383,
+						"mean": 67.3730803579092
+					},
+					"gpuMs": {
+						"count": 82,
+						"median": 66.58457565307617,
+						"p95": 73.91477584838867,
+						"p99": 75.69670417785645,
+						"max": 76.54605102539062,
+						"min": 58.52364730834961,
+						"mean": 66.88508284964213
+					},
+					"gpuLatencyMs": {
+						"count": 896,
+						"median": 122.09749984741211,
+						"p95": 130.68124771118164,
+						"p99": 133.69900665283203,
+						"max": 138.47999572753906,
+						"min": 82.03500366210938,
+						"mean": 122.12595977102008
+					},
+					"drawCalls": {
+						"count": 896,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.1305803571429
+					},
+					"triangles": {
+						"count": 896,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549539,
+						"mean": 1914958.7299107143
+					},
+					"uploadBytes": {
+						"count": 896,
+						"median": 453980,
+						"p95": 466496,
+						"p99": 466560,
+						"max": 466688,
+						"min": 64524,
+						"mean": 327849.96428571426
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 871,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10336.740000002086,
+						"firstFrameMs": 19580.31494140625,
+						"firstFrameDoneMs": 19729.85009765625,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 67.38777901786047,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2130,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4248,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6376,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8505,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10625,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12753,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14882,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17008,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19134,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21257,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23397,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25534,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27658,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29785,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31914,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34038,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36171,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38295,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40418,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42550,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44676,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46800,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 48927,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51049,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53175,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55298,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57429,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59553,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61682,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63820,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 10,
+					"session": "14794b373a6df983ab3ef582733bc1ea89ba32ad",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.350405000030996,
+					"frames": 694,
+					"presentedFrames": 694,
+					"presentedFps": 11.517437297756993,
+					"updatedFps": 11.517437297756993,
+					"cpuMs": {
+						"count": 694,
+						"median": 5.005000114440918,
+						"p95": 9.041750073432922,
+						"p99": 12.112100319862368,
+						"max": 13.52999997138977,
+						"min": 1.7900000214576721,
+						"mean": 5.310194522571838
+					},
+					"intervalMs": {
+						"count": 694,
+						"median": 83.38999938964844,
+						"p95": 133.4217498779297,
+						"p99": 166.70069763183594,
+						"max": 216.89999389648438,
+						"min": 16.65999984741211,
+						"mean": 86.8248703376704
+					},
+					"gpuMs": {
+						"count": 63,
+						"median": 80.47821044921875,
+						"p95": 119.41314697265625,
+						"p99": 124.87622848510742,
+						"max": 125.56697845458984,
+						"min": 59.50668716430664,
+						"mean": 85.04284232003349
+					},
+					"gpuLatencyMs": {
+						"count": 695,
+						"median": 136.97000122070312,
+						"p95": 213.46949768066406,
+						"p99": 222.68040405273433,
+						"max": 227.81500244140625,
+						"min": 72.79499816894531,
+						"mean": 148.16643159715392
+					},
+					"drawCalls": {
+						"count": 694,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.0864553314121
+					},
+					"triangles": {
+						"count": 694,
+						"median": 2047431,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549543,
+						"mean": 1917899.2363112392
+					},
+					"uploadBytes": {
+						"count": 694,
+						"median": 454204,
+						"p95": 466848,
+						"p99": 467040,
+						"max": 467232,
+						"min": 64428,
+						"mean": 344085.44668587897
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 639,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 8,
+							"completedFps": 8
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 8,
+							"completedFps": 8
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 8,
+							"completedFps": 8
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 8,
+							"completedFps": 8
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 9,
+							"completedFps": 9
+						},
+						{
+							"presentedFps": 8,
+							"completedFps": 8
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5447,
+						"firstFrameMs": 15480.860107421875,
+						"firstFrameDoneMs": 15639.264892578125,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 86.96023775220604,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2125,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4251,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6375,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8501,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10629,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12759,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14933,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17056,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19180,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21306,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23434,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25556,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27703,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29826,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31960,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34092,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36225,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38369,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40496,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42639,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44766,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46897,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49030,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51176,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53302,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55432,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57566,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59693,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61841,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63968,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 6,
+			"order": "first-second",
+			"ratio": 0.8679857603273339,
+			"runs": [
+				{
+					"run": 11,
+					"session": "349e5736e3f0c88d75baf431caae2f78541676a9",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.382119999997315,
+					"frames": 899,
+					"presentedFrames": 899,
+					"presentedFps": 14.892596468434833,
+					"updatedFps": 14.892596468434833,
+					"cpuMs": {
+						"count": 899,
+						"median": 4.394999980926514,
+						"p95": 5.805500161647796,
+						"p99": 6.885600111484527,
+						"max": 8.28000020980835,
+						"min": 1.7400000095367432,
+						"mean": 4.2865127976134305
+					},
+					"intervalMs": {
+						"count": 899,
+						"median": 66.69999694824219,
+						"p95": 83.3949966430664,
+						"p99": 83.45500183105469,
+						"max": 100.09500122070312,
+						"min": 33.33000183105469,
+						"mean": 67.14745827697143
+					},
+					"gpuMs": {
+						"count": 82,
+						"median": 66.02751922607422,
+						"p95": 73.72144355773926,
+						"p99": 75.85267959594727,
+						"max": 76.80818939208984,
+						"min": 58.32704162597656,
+						"mean": 66.66449779417457
+					},
+					"gpuLatencyMs": {
+						"count": 899,
+						"median": 121.9800033569336,
+						"p95": 130.43200225830077,
+						"p99": 133.08030181884766,
+						"max": 136.44000244140625,
+						"min": 105.26499938964844,
+						"mean": 121.69536710236308
+					},
+					"drawCalls": {
+						"count": 899,
+						"median": 529,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 651.9955506117909
+					},
+					"triangles": {
+						"count": 899,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549535,
+						"mean": 1916218.1568409344
+					},
+					"uploadBytes": {
+						"count": 899,
+						"median": 453948,
+						"p95": 466464,
+						"p99": 466528,
+						"max": 466720,
+						"min": 64652,
+						"mean": 309982.56729699665
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 857,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 16
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 16
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10381.634999997914,
+						"firstFrameMs": 20140.52490234375,
+						"firstFrameDoneMs": 20292.52490234375,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 67.16587319243305,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2129,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4255,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6423,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8544,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10675,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12797,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14919,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17058,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19184,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21321,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23447,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25574,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27697,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29876,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 32001,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34141,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36271,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38397,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40517,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42641,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44770,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46905,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49035,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51159,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53297,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55421,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57550,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59673,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61796,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63933,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 12,
+					"session": "61025c3bba6a2e6d85b9d06527f0f3e8db63a699",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.35742000000179,
+					"frames": 780,
+					"presentedFrames": 780,
+					"presentedFps": 12.93408039006996,
+					"updatedFps": 12.93408039006996,
+					"cpuMs": {
+						"count": 780,
+						"median": 4.7975000739097595,
+						"p95": 7.05775007009506,
+						"p99": 8.468150174617769,
+						"max": 12.540000438690186,
+						"min": 1.9150000214576721,
+						"mean": 4.790512823982117
+					},
+					"intervalMs": {
+						"count": 780,
+						"median": 83.13999938964844,
+						"p95": 99.81500244140625,
+						"p99": 100,
+						"max": 116.52999877929688,
+						"min": 49.685001373291016,
+						"mean": 77.31512174361791
+					},
+					"gpuMs": {
+						"count": 71,
+						"median": 76.7426528930664,
+						"p95": 92.89728164672852,
+						"p99": 101.16136932373047,
+						"max": 101.25312042236328,
+						"min": 62.84902572631836,
+						"mean": 76.93741817205725
+					},
+					"gpuLatencyMs": {
+						"count": 780,
+						"median": 139.20999908447266,
+						"p95": 174.39300613403316,
+						"p99": 181.17605087280273,
+						"max": 185.02999877929688,
+						"min": 113.07499694824219,
+						"mean": 141.36830143072666
+					},
+					"drawCalls": {
+						"count": 780,
+						"median": 652,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.15
+					},
+					"triangles": {
+						"count": 780,
+						"median": 1917175,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549539,
+						"mean": 1917181.1871794872
+					},
+					"uploadBytes": {
+						"count": 780,
+						"median": 454076,
+						"p95": 466592,
+						"p99": 466688,
+						"max": 466848,
+						"min": 64780,
+						"mean": 324842.90256410255
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 766,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 10,
+							"completedFps": 10
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5417.960000000894,
+						"firstFrameMs": 14531.110107421875,
+						"firstFrameDoneMs": 14701.614990234375,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 77.38130769230999,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2131,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4268,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6397,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8529,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10673,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12805,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14932,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17060,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19198,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21320,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23449,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25582,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27715,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29847,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31984,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34099,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36231,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38382,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40509,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42631,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44758,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46896,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49029,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51153,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53286,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55421,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57557,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59685,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61817,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63952,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		},
+		{
+			"pair": 7,
+			"order": "first-second",
+			"ratio": 0.9019365585232174,
+			"runs": [
+				{
+					"run": 13,
+					"session": "a54217087b65ff9501bc3a50cfd215562f3c7bc5",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.35665500000119,
+					"frames": 877,
+					"presentedFrames": 877,
+					"presentedFps": 14.518788236899857,
+					"updatedFps": 14.518788236899857,
+					"cpuMs": {
+						"count": 877,
+						"median": 4.359999895095825,
+						"p95": 5.861999988555907,
+						"p99": 6.857399897575379,
+						"max": 8.660000324249268,
+						"min": 1.8300000429153442,
+						"mean": 4.256453824084052
+					},
+					"intervalMs": {
+						"count": 877,
+						"median": 66.71499633789062,
+						"p95": 116.76499938964844,
+						"p99": 133.43739990234374,
+						"max": 150.05499267578125,
+						"min": 16.65999984741211,
+						"mean": 68.87627146861165
+					},
+					"gpuMs": {
+						"count": 80,
+						"median": 69.04217910766602,
+						"p95": 76.1069564819336,
+						"p99": 79.09343467712401,
+						"max": 81.52678680419922,
+						"min": 58.19596862792969,
+						"mean": 67.839590883255
+					},
+					"gpuLatencyMs": {
+						"count": 877,
+						"median": 118.26499938964844,
+						"p95": 130.34099731445312,
+						"p99": 135.76319946289064,
+						"max": 155.82000732421875,
+						"min": 67.5999984741211,
+						"mean": 116.25525654843895
+					},
+					"drawCalls": {
+						"count": 877,
+						"median": 775,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 652.2702394526796
+					},
+					"triangles": {
+						"count": 877,
+						"median": 1786925,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549543,
+						"mean": 1915898.0832383125
+					},
+					"uploadBytes": {
+						"count": 877,
+						"median": 453948,
+						"p95": 466496,
+						"p99": 466831.36,
+						"max": 467040,
+						"min": 64460,
+						"mean": 305378.78221208666
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 764,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 16,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 10264.934999994934,
+						"firstFrameMs": 19996.719970703125,
+						"firstFrameDoneMs": 20178.7099609375,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 68.82172748004697,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2132,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4253,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6388,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8516,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10672,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12808,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14935,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17061,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19189,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21317,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23451,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25582,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27709,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29843,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31985,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34109,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36229,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38354,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40487,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42612,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44745,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46880,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49009,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51140,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53275,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55398,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57520,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59649,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61772,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63904,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				},
+				{
+					"run": 14,
+					"session": "bb06dcf9e21608f03538819a2c53eebe7b3426f3",
+					"attempt": 1,
+					"commit": "39fe1c35b17bdafcac3d3f638ded470aad3c413f",
+					"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+					"harnessSha256": "d238adf99d770511be2c0eebc702ef05d6954e49b69b0fd7615521fda7e143e2",
+					"seconds": 60.35677999997139,
+					"frames": 791,
+					"presentedFrames": 791,
+					"presentedFps": 13.112750670874746,
+					"updatedFps": 13.112750670874746,
+					"cpuMs": {
+						"count": 791,
+						"median": 4.985000133514404,
+						"p95": 7.359999895095825,
+						"p99": 8.314499938488007,
+						"max": 10.244999647140503,
+						"min": 1.9200000762939453,
+						"mean": 4.9293489253475755
+					},
+					"intervalMs": {
+						"count": 791,
+						"median": 66.81500244140625,
+						"p95": 116.73500061035156,
+						"p99": 150.11050109863282,
+						"max": 166.76499938964844,
+						"min": 16.65999984741211,
+						"mean": 76.26164983226134
+					},
+					"gpuMs": {
+						"count": 72,
+						"median": 76.38220977783203,
+						"p95": 86.91711883544923,
+						"p99": 91.2208702087403,
+						"max": 98.10739135742188,
+						"min": 60.81740951538086,
+						"mean": 75.12519105275472
+					},
+					"gpuLatencyMs": {
+						"count": 791,
+						"median": 128.63499450683594,
+						"p95": 150.89749908447266,
+						"p99": 158.70499725341804,
+						"max": 175.2100067138672,
+						"min": 69.66000366210938,
+						"mean": 128.82235757318972
+					},
+					"drawCalls": {
+						"count": 791,
+						"median": 529,
+						"p95": 776,
+						"p99": 776,
+						"max": 776,
+						"min": 528,
+						"mean": 651.9924146649811
+					},
+					"triangles": {
+						"count": 791,
+						"median": 2047431,
+						"p95": 2284813,
+						"p99": 2284813,
+						"max": 2284813,
+						"min": 1549543,
+						"mean": 1917976.1125158027
+					},
+					"uploadBytes": {
+						"count": 791,
+						"median": 454044,
+						"p95": 466544,
+						"p99": 466720,
+						"max": 467328,
+						"min": 64780,
+						"mean": 324219.1656131479
+					},
+					"refreshHz": 60,
+					"slowMs": 50,
+					"slowFrames": 749,
+					"updateErrors": 0,
+					"sketchError": null,
+					"gpuLosses": 0,
+					"engineFailure": null,
+					"perSecond": [
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 11
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 11,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 12
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 12,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 13,
+							"completedFps": 13
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 14,
+							"completedFps": 14
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						},
+						{
+							"presentedFps": 15,
+							"completedFps": 15
+						}
+					],
+					"camera": {
+						"before": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"after": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"delta": 0
+					},
+					"load": {
+						"engineStartMs": 5357.790000021458,
+						"firstFrameMs": 14985.010009765625,
+						"firstFrameDoneMs": 15146.60498046875,
+						"firstFramePipelines": 32
+					},
+					"frameTimeMs": 76.30439949427483,
+					"facts": {
+						"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+						"adapter": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "",
+							"description": ""
+						},
+						"adapterProfilePresent": false,
+						"canvas": {
+							"width": 960,
+							"height": 540,
+							"cssWidth": 960,
+							"cssHeight": 540,
+							"rectWidth": 960,
+							"rectHeight": 540
+						},
+						"devicePixelRatio": 1,
+						"innerWidth": 960,
+						"innerHeight": 1814,
+						"visualScale": 1,
+						"navigationType": "navigate",
+						"pageVisibility": {
+							"state": "visible",
+							"hidden": false
+						},
+						"mode": {
+							"build": "single",
+							"latency": "single",
+							"sketchThread": "main",
+							"renderThread": "main",
+							"jobWorkers": 0,
+							"hold": null,
+							"preset": "low",
+							"presetCheck": null,
+							"crashedStarts": 0,
+							"webgpuRefusal": null,
+							"memoryMaximumMiB": null,
+							"renderFallback": null,
+							"keepTextureCopies": true
+						},
+						"camera": [22.200000762939453, 15.199999809265137, 45.900001525878906],
+						"capabilities": {
+							"tier": "webgpu",
+							"threaded": false,
+							"directDraws": false,
+							"drawPath": "forced"
+						}
+					},
+					"visibility": {
+						"hiddenSeen": false,
+						"pollCount": 30,
+						"polls": [
+							{
+								"atMs": 2123,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 4273,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 6405,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 8540,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 10668,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 12809,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 14931,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 17075,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 19203,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 21332,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 23457,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 25584,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 27719,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 29840,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 31960,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 34085,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 36208,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 38356,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 40479,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 42628,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 44765,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 46891,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 49009,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 51128,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 53269,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 55395,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 57543,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 59683,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 61812,
+								"state": "running",
+								"visibility": "visible",
+								"hidden": false
+							},
+							{
+								"atMs": 63943,
+								"state": "done",
+								"visibility": "visible",
+								"hidden": false
+							}
+						]
+					},
+					"serverLog": {
+						"fromByte": 2149,
+						"toByte": 2149,
+						"truncated": false,
+						"events": []
+					}
+				}
+			]
+		}
+	],
+	"failedAttempts": [],
+	"status": "complete",
+	"browser": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"chromeVersion": "152.0.0.0",
+	"adapter": {
+		"vendor": "arm",
+		"architecture": "valhall",
+		"device": "",
+		"description": ""
+	},
+	"pairsCompleted": 7,
+	"runsCompleted": 14,
+	"frameTimesMs": [
+		67.51537472035494, 69.1523310423819, 79.96569536423051, 67.57296752519197, 67.38020089286147,
+		68.05401352875296, 68.76013651877574, 68.58567613640969, 67.38777901786047, 86.96023775220604,
+		67.16587319243305, 77.38130769230999, 68.82172748004697, 76.30439949427483
+	],
+	"ratios": [
+		0.9763282553552142, 1.1833977149874082, 0.9900988552922481, 1.0025436853902128,
+		0.7749263428865332, 0.8679857603273339, 0.9019365585232174
+	],
+	"medianRatio": 0.9763282553552142,
+	"meanRatio": 0.9567453103945952,
+	"standardDeviation": 0.11886676112717394,
+	"standardDeviationPercentOfMean": 12.424075648528564,
+	"sampleStandardDeviation": 0.12839077608746693,
+	"sampleStandardDeviationPercentOfMean": 13.419535449252852,
+	"standardErrorOfMedian": 0.0608190796306078,
+	"standardDeviationDefinition": "population (divide by n)",
+	"sampleStandardDeviationDefinition": "sample (divide by n - 1)",
+	"standardErrorDefinition": "1.2533 * sample SD / sqrt(n), the median standard error",
+	"variabilityRule": "the ratios' standard deviation must be at most 0.05 (5%)",
+	"passesVariabilityRule": false
+}
