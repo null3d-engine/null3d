@@ -41,23 +41,15 @@ type Limits = typeof LIMITS;
 type StageName = keyof typeof STAGES;
 
 /**
- * The storage buffers that the vertex stage of a mesh's builds reads at every preset: the copies'
- * matrices, their entries and their buckets. Compatibility mode's default allows none there, and the
- * devices that the engine draws on in that mode grant them, so the check holds every build to the
- * mesh builds' own count: no pass of a heavier preset may add one.
- */
-const MESH_VERTEX_STORAGE_BUFFERS = 3;
-
-/**
  * The limits of each shader stage: WebGPU's defaults in every stage, and compatibility mode's lower
- * ones, which allow no storage texture in the vertex stage and 4 storage buffers and 4 storage
- * textures in the fragment stage.
+ * ones, which allow no storage buffer or storage texture in the vertex stage, and 4 of each in the
+ * fragment stage.
  */
 const STAGE_LIMITS: Record<'core' | 'compat', (stage: StageName) => Limits> = {
 	core: () => LIMITS,
 	compat: (stage) =>
 		stage === 'vertex'
-			? { ...LIMITS, storageBuffers: MESH_VERTEX_STORAGE_BUFFERS, storageTextures: 0 }
+			? { ...LIMITS, storageBuffers: 0, storageTextures: 0 }
 			: stage === 'fragment'
 				? { ...LIMITS, storageBuffers: 4, storageTextures: 4 }
 				: LIMITS,
@@ -197,6 +189,8 @@ function templateFaults(
 	const found: string[] = [];
 	for (const { permutation, wgsl } of Object.values(pipelines.variants(id))) {
 		if (!wgsl) continue;
+		// Copies read by their index draw only on full WebGPU, so compatibility mode builds none.
+		if (level === 'compat' && permutation & G.PERMUTATION_INSTANCE_INDEX) continue;
 		const descriptor = renderDescriptor(pipelines, id, permutation);
 		const buffers = [...(descriptor.vertex.buffers ?? [])].length;
 		for (const fault of faults(layoutOf(descriptor), buffers, level))
