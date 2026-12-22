@@ -1622,7 +1622,10 @@ void Bridge::ScheduleCanvasPresent() {
 	{
 		std::lock_guard<std::mutex> lock(present_mutex_);
 		++submit_serial_;
-		if (present_scheduled_ || pending_present_.expired()) return;
+		// Later submits of a frame join its present. A submit with no pending canvas is a timer or
+		// proof submit after the frame presented, and has nothing to show.
+		if (present_scheduled_) return;
+		if (pending_present_.expired()) return;
 		present_scheduled_ = true;
 		if (!present_task_) {
 			std::weak_ptr<Bridge> weak = weak_from_this();
@@ -3413,19 +3416,18 @@ void CanvasContext::Unconfigure() {
 	++texture_generation_;
 }
 
+void CanvasContext::PresentHeldFrame() {
+	if (bridge_) bridge_->PresentHeldCanvas();
+}
+
 std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 	if (error != nullptr) error->clear();
 	if (!configured_ || !configuration_.device) {
 		if (error != nullptr) *error = "the canvas context is not configured";
 		return nullptr;
 	}
-	// The texture of a frame stays the same until the frame is presented. A frame that starts while
-	// an earlier frame still holds it presents that earlier frame first, so two frames never share
-	// one present even when frame tasks run ahead of a deferred present task.
-	if (current_) {
-		if (bridge_ && surface_configured_) bridge_->PresentHeldCanvas();
-		if (current_) return current_;
-	}
+	// The texture of a frame stays the same until the frame is presented.
+	if (current_) return current_;
 	if (!RevalidateSurface(error)) return nullptr;
 	if (surface_configured_) {
 		std::string refusal;

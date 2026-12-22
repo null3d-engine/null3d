@@ -7470,6 +7470,9 @@ JSValueRef ReplayExecute(
 	const bool draws =
 		argc <= 5 || IsUndefinedOrNull(context, argv[5]) || JSValueToBoolean(context, argv[5]);
 	const bool capture = argc > 6 && JSValueToBoolean(context, argv[6]);
+	holder->session->BeginFrame();
+	const bool drawn_frame = draws && !capture;
+	holder->session->SetFrameDraws(drawn_frame);
 	N3dReplayStats stats{};
 	holder->busy = true;
 	const uint32_t status = null3d_replay_execute(
@@ -7480,6 +7483,7 @@ JSValueRef ReplayExecute(
 		control_bytes != nullptr ? reinterpret_cast<int32_t*>(const_cast<uint8_t*>(control_bytes))
 								 : nullptr,
 		static_cast<uint32_t>(control_len / 4), draws ? 1 : 0, capture ? 1 : 0, &stats);
+	holder->session->SetFrameDraws(false);
 	std::string message;
 	if (status != 0) {
 		if (holder->state != nullptr) {

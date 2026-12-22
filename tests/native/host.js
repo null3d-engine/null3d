@@ -6504,6 +6504,66 @@ async function runWebGpuTests() {
 	);
 	canvasContext.unconfigure();
 
+	// Two drawn frames executed before the deferred present of the first runs must present twice:
+	// the second frame's begin flushes the first frame's pending present before it acquires its texture.
+	{
+		const frameCanvas = hooks.createCanvasContext();
+		frameCanvas.resize(4, 4);
+		frameCanvas.configure({
+			device,
+			format: 'rgba8unorm',
+			alphaMode: 'opaque',
+			usage: GPUTextureUsage.RENDER_ATTACHMENT,
+		});
+		const frameSession = hooks.gpuReplay.create(device, frameCanvas, 'rgba8unorm');
+		frameSession.setCallbacks({});
+		const frameWords = [];
+		frameWords.push(
+			(12 << 8) | 16,
+			0,
+			0xffffffff,
+			0xffffffff,
+			0,
+			0,
+			0x3f800000,
+			0x3f800000,
+			0x3f800000,
+			5,
+			0,
+			0,
+		);
+		frameWords.push((1 << 8) | 25);
+		frameWords.push((1 << 8) | 63);
+		const frameList = Uint32Array.from(frameWords);
+		const frameMemory = new ArrayBuffer(0);
+		const frameControl = new ArrayBuffer(32);
+		const frameBefore = hooks.gpu.presentStats();
+		frameSession.execute(frameList, 0, frameList.length, frameMemory, frameControl, true, false);
+		const firstFrameTexture = frameCanvas.getCurrentTexture();
+		frameSession.execute(frameList, 0, frameList.length, frameMemory, frameControl, true, false);
+		check(
+			hooks.gpu.presentStats().frames === frameBefore.frames + 1,
+			'the second frame begin did not present the pending first frame',
+		);
+		check(
+			frameCanvas.getCurrentTexture() !== firstFrameTexture,
+			'the second frame reused the first frame texture before its present',
+		);
+		await new Promise((resolve) => hooks.setTimeout(resolve, 10));
+		const frameAfter = hooks.gpu.presentStats();
+		check(
+			frameAfter.frames === frameBefore.frames + 2,
+			`two drawn frames produced ${frameAfter.frames - frameBefore.frames} presents`,
+		);
+		check(
+			frameAfter.surfacePresents === frameBefore.surfacePresents &&
+				frameAfter.surfacePresentFailures === 0,
+			'the two windowless frames called wgpuSurfacePresent',
+		);
+		frameSession.destroy();
+		frameCanvas.unconfigure();
+	}
+
 	// Compute pipelines, bind group layout lookup and dispatches.
 	const computeShader = device.createShaderModule({
 		code: `@group(0) @binding(0) var<storage, read_write> values: array<u32>;

@@ -46,14 +46,21 @@ bool WaitForWorkLoop(
 }
 
 // The upload work that one device keeps in flight. A write waits on the oldest unreached mark when
-// it would pass the byte or write-call bound; a write at least as large as the byte bound waits for
-// its own mark before the script posts more. A single write larger than the byte bound still passes
-// when the queue is empty.
+// it would pass the byte or write-call bound; a large write waits for its own mark before the
+// script posts more. A single write larger than the byte bound still passes when the queue is
+// empty. During a drawn frame the byte bound and a 1024-write bound apply instead of the 64-write
+// bound, so a steady frame's upload batch does not wait on the previous frame's GPU work; load-only
+// frames and script writes keep the 64-write bound. The 256 KB large-write wait applies in every
+// frame.
 class PendingUploads {
 public:
 	static constexpr size_t kMaxPendingBatchBytes = 1 * 1024 * 1024;
-	static constexpr size_t kMaxPendingWrites = 1024;
-	static constexpr size_t kLargeWriteBytes = kMaxPendingBatchBytes;
+	static constexpr size_t kMaxPendingWrites = 64;
+	static constexpr size_t kMaxDrawnFrameWrites = 1024;
+	static constexpr size_t kLargeWriteBytes = 256 * 1024;
+
+	// Marks the uploads that follow as those of a drawn frame.
+	void SetDrawnFrame(bool enabled) { drawn_frame_ = enabled; }
 
 	template <typename Allowed, typename EndRequested, typename Wait>
 	bool Reserve(
@@ -64,8 +71,9 @@ public:
 			return true;
 		}
 		if (submit) return true;
+		const size_t write_limit = drawn_frame_ ? kMaxDrawnFrameWrites : kMaxPendingWrites;
 		while (!pending_.empty() &&
-			   (bytes_ + bytes > kMaxPendingBatchBytes || writes_ >= kMaxPendingWrites)) {
+			   (bytes_ + bytes > kMaxPendingBatchBytes || writes_ >= write_limit)) {
 			const WorkMark oldest = pending_.front().mark;
 			bytes_ -= pending_.front().bytes;
 			pending_.pop_front();
@@ -116,6 +124,7 @@ private:
 	std::deque<Pending> pending_;
 	size_t bytes_ = 0;
 	size_t writes_ = 0;
+	bool drawn_frame_ = false;
 };
 
 // The surfaces that earlier stops could not destroy, by the window that each holds. A wait for one

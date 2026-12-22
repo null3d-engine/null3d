@@ -706,6 +706,14 @@ ReplaySession::~ReplaySession() {
 	if (retired_state_) retired_state_->DestroyAll();
 }
 
+void ReplaySession::BeginFrame() {
+	if (canvas_ && OnOwnerThread(nullptr)) canvas_->PresentHeldFrame();
+}
+
+void ReplaySession::SetFrameDraws(bool drawn) {
+	if (device_ && OnOwnerThread(nullptr)) device_->SetDrawnFrameUploads(drawn);
+}
+
 void ReplaySession::ClearError() {
 	error_.clear();
 }

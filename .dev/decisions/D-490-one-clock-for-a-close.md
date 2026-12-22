@@ -166,11 +166,14 @@ attempt to force-loss the device at the stop hid the wait and left released surf
 without a fault, and was reverted.
 
 The repair bounds the upload queue in the native WebGPU device and makes the wait honest. Before a
-write that would take the queued upload bytes past 1 MB or the queued write calls past 1024, the
-device waits on the oldest unreached queue mark; a write of 1 MB or more waits for its own mark
-before the script posts more work. A single write larger than 1 MB passes when the queue is empty,
-and command submissions and frames are not capped. It stops posting loading work once the host says
-the app is leaving; after the script hears the close, a save's work goes on without the cap.
+write that would take the queued upload bytes past 1 MB or the queued write calls past 64, the device
+waits on the oldest unreached queue mark; a write of 256 KB or more waits for its own mark before the
+script posts more work. A single write larger than 1 MB passes when the queue is empty, and command
+submissions and frames are not capped. It stops posting loading work once the host says the app is
+leaving; after the script hears the close, a save's work goes on without the cap. During a drawn
+frame the 1 MB byte cap and a 1024-write cap apply instead of the 64-write cap, so a steady frame's
+upload batch does not wait on the previous frame's GPU work; load-only frames and script writes keep
+the 64-write cap. The 256 KB large-write wait applies in every frame.
 `WaitForWork` checks its deadline before each tick and never ticks a device that is destroyed, ending
 or lost; the wait and its fault line therefore end at the 2.0 s bound when the surface is still held.
 The window is released once at a stop, and a released surface whose wait ran out stays held for the
@@ -188,28 +191,25 @@ covers a surface held past the guard, another window that does not wait, the hos
 wait, and checks that no surface is made on the held window. `CheckDestroyStaysBounded` keeps queued
 work ahead of the release past the bound: the wait ends at 2 s, the surface stays held, and the next
 owner waits. `CheckBridgeBounds` checks the wait loop's deadline before every tick and its refusal to
-tick a destroyed, ending or lost device; the 1 MB byte cap, 1024-call and 1 MB large-write rules,
-their timeout fallback and a lone large write; and one hold released only after the last reaper job,
-with per-window waiters.
+tick a destroyed, ending or lost device; the 1 MB, 64-call and 256 KB upload rules, their timeout
+fallback and a lone large write; the drawn-frame write-cap rule; and one hold released only after the
+last reaper job, with per-window waiters.
 
 The measuring app's write probe drained the queue before each write and timed the write call with its
 mark. On the Tab A9+ High load the largest single write was 8,449,488 bytes (8.4 ms) and the longest
 single-write batch was 41.6 ms (8,199,936 bytes); the Low load's largest write was 4,378,272 bytes. On
 the Pixel 9 Low load the largest write was 4,378,272 bytes and the longest single-write batch was
-1.1 ms. No single write passes about 1 s. The first cap also waited after every write of 256 KB or
-more and held 64 write calls, which stalled the steady Creek frame: on the Pixel 9 the 64-call cap was
-hit every frame (largest pending batch 453,836 bytes, under the 1 MB byte cap), with 71,960 waits
-totalling 32.2 s in a 60 s window, a 59.7 ms median replay phase, and profile presents 625 against
-850 drawn frames (about 225 frames coalesced into earlier presents). The large-write wait now starts
-at the 1 MB byte cap and the write-call cap is 1024, so ordinary frames with more than 64 small
-writes queue under the 1 MB byte cap while a single large write is still bounded. The probe timed writes only: frames and command
-submissions are not capped, and one large write above 1 MB passes when the queue is empty. On weak
-phones a too-heavy stop during a load can still spend up to the 2.0 s window step, behind the
-in-flight frame, and end at about 2.3 to 2.8 s; that is a real wait, not none. The lead accepted it as
-the bounded fallback inside the 5.0 s whole-close hard end: the 2.0 s free-script rule is for a
-player leave that the script is free to hear, not a game-initiated too-heavy stop during a load. A
-slow frame, a large write or GPU execution over 2 s still reaches the fault line, with the surface
-held and the guard.
+1.1 ms. No single write passes about 1 s, so the 256 KB wait keeps at most one such write and 1 MB of
+smaller writes in flight at a stop. Without the drawn-frame rule the 64-call cap was hit every steady
+frame: on the 39fe1c35b Pixel 9 diagnostic run the largest pending batch was 453,836 bytes, with
+71,960 waits totalling 32.2 s in a 60 s window, a 59.7 ms median replay phase, and profile presents
+625 against 850 drawn frames. The probe timed writes only: frames and command submissions are not
+capped, and one large write above 1 MB passes when the queue is empty. On weak phones a too-heavy stop
+during a load can still spend up to the 2.0 s window step, behind the in-flight frame, and end at
+about 2.3 to 2.8 s; that is a real wait, not none. The lead accepted it as the bounded fallback inside
+the 5.0 s whole-close hard end: the 2.0 s free-script rule is for a player leave that the script is
+free to hear, not a game-initiated too-heavy stop during a load. A slow frame, a large write or GPU
+execution over 2 s still reaches the fault line, with the surface held and the guard.
 
 Waits and their bounds: close clock 5.0 s; script hear 4.0 s; free script close 2.0 s; window release
 mark and frame wait 2.0 s each; upload batch mark and large-write mark 10 s, both cut short at once
@@ -309,8 +309,9 @@ One clock for the whole close, with the times in the last row of the first table
   The device destroy runs on the reaper thread after the last answer was delivered. A device with no
   build in work ends at once, as before.
 - **A stop bounds the queued GPU work it abandons.** The native device keeps at most 1 MB of upload
-  bytes or 1024 write calls ahead of its oldest unreached mark, and a write of 1 MB or more is waited
-  for before the script posts more work. It stops posting loading work when the app leaves. The
+  bytes or 64 write calls ahead of its oldest unreached mark, and a write of 256 KB or more is waited
+  for before the script posts more work; a drawn frame keeps the byte cap and a 1024-write cap. It
+  stops posting loading work when the app leaves. The
   window-release wait ticks no device that is ending and ends at its 2.0 s bound, so its fault line
   means the surface is still held. A new surface on the same window waits up to 10 s for the reaper to
   release that surface, then fails with a clear error; the wait stops within 10 ms when the host ends.

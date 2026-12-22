@@ -77,6 +77,11 @@ public:
 	ReplaySession(const ReplaySession&) = delete;
 	ReplaySession& operator=(const ReplaySession&) = delete;
 
+	// Starts preparing a new frame: presents a previous frame whose deferred present is still pending.
+	void BeginFrame();
+	// Sets whether the uploads of this frame belong to a drawn frame.
+	void SetFrameDraws(bool drawn);
+
 	// Host registrations for objects that the pipeline and image controllers own.
 	void RegisterLayout(uint32_t id, std::shared_ptr<BindGroupLayout> layout);
 	void ClearLayout(uint32_t id);

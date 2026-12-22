@@ -647,6 +647,8 @@ public:
 	WorkMark NoteQueueWork(size_t bytes, bool submit);
 	// Waits for a large upload to finish before the script posts more work.
 	void WaitAfterLargeWrite(const WorkMark& mark, size_t bytes);
+	// Sets whether the uploads that follow belong to a drawn frame.
+	void SetDrawnFrameUploads(bool enabled) { uploads_.SetDrawnFrame(enabled); }
 	// True while the library may process events for this device without a device end running.
 	bool CanTick() const {
 		return DeviceCanTickNow(destroyed_, destroy_pending_,
@@ -846,6 +848,8 @@ public:
 	bool Resize(uint32_t width, uint32_t height, std::string* error);
 	bool Configure(const CanvasConfiguration& configuration, std::string* error);
 	void Unconfigure();
+	// Presents a previous frame that still holds the canvas texture before the next frame draws.
+	void PresentHeldFrame();
 	std::shared_ptr<Texture> GetCurrentTexture(std::string* error);
 	bool PresentSurface(std::string* error);
 

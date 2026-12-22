@@ -543,8 +543,8 @@ void CheckBridgeBounds() {
 		"a cancelled frame callback still requested a platform frame");
 	Check(!gate.EndDelivery(true), "a stale deferred request survived a delivery");
 	Check(PendingUploads::kMaxPendingBatchBytes == 1024 * 1024 &&
-			PendingUploads::kMaxPendingWrites == 1024 &&
-			PendingUploads::kLargeWriteBytes == 1024 * 1024,
+			PendingUploads::kMaxPendingWrites == 64 &&
+			PendingUploads::kLargeWriteBytes == 256 * 1024,
 		"the upload bound values changed");
 	PendingUploads uploads;
 	auto make_mark = [] { return std::make_shared<WorkEnd>(); };
@@ -647,6 +647,59 @@ void CheckBridgeBounds() {
 			  [](const WorkMark&) { return false; }) &&
 			lone.writes() == 0,
 		"a lone write larger than the cap was refused");
+	PendingUploads drawn;
+	drawn.SetDrawnFrame(true);
+	for (size_t i = 0; i < PendingUploads::kMaxPendingWrites; ++i)
+		drawn.Note(1, false, true, false, make_mark);
+	bool drawn_waited = false;
+	Check(drawn.Reserve(
+			  1, false, [] { return true; }, [] { return false; },
+			  [&](const WorkMark&) {
+				  drawn_waited = true;
+				  return true;
+			  }) &&
+			!drawn_waited && drawn.writes() == PendingUploads::kMaxPendingWrites,
+		"a drawn frame waited on the write-call cap");
+	while (drawn.writes() < PendingUploads::kMaxDrawnFrameWrites)
+		drawn.Note(1, false, true, false, make_mark);
+	Check(drawn.Reserve(
+			  1, false, [] { return true; }, [] { return false; },
+			  [&](const WorkMark&) {
+				  drawn_waited = true;
+				  return true;
+			  }) &&
+			drawn_waited && drawn.writes() == PendingUploads::kMaxDrawnFrameWrites - 1,
+		"a drawn frame did not keep its write-call bound");
+	drawn_waited = false;
+	const WorkMark drawn_large =
+		drawn.Note(PendingUploads::kLargeWriteBytes, false, true, false, make_mark);
+	Check(drawn.WaitAfterLarge(
+			  drawn_large, PendingUploads::kLargeWriteBytes, true,
+			  [&](const WorkMark&) {
+				  drawn_waited = true;
+				  return true;
+			  }) &&
+			drawn_waited,
+		"a drawn frame did not wait after a large write");
+	PendingUploads drawn_bytes;
+	drawn_bytes.SetDrawnFrame(true);
+	const WorkMark drawn_oldest = drawn_bytes.Note(700 * 1024, false, true, false, make_mark);
+	Check(drawn_bytes.Reserve(
+			  400 * 1024, false, [] { return true; }, [] { return false; },
+			  [&](const WorkMark& mark) { return mark == drawn_oldest; }) &&
+			drawn_bytes.writes() == 0 && drawn_bytes.bytes() == 0,
+		"a drawn frame did not keep the byte cap");
+	drawn.SetDrawnFrame(false);
+	for (size_t i = 0; i < PendingUploads::kMaxPendingWrites; ++i)
+		drawn.Note(1, false, true, false, make_mark);
+	Check(drawn.Reserve(
+			  1, false, [] { return true; }, [] { return false; },
+			  [&](const WorkMark&) {
+				  drawn_waited = true;
+				  return true;
+			  }) &&
+			drawn_waited && drawn.writes() == PendingUploads::kMaxPendingWrites - 1,
+		"clearing the drawn frame did not restore the strict write-call bound");
 }
 
 void CheckGate() {
