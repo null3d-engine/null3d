@@ -174,7 +174,11 @@ export class Drawing<R extends Recoverable> {
 		const worked = hidden ? undefined : this.worked();
 		this.losses++;
 		Atomics.store(slots, Slot.LossReadOld, loss.readOldPieces ? 1 : 0);
-		const facts = { losses: this.losses, milliseconds: worked };
+		const facts = {
+			losses: this.losses,
+			milliseconds: worked,
+			...(loss.readOldPieces && { readOldPieces: true as const }),
+		};
 		this.loop.stop();
 		this.live = undefined;
 		// Before the old device goes, which can hold the thread up until its pipelines are built, and

@@ -168,6 +168,12 @@ describe('Drawing', () => {
 		last().lose('driver reset');
 		await settle();
 		expect(Atomics.load(slots, Slot.LossReadOld)).toBe(0);
+		const held = setup(undefined, false);
+		held.last().lose('driver reset', true);
+		await settle();
+		expect(held.facts).toEqual([
+			{ cause: 'lost', losses: 1, milliseconds: undefined, readOldPieces: true },
+		]);
 	});
 
 	it('says that the GPU is lost at once, and ready once the first frame after it is done', async () => {

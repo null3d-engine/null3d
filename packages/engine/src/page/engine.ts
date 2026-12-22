@@ -3142,7 +3142,11 @@ async function startEngine(
 	/** Ends the engine after a lost GPU, with an error that says why and what the engine drew with. */
 	const gpuLost = (thread: string, reason: string, facts: LossFacts) => {
 		forgetWorkerProbe();
-		const { cause, losses, milliseconds } = facts;
+		const { cause, losses, milliseconds, readOldPieces } = facts;
+		// A calibration that meets a loss on old kept shaders stores no level and leaves the note to
+		// measure without the store. keepHeld then finds no trial and changes nothing.
+		if (readOldPieces && calibrationStore !== undefined && !calibrationStore.settled)
+			calibrationStore.measureWithoutStore();
 		const gpu: GpuLoss = {
 			cause,
 			losses,
