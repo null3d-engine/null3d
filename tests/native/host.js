@@ -6475,6 +6475,10 @@ async function runWebGpuTests() {
 		[8, 8],
 	);
 	device.queue.submit([canvasEncoder.finish()]);
+	check(
+		canvasContext.getCurrentTexture() === submittedCanvasTexture,
+		'a getCurrentTexture after a submit presented the canvas early',
+	);
 	await canvasReadback.mapAsync(GPUMapMode.READ);
 	const canvasBytes = new Uint8Array(canvasReadback.getMappedRange());
 	check(
@@ -6562,6 +6566,70 @@ async function runWebGpuTests() {
 		);
 		frameSession.destroy();
 		frameCanvas.unconfigure();
+	}
+
+	// A frame requested during a frame callback is held until the callback returns. The present task
+	// queued by that callback's submit then runs before the next frame task, even when the callback
+	// works longer than the display interval.
+	{
+		const orderCanvas = hooks.createCanvasContext();
+		orderCanvas.resize(4, 4);
+		orderCanvas.configure({
+			device,
+			format: 'rgba8unorm',
+			alphaMode: 'opaque',
+			usage: GPUTextureUsage.RENDER_ATTACHMENT,
+		});
+		const orderBefore = hooks.gpu.presentStats();
+		let presentsDuringCallback = -1;
+		let presentsAtNextFrame = -1;
+		await new Promise((resolve, reject) => {
+			const timeout = hooks.setTimeout(
+				() => reject(new Error('the frame ordering callbacks did not run')),
+				3000,
+			);
+			hooks.requestFrame(() => {
+				hooks.requestFrame(() => {
+					presentsAtNextFrame = hooks.gpu.presentStats().frames - orderBefore.frames;
+					hooks.clearTimeout(timeout);
+					resolve();
+				});
+				// Let the display clock pass its next tick while this callback still runs.
+				const until = hooks.now() + 40;
+				while (hooks.now() < until) {
+					// Wait for the next display tick.
+				}
+				const texture = orderCanvas.getCurrentTexture();
+				const encoder = device.createCommandEncoder();
+				const pass = encoder.beginRenderPass({
+					colorAttachments: [
+						{
+							view: texture.createView(),
+							clearValue: [0, 0, 1, 1],
+							loadOp: 'clear',
+							storeOp: 'store',
+						},
+					],
+				});
+				pass.end();
+				device.queue.submit([encoder.finish()]);
+				presentsDuringCallback = hooks.gpu.presentStats().frames - orderBefore.frames;
+			});
+		});
+		check(
+			presentsDuringCallback === 0,
+			`the frame presented during its callback (${presentsDuringCallback} presents)`,
+		);
+		check(
+			presentsAtNextFrame === 1,
+			`the next frame task ran before the present task (${presentsAtNextFrame} presents seen)`,
+		);
+		await new Promise((resolve) => hooks.setTimeout(resolve, 10));
+		check(
+			hooks.gpu.presentStats().frames === orderBefore.frames + 1,
+			'the ordered frame presented more than once',
+		);
+		orderCanvas.unconfigure();
 	}
 
 	// Compute pipelines, bind group layout lookup and dispatches.

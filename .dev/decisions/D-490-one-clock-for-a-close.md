@@ -174,6 +174,10 @@ leaving; after the script hears the close, a save's work goes on without the cap
 frame the 1 MB byte cap and a 1024-write cap apply instead of the 64-write cap, so a steady frame's
 upload batch does not wait on the previous frame's GPU work; load-only frames and script writes keep
 the 64-write cap. The 256 KB large-write wait applies in every frame.
+The lead approved wider global bounds: 1024 write calls and a 1 MB large-write wait. The reason was
+that the 1 MB byte cap still bounds queued uploads. The final change scopes the wider write bound to
+drawn frames. Other work keeps the 64-write and 256 KB rules, which the reviewer accepted.
+The frame-request gate and held-present flush are described in [the native port plan](../native-port.md#the-android-platform-layer).
 `WaitForWork` checks its deadline before each tick and never ticks a device that is destroyed, ending
 or lost; the wait and its fault line therefore end at the 2.0 s bound when the surface is still held.
 The window is released once at a stop, and a released surface whose wait ran out stays held for the

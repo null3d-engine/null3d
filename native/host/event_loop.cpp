@@ -775,7 +775,9 @@ void EventLoop::RequestPlatformFrame() {
 }
 
 void EventLoop::EndFrameDelivery() {
-	if (frame_requests_.EndDelivery(!frame_callbacks_.empty())) host_.RequestPlatformFrame();
+	if (frame_requests_.EndDelivery(!frame_callbacks_.empty()) && !host_.leaving()) {
+		host_.RequestPlatformFrame();
+	}
 }
 
 void EventLoop::DeliverFrame(double time_ms) {

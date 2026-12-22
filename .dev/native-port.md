@@ -695,6 +695,16 @@ loop keeps its deferred present with no per-frame wait, so frame pacing and the 
 comparison stay unchanged. The A1 picture is still the SurfaceView's queued buffer copied with
 PixelCopy after a successful present.
 
+The scheduled present runs as a task after the frame callback returns. A frame callback can request
+the next frame before it draws, as the sound mixer does. The event loop holds every frame request
+made during a frame delivery, and issues one platform request after all callbacks return. The next
+frame task therefore comes after the present task that the draw submit queued.
+
+A frame that begins while the previous frame's present is still pending presents that frame first,
+before its replay executes. Each drawn frame gets its own canvas texture and one present. A submit
+with no pending canvas is a timer or proof submit and presents nothing. The gate and the flush are
+in `native/host/frame_request_gate.h` and `ReplaySession::BeginFrame`; D-490 records the diagnostics.
+
 The causes and evidence are recorded in `bench/native-h2/notes/h2-creek-frame.md`.
 
 On the Google Pixel 9, the live engine app's held Creek picture passes the one-machine limits
