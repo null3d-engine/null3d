@@ -2363,3 +2363,46 @@ two sides ran on one phone, with their number, and each phone's median frame tim
 
 After N is committed, and before the first Galaxy S25 pair, there is one uncounted native trial, with its refresh rate and its presents for each frame. It checks the program
 and the log only, and it cannot change a rule.
+
+### The pair count of the new series, settled before its first native pair
+
+The two baselines ran on the commit of the tested app, `39fe1c35b`, whose engine core is
+`f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca`. The statement that sets them
+is commit `9d754bf4`. Each baseline is seven 60 s Chrome-against-Chrome pairs from the frozen
+export, with the conditions of the statement above and under its rules for refused runs and job
+gaps. The records are:
+
+| Phone | Record | SHA-256 |
+| --- | --- | --- |
+| Google Pixel 9 | `bench/native-h2/creek-frame/results/frame-time-web-web-pixel9-s2-final.json` | `9cb3ac480244beaca6dd9cc7baef5c2a90a0f6be00627c161e24d771f6547534` |
+| Samsung Galaxy S25 | `bench/native-h2/creek-frame/results/frame-time-web-web-galaxys25-s2-final.json` | `c3b24961b6f6028aec9a54cf22f7dffcd4527f3fb327da5944e6d060c8c50b5b` |
+
+Both records are complete: seven pairs each, fourteen sessions, no refused run, and every run on
+its first attempt. Their windows ran from 60.11 to 60.44 s. On the Pixel 9 both runs of every pair
+reported 60 Hz. On the Galaxy S25 Chrome reported 30 Hz in all runs but one, which reported 15 Hz.
+
+For the Google Pixel 9 the seven pair ratios are 0.976328, 1.183398, 0.990099, 1.002544, 0.774926,
+0.867986 and 0.901937. Their median is 0.976328 and the sample standard deviation `s` is
+0.12839078. `21 * (s / 0.10)^2` is 34.62, rounded up 35; the floor is 59, so `N` is 59.
+
+For the Samsung Galaxy S25 the seven pair ratios are 0.917868, 1.368778, 1.384193, 1.171271,
+1.587397, 0.852249 and 0.868870. Their median is 1.171271 and the sample standard deviation `s` is
+0.29286144. `21 * (s / 0.10)^2` is 180.11, rounded up 181; the floor is 88 and twice it is 176.
+
+The statement says: "The pair count N comes from the formula already in use: 21 * (s / 0.10)^2,
+rounded up, where s is the sample standard deviation of the seven new ratios. N is never below the
+old counts, 59 on the Pixel 9 and 88 on the Galaxy S25, because a calm baseline of seven pairs can
+be luck." It also says: "The floor stays 88, as it was set before. If the formula asks for more
+than twice those counts, 118 or 176, no native pair runs on that phone and its result is "not
+decided". A smaller count is never used in its place. N is fixed before the first native run on
+either phone."
+
+So `N` is 59 on the Google Pixel 9, and no native pair runs on the Samsung Galaxy S25: its result
+is "not decided". The Pixel 9 series runs with the margin 1.05 and the median as before. The
+Galaxy S25 has no native series, so the uncounted S25 native trial that the statement places
+before the first Galaxy S25 pair does not run.
+
+The baseline loop freed the phone slots after each pair. The gap before pair 1 is unknown and
+counts as a job. The gaps before pairs 2 to 7 were 25 or 26 s long, with a wait of 0 or 1 s, and no
+other job ran in them. No job ran inside any baseline pair. The result will list the baselines'
+jobs beside those of the Pixel 9 pairs.
