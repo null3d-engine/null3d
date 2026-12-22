@@ -376,7 +376,7 @@ JSValueRef HostRequestFrame(
 	if (callback == nullptr) return JSValueMakeUndefined(context);
 	const uint64_t id = loop->AddFrameCallback(callback, exception);
 	if (id == 0) return JSValueMakeUndefined(context);
-	loop->host().RequestPlatformFrame();
+	loop->RequestPlatformFrame();
 	return JSValueMakeNumber(context, static_cast<double>(id));
 }
 

@@ -3,6 +3,7 @@
 // lets go of the window only when that device's later work ends. A new configuration frees the images
 // of the previous one at once, as Android 11 and older do, or keeps them until the GPU is done.
 
+#include "frame_request_gate.h"
 #include "webgpu/bridge_bounds.h"
 #include "webgpu/window_surface.h"
 #include "window_gate.h"
@@ -19,6 +20,7 @@
 
 namespace {
 
+using null3d::host::FrameRequestGate;
 using null3d::host::WindowGate;
 using null3d::host::webgpu::DeviceCanTickNow;
 using null3d::host::webgpu::DeviceReference;
@@ -531,9 +533,18 @@ void CheckBridgeBounds() {
 	Check(DeviceCanTickNow(false, false, false) && !DeviceCanTickNow(true, false, false) &&
 			!DeviceCanTickNow(false, true, false) && !DeviceCanTickNow(false, false, true),
 		"a destroyed, ending or lost device was tickable");
+	FrameRequestGate gate;
+	Check(gate.Request(), "a request outside a frame delivery was held");
+	gate.BeginDelivery();
+	Check(!gate.Request() && !gate.Request(), "a request during a frame delivery passed at once");
+	Check(gate.EndDelivery(true), "the deferred frame request did not pass after delivery");
+	gate.BeginDelivery();
+	Check(!gate.Request() && !gate.EndDelivery(false),
+		"a cancelled frame callback still requested a platform frame");
+	Check(!gate.EndDelivery(true), "a stale deferred request survived a delivery");
 	Check(PendingUploads::kMaxPendingBatchBytes == 1024 * 1024 &&
-			PendingUploads::kMaxPendingWrites == 64 &&
-			PendingUploads::kLargeWriteBytes == 256 * 1024,
+			PendingUploads::kMaxPendingWrites == 1024 &&
+			PendingUploads::kLargeWriteBytes == 1024 * 1024,
 		"the upload bound values changed");
 	PendingUploads uploads;
 	auto make_mark = [] { return std::make_shared<WorkEnd>(); };
@@ -559,14 +570,16 @@ void CheckBridgeBounds() {
 	for (size_t i = 0; i < PendingUploads::kMaxPendingWrites; ++i)
 		marks.push_back(many.Note(1, false, true, false, make_mark));
 	WorkMark oldest;
-	Check(many.writes() == 64 &&
+	Check(many.writes() == PendingUploads::kMaxPendingWrites &&
 			many.Reserve(
 				1, false, [] { return true; }, [] { return false; },
 				[&](const WorkMark& mark) {
 					oldest = mark;
 					return true;
 				}) &&
-			oldest == marks.front() && many.writes() == 63 && many.bytes() == 63,
+			oldest == marks.front() &&
+			many.writes() == PendingUploads::kMaxPendingWrites - 1 &&
+			many.bytes() == PendingUploads::kMaxPendingWrites - 1,
 		"a write past the write-call bound did not wait on the oldest mark");
 	bool extra_waited = false;
 	Check(many.Reserve(

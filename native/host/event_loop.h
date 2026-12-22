@@ -1,5 +1,7 @@
 #pragma once
 
+#include "frame_request_gate.h"
+
 #include <JavaScriptCore/JavaScript.h>
 
 #include <atomic>
@@ -65,6 +67,10 @@ public:
 	bool RunSync(const std::function<void()>& task);
 	// Posts a frame tick to the JavaScript thread.
 	bool PostFrame(double time_ms);
+	// Requests the platform's next frame tick. A request made while frame callbacks run is held
+	// until all callbacks of that frame have returned, so several callbacks that ask for a frame
+	// share one tick and none requests the next frame before this frame's work ends.
+	void RequestPlatformFrame();
 
 	bool OnThread() const;
 	bool stopping() const { return stopping_flag_.load(std::memory_order_acquire); }
@@ -170,6 +176,7 @@ private:
 	std::chrono::steady_clock::time_point NextInlineDeadline();
 	bool PopTask(std::function<void()>& task);
 	bool RunOneTask();
+	void EndFrameDelivery();
 	// Runs host work and reports an exception that leaves it.
 	void RunGuarded(const char* what, const std::function<void()>& work);
 	bool ReportThroughLogHook(const std::string& text);
@@ -217,6 +224,7 @@ private:
 	// The nesting of the timer whose callback runs, or zero outside a timer callback.
 	int timer_nesting_ = 0;
 	std::map<uint64_t, JSObjectRef> frame_callbacks_;
+	FrameRequestGate frame_requests_;
 	std::function<void()> poller_;
 	std::chrono::milliseconds poller_interval_{4};
 	std::chrono::steady_clock::time_point next_poll_{};

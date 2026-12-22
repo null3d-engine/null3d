@@ -770,7 +770,20 @@ bool EventLoop::CancelFrame(uint64_t id) {
 	return true;
 }
 
+void EventLoop::RequestPlatformFrame() {
+	if (frame_requests_.Request()) host_.RequestPlatformFrame();
+}
+
+void EventLoop::EndFrameDelivery() {
+	if (frame_requests_.EndDelivery(!frame_callbacks_.empty())) host_.RequestPlatformFrame();
+}
+
 void EventLoop::DeliverFrame(double time_ms) {
+	struct DeliveryGuard {
+		EventLoop& loop;
+		~DeliveryGuard() { loop.EndFrameDelivery(); }
+	} guard{*this};
+	frame_requests_.BeginDelivery();
 	std::vector<uint64_t> ids;
 	ids.reserve(frame_callbacks_.size());
 	for (const auto& entry : frame_callbacks_) ids.push_back(entry.first);

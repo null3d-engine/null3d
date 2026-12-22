@@ -436,6 +436,8 @@ public:
 	void MarkCanvasTextureAcquired(const std::shared_ptr<CanvasContext>& canvas);
 	void ScheduleCanvasPresent();
 	void FlushCanvasPresent();
+	// Presents a frame that still holds the canvas texture before a new frame draws into it.
+	void PresentHeldCanvas();
 	void RecordSurfacePresent(bool ok);
 	uint64_t canvas_present_frames() const;
 	uint64_t canvas_surface_present_calls() const;

@@ -1643,6 +1643,14 @@ void Bridge::ScheduleCanvasPresent() {
 	}
 }
 
+void Bridge::PresentHeldCanvas() {
+	{
+		std::lock_guard<std::mutex> lock(present_mutex_);
+		if (!present_scheduled_ || present_after_work_ || pending_present_.expired()) return;
+	}
+	FlushCanvasPresent();
+}
+
 void Bridge::FlushCanvasPresent() {
 	std::shared_ptr<CanvasContext> canvas;
 	bool after_work = false;
@@ -3411,8 +3419,13 @@ std::shared_ptr<Texture> CanvasContext::GetCurrentTexture(std::string* error) {
 		if (error != nullptr) *error = "the canvas context is not configured";
 		return nullptr;
 	}
-	// The texture of a frame stays the same until the frame is presented.
-	if (current_) return current_;
+	// The texture of a frame stays the same until the frame is presented. A frame that starts while
+	// an earlier frame still holds it presents that earlier frame first, so two frames never share
+	// one present even when frame tasks run ahead of a deferred present task.
+	if (current_) {
+		if (bridge_ && surface_configured_) bridge_->PresentHeldCanvas();
+		if (current_) return current_;
+	}
 	if (!RevalidateSurface(error)) return nullptr;
 	if (surface_configured_) {
 		std::string refusal;

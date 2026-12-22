@@ -46,13 +46,14 @@ bool WaitForWorkLoop(
 }
 
 // The upload work that one device keeps in flight. A write waits on the oldest unreached mark when
-// it would pass the byte or write-call bound; a large write waits for its own mark before the script
-// posts more. A single write larger than the byte bound still passes when the queue is empty.
+// it would pass the byte or write-call bound; a write at least as large as the byte bound waits for
+// its own mark before the script posts more. A single write larger than the byte bound still passes
+// when the queue is empty.
 class PendingUploads {
 public:
 	static constexpr size_t kMaxPendingBatchBytes = 1 * 1024 * 1024;
-	static constexpr size_t kMaxPendingWrites = 64;
-	static constexpr size_t kLargeWriteBytes = 256 * 1024;
+	static constexpr size_t kMaxPendingWrites = 1024;
+	static constexpr size_t kLargeWriteBytes = kMaxPendingBatchBytes;
 
 	template <typename Allowed, typename EndRequested, typename Wait>
 	bool Reserve(
