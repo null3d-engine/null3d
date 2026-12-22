@@ -138,7 +138,9 @@ public final class CreekActivity extends Activity implements SurfaceHolder.Callb
         ShaderStore.use(
                 StoreChoice.choose(
                         getIntent().getStringExtra(StoreChoice.EXTRA),
-                        extras == null ? java.util.Set.of() : extras.keySet()));
+                        extras == null
+                                        ? java.util.Collections.emptySet()
+                                        : extras.keySet()));
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
         view.getHolder().addCallback(this);
