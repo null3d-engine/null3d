@@ -645,6 +645,18 @@ function outputsOf(msaa: SceneOutput): CoreDevice['outputs'] {
 	return { none: mode(C.ANTIALIAS_NONE), fxaa: mode(C.ANTIALIAS_FXAA), msaa };
 }
 
+/** The runner's governor, whose entry and exit the frames' judgement would otherwise take time to reach. */
+const governorOf = (runner: SketchRunner) =>
+	(
+		runner as unknown as {
+			governor: {
+				readonly low: number;
+				enterLowest(now: number): void;
+				exitLowest(now: number): void;
+			};
+		}
+	).governor;
+
 /**
  * A runner of a sketch whose callbacks come from `callbacks`, with a log of what each frame ran.
  * `quality` replaces the page's quality start. With `drawing`, a stand-in for the thread that
@@ -2497,11 +2509,7 @@ describe('SketchRunner', () => {
 
 	it('keeps a render-scale floor that the sketch sets itself while the governor holds the lowest tier, and after it', async () => {
 		const { runner, calls, context } = await start(() => ({}));
-		const governor = (
-			runner as unknown as {
-				governor: { enterLowest(now: number): void; exitLowest(now: number): void };
-			}
-		).governor;
+		const governor = governorOf(runner);
 		governor.enterLowest(0);
 		runner.step(0);
 		expect(context.quality.settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
@@ -2516,6 +2524,135 @@ describe('SketchRunner', () => {
 		expect(context.quality.governor.lowest).toBe(false);
 		expect(context.quality.settings.castShadows).toBe(MEDIUM.settings.castShadows);
 		expect(context.quality.settings.minRenderScale).toBe(1);
+	});
+
+	/** Writes a canvas of `ratio` device pixels per CSS pixel, as the page does on a resize. */
+	const writeRatio = ({ slots, slotFloats }: ReturnType<typeof controlViews>, ratio: number) => {
+		slotFloats[Slot.PixelRatio] = ratio;
+		Atomics.add(slots, Slot.ResizeSerial, 1);
+	};
+	const scaleOf = (calls: readonly unknown[][]) =>
+		calls.filter((call) => call[0] === 'recordFrame').at(-1)?.[4];
+
+	it('holds the pixel floor in the lowest tier, and follows the pixel ratio of the canvas', async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { runner, calls, context } = await start(
+			({ quality }) => {
+				quality.set({ minPixelRatio: 1, governor: true });
+				return {};
+			},
+			undefined,
+			{ control },
+		);
+		const governor = governorOf(runner);
+		writeRatio(control, 2);
+		runner.step(0);
+		expect(governor.low).toBe(600);
+		governor.enterLowest(0);
+		runner.step(0);
+		expect(context.quality.governor.lowest).toBe(true);
+		expect(context.quality.settings.minRenderScale).toBe(LOWEST_TIER_SCALE);
+		expect(governor.low).toBe(500);
+		writeRatio(control, 1);
+		runner.step(1000 / 60);
+		expect([governor.low, scaleOf(calls)]).toEqual([1000, 1000]);
+		expect(calls.filter((call) => call[0] === 'setRenderScaling').at(-1)).toEqual([
+			'setRenderScaling',
+			false,
+		]);
+		writeRatio(control, 3);
+		runner.step(2000 / 60);
+		expect(governor.low).toBe(334);
+	});
+
+	for (const [why, afterCrashes, scale] of [
+		['a switch raises it to the pixel floor', false, 500],
+		['crashes keeps the small picture', true, 333],
+	] as const)
+		it(`starts in the lowest tier with a pixel floor: a start after ${why}`, async () => {
+			const tier = { ...lowestTierSettings('webgpu'), minPixelRatio: 1 };
+			const control = controlViews(createControlBuffer(false));
+			const { runner, calls } = await start(() => ({}), undefined, {
+				control,
+				quality: {
+					...MEDIUM,
+					settings: { ...MEDIUM.settings, ...tier },
+					options: tier,
+					lowest: true,
+					afterCrashes,
+				},
+			});
+			writeRatio(control, 2);
+			runner.step(0);
+			expect(scaleOf(calls)).toBe(scale);
+		});
+
+	it("gives every preset the page's own options back once a start in the tier has ended", async () => {
+		const optionsAfterTier = { minPixelRatio: 1, depthPrepass: true };
+		const options = { ...optionsAfterTier, ...lowestTierSettings('webgl2') };
+		const { runner, context } = await start(() => ({}), undefined, {
+			quality: {
+				...MEDIUM,
+				settings: { ...MEDIUM.settings, ...options },
+				options,
+				optionsAfterTier,
+				lowest: true,
+				afterCrashes: true,
+			},
+		});
+		governorOf(runner).exitLowest(0);
+		runner.step(0);
+		expect(context.quality.settings).toMatchObject({ maxRenderScale: 1, depthPrepass: true });
+		void context.quality.setPreset('low');
+		expect(context.quality.settings).toMatchObject({
+			minPixelRatio: 1,
+			maxRenderScale: 1,
+			depthPrepass: true,
+		});
+	});
+
+	it('draws the small picture after a lost GPU in a start whose switch asked for the tier', async () => {
+		const tier = { ...lowestTierSettings('webgl2'), minPixelRatio: 1 };
+		const { runner, calls } = await start(() => ({}), undefined, {
+			quality: {
+				...MEDIUM,
+				settings: { ...MEDIUM.settings, ...tier, governor: true },
+				options: tier,
+				lowest: true,
+			},
+		});
+		runner.step(0);
+		expect(scaleOf(calls)).toBe(500);
+		(runner as unknown as { lowerAfterLoss(level: number): void }).lowerAfterLoss(1);
+		runner.step(1000 / 60);
+		expect(scaleOf(calls)).toBe(333);
+	});
+
+	it('tells the page how frames will draw before the first one', async () => {
+		const control = controlViews(createControlBuffer(false));
+		await start(
+			({ quality }) => {
+				quality.set({ maxRenderScale: 0.8 });
+				return {};
+			},
+			undefined,
+			{ control },
+		);
+		expect(Atomics.load(control.slots, Slot.RenderScale)).toBe(800);
+		expect(Atomics.load(control.slots, Slot.Antialias)).toBe(C.ANTIALIAS_MSAA);
+	});
+
+	it('tells the page what the newest frame drew with', async () => {
+		const control = controlViews(createControlBuffer(false));
+		const { runner } = await start(() => ({}), undefined, { control });
+		const { slots } = control;
+		const governor = governorOf(runner);
+		runner.step(0);
+		const drawn = () => [Atomics.load(slots, Slot.Antialias), Atomics.load(slots, Slot.LowestTier)];
+		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 0]);
+		governor.enterLowest(0);
+		runner.step(1000 / 60);
+		expect(drawn()).toEqual([C.ANTIALIAS_MSAA, 1]);
 	});
 
 	it('turns the depth prepass on and off during play, with no new preset', async () => {
@@ -2534,12 +2671,7 @@ describe('SketchRunner', () => {
 		const { runner, context } = await start(() => ({}), undefined, {
 			quality: { ...MEDIUM, settings: { ...MEDIUM.settings, depthPrepass: true } },
 		});
-		/** The governor, whose entry and exit the frames' judgement would otherwise take time to reach. */
-		const governor = (
-			runner as unknown as {
-				governor: { enterLowest(now: number): void; exitLowest(now: number): void };
-			}
-		).governor;
+		const governor = governorOf(runner);
 		governor.enterLowest(0);
 		runner.step(0);
 		expect(context.quality.governor.lowest).toBe(true);
@@ -2582,11 +2714,7 @@ describe('SketchRunner', () => {
 		const casts = () => (context.scene.find('sun')?.flags ?? 0) & C.FLAG_CAST_SHADOWS;
 		expect(casts()).toBeTruthy();
 		expect(context.post.bloomOn).toBe(true);
-		const governor = (
-			runner as unknown as {
-				governor: { enterLowest(now: number): void; exitLowest(now: number): void };
-			}
-		).governor;
+		const governor = governorOf(runner);
 		governor.enterLowest(0);
 		runner.step(0);
 		// Switching the shadows off and on read as a flash, so the tier keeps them on.
@@ -2717,13 +2845,15 @@ describe('SketchRunner', () => {
 		// Another setting's change leaves the sketch's own budget in place.
 		log.length = 0;
 		context.quality.set({ maxPixelRatio: 1 });
-		expect(log).toEqual([`page ${JSON.stringify({ ...medium, maxPixelRatio: 1 })}`]);
+		expect(log).toEqual([
+			`page ${JSON.stringify({ ...medium, maxPixelRatio: 1, minPixelRatio: 1 })}`,
+		]);
 		log.length = 0;
 		context.quality.set({ maxAnisotropy: 2, uploadBytesPerFrame: 65_536 });
 		expect(log).toEqual([
 			textureOption(C.TEXTURE_OPTION_UPLOAD_BUDGET, 65_536),
 			textureOption(C.TEXTURE_OPTION_MAX_ANISOTROPY, 2),
-			`page ${JSON.stringify({ ...medium, maxPixelRatio: 1, maxAnisotropy: 2, uploadBytesPerFrame: 65_536 })}`,
+			`page ${JSON.stringify({ ...medium, maxPixelRatio: 1, minPixelRatio: 1, maxAnisotropy: 2, uploadBytesPerFrame: 65_536 })}`,
 		]);
 	});
 

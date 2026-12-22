@@ -14,7 +14,7 @@ import { defineSketch } from '@null3d/engine';
 export default defineSketch(({ quality, page }) => {
   console.log(quality.preset); // 'low', 'medium', 'high' or 'ultra'
   console.log(quality.settings.maxPixelRatio); // 1.5 on Low, Infinity on Ultra
-  console.log(quality.settings.antialias); // 'fxaa' on Low, 'msaa' from Medium up
+  console.log(quality.settings.antialias); // 'msaa' from Medium up; on Low 'fxaa', or 'msaa' on many WebGPU phones
 
   // A menu on the page asks for a sharper or a faster picture.
   page.onMessage((type, data) => {
@@ -26,7 +26,7 @@ export default defineSketch(({ quality, page }) => {
 
 ## Choosing the preset on the page
 
-The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The engine reports the preset that it runs in `engine.mode.preset`, and what the preset check measured in `engine.mode.presetCheck`. The check measures the first frames of play, so wait for `engine.presetChecked` before you read its choice. The chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the check in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts):
+The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The page reads what the frames draw with now in [`engine.quality`](engine.md#what-the-engine-reports). The engine reports the preset that it runs in `engine.mode.preset`, and what the preset check measured in `engine.mode.presetCheck`. The check measures the first frames of play, so wait for `engine.presetChecked` before you read its choice. The chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the check in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts):
 
 ```ts
 const engine = await createEngine({ canvas, sketch, preset: 'auto' });
@@ -44,11 +44,14 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 | `storageKey: 'my-game'` | The name under which the browser keeps the player's pick and the calibration's result. Without it, the page's address is the name with `'first-run'`, and the sketch's address otherwise. |
 | `targetFps: 'display'` or a whole number | The frame rate that the preset check and the governor defend. Without it, the display's refresh rate, at most 60. `'display'` defends the display's full rate, and a number caps the target at that rate: [The target frame rate](../concepts/quality-presets.md#the-target-frame-rate). |
 | `maxPixelRatio` | Replaces the preset's pixel ratio cap. |
+| `minPixelRatio` | Stops the render scale at that many device pixels per CSS pixel: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). |
 | `antialias: 'msaa'`, `'fxaa'` or `'none'` | Replaces the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). |
 | `shadowCascades`, `shadowMapSize`, `shadowTiles`, `shadowTileSize`, `heroTileSize`, `pointLightShadows`, `momentTransparency`, `gpuOcclusion`, `morphTargets` | Replace the preset's values of these settings on every preset. `quality.set` does not take them. [Quality presets](../concepts/quality-presets.md#moment-transparency) explains `momentTransparency` and its `?moments=` switch. |
 | `depthPrepass`, `cloudSteps`, `softwareOcclusion`, `textureMemoryMiB` | Replace the preset's values of these settings. A sketch can change them during play. |
 | `memory: { maximumMiB }` | Replaces the preset's memory maximum: [Page API](engine.md#memory). |
 | `?preset=low` to `?preset=ultra` | Fixes the preset for tests. It wins over the option, skips the preset check and starts outside the lowest tier. A crashed start does not lower it. |
+| `?aa=msaa`, `?aa=fxaa` or `?aa=none` | Sets the anti-aliasing mode. It wins over the `antialias` option. |
+| `?min-ratio=1` | Sets `minPixelRatio`, and `?min-ratio=0` takes the floor away. It wins over the option. A `quality.set` in the sketch wins over the switch. |
 | `?tier=lowest` | Starts in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), for tests and weak devices. |
 | `?tier=off` | Keeps the governor out of the lowest quality tier, so a test reads the presets' own settings and looks on a slow machine. |
 | `?target-fps=display` or `?target-fps=90` | Sets the target frame rate. It wins over the `targetFps` option. |
@@ -66,7 +69,7 @@ Most settings change during play. The preset tables' "Changes" column names the 
 
 `quality.set(settings)` changes the settings it gets and keeps the others. It takes the settings that change during play, applies them from the next frame on, and returns a promise that resolves at once. The call is in [quality.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/quality.ts).
 
-Another setting, or a value outside the setting's range, throws [E1213](../errors/E1213.md) and changes nothing. E1213 is also thrown for a `minRenderScale` above `maxRenderScale`, so give both in one call to move the range past itself. It is also thrown for a `createEngine` option with a value that its setting does not take, and for a preset name that `createEngine` does not know.
+Another setting, or a value outside the setting's range, throws [E1213](../errors/E1213.md) and changes nothing. E1213 is also thrown for a `minRenderScale` above `maxRenderScale`, so give both in one call to move the range past itself. A `minPixelRatio` never throws for the range: it raises the lowest scale up to `maxRenderScale`. It is also thrown for a `createEngine` option with a value that its setting does not take, and for a preset name that `createEngine` does not know.
 
 <details>
 <summary>Technical details: the render scale's range in the lowest tier</summary>
@@ -116,6 +119,8 @@ The new preset can need new pipelines, for objects that the sketch's `quality.on
 quality.set({ minRenderScale: 0.75, maxRenderScale: 0.75 });
 console.log(quality.renderScale); // 0.75
 ```
+
+`minPixelRatio` stops the scale at a number of device pixels per CSS pixel, on every device and after each resize: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels).
 
 A sketch that first goes below the whole canvas during play still draws the whole canvas for a few frames. The engine builds the shader that scales the picture up meanwhile.
 

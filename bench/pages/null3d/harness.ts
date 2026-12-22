@@ -237,6 +237,8 @@ export function runNull3dPage(
 			canvas,
 			sketch: sketchUrl,
 			...(maxPixelRatio !== undefined && { maxPixelRatio }),
+			// The preset's own render scale range applies, so runs with the governor compare over time.
+			minPixelRatio: 0,
 			// One forwarding path for every quality setting that a switch names, so no page loses
 			// one by listing them by hand. A setting no switch names keeps the page's own.
 			...engineOptionsOf(options),
@@ -266,6 +268,10 @@ export function runNull3dPage(
 			tier: engine.capabilities.tier,
 			mode: engine.mode,
 			drawPath: engine.capabilities.drawPath,
+			// What a comparison of anti-aliasing modes needs to show which mode drew.
+			antialias: options.antialias,
+			hdr: engine.capabilities.hdr,
+			deviceReport: engine.report,
 			n,
 			...(filled && {
 				canvas: {

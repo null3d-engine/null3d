@@ -15,8 +15,9 @@ import { recordedWords } from './shader-words.js';
 /**
  * The quality presets to hold, so a device that picks one for its own class finds every word it
  * draws. Low draws with FXAA and no fading bands, and the other presets draw with MSAA and the
- * fading bands, so these two cover the shader bits that a preset sets. A live page records at every
- * preset of [`LIVE_PRESETS`] instead, because a page can switch between them while it runs.
+ * fading bands. These two cover the shader bits that a preset sets, with the run of Low with MSAA
+ * that [`recordSwitches`] adds. A live page records at every preset of [`LIVE_PRESETS`] instead,
+ * because a page can switch between them while it runs.
  */
 export const RECORD_PRESETS = /** @type {const} */ (['low', 'high']);
 
@@ -36,6 +37,26 @@ export const LIVE_PRESETS = /** @type {const} */ (['low', 'medium', 'high', 'ult
  * their own. One list serves every device.
  */
 export const RECORD_GPUS = /** @type {const} */ (['webgpu', 'compat', 'webgl2']);
+
+/**
+ * The switches of each run of a page: every one of `presets` on each GPU path. Low runs a second
+ * time on WebGPU with MSAA, which phones draw there and a desktop does not, so the words of a cut
+ * edge at Low reach the list from a desktop's recording.
+ *
+ * @template {string} Preset
+ * @param {readonly Preset[]} presets
+ * @returns {{ gpu: typeof RECORD_GPUS[number], preset: Preset, aa?: 'msaa' }[]}
+ */
+export function recordSwitches(presets) {
+	return RECORD_GPUS.flatMap((gpu) =>
+		presets.flatMap((preset) => {
+			const run = { gpu, preset };
+			return gpu === 'webgpu' && preset === 'low'
+				? [run, { ...run, aa: /** @type {const} */ ('msaa') }]
+				: [run];
+		}),
+	);
+}
 
 /** How long to wait after a HUD pick before the next one, in ms, so its frames ask for the word. */
 const PICK_MS = 600;
@@ -83,8 +104,8 @@ const SCROLL_STEPS = 200;
  */
 
 /**
- * The pages to record: each held page in hold mode at each preset on each GPU path, and each live
- * page at each preset on each GPU path. A held page whose path names its own hold time keeps it.
+ * The pages to record: each held page in hold mode and each live page, with each of the
+ * [`recordSwitches`] of its presets. A held page whose path names its own hold time keeps it.
  *
  * @param {{ held?: readonly string[], live?: readonly string[], scroll?: boolean }} pages
  * @returns {RecordTarget[]}
@@ -94,14 +115,12 @@ export function recordTargets({ held = [], live = [], scroll = false }) {
 	const targets = [];
 	for (const path of held) {
 		const hold = new URL(path, 'http://localhost').searchParams.has('hold') ? undefined : '';
-		for (const gpu of RECORD_GPUS)
-			for (const preset of RECORD_PRESETS)
-				targets.push({ path: switchedPath(path, { hold, gpu, preset }), live: false });
+		for (const switches of recordSwitches(RECORD_PRESETS))
+			targets.push({ path: switchedPath(path, { hold, ...switches }), live: false });
 	}
 	for (const path of live)
-		for (const gpu of RECORD_GPUS)
-			for (const preset of LIVE_PRESETS)
-				targets.push({ path: switchedPath(path, { gpu, preset }), live: true, scroll });
+		for (const switches of recordSwitches(LIVE_PRESETS))
+			targets.push({ path: switchedPath(path, switches), live: true, scroll });
 	return targets;
 }
 

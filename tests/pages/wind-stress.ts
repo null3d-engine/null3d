@@ -55,7 +55,14 @@ run('wind-stress', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	const sketch = new URL('./sketches/wind-stress-sketch.ts', import.meta.url);
 	sketch.search = `?cards=${cards}`;
-	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1, preset });
+	const engine = await createEngine({
+		canvas,
+		sketch,
+		maxPixelRatio: 1,
+		// The governor's render scale steps are part of what the page drives.
+		minPixelRatio: 0,
+		preset,
+	});
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.message));
 	await engine.firstFrame;

@@ -14,6 +14,7 @@ import type { CalibrationTiming, PresetCheck, PresetCheckTiming } from '../quali
 import {
 	capTextureMemory,
 	checkSettings,
+	defaultMinPixelRatio,
 	LIVE_SETTINGS,
 	presetArgument,
 	presetIndex,
@@ -32,6 +33,11 @@ export interface QualityStart {
 	settings: QualitySettings;
 	/** The settings that the page's options give, which every preset keeps. */
 	options: Partial<QualitySettings>;
+	/**
+	 * For a start in the lowest quality tier: the settings that the page's options give without the
+	 * tier's own, which every preset keeps once the tier has ended.
+	 */
+	optionsAfterTier?: Partial<QualitySettings>;
 	/** The GPU path's highest preset, which caps the presets that `setPreset` gets. */
 	highest: QualityPreset;
 	/**
@@ -89,6 +95,11 @@ export interface QualityStart {
 	 * governor then gives the tier's settings back when the frames have room for its window.
 	 */
 	lowest?: boolean;
+	/**
+	 * True when the start in the lowest quality tier follows starts that crashed the tab. The tier's
+	 * small picture then wins over the settings' `minPixelRatio` until the tier ends.
+	 */
+	afterCrashes?: boolean;
 	/**
 	 * False when the page's `?tier=off` switch keeps the governor out of the lowest tier, so a
 	 * test measures the presets alone. True or absent lets it enter when frames still miss.
@@ -190,8 +201,9 @@ export interface QualityGovernor {
 	 */
 	readonly farAnimationInterval: number;
 	/**
-	 * True while the lowest quality tier applies: the render scale's floor has fallen to a third,
-	 * bloom is off, reflections draw at a quarter of the render size, and WebGL2 draws no depth
+	 * True while the lowest quality tier applies: the render scale's floor has fallen to a third, or
+	 * to the scale that keeps `minPixelRatio` where that is higher. Bloom is off, reflections draw at
+	 * a quarter of the render size, and WebGL2 draws no depth
 	 * prepass. The sun's cast shadows stay on. The governor enters the tier when the scale has held
 	 * at the preset's floor through its sustained window and the frames still miss, and only where
 	 * that floor is below the whole render size. It leaves the tier when the frames keep room
@@ -276,7 +288,8 @@ export interface Quality {
 	readonly settings: Readonly<QualitySettings>;
 	/**
 	 * The render scale that the engine draws the scene at: the part of the canvas's width and
-	 * height, from `minRenderScale` to `maxRenderScale`. The engine lowers it when frames take too
+	 * height, from `minRenderScale` to `maxRenderScale`, and never below the scale that keeps
+	 * `minPixelRatio`. The engine lowers it when frames take too
 	 * long and raises it again when they have time to spare. A change of the range applies to the
 	 * frame being drawn. The first change below the whole canvas draws the whole canvas for a few
 	 * frames more, until the engine has built the shader that scales the picture up.
@@ -474,7 +487,7 @@ export class SketchQuality implements Quality {
 	 * The settings that every preset keeps: those that the page's options give, and those fixed
 	 * when the engine starts, at their start values.
 	 */
-	private readonly options: Partial<QualitySettings>;
+	private options: Partial<QualitySettings>;
 	readonly highest: QualityPreset;
 	choice: QualityPreset | 'auto';
 	/** The preset of the engine's own choice. */
@@ -502,9 +515,7 @@ export class SketchQuality implements Quality {
 		this.preset = start.preset;
 		this.tier = start.tier;
 		this.settings = { ...start.settings };
-		const kept: Record<string, unknown> = { ...start.options };
-		for (const [name, value] of Object.entries(startValues(start.settings))) kept[name] ??= value;
-		this.options = kept as Partial<QualitySettings>;
+		this.options = this.withStartValues(start.options);
 		this.highest = start.highest;
 		this.choice = start.choice ?? 'auto';
 		this.automatic = start.automatic ?? start.preset;
@@ -568,7 +579,23 @@ export class SketchQuality implements Quality {
 			);
 		for (const [name, value] of Object.entries(settings))
 			if (value !== undefined) this.owned.add(name as QualitySettingName);
-		return this.update(this.preset, raisesCap ? { ...settings, maxRenderScale: lowest } : settings);
+		return this.update(this.preset, {
+			...settings,
+			...(raisesCap && { maxRenderScale: lowest }),
+			...this.pixelFloor(settings.maxPixelRatio),
+		});
+	}
+
+	/**
+	 * The `minPixelRatio` that follows the sketch's other choices, while neither the page nor the
+	 * sketch gave one: none where the sketch set the lowest render scale itself, and otherwise the
+	 * default for the pixel ratio cap `cap`, or for the cap in use.
+	 */
+	private pixelFloor(cap: number | undefined): Partial<QualitySettings> {
+		if (this.chose('minPixelRatio')) return {};
+		if (this.owned.has('minRenderScale')) return { minPixelRatio: 0 };
+		const chosen = this.chose('maxPixelRatio') ? (cap ?? this.settings.maxPixelRatio) : undefined;
+		return { minPixelRatio: defaultMinPixelRatio(this.preset, chosen, this.tier) };
 	}
 
 	/**
@@ -614,6 +641,21 @@ export class SketchQuality implements Quality {
 	}
 
 	/**
+	 * Keeps `options` on every preset from now on, as after a start in the lowest quality tier,
+	 * whose own values end with the tier.
+	 */
+	keepOptions(options: Partial<QualitySettings>): void {
+		this.options = this.withStartValues(options);
+	}
+
+	/** `options` with the settings that are fixed when the engine starts, at their values in use. */
+	private withStartValues(options: Partial<QualitySettings>): Partial<QualitySettings> {
+		const kept: Record<string, unknown> = { ...options };
+		for (const [name, value] of Object.entries(startValues(this.settings))) kept[name] ??= value;
+		return kept as Partial<QualitySettings>;
+	}
+
+	/**
 	 * True when the page's options give the setting, or the sketch chose it itself since the preset
 	 * it last asked for, rather than taking the preset's value.
 	 */
@@ -630,6 +672,7 @@ export class SketchQuality implements Quality {
 		const kept: Record<string, unknown> = { ...this.options };
 		const current = this.settings as unknown as Record<string, unknown>;
 		for (const name of this.owned) kept[name] = current[name];
+		if (this.owned.has('minRenderScale')) kept.minPixelRatio ??= 0;
 		return this.update(to, this.presetValues(to, kept as Partial<QualitySettings>), check);
 	}
 

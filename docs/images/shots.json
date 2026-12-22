@@ -603,6 +603,16 @@
 		"verdict": "shots-concepts__quality-presets.md; shots-concepts__post-processing.md; shots-api__quality.md; shots-guides__phones.md"
 	},
 	{
+		"id": "concepts/quality-presets/thin-geometry",
+		"pages": ["concepts/quality-presets#Thin geometry at a low render scale"],
+		"source": "scripted",
+		"steps": "Open tests/pages/image.html with ?sketch=/tests/pages/sketches/taa-thin-sketch.ts?taa=0&moving=0&orbit=0 (encoded), &size=520x390&hold=1&gpu=webgpu&preset=low, and in turn &tier=lowest&aa=fxaa&min-ratio=0, &aa=fxaa&min-ratio=1 and &aa=msaa&min-ratio=1. Crop the left 260 x 300 pixels of each, enlarge them twice with nearest-neighbour scaling, and join them.",
+		"alt": "The same fences and power wires three times. At a third of the scale, the wires are dots and the wire fence is broken bars. At the whole canvas with FXAA, the wires are dashes. With MSAA they are whole.",
+		"caption": "One view at one device pixel per CSS pixel: a third of the render scale with FXAA, the whole canvas with FXAA, and the whole canvas with MSAA.",
+		"files": ["tests/pages/sketches/taa-thin-sketch.ts"],
+		"verdict": "shots-concepts__quality-presets.md"
+	},
+	{
 		"id": "concepts/quality-presets/presets-side-by-side",
 		"pages": ["concepts/quality-presets#The settings of each preset"],
 		"source": "scripted",
