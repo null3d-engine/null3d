@@ -62,9 +62,21 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: "starts the first files of the sketch's download list while the sketch's module loads",
 	},
+	'packages/particles/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the particles add-on's own WebAssembly module, beside its code, on first use",
+	},
 	'packages/sound/src/page.ts': {
 		fetch: 2,
 		why: "downloads the add-on's own mixer module, beside its code, and the sound files that the sketch names, once the sound starts",
+	},
+	'packages/water/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the water add-on's own WebAssembly module, beside its code, on first use",
+	},
+	'packages/wind/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the wind add-on's own WebAssembly module, beside its code, on first use; the wind task shares the module",
 	},
 	'packages/splats/src/system.ts': {
 		fetch: 1,

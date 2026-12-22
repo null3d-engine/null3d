@@ -25,6 +25,7 @@ import type {
 	Vec3Like,
 } from '@null3d/engine';
 import { mat4 } from '@null3d/engine';
+import { particleMath, startParticleMath } from './math-wasm';
 
 /**
  * A number, or the smallest and the largest of a random number.
@@ -175,6 +176,9 @@ export class ParticleSystem {
 	private readonly childMatrices: Float64Array[];
 	/** The frame's numbers: its start and end, its rate, and its two flags. */
 	private readonly frame = new Float64Array(5);
+	/** True when the system reads a followed object or sub-emitters in a frame. */
+	private readonly hasFollow: boolean;
+	private readonly hasEvents: boolean;
 
 	/** @internal */
 	constructor(
@@ -188,6 +192,9 @@ export class ParticleSystem {
 		this.lifetime = span(options.lifetime, 1);
 		const subs = options.subEmitters ?? [];
 		this.childMatrices = subs.map(() => new Float64Array(16));
+		this.hasFollow = options.follow !== undefined;
+		this.hasEvents = subs.length > 0;
+		startParticleMath();
 		buffer.configureEmitter({
 			seed: options.seed ?? 1,
 			shape: options.shape,
@@ -228,6 +235,24 @@ export class ParticleSystem {
 	 * this call.
 	 */
 	update(dt?: number): void {
+		const math = particleMath();
+		if (math) {
+			const emitted = this.time === 0 ? this.buffer.emitted : -1;
+			this.time = math.frame(
+				this.time,
+				dt === undefined ? this.clock.dt : dt,
+				this.rate,
+				this.emitting ? 1 : 0,
+				this.options.prewarm ? 1 : 0,
+				emitted,
+				this.lifetime[1],
+			);
+			if (this.hasFollow) this.readFollow();
+			if (this.hasEvents) this.readEvents();
+			if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
+			this.buffer.emitFrame(math.frames);
+			return;
+		}
 		let prewarm = false;
 		if (this.time === 0 && this.buffer.emitted === 0 && this.options.prewarm) {
 			// A prewarmed system emits its first span of the longest lifetime at once.
@@ -245,8 +270,8 @@ export class ParticleSystem {
 		frame[3] = this.emitting ? 1 : 0;
 		frame[4] = prewarm ? 1 : 0;
 		this.time = frame[1] as number;
-		this.readFollow();
-		this.readEvents();
+		if (this.hasFollow) this.readFollow();
+		if (this.hasEvents) this.readEvents();
 		// The field's box follows the camera and its newest layer moves, so the core gets the field
 		// in every frame, before the births whose events it places.
 		if (this.options.windField) this.buffer.setWind(this.options.windField, this.clock.now);
@@ -269,7 +294,9 @@ export class ParticleSystem {
 		if (this.hasLast) this.lastEmitter.set(this.emitter);
 		follow.getWorldMatrix(this.emitter as unknown as Mat4Like);
 		this.buffer.object.getWorldMatrix(this.toLocal as unknown as Mat4Like);
-		mat4.invert(this.toLocal as unknown as Mat4Like, this.toLocal as unknown as Mat4Like);
+		const math = particleMath();
+		if (math) math.invert(this.toLocal, this.toLocal);
+		else mat4.invert(this.toLocal as unknown as Mat4Like, this.toLocal as unknown as Mat4Like);
 		if (!this.hasLast) {
 			this.lastEmitter.set(this.emitter);
 			this.hasLast = true;
@@ -290,7 +317,9 @@ export class ParticleSystem {
 				continue;
 			}
 			child.system.object.getWorldMatrix(local as unknown as Mat4Like);
-			mat4.invert(local as unknown as Mat4Like, local as unknown as Mat4Like);
+			const math = particleMath();
+			if (math) math.invert(local, local);
+			else mat4.invert(local as unknown as Mat4Like, local as unknown as Mat4Like);
 		}
 		this.buffer.setEmitterEvents(this.world, this.childMatrices);
 	}

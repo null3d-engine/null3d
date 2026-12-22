@@ -13,9 +13,10 @@
 // mirror the engine's `null3d::noise`, so both forms give the same numbers. A test reads the two
 // shader copies and fails when they drift apart or when a constant here changes without them.
 //
-// This form is the mirror of the add-on's WebAssembly: a test and a page's read outside a frame
-// use it, and a frame's ask for many places runs the same formula in `crates/null3d-wind-wasm`, on
-// the engine's job workers. A test compares the two.
+// This form is the mirror of the add-on's WebAssembly: a test, a page's read outside a frame and
+// the add-on before its module loads use it. A frame's ask for many places runs the same formula
+// in `crates/null3d-wind-wasm` on the engine's job workers, and a frame's sample and solver values
+// run its synchronous calls. A test compares the two.
 
 /**
  * The first value of `null3d::noise`'s `pcg3d` hash, as a signed whole number. The library returns

@@ -12,6 +12,7 @@ import {
 	type SketchContext,
 	vec3,
 } from '@null3d/engine';
+import { startWaterMath, waterMath } from './math-wasm';
 import underwaterShader from './underwater.wgsl';
 import type { Water } from './water';
 
@@ -83,6 +84,8 @@ export function createUnderwater(
 	water: Water,
 	options: UnderwaterOptions = {},
 ): Underwater {
+	startWaterMath();
+	const out = new Float64Array(15);
 	const density = options.density ?? DENSITY;
 	const color = options.color ?? GREEN;
 	const ready = options.ready ?? READY;
@@ -119,15 +122,36 @@ export function createUnderwater(
 				return;
 			}
 			camera.getRotation(turn);
-			vec3.transformQuat(right, RIGHT, turn);
-			vec3.transformQuat(up, UP, turn);
-			vec3.transformQuat(back, BACK, turn);
+			const math = waterMath();
+			if (math) {
+				math.underwaterFrame(
+					turn[0] as number,
+					turn[1] as number,
+					turn[2] as number,
+					turn[3] as number,
+					air,
+					light,
+					color,
+					out,
+				);
+				for (let c = 0; c < 3; c++) {
+					right[c] = out[c] as number;
+					up[c] = out[3 + c] as number;
+					back[c] = out[6 + c] as number;
+					tint[c] = out[9 + c] as number;
+					caustics[c] = out[12 + c] as number;
+				}
+			} else {
+				vec3.transformQuat(right, RIGHT, turn);
+				vec3.transformQuat(up, UP, turn);
+				vec3.transformQuat(back, BACK, turn);
+				for (let c = 0; c < 3; c++) {
+					tint[c] = (air[c] as number) * (color[c] as number);
+					caustics[c] = light[c] as number;
+				}
+			}
 			current[0] = sample[1] as number;
 			current[1] = sample[2] as number;
-			for (let c = 0; c < 3; c++) {
-				tint[c] = (air[c] as number) * (color[c] as number);
-				caustics[c] = light[c] as number;
-			}
 			// The lens changes with the depth of field's focal length.
 			const zoomed = camera.fov !== fov;
 			if (zoomed) {
