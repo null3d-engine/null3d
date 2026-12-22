@@ -1,6 +1,6 @@
 # D-491: A native app keeps its compiled shaders, behind a guard against bad drivers
 
-Status: decided by the owner; built for Android and accepted by reading. The phone measurements of the first start, the guard and the proof pairs are pending.
+Status: decided by the owner; built for Android and accepted by reading. The trial phone results are below; measurements of the branch head are pending.
 
 Summary: A native app keeps the shaders that the phone's driver compiled in one file and reads them in
 its next start. In a trial, Creek's first picture came after 4 seconds instead of 9 to 10 on a Pixel 9,
@@ -46,6 +46,41 @@ The phone measurements follow a heat rule: before each start the app's process e
 until its battery temperature returns and the system reports no heat limit. The log holds the battery
 temperature, the heat state and the rest for each start. A session that reaches the heat limit ends, and
 its pairs are listed and not counted.
+
+## Trial phone checks
+
+These ran the trial app file, SHA-256 `8de1a493749d91014224b6580c6758fbdca9cbf2f90bf93d83e466b049b93283`,
+built before commits 726b6b170 and 60188e522, at a third of the size unless the text says otherwise.
+
+- **Pixel 9 pictures.** Three captures without the store and three with it were equal: 0 changed pixels
+  and largest step 0. The filling start wrote 206 pieces and 5,537,830 bytes; both read starts compiled no
+  new piece.
+- **Galaxy S24.** Three starts completed. The first wrote 238 pieces and 3,419,984 bytes. The second read
+  238 pieces, compiled one new piece and wrote 239 pieces; the third read 274 pieces and compiled none.
+- **OnePlus Nord CE 3 and Vivo T1 5G, the real case at half size.** Neither phone refused a pipeline in
+  this build. Each finished three starts with no restart. The kept file had 239 and 240 pieces on the
+  OnePlus, and 236 pieces on the Vivo. The second and third starts read the old pieces and compiled one and
+  no new piece on the OnePlus, and no new piece on the Vivo. The check that the phone refuses a pipeline
+  did not show on either phone.
+- **Vivo Y22, half size.** All three starts completed. The first wrote 233 pieces and 6,865,386 bytes.
+  The second and third starts read 191 pieces and compiled none. The store logged rest about 10 seconds
+  after the first picture, before the scene was complete.
+- **Planted faults, Pixel 9.** Five faults started from a filled store (`none`, `lost`, `refused`, `crash`,
+  `hang`). A planted crash dropped the file on the next start with the message that named the crash, and
+  the following starts wrote 239 pieces again. A planted hang did the same after two starts were left
+  before a picture. A planted refused pipeline was named after 22 pieces, and the next device built the
+  pipeline without old pieces, so the file was dropped and the start after it filled a new file. The
+  script's "starts with an empty store" check did not match the log's wording ("the file was dropped; on
+  and empty") for the crash and hang starts. The refusal started before the first picture, so the
+  script's check for a complete scene in the same start stopped before the scene finished.
+- **Lost GPU on the Pixel 9.** The fault fired after the first picture, after 162 pieces were read and a
+  picture of 6,348,600 pixels. The engine then started a new device at its lowest quality level, which
+  asked for 238 pieces and drew 3,669,503 pixels. That is below the nine-tenths pixel rule, so the store
+  wrote "proves nothing yet" and kept the file. The check that the old pieces were the cause did not show.
+- **Proof pairs, Pixel 9 at full size.** 8 pairs passed: the middle ratio of filling divided by no store was
+  0.984 for the first picture and 0.978 for the complete scene. Each filling start wrote 235 pieces and
+  5,653,711 bytes. Every start rested 62 s at 30.4 C battery and heat state 0.
+- **Proof pairs, Huawei Nova 11 SE at a third of the size.** Pending.
 
 ## Look
 
