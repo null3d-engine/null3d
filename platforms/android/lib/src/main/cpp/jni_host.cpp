@@ -1,6 +1,7 @@
 #include "android_platform.h"
 #include "close_log.h"
 #include "host.h"
+#include "process_record.h"
 #include "text.h"
 
 #include <android/asset_manager_jni.h>
@@ -740,7 +741,8 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	JNIEnv* env, jclass, jobject assets_object, jstring user_agent_text,
 	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
 	jdouble device_memory_gb, jboolean pointer_coarse, jboolean prefers_reduced_motion,
-	jstring color_scheme_text) {
+	jstring color_scheme_text, jint shader_store, jstring shader_folder, jstring system,
+	jlongArray process_records) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -755,6 +757,20 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	std::string color_scheme;
 	if (!FromJavaChecked(env, user_agent_text, &user_agent)) return 0;
 	if (!FromJavaChecked(env, color_scheme_text, &color_scheme)) return 0;
+	null3d::host::webgpu::ShaderStoreSettings shaders;
+	if (!FromJavaChecked(env, shader_folder, &shaders.folder)) return 0;
+	if (!FromJavaChecked(env, system, &shaders.system)) return 0;
+	shaders.mode = static_cast<null3d::host::webgpu::ShaderStoreMode>(shader_store);
+	if (process_records != nullptr) {
+		std::vector<null3d::host::ProcessRecord> records(
+			static_cast<size_t>(env->GetArrayLength(process_records)) /
+			(sizeof(null3d::host::ProcessRecord) / sizeof(jlong)));
+		env->GetLongArrayRegion(
+			process_records, 0, env->GetArrayLength(process_records), reinterpret_cast<jlong*>(records.data()));
+		shaders.how_ended = [records = std::move(records)](int64_t process, int64_t after_ms) {
+			return null3d::host::HowEnded(records, process, after_ms);
+		};
+	}
 	facts.user_agent = user_agent.empty() ? "null3D Android" : user_agent;
 	facts.hardware_concurrency = hardware_concurrency > 0 ? static_cast<uint32_t>(hardware_concurrency) : 1;
 	facts.has_device_memory = device_memory_gb > 0;
@@ -774,6 +790,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	try {
 		host = new AndroidHost(assets, vm);
 		host->platform.SetDeviceInfo(facts);
+		host->platform.SetShaderStorage(std::move(shaders));
 	} catch (const std::exception& failure) {
 		delete host;
 		ThrowIllegalState(env, std::string("cannot create the native host: ") + failure.what());
@@ -833,6 +850,12 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_nativehost_NativeHost_nativePause(JNIEnv*, jclass, jlong handle) {
 	AndroidHost* host = FromHandle(handle);
 	if (host != nullptr) host->host.Pause();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_nativehost_NativeHost_nativeLeftScreen(JNIEnv*, jclass, jlong handle) {
+	AndroidHost* host = FromHandle(handle);
+	if (host != nullptr) host->host.LeftScreen();
 }
 
 extern "C" JNIEXPORT void JNICALL

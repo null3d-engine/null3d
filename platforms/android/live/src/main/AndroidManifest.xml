@@ -16,6 +16,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".HeatActivity"
+            android:exported="true">
+        </activity>
+        <activity
             android:name=".CiActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:exported="true">

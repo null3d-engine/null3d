@@ -427,6 +427,20 @@ These figures run from the setup's end to the first frame:
 
 </details>
 
+### Compiled shaders in a native Android app
+
+A native app keeps the shaders that the phone's graphics driver compiled, in one file of at most 32 MB in the app's cache folder. The next start reads them. A new version of your game keeps every shader that did not change. A new version of the engine's graphics library or of Android starts again from an empty file.
+
+Some drivers may fail on their own old code. The app notices a crash, a hang or a lost GPU that follows, deletes the file and compiles the shaders again. After the second time it keeps none on this phone, until the engine's graphics library or Android changes.
+
+You have nothing to set. If your game meets a driver with a fault that the app does not notice, such as a wrong picture, switch the store off before you make the first scene view. This also deletes the file:
+
+```java
+ShaderStore.use(ShaderStore.OFF);
+```
+
+Don't put text that a player types into a custom shader's code. The compiled form of that code stays on the phone.
+
 ## Cache for offline play after the first frame
 
 A service worker that caches the build for offline play downloads files of its own. When it starts at the page's load, its downloads share the connection with the start. A worker that caches every file of a large build makes every first visit slower, and every repeat visit too until its cache is complete. On the engine's demo page, a worker that cached every file sent about 1,570 requests and 820 MB over the start's connections.

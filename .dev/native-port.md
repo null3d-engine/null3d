@@ -1068,6 +1068,67 @@ second screen, when the log names a refused window or an app that does not respo
 when the picture stands still. `tests/native/window.cpp` checks the rules without a device, as part
 of `bun tools/native/build-host.ts`.
 
+### Compiled shaders between two starts
+
+A phone's driver needs most of a first start to compile the scene's shaders. `ShaderStore`
+(`native/host/webgpu/shader_store.h`) keeps what it compiled, so the next start reads it.
+[D-491](decisions/D-491-keep-compiled-shaders.md) holds the figures and the reasons.
+
+Dawn asks for a piece by key and hands over each new one. Its key holds the shader, the state, Dawn's
+version, the driver's name and version, and the driver's own cache number. It puts a check sum in front
+of each piece, and it compiles again when the sum does not fit. The store adds what Dawn leaves open:
+
+- **The file.** One file in the app's cache folder, at most 32 MB. Its head holds the hash of our Dawn
+  library, the system's build and a check sum of the table. Another library or system drops the file.
+  Each piece stands behind the hash of its key. The store never changes the file in place: it writes a
+  new one beside it, and renames it.
+- **One process.** All GPU devices of a process share the store. A second process of the app gets none.
+- **The mark.** A driver that fails on its own old code could stop the app at every start. So a small
+  guard file gets a mark before the driver sees the first old piece. The mark goes when the scene is
+  at rest: for ten seconds the driver had no pipeline to build and nobody asked for a piece, and the GPU
+  has finished a picture that came after that. It stays while a dialog covers the app, because the
+  driver works on. It goes when the app is out of sight, and then no old piece goes to the driver.
+- **After a bad end.** The next start finds the mark and asks Android how the process ended. A crash in
+  native code, a hang, an end without a known reason or without a record drops the file. A kill for
+  memory, the player, the system or a Java error keeps it. Android 10 keeps no records, so there the
+  mark alone drops it. Two starts one after the other that the player left before any picture drop it
+  too, because a driver that hangs looks like that.
+- **A lost GPU or a refused pipeline.** When the device had read old pieces, the store is off for the
+  rest of the process, and the next device compiles everything. If that one is lost too, the file stays.
+  If it comes to rest, the old pieces were the cause, and the file goes. A rest counts only after the
+  same work: the device must have asked for as many pieces as the lost one had read, and its largest
+  picture must have at least nine tenths of the pixels. A smaller picture could live for that reason
+  alone. After a refused pipeline only that pipeline gives the answer, when the driver builds it or
+  refuses it again. The host ends the device itself there, so that the engine's restart makes the next
+  one. An app that closes before the answer leaves the question to its next start, which reads nothing
+  meanwhile. After three such starts that showed a picture but gave no answer, the file goes. A
+  build without an error counts only when a later picture is finished on the same device, because Dawn
+  ends the open builds of a lost GPU without an error too.
+- **A pipeline that is always refused.** Some drivers refuse a pipeline from its source too. The guard
+  file remembers each one by a hash of its shaders and its whole state, so it costs one restart at most.
+  The label is not in the hash: the pipelines of one material share it, and it changes with the order in
+  which a game makes its materials. The engine tries a refused pipeline twice, so the file also holds how
+  often a device without old pieces met the refusal, and only a further one is doubted. Two mean always, so
+  a game may make the same material again and again. A build that ends
+  because the GPU was lost or the memory ran out is not a refusal.
+- **No loop.** The second drop switches the store off until the library or the system is new. Ten starts
+  in a row that read old pieces and came to rest set the count to zero.
+  A lost GPU counts here although the old pieces may have had no part in it. On a phone that loses its
+  GPU by chance in more than about one start of a hundred, the store may therefore end switched off after
+  some time, and gives little there.
+- **Writes.** One thread writes, at the lowest priority for processor and disk. While the scene loads, it
+  writes at most every 20 seconds, and only when the new pieces are worth it. It writes once when the
+  scene comes to rest. After that it writes only when the app leaves the screen, and then at normal
+  priority, because Android stops the process soon.
+
+`ShaderStore.use(ShaderStore.OFF)` in Java switches it off before the first scene view. `EMPTY` deletes
+the kept pieces once. The measured starts and the test pictures of the live app run without it. They
+take the start option `--es shader_store on` to use it. The log names the state at each start, and each
+write with its time, thread and size.
+
+`tests/native/shader-store.cpp` checks every rule without a GPU, and `tests/native/shader-store-dawn.cpp`
+checks the store with Dawn on a Mac. Both run in `bun tools/native/build-host.ts`.
+
 ### Events and scripts
 
 The UI thread never waits for a script. `HostHandle` keeps the rule with two locks:

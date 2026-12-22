@@ -2791,6 +2791,7 @@ void Host::SetMainLoop(std::shared_ptr<EventLoop> loop) {
 void Host::Pause() {
 	const bool wasHidden = lifecycle_hidden_.exchange(true, std::memory_order_acq_rel);
 	platform_.Pause();
+	if (webgpu::ShaderStore* store = webgpu::ShaderStore::ForProcess()) store->Paused();
 	lifecycle_hidden_.store(true, std::memory_order_release);
 	const std::shared_ptr<EventLoop> loop = SharedMainLoop();
 	if (wasHidden || !loop) return;
@@ -2801,9 +2802,14 @@ void Host::Pause() {
 	});
 }
 
+void Host::LeftScreen() {
+	if (webgpu::ShaderStore* store = webgpu::ShaderStore::ForProcess()) store->Stopped();
+}
+
 void Host::Resume() {
 	const bool wasHidden = lifecycle_hidden_.exchange(false, std::memory_order_acq_rel);
 	platform_.Resume();
+	if (webgpu::ShaderStore* store = webgpu::ShaderStore::ForProcess()) store->Resumed();
 	const bool platformHidden = platform_.LifecycleHidden();
 	lifecycle_hidden_.store(platformHidden, std::memory_order_release);
 	const bool notifyShown = wasHidden && !platformHidden;

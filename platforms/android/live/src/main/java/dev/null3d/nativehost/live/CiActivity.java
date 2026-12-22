@@ -15,6 +15,7 @@ import android.view.WindowManager;
 import dev.null3d.nativehost.NativeHost;
 import dev.null3d.nativehost.Null3dSceneView;
 import dev.null3d.nativehost.SceneSurfaceView;
+import dev.null3d.nativehost.ShaderStore;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -69,6 +70,8 @@ public final class CiActivity extends Activity implements SurfaceHolder.Callback
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Each test picture comes from shaders that this start compiled.
+        ShaderStore.use(ShaderStore.OFF);
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
         lifecycleProbe = getIntent().getBooleanExtra("lifecycle_probe", false);

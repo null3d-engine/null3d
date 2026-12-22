@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_decode.h"
+#include "webgpu/shader_store.h"
 #include "window_gate.h"
 
 #include <webgpu/webgpu.h>
@@ -333,6 +334,10 @@ public:
 		(void)instance;
 		return nullptr;
 	}
+
+	// Where compiled shaders stay between the starts of the app. The log function must outlive this
+	// platform, because the store lives as long as the process. Without a folder nothing is kept.
+	virtual webgpu::ShaderStoreSettings ShaderStorage() const { return {}; }
 
 	// Frame clock: draw at the display's rate, pause it with lifecycle, and report thermal state.
 	virtual double DisplayIntervalMs() const = 0;
