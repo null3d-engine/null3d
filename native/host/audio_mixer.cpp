@@ -26,6 +26,30 @@ constexpr float kMuteEnd = 4.54e-5f;
 /** The level under which a frame counts as silent, 60 decibels under full scale. */
 constexpr float kSilentLevel = 1e-3f;
 
+/**
+ * How much louder a voice must be than one with ear filters to take them: 3 decibels. Two voices that
+ * are about as loud as each other therefore do not take them in turns.
+ */
+constexpr float kLouder = 1.41f;
+/**
+ * The samples in which a voice moves from one way of panning to the other. The two ways do not add up
+ * to a steady level, above all for noise and high tones, so the change is short.
+ */
+constexpr uint32_t kEarBlend = 384;
+static_assert(kEarBlend % kAudioBlock == 0, "a change ends with a block");
+
+/** The share of the ear filters at each sample of that change, which starts and ends softly. */
+constexpr auto kEarShares = [] {
+	std::array<float, kEarBlend + 1> shares{};
+	for (size_t i = 0; i < shares.size(); ++i) {
+		const float at = static_cast<float>(i) / kEarBlend;
+		shares[i] = at * at * (3 - 2 * at);
+	}
+	return shares;
+}();
+/** The blocks before the ear filters give their first samples. */
+constexpr uint32_t kEarWait = (kEarDelay + kAudioBlock - 1) / kAudioBlock;
+
 /** The changes that the JavaScript thread may leave at once before the list's room grows. */
 constexpr size_t kChangesRoom = 256;
 
@@ -47,7 +71,6 @@ AudioMixer::AudioMixer(uint32_t sample_rate)
 	: sample_rate_(sample_rate), limiter_(static_cast<float>(sample_rate)) {
 	changes_.reserve(kChangesRoom);
 	taken_.reserve(kChangesRoom);
-	for (Voice& voice : voices_) voice.panner = MakeEqualPowerPanner();
 	master_step_ = static_cast<float>(1 - std::exp(-1 / (sample_rate * kMuteTime)));
 	voice_frames_ = n3d_sound_max_frames();
 	n3d_sound_setup(kSoundVoices, static_cast<float>(sample_rate));
@@ -148,6 +171,12 @@ void AudioMixer::SetMuted(bool muted) {
 	Push(MuteCommand{muted});
 }
 
+void AudioMixer::UseEars(std::shared_ptr<const EarModel> ears) {
+	if (ears != nullptr && hrtf_panners_.empty())
+		for (uint32_t v = 0; v < kEarVoices; ++v) hrtf_panners_.push_back(MakeHrtfPanner(ears));
+	Push(PanningCommand{ears != nullptr});
+}
+
 SoundLevel AudioMixer::TakeLevel() {
 	return {
 		level_frames_.exchange(0, std::memory_order_relaxed),
@@ -200,6 +229,7 @@ void AudioMixer::Apply(const SoundSpec& sound) {
 		if (sound.voices[k] < 0) continue;
 		const uint32_t index = static_cast<uint32_t>(sound.voices[k]);
 		StopVoice(index);
+		voices_[index].held = true;
 		voices_[index].positional = sound.positional;
 	}
 }
@@ -238,11 +268,24 @@ void AudioMixer::Apply(const MuteCommand& command) {
 	if (frame_ == 0) master_ = master_target_;
 }
 
+void AudioMixer::Apply(const PanningCommand& command) {
+	if (std::exchange(hrtf_, command.hrtf) == command.hrtf) return;
+	// Every voice starts anew in the other way of panning, as in the browser.
+	for (Voice& voice : voices_) {
+		voice.ears = nullptr;
+		voice.pans = false;
+		voice.past = {};
+	}
+}
+
 void AudioMixer::StopVoice(uint32_t index) {
 	Voice& voice = voices_[index];
 	voice.source.Stop();
 	voice.filter.Reset();
-	voice.panner->Reset();
+	voice.filter_tail = voice.panner_tail = {};
+	voice.ears = nullptr;
+	voice.past = {};
+	voice.held = voice.pans = false;
 	EndShot(index);
 }
 
@@ -253,23 +296,133 @@ void AudioMixer::EndShot(uint32_t index) {
 	voice.play = 0;
 }
 
+void AudioMixer::PlanVoice(uint32_t index) {
+	Voice& voice = voices_[index];
+	voice.panned = voice.pans;
+	voice.plays = voice.held && voice.source.active();
+	voice.filters = voice.held &&
+		voice.filter_tail.Works(
+			voice.plays && !voice.source.waits(frame_), frame_, voice.filter.tail());
+	// A panner at rest keeps the place of the voice's last sound until the next one starts.
+	const uint32_t tail = voice.ears != nullptr ? voice.ears->tail()
+						  : hrtf_			? kEarDelay
+											: 0;
+	voice.pans = voice.held && voice.positional &&
+		voice.panner_tail.Works(voice.filters, frame_, tail);
+	voice.loudness = n3d_sound_gains()[index * voice_frames_ + kAudioBlock - 1];
+}
+
+AudioPanner* AudioMixer::FreeEars(bool sounds) {
+	for (const auto& ears : hrtf_panners_) {
+		const auto user = std::find_if(voices_.begin(), voices_.end(), [&](const Voice& voice) {
+			return voice.ears == ears.get();
+		});
+		if (user == voices_.end()) return ears.get();
+		// A voice that rests keeps its ear filters only until a voice that sounds needs them.
+		if (!sounds || user->pans) continue;
+		user->ears = nullptr;
+		return ears.get();
+	}
+	return nullptr;
+}
+
+void AudioMixer::GiveEars() {
+	std::array<Voice*, kSoundVoices> waiting;
+	size_t waits = 0;
+	size_t leaving = 0;
+	for (Voice& voice : voices_) {
+		if (voice.ears != nullptr && voice.gives_up) {
+			if (voice.pans && voice.ear_blend > 0) ++leaving;
+			else voice.ears = nullptr;
+		}
+		if (voice.pans && voice.ears == nullptr) waiting[waits++] = &voice;
+	}
+	// Voices that are as loud as each other keep their order.
+	std::sort(waiting.begin(), waiting.begin() + waits, [](const Voice* a, const Voice* b) {
+		return a->loudness != b->loudness ? a->loudness > b->loudness : a < b;
+	});
+	size_t given = 0;
+	for (; given < waits; ++given) {
+		Voice& voice = *waiting[given];
+		AudioPanner* ears = FreeEars(voice.loudness > 0);
+		if (ears == nullptr) break;
+		ears->Reset();
+		voice.ears = ears;
+		voice.gives_up = false;
+		// A voice that already sounds fades over, once the ear filters have their first sound.
+		voice.ear_blend = voice.panned ? 0 : kEarBlend;
+		voice.ear_wait = voice.panned ? kEarWait : 0;
+	}
+	// The voices that give up their ear filters already make room for the first ones that wait.
+	for (size_t w = given + leaving; w < waits; ++w) {
+		Voice* quietest = nullptr;
+		for (Voice& voice : voices_)
+			if (voice.ears != nullptr && !voice.gives_up &&
+				(quietest == nullptr || voice.loudness < quietest->loudness))
+				quietest = &voice;
+		if (quietest == nullptr || waiting[w]->loudness <= kLouder * quietest->loudness) return;
+		quietest->gives_up = true;
+	}
+}
+
+void AudioMixer::Pan(
+	Voice* voice, const AudioPlace& place, const AudioBlock& block, AudioBlock* mix) {
+	const uint32_t channels = voice->channels;
+	if (!hrtf_) {
+		plain_panner_->Add(place, channels, block, mix);
+		return;
+	}
+	AudioBlock late{};
+	for (uint32_t c = 0; c < channels; ++c) {
+		auto& past = voice->past[c];
+		static_assert(std::tuple_size_v<std::decay_t<decltype(past)>> % kAudioBlock == 0);
+		std::copy(block[c].begin(), block[c].end(), past.begin() + voice->past_at);
+		for (uint32_t i = 0; i < kAudioBlock; ++i)
+			late[c][i] = past[(voice->past_at + past.size() - kEarDelay + i) % past.size()];
+	}
+	voice->past_at = (voice->past_at + kAudioBlock) % voice->past[0].size();
+	if (voice->ears == nullptr) {
+		plain_panner_->Add(place, channels, late, mix);
+		return;
+	}
+	if (voice->ear_blend == kEarBlend && !voice->gives_up) {
+		voice->ears->Add(place, channels, block, mix);
+		return;
+	}
+	AudioBlock plain{};
+	AudioBlock ears{};
+	plain_panner_->Add(place, channels, late, &plain);
+	voice->ears->Add(place, channels, block, &ears);
+	int32_t step = 0;
+	if (voice->gives_up) step = voice->ear_blend > 0 ? -1 : 0;
+	else if (voice->ear_wait > 0) --voice->ear_wait;
+	else step = 1;
+	for (size_t ear = 0; ear < 2; ++ear) {
+		const float* share = kEarShares.data() + voice->ear_blend;
+		for (uint32_t i = 0; i < kAudioBlock; ++i, share += step)
+			(*mix)[ear][i] += std::lerp(plain[ear][i], ears[ear][i], *share);
+	}
+	voice->ear_blend += step * static_cast<int32_t>(kAudioBlock);
+}
+
 void AudioMixer::RenderVoice(uint32_t index, AudioBlock* mix) {
 	Voice& voice = voices_[index];
-	const bool plays = voice.source.active();
-	if (!plays && voice.filter.silent()) return;
+	if (!voice.plays && !voice.filters && !voice.pans) return;
 	const float* values = n3d_sound_columns() + index * kVoiceValues * voice_frames_;
 	const auto value = [values, this](VoiceValue which) { return values[which * voice_frames_]; };
-	if (plays) voice.channels = voice.source.channels();
+	if (voice.plays) voice.channels = voice.source.channels();
 	const uint32_t channels = voice.channels;
 	AudioBlock block;
 	voice.source.Render(value(kRate), frame_, &block);
-	if (plays && !voice.source.active()) EndShot(index);
-	voice.filter.Process(value(kCutoff), sample_rate_, channels, &block);
-	const float* gains = n3d_sound_gains() + index * voice_frames_;
-	for (uint32_t c = 0; c < channels; ++c)
-		for (uint32_t i = 0; i < kAudioBlock; ++i) block[c][i] *= gains[i];
+	if (voice.plays && !voice.source.active()) EndShot(index);
+	if (voice.filters) {
+		voice.filter.Process(value(kCutoff), sample_rate_, channels, &block);
+		const float* gains = n3d_sound_gains() + index * voice_frames_;
+		for (uint32_t c = 0; c < channels; ++c)
+			for (uint32_t i = 0; i < kAudioBlock; ++i) block[c][i] *= gains[i];
+	}
 	if (voice.positional) {
-		voice.panner->Add({value(kX), value(kY), value(kZ)}, channels, block, mix);
+		if (voice.pans) Pan(&voice, {value(kX), value(kY), value(kZ)}, block, mix);
 		return;
 	}
 	const auto& right = block[channels == 1 ? 0 : 1];
@@ -285,6 +438,8 @@ void AudioMixer::RenderBlock() {
 	// Before the first copy of a table the Rust code has nothing to read, and no voice sounds.
 	if (table_ready_) {
 		if ((n3d_sound_render(kAudioBlock) & kStopped) != 0) stopped_ = true;
+		for (uint32_t v = 0; v < kSoundVoices; ++v) PlanVoice(v);
+		if (hrtf_) GiveEars();
 		for (uint32_t v = 0; v < kSoundVoices; ++v) RenderVoice(v, &mix);
 	}
 	for (uint32_t i = 0; i < kAudioBlock; ++i) {

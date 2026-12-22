@@ -438,6 +438,15 @@ async function runSoundHookTests(host, waitFor) {
 		`the sound of the clip runs from ${clip.start} to ${clip.end}`,
 	);
 
+	// The ear filters come from a thread of their own, while sounds play on.
+	check(audio.stats().hrtf === false, 'a new output already uses the ear filters');
+	audio.panning(true);
+	await waitFor(() => step() && audio.stats().hrtf, 'the ear filters');
+	audio.panning(false);
+	check(step() && !audio.stats().hrtf, 'the ear filters stayed after the plain panning came back');
+	audio.panning(true);
+	check(audio.stats().hrtf, 'the ear filters did not come back at once');
+
 	expectThrow(() => audio.add(1, 0, 0, 1, false, 0, 0, false, [32]), Error, 'voice');
 	audio.add(1, 0, 0, 1, false, 0, 0, false, [0]);
 	expectThrow(() => audio.loop(0, 99, 0, 1, 0), Error, 'does not exist');

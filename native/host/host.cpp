@@ -2368,6 +2368,7 @@ bool Host::StartMainLoop(std::string* error) {
 			if (event == LifecycleEvent::Closing) {
 				hold = loop->host().HoldForSave();
 				loop->host().leaving_.store(true, std::memory_order_release);
+				loop->host().sound().StopEarMaking();
 			}
 			loop->host().PostInOrder(loop, [weak_loop, event, hold = std::move(hold)]() {
 				if (std::shared_ptr<EventLoop> target = weak_loop.lock())
@@ -2428,6 +2429,7 @@ bool Host::StartMainLoop(std::string* error) {
 
 void Host::Leave(bool closes) {
 	if (closes) closes_.store(true);
+	sound_.StopEarMaking();
 	if (!leaving_.exchange(true)) CloseStep("the script to save");
 }
 

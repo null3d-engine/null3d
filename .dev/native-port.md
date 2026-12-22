@@ -313,7 +313,9 @@ archive, each platform archive and the committed BSD-3-Clause licence text in
 `target/native-dawn`. The macOS host links the static `libwebgpu_dawn.a` with Metal and its
 supporting frameworks; the Android host links the shared `libwebgpu_dawn.so`. The Android package
 build writes `DAWN-NOTICES.txt` and `dawn-build-manifest.json` from that provenance and packages
-both as app assets beside the library.
+both as app assets beside the library. `SOUND-NOTICES.txt` goes with them. It holds the licences
+of the Chromium code that the sound mixer follows and of the ear measurements in it
+(`native/third_party/chromium-audio`).
 
 ```sh
 rustup target add aarch64-linux-android
@@ -933,8 +935,34 @@ Each service is one part of the host interface:
   app mutes the sound through `NativeHost.setSoundMuted`, for its own button or when another app
   takes the audio focus.
 
-  The HRTF way of panning is open: the mixer takes another ear model in place of the plain
-  one, but nobody has chosen between Chrome's ear measurements and a library.
+  The High and Ultra presets place each sound around the head with Chrome's ear model
+  ([D-499](decisions/D-499-chromes-ear-model-in-native-apps.md)). `hrtf_panner.cpp` holds it:
+  Chrome's ear measurements, its delays and its way of fading from one direction to the next. The
+  host makes the filters on a thread of its own at the app's first sound with a place, which takes
+  about a tenth of a second on a Mac. Until then, sounds pan by equal power. A sound that plays at
+  the change has one gap of 5.3 ms, because the filters need that long to give their first samples.
+  Chrome has the same gap. The filters take 8.0 MB of memory and the panners 0.3 MB. An app on a
+  lighter preset, or with no sound from a place, never makes them. Once made, they stay when the app
+  changes to a lighter preset, so a change back needs no new filters.
+
+  The model goes to the 16 loudest of the sounds from places. All 32 voices at once would take 18%
+  of a core on a Galaxy Tab A9 Plus, and the limit is 10%. The others pan by equal power, so a game
+  with more than 16 such sounds differs from the web for its quietest ones. The mixer ranks the
+  voices in each block by their volume after distance, not by what the file holds, so a quiet file
+  counts as its volume says. A voice takes the place of another only when it is 3 dB louder, so two
+  sounds that are about as loud do not take turns. It waits until the filters give their first
+  samples, and then changes over in 8 ms. In that time noise dips by about 1 dB and a high tone by
+  up to 2.4 dB. The two ways also differ in level and colour: wind alone by up to 4.8 dB, a tone of
+  8 kHz by 12 dB. While the model is in use, every voice that pans by equal power sounds as late as
+  the filters do, about 6 ms, so the two ways line up.
+
+  Phones start on Low and tablets on Medium. A first-run calibration
+  ([D-489](decisions/D-489-calibration-at-first-run.md)) can raise a strong device to High, and the
+  player or the game can choose High or Ultra; a weaker device stays at its lighter preset, so it
+  never makes the filters.
+
+  A voice at rest keeps the place of its last sound, and its next sound fades from there. Chrome
+  decides by a filter's computed tail when a voice rests, so `audio_nodes.h` computes the same tail.
 - **Lifecycle.** A pause stops the clock. A canvas used during a pause draws into an offscreen
   texture so a running frame finishes, and reconfigures the window surface when the app resumes. The
   core keeps its memory. The window and its graphics surface stay through a pause, because Android
@@ -2215,28 +2243,37 @@ Sound has no picture, so it has three checks of its own:
   of 20 ms, the level of each channel must agree within 1 dB wherever either sound is above -60 dB.
   One decibel is about the smallest change that a listener hears. The scene drives the limiter, and
   it leaves a replaced shot and a loop that ends alone, so no louder voice hides a fault there. Each
-  voice missing in turn, swapped channels and a sound 100 ms late must each fail. Test both panning
-  modes. Chrome's HRTF mode uses its own ear measurements, and its limiter has its own curve, so the
-  native mixer must copy both to pass. The plain mode passes with `bun run test:native-sound`: no
-  block of 1,068 is over 0.02 dB from Chrome 156. `tests/native/sound-reference.json` keeps Chrome's
-  levels. The same command holds the panner to Chrome's from 299 places, with one channel and with
-  two. They go around the listener, straight above and below, a hair beside both, and through the top.
-  Chrome plays a sound almost straight above or below in the middle, so a rounding error in its place
-  must not send it to one ear. On a Mac, the native panner must give Chrome's values bit for bit.
+  voice missing in turn, swapped channels and a sound 100 ms late must each fail, and so must the
+  other way of panning. `bun run test:native-sound` checks both ways. With plain panning, no block of
+  1,068 is over 0.02 dB from Chrome 156. With the ear filters, no block of 1,083 is over 0.49 dB.
+  The largest differences come where one shot replaces another, for a reason that is not known.
+  Elsewhere the two agree within 0.03 dB. `tests/native/sound-reference.json` keeps Chrome's levels.
+  The same command holds the panner to Chrome's from 299 places, with one channel and with two.
+  They go around the listener, straight above and below, a hair beside both, and through the top.
+  Chrome plays a sound almost straight above or below in the middle, so a rounding error in its
+  place must not send it to one ear. On a Mac, the native panner must give Chrome's values bit for
+  bit.
+  The ear filters are held to Chrome's from 70 directions: each of 7 octaves in each ear must
+  agree within 0.5 dB, and the worst differs by 0.02 dB. Swapped ears and filters of a neighbouring
+  direction must fail.
   The scripted scene and the mixed scene also run on the library that a phone gets.
   `tests/native/sound-android.ts` records every call of both on the computer, and a program on the
-  device replays them. Both pass on an Android 16 emulator, with the same 0.02 dB. The panner's 299
-  places run on the computer alone.
+  device replays them. The plain replay passed on an Android 16 emulator, with the same 0.02 dB.
+  The ear-filter replay has not run on a device yet. The panner's 299 places and the ear filters'
+  70 directions run on the computer alone.
 - **The phone.** The app plays the scene for 60 seconds. The audio callback must take samples that
   are not silent, with no underrun after the first second. A person listens to it on one phone.
   `SoundActivity` of the live app plays the mixed sound's scene again and again, over rain from an MP3
-  file that the phone decodes, and logs once a second what the callback took.
+  file that the phone decodes, and logs once a second what the callback took. The test sketch gives
+  the sound the ear filters, whatever preset the phone draws at. The ear filters must be in use
+  after the first 5 seconds.
   `tests/native/sound-phone.ts` runs it on a connected device or a cloud phone. It passes when the
   output runs in all 60 readings and takes 60 seconds of samples within 1%. At most a tenth of a
   second's samples may be under -60 dB, and no underrun may come after the first reading. The sound
   add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays every
   sound at level zero, which the check must refuse for silence alone. One added underrun, a missing
-  second, a stopped output, a silent second and a file that did not load must each fail too.
+  second, a stopped output, a silent second, an equal-power reading after the first 5 seconds and a
+  file that did not load must each fail too. One run of the finished app at High on a phone is open.
 
 The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
 Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
@@ -2341,7 +2378,6 @@ A desktop host adds a window, a mouse and a keyboard.
 | A helper thread or inline work for the web build's workers | A1 |
 | Native UI components and the HTML UI path: messages, label binding and touch ownership | A2 |
 | How a developer's WebAssembly packages run | A3 |
-| The ear model for 3D sound. Use a third-party library if a study finds one that is better than Chrome's model, and copy Chrome's model if not. The study compares sound, phone speed, size, licence and how close the app stays to the web build | A3 |
 | `OffscreenCanvas` drawing in a sketch | A3 |
 | The final names of the commands, and who owns which file in `android/` | A4 |
 | The download size that an app may add, and which Dawn parts to drop | A5 |
@@ -2364,4 +2400,4 @@ A desktop host adds a window, a mouse and a keyboard.
   their workarounds until a device run shows that one is not needed.
 - **App size.** Dawn is about 16 MB and JavaScriptCore 10 or 20 MB by its build, for each
   processor type and before compression. A0 records the size of the app.
-- **Licences.** Dawn, JavaScriptCore and the bundled shaders need their notices in every app.
+- **Licences.** Dawn, JavaScriptCore, the sound mixer and the bundled shaders need their notices in every app.

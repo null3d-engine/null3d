@@ -4,8 +4,10 @@
 
 #include "audio_decode.h"
 #include "audio_mixer.h"
+#include "hrtf_panner.h"
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -16,6 +18,13 @@ namespace {
 
 std::unique_ptr<AudioMixer> mixer;
 std::string problem;
+
+/** The ear filters, made once. */
+const std::shared_ptr<const EarModel>& Ears() {
+	static const std::atomic<bool> never{false};
+	static const std::shared_ptr<const EarModel> ears = MakeEarModel(never);
+	return ears;
+}
 
 } // namespace
 
@@ -103,6 +112,28 @@ void sound_test_pan(const float* place, const float* levels, uint32_t channels, 
 	MakeEqualPowerPanner()->Add({place[0], place[1], place[2]}, channels, block, &mix);
 	ears[0] = mix[0].back();
 	ears[1] = mix[1].back();
+}
+
+/**
+ * Filters a click from a place as each ear hears it, and writes `blocks` blocks of the left ear and
+ * then of the right one.
+ */
+void sound_test_ears(const float* place, float* heard, uint32_t blocks) {
+	const std::unique_ptr<AudioPanner> panner = MakeHrtfPanner(Ears());
+	for (uint32_t b = 0; b < blocks; ++b) {
+		AudioBlock block{};
+		if (b == 0) block[0][0] = 1;
+		AudioBlock mix{};
+		panner->Add({place[0], place[1], place[2]}, 1, block, &mix);
+		for (uint32_t ear = 0; ear < 2; ++ear)
+			std::copy(
+				mix[ear].begin(), mix[ear].end(), heard + (ear * blocks + b) * size_t{kAudioBlock});
+	}
+}
+
+/** Pans the mixer's sounds by the ear filters, or by equal power. */
+void sound_test_panning(bool hrtf) {
+	mixer->UseEars(hrtf ? Ears() : nullptr);
 }
 
 /** Takes a table's layout as ten whole numbers, in the order of the add-on's layout. */

@@ -354,6 +354,7 @@ impl Mixer {
         self.quantum = 0;
         self.gains.fill(0.0);
         self.values.fill(0.0);
+        self.held.fill(0.0);
         // Every run is written again at the first render.
         self.column_frames.fill(0);
     }

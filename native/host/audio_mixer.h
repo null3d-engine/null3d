@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_nodes.h"
+#include "hrtf_panner.h"
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -29,6 +30,18 @@ struct SoundTableLayout {
 
 /** The voices that one app plays at once. */
 inline constexpr uint32_t kSoundVoices = 32;
+
+/**
+ * The voices that go through the ear filters at once, the loudest ones. All voices at once would cost
+ * a cheap phone too much of a processor, so the others pan by equal power.
+ */
+inline constexpr uint32_t kEarVoices = 16;
+
+/**
+ * The samples after which a sound comes out of the ear filters at the ear that hears it best. The
+ * filters work on half of a transform at a time, and the way to the nearer ear takes 35 to 50 samples.
+ */
+inline constexpr uint32_t kEarDelay = 296;
 
 /** One sound of the sketch, with the numbers that the sound add-on's Rust code takes. */
 struct SoundSpec {
@@ -98,6 +111,12 @@ public:
 	/** Fades a voice's shot out quickly. Returns false when none plays there. */
 	bool FadeShot(uint32_t voice);
 
+	/**
+	 * Pans each sound from a place through the filters of `ears`, or by equal power where that is null.
+	 * Every call with filters brings the same ones.
+	 */
+	void UseEars(std::shared_ptr<const EarModel> ears);
+
 	/** Fades every sound out, or back in. Before the first block it takes effect at once. */
 	void SetMuted(bool muted);
 
@@ -137,11 +156,16 @@ private:
 	struct MuteCommand {
 		bool muted;
 	};
+	struct PanningCommand {
+		bool hrtf;
+	};
 	using Command = std::variant<
 		UseTableCommand, SoundSpec, RemoveCommand, FreeCommand, LoopCommand, ShotCommand,
-		FadeCommand, MuteCommand>;
+		FadeCommand, MuteCommand, PanningCommand>;
 
 	struct Voice {
+		/** True while a sound holds the voice. */
+		bool held = false;
 		bool positional = false;
 		/** The channels of the voice's last clip, whose end may still sound in the filter. */
 		uint32_t channels = 1;
@@ -149,7 +173,29 @@ private:
 		uint32_t play = 0;
 		ClipSource source;
 		LowPass filter;
-		std::unique_ptr<AudioPanner> panner;
+		Tail filter_tail;
+		Tail panner_tail;
+		/** What works in this block, and whether the panner worked in the one before. */
+		bool plays = false;
+		bool filters = false;
+		bool pans = false;
+		bool panned = false;
+		/** How loud the voice is after its distance and volume, and before it is panned. */
+		float loudness = 0;
+		/** The ear filters that the voice goes through, or none where it pans by equal power. */
+		AudioPanner* ears = nullptr;
+		/** True once the voice gives its ear filters to a louder one, until they have faded out. */
+		bool gives_up = false;
+		/** How far the voice has gone over to its ear filters, in samples of the blend, and the blocks
+		 * before that rises. */
+		uint32_t ear_blend = 0;
+		uint32_t ear_wait = 0;
+		/**
+		 * The voice's last samples in each channel. Beside the ear filters, a voice pans by equal power
+		 * as late as they answer, so the two sound together while it changes from one to the other.
+		 */
+		std::array<std::array<float, 512>, 2> past{};
+		uint32_t past_at = 0;
 	};
 
 	explicit AudioMixer(uint32_t sample_rate);
@@ -165,10 +211,15 @@ private:
 	void Apply(const ShotCommand& command);
 	void Apply(const FadeCommand& command);
 	void Apply(const MuteCommand& command);
+	void Apply(const PanningCommand& command);
 	void StopVoice(uint32_t index);
 	void EndShot(uint32_t index);
 	void RenderBlock();
+	void PlanVoice(uint32_t index);
+	void GiveEars();
+	AudioPanner* FreeEars(bool sounds);
 	void RenderVoice(uint32_t index, AudioBlock* mix);
+	void Pan(Voice* voice, const AudioPlace& place, const AudioBlock& block, AudioBlock* mix);
 	void Measure(const AudioBlock& block);
 
 	const uint32_t sample_rate_;
@@ -177,6 +228,11 @@ private:
 	std::vector<std::unique_ptr<const AudioClip>> clips_;
 	std::array<uint32_t, kSoundVoices> started_{};
 	uint32_t table_length_ = 0;
+
+	// The panners, which the JavaScript thread makes before it tells the audio thread to use them. One
+	// that pans by equal power holds no sound, so all voices share it.
+	const std::unique_ptr<AudioPanner> plain_panner_ = MakeEqualPowerPanner();
+	std::vector<std::unique_ptr<AudioPanner>> hrtf_panners_;
 
 	// What the JavaScript thread leaves for the audio thread, under the lock.
 	std::mutex changes_mutex_;
@@ -191,6 +247,7 @@ private:
 	std::vector<Command> taken_;
 	float* table_ = nullptr;
 	bool table_ready_ = false;
+	bool hrtf_ = false;
 	uint32_t voice_frames_ = 0;
 	std::array<Voice, kSoundVoices> voices_;
 	Limiter limiter_;

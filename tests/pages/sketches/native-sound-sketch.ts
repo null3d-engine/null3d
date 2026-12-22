@@ -15,6 +15,7 @@ import { nativeAudio } from '@null3d/engine/host/services/audio';
 import { createSound, type Sound, type SoundListener } from '@null3d/sound';
 import {
 	FIRST_SOUNDS_END,
+	PRESETS,
 	SCENE_RATE,
 	SCENE_STEP,
 	SCENE_STEPS,
@@ -46,9 +47,13 @@ export default defineSketch((ctx) => {
 	});
 	scene.setActiveCamera(camera);
 
+	// The sound takes the ear filters, which cost a phone the most, whatever preset the phone draws at.
+	const heard = Object.create(ctx, {
+		quality: { value: { preset: PRESETS.hrtf, onChange: () => () => {} } },
+	}) as typeof ctx;
 	let sound: Sound;
 	const make = (listener: SoundListener): Sound => {
-		sound = createSound(ctx, { listener });
+		sound = createSound(heard, { listener });
 		sound.loop({
 			file: `${FOLDER}rain.mp3`,
 			positional: false,

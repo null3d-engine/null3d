@@ -44,6 +44,15 @@ const LONGEST_WAIT = 300;
 /** The lines that the evidence keeps. */
 const NOTES = /NULL3D_SOUND|null3D sound:|FATAL EXCEPTION|\[error\]/;
 
+/** The seconds in which a phone may still make the ear filters, from the first sound on. */
+const FILTER_SECONDS = 5;
+
+/** What shows that a run of the ear filters played without them. */
+function filterProblems(readings: readonly Reading[]): string[] {
+	const plain = readings.filter((reading) => reading.second > FILTER_SECONDS && !reading.hrtf);
+	return plain.length === 0 ? [] : [`${plain.length} readings ran without the ear filters`];
+}
+
 /** Requires that the rules refuse a good run once each fault is added to it. */
 function checkRules(readings: readonly Reading[], log: string): string[] {
 	const middle = SECONDS / 2;
@@ -56,11 +65,13 @@ function checkRules(readings: readonly Reading[], log: string): string[] {
 		['a missing second', readings.filter((_, i) => i !== middle)],
 		['a stopped output', later((reading) => ({ ...reading, running: false }), true)],
 		['a silent second', later((reading) => ({ ...reading, silentFrames: reading.frames }), true)],
+		['equal-power panning', later((reading) => ({ ...reading, hrtf: false }), true)],
 		['a file that did not load', readings, 'null3D sound: bird.wav did not load'],
 	];
 	return faults.map(([name, changed, line = '']) => {
 		const { silence, rest } = problemsOf(changed, `${log}\n${line}`);
-		if (silence.length + rest.length === 0) throw new Error(`the check passes with ${name}`);
+		if (silence.length + rest.length + filterProblems(changed).length === 0)
+			throw new Error(`the check passes with ${name}`);
 		return name;
 	});
 }
@@ -182,8 +193,12 @@ if (mode === 'files') {
 	const readings = readingsOf(log);
 	const { silence, rest } = problemsOf(readings, log);
 	const problems = silent
-		? [...rest, ...(silence.length === SECONDS ? [] : ['the silent control has sound'])]
-		: [...rest, ...silence];
+		? [
+				...rest,
+				...filterProblems(readings),
+				...(silence.length === SECONDS ? [] : ['the silent control has sound']),
+			]
+		: [...rest, ...filterProblems(readings), ...silence];
 	const refused = problems.length === 0 && !silent ? checkRules(readings, log) : [];
 	const most = Math.max(...readings.map((one) => one.silentFrames / one.frames));
 	console.log(

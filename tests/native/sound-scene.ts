@@ -161,8 +161,12 @@ export class SceneClock {
 	}
 }
 
+/** The scene's quality preset for each way of panning: by equal power, and by the ear filters. */
+export const PRESETS = { plain: 'medium', hrtf: 'high' } as const;
+export type ScenePanning = keyof typeof PRESETS;
+
 /** What a sketch's context holds that the add-on reads, and the way to its page messages. */
-export function sceneContext() {
+export function sceneContext(panning: ScenePanning) {
 	const handlers = new Set<(type: string, data: unknown) => void>();
 	const time = { now: 0 };
 	const context = {
@@ -173,7 +177,7 @@ export function sceneContext() {
 				return () => handlers.delete(handler);
 			},
 		},
-		quality: { preset: 'medium', onChange: () => () => {} },
+		quality: { preset: PRESETS[panning], onChange: () => () => {} },
 	} as unknown as SketchContext;
 	return {
 		context,
@@ -300,7 +304,12 @@ export class SoundScene {
 /** The samples in one block of the comparison, and the level under which a block counts as silent. */
 export const LEVEL_BLOCK = SCENE_RATE * 0.02;
 export const SILENT_LEVEL = -60;
-/** How far two levels of one block may lie apart, in decibels. */
+/**
+ * How far two levels of one block may lie apart, in decibels. The ear filters come nearest to it where
+ * one shot replaces another. There, Chrome's panner sometimes works one block more than the rule for a
+ * resting voice gives, and the new shot's first fade starts from a slightly other place. Why Chrome
+ * does so is not known.
+ */
 export const MOST_APART = 1;
 
 /** The level in decibels of each block of stereo samples, left then right for each block. */

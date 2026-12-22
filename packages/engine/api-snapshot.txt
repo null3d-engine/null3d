@@ -3714,6 +3714,7 @@ export interface NativeAudioHooks {
 	fade(voice: number): boolean;
 	free(voice: number): void;
 	loop(voice: number, clip: number, start: number, end: number, offset: number): void;
+	panning(hrtf: boolean): void;
 	remove(id: number): void;
 	shot(voice: number, clip: number, start: number, end: number, delay: number): void;
 	start(): void;
@@ -4827,6 +4828,7 @@ interface NativeAudioClip {
 
 interface NativeAudioStats {
 	readonly frames: number;
+	readonly hrtf: boolean;
 	readonly peak: number;
 	readonly running: boolean;
 	readonly silentFrames: number;

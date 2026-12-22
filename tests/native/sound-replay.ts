@@ -178,6 +178,10 @@ export function recordMixer(mixer: Mixer, calls: Calls): Mixer {
 			const found = mixer.render(frames);
 			return answered(found, found.runs);
 		},
+		panning(hrtf) {
+			calls.whole(12, hrtf ? 1 : 0);
+			mixer.panning(hrtf);
+		},
 		level: () => mixer.level(),
 		stop() {
 			calls.whole(11);

@@ -10,8 +10,8 @@
 // name or a mail address, which a game can hold on purpose.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { ANDROID_TARGETS, buildNative, ndkTools, parseAndroidAbi, run } from '../build-native';
 import { storeFilterProblems } from '../lib/android-store';
 import { checkJscExports, verifyJscBuild } from '../lib/jsc-build';
@@ -30,6 +30,7 @@ import {
 import { buildNativeDecoders } from '../lib/native-decoders';
 import { buildNativeReplay } from '../lib/native-replay';
 import { refreshScene, SCENE_RECORD, STAGED_SCENE, sceneFiles } from '../lib/native-scene';
+import { SOUND_NOTICES } from '../lib/native-sound';
 import { refusePrivateData } from '../lib/private-data';
 import { checkNoMachineFolders, rustMachine } from '../lib/rust-remap';
 
@@ -126,6 +127,7 @@ for (const setting of [
 }
 const dawnNoticesDir = join(androidDawnOutputDir(ABI), 'notices');
 const dawnNotices = writeDawnNotices('android', dawn, dawnNoticesDir, ABI);
+copyFileSync(SOUND_NOTICES, join(dawnNoticesDir, basename(SOUND_NOTICES)));
 const cxxShared = androidCxxShared(ABI);
 if (hashBytes(readFileSync(cxxShared.path)) !== cxxShared.sha256) {
 	throw new Error(
@@ -219,6 +221,7 @@ for (const name of REQUIRED_LIBRARIES) {
 const noticeChecks: [string, string][] = [
 	['assets/DAWN-NOTICES.txt', dawnNotices.notice],
 	['assets/dawn-build-manifest.json', dawnNotices.manifest],
+	[`assets/${basename(SOUND_NOTICES)}`, SOUND_NOTICES],
 ];
 function checkZipEntry(
 	label: string,

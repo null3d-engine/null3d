@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SoundSpec, TableLayout } from '../../packages/sound/src/protocol.ts';
 import { buildNative, run } from '../../tools/build-native.ts';
+import { EAR_FILE_FLAG, MIXER_SOURCES } from '../../tools/lib/native-sound.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-sound');
@@ -40,6 +41,8 @@ const MIXER = {
 	sound_test_cut_frame: { args: [pointer, u64, u64, u32, pointer, u64], returns: u64 },
 	sound_test_decode: { args: [pointer, u64, u32, u32, pointer, u64], returns: u64 },
 	sound_test_pan: { args: [pointer, pointer, u32, pointer], returns: none },
+	sound_test_ears: { args: [pointer, pointer, u32], returns: none },
+	sound_test_panning: { args: [bool], returns: none },
 	sound_test_table: { args: [pointer], returns: bool },
 	sound_test_copy: { args: [pointer, u64], returns: bool },
 	sound_test_add: {
@@ -80,6 +83,8 @@ export const KINDS = { loop: 0, group: 1, shot: 2 } as const;
 export const MP3_DELAY = 529;
 /** The most samples of one channel that a test file decodes to. */
 const RATE_ROOM = 1 << 20;
+/** The samples in one block of the mixer. */
+const BLOCK = 128;
 /** The most voices and the values of each voice besides its gain. */
 export const VOICES = 32;
 export const VALUES = 5;
@@ -257,6 +262,17 @@ export class NativeMixer {
 		);
 		return [...ears];
 	}
+	/** What each ear hears in `blocks` blocks of a click from a place, through the ear filters. */
+	ears(place: readonly number[], blocks: number): [Float32Array, Float32Array] {
+		const frames = blocks * BLOCK;
+		const heard = new Float32Array(2 * frames);
+		this.calls.sound_test_ears(ptr(Float32Array.from(place)), ptr(heard), blocks);
+		return [heard.subarray(0, frames), heard.subarray(frames)];
+	}
+	/** Pans by the ear filters, or by equal power. */
+	panning(hrtf: boolean): void {
+		this.calls.sound_test_panning(hrtf);
+	}
 	useTable(at: TableLayout): boolean {
 		const slots = Uint32Array.of(
 			at.capacity,
@@ -331,6 +347,7 @@ export type Mixer = Omit<
 	| 'silentMp3Frame'
 	| 'cutSilentMp3Frame'
 	| 'pan'
+	| 'ears'
 	| 'mute'
 >;
 
@@ -344,11 +361,9 @@ export async function nativeSound() {
 	await run([
 		library.cxx,
 		...['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-shared', '-fPIC'],
-		'-Inative/host',
+		...['-Inative/host', EAR_FILE_FLAG],
 		'tests/native/sound.cpp',
-		'native/host/audio_mixer.cpp',
-		'native/host/audio_nodes.cpp',
-		'native/host/audio_decode.cpp',
+		...MIXER_SOURCES,
 		library.path,
 		`-Wl,-rpath,${dirname(library.path)}`,
 		...['-o', path],

@@ -44,7 +44,10 @@ export class NativePlayer {
 	/** True once the host's output is open, and false for good where the host could not open it. */
 	private works: boolean | undefined;
 	private copyFrame = 0;
-	private saidPanning = false;
+	/** True while the quality preset asks for the ear filters. */
+	private wantsHrtf = false;
+	/** True once the app has had a sound that comes from a place. */
+	private places = false;
 
 	constructor(private readonly audio: NativeAudioHooks) {}
 
@@ -63,7 +66,7 @@ export class NativePlayer {
 				if (!this.open()) return;
 				this.table = new Float32Array(message.buffer, 0, message.layout.length);
 				this.audio.table(message.layout);
-				this.usePanning(message.panning);
+				this.pan(message.panning);
 				if (this.copyFrame === 0) this.copyFrame = requestFrame(this.eachFrame);
 				return;
 			case 'add':
@@ -76,7 +79,7 @@ export class NativePlayer {
 				this.play(message.id, message.slot);
 				return;
 			case 'panning':
-				this.usePanning(message.panning);
+				this.pan(message.panning);
 				return;
 			case 'closed':
 				// The sketch removed each of its sounds first, so every voice is fading already. With no
@@ -87,6 +90,15 @@ export class NativePlayer {
 				this.copyFrame = 0;
 				return;
 		}
+	}
+
+	/**
+	 * Takes the preset's way of panning. The host makes its ear filters at the first call that asks for
+	 * them and keeps them, so an app pays for them only once it has a sound that comes from a place.
+	 */
+	private pan(panning: Panning): void {
+		this.wantsHrtf = panning === 'hrtf';
+		if (this.works && this.places) this.audio.panning(this.wantsHrtf);
 	}
 
 	/** Opens the host's output at the first sound system, and says why when it cannot. */
@@ -101,15 +113,6 @@ export class NativePlayer {
 			}
 		}
 		return this.works;
-	}
-
-	/** Says once that the host pans every sound in the plain way, where the preset asks for HRTF. */
-	private usePanning(panning: Panning): void {
-		if (panning !== 'hrtf' || this.saidPanning) return;
-		this.saidPanning = true;
-		logWarn(
-			'null3D sound: the native host has no HRTF panning yet, so every sound uses equal-power panning.',
-		);
 	}
 
 	private readonly eachFrame = (): void => {
@@ -128,6 +131,10 @@ export class NativePlayer {
 	private add(sound: SoundSpec): void {
 		if (!this.works) return;
 		this.sounds.set(sound.id, sound);
+		if (sound.positional && !this.places) {
+			this.places = true;
+			if (this.wantsHrtf) this.audio.panning(true);
+		}
 		this.audio.add(
 			sound.id,
 			KINDS[sound.kind],

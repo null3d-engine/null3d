@@ -168,6 +168,11 @@ JSValueRef Add(JSContextRef context, SoundCall& call) {
 	return call.Undefined();
 }
 
+JSValueRef Panning(JSContextRef, SoundCall& call) {
+	if (call.Mixer() != nullptr) call.sound().UseHrtf(call.Bool(0));
+	return call.Undefined();
+}
+
 JSValueRef Remove(JSContextRef, SoundCall& call) {
 	const auto id = static_cast<int32_t>(call.Uint(0, "id"));
 	if (AudioMixer* mixer = call.Mixer()) mixer->RemoveSound(id);
@@ -281,11 +286,11 @@ JSValueRef Stats(JSContextRef context, SoundCall& call) {
 		 {"peak", stats.level.peak},
 		 {"underruns", static_cast<double>(stats.underruns)}},
 		call.exception());
-	if (result == nullptr ||
-		!SetJsProperty(
-			context, result, "running", JSValueMakeBoolean(context, stats.running),
-			call.exception()))
-		return call.Undefined();
+	if (result == nullptr) return call.Undefined();
+	for (const auto& [name, value] : {std::pair{"running", stats.running}, {"hrtf", stats.hrtf}})
+		if (!SetJsProperty(
+				context, result, name, JSValueMakeBoolean(context, value), call.exception()))
+			return call.Undefined();
 	return result;
 }
 
@@ -298,6 +303,7 @@ bool InstallSoundHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* except
 		{"start", &SoundHook<&Start>},
 		{"table", &SoundHook<&Table>},
 		{"copy", &SoundHook<&Copy>},
+		{"panning", &SoundHook<&Panning>},
 		{"add", &SoundHook<&Add>},
 		{"remove", &SoundHook<&Remove>},
 		{"free", &SoundHook<&Free>},

@@ -30,8 +30,16 @@ import {
 } from './sound-library.ts';
 import { checkMixer } from './sound-mixer.ts';
 import { nativeRender } from './sound-native.ts';
-import { chromePanner, nativePanner, pannerFaults } from './sound-panner.ts';
-import { blockLevels, compareLevels, MOST_APART, SCENE_RATE, SILENT_VOICE } from './sound-scene.ts';
+import { checkEars, chromeEars, chromePanner, nativePanner, pannerFaults } from './sound-panner.ts';
+import {
+	blockLevels,
+	compareLevels,
+	MOST_APART,
+	PRESETS,
+	SCENE_RATE,
+	type ScenePanning,
+	SILENT_VOICE,
+} from './sound-scene.ts';
 
 const RATE = 48_000;
 const STOPPED = 1;
@@ -187,25 +195,34 @@ export function compareCores(a: SoundCore, b: SoundCore, nudge = false): Compare
 	return result;
 }
 
-/** The level of each block and channel in Chrome's render of the scene, and its panner's values. */
+/**
+ * The level of each block and channel in Chrome's render of the scene with each way of panning, its
+ * plain panner's values, and the levels that its ear filters give a click from each direction.
+ */
 interface Reference {
 	readonly chrome: string;
-	readonly levels: readonly number[];
+	readonly levels: Readonly<Record<ScenePanning, readonly number[]>>;
 	readonly panner: readonly number[];
+	readonly ears: readonly number[];
 }
+/** Both ways of panning. */
+export const PANNINGS = Object.keys(PRESETS) as ScenePanning[];
 const REFERENCE = join(import.meta.dir, 'sound-reference.json');
 
 /** How late the control's sound comes, in seconds. */
 const LATE_BY = 0.1;
 
-/** Renders the scene and the panner's places in Chrome and keeps the results as the reference. */
+/** Renders the scene and the panners' places in Chrome and keeps the results as the reference. */
 async function writeReference(): Promise<void> {
-	const { samples, version } = await chromeRender();
-	const levels = blockLevels(samples).map((level) => Number(level.toFixed(3)));
-	await Bun.write(
-		REFERENCE,
-		`${JSON.stringify({ chrome: version, levels, panner: await chromePanner() } satisfies Reference)}\n`,
-	);
+	let chrome = '';
+	const levelsOf = async (panning: ScenePanning) => {
+		const { samples, version } = await chromeRender(panning);
+		chrome = version;
+		return blockLevels(samples).map((level) => Number(level.toFixed(3)));
+	};
+	const levels = { plain: await levelsOf('plain'), hrtf: await levelsOf('hrtf') };
+	const reference = { chrome, levels, panner: await chromePanner(), ears: await chromeEars() };
+	await Bun.write(REFERENCE, `${JSON.stringify(reference satisfies Reference)}\n`);
 }
 
 /** Reads the levels that Chrome gave. */
@@ -213,7 +230,7 @@ export const readReference = async (): Promise<Reference> => Bun.file(REFERENCE)
 
 /** Compares the native panner with Chrome's at each place, and its control. */
 async function checkPanner({ mixer }: NativeSound): Promise<void> {
-	const { panner } = await readReference();
+	const { panner, ears } = await readReference();
 	const found = nativePanner(mixer);
 	const faults = pannerFaults(panner, found);
 	if (faults.length > 0)
@@ -224,20 +241,22 @@ async function checkPanner({ mixer }: NativeSound): Promise<void> {
 	console.log(
 		`the panner: ${found.length / 2} sounds reach each ear as in Chrome, and swapped ears fail`,
 	);
+	console.log(checkEars(ears, mixer));
 }
 
 /** Compares the native mixer's render of the scene with Chrome's, and its controls. */
-async function checkMixedSound({ mixer }: NativeSound): Promise<void> {
+async function checkMixedSound({ mixer }: NativeSound, panning: ScenePanning): Promise<void> {
 	const reference = await readReference();
-	const { samples, voices } = await nativeRender(mixer);
-	const found = compareLevels(reference.levels, blockLevels(samples));
+	const levels = reference.levels[panning];
+	const { samples, voices } = await nativeRender(mixer, panning);
+	const found = compareLevels(levels, blockLevels(samples));
 	const worst = `${found.worst.toFixed(3)} dB at ${found.worstAt}`;
 	if (found.apart > 0)
 		throw new Error(
 			`${found.apart} of ${found.compared} blocks of the mixed sound are over ${MOST_APART} dB from Chrome's, the worst by ${worst}`,
 		);
 	console.log(
-		`the mixed sound: ${found.compared} blocks of 20 ms, each channel, are within ${MOST_APART} dB of Chrome ${reference.chrome}; the worst is ${worst}, the mean ${found.mean.toFixed(4)} dB`,
+		`the mixed sound, ${panning} panning: ${found.compared} blocks of 20 ms, each channel, are within ${MOST_APART} dB of Chrome ${reference.chrome}; the worst is ${worst}, the mean ${found.mean.toFixed(4)} dB`,
 	);
 
 	const late = new Float32Array(samples.length);
@@ -245,15 +264,17 @@ async function checkMixedSound({ mixer }: NativeSound): Promise<void> {
 		samples.subarray(0, samples.length - LATE_BY * SCENE_RATE * 2),
 		LATE_BY * SCENE_RATE * 2,
 	);
+	const other = PANNINGS.find((one) => one !== panning) ?? panning;
 	const controls: [string, Float32Array][] = [
+		[`${other} panning`, (await nativeRender(mixer, other)).samples],
 		['swapped channels', samples.map((_, i) => samples[i ^ 1] as number)],
 		['a sound 100 ms late', late],
 	];
 	for (const voice of voices)
 		if (voice !== SILENT_VOICE)
-			controls.push([`no voice ${voice}`, (await nativeRender(mixer, voice)).samples]);
+			controls.push([`no voice ${voice}`, (await nativeRender(mixer, panning, voice)).samples]);
 	const caught = controls.map(([name, changed]) => {
-		const { apart, worst } = compareLevels(reference.levels, blockLevels(changed));
+		const { apart, worst } = compareLevels(levels, blockLevels(changed));
 		if (apart === 0) throw new Error(`the comparison with Chrome passes with ${name}`);
 		return `${name} ${apart} (${worst.toFixed(1)} dB)`;
 	});
@@ -283,7 +304,7 @@ export async function checkSound(): Promise<void> {
 	const checks = checkMixer(native);
 	console.log(`the native sound mixer: ${checks} checks pass`);
 	await checkPanner(native);
-	await checkMixedSound(native);
+	for (const panning of PANNINGS) await checkMixedSound(native, panning);
 }
 
 if (import.meta.main) {

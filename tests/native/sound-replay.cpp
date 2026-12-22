@@ -179,6 +179,7 @@ int ReplayMixer(Calls calls, const char* path) {
 			break;
 		}
 		case 11: sound_test_stop(); break;
+		case 12: sound_test_panning(calls.Take<uint32_t>() != 0); break;
 		default: return Unknown(call);
 		}
 	}

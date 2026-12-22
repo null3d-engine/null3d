@@ -11,6 +11,7 @@ import {
 	SCENE_STEP,
 	SCENE_STEPS,
 	SceneClock,
+	type ScenePanning,
 	SoundScene,
 	sceneContext,
 } from './sound-scene.ts';
@@ -74,7 +75,7 @@ class CountedWorkletNode extends AudioWorkletNode {
 }
 
 /** Renders the scene and returns its stereo samples, left then right for each. */
-async function render(): Promise<Float32Array<ArrayBuffer>> {
+async function render(panning: ScenePanning): Promise<Float32Array<ArrayBuffer>> {
 	const context = offlineContext();
 	const { stopAt, goOn } = context as unknown as {
 		stopAt(time: number): Promise<void>;
@@ -90,7 +91,7 @@ async function render(): Promise<Float32Array<ArrayBuffer>> {
 		AudioWorkletNode: CountedWorkletNode,
 		fetch: (file: string | URL) => count(load(String(file).replace(SCENE_HOST, '/files/'))),
 	});
-	const { context: sketch, time, toSketch } = sceneContext();
+	const { context: sketch, time, toSketch } = sceneContext(panning);
 	const scene = new SoundScene((listener) => createSound(sketch, { listener, capacity: 64 }));
 	const page = connectSound({
 		onStop: () => () => {},
@@ -120,8 +121,9 @@ async function render(): Promise<Float32Array<ArrayBuffer>> {
 	return stereo;
 }
 
+const panning = new URLSearchParams(location.search).get('panning') as ScenePanning;
 const post = globalThis.fetch.bind(globalThis);
-render().then(
+render(panning).then(
 	(stereo) => post('/samples', { method: 'POST', body: stereo }),
 	(error: unknown) => post('/failed', { method: 'POST', body: String((error as Error).stack) }),
 );

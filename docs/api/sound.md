@@ -169,6 +169,8 @@ A browser can also take the audio away, as an iPhone does during a call. The sta
 
 A sound that comes from a place plays through the browser's panner. The High and Ultra presets use its HRTF model, which places a sound around the head on headphones. Low and Medium use equal-power panning, which places it between the speakers and costs less on the audio thread. A change of preset changes every voice's panning.
 
+In the High and Ultra presets, a native Android app uses the same HRTF model as Chrome, for the 16 loudest sounds from places at that moment. The others use equal-power panning, so the model takes less of a phone's processor. In a browser every voice uses the model. A scene with more than 16 such sounds can therefore differ for its quietest ones. A sound that becomes louder or quieter can change over while it plays. It does so without a click, but its level and colour change. A sound that plays alone shows this most: wind can change by almost 5 decibels, and a high tone by more.
+
 ## Files
 
 A relative address resolves against the page's address, as the engine's loaders do ([Assets](assets.md)). So `'sounds/sea.mp3'` on `https://example.com/game/` loads `https://example.com/game/sounds/sea.mp3`. An address from `new URL('./sea.mp3', import.meta.url)` resolves against the sketch module instead. A file made to loop joins its end to its start, as the sample loops do.

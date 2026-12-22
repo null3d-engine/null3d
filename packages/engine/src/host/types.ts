@@ -570,6 +570,8 @@ export interface NativeAudioStats {
 	readonly underruns: number;
 	/** True while the output takes samples. */
 	readonly running: boolean;
+	/** True while sounds from a place go through the ear filters of the `HRTF` model. */
+	readonly hrtf: boolean;
 }
 
 /** The native host's sound mixer, which the sound add-on drives. */
@@ -580,6 +582,8 @@ export interface NativeAudioHooks {
 	table(layout: NativeAudioTable): void;
 	/** Copies the sketch's table. Returns false while the output stands still with its frames. */
 	copy(table: Float32Array): boolean;
+	/** Pans each sound from a place with the browser's `HRTF` model, or by equal power. */
+	panning(hrtf: boolean): void;
 	/** Adds a sound of kind 0, 1 or 2: a loop, a group or a shot. */
 	add(
 		id: number,

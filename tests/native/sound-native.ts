@@ -11,6 +11,7 @@ import {
 	SCENE_STEP,
 	SCENE_STEPS,
 	SceneClock,
+	type ScenePanning,
 	SoundScene,
 	sceneContext,
 	sceneFiles,
@@ -28,6 +29,7 @@ function hooksOver(mixer: Mixer, missing: number | undefined, heard: Set<number>
 		start: () => mixer.start(SCENE_RATE),
 		table: (layout) => void mixer.useTable(layout),
 		copy: (table) => mixer.copyTable(table),
+		panning: (hrtf) => mixer.panning(hrtf),
 		add: (id, kind, first, count, positional, near, far, muffle, voices) =>
 			mixer.add({
 				...{ id, kind: KINDS[kind] ?? 'loop', file: '', first, count },
@@ -43,7 +45,7 @@ function hooksOver(mixer: Mixer, missing: number | undefined, heard: Set<number>
 			if (!clip) throw new Error(mixer.error);
 			return clip;
 		},
-		stats: () => ({ ...mixer.level(), underruns: 0, running: true }),
+		stats: () => ({ ...mixer.level(), underruns: 0, running: true, hrtf: false }),
 	};
 	return hooks;
 }
@@ -54,8 +56,12 @@ export interface NativeRender {
 	readonly voices: readonly number[];
 }
 
-/** Renders the scene. The voice `missing` plays nothing. */
-export async function nativeRender(mixer: Mixer, missing?: number): Promise<NativeRender> {
+/** Renders the scene with one way of panning. The voice `missing` plays nothing. */
+export async function nativeRender(
+	mixer: Mixer,
+	panning: ScenePanning,
+	missing?: number,
+): Promise<NativeRender> {
 	const files = sceneFiles();
 	const { setTimeout, clearTimeout, fetch } = globalThis;
 	const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -70,7 +76,7 @@ export async function nativeRender(mixer: Mixer, missing?: number): Promise<Nati
 	const heard = new Set<number>();
 	const samples = new Float32Array(SCENE_STEPS * SCENE_STEP * 2);
 	try {
-		const { context, time, toSketch } = sceneContext();
+		const { context, time, toSketch } = sceneContext(panning);
 		const scene = new SoundScene((listener) => createSound(context, { listener, capacity: 64 }));
 		const player = new NativePlayer(hooksOver(mixer, missing, heard));
 		player.take((data) => toSketch(CONNECT_MESSAGE, data));

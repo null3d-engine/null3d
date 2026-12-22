@@ -72,6 +72,7 @@ function start({ preset = 'medium', opens = true, capacity = 4 } = {}) {
 			if (!opens) throw new Error('no output');
 		},
 		table: (layout) => note('table')(layout.capacity),
+		panning: note('panning'),
 		copy: (table) => {
 			calls.push(`copy ${table.length}`);
 			return host.runs;
@@ -96,9 +97,14 @@ function start({ preset = 'medium', opens = true, capacity = 4 } = {}) {
 			start: 0.25,
 			end: 0.75,
 		}),
-		stats: () => ({ frames: 0, silentFrames: 0, peak: 0, underruns: 0, running: true }),
+		stats: () => ({
+			...{ frames: 0, silentFrames: 0, peak: 0, underruns: 0 },
+			...{ running: true, hrtf: false },
+		}),
 	};
 	let onMessage: (type: string, data: unknown) => void = () => {};
+	let onQuality: (quality: { preset: string }) => void = () => {};
+	const setPreset = (changed: string) => onQuality({ preset: changed });
 	const context = {
 		time: { now: 0 },
 		page: {
@@ -107,7 +113,13 @@ function start({ preset = 'medium', opens = true, capacity = 4 } = {}) {
 				return () => {};
 			},
 		},
-		quality: { preset, onChange: () => () => {} },
+		quality: {
+			preset,
+			onChange(handler: (quality: { preset: string }) => void) {
+				onQuality = handler;
+				return () => {};
+			},
+		},
 	} as unknown as SketchContext;
 	const player = new NativePlayer(hooks);
 	const sounds = () => {
@@ -118,7 +130,7 @@ function start({ preset = 'medium', opens = true, capacity = 4 } = {}) {
 		player.take((data: ConnectData) => onMessage(CONNECT_MESSAGE, data));
 		return sound;
 	};
-	return { calls, host, sounds, sound: sounds(), since: () => calls.splice(0) };
+	return { calls, host, sounds, setPreset, sound: sounds(), since: () => calls.splice(0) };
 }
 
 test('a loop plays from its own point of the file, once the file has loaded', async () => {
@@ -212,14 +224,40 @@ test('the next sound system of an app uses the same output and the same files', 
 	expect(calls.find((call) => call.startsWith('loop'))).toStartWith('loop 1 1 ');
 });
 
+test('the two heaviest presets use the ear filters, from the first sound with a place on', () => {
+	const { sound, since, setPreset } = start({ preset: 'ultra' });
+	sound.loop({ file: 'a.wav', positional: false });
+	expect(since()).toEqual(['start', 'table 4', 'add 1 0 1 [0]']);
+	sound.loop({ file: 'a.wav' });
+	expect(since()).toEqual(['panning true', 'add 2 0 1 [1]']);
+	sound.loop({ file: 'a.wav' });
+	expect(since()).toEqual(['add 3 0 1 [2]']);
+	setPreset('high');
+	expect(since()).toEqual([]);
+	setPreset('low');
+	expect(since()).toEqual(['panning false']);
+
+	const light = start({ preset: 'low' });
+	light.setPreset('high');
+	expect(light.since()).toEqual(['start', 'table 4']);
+	light.setPreset('medium');
+	light.sound.loop({ file: 'a.wav' });
+	expect(light.since()).toEqual(['add 1 0 1 [0]']);
+	light.setPreset('high');
+	expect(light.since()).toEqual(['panning true']);
+
+	const closed = start({ preset: 'ultra', opens: false });
+	closed.setPreset('low');
+	expect(closed.since()).toEqual(['start']);
+});
+
 test('what the host cannot do is said once', async () => {
-	const { sound } = start({ preset: 'ultra' });
+	const { sound } = start();
 	sound.loop({ file: 'missing.wav' });
 	sound.loop({ file: 'missing.wav' });
 	await settle();
-	expect(warnings).toHaveLength(2);
-	expect(warnings[0]).toContain('equal-power');
-	expect(warnings[1]).toContain('missing.wav did not load: the server answered 404');
+	expect(warnings).toHaveLength(1);
+	expect(warnings[0]).toContain('missing.wav did not load: the server answered 404');
 
 	const closed = start({ opens: false });
 	closed.sound.loop({ file: 'a.wav' });
@@ -227,6 +265,6 @@ test('what the host cannot do is said once', async () => {
 	closed.sounds().loop({ file: 'a.wav' });
 	await settle();
 	expect(closed.since()).toEqual(['start']);
-	expect(warnings).toHaveLength(3);
-	expect(warnings[2]).toContain('the audio could not start: no output');
+	expect(warnings).toHaveLength(2);
+	expect(warnings[1]).toContain('the audio could not start: no output');
 });

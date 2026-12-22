@@ -3,7 +3,7 @@
 
 import { join, resolve } from 'node:path';
 import { launchRepoBrowser } from '../lib/chrome-for-testing.ts';
-import { SCENE_HOST, SCENE_RATE, sceneFiles } from './sound-scene.ts';
+import { SCENE_HOST, SCENE_RATE, type ScenePanning, sceneFiles } from './sound-scene.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
 const SOUND = '/packages/sound/';
@@ -39,7 +39,9 @@ async function pageScript(origin: string): Promise<string> {
 }
 
 /** The scene's samples from Chrome, left then right for each, and the browser's version. */
-export async function chromeRender(): Promise<{ samples: Float32Array; version: string }> {
+export async function chromeRender(
+	panning: ScenePanning,
+): Promise<{ samples: Float32Array; version: string }> {
 	const files = sceneFiles();
 	const result = Promise.withResolvers<Float32Array>();
 	const worklet = new Bun.Transpiler({ loader: 'ts' });
@@ -84,7 +86,7 @@ export async function chromeRender(): Promise<{ samples: Float32Array; version: 
 		const said: string[] = [];
 		page.on('console', (message) => said.push(message.text()));
 		page.on('pageerror', (error) => result.reject(error));
-		await page.goto(server.url.href);
+		await page.goto(`${server.url.href}?panning=${panning}`);
 		const late = setTimeout(
 			() => result.reject(new Error(`Chrome gave no samples in time. ${said.join('\n')}`)),
 			300_000,

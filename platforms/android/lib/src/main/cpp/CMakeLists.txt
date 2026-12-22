@@ -98,6 +98,8 @@ add_library(native_host SHARED
     "${NULL3D_ROOT}/native/host/decoder_hooks.cpp"
     "${NULL3D_ROOT}/native/host/image_decode.cpp"
     "${NULL3D_ROOT}/native/host/audio_nodes.cpp"
+    "${NULL3D_ROOT}/native/host/real_fft.cpp"
+    "${NULL3D_ROOT}/native/host/hrtf_panner.cpp"
     "${NULL3D_ROOT}/native/host/audio_decode.cpp"
     "${NULL3D_ROOT}/native/host/audio_mixer.cpp"
     "${NULL3D_ROOT}/native/host/app_sound.cpp"
@@ -133,6 +135,12 @@ target_include_directories(native_host PRIVATE
 )
 
 target_compile_options(native_host PRIVATE -O2 -Wall -Wextra -Werror)
+
+# The assembler reads the ear measurements, which the compiler's list of inputs leaves out.
+set(NULL3D_EAR_FILE "${NULL3D_ROOT}/native/third_party/chromium-audio/composite.wav")
+set_source_files_properties("${NULL3D_ROOT}/native/host/hrtf_panner.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "NULL3D_EAR_FILE=\"${NULL3D_EAR_FILE}\""
+    OBJECT_DEPENDS "${NULL3D_EAR_FILE}")
 
 if(DEFINED NULL3D_LABEL_TIMING AND NULL3D_LABEL_TIMING)
     target_compile_definitions(native_host PRIVATE NULL3D_LABEL_TIMING=1)

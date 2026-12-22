@@ -98,7 +98,6 @@ void ClipSource::FadeOut(uint64_t frame, double sample_rate) {
 
 void ClipSource::Render(double rate, uint64_t block_start, AudioBlock* out) {
 	for (auto& channel : *out) channel.fill(0);
-	if (fades_ && block_start >= fade_end_) clip_ = nullptr;
 	if (clip_ == nullptr || start_frame_ >= block_start + kAudioBlock) return;
 	rate = std::isfinite(rate) ? std::clamp(rate, 0.0, kMostRate) : 1;
 	const double span = end_ - first_;
@@ -160,7 +159,11 @@ void ClipSource::Render(double rate, uint64_t block_start, AudioBlock* out) {
 	}
 	at_ = at;
 	left_ -= frames * rate;
-	if (fades_) Fade(block_start, out);
+	if (fades_) {
+		Fade(block_start, out);
+		// A play ends in the block that holds its last frame, as in the browser.
+		ends = ends || fade_end_ <= block_start + kAudioBlock;
+	}
 	if (ends) clip_ = nullptr;
 }
 
@@ -199,11 +202,32 @@ void LowPass::SetCutoff(double normalized) {
 	a2_ = (1 - alpha) * scale;
 }
 
+void LowPass::MeasureTail(double sample_rate) {
+	// The browser's limits: the level at which a sound counts as over, in full scales, and the
+	// longest tail in seconds.
+	constexpr double kOver = 1 / 32768.0;
+	constexpr double kLongest = 30;
+	// A filter that lets all or nothing through holds its last two frames.
+	constexpr double kHeld = 2;
+	if (a2_ == 0) {
+		tail_ = kHeld;
+		return;
+	}
+	// This filter rings as a wave that shrinks by a fixed share in each frame.
+	const double half_width = std::sqrt(std::max(4 * a2_ - a1_ * a1_, 0.0)) / 2;
+	const double loudest = b0_ * (1 - a1_ + a2_) / half_width;
+	const double frames = 1 + std::log(kOver / loudest) / (std::log(a2_) / 2);
+	// The comparison also holds where the filter barely moves and the division has no result.
+	const double longest = kLongest * sample_rate;
+	tail_ = frames < longest ? std::max(frames, 0.0) : longest;
+}
+
 void LowPass::Process(
 	float cutoff, double sample_rate, uint32_t channels, AudioBlock* block) {
 	if (cutoff != cutoff_) {
 		cutoff_ = cutoff;
 		SetCutoff(static_cast<double>(cutoff) / (0.5 * sample_rate));
+		MeasureTail(sample_rate);
 	}
 	for (uint32_t c = 0; c < channels; ++c) {
 		Memory m = memory_[c];
@@ -219,12 +243,6 @@ void LowPass::Process(
 		}
 		memory_[c] = {Flush(m.x1), Flush(m.x2), Flush(m.y1), Flush(m.y2)};
 	}
-}
-
-bool LowPass::silent() const {
-	return std::all_of(memory_.begin(), memory_.end(), [](const Memory& m) {
-		return m.x1 == 0 && m.x2 == 0 && m.y1 == 0 && m.y2 == 0;
-	});
 }
 
 // --- The equal-power panner
@@ -243,7 +261,8 @@ bool Normalize(float* x, float* y, float* z) {
 	return true;
 }
 
-/** Where a place lies around the listener, in degrees: 0 ahead, 90 right and -90 left. */
+} // namespace
+
 double AzimuthOf(const AudioPlace& place) {
 	auto [x, y, z] = place;
 	if (!Normalize(&x, &y, &z) || !std::isfinite(x + y + z)) return 0;
@@ -257,9 +276,18 @@ double AzimuthOf(const AudioPlace& place) {
 	return azimuth <= 270 ? 90 - azimuth : 450 - azimuth;
 }
 
+double ElevationOf(const AudioPlace& place) {
+	auto [x, y, z] = place;
+	if (!Normalize(&x, &y, &z) || !std::isfinite(x + y + z)) return 0;
+	return 90 - std::acos(std::clamp(y, -1.0f, 1.0f)) * (180 / std::numbers::pi_v<float>);
+}
+
+namespace {
+
 class EqualPowerPanner final : public AudioPanner {
 public:
 	void Reset() override {}
+	uint32_t tail() const override { return 0; }
 
 	void Add(
 		const AudioPlace& place, uint32_t channels, const AudioBlock& block,

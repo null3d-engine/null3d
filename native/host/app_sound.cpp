@@ -14,6 +14,7 @@ namespace {
 
 /** The output's sample rate, which every decoded file is brought to. */
 constexpr uint32_t kOutputRate = 48000;
+static_assert(kOutputRate == kEarModelRate);
 
 /** How long an output that did not start rests before the next try, in milliseconds. */
 constexpr double kRetryMs = 1000;
@@ -51,6 +52,13 @@ void AppSound::Close() {
 		mixer_.reset();
 	}
 	starts_ = false;
+	hrtf_ = false;
+	ears_stop_.store(true, std::memory_order_release);
+	if (ear_maker_.joinable()) {
+		ear_maker_.join();
+		TakeEars();
+	}
+	ears_stop_.store(false, std::memory_order_release);
 	if (!decoder_.joinable()) return;
 	{
 		const std::lock_guard<std::mutex> lock(decode_mutex_);
@@ -86,7 +94,41 @@ bool AppSound::UseTable(const SoundTableLayout& layout) {
 	return true;
 }
 
+void AppSound::UseHrtf(bool hrtf) {
+	if (mixer_ == nullptr || std::exchange(hrtf_, hrtf) == hrtf) return;
+	if (!hrtf || ears_ != nullptr) {
+		mixer_->UseEars(hrtf ? ears_ : nullptr);
+		return;
+	}
+	if (ear_maker_.joinable()) return;
+	ear_maker_ = std::thread([this] {
+		try {
+			made_ears_ = MakeEarModel(ears_stop_);
+		} catch (const std::exception&) {
+			made_ears_ = nullptr;
+		}
+		ears_made_.store(true, std::memory_order_release);
+	});
+}
+
+void AppSound::StopEarMaking() {
+	ears_stop_.store(true, std::memory_order_release);
+}
+
+void AppSound::TakeEars() {
+	if (!ears_made_.exchange(false, std::memory_order_acquire)) return;
+	if (ear_maker_.joinable()) ear_maker_.join();
+	ears_ = std::move(made_ears_);
+	if (!hrtf_) return;
+	if (ears_ != nullptr)
+		mixer_->UseEars(ears_);
+	else if (!ears_stop_.load(std::memory_order_acquire))
+		platform_.LogFault(
+			"null3D sound: the ear filters could not be made, so sounds pan by equal power");
+}
+
 bool AppSound::CopyTable(const float* table, size_t length) {
+	TakeEars();
 	if (mixer_ == nullptr || !mixer_->CopyTable(table, length)) return false;
 	uint32_t frame = 0;
 	std::memcpy(&frame, table + frame_slot_, sizeof(frame));
@@ -114,6 +156,7 @@ SoundStats AppSound::TakeStats() {
 		mixer_->TakeLevel(),
 		state.underruns,
 		starts_ && !state.lost && !idle_.load(std::memory_order_acquire),
+		hrtf_ && ears_ != nullptr,
 	};
 }
 

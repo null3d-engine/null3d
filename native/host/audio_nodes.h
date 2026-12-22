@@ -3,12 +3,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
 // The parts of the sound that the browser's audio nodes do on the web, written with Chromium's
 // arithmetic so that a scene sounds the same: a buffer source, a low-pass filter, an equal-power
-// panner and a limiter. The source files in Chromium's `third_party/blink/renderer` are
+// panner and a limiter. `hrtf_panner.h` holds the browser's other panner. The source files in Chromium's `third_party/blink/renderer` are
 // `modules/webaudio/audio_buffer_source_handler.cc` and `panner_handler.cc`, and
 // `platform/audio/biquad.cc`, `equal_power_panner.cc` and `dynamics_compressor.cc`.
 //
@@ -43,6 +44,10 @@ public:
 	void Stop() { clip_ = nullptr; }
 
 	bool active() const { return clip_ != nullptr; }
+	/** True while a play waits for a start that lies after the block at output frame `block_start`. */
+	bool waits(uint64_t block_start) const {
+		return clip_ != nullptr && start_frame_ >= block_start + kAudioBlock;
+	}
 	uint32_t channels() const {
 		return clip_ == nullptr ? 0 : static_cast<uint32_t>(clip_->channels.size());
 	}
@@ -69,22 +74,49 @@ private:
 	double fade_rate_ = 0;
 };
 
+/**
+ * Tells when one of a voice's nodes works, by the browser's rule: while a sound comes in, and for a
+ * while after it. The while counts even where nothing sounds any more, because a panner that works
+ * follows the voice's place, and the voice's next sound starts from there.
+ */
+class Tail {
+public:
+	/**
+	 * True when the node works in the block at output frame `block_start`. `sounds` tells whether a
+	 * sound comes in, and `length` for how many frames the node works on after one.
+	 */
+	bool Works(bool sounds, uint64_t block_start, double length) {
+		const bool works = sounds || static_cast<double>(end_) + length >= static_cast<double>(block_start);
+		if (sounds) end_ = block_start + kAudioBlock;
+		return works;
+	}
+
+private:
+	/** The output frame at which the last sound ended. */
+	uint64_t end_ = 0;
+};
+
 /** A low-pass filter with no peak at its cutoff, whose cutoff may change in every block. */
 class LowPass {
 public:
 	void Reset();
 	/** Filters the first `channels` channels of a block in place. */
 	void Process(float cutoff, double sample_rate, uint32_t channels, AudioBlock* block);
-	/** True when the filter holds no sound, so a silent block stays silent. */
-	bool silent() const;
+	/**
+	 * The frames for which a sound that has ended still comes out of the filter, above the smallest
+	 * step of 16 bits. It has no end before the filter's first block, as in the browser.
+	 */
+	double tail() const { return tail_; }
 
 private:
 	struct Memory {
 		double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
 	};
 	void SetCutoff(double normalized);
+	void MeasureTail(double sample_rate);
 
 	float cutoff_ = -1;
+	double tail_ = std::numeric_limits<double>::infinity();
 	double b0_ = 0, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
 	std::array<Memory, 2> memory_;
 };
@@ -96,6 +128,11 @@ struct AudioPlace {
 	float z = 0;
 };
 
+/** Where a place lies around the listener, in degrees: 0 ahead, 90 right and -90 left. */
+double AzimuthOf(const AudioPlace& place);
+/** How high a place lies from the listener, in degrees: 90 straight above and -90 below. */
+double ElevationOf(const AudioPlace& place);
+
 /**
  * Turns a sound at a place into the sound in each ear. The mixer holds one for each voice and calls
  * nothing else to place a sound, so another ear model takes this one's place by this interface.
@@ -104,6 +141,8 @@ class AudioPanner {
 public:
 	virtual ~AudioPanner() = default;
 	virtual void Reset() = 0;
+	/** The frames for which a sound that has ended still comes out of the panner. */
+	virtual uint32_t tail() const = 0;
 	/** Adds a block of one or two channels, as heard from `place`, to the stereo `mix`. */
 	virtual void Add(
 		const AudioPlace& place, uint32_t channels, const AudioBlock& block, AudioBlock* mix) = 0;

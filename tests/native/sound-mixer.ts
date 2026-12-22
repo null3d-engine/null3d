@@ -2,15 +2,16 @@
 
 import { tableLayout } from '../../packages/sound/src/layout.ts';
 import type { SoundSpec } from '../../packages/sound/src/protocol.ts';
+import { checkCrowd } from './sound-crowd.ts';
 import { MP3_DELAY, type NativeMixer, type NativeSound } from './sound-library.ts';
 import { type WavSamples, wavFile } from './sound-wav.ts';
 
-const RATE = 48_000;
+export const RATE = 48_000;
 const BLOCK = 128;
-const LAYOUT = tableLayout(8);
+export const LAYOUT = tableLayout(32);
 const TAU = Math.PI * 2;
 
-const SOUND: SoundSpec = {
+export const SOUND: SoundSpec = {
 	id: 1,
 	kind: 'loop',
 	file: '',
@@ -25,13 +26,13 @@ const SOUND: SoundSpec = {
 
 let checks = 0;
 
-function check(what: string, passes: boolean, found: unknown = ''): void {
+export function check(what: string, passes: boolean, found: unknown = ''): void {
 	checks++;
 	if (!passes) throw new Error(`native sound: ${what}${found === '' ? '' : `, not ${found}`}`);
 }
 
 /** A sine of `hertz` for `frames` samples. */
-function sine(hertz: number, frames: number, rate = RATE, level = 0.5): Float32Array {
+export function sine(hertz: number, frames: number, rate = RATE, level = 0.5): Float32Array {
 	return Float32Array.from(
 		{ length: frames },
 		(_, i) => level * Math.sin((TAU * hertz * i) / rate),
@@ -46,7 +47,7 @@ function rms(samples: Float32Array, channel: number): number {
 }
 
 /** A sketch that plays on the mixer: a table whose frame count each step raises. */
-class Sketch {
+export class Sketch {
 	readonly table = new Float32Array(LAYOUT.length);
 	private readonly ints = new Int32Array(this.table.buffer);
 	constructor(private readonly mixer: NativeMixer) {
@@ -266,6 +267,27 @@ function checkPlay(mixer: NativeMixer): void {
 		al / l,
 	);
 
+	const around = start([5, 0, 0]);
+	mixer.panning(true);
+	const beside = around.play(2).slice(-RATE);
+	const [far, near] = [rms(beside, 0), rms(beside, 1)];
+	check('the ear filters let a sound at the right reach both ears', far > 0.01, far);
+	check('and make it louder in the right one', near > 1.5 * far, near / far);
+	mixer.panning(false);
+	const plain = around.play(2).slice(-RATE);
+	check('the plain panning comes back', rms(plain, 1) > 0.2 && rms(plain, 0) < 1e-4);
+	mixer.panning(true);
+	mixer.remove(1);
+	around.play(0.5);
+	mixer.free(0);
+	check(
+		'a removed sound leaves nothing in the ear filters',
+		around
+			.play(0.5)
+			.slice(-RATE / 2)
+			.every((value) => value === 0),
+	);
+
 	const muted = start();
 	muted.play(1);
 	mixer.mute(true);
@@ -324,5 +346,6 @@ export function checkMixer({ mixer }: NativeSound): number {
 	checkDecoder(mixer);
 	checkMp3(mixer);
 	checkPlay(mixer);
+	checkCrowd(mixer);
 	return checks;
 }

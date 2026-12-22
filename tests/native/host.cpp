@@ -620,6 +620,44 @@ __null3dHost.setTimeout(() => {
 	return true;
 }
 
+// The ear filters come from a thread of its own, and a leave stops its making before the close.
+bool ALeaveStopsTheEarMaker(null3d::host::HeadlessPlatform& platform) {
+	using null3d::host::Host;
+	using Clock = std::chrono::steady_clock;
+	constexpr long long kStopLimitMs = 250;
+	for (int attempt = 0; attempt < 5; ++attempt) {
+		platform.EmitLifecycle(null3d::host::LifecycleEvent::Shown);
+		std::string error;
+		Host host(platform);
+		if (!host.Initialize(&error) ||
+			!host.RunScript(
+				"__null3dHost.audio.start();\n"
+				"__null3dHost.audio.panning(true);\n",
+				"ear-leave.js", &error)) {
+			std::fprintf(stderr, "the ear maker test host did not start: %s\n", error.c_str());
+			return false;
+		}
+		if (host.sound().EarMakerStateForTest() != 1) continue;
+		const auto left = Clock::now();
+		host.Leave(true);
+		const bool ended =
+			WaitUntil([&] { return host.sound().EarMakerStateForTest() != 1; }, 1000);
+		const long long ms =
+			std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - left).count();
+		const int outcome = host.sound().EarMakerStateForTest();
+		host.EndScripts();
+		if (!ended || outcome != -1 || ms >= kStopLimitMs) {
+			std::fprintf(
+				stderr, "a leave did not stop the ear maker promptly: outcome %d after %lld ms\n",
+				outcome, ms);
+			return false;
+		}
+		return true;
+	}
+	std::fprintf(stderr, "the ear maker did not stay running for a leave test\n");
+	return false;
+}
+
 // Breaks off a long step while the close waits behind it. The step is a timer first and then a listener
 // of the leave itself. No listener of that script may start afterwards, also not one that calls nothing
 // of the host and that the host could therefore not break off.
@@ -4573,6 +4611,7 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 		!ABrokenScriptHearsNothing(platform)) {
 		return 1;
 	}
+	if (!ALeaveStopsTheEarMaker(platform)) return 1;
 	// Each of these runs and reports, also when one before it fails.
 	bool builds_end = OpenRequestsLetTheDeviceGo(platform, captured_log);
 	builds_end = BuildsWaitForTheirTurn() && builds_end;

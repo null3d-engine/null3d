@@ -22,6 +22,8 @@ struct SoundStats {
 	SoundLevel level;
 	uint64_t underruns = 0;
 	bool running = false;
+	/** True while sounds from a place go through the ear filters. */
+	bool hrtf = false;
 };
 
 /**
@@ -29,7 +31,8 @@ struct SoundStats {
  * decodes sound files. The output stops when the sketch's frames stop, and starts again at a copy of
  * the table whose frame count has moved. It also starts again when the platform loses it.
  *
- * The JavaScript thread calls every method but `SetMuted`, which any thread may call.
+ * The JavaScript thread calls every method but `SetMuted` and `StopEarMaking`, which any thread may
+ * call.
  */
 class AppSound {
 public:
@@ -42,7 +45,7 @@ public:
 
 	/** Makes a new mixer and opens the output, in the place of the last script context's. */
 	bool Open(std::string* error);
-	/** Stops the output, then lets the mixer and its clips go. */
+	/** Stops the output, then lets the mixer and its clips go, and joins the threads of its own. */
 	void Close();
 	/** The open mixer, or null. */
 	AudioMixer* mixer() { return mixer_.get(); }
@@ -54,10 +57,30 @@ public:
 	/** Decodes a sound file to a clip at the mixer's rate, and calls `done` on the decode thread. */
 	void Decode(std::vector<uint8_t> bytes, DecodeCallback done);
 
+	/**
+	 * Pans each sound from a place as the browser's `HRTF` model does, or by equal power. The first use
+	 * of that model makes its filters on a thread of its own, and sounds pan by equal power until then.
+	 */
+	void UseHrtf(bool hrtf);
+
+	/**
+	 * Stops the making of the ear filters, for a script whose player leaves. The maker returns at its
+	 * next check, and the filters are not made. This waits for nothing.
+	 */
+	void StopEarMaking();
+
 	/** Mutes or unmutes every sound, of this script context and of those after it. */
 	void SetMuted(bool muted);
 
 	SoundStats TakeStats();
+
+#ifdef NULL3D_HOST_TEST_FAILURE
+	/** For the host test: 1 while the ear maker runs, 0 after it made the filters, -1 after it stopped. */
+	int EarMakerStateForTest() const {
+		if (!ear_maker_.joinable() || !ears_made_.load(std::memory_order_acquire)) return 1;
+		return made_ears_ != nullptr ? 0 : -1;
+	}
+#endif
 
 private:
 	struct DecodeJob {
@@ -66,6 +89,7 @@ private:
 	};
 
 	bool StartOutput(std::string* error);
+	void TakeEars();
 	void DecodeLoop();
 	bool DecodeFile(const std::vector<uint8_t>& bytes, AudioClip* clip, std::string* error);
 
@@ -81,6 +105,14 @@ private:
 	double retry_at_ms_ = 0;
 	uint32_t frame_slot_ = 0;
 	uint32_t last_frame_ = 0;
+
+	/** The filters of the `HRTF` model, which stay for the app's life, and the thread that makes them. */
+	std::shared_ptr<const EarModel> ears_;
+	std::shared_ptr<const EarModel> made_ears_;
+	std::thread ear_maker_;
+	std::atomic<bool> ears_made_{false};
+	std::atomic<bool> ears_stop_{false};
+	bool hrtf_ = false;
 
 	std::thread decoder_;
 	std::mutex decode_mutex_;

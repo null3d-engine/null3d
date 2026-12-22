@@ -14,6 +14,7 @@ import { buildNative, run } from '../build-native';
 import { prepareDawn } from '../lib/native-dawn.ts';
 import { buildNativeDecoders } from '../lib/native-decoders.ts';
 import { buildNativeReplay } from '../lib/native-replay.ts';
+import { EAR_FILE_FLAG, MIXER_SOURCES } from '../lib/native-sound.ts';
 import { sourceResolve } from '../lib/source-condition.ts';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -111,9 +112,8 @@ const command = [
 	join(ROOT, 'native/host/close_log.cpp'),
 	join(ROOT, 'native/host/decoder_hooks.cpp'),
 	join(ROOT, 'native/host/image_decode.cpp'),
-	join(ROOT, 'native/host/audio_nodes.cpp'),
-	join(ROOT, 'native/host/audio_decode.cpp'),
-	join(ROOT, 'native/host/audio_mixer.cpp'),
+	EAR_FILE_FLAG,
+	...MIXER_SOURCES,
 	join(ROOT, 'native/host/app_sound.cpp'),
 	join(ROOT, 'native/host/sound_hooks.cpp'),
 	join(ROOT, 'native/host/structured_clone.cpp'),

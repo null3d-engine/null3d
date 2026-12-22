@@ -18,14 +18,15 @@ import { gaplessBounds, mp3Gapless, soundBounds } from '../../packages/sound/src
 import { androidToolchain, buildNative, run } from '../../tools/build-native.ts';
 import { androidAdb } from '../../tools/lib/android-device.ts';
 import { androidDawnOutputDir } from '../../tools/lib/native-dawn.ts';
+import { EAR_FILE_FLAG, MIXER_SOURCES } from '../../tools/lib/native-sound.ts';
 import { samplesDir } from '../../tools/lib/samples.ts';
-import { compareCores, readReference } from './sound.ts';
+import { compareCores, PANNINGS, readReference } from './sound.ts';
 import { chromeDecode, type Decoded } from './sound-chrome.ts';
 import { brokenDecodes, matchDecodes, withoutHeader } from './sound-decode.ts';
-import { nativeSound, webSoundCore } from './sound-library.ts';
+import { type NativeSound, nativeSound, webSoundCore } from './sound-library.ts';
 import { nativeRender } from './sound-native.ts';
 import { Calls, recordCore, recordMixer } from './sound-replay.ts';
-import { blockLevels, compareLevels, MOST_APART } from './sound-scene.ts';
+import { blockLevels, compareLevels, MOST_APART, type ScenePanning } from './sound-scene.ts';
 
 const ROOT = resolve(import.meta.dir, '../..');
 const OUT = join(ROOT, 'target/native-sound');
@@ -67,6 +68,9 @@ async function pushProgram(): Promise<void> {
 	device.shell(`chmod 755 ${FOLDER}/program`);
 }
 
+/** Makes recorded calls on the device, and returns what its program says of them. */
+type Replay = <T>(mode: string, calls: Calls, out?: string) => Promise<T>;
+
 /** Replays the scenes of the sound checks on the Android library. */
 async function checkLibrary(): Promise<void> {
 	const library = await buildNative({ android: true });
@@ -74,13 +78,12 @@ async function checkLibrary(): Promise<void> {
 	await run([
 		library.cxx,
 		...['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', '-static-libstdc++'],
-		...['-Inative/host', 'tests/native/sound-replay.cpp', 'native/host/audio_mixer.cpp'],
-		...['native/host/audio_nodes.cpp', 'native/host/audio_decode.cpp'],
+		...['-Inative/host', EAR_FILE_FLAG, 'tests/native/sound-replay.cpp', ...MIXER_SOURCES],
 		...[library.path, '-o', program],
 	]);
 	for (const file of [program, library.path]) device.adb(['push', file, FOLDER]);
 	device.shell(`chmod 755 ${FOLDER}/sound-replay`);
-	const replay = async <T>(mode: string, calls: Calls, out = ''): Promise<T> => {
+	const replay: Replay = async <T>(mode: string, calls: Calls, out = ''): Promise<T> => {
 		const local = join(OUT, 'calls');
 		await Bun.write(local, calls.bytes());
 		device.adb(['push', local, `${FOLDER}/calls`]);
@@ -106,8 +109,17 @@ async function checkLibrary(): Promise<void> {
 		`the sound's Rust code on the device: ${same.blocks} blocks are equal bit for bit, and one changed level is found in ${nudged.unequal}`,
 	);
 
+	for (const panning of PANNINGS) await checkScene(replay, native.mixer, panning);
+}
+
+/** Replays the scene of the mixed sound with one way of panning, and compares it with Chrome's. */
+async function checkScene(
+	replay: Replay,
+	mixer: NativeSound['mixer'],
+	panning: ScenePanning,
+): Promise<void> {
 	const calls = new Calls();
-	const here = (await nativeRender(recordMixer(native.mixer, calls))).samples;
+	const here = (await nativeRender(recordMixer(mixer, calls), panning)).samples;
 	const said = await replay<{ answers: number; unequal: number }>(
 		'mixer',
 		calls,
@@ -117,7 +129,8 @@ async function checkLibrary(): Promise<void> {
 		throw new Error(`the mixer gives ${said.unequal} other answers on the device`);
 	const samples = await pullSamples();
 	if (samples.length !== here.length) throw new Error('the device gave another length of sound');
-	const { levels, chrome } = await readReference();
+	const { levels: all, chrome } = await readReference();
+	const levels = all[panning];
 	const found = compareLevels(levels, blockLevels(samples));
 	if (found.apart > 0)
 		throw new Error(`${found.apart} blocks of the device's sound are over ${MOST_APART} dB apart`);
@@ -125,7 +138,7 @@ async function checkLibrary(): Promise<void> {
 		throw new Error("the device's sound passes with its channels swapped");
 	const apart = samples.reduce((most, v, i) => Math.max(most, Math.abs(v - (here[i] ?? 0))), 0);
 	console.log(
-		`the mixed sound on the device: ${found.compared} blocks are within ${MOST_APART} dB of Chrome ${chrome}; the worst is ${found.worst.toFixed(3)} dB at ${found.worstAt}. A sample differs from this computer's by ${apart.toExponential(1)} at most`,
+		`the mixed sound on the device, ${panning} panning: ${found.compared} blocks are within ${MOST_APART} dB of Chrome ${chrome}; the worst is ${found.worst.toFixed(3)} dB at ${found.worstAt}. A sample differs from this computer's by ${apart.toExponential(1)} at most`,
 	);
 }
 
