@@ -219,6 +219,8 @@ The WebGPU path stays inside WebGPU's default limits, and inside compatibility m
 | Texture array layers | 256 |
 | Buffer size | 256 MB |
 | Storage binding size | 128 MB |
+| Storage bindings in a vertex shader | None. Compatibility mode allows none by default, so per-instance data reaches vertex shaders through vertex buffers |
+| Storage buffers in a fragment shader | 3, below compatibility mode's 4 |
 | Objects and instance rows in one scene | 2,097,152, since each takes 64 bytes of a storage binding |
 
 These budgets are in [drawlist.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/drawlist.rs) and [gpu_driven/mod.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/mod.rs); the array-layer count is in [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures.rs).
