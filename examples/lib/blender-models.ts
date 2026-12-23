@@ -156,6 +156,8 @@ export interface SwayLook {
 	readonly rustle: number;
 	readonly roughness?: number;
 	readonly spring?: number;
+	/** How much a fine cut-out thickens as it shrinks on the screen, as `SwayMaterialOptions` says. */
+	readonly thicken?: number;
 	/** True scales the bend by each copy's own size, so a large tree bends farther than a small one. */
 	readonly perSize?: boolean;
 	/** The light that passes through the part's leaves from behind: its share and its linear color. */
