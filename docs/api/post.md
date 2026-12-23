@@ -1,12 +1,12 @@
 ---
 id: api/post
 title: Post-processing API
-summary: "post.set for tone mapping, exposure and a camera's EV100, automatic exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, color grading tables and controls, the vignette, sharpening and temporal anti-aliasing; custom effects with post.addEffect, custom tone curves, and still views."
+summary: "post.set for tone mapping, exposure and a camera's EV100, automatic and local exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, color grading tables and controls, the vignette, sharpening and temporal anti-aliasing; custom effects with post.addEffect, custom tone curves, and still views."
 ---
 
 # Post-processing API
 
-`ctx.post` holds the settings that the engine applies to the scene's color on its way to the canvas. They are the tone mapping, the exposure, automatic exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, a color grading table, the vignette, the sharpening, temporal anti-aliasing and the sketch's own effects. [Color management](../concepts/color-management.md) explains how the first two fit into the frame. [The post-processing chain](../concepts/post-processing.md) explains how bloom, ambient occlusion, screen-space reflections, depth of field and sharpening do.
+`ctx.post` holds the settings that the engine applies to the scene's color on its way to the canvas. They are the tone mapping, the exposure, automatic and local exposure, bloom, ambient occlusion, screen-space reflections, depth of field, outlines, a color grading table, the vignette, the sharpening, temporal anti-aliasing and the sketch's own effects. [Color management](../concepts/color-management.md) explains how the first two fit into the frame. [The post-processing chain](../concepts/post-processing.md) explains how bloom, ambient occlusion, screen-space reflections, depth of field and sharpening do.
 
 Every effect is off until `post.set` turns it on. The tone mapping (AgX punchy) and an exposure of 1 always apply.
 
@@ -15,6 +15,7 @@ The effect settings are in [post.ts](https://github.com/null3d-engine/null3d/blo
 | Effect | `post.set` key | [Quality setting that turns it off](../concepts/quality-presets.md) | [Without HDR color](../concepts/post-processing.md#effects-on-devices-without-hdr-color) |
 | --- | --- | --- | --- |
 | Automatic exposure | `autoExposure` | None (`exposureMeter` picks the meter) | Stays off |
+| Local exposure | `localExposure` | None | Stays off |
 | Bloom | `bloom` | None (`bloomSize` sets the detail) | Stays off |
 | Ambient occlusion | `ao` | `aoScale` 0: Low, Medium | Stays off with no float targets |
 | Screen-space reflections | `ssr` | `ssrScale` 0: Low | Stays off with no float targets |
@@ -156,6 +157,51 @@ The final pass multiplies the color it reads by the adapted exposure: the scene'
 The meter is in [exposure.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/exposure.rs).
 
 </details>
+
+## Local exposure
+
+A picture often holds a dark place and a bright one, such as a shaded lane under a sunny sky. One exposure shows one of them well. Local exposure lifts the dark places and dims the bright ones, so both show detail, and each place keeps its own contrast. It is off by default. The [`local_exposure.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/local_exposure.rs) module draws its steps.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials, post }) => {
+  // A dark porch in front of a sunny yard: the porch opens up a little more than by default.
+  post.set({ localExposure: { shadows: 0.6 } });
+  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 1.6, 6], target: [0, 1, 0] }));
+  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 6, castShadows: true });
+  const box = geometry.box({});
+  const stone = materials.standard({ color: '#b8ada0' });
+  scene.createMesh({ mesh: box, material: stone, scale: [20, 0.2, 20], receiveShadows: true });
+  scene.createMesh({
+    mesh: box,
+    material: stone,
+    position: [0, 3, 3],
+    scale: [6, 0.2, 5],
+    castShadows: true,
+  });
+  return {};
+});
+```
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `localExposure` | Its settings to turn it on, or `false` to turn it off. | Off |
+| `localExposure.shadows` | How much of their distance from middle gray dark places keep, from 0 to 1. 1 leaves them as they are, and lower values lift them more. | 0.7 |
+| `localExposure.highlights` | How much of their distance from middle gray bright places keep, from 0 to 1. 1 leaves them as they are, and lower values dim them more. | 0.85 |
+
+- Distance counts in stops, each twice as bright as the one before. At `shadows: 0.7`, a place 4 stops under middle gray shows 1.2 stops lighter, a little more than twice as bright. Black stays black.
+- It lifts every dark place, also one that must stay dark. The engine cannot tell a night from a dark lane by day, because both hold the same light. Give a night scene `shadows: 1`. A scene whose light changes through the day can move the value with it, because `post.set` allocates nothing.
+- Strong settings show. Under about 0.5, the picture looks flat, and a soft glow shows along the edge between a dark place and a bright one.
+- It works on the light after [automatic exposure](#automatic-exposure), which still meters the picture without it. The two work together: automatic exposure sets the whole picture, and local exposure brings its parts closer.
+- [Bloom](#bloom) reads the light without it, so a lamp glows as much as before. The vignette, the tone mapping and the color grading come after it.
+- A material with `toneMapped: false`, such as a heads-up display's, keeps its display color.
+- It treats the canvas as one picture. In a [split screen](../guides/multiple-views.md), a bright view next to a dark one changes the dark one a little near their shared edge.
+- It works the same on every preset and has no quality setting.
+- While it is on, the engine does not smooth a still view over several frames ([Still views](#still-views)), and custom effects do not join the final pass.
+- It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+[The post-processing chain](../concepts/post-processing.md#local-exposure) explains how it works and what it costs.
 
 ## Bloom
 

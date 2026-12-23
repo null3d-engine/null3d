@@ -29,7 +29,8 @@ flowchart LR
     down --> up["Bloom's steps up:<br/>each level blends in<br/>the one below"]
     blur --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
     up --> meter
-    meter --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
+    meter --> local["Local exposure:<br/>three small steps measure<br/>how bright each place is"]
+    local --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>applies local exposure,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
     blur --> final
     up --> final
     mask["Outline mask:<br/>outlined objects"] --> line
@@ -44,7 +45,7 @@ flowchart LR
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
-4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It applies local exposure, adds bloom's glow, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -292,6 +293,42 @@ It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, tur
 
 The meter adds two small steps and reads only a grid of the image, so its cost hardly follows the canvas's size. While automatic exposure is off, it costs nothing: none of its steps run, the final pass skips its texel, and its shaders do not download until the first `post.set({ autoExposure })`.
 
+## Local exposure
+
+Local exposure brings the dark and the bright places of one picture closer together, so a shaded lane and the sky above it both show detail. It works on the brightness around each pixel, not on the pixel alone. A tone curve that lifts dark pixels also lowers the contrast between them. Local exposure lifts a dark place as a whole, so the texture of a wall inside it keeps its contrast. [The post-processing API](../api/post.md#local-exposure) lists the settings.
+
+```ts
+post.set({ localExposure: { shadows: 0.7, highlights: 0.85 } });
+```
+
+Three small steps run each frame, after automatic exposure's meter and before the final pass. The [`local_exposure.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/local_exposure.wgsl) shader holds them:
+
+1. **Light.** An image of 240 x 140 texels takes the mean brightness of the picture, in stops from middle gray, after the automatic exposure's factor.
+2. **Grid.** The values go into a bilateral grid: 24 x 14 cells across the picture, times 16 slices, one for each stop of brightness. A cell of a slice holds only the pixels near that place that are about that bright.
+3. **Atlas.** One texture takes the grid, blurred over neighboring cells and slices, and beside it a wide blur of the light image that knows no edges.
+
+The final pass then finds the brightness around each pixel. It reads the grid at the pixel's place and at the pixel's own brightness, so a dark wall reads other dark places near it and not the sky behind it. It takes 90% of that and 10% of the wide blur. A larger part of the wide blur would draw a dark ring on a wall around a bright window. The pass moves that brightness toward middle gray by the settings' shares, and the pixel keeps its own difference from it.
+
+A picture taller than it is wide takes the same sizes turned by a quarter.
+
+### Where local exposure runs
+
+- **Custom effects, depth of field, motion blur and temporal anti-aliasing** draw before it. It measures the picture that they leave.
+- **Automatic exposure** meters the same picture, without local exposure. So the two cannot drive each other up and down.
+- **MSAA** resolves before it, and **FXAA** compares the light that the scene drew. So neither sees an edge that local exposure changed.
+- **Bloom** reads the scene without local exposure. The final pass adds the glow after it.
+- **The vignette, the tone curve, the outline, the color grading table and the dithering** come after it.
+- **Below the whole canvas's render scale**, the first of the final pass's two steps applies it, and the second scales up the result.
+- **A material with `toneMapped: false`** keeps its display color ([Materials that keep their display color](color-management.md#materials-that-keep-their-display-color)).
+- **Several views on one canvas** count as one picture. The wide blur reaches over the edge between two views, by about a quarter of the canvas's shorter side.
+- **A frame** depends on nothing from the frame before. So a camera cut needs no reset, and hold mode draws the same picture in every run.
+
+It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+### What local exposure costs
+
+The three steps have a fixed size, whatever the canvas and the preset. Together they read about 1.8 million texels a frame, which is 1.2 for each pixel at 1600 x 900 and 0.9 at 1920 x 1080. The final pass reads 3 more texels for each pixel. The three textures take 0.4 MB. While local exposure is off, none of its steps run and the final pass skips its reads. Its shaders download and its textures are made at the first `post.set({ localExposure })`. The textures stay after that, so it turns on again without a pause.
+
 ## Custom effects and tone curves
 
 A sketch adds effects of its own with `post.addEffect`. Each is a WGSL function that the engine calls for each pixel, in a full-screen pass of its own. [Custom passes](../guides/custom-passes.md) shows how to write one. The [`effects.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/effects.rs) module draws the passes, and [`effect.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl) holds the function's entry.
@@ -534,7 +571,7 @@ The engine finds a still view by comparing each frame's draw commands and upload
 
 - While the view blends, the final pass skips FXAA: the blended frames smooth the edges instead. With MSAA, each blended frame keeps its 4 samples.
 - Meshes and sprites move by the sub-pixel offset. Lines, points and particles draw without it.
-- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
+- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic or local exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
