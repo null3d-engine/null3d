@@ -3,6 +3,7 @@
 #include "app_sound.h"
 #include "memory_bridge.h"
 #include "platform.h"
+#include "web_storage.h"
 
 #include <JavaScriptCore/JavaScript.h>
 
@@ -96,6 +97,9 @@ public:
 
 	// The app's sound, which a script context opens and the host closes with that context.
 	AppSound& sound() { return sound_; }
+
+	// The page's local and session storage for this host.
+	WebStorage* storage() { return storage_.get(); }
 
 	JSContextRef context() const { return context_; }
 	JSObjectRef glue_object() const { return glue_object_; }
@@ -414,6 +418,7 @@ private:
 	JSObjectRef glue_object_ = nullptr;
 	JSObjectRef memory_object_ = nullptr;
 	std::unique_ptr<MemoryBridge> memory_;
+	std::unique_ptr<WebStorage> storage_;
 	std::shared_ptr<webgpu::Bridge> webgpu_;
 	CloseLog* const close_log_;
 	std::atomic<bool> scripts_ended_{false};

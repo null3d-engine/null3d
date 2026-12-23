@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
+	createNativeStorageService,
 	cachesStore as nativeCachesStore,
 	cryptoDigest as nativeCryptoDigest,
 	fileSystemFileHandleSyncAvailable as nativeFileSystemFileHandleSyncAvailable,
@@ -102,7 +103,8 @@ describe('the storage host service helpers', () => {
 	test('returns undefined where the native host has no storage or crypto', async () => {
 		expect(nativeLocalStorage()).toBeUndefined();
 		expect(nativeSessionStorage()).toBeUndefined();
-		expect(nativeWebStorage()).toBeUndefined();
+		expect(nativeWebStorage('local')).toBeUndefined();
+		expect(nativeWebStorage('session')).toBeUndefined();
 		expect(nativeIndexedDb()).toBeUndefined();
 		expect(nativeRandomUuid()).toBeUndefined();
 		expect(nativeStorageEstimate()).toBeUndefined();
@@ -110,5 +112,50 @@ describe('the storage host service helpers', () => {
 		expect(nativeCachesStore()).toBeUndefined();
 		expect(nativeFileSystemFileHandleSyncAvailable()).toBe(false);
 		expect(nativeCryptoDigest()).toBeUndefined();
+		expect(createNativeStorageService().available()).toBe(false);
+	});
+
+	test('reads and writes the native host storage through its hooks', async () => {
+		const items = new Map<string, string>();
+		const prefix = (kind: string) => `${kind}:`;
+		const hooks = {
+			storageGetItem: (kind: string, key: string) => items.get(prefix(kind) + key) ?? null,
+			storageSetItem: (kind: string, key: string, value: string) => {
+				items.set(prefix(kind) + key, value);
+			},
+			storageRemoveItem: (kind: string, key: string) => {
+				items.delete(prefix(kind) + key);
+			},
+			storageClear: (kind: string) => {
+				for (const key of [...items.keys()]) if (key.startsWith(prefix(kind))) items.delete(key);
+			},
+			storageKeys: (kind: string) =>
+				[...items.keys()]
+					.filter((key) => key.startsWith(prefix(kind)))
+					.map((key) => key.slice(prefix(kind).length))
+					.sort(),
+		};
+		stub('__null3dHost', hooks);
+		const local = nativeLocalStorage();
+		const session = nativeSessionStorage();
+		expect(local).toBeDefined();
+		expect(session).toBeDefined();
+		local?.setItem('null3d.calibration:game', '{"ended":true}');
+		session?.setItem('null3d.play:game', '{"preset":"high"}');
+		expect(local?.getItem('null3d.calibration:game')).toBe('{"ended":true}');
+		expect(local?.length).toBe(1);
+		expect(local?.key(0)).toBe('null3d.calibration:game');
+		expect(local?.key(1)).toBeNull();
+		expect(session?.getItem('null3d.play:game')).toBe('{"preset":"high"}');
+		expect(local?.getItem('null3d.play:game')).toBeNull();
+		local?.removeItem('null3d.calibration:game');
+		expect(local?.getItem('null3d.calibration:game')).toBeNull();
+		session?.clear();
+		expect(session?.length).toBe(0);
+		const service = createNativeStorageService();
+		expect(service.available()).toBe(true);
+		expect(service.webStorage('local')?.getItem('missing')).toBeNull();
+		expect(service.webStorage('session')?.getItem('missing')).toBeNull();
+		await expect(service.cache('v1')).rejects.toThrow(/not available/);
 	});
 });

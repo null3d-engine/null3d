@@ -48,6 +48,11 @@ export class CalibrationProgress {
 		private readonly watcher: CalibrationWatcher,
 	) {}
 
+	/** True while a calibration reports progress, including while it waits for the scene. */
+	get active(): boolean {
+		return this.total > 0;
+	}
+
 	/**
 	 * Reports the ms that have passed, the most that the calibration takes, and its preset. `waits`
 	 * says that it waits for the scene and tests nothing yet, so a page that dies says nothing

@@ -339,6 +339,10 @@ public:
 	// platform, because the store lives as long as the process. Without a folder nothing is kept.
 	virtual webgpu::ShaderStoreSettings ShaderStorage() const { return {}; }
 
+	// Where the page's local and session notes stay between starts. Without a folder the host keeps
+	// none and the engine's storage service reports it unavailable.
+	virtual std::string StorageFolder() const { return {}; }
+
 	// Frame clock: draw at the display's rate, pause it with lifecycle, and report thermal state.
 	virtual double DisplayIntervalMs() const = 0;
 	virtual ThermalState Thermal() const = 0;

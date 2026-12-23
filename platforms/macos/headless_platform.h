@@ -33,6 +33,8 @@ struct HeadlessPlatformOptions {
 	bool surface_transparent = true;
 	// Where compiled shaders stay between two runs. Without a folder nothing is kept.
 	webgpu::ShaderStoreSettings shader_storage;
+	// Where the page's local and session notes stay between hosts. Without a folder they are absent.
+	std::string storage_folder;
 	// Stream that Log writes to, or null for the standard error stream. It must outlive the platform.
 	std::ostream* log_stream = nullptr;
 	// Facts that the device facts hook reports; a zero hardware count uses the machine's count.
@@ -76,6 +78,7 @@ public:
 	void Log(const char* bytes, size_t length) override;
 
 	webgpu::ShaderStoreSettings ShaderStorage() const override { return options_.shader_storage; }
+	std::string StorageFolder() const override { return options_.storage_folder; }
 	SurfaceCapabilities SurfaceOffers() const override;
 	bool ConfigureSurface(const SurfaceConfiguration& config, std::string* error) override;
 	void ReleaseSurface() override;

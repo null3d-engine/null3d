@@ -97,6 +97,31 @@ check(
 	'the wake hook did not return undefined before an engine existed',
 );
 
+for (const name of [
+	'storageGetItem',
+	'storageSetItem',
+	'storageRemoveItem',
+	'storageClear',
+	'storageKeys',
+]) {
+	check(typeof hostHooks[name] === 'function', `__null3dHost.${name} is not a function`);
+}
+check(
+	hostHooks.storageGetItem('local', 'missing') === null,
+	'a missing local item did not read null',
+);
+hostHooks.storageSetItem('local', 'note', 'value');
+check(hostHooks.storageGetItem('local', 'note') === 'value', 'the local item did not read back');
+hostHooks.storageSetItem('session', 'note', 'tab');
+check(JSON.stringify(hostHooks.storageKeys('local')) === '["note"]', 'local keys differ');
+check(JSON.stringify(hostHooks.storageKeys('session')) === '["note"]', 'session keys differ');
+hostHooks.storageRemoveItem('local', 'note');
+check(hostHooks.storageGetItem('local', 'note') === null, 'the removed local item stayed');
+hostHooks.storageClear('session');
+check(hostHooks.storageGetItem('session', 'note') === null, 'the cleared session item stayed');
+expectThrows(() => hostHooks.storageSetItem('other', 'note', 'value'), 'native storage');
+expectThrows(() => hostHooks.storageGetItem('local', 1), 'expected a string');
+
 const version = glue.engineVersion();
 check(typeof version === 'string' && version.length > 0, `engineVersion returned ${version}`);
 check(glue.isThreadedBuild() === true, 'isThreadedBuild is not true');

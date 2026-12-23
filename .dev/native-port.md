@@ -896,6 +896,15 @@ Each service is one part of the host interface:
   test allows one level per channel between None and Default, while a wrong colour space differs by
   15 levels or more. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
+- **Page storage.** The native host keeps the engine's local notes in one file, `web-storage.local`,
+  in the app's no-backup folder (`Context.getNoBackupFilesDir()`, passed at host creation). It writes
+  a temporary file, flushes it and renames it over the old one, so an interrupted write leaves the
+  previous file whole. Session notes stay in memory for one host process; a new host starts empty.
+  A missing or damaged file reads as empty; a write that fails throws, which the engine counts as a
+  start without stored notes. `storageGetItem`, `storageSetItem`, `storageRemoveItem`,
+  `storageClear` and `storageKeys` are the hooks; `tests/native/web-storage.cpp` and
+  `tests/native/host.js` check them. The calibration, start-marker, check, path and pipeline stores
+  use local notes, and the play note uses session notes.
 - **Compression.** The `zlibInflate` and `zlibDeflate` hooks read and write gzip, deflate and
   deflate-raw with the platform's zlib, in every context. The native streams service answers the
   engine's whole-array `decompress` and `compress` with them. A decompress with a limit asks for one
@@ -1148,7 +1157,9 @@ of each piece, and it compiles again when the sum does not fit. The store adds w
   calibration ends without a result and leaves a note to measure without the store; a start after a
   crash that the guard saw with old pieces carries the same fact in its start options. A start that
   finds the note asks the store to read nothing and write nothing: the file stays whole, the pieces it
-  makes are gone at its end, and an open suspicion is still answered and may drop the file.
+  makes are gone at its end, and an open suspicion is still answered and may drop the file. A later
+  menu calibration on a settled result leaves the same note when it loses its GPU on old pieces; a
+  loss during play at the stored result leaves it alone.
 - **Writes.** One thread writes, at the lowest priority for processor and disk. While the scene loads, it
   writes at most every 20 seconds, and only when the new pieces are worth it. It writes once when the
   scene comes to rest. After that it writes only when the app leaves the screen, and then at normal

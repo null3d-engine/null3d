@@ -124,6 +124,7 @@ public final class NativeHost implements AutoCloseable {
                     colorScheme,
                     ShaderStore.mode(),
                     ShaderStore.folder(application),
+                    application.getNoBackupFilesDir().getAbsolutePath(),
                     Build.FINGERPRINT,
                     ShaderStore.processRecords(application));
         } finally {
@@ -671,6 +672,7 @@ public final class NativeHost implements AutoCloseable {
             String colorScheme,
             int shaderStore,
             String shaderFolder,
+            String storageFolder,
             String system,
             long[] processRecords);
 

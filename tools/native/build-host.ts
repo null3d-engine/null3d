@@ -117,6 +117,7 @@ const command = [
 	join(ROOT, 'native/host/app_sound.cpp'),
 	join(ROOT, 'native/host/sound_hooks.cpp'),
 	join(ROOT, 'native/host/structured_clone.cpp'),
+	join(ROOT, 'native/host/web_storage.cpp'),
 	join(ROOT, 'native/host/worker.cpp'),
 	join(ROOT, 'native/host/webgpu/webgpu_bridge.cpp'),
 	join(ROOT, 'native/host/webgpu/window_surface.cpp'),
@@ -179,6 +180,17 @@ for (const [test, sources, link] of programs) {
 	]);
 	await run([check]);
 }
+const webStorageCheck = join(OUT, 'web-storage');
+await run([
+	...compiler,
+	'-I',
+	join(ROOT, 'native/host'),
+	join(ROOT, 'native/host/web_storage.cpp'),
+	join(ROOT, 'tests/native/web-storage.cpp'),
+	'-o',
+	webStorageCheck,
+]);
+await run([webStorageCheck]);
 await run(command);
 await run([binary, join(ROOT, 'tests/native/host.js')]);
 await run([binary, '--closing', await buildClosingGame()]);

@@ -1261,6 +1261,106 @@ JSValueRef HostShaderStoreReadNothing(
 	return JSValueMakeUndefined(context);
 }
 
+JSValueRef HostStorageGetItem(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string kind;
+	std::string key;
+	if (!ReadString(context, Arg(context, argc, argv, 0), &kind, exception) ||
+		!ReadString(context, Arg(context, argc, argv, 1), &key, exception))
+		return JSValueMakeUndefined(context);
+	WebStorage* storage = loop->host().storage();
+	if (storage == nullptr) return JSValueMakeNull(context);
+	const std::optional<std::string> value = storage->Get(kind, key);
+	if (!value) return JSValueMakeNull(context);
+	return MakeJsStringValue(context, value->data(), value->size());
+}
+
+JSValueRef HostStorageSetItem(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string kind;
+	std::string key;
+	std::string value;
+	if (!ReadString(context, Arg(context, argc, argv, 0), &kind, exception) ||
+		!ReadString(context, Arg(context, argc, argv, 1), &key, exception) ||
+		!ReadString(context, Arg(context, argc, argv, 2), &value, exception))
+		return JSValueMakeUndefined(context);
+	WebStorage* storage = loop->host().storage();
+	if (storage == nullptr || !storage->Set(kind, key, value)) {
+		ThrowError(context, exception, "the native storage could not be written");
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef HostStorageRemoveItem(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string kind;
+	std::string key;
+	if (!ReadString(context, Arg(context, argc, argv, 0), &kind, exception) ||
+		!ReadString(context, Arg(context, argc, argv, 1), &key, exception))
+		return JSValueMakeUndefined(context);
+	WebStorage* storage = loop->host().storage();
+	if (storage == nullptr || !storage->Remove(kind, key)) {
+		ThrowError(context, exception, "the native storage could not be written");
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef HostStorageClear(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string kind;
+	if (!ReadString(context, Arg(context, argc, argv, 0), &kind, exception))
+		return JSValueMakeUndefined(context);
+	WebStorage* storage = loop->host().storage();
+	if (storage == nullptr || !storage->Clear(kind)) {
+		ThrowError(context, exception, "the native storage could not be cleared");
+	}
+	return JSValueMakeUndefined(context);
+}
+
+JSValueRef HostStorageKeys(
+	JSContextRef context, JSObjectRef function, JSObjectRef this_object, size_t argc,
+	const JSValueRef argv[], JSValueRef* exception) {
+	(void)function;
+	(void)this_object;
+	EventLoop* loop = CurrentLoop(context, exception);
+	if (loop == nullptr) return JSValueMakeUndefined(context);
+	std::string kind;
+	if (!ReadString(context, Arg(context, argc, argv, 0), &kind, exception))
+		return JSValueMakeUndefined(context);
+	WebStorage* storage = loop->host().storage();
+	const std::vector<std::string> keys =
+		storage == nullptr ? std::vector<std::string>{} : storage->Keys(kind);
+	JSObjectRef array = JSObjectMakeArray(context, 0, nullptr, exception);
+	if (array == nullptr) return JSValueMakeUndefined(context);
+	for (size_t i = 0; i < keys.size(); ++i) {
+		JSValueRef value = MakeJsStringValue(context, keys[i].data(), keys[i].size());
+		if (value == nullptr) return JSValueMakeUndefined(context);
+		JSObjectSetPropertyAtIndex(context, array, static_cast<unsigned>(i), value, exception);
+		if (exception != nullptr && *exception != nullptr) return JSValueMakeUndefined(context);
+	}
+	return array;
+}
+
 bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* exception) {
 	JSContextRef context = loop.context();
 	const struct {
@@ -1297,6 +1397,23 @@ bool InstallCommonHostHooks(EventLoop& loop, JSObjectRef controls, JSValueRef* e
 	for (const auto& entry : entries) {
 		if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {
 			return false;
+		}
+	}
+	if (WebStorage* storage = loop.host().storage(); storage != nullptr && storage->available()) {
+		const struct {
+			const char* name;
+			JSObjectCallAsFunctionCallback callback;
+		} storage_entries[] = {
+			{"storageGetItem", &HostStorageGetItem},
+			{"storageSetItem", &HostStorageSetItem},
+			{"storageRemoveItem", &HostStorageRemoveItem},
+			{"storageClear", &HostStorageClear},
+			{"storageKeys", &HostStorageKeys},
+		};
+		for (const auto& entry : storage_entries) {
+			if (!InstallJsFunction(context, controls, entry.name, entry.callback, exception)) {
+				return false;
+			}
 		}
 	}
 	JSObjectRef view = JSObjectMake(context, nullptr, nullptr);

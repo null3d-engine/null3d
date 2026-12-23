@@ -15,6 +15,15 @@ function calibration() {
 	return { progress, heard, events };
 }
 
+test('is active from a report that waits until the calibration ends', () => {
+	const { progress } = calibration();
+	expect(progress.active).toBe(false);
+	progress.report(0, 10_000, 'low', true);
+	expect(progress.active).toBe(true);
+	expect(progress.end('low')).toBe(true);
+	expect(progress.active).toBe(false);
+});
+
 test('passes each report to the page, and ends with a full one', () => {
 	const { progress, heard, events } = calibration();
 	progress.report(0, 10_000, 'low');

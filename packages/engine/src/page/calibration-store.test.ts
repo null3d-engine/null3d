@@ -551,6 +551,31 @@ describe('CalibrationStore', () => {
 		expect(never.withoutStore).toBe(false);
 	});
 
+	it('leaves the note after an old-shader loss in a later calibration on a settled result', () => {
+		const { storage } = memoryStorage();
+		const settled = new CalibrationStore(GAME, { storage });
+		expect(calibrate(settled, CHECK)).toBe('medium');
+		expect(settled.settled).toBe(true);
+		// A play-time loss leaves the result alone, without the note.
+		settled.lostOnOldPieces(false);
+		expect([settled.settled, settled.result?.endedAt, settled.withoutStore]).toEqual([
+			true,
+			'medium',
+			false,
+		]);
+		// A loss during a menu calibration on that settled result ends it without a level and writes
+		// the note to measure without the store.
+		settled.lostOnOldPieces(true);
+		expect([settled.settled, settled.result, settled.withoutStore]).toEqual([
+			false,
+			undefined,
+			true,
+		]);
+		const fresh = new CalibrationStore(GAME, { storage: memoryStorage().storage });
+		fresh.lostOnOldPieces(false);
+		expect([fresh.settled, fresh.result, fresh.withoutStore]).toEqual([false, undefined, true]);
+	});
+
 	it('counts text that is no calibration, and storage that refuses, as none', () => {
 		const { items, storage } = memoryStorage();
 		const store = new CalibrationStore(GAME, { storage });

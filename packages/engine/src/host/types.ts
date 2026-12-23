@@ -434,6 +434,12 @@ export interface NativeHostHooks {
 	shaderStoreStartReadOldPieces?(): boolean;
 	/** Asks this start's shader store to read nothing and write nothing. */
 	shaderStoreReadNothing?(): void;
+	/** The page's persistent local and session notes, when the host keeps them. */
+	storageGetItem?(kind: 'local' | 'session', key: string): string | null;
+	storageSetItem?(kind: 'local' | 'session', key: string, value: string): void;
+	storageRemoveItem?(kind: 'local' | 'session', key: string): void;
+	storageClear?(kind: 'local' | 'session'): void;
+	storageKeys?(kind: 'local' | 'session'): string[];
 	sceneCanvasToken?(): number;
 	displayIntervalMs?(): number;
 	thermal?(): string;
