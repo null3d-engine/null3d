@@ -64,7 +64,7 @@ const API_NAMES = /** @type {Api[]} */ (Object.keys(APIS));
  * What makes a frame draw a depth prepass, in the engine's order (`depth_prepass` and
  * `screen_steps` of `FrameGraph` in `crates/null3d-render/src/frame_graph.rs`): the preset's own
  * prepass; ambient occlusion, which the page turns on; the sun's contact shadows; the bounce light,
- * which a probe grid turns off (`bounce` in `frame.rs`); and screen-space reflections, which the
+ * which a plain probe grid turns off (`bounce` in `frame.rs`); and screen-space reflections, which the
  * page turns on. Each draws where its row of the preset table is above 0 or true, and where the
  * scene's fact holds.
  */
@@ -185,7 +185,7 @@ first view and in all. The scene file is JSON:
 
   preset         the quality preset that the page runs: "low", "medium", "high" or "ultra";
                  "medium" by default, and --preset wins over it
-  probeGrid      true when a light probe grid lights the scene
+  probeGrid      true when a plain light probe grid lights the scene, without liveBounce
   sunShadows     true when the sun, the scene's first directional light, casts shadows; false by
                  default, as for the engine's lights. Its contact shadows also need its
                  contactDistance above 0, which it is by default

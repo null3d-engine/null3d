@@ -444,7 +444,7 @@ export default defineSketch(async ({ scene, assets }) => {
 
 `directionTexture` is that same texture, which a material takes as `lightMapDirection`. The shader mirrors a direction below the surface into its hemisphere, and leans a zero direction to the mesh's normal. A missing or stale direction then does not draw black. [The direction's weight](../guides/baked-light-data.md#the-directions-weight) gives the formula.
 
-`lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+`lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. A grid with a [live bounce](environment.md#a-bounce-that-follows-the-sun) keeps that bounce in its file. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
 A light map's `scale` multiplies the radiance's linear values. An `rgb8` map keeps its 8-bit sRGB texture at any scale, and each material that maps it multiplies its `lightMapIntensity` by the scale. An `rgba16float` map stores its values times the scale. [Baked light data](../guides/baked-light-data.md#large-baked-maps) gives the memory of each.
 

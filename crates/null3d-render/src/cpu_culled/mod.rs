@@ -2312,7 +2312,9 @@ impl CpuCulledRenderer {
                 Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
             }
         }
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        let (probe_grid, grid_uniform) = self
+            .settings
+            .probe_grid_map(ids::BLANK_PROBE_GRID, &uniform);
         if probe_grid != self.bound_probe_grid {
             self.bound_probe_grid = probe_grid;
             lit.probe_grid = probe_grid;
