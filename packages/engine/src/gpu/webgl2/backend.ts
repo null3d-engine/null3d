@@ -1078,7 +1078,7 @@ export class WebGL2Backend {
 		this.early?.stop();
 		this.early = undefined;
 		this.firstDrawn = true;
-		return this.listing.take(this.sunJoin.wanted);
+		return this.listing.take(this.sunJoin.asked);
 	}
 
 	/**

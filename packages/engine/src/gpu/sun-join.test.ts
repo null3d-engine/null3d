@@ -110,6 +110,13 @@ describe('a backend asks for the soft edges', () => {
 		const joined = soft.wgsl(LIT);
 		expect(joined.source).toContain('fn sun_soft_disc(');
 		expect(soft.wgsl(LIT)).toBe(joined);
+		const warned = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			expect(soft.wgsl(joined)).toBe(joined);
+			expect(warned).not.toHaveBeenCalled();
+		} finally {
+			warned.mockRestore();
+		}
 		const other = { ...LIT, source: 'fn fs() {\n}\n' };
 		expect(soft.wgsl(other)).toBe(other);
 	});

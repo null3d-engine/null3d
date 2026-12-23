@@ -60,14 +60,14 @@ export class SunJoin {
 		return this.joiner !== undefined;
 	}
 
-	/** True once a light has asked for soft edges on this device. */
-	get wanted(): boolean {
-		return this.loading || this.preloads.has(SUN_JOIN_PRELOAD);
+	/** True once a light of this start has asked for soft edges. */
+	get asked(): boolean {
+		return this.preloads.has(SUN_JOIN_PRELOAD);
 	}
 
 	/** True while the code that a light asked for loads. The first call after that starts the load. */
 	waits(): boolean {
-		if (this.settled || !this.wanted) return false;
+		if (this.settled || !(this.loading || this.asked)) return false;
 		this.want();
 		return true;
 	}
@@ -116,6 +116,8 @@ export class SunJoin {
 				made = shader;
 			}
 			this.shaders.set(shader, made);
+			// A pipeline can hand back a shader that has the soft edges, which stays as it is.
+			this.shaders.set(made, made);
 		}
 		return made;
 	}

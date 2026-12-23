@@ -511,6 +511,8 @@ export class Terrain {
 		// The wall starts halfway down the skirt of the finest blocks, which closes the rest.
 		const arrays = edgeWall(this.field, (this.fixedSkirt ?? skirtDepth(this.cellSize, quads)) / 2);
 		if (!arrays) return undefined;
+		// A coarser wall would part from the border that it closes, so it takes no levels. Its material
+		// draws nothing in any view, and raycasts pass through it.
 		const mesh = geometry.fromArrays({ ...arrays, computeNormals: true, levels: false });
 		const material = materials.unlit({
 			colorWrite: false,

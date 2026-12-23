@@ -4147,6 +4147,12 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the alpha mode ${JSON.stringify(alphaMode)}; it takes 'opaque', 'mask', 'hash' or 'blend'.`,
 		);
+	const { shadowSide } = options;
+	if (shadowSide !== undefined && shadowSide !== 'auto' && shadowSide !== 'both')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the shadow side ${JSON.stringify(shadowSide)}; it takes 'auto' or 'both'.`,
+		);
 	const coverage = options.alphaToCoverage;
 	if (
 		coverage !== undefined &&

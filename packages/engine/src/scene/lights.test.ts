@@ -834,3 +834,44 @@ describe('development checks', () => {
 		expect(thrown(() => scene.createPointLight({ range: 1, layers: 0.5 })).code).toBe('E1207');
 	});
 });
+
+describe('the soft edges of the sun', () => {
+	/** A scene that counts how often it asks for the code of soft edges. */
+	const counted = () => {
+		const { scene } = fakeCore();
+		const asked = { times: 0 };
+		scene.needSoftSun = () => asked.times++;
+		return { scene, asked };
+	};
+
+	test('ask for their code only when the light casts shadows and has a size', () => {
+		const { scene, asked } = counted();
+		scene.createDirectionalLight({ shadow: { angularSize: 0.02 } });
+		scene.createDirectionalLight({ castShadows: true, shadow: { angularSize: 0 } });
+		scene.createDirectionalLight({ castShadows: true });
+		expect(asked.times).toBe(0);
+		scene.createDirectionalLight({ castShadows: true, shadow: { angularSize: 0.02 } });
+		expect(asked.times).toBe(1);
+	});
+
+	test('ask when a light that has a size starts to cast, and so does its copy', () => {
+		const { scene, asked } = counted();
+		const sun = scene.createDirectionalLight({ shadow: { angularSize: 0.02 } });
+		const copy = scene.clone(sun);
+		expect(asked.times).toBe(0);
+		sun.setCastShadows(true);
+		expect(asked.times).toBe(1);
+		copy.setCastShadows(true);
+		expect(asked.times).toBe(2);
+		sun.setShadow({ angularSize: 0 });
+		expect(asked.times).toBe(2);
+	});
+
+	test('take a size from 0 to the largest one', () => {
+		const { scene } = counted();
+		const sun = scene.createDirectionalLight({ castShadows: true });
+		for (const angularSize of [Number.NaN, -1, 0.3])
+			expect(() => sun.setShadow({ angularSize })).toThrow(/E1203|E1108/);
+		sun.setShadow({ angularSize: 0.2 });
+	});
+});
