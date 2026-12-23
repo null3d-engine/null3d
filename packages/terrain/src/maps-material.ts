@@ -121,6 +121,19 @@ function perLayer(layers: readonly TerrainLayer[], read: (layer: TerrainLayer) =
 	return [at(0), at(1), at(2), at(3)];
 }
 
+/**
+ * How a layer reads its maps, as one byte: whether it hides the repeat, and how many times wider its
+ * far tile is, in quarters. A layer without a far tile holds zero quarters.
+ */
+function readsByte(layer: TerrainLayer): number {
+	const tile = layer.tile ?? DEFAULT_TILE;
+	const wider =
+		layer.farTile === undefined
+			? 0
+			: Math.round(inRange(layer.farTile / tile, 1.25, 31, 'layer farTile over its tile') * 4);
+	return ((layer.hideRepeat ?? true) ? 128 : 0) + wider;
+}
+
 /** The uniforms of the patches, which draw nothing without a variation. */
 function patchUniforms(variation: TerrainVariation | undefined): {
 	patchTint: Four;
@@ -200,7 +213,7 @@ export function mapsMaterial(
 				packBytes(
 					inRange(layer.variation ?? 1, 0, 1, 'layer variation'),
 					inRange(layer.porosity ?? 1, 0, 1, 'layer porosity'),
-					(layer.hideRepeat ?? true) ? 1 : 0,
+					readsByte(layer) / 255,
 				),
 			),
 			ground: [options.size, options.metalness ?? 0, features, wetRoughness],

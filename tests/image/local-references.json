@@ -233,6 +233,18 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/compat/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/compat/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
 	"chromium-swiftshader/compat/terrain.png": {
 		"test": "terrain",
 		"tier": "compat",
@@ -473,6 +485,18 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/webgl2/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/webgl2/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
 	"chromium-swiftshader/webgl2/terrain.png": {
 		"test": "terrain",
 		"tier": "webgl2",
@@ -694,6 +718,18 @@
 		"tier": "webgpu",
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
+	},
+	"chromium-swiftshader/webgpu/terrain-maps-own.png": {
+		"test": "terrain-maps-own",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
+	},
+	"chromium-swiftshader/webgpu/terrain-maps.png": {
+		"test": "terrain-maps",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "the terrain's full material maps, drawn on a Mac by the pinned browser before the branch has a CI image run"
 	},
 	"chromium-swiftshader/webgpu/terrain.png": {
 		"test": "terrain",

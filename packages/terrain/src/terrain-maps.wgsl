@@ -24,8 +24,9 @@ struct Uniforms {
     // Three bytes for each layer: how strongly its height sets its weight, its roughness, and half
     // of its normals' strength.
     layerBlend: vec4f,
-    // Three bytes for each layer: how much the patches vary it, how much water darkens it, and
-    // whether it hides its repeat.
+    // Three bytes for each layer: how much the patches vary it, how much water darkens it, and a
+    // byte whose top bit hides the repeat and whose other bits hold how many times wider the far
+    // tile is, in quarters.
     layerLook: vec4f,
     // x: the ground's width and depth in meters; y: its metalness; z: the features that are on, one
     // to a bit; w: the roughness of soaked ground.
@@ -57,6 +58,10 @@ const SHIFT_STEPS: f32 = 10.0;
 // The pixels that one repeat of a map covers below which its detail has averaged out, so a shift
 // would show nothing.
 const SHIFT_PIXELS: f32 = 4.0;
+// The pixels that one repeat of a map covers where the far tile starts to take over, and where it
+// has taken over: between them the map's own detail shrinks out of sight.
+const FAR_FROM: f32 = 128.0;
+const FAR_TO: f32 = 32.0;
 
 // Each block morphs toward its parent block's surface as the camera pulls away, so a block that
 // hands over to a coarser one does not pop. The block's vertex record holds the parent grid's
@@ -138,6 +143,16 @@ fn read_shifted(layer: i32, uv: vec2f, across: vec2f, down: vec2f, surfaces: boo
     return texels;
 }
 
+// A layer's texels at one distance, with the repeat hidden where the layer asks for it and a repeat
+// still covers enough pixels to be seen.
+fn read_tile(layer: i32, uv: vec2f, across: vec2f, down: vec2f, surfaces: bool, hide: bool) -> Texels {
+    let extent = max(dot(across, across), dot(down, down));
+    if (hide && extent * SHIFT_PIXELS * SHIFT_PIXELS < 1.0) {
+        return read_shifted(layer, uv, across, down, surfaces);
+    }
+    return read_layer(layer, uv, across, down, surfaces);
+}
+
 // The two coordinates of a world vector that a map laid along one axis reads: 0 lays it from the
 // side along x, 1 from above, and 2 from the side along z.
 fn laid(v: vec3f, axis: i32) -> vec2f {
@@ -208,7 +223,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let strength = bytes(material.layerBlend, 16u) * 2.0;
     let varied = bytes(material.layerLook, 0u);
     let porous = bytes(material.layerLook, 8u);
-    let shifts = bytes(material.layerLook, 16u);
+    let reads = (vec4u(material.layerLook) >> vec4u(16u)) & vec4u(255u);
 
     var total = 0.0;
     var color = vec4f(0.0);
@@ -224,6 +239,8 @@ fn surface(input: SurfaceInput) -> Surface {
             continue;
         }
         let tile = material.tiles[layer];
+        let hide = (reads[layer] & 128u) != 0u;
+        let wider = f32(reads[layer] & 127u) * 0.25;
         var layer_color = vec4f(0.0);
         var layer_rough = 0.0;
         var layer_open = 0.0;
@@ -236,12 +253,23 @@ fn surface(input: SurfaceInput) -> Surface {
             let map_uv = laid(place, axis) / tile;
             let map_across = laid(across, axis) / tile;
             let map_down = laid(down, axis) / tile;
-            let texel_share = max(dot(map_across, map_across), dot(map_down, map_down));
+            // Far off, a wider tile takes over from the one whose detail has shrunk out of sight, so
+            // a distant slope keeps its relief. Only the hand-over between them reads both.
+            var far = 0.0;
+            if (wider > 1.0) {
+                let extent = max(dot(map_across, map_across), dot(map_down, map_down));
+                far = smoothstep(-log2(FAR_FROM), -log2(FAR_TO), 0.5 * log2(max(extent, 1e-20)));
+            }
             var texels: Texels;
-            if (shifts[layer] > 0.5 && texel_share * SHIFT_PIXELS * SHIFT_PIXELS < 1.0) {
-                texels = read_shifted(layer, map_uv, map_across, map_down, surfaces);
-            } else {
-                texels = read_layer(layer, map_uv, map_across, map_down, surfaces);
+            if (far < 1.0) {
+                texels = read_tile(layer, map_uv, map_across, map_down, surfaces, hide);
+            }
+            if (far > 0.0) {
+                let distant = read_tile(
+                    layer, map_uv / wider, map_across / wider, map_down / wider, surfaces, hide,
+                );
+                texels.color = mix(texels.color, distant.color, far);
+                texels.surface = mix(texels.surface, distant.surface, far);
             }
             layer_color += texels.color * side;
             layer_rough += texels.surface.b * side;

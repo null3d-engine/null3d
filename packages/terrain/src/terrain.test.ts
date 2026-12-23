@@ -7,6 +7,7 @@ import { Blocks } from './blocks';
 import { chunkShape } from './chunk';
 import { createHeightfield } from './heightfield';
 import { packBytes } from './maps-material';
+import type { TerrainLayer } from './material';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
 import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
@@ -805,6 +806,18 @@ describe('a ground with full maps', () => {
 		);
 	});
 
+	test('packs the hidden repeat and the far tile of a layer into one byte', () => {
+		const reads = (layer: TerrainLayer) => {
+			const t = terrain({ maps, layers: [layer] });
+			const look = (t.uniforms.at(-1) as Record<string, number[]>).layerLook?.[0] as number;
+			return (look >> 16) & 255;
+		};
+		expect(reads({ tile: 10 })).toBe(128);
+		expect(reads({ tile: 10, hideRepeat: false })).toBe(0);
+		expect(reads({ tile: 10, farTile: 90 })).toBe(128 + 36);
+		expect(reads({ tile: 10, farTile: 310, hideRepeat: false })).toBe(124);
+	});
+
 	test('writes how wet each place is beside the baked normals', () => {
 		const t = terrain({ maps, resolution: 8, wetness: { at: (x) => (x > 0 ? 1 : 0.2) } });
 		const ground = t.textures.find((made) => made.width === 8);
@@ -827,6 +840,7 @@ describe('a ground with full maps', () => {
 			'its maps hold 1',
 		);
 		expect(() => terrain({ maps, layers: [{ normalStrength: 3 }] })).toThrow('normalStrength 3');
+		expect(() => terrain({ maps, layers: [{ tile: 4, farTile: 200 }] })).toThrow('farTile');
 		expect(() => terrain({ maps, wetness: { height: 0, band: 0 } })).toThrow('wetness.band 0');
 		expect(() => terrain({ maps, variation: { scale: -1 } })).toThrow('variation.scale -1');
 	});

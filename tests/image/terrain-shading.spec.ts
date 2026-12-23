@@ -33,7 +33,7 @@ const HEIGHT = 180;
 const MOVED = 1 / 255;
 
 /**
- * The pixels that one load of the terrain test draws with these switches and preset. The switches
+ * The pixels that one load of a manifest test, the terrain test by default, draws with these switches and preset. The switches
  * join the sketch's own query, which the page passes to the module.
  */
 async function draw(
@@ -41,8 +41,9 @@ async function draw(
 	tier: Tier,
 	switches: string,
 	preset: string,
+	name = 'terrain',
 ): Promise<Uint8Array> {
-	const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
+	const url = new URL(manifestRun(name, tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('preset', preset);
 	const sketch = url.searchParams.get('sketch') ?? '';
 	url.searchParams.set('sketch', `${sketch}${sketch.includes('?') ? '&' : '?'}${switches}`);
@@ -100,4 +101,28 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(normals).toBeGreaterThan(TOLERANCE.maxDiffRatio);
 		expect(hills).toBeGreaterThan(TOLERANCE.maxDiffRatio);
 		expect(layers).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+	});
+
+/** The parts of the full material maps, each with the switch of the sketch that leaves it out. */
+const MAP_PARTS = [
+	['normals, roughness and occlusion', 'surface=off'],
+	['variation', 'variation=off'],
+	['wetness', 'wetness=off'],
+	['maps from the sides', 'steep=off'],
+	['hidden repeat', 'repeat=on'],
+	['far tile', 'far=off'],
+] as const;
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	test(`each part of the terrain's full material maps moves the picture on ${tier}`, async ({
+		page,
+	}) => {
+		// One load for each part and one with them all, and the software GPU draws each slowly.
+		test.setTimeout(600_000);
+		const whole = await draw(page, tier, '', 'high', 'terrain-maps');
+		for (const [part, without] of MAP_PARTS) {
+			const moved = share(whole, await draw(page, tier, without, 'high', 'terrain-maps'));
+			console.log(`terrain maps on ${tier}: ${part} moves ${percent(moved)} of the frame`);
+			expect(moved, part).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+		}
 	});

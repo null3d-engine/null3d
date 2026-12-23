@@ -38,6 +38,13 @@ export interface TerrainLayer {
 	 */
 	normalStrength?: number;
 	/**
+	 * The meters that one repeat of the maps covers far away, where the detail of `tile` has shrunk
+	 * out of sight. A distant slope then keeps its relief, and only the pixels between the two read
+	 * both. It is above `tile` and at most 31 times it, and suits rock and snow, whose detail looks
+	 * alike at any size. The default is none. It needs the `maps` option.
+	 */
+	farTile?: number;
+	/**
 	 * True reads the layer's maps from shifted places, patch by patch, so the eye finds no repeat.
 	 * Pixels where two patches meet read the maps twice. The default is true. It needs the `maps`
 	 * option.
