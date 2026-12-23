@@ -450,7 +450,11 @@ function makeMaterial(
 		specularIntensity: 0.3,
 		doubleSided: true,
 		contactShadows: false,
-		...(through > 0 && { diffuseTransmission: through }),
+		// The light that comes through takes the cloth's color too.
+		...(through > 0 && {
+			diffuseTransmission: through,
+			diffuseTransmissionColor: look.color ?? '#ffffff',
+		}),
 		swayDistance: look.swayDistance ?? sway,
 		textures: { cloth: texture, weave },
 		uniforms: {

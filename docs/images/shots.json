@@ -1574,6 +1574,22 @@
 		"note": "On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU."
 	},
 	{
+		"id": "api/cloth/cloth-rooftop",
+		"pages": ["api/cloth#under the intro"],
+		"source": "scripted",
+		"images": ["webgpu/demo-rooftop.png"],
+		"steps": "Capture at 1280x720 after about 3 s (?demo=rooftop&stats=off or the demo test page).",
+		"alt": "Washing on two lines on a rooftop terrace, lit from behind by a low sun, with a flag, bunting and a striped awning.",
+		"caption": "The cloth demo: washing, a flag, bunting and an awning in one wind.",
+		"files": [
+			"examples/rooftop/sketch.ts",
+			"packages/cloth/src/cloth.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/demo-rooftop.png"
+		],
+		"verdict": "shots-api__cloth.md",
+		"note": ""
+	},
+	{
 		"id": "api/grass/grass-presets",
 		"pages": ["api/grass#Grass on the ground"],
 		"source": "scripted",
