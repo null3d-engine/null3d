@@ -39,6 +39,10 @@ pub struct ProbeGrid {
     /// Whether the probes' coefficients hold the light that their surroundings send back under a
     /// white sky, which the frame's sky and sun then color ([`LiveLight`]), or the light itself.
     pub live_bounce: bool,
+    /// Whether any probe sees the sky. Past the probes of such a grid, its light fades out over
+    /// about one spacing and the environment lights the surfaces alone. The edge probes of any other grid
+    /// light all that lies beyond, so no sky enters a closed room.
+    pub sees_sky: bool,
 }
 
 /// The frame's own light, which colors the bounce of a grid that a white sky lit in its bake. Every
@@ -87,7 +91,8 @@ pub struct ProbeGridUniform {
     /// The grid's corner, then 0 with no grid, 1 for a grid of baked light and 2 for a live bounce.
     pub origin: [f32; 4],
     /// The inverse of the spacing along each axis, or 0 for an axis one probe deep. A shader scales
-    /// places by it, and puts 1 in its place where it divides, so the 0 is safe.
+    /// places by it, and puts 1 in its place where it divides, so the 0 is safe. Then 1 for a grid
+    /// whose light fades out past its box, and 0 for one whose edge probes light on.
     pub inverse_spacing: [f32; 4],
     pub counts: [f32; 4],
     /// The factor of the probes' bounce, and the share of the environment's diffuse light that the
@@ -122,6 +127,7 @@ impl ProbeGrid {
         for (out, spacing) in inverse_spacing.iter_mut().zip(self.spacing) {
             *out = if spacing > 0.0 { 1.0 / spacing } else { 0.0 };
         }
+        inverse_spacing[3] = f32::from(u8::from(self.sees_sky));
         ProbeGridUniform {
             origin,
             inverse_spacing,

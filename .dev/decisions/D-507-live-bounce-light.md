@@ -2,7 +2,7 @@
 
 Status: decided. The owner approved the feature, and it is built on WebGPU, in compatibility mode and on WebGL2. A second, coarse grid level is not built. The cost of a frame is not measured yet, so nothing here says that it is free.
 
-Summary: `bakeProbes` with `liveBounce` lights the surroundings with a plain white sky, and stores what they send back and the sky by direction. Each frame multiplies that by the live sky and the directional lights, so one bake serves every hour. Against exact rays, the average error of the light in shade fell in Creek from 96% to 45% in the early morning and from 66% to 34% later. In Island, with the town's own colors, it rose a little: from 31% to 35% in the square and from 41% to 44% in a lane. The option is off by default, and a grid without it draws as before.
+Summary: `bakeProbes` with `liveBounce` lights the surroundings with a plain white sky, and stores what they send back and the sky by direction. Each frame multiplies that by the live sky and the directional lights, so one bake serves every hour. Against exact rays, the average error of the light in shade fell in Creek from 96% to 45% in the early morning and from 66% to 34% later. In Island, with the town's own colors, it rose a little: from 31% to 35% in the square and from 41% to 44% in a lane. The option is off by default, and a grid without it draws as before inside its box.
 
 ## Question
 
@@ -47,7 +47,8 @@ The feature meets the rule in Creek. It breaks it in Island, where the average e
 6. **Screen-space bounce light stays on beside a live grid.** It takes the place of the grid's own bounce first, and of its sky only past that ([D-284](D-284-screen-space-bounce-light.md)).
 7. **The grid's texture carries the mark of a live bounce.** Its numbers mean something else than a plain grid's, so a caller who had to pass the mark could draw a quarter of the light with no message.
 8. **The bounce never goes below zero.** Four coefficients can give a surface that faces away from the light less than none, which would dim the lamps around it.
-9. **A file of a live grid holds half floats,** which halves its size. It names `live-bounce` and `half-float` in `requires` ([D-461](D-461-baked-light-version-and-features.md)).
+9. **The environment lights the world past the box.** The nearest edge probe would light all of it, and an edge probe inside a hill or a house sees almost no sky: on Island's beach, the sky's part came out about ten times too small. So the grid's light holds for one spacing past the last probes, and then fades out over the next. The bake's probes can stop almost one spacing short of its box, so a shorter hold would light the box's own walls from outside. A plain grid does the same where any probe sees the sky. Where none does, the edge probes light on, so no sky enters a closed room.
+10. **A file of a live grid holds half floats,** which halves its size. It names `live-bounce` and `half-float` in `requires` ([D-461](D-461-baked-light-version-and-features.md)).
 
 Rejected:
 
@@ -67,6 +68,7 @@ Rejected:
 
   So the live grid breaks the leak rule at walls of 0.5 m and more. It ships with this limit, because the demos measured have no such room. A room can set `environmentDiffuse: false`.
 - **Upright rock takes too much sky light with probes 2 m apart:** a share of 0.230 against an exact 0.158 in Creek at 24 s. Probes 1 m apart cut the error from 45% to 31%, with 55,233 probes in place of 7,569.
+- **A surface more than one spacing past the last probes takes sky light that no wall blocks,** also under a box that ends too high above the ground. The box has to reach the ground and the walls.
 - **A low sun in a street** makes the wall next to it a little too bright and the wall across from it a little too dim. The model takes the sky that a surface sees as a stand-in for the sun's shadow.
 - **Clouds do not dim the sun's bounce.** The light's color in the frame's factors is the place for that.
 

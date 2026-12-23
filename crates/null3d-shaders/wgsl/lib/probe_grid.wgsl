@@ -20,7 +20,7 @@
 // bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
 // part depends on which way a surface faces, so the factor is linear in the normal.
 
-/// The least share of the sky, or of the rest, that the screen's light divides by.
+/// The least share, or length, that a number here divides by.
 const LEAST_SHARE: f32 = 1e-4;
 /// How far the edge of the open sky's cone spreads to either side, in the cosine of the angle.
 const CONE_SOFTNESS: f32 = 0.7;
@@ -35,10 +35,30 @@ fn has_probe_grid(grid: ProbeGrid) -> bool {
 
 /// What the probe grid gives a surface: its irradiance, and for its reflection the share of the sky
 /// that is open around the reflected direction, and the light that the surroundings send from there.
+/// `weight` is the share of the environment's light that the grid takes over at the surface.
 struct GridLight {
     irradiance: vec3f,
     open: f32,
     around: vec3f,
+    weight: f32,
+}
+
+/// The share of the grid's light that a surface at world position `world` takes. It is 1 among
+/// the probes and up to one spacing past the last of them, and falls smoothly to 0 over the next
+/// spacing. A bake places as many probes as fit its box, so the box can reach almost a spacing past
+/// them, and the walls around it stand there. An axis one probe deep counts in meters.
+///
+/// A grid whose probes see none of the sky gives 1 everywhere, because the environment beyond it
+/// would light a closed room as if it stood outdoors.
+fn probe_grid_share(grid: ProbeGrid, world: vec3f) -> f32 {
+    if grid.inverse_spacing.w < 0.5 {
+        return 1.0;
+    }
+    let inverse = select(vec3f(1.0), grid.inverse_spacing.xyz, grid.inverse_spacing.xyz > vec3f(0.0));
+    let at = (world - grid.origin.xyz) * inverse;
+    let past = saturate(max(-at, at - (grid.counts.xyz - 1.0)) - 1.0);
+    let left = 1.0 - past * past * (3.0 - 2.0 * past);
+    return left.x * left.y * left.z;
 }
 
 /// The light that the scene's probe grid gives a surface at world position `world`, whose
@@ -53,6 +73,8 @@ struct GridLight {
 ///
 /// `level` is the upward part of the mesh's own unit normal. A level surface, such as a puddle,
 /// keeps more of the sky that it mirrors overhead.
+///
+/// Past the grid's box, the weight falls to 0, and the environment lights the surface alone.
 fn probe_grid_light(
     grid: ProbeGrid,
     world: vec3f,
@@ -139,5 +161,5 @@ fn probe_grid_light(
     around += 1.023328 * (c1 * reflected.y + c2 * reflected.z + c3 * reflected.x);
     let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
     let around_sent = max(around * around_light, vec3f(0.0)) * 0.318310;
-    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent);
+    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
 }

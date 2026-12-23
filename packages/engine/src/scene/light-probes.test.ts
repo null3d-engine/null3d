@@ -719,7 +719,7 @@ test('a bake whose rays all miss says that it is empty', () => {
 	}
 });
 
-test('the texture of a live grid tells the scene that its bounce is live', () => {
+test('the texture tells the scene whether its bounce is live and whether its probes see the sky', () => {
 	const block = new Float32Array(C.LIGHT_PROBE_VALUE_COUNT);
 	const core = {
 		generation: 0,
@@ -729,12 +729,17 @@ test('the texture of a live grid tells the scene that its bounce is live', () =>
 		holdViews: () => {},
 	} as unknown as CoreMemory;
 	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
-	for (const liveBounce of [true, false]) {
+	for (const [liveBounce, closed] of [
+		[true, false],
+		[false, false],
+		[false, true],
+	] as const) {
 		const grid = bakeProbes(openGround(true), {
 			box: { min: [1, 1, 1], max: [3, 3, 3] },
 			samples: 16,
 			liveBounce,
 		}).finish();
+		if (closed) grid.skyVisibility.fill(0);
 		new SceneLightProbeGrid(core).set({
 			texture: grid.toTexture(textures),
 			origin: grid.origin,
@@ -742,6 +747,7 @@ test('the texture of a live grid tells the scene that its bounce is live', () =>
 			counts: grid.counts,
 		});
 		expect(block[C.LIGHT_PROBE_VALUE_LIVE_BOUNCE]).toBe(liveBounce ? 1 : 0);
+		expect(block[C.LIGHT_PROBE_VALUE_SEES_SKY]).toBe(closed ? 0 : 1);
 	}
 });
 

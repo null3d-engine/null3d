@@ -2405,11 +2405,11 @@ fn light_surface(
 #else
             let grid_light = probe_grid_light(engine_frame.probe_grid, world, normal, reflected, vertex_normal.y, environment_irradiance(env, normal), bounce_share);
 #endif
-            irradiance = mix(irradiance, grid_light.irradiance, engine_frame.probe_grid.bounce.w);
+            irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
             // Where the sky is closed off, the light of the surroundings takes the place of its
             // reflection. The reflection probes keep their share.
             if grid_light.open < 1.0 {
-                let closed = (1.0 - grid_light.open) * engine_frame.probe_grid.bounce.w;
+                let closed = (1.0 - grid_light.open) * grid_light.weight;
                 surrounding_radiance += closed * (grid_light.around * around.sky_share - around.sky);
             }
         }

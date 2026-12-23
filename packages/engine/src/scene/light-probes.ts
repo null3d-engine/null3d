@@ -8,6 +8,7 @@ import {
 	LIGHT_PROBE_VALUE_INTENSITY,
 	LIGHT_PROBE_VALUE_LIVE_BOUNCE,
 	LIGHT_PROBE_VALUE_ORIGIN,
+	LIGHT_PROBE_VALUE_SEES_SKY,
 	LIGHT_PROBE_VALUE_SPACING,
 } from '../generated/core';
 import type { Environment, EnvironmentOptions } from './environment';
@@ -130,7 +131,8 @@ export function l1Irradiance(
  * environment's irradiance by the latter, so the sky needs no bake. The share weights the
  * interpolated sky visibility by the surface's tilt toward the sky above the horizon, because the
  * visibility counts the whole sphere and the irradiance covers one hemisphere. A `live` grid holds the
- * sky by direction and needs no such guess.
+ * sky by direction and needs no such guess. A place outside the grid reads its nearest edge, where
+ * the shader fades the grid out if its probes see the sky.
  */
 export function sampleGrid(
 	coefficients: Float32Array,
@@ -340,6 +342,7 @@ export class SceneLightProbeGrid implements ViewHolder {
 			values[LIGHT_PROBE_VALUE_INTENSITY] = intensity;
 			values[LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT] = environmentWeight;
 			values[LIGHT_PROBE_VALUE_LIVE_BOUNCE] = grid.texture.liveBounce ? 1 : 0;
+			values[LIGHT_PROBE_VALUE_SEES_SKY] = grid.texture.seesSky ? 1 : 0;
 		}
 		const status = this.core.glue.setLightProbeGrid(grid ? grid.texture.handle : 0);
 		this.core.check(status, CALL, 'a light probe grid', true);
@@ -547,6 +550,7 @@ export class LightProbeGridData {
 			'LightProbeGridData.toTexture',
 		);
 		texture.liveBounce = this.liveBounce;
+		texture.seesSky = this.liveBounce || this.skyVisibility.some((share) => share > 0);
 		return texture;
 	}
 }
