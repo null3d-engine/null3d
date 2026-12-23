@@ -5,4 +5,9 @@
 //   bun tools/samples/blender/island-vines.ts <output folder> --raw <folder of the scans>
 import { buildScene } from './build';
 
-await buildScene({ script: 'island-vines.py', models: ['vines'], swaying: ['vines'] });
+await buildScene({
+	script: 'island-vines.py',
+	models: ['vines'],
+	swaying: ['vines'],
+	leanNormals: true,
+});

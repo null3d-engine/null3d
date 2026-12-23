@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
     Builder, arguments, at_distance, export, fbm, half, image, material, normal_map, occlusion_of,
-    orm, smoothstep, stage,
+    orm, rounded, smoothstep, stage,
 )
 
 SEED = 20261122
@@ -51,6 +51,8 @@ SKIRT = 1.2
 # One texture tile's length in meters on a wall and on a roof.
 WALL_TILE = 1.8
 ROOF_TILE = 1.2
+# How far a door's back stands out from the wall, in meters: just past the wall's stone base.
+DOOR_OUT = 0.075
 
 # ---------------------------------------------------------------------------------------------
 # Painting
@@ -442,6 +444,8 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
                          w(a1 - rail, y + step * 0.95, 0.036), w(a0 + rail, y + step * 0.95, 0.036)],
                         shutter, 1.0, None,
                     )
+        elif mid:
+            wall_box(paint, w, a0, a1, -hh, hh, 0, 0.07, shutter)
         else:
             paint.face(
                 [w(a0, -hh, 0.05), w(a1, -hh, 0.05), w(a1, hh, 0.05), w(a0, hh, 0.05)],
@@ -450,15 +454,32 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
 
 
 def door(model, origin, normal, color, detail, arched=False, painted=False, width=1.2, height=2.25):
-    """A door on the wall that faces a direction: panels, a stone surround, a lintel and a step."""
+    """
+    A door on the wall that faces a direction: a stone surround, a lintel, a step and two leaves. A
+    painted door has panels, and one of bare timber has upright planks. Both stand in front of the
+    wall's stone base, which reaches out past the wall.
+    """
     fine, mid = detail == 0, detail <= 1
     wood = model.shape('paint' if painted else 'timber')
     trim = model.shape('trim')
     w = wall_at(origin[0], origin[1], origin[2], normal[0], normal[1])
     full = (normal[0], 0.0, normal[1])
     [hw, top] = [width / 2, height]
-    wood.face([w(-hw, 0, 0.03), w(hw, 0, 0.03), w(hw, top, 0.03), w(-hw, top, 0.03)], color, 1.0, full)
-    if fine:
+    back = DOOR_OUT
+    wood.face([w(-hw, 0, back), w(hw, 0, back), w(hw, top, back), w(-hw, top, back)],
+              color if not fine or painted else tuple(c * 0.3 for c in color), 1.0, full)
+    if fine and not painted:
+        # Eight planks of unequal width and tone, with a dark gap between them, under two iron straps.
+        shares = [0.0, 0.13, 0.24, 0.375, 0.5, 0.62, 0.755, 0.87, 1.0]
+        for k, (a, b) in enumerate(zip(shares, shares[1:])):
+            tone = 0.82 + 0.3 * ((k * 0.618 + 0.2) % 1)
+            wall_box(wood, w, -hw + a * width + 0.004, -hw + b * width - 0.004, 0.015, top, back,
+                     back + 0.028 + 0.006 * (k % 3), tuple(c * tone for c in color))
+        for side in (-1, 1):
+            [a0, a1] = (-hw, -0.12) if side < 0 else (0.12, hw)
+            for v in (0.32, top - 0.42):
+                wall_box(wood, w, a0, a1, v, v + 0.05, back, back + 0.047, IRON)
+    elif fine:
         # Two boarded leaves of stiles and rails, each with a low panel and a tall one between them.
         for side in (-1, 1):
             [a0, a1] = (-hw, -0.008) if side < 0 else (0.008, hw)
@@ -467,10 +488,10 @@ def door(model, origin, normal, color, detail, arched=False, painted=False, widt
                 (a0, b0, 0, top), (b1, a1, 0, top),
                 (b0, b1, 0, 0.22), (b0, b1, 0.98, 1.12), (b0, b1, top - 0.13, top),
             ):
-                wall_box(wood, w, u0, u1, v0, v1, 0.03, 0.085, color)
+                wall_box(wood, w, u0, u1, v0, v1, back, back + 0.055, color)
             for [v0, v1] in ((0.22, 0.98), (1.12, top - 0.13)):
                 # Each panel rises from its groove by a sloped border to a flat field.
-                [p, q] = [(b0, b1, v0, v1, 0.034), (b0 + 0.075, b1 - 0.075, v0 + 0.075, v1 - 0.075, 0.066)]
+                [p, q] = [(b0, b1, v0, v1, back + 0.004), (b0 + 0.075, b1 - 0.075, v0 + 0.075, v1 - 0.075, back + 0.036)]
                 [outer, field] = [[w(m[0], m[2], m[4]), w(m[1], m[2], m[4]), w(m[1], m[3], m[4]), w(m[0], m[3], m[4])]
                                   for m in (p, q)]
                 wood.face(field, color, 1.0, full)
@@ -1224,6 +1245,7 @@ def main():
         errors = [max(a, b) for a, b in zip(errors, measured)]
     errors = [math.ceil(value * 20) / 20 for value in errors]
     print(f'ISLAND-HOUSES level errors: {errors[0]:.2f} m, {errors[1]:.2f} m')
+    rounded(everything)
     report = export(os.path.join(out, 'houses.glb'), everything, set(), errors)
     for form, _ in FORMS:
         parts = sorted(k for k in report if k.startswith(f'house-{form}-'))

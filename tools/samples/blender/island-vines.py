@@ -28,7 +28,7 @@ from mathutils import Vector
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, arguments, export, material, spread_edges, tube  # noqa: E402
+from common import Builder, arguments, export, material, rounded, spread_edges, tube  # noqa: E402
 
 SEED = 5179
 # The atlas's side in texels. It holds three sprays and a cell of single petals and leaves.
@@ -586,6 +586,7 @@ def main():
         shot = packed(f'check-{name}', pixels, name == 'normal')
         shot.filepath_raw = os.path.join(out, f'vines-{name}.png')
         shot.save()
+    rounded(everything)
     export(os.path.join(out, 'vines.glb'), everything, {'vine-leaves'}, levels)
 
 

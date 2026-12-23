@@ -25,7 +25,7 @@ from mathutils import Matrix
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import arguments, export, level_error  # noqa: E402
+from common import arguments, export, level_error, rounded  # noqa: E402
 
 # Each model: the scan it comes from, its pieces by a pattern over their names, and its parts. A part
 # is a material by a pattern over its name, with its triangles at each level and its texture's side.
@@ -64,6 +64,8 @@ CENTERED = {'cafe-table': 0, 'cafe-chair': 180 - 13.91, 'door-chair': 0, 'bench'
 WEATHERED = ('cafe-table', 'cafe-chair')
 # The scans whose dark cloth takes the pale tone of sun-bleached linen.
 BLEACHED = ('car-cloth',)
+# The largest side of a normal map, in texels.
+NORMAL_SIDE = 512
 
 
 def raw_folder():
@@ -218,11 +220,20 @@ def reduced(obj, triangles, name):
 
 
 def sized(mat, side):
-    """Sizes the material's textures: roughness and metalness change slowly, so theirs are half."""
+    """Sizes the material's textures: roughness and metalness change slowly, so theirs are half.
+
+    A large part, such as the church's door, is seen from farther off than a pot by a doorstep, so
+    its relief stops at the size of a small part's.
+    """
     for node in mat.node_tree.nodes:
         if node.type != 'TEX_IMAGE' or not node.image:
             continue
-        wide = side // 2 if '_arm_' in node.image.name or '_rough' in node.image.name else side
+        name = node.image.name
+        wide = side
+        if '_arm_' in name or '_rough' in name:
+            wide = min(side, NORMAL_SIDE) // 2
+        elif '_nor_' in name:
+            wide = min(side, NORMAL_SIDE)
         if not node.image.has_data:
             node.image.pixels[0]
         if node.image.size[0] > wide:
@@ -273,6 +284,7 @@ def main():
             weathered(mat)
         if mat.name.rsplit('-', 1)[0] in BLEACHED:
             bleached(mat)
+    rounded(everything)
     export(os.path.join(out, 'objects.glb'), everything, masked, levels)
     size = os.path.getsize(os.path.join(out, 'objects.glb'))
     print(f'ISLAND-OBJECTS objects.glb: {size / 1e6:.2f} MB')
