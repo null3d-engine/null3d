@@ -17,7 +17,7 @@ export const SEA_REACH = 40000;
 const SEA_BODY = [0.012, 0.06, 0.105] as const;
 /** How far out over the water the shore's foam reaches at most, and how far back on the sand it starts, in meters. */
 const FOAM_WIDTH = 9;
-const FOAM_ON_SAND = 12;
+const FOAM_ON_SAND = 9;
 /** The meters of the shore's foam that one copy of its lace covers. */
 const FOAM_TILE = 11;
 /** How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. */
@@ -47,9 +47,18 @@ const BREAKER_ACROSS = 8;
 const BREAKER_LIP = 0.78;
 /** The shore foam's steps along the bay, and its lines of vertices across. */
 const FOAM_STEPS = 320;
-const FOAM_ACROSS = 14;
+const FOAM_ACROSS = 20;
 /** The meters above the waterline that the swash's foam reaches up the sand at most. */
-const SWASH_REACH = 0.45;
+const SWASH_REACH = 0.18;
+
+/** The wet sand's steps along the bay, and its lines of vertices from the water to its dry edge. */
+const WET_STEPS = 720;
+const WET_ACROSS = 12;
+/** The linear color of the film that darkens the wet sand, and how much of the dry sand it hides. */
+const WET_FILM = [0.13, 0.075, 0.035] as const;
+const WET_DEPTH = 0.62;
+/** How far the film reaches out under the thin water at the shore, in meters, so no dry strip shows there. */
+const WET_UNDER = 5;
 
 /** Foam's map: white, with a soft alpha of broken lace. */
 function foamMap({ textures }: SketchContext) {
@@ -265,6 +274,40 @@ interface ShoreFoam {
 }
 
 /**
+ * The sand that the last waves left wet: a dark film on the beach, from the waterline up to a dry
+ * edge of shallow arcs, one for each tongue of water that ran up and sank in.
+ */
+function wetSand(): MeshArrays {
+	const noise = new Noise(433);
+	const positions: number[] = [];
+	const colors: number[] = [];
+	const indices: number[] = [];
+	for (let k = 0; k <= WET_STEPS; k++) {
+		const a = BAY.from + (BAY.sweep * k) / WET_STEPS;
+		const [cx, cz] = [Math.cos(a), Math.sin(a)];
+		const ends = Math.min(1, Math.sin((k / WET_STEPS) * Math.PI) * 8);
+		const arc = Math.abs(Math.sin(a * 19 + 2.5 * noise.fbm2(a * 7, 3.5, 2)));
+		const width = WET_UNDER + 6 + 3 * arc + 3 * noise.fbm2(a * 60, 8.5, 3);
+		for (let w = 0; w <= WET_ACROSS; w++) {
+			const f = w / WET_ACROSS;
+			const r = BAY.radius - WET_UNDER + width * f;
+			const [x, z] = [BAY.x + cx * r, BAY.z + cz * r];
+			positions.push(x, groundHeight(x, z) + 0.035, z);
+			// The film fades out toward the dry edge, and starts softly under the water.
+			colors.push(
+				...WET_FILM,
+				WET_DEPTH * ends * smoothstep01(f, 0, 0.3) * (1 - smoothstep01(f, 0.7, 1)),
+			);
+			if (k === WET_STEPS || w === WET_ACROSS) continue;
+			const at = k * (WET_ACROSS + 1) + w;
+			indices.push(at, at + 1, at + WET_ACROSS + 1);
+			indices.push(at + 1, at + WET_ACROSS + 2, at + WET_ACROSS + 1);
+		}
+	}
+	return { positions, colors, indices, computeNormals: true, levels: false };
+}
+
+/**
  * The shore's foam: a lace line that stands where the swash's front reaches the sand. The front runs
  * up the beach and drains back with the water's height, and its crest travels along the shore, so no
  * two parts of the beach stand at the same stage of the wave. The lace covers the wet sand up to the
@@ -308,7 +351,7 @@ function shoreFoam(ocean: Ocean): ShoreFoam {
 			const ends = Math.min(1, Math.sin((k / FOAM_STEPS) * Math.PI) * 8);
 			// The swash runs up the sand and drains back, and its crest travels along the shore.
 			const pulse = 0.5 + 0.5 * Math.sin(a * 2.3 - t * 0.5 + noise.fbm2(a * 4, 1.5, 2) * 5);
-			const runup = 0.08 + (SWASH_REACH - 0.08) * pulse * (0.6 + 0.4 * noise.fbm2(a * 7, 7.5, 2));
+			const front = 0.03 + (SWASH_REACH - 0.03) * pulse * (0.6 + 0.4 * noise.fbm2(a * 7, 7.5, 2));
 			// The water's height at the band's two edges tilts the sheet with the swell.
 			const inner = BAY.radius + FOAM_ON_SAND;
 			const outer = BAY.radius - 0.5 * ((reach[k] as number) + FOAM_ON_SAND);
@@ -321,16 +364,16 @@ function shoreFoam(ocean: Ocean): ShoreFoam {
 				const at = k * (FOAM_ACROSS + 1) + w;
 				const water = waterIn + (waterOut - waterIn) * f;
 				const above = (ground[at] as number) - water;
-				// A bright line at the swash's front, a lace sheet over the wet sand that ends at its
-				// reach, and a thinner wash that fades over the depth offshore.
-				const line = 1 - smoothstep01(Math.abs(above), 0.04, 0.28);
-				const sheet = 1 - smoothstep01(above, -0.35, Math.max(0.12, runup));
+				// A narrow bright line at the swash's front, a thin lace sheet behind it, and a thinner
+				// wash that fades over the depth offshore. The sand past the front stays bare and wet.
+				const line = 1 - smoothstep01(Math.abs(above - front), 0.015, 0.07);
+				const sheet = 1 - smoothstep01(above, front - 0.06, front);
 				const wash = smoothstep01(-above, 0.1, 0.5) * (1 - smoothstep01(-above, 2, 5.5));
 				positions[at * 3 + 1] = SEA_LEVEL + Math.max(water, ground[at] as number) + 0.06;
 				colors[at * 4] = 1;
 				colors[at * 4 + 1] = 1;
 				colors[at * 4 + 2] = 1;
-				colors[at * 4 + 3] = Math.min(1, ends * lace * (0.95 * line + 0.4 * sheet + 0.3 * wash));
+				colors[at * 4 + 3] = Math.min(1, ends * lace * (0.95 * line + 0.12 * sheet + 0.3 * wash));
 			}
 		}
 	};
@@ -395,6 +438,21 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 		// The mirror holds no foam: it lies on the water and shows only its dark underside there.
 		layers: INTERIOR_LAYER,
 	});
+	const wetMesh = ctx.scene.createMesh({
+		mesh: ctx.geometry.fromArrays(wetSand()),
+		material: ctx.materials.standard({
+			vertexColors: true,
+			roughness: 0.5,
+			alphaMode: 'blend',
+			depthWrite: false,
+			doubleSided: true,
+		}),
+		castShadows: false,
+		receiveShadows: true,
+		layers: INTERIOR_LAYER,
+	});
+	// The water and the foam lie over the wet sand.
+	wetMesh.setRenderOrder(-1);
 	const surf = breakers(ocean);
 	const surfGeometry = ctx.geometry.fromArrays(surf.mesh);
 	const surfMaterial = ctx.materials.standard({

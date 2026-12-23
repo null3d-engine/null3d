@@ -406,7 +406,7 @@ export function createLand(ctx: SketchContext): Terrain {
 			{ tile: 3, contrast: 0.6 },
 			{ tile: 3.5, contrast: 0.6 },
 			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
-			{ tile: 3.3, contrast: 0.6, variation: 0.55, porosity: 0.75 },
+			{ tile: 3.3, contrast: 0.6, variation: 0.55, porosity: 1 },
 		],
 		splat,
 		splatResolution: detail.splat,
