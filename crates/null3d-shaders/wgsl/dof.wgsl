@@ -212,11 +212,19 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let coverage = saturate(near_taps * PI / f32(max(taps, 1u)));
     // The composite mixes the image in by the near field's share and the far field's together. Of
     // that mix, the near field takes its own share and the far field takes the rest.
-    // The tent blends this texel with its neighbors, so beside a blurred background a sharp texel takes
-    // that background's share, or the blend would hold too much of the near field.
-    let apart = (settings.taps.y + 0.5) * settings.source.zw;
-    let beside = max(tap(uv - apart).a, tap(uv + apart).a);
-    let far = (1.0 - coverage) * max(far_share(max(center.a, beside)), LEAST_FAR);
+    // The tent blends this texel with its neighbors, so a sharp texel beside a blurred background
+    // reaches the blurred pixels there, which take the image whole. With no far color in it they
+    // would hold too much of the near field, a light line beside a light object. With all of it the
+    // sharp pixels would hold too little, a dark one. Half splits the error. The look reaches past
+    // the tent on every diagonal, so it finds an edge at any turn.
+    let apart = (settings.taps.y + 2.0) * settings.source.zw;
+    let flipped = vec2f(apart.x, -apart.y);
+    let beside = max(
+        max(tap(uv - apart).a, tap(uv + apart).a),
+        max(tap(uv - flipped).a, tap(uv + flipped).a),
+    );
+    let behind = max(far_share(center.a), 0.5 * far_share(beside));
+    let far = (1.0 - coverage) * max(behind, LEAST_FAR);
     let color = (near_color * coverage + far_color * far) / (coverage + far + 1e-6);
     return vec4f(color, coverage);
 }

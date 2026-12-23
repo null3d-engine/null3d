@@ -6,7 +6,8 @@
 // in front of the focus and behind it, over a black ground. ?slide= moves the camera to its right
 // by that many meters. ?wall= stands a post of that color close to the camera, before a plain wall
 // at 8 m in place of the ground, and ?focus= sets the focus distance, so a test can pull the focus
-// across the wall.
+// across the wall. ?edge= turns the edge of a card in focus by that many degrees, behind the post
+// and before a wall far behind the focus. The card has the wall's own light.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -14,6 +15,7 @@ const STRIPES = params.has('stripes');
 const LAMPS = params.has('lamps');
 const SLIDE = Number(params.get('slide') ?? 0);
 const POST = params.get('wall');
+const EDGE = params.get('edge');
 const FOCUS = Number(params.get('focus') ?? 8);
 
 export default defineSketch(({ scene, materials, geometry, post, quality }) => {
@@ -32,11 +34,22 @@ export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 	camera.setFocalLength(85);
 	scene.setActiveCamera(camera);
 	if (POST) {
+		const grey = materials.unlit({ color: '#808080' });
 		scene.createMesh({
-			mesh: geometry.box({ width: 40, height: 40, depth: 0.02 }),
-			material: materials.unlit({ color: '#808080' }),
-			position: [0, 1, -8.01],
+			mesh: geometry.box({ width: 80, height: 80, depth: 0.02 }),
+			material: grey,
+			position: [0, 1, EDGE ? -40 : -8.01],
 		});
+		if (EDGE) {
+			const turn = (Number(EDGE) * Math.PI) / 180;
+			const half = 1.5;
+			const card = scene.createMesh({
+				mesh: geometry.box({ width: 2 * half, height: 2 * half, depth: 0.01 }),
+				material: grey,
+				position: [-half * Math.cos(turn), 1 - half * Math.sin(turn), -8],
+			});
+			card.setRotation(0, 0, Math.sin(turn / 2), Math.cos(turn / 2));
+		}
 		scene.createMesh({
 			mesh: geometry.box({ width: 0.08, height: 4, depth: 0.01 }),
 			material: materials.unlit({ color: `#${POST}` }),
