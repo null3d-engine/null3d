@@ -84,6 +84,7 @@ Flicker, from frames one sixtieth of a second apart. "Back and forth" is the mea
 
 - In the tunnel, pixels at the edge of the sky go back and forth by 4.29 levels with local exposure. With the raised exposure, it is 4.62.
 - In the dark room, places where the plain picture holds still change by 0.06 levels a frame. Of their pixels, 99.9% change by less than 1.
+- With the feature off, 412 pictures of the image tests, on the three paths, match a build without it byte for byte.
 - A turn from a dark road to the sky, over 24 pictures, raises the mean in every step, from 48 to 77. Without local exposure, it goes from 31 to 70. So the picture does not pump.
 
 How the data was produced: held frames and stepped live frames of the two demos and of `local-exposure-sketch.ts`. The browser was the pinned Chrome for Testing, and the shares were the defaults.
