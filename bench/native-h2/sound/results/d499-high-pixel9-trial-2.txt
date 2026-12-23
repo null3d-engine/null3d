@@ -1,0 +1,24 @@
+D-499 High-preset timing on Pixel 9: trial 2 result note
+
+Run: trial 2, the first valid trial (trial 1 was stopped before any cloud session opened; NO RESULT).
+Phone: Google Pixel 9, Android 17.0 (log phone "Pixel 9, API 37").
+APK sha256 f2c75336e31c0c72d85ad9ee479cf4d3ca50b4b70b6b92a02de6510d6faa75da.
+Probe patch sha256 d0282735ce16353e36a1c216c0c813537edcd8016a7bcf6630b9ec4338726340.
+Commit 100fbc3d2e (feat/native-android); judge.py 73b690c55e913fb940eb04988826150cba9af511c4b3efb0e70b0ac6db6372f9.
+Evidence beside this note: d499-high-pixel9-raw.log (118K), d499-high-pixel9.json, d499-high-pixel9-judge.txt.
+
+Conditions: same probe build, High preset chosen by the sketch through ctx.quality.setPreset('high'), real AAudio callback, 32 moving sounds and 400 spheres. Control parts use cap 0 ear voices (plain equal-power panning); model parts use the product's 16-loudest ear path. All 7 parts whole, 22500 blocks each, 32 panned sounds, 0 ear voices in control and planted parts, 16 in model parts, 0 gaps in control/model parts, 277 gaps from the planted stops (10 x 60 ms, counter >=5), drawn frames 3661-3768 per part (~61 fps), preset High throughout, BOOT low -> HIGH high. Battery/thermal not recorded.
+
+Limits (old accepted rule: 0.267 ms and 1.333 ms):
+- Control middle of three parts: panning median time 0.1783 ms <= 0.267 (pass); panning mean CPU 0.1743 ms <= 0.267 (pass); whole-mixer wall p99 1.0494 ms < 1.333 (pass).
+- Model parts 2/4/6, every part fails 1-3:
+  part 2: panning median 0.6401 ms, mean CPU 0.6059 ms, whole-mixer wall p99 1.5657 ms
+  part 4: panning median 0.6533 ms, mean CPU 0.6336 ms, whole-mixer wall p99 1.5878 ms
+  part 6: panning median 0.6973 ms, mean CPU 0.6716 ms, whole-mixer wall p99 1.6802 ms
+- Gaps: model 0 vs control 0, in no model part (limit 4 passes).
+
+Control vs model cost: control mean CPU 0.1743 ms (32 plain voices); model middle mean CPU 0.6336 ms (16 ear voices); the ear model adds about 0.46 ms per block over the control. The 16 ear voices cost about 0.029 ms extra per voice per block (about 0.030 ms per voice by median wall: 0.6533 - 0.1783 = 0.475 ms / 16), against a total panning budget of 0.267 ms. Whole-mixer p99 also rises from 1.049 ms to 1.566-1.680 ms, over the 1.333 ms limit. Information-only panning slowest 1% wall is 1.00-1.07 ms model vs 0.40-0.45 ms control; longest panning wall 1.65-2.00 ms vs 0.87-1.25 ms.
+
+The control passes, so shared probe overhead cannot explain the fail. Even subtracting about 0.14 ms of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms, and whole-mixer p99 over 1.333 ms. Verdict: FAIL, not a broken run; no repeat (never repeat for figures). The model is about 2.3-2.5 times the panning median/mean budget and the whole-mixer slowest 1% is over its limit on this Pixel 9 High run; gaps pass. This is Pixel 9 only; D-499's other High-capable phones remain open. What to do with D-499 is the owner's decision.
+
+Note on hrtf stats: High builds the ear panners, so audio stats hrtf is true in 442 of 443 started seconds, including control parts. The control is proven equal-power by earVoices 0.000 in every counted control block, not by the hrtf flag; the model parts hold 16.000 ear voices. Raw log sha256 9bfd89921392e50f92e27028d9d213f931469f458278941e47d3bb17e731a85f; evidence JSON sha256 2c394c7b2393c06efc7376e5936f56e4ccf69166f202548d3d5e9bfe278fbe98 before Biome formatting, and 8ed2f18f85ba41d0070f2510493930c5ec68171b32df142c2b110e694ba411a5 after Biome formatting of the committed JSON (values unchanged).
