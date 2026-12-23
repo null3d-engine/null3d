@@ -255,6 +255,11 @@ export interface StageOptions {
 	/** A factor on the main light in some moods, over `sunScale`. A mood that it leaves out takes 1. */
 	sunAt?: Partial<Record<FixedMood, number>>;
 	/**
+	 * A factor on each part of the main light's linear color in some moods, such as a less blue moon. A
+	 * mood that it leaves out takes 1.
+	 */
+	sunTintAt?: Partial<Record<FixedMood, readonly [number, number, number]>>;
+	/**
 	 * A factor on the light that the sky gives the scene in some moods, over `environmentScale`. A mood
 	 * that it leaves out takes 1.
 	 */
@@ -437,6 +442,7 @@ export function createMoods(
 		exposureAt = {},
 		fogTint = [1, 1, 1],
 		sunAt = {},
+		sunTintAt = {},
 		environmentAt = {},
 		backgroundFog = 0,
 		fogGrey = 0,
@@ -556,7 +562,13 @@ export function createMoods(
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			target.dir[k] = day.light.direction[k] as number;
-			target.color[k] = day.light.color[k] as number;
+			target.color[k] =
+				(day.light.color[k] as number) *
+				blend(
+					sunTintAt[mix.from as FixedMood]?.[k] ?? 1,
+					sunTintAt[mix.to as FixedMood]?.[k] ?? 1,
+					mix.share,
+				);
 			target.fog[k] = day.fog.color[k] as number;
 			target.sunPosition[k] = day.atmosphere.sunPosition[k] as number;
 			target.moonPosition[k] = day.atmosphere.moonPosition[k] as number;
