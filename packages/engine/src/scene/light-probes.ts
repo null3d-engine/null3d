@@ -720,7 +720,7 @@ export class ProbeBake {
 			this.filled = true;
 			if (DEV && !this.met)
 				raiseWarning(
-					'W1449',
+					'W1450',
 					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
 				);
 			this.fill();

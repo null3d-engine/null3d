@@ -20,7 +20,7 @@ export type WarningCode =
 	| 'W1445'
 	| 'W1446'
 	| 'W1447'
-	| 'W1449';
+	| 'W1450';
 
 /**
  * A warning that a call raised: its code, and the message that the console shows after
@@ -110,7 +110,7 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 		raisedBy:
 			"The scene's lighting check, once for each shadow-casting spot or point light that stands within 1 world unit of a large mesh that receives shadows. It runs when the setup ends and before the next frame after a change. A development build warns by default, `lightingCheck: 'error'` throws E1439 in every build, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning in every build.",
 	},
-	W1449: {
+	W1450: {
 		title: 'Empty probe bake',
 		cause:
 			'No ray of a light probe bake met a surface, so the grid holds no bounce light and every probe sees the whole sky. The box lies away from the scene, `distance` is too short, `layers` names no layer that holds an object, or the bake ran before the scene had its objects.',

@@ -713,7 +713,7 @@ test('a bake whose rays all miss says that it is empty', () => {
 		bake.finish();
 		bake.finish();
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(String(warn.mock.calls[0]?.[0])).toContain('W1449');
+		expect(String(warn.mock.calls[0]?.[0])).toContain('W1450');
 	} finally {
 		warn.mockRestore();
 	}
