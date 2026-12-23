@@ -319,6 +319,12 @@ function modesOf(test: ImageTest): readonly (EngineMode | undefined)[] {
 	return names.map((name) => ENGINE_MODES.find((mode) => mode.name === name) as EngineMode);
 }
 
+/**
+ * The switch that makes every run's page publish the digests of what the engine handed the GPU, which
+ * each thread mode must match byte for byte (`digestProblems`).
+ */
+export const DIGEST_SWITCH = 'digest=on';
+
 /** A switch value with the characters that would end it escaped. Slashes stay, for easy reading. */
 const switchValue = (value: string) => encodeURIComponent(value).replaceAll('%2F', '/');
 
@@ -336,6 +342,7 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		ownSwitches.some((entry) => entry.startsWith('preset=')) ? undefined : REFERENCE_PRESET_SWITCH,
 		...ownSwitches,
 		test.wordList === undefined ? undefined : 'permutations=record',
+		DIGEST_SWITCH,
 		...('sketch' in test
 			? [`size=${width}x${height}`, `sketch=${switchValue(`/${test.sketch}`)}`]
 			: []),
@@ -1192,9 +1199,15 @@ export function compareWithReference(
 		}
 		accepted.push({ file, image: expected });
 	}
+	// An Apple GPU without multisampling may also draw an accepted picture within the bound of free
+	// pixel grouping, as its thread modes may.
+	const free = page !== undefined && groupsPixelsFreely(page);
 	const compared = accepted.map(({ file, image: expected }) => ({
 		file,
 		...compareImages(expected, image, tolerance.threshold),
+		grouped:
+			free &&
+			withinFreeGrouping(pixelDifference(expected.data, image.data), image.width * image.height),
 	}));
 	// Any accepted picture within the tolerance passes. The closest decides the candidate and its
 	// diff, so the closest file is the one that the facts name: the one with the fewest figures past
@@ -1203,7 +1216,7 @@ export function compareWithReference(
 	const closest = compared.reduce((best, next) =>
 		over(next) < over(best) || (over(next) === over(best) && next.share < best.share) ? next : best,
 	);
-	const matched = compared.find((c) => withinTolerance(c, tolerance));
+	const matched = compared.find((c) => c.grouped || withinTolerance(c, tolerance));
 	const shares = compared.map(({ file, share, mean }) => ({ reference: file, share, mean }));
 	if (keepDrawn)
 		saveDrawnImage(run, place, image, closest.share, dirs, page, {
@@ -1310,6 +1323,72 @@ export function imageOf(
 	return { width, height, data };
 }
 
+/**
+ * What is wrong with a thread mode's digests against the first mode's: each mode must hand the GPU
+ * the same commands and the same bytes, frame by frame. Names the first entry that differs.
+ */
+export function digestProblems(first: ItemResult, result: ItemResult): string[] {
+	const expected = first.digests;
+	const actual = result.digests;
+	if (expected === undefined && actual === undefined) return [];
+	if (!Array.isArray(expected) || !Array.isArray(actual))
+		return ['a thread mode published no digests of what the engine handed the GPU'];
+	const length = Math.max(expected.length, actual.length);
+	for (let k = 0; k < length; k++)
+		if (expected[k] !== actual[k])
+			return [
+				`the engine handed the GPU other commands or bytes than in the first thread mode: ${String(actual[k] ?? 'nothing')}, where the first mode had ${String(expected[k] ?? 'nothing')}`,
+			];
+	return [];
+}
+
+/**
+ * The share of pixels, and the largest step of a channel in levels of 255, by which two drawings
+ * of one frame may differ on a GPU that groups pixels freely. An Apple GPU without multisampling
+ * shades the pixels of neighbouring small triangles of one draw in shared 2x2 groups, and switches
+ * between a few ways to group them from run to run, so the slopes that pick mip levels move. The
+ * states that S5 settled on differed by up to 5.3% of its pixels and 43 levels (D-499).
+ */
+export const FREE_GROUPING_SHARE = 0.06;
+export const FREE_GROUPING_LEVELS = 48;
+
+/**
+ * True when a result's GPU groups pixels freely: an Apple GPU that drew without multisampling, as
+ * the page's own facts report the GPU's maker and the anti-aliasing that the frames drew with.
+ */
+export function groupsPixelsFreely(result: Record<string, unknown>): boolean {
+	const vendor = typeof result.gpuVendor === 'string' ? result.gpuVendor : '';
+	return (
+		vendor.includes('apple') && typeof result.antialias === 'string' && result.antialias !== 'msaa'
+	);
+}
+
+/** How many pixels of two RGBA images of one size differ, and the largest step of any channel. */
+export function pixelDifference(a: Uint8Array, b: Uint8Array): { count: number; levels: number } {
+	let count = 0;
+	let levels = 0;
+	for (let i = 0; i < a.length; i += 4) {
+		let step = 0;
+		for (let c = 0; c < 4; c++)
+			step = Math.max(step, Math.abs((a[i + c] as number) - (b[i + c] as number)));
+		if (step > 0) {
+			count++;
+			levels = Math.max(levels, step);
+		}
+	}
+	return { count, levels };
+}
+
+/** True when a difference stays within what free pixel grouping allows in an image of `pixels`. */
+export function withinFreeGrouping(
+	difference: { count: number; levels: number },
+	pixels: number,
+): boolean {
+	return (
+		difference.count <= FREE_GROUPING_SHARE * pixels && difference.levels <= FREE_GROUPING_LEVELS
+	);
+}
+
 /** How many pixels of two images of one size differ at all. */
 export function differentPixels(a: Uint8Array, b: Uint8Array): number {
 	let count = 0;
@@ -1361,6 +1440,8 @@ const PAGE_FACTS = [
 	'depth',
 	'clipControl',
 	'drewAsked',
+	'antialias',
+	'gpuVendor',
 ] as const;
 
 /** The page's own facts about a drawing, without the pixels and the sketch's messages. */
@@ -1409,14 +1490,21 @@ export function imageProblems(
 	for (const [field, value] of Object.entries(run.expect))
 		if (!isDeepStrictEqual(result[field], value))
 			problems.push(`${field} is ${JSON.stringify(result[field])}, not ${JSON.stringify(value)}`);
+	if (first) problems.push(...digestProblems(first, result));
 	const image = imageOf(result, run.size);
 	if (typeof image === 'string') return [...problems, image];
 	const firstImage = first && imageOf(first, run.size);
 	if (firstImage && typeof firstImage !== 'string') {
-		const count = differentPixels(firstImage.data, image.data);
-		if (count > 0)
+		const difference = pixelDifference(firstImage.data, image.data);
+		const free = groupsPixelsFreely(result) && groupsPixelsFreely(first);
+		if (
+			difference.count > 0 &&
+			!(free && withinFreeGrouping(difference, image.width * image.height))
+		)
 			problems.push(
-				`${count} pixels differ from the image of the first thread mode, which every mode must draw`,
+				free
+					? `${difference.count} pixels differ from the image of the first thread mode, by up to ${difference.levels} levels, and an Apple GPU without multisampling may differ at ${FREE_GROUPING_SHARE * 100}% of pixels by up to ${FREE_GROUPING_LEVELS} levels`
+					: `${difference.count} pixels differ from the image of the first thread mode, which every mode must draw`,
 			);
 	}
 	return [...problems, ...compareWithReference(run, place, image, dirs, pageFactsOf(result))];

@@ -12,6 +12,8 @@ WebGL2 and compatibility mode ran Medium at most. A page, a switch or a player t
 
 The owner ruled that every preset is selectable at all times on every GPU path, and that High and Ultra must really run there. Each value that a path cannot draw as WebGPU does takes the closest look that the path has, never Medium's value under another name ([hard rule 40](../../AGENTS.md#hard-rules)). A first run's calibration climbs to High on every path, never to Ultra, and the memory rule that holds a device with little memory lower stays.
 
+Redrawing the references found that S5 drew differently in each thread mode on a Mac without multisampling. The owner ruled that the engine's determinism is proved on what it hands the GPU, byte for byte, in every thread mode, on every path and GPU. Pictures stay exact, except where the GPU groups pixels freely: an Apple GPU drawing without multisampling may differ within a bound set from the measured states. The engine takes no per-triangle slopes to remove that freedom.
+
 ## Data
 
 Each setting of the preset table was read against the frame graph, the device limits and the shader paths of compatibility mode and WebGL2. The values below are the ones whose High or Ultra setting meets a limit there; every other setting draws the same on each path.
@@ -48,6 +50,17 @@ The S24's Medium row read 66.7 ms and 479 MB, so High there costs memory and no 
 
 A weak tablet, the Galaxy Tab A9 Plus (Adreno 619, 4 GB), ran Ultra on WebGL2 without losing the tab. Skyway drew 0.9 frames a second. Island drew its first frame at 148 s and then less than one frame in 5 seconds, with no lost GPU and no crash ([Skyway](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-233002-demos.md), [Island](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-234608-demos.md)). The tablet cannot run Creek at any preset, a limit that its earlier runs at Low found too and that Medium shares unchanged ([record](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-231252-vegetation.md)). A player who picks Ultra on such a device gets a slow picture, not a lost tab, and the first run's calibration never climbs above High.
 
+### Thread modes on Apple's GPU
+
+Every figure below is S5's held frame at 640 x 360 without multisampling on an M3 Max in Chrome 156, with both thread modes in each run.
+
+- The GPU culling claims each copy's slot with an atomic add, so a draw's copies arrived in a new order in every run. Without an order pass, 24 of 24 pictures were different from each other. The order pass of this change makes S4 repeat in 12 of 12 runs, a small S5 crowd in 4 of 4 and the instancing demo in 4 of 4.
+- With a fixed order, from the order pass or from the direct path that culls on the CPU, S5 lands on one of a few exact pictures. Each is the same byte for byte across runs minutes apart and across the direct path, compatibility mode and the indirect path, and either thread mode can draw any of them. Pairs of states differ by 12,034 and 11,985 pixels; rarer ones by 8 to 954. The direct path differed in 6 of 12 runs, compatibility mode in 2 of 12. WebGL2 repeated in 12 of 12, and so did every run with multisampling.
+- What the engine handed the GPU was the same: the draw lists of the held frame, the settle frame and the capture held the same words in both modes apart from heap addresses, and every buffer and texture upload held the same bytes. The fine texture coordinates and depths that a probe wrote per pixel matched at every pixel.
+- A probe that read each pixel's triangle number marked each 2x2 group that holds two triangles: about 16,300 pixels of S5, over every character. Between two states, 16,325 and 12,757 pixels sat in such groups, and 3,792 flipped. Apple's GPU shades the pixels of neighbouring small triangles of one draw in shared 2x2 groups, never two objects in one group, and switches between a few ways to group them. The slopes in a group, and the mip levels and highlight smoothing that come from them, move with it. Reading the triangle number did not stop the mixing.
+- With half the crowd, S5 still fell into three exact states (13, 3 and 2 of 18 pictures), so the states do not come from a buffer of geometry that fills up.
+- Across 29 pairs of differing pictures, the most pixels that differed was 12,108 of 230,400, 5.3 per cent, and the largest step of a channel was 43 levels of 255; most differed by 1 level.
+
 ## Look
 
 High on WebGL2 and in compatibility mode draws High's shadows, occlusion, contact shadows, bounce light, skin blur, depth of field taps, fog slices, volumetric clouds and anisotropy, where it drew Medium's before. In compatibility mode, FXAA in place of MSAA blurs thin lines a little, against bounce light, skin blur and the HDR effects that the 8-bit path cannot draw at all. Where that light draws, the HDR picture with FXAA looks better, and bloom already makes the same move. Where it would draw nothing, MSAA looks better, so the engine keeps it.
@@ -61,12 +74,16 @@ High on WebGL2 and in compatibility mode draws High's shadows, occlusion, contac
 5. The desktop preset is High on every path, and the preset check lowers it where the scene misses its target. The check measures the scene's own frames, so it judges a WebGL2 desktop as it judges a WebGPU one.
 6. The upward trial to Ultra on a desktop that holds High comfortably runs on every path. This item is the builder's reading of the ruling, not the owner's words: the ruling makes Ultra a real preset on every path, and the trial is how a desktop reaches it.
 
+7. Every image run publishes the digests of what the engine handed the GPU (`?digest=on`): each drawn frame's commands with the bytes that their addresses point at, the load frames' uploads summed without order, and the capture's list. Each thread mode must match the first mode's digests exactly, on every path and GPU. `?digest=fault` changes one byte of one upload, and a test shows that the check then fails.
+8. Pictures are compared exactly as before, except on an Apple GPU that draws without multisampling, as the page reports the GPU's maker and the anti-aliasing that the frames drew with: Low with FXAA, and anti-aliasing none or FXAA. There, a thread mode and a reference may differ at up to 6 per cent of pixels, each by up to 48 levels, which holds the measured states with a margin. The rule reads the GPU and the frame, never a scene's name.
+
 Rejected:
 
 - **Keep the ceiling and say why in the menu.** The owner ruled against it: a device that can run High on WebGL2 could not pick it.
 - **Keep MSAA in compatibility mode at High and leave out the light that needs HDR color.** That draws Medium's look under High's name, which the ruling forbids.
 - **Start High on HDR color with FXAA.** The start cannot know whether the scene will set a light probe grid or make a scattering material, so it would trade MSAA for FXAA in scenes that gain no light.
 - **Move for WebGL2's Medium bounce light too.** That would change Medium on WebGL2 devices without multisampled 16-bit floats, which the ruling does not ask for.
+- **Slopes from each pixel's own triangle, from the triangle number.** They remove the states, but the shading stage would rebuild each triangle's corners per pixel, close to three more runs of the vertex shader, with new bindings for the index and vertex data. Safari lacks the triangle number, so its players keep today's slopes anyway, the cost lands on every player who has the feature, and no player ever sees two states side by side. The owner ruled against it.
 - **Start a WebGL2 desktop at Medium.** The preset check measures the scene and lowers High where it misses, so a lighter start would only hide High from a desktop that holds it.
 
 ## Consequences
@@ -76,4 +93,6 @@ Rejected:
 - The public `Quality` interface loses `highest`. The API snapshot, the quality docs, the cookbook's quality menu, the skills and the device plans change with it.
 - Image tests ask High on every path, so the WebGL2 and compatibility references are drawn again in both reference sets.
 - The bounce light's records ([D-284](D-284-screen-space-bounce-light.md)) and the skin blur's ([D-153](D-153-subsurface-and-translucency.md)) state the new rule.
-- Redrawing the references showed that S4 and S5 drew differently in each thread mode on a Mac's GPU without multisampling, which main does too. The culling's order of copies changes the texture slopes there. An order pass now puts the copies of the views that shade with textures in the order of their sources ([The order of culled copies](../implementation-notes.md#the-order-of-culled-copies)). S4 now repeats. S5 still lands on one of a few exact pictures, because the GPU switches between a few ways to group pixels into 2x2 blocks; whether slopes that never read those blocks replace them is the owner's choice.
+- Redrawing the references showed that S4 and S5 drew differently in each thread mode on a Mac's GPU without multisampling, which main does too. The culling's order of copies changes the texture slopes there. An order pass now puts the copies of the views that shade with textures in the order of their sources ([The order of culled copies](../implementation-notes.md#the-order-of-culled-copies)). S4 now repeats, and S5 lands on one of a few exact pictures ([Thread modes on Apple's GPU](#thread-modes-on-apples-gpu)).
+- `render/frame-digest.ts` makes the digests, which the frame replay of both paths takes under the `DigestLists` control slot, and hold mode publishes them with the GPU's maker and the anti-aliasing as `window.__null3dHeldFacts`. `tests/lib/images.ts` compares the digests and holds the bound of free pixel grouping, and `tests/image/digest-fault.spec.ts` plants the fault. The `s5-single-sample` image test draws a small S5 crowd without multisampling under the same rule.
+- Three WebGPU pictures that also fail on main stay as they are: demo-replay, demo-translucency and demo-vertex-updates.

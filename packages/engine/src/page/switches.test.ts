@@ -71,8 +71,15 @@ describe('parseSwitches', () => {
 			glTiming: undefined,
 			gpuSamples: undefined,
 			replayDelay: undefined,
+			digest: undefined,
 			loadFrames: undefined,
 		});
+	});
+
+	it('reads ?digest= as on or fault, and leaves the digests off otherwise', () => {
+		expect(parseSwitches('?digest=on').digest).toBe('on');
+		expect(parseSwitches('?digest=fault').digest).toBe('fault');
+		expect(parseSwitches('?digest=off').digest).toBeUndefined();
 	});
 
 	it('reads ?load-frames= as on or off, and leaves the choice to the engine otherwise', () => {

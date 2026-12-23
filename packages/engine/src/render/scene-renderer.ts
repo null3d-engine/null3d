@@ -9,9 +9,10 @@ import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
-import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
+import { controlViews, DIGEST_FAULT, frameAfter, frameReached, Slot } from '../shared/control';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
+import { FrameDigests, plantFault } from './frame-digest';
 import type { PipelineLists } from './renderer';
 
 /** How often a capture checks whether the pipelines it waits for are built. */
@@ -132,7 +133,13 @@ export interface CaptureList {
 export class FrameReplay {
 	/** The engine memory's views, which it makes again when the memory grows. */
 	private readonly views: MemoryViews;
+	/** Where the list that `restOf` found last starts, and where it ends. */
+	private start = 0;
 	private end = 0;
+	/** The digests of the replayed lists, while the page's test switch asks for them. */
+	private digests: FrameDigests | undefined;
+	/** True once the test switch's fault has changed an upload. */
+	private faulted = false;
 	private readonly slots: Int32Array;
 	/** The newest frame whose pipelines started to build. */
 	private prepared = 0;
@@ -242,6 +249,14 @@ export class FrameReplay {
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
+		const digest = Atomics.load(this.slots, Slot.DigestLists);
+		if (digest !== 0) {
+			const bytes = this.views.heap(Uint8Array);
+			if (digest === DIGEST_FAULT && draws && !this.faulted)
+				this.faulted = plantFault(words, bytes, from, this.end);
+			this.digests ??= new FrameDigests();
+			this.digests.add(frame, draws, words, bytes, this.start, this.end);
+		}
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
 		if (!this.backend.building) this.complete = true;
 		if (this.listing && draws) this.endListing();
@@ -259,11 +274,25 @@ export class FrameReplay {
 		this.listBuilds = undefined;
 	}
 
-	/** Replays the list that a capture draws. */
-	replayForCapture(list: CaptureList): void {
+	/**
+	 * Replays the list that a capture draws. While the page's test switch asks for digests, returns
+	 * those of every list replayed so far and of the capture's.
+	 */
+	replayForCapture(list: CaptureList): string[] | undefined {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
+		const digests =
+			Atomics.load(this.slots, Slot.DigestLists) !== 0
+				? (this.digests ?? new FrameDigests()).take(
+						list.frame,
+						words,
+						this.views.heap(Uint8Array),
+						list.from,
+						list.end,
+					)
+				: undefined;
 		this.backend.replay(words, floats, list.from, list.end, words.buffer);
+		return digests;
 	}
 
 	/**
@@ -361,6 +390,7 @@ export class FrameReplay {
 		// The address is stored in the shared Int32 slots, so it reads signed above 2 GiB. The
 		// page may raise the memory's maximum to 4096 MiB (hard rule 31).
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
+		this.start = start;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		if (frameAfter(frame, this.prepared)) {
 			this.rests[parity] = this.backend.prepare(this.views.heap(Uint32Array), start, this.end);

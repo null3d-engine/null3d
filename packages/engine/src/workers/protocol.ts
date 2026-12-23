@@ -60,6 +60,8 @@ export interface CapturedFrame {
 	 * rather than the latest one it saw.
 	 */
 	frame: number;
+	/** The digests of the lists that the thread that draws replayed, under ?digest=on. */
+	digests?: string[];
 }
 
 /** What the thread that draws needs: its canvas, the GPU path and how it paces its frames. */

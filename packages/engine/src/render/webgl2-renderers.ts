@@ -270,6 +270,7 @@ class WebGL2SceneRenderer implements Renderer {
 		height: number;
 		pixels: Uint8Array;
 		frame: number;
+		digests?: string[];
 	}> {
 		const list = await this.frames.builtTaken();
 		const gl = this.gl;
@@ -282,8 +283,9 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
 		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
 		this.backend.canvasTarget = { framebuffer, width, height };
+		let digests: string[] | undefined;
 		try {
-			this.frames.replayForCapture(list);
+			digests = this.frames.replayForCapture(list);
 		} catch (error) {
 			this.lostDuring(error);
 			throw new Error('the browser took the WebGL2 context away during the capture');
@@ -296,7 +298,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
-		return { width, height, pixels, frame: list.frame };
+		return { width, height, pixels, frame: list.frame, digests };
 	}
 
 	simulateLoss(): void {

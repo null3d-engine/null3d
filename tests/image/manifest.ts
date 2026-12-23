@@ -1087,6 +1087,13 @@ const S1_CELLS_DEVICE_TOLERANCE = { maxDiffRatio: 0.003 };
 const S5_SWIFTSHADER_COUNT = 100;
 
 /**
+ * S5's characters in the test that every thread mode draws the crowd alike without multisampling.
+ * Two characters in one draw are enough to change its order. A few dozen change it at thousands of
+ * pixels on Apple's GPU when the culling's order shows, and keep the test quick on SwiftShader.
+ */
+const S5_REPEAT_COUNT = 24;
+
+/**
  * S6's objects on SwiftShader: the ones nearest the camera's start, which fill the held view's
  * street. The whole city's 3.85 million triangles would take the software GPU minutes per frame.
  */
@@ -4116,6 +4123,21 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(scene === 's1-cells' && { deviceTolerance: S1_CELLS_DEVICE_TOLERANCE }),
 		}),
 	),
+	// A small S5 crowd without multisampling, whose thread modes must hand the GPU the same bytes and
+	// draw alike. The culling on the GPU claims each draw's copies in a new order every frame, and a
+	// GPU may pack the fragments of neighboring triangles into one 2x2 group in the order the copies
+	// arrive, so without the order pass the texture slopes, and the mip levels they pick, move. On
+	// Apple's GPU the pictures still fall into a few exact states, which the bound of free pixel
+	// grouping holds; every other GPU must draw the modes exactly alike.
+	{
+		name: 's5-single-sample',
+		page: 'bench/pages/null3d/s5.html',
+		size: [PARITY_CANVAS.width, PARITY_CANVAS.height],
+		hold: HOLD_TIME,
+		modes: ['pipelined', 'low latency'],
+		switches: ['anim=every', 'aa=none', `n=${S5_REPEAT_COUNT}`],
+		timeoutSeconds: 90,
+	},
 	// S1-cells culled without grid cells, which must draw what skipping whole cells draws.
 	{
 		name: 's1-cells-off',

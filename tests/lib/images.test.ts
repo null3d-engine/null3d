@@ -18,7 +18,11 @@ import {
 	clearCandidates,
 	compareWithReference,
 	DEVICE_TOLERANCE,
+	digestProblems,
 	environmentNamed,
+	FREE_GROUPING_LEVELS,
+	FREE_GROUPING_SHARE,
+	groupsPixelsFreely,
 	type HarnessDirs,
 	type ImageRun,
 	type ImageTest,
@@ -37,6 +41,7 @@ import {
 	sharedReferenceProblems,
 	TOLERANCE,
 	unlistedWordProblems,
+	withinFreeGrouping,
 	writePng,
 } from './images.ts';
 import type { ItemResult } from './runs.ts';
@@ -157,7 +162,7 @@ describe('the manifest', () => {
 			3 * ENGINE_MODES.length,
 		);
 		expect(manifestRun('s1', 'compat', 'low latency').path).toBe(
-			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high',
+			'/bench/pages/null3d/s1.html?gpu=compat&latency=low&hold=2&preset=high&digest=on',
 		);
 		expect(new Set(IMAGE_RUNS.map((r) => r.id)).size).toBe(IMAGE_RUNS.length);
 	});
@@ -266,13 +271,13 @@ describe('the runs of a test', () => {
 		]);
 		// The sketch's own query stays in its switch, and the slashes stay readable.
 		expect(run('boxes-webgl2-low-latency').path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&latency=low&hold=1.5&preset=high&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
+			'/tests/pages/image.html?gpu=webgl2&latency=low&hold=1.5&preset=high&digest=on&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
 		);
 		expect(run('boxes-copied-webgl2-pipelined').path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&hold=1.5&preset=high&uploads=copy&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
+			'/tests/pages/image.html?gpu=webgl2&hold=1.5&preset=high&uploads=copy&digest=on&size=4x2&sketch=/sketches/boxes.ts%3Fview%3Dfar',
 		);
 		// A test that names its own preset draws with it alone.
-		expect(run('grid-compat').path).toBe('/pages/grid.html?gpu=compat&preset=low');
+		expect(run('grid-compat').path).toBe('/pages/grid.html?gpu=compat&preset=low&digest=on');
 		expect(run('grid-compat').mode).toBeUndefined();
 	});
 
@@ -287,7 +292,7 @@ describe('the runs of a test', () => {
 			},
 		]);
 		expect(listed?.path).toBe(
-			'/tests/pages/image.html?gpu=webgl2&hold=1&preset=high&permutations=record&size=320x180&sketch=/sketches/boxes.ts',
+			'/tests/pages/image.html?gpu=webgl2&hold=1&preset=high&permutations=record&digest=on&size=320x180&sketch=/sketches/boxes.ts',
 		);
 		expect(listed?.wordList).toBe('a.txt');
 		expect(run('grid-webgl2').path).not.toContain('permutations=record');
@@ -333,10 +338,10 @@ describe('the runs of a test', () => {
 
 	it("adds a test's SwiftShader switches, and the flat sky's step count, only where SwiftShader draws", () => {
 		expect(runIn(run('grid-compat'), 'chromium-swiftshader').path).toBe(
-			'/pages/grid.html?gpu=compat&preset=low&n=2&far=on&cloudSteps=0',
+			'/pages/grid.html?gpu=compat&preset=low&digest=on&n=2&far=on&cloudSteps=0',
 		);
 		expect(runIn(run('grid-compat'), 'chrome-real-gpu').path).toBe(
-			'/pages/grid.html?gpu=compat&preset=low',
+			'/pages/grid.html?gpu=compat&preset=low&digest=on',
 		);
 		// A test with no SwiftShader switches of its own draws the flat sky there.
 		expect(runIn(run('boxes-webgpu-pipelined'), 'chromium-swiftshader').path).toContain(
@@ -828,6 +833,25 @@ describe('comparing an image with its reference', () => {
 		expect(ciRunOf({ GITHUB_ACTIONS: 'true' })).toBeUndefined();
 	});
 
+	it('passes a reference within the bound of free pixel grouping only on an Apple GPU without multisampling', () => {
+		const square = (step: number) => {
+			const data = new Uint8Array(4 * 10 * 10).fill(100);
+			for (let k = 0; k < 5; k++) data[k * 4 * 7] = 100 + step;
+			return { width: 10, height: 10, data };
+		};
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), square(0));
+		const drawn = (antialias: string) =>
+			compareWithReference(boxes(), REAL, square(40), dirs, { gpuVendor: 'apple', antialias });
+		expect(drawn('none')).toEqual([]);
+		expect(drawn('msaa')).not.toEqual([]);
+		expect(
+			compareWithReference(boxes(), REAL, square(FREE_GROUPING_LEVELS + 1), dirs, {
+				gpuVendor: 'apple',
+				antialias: 'fxaa',
+			}),
+		).not.toEqual([]);
+	});
+
 	it('passes an image within the tolerance, and saves nothing', () => {
 		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), image([10, 20, 30]));
 		expect(compareWithReference(boxes(), REAL, image([10, 20, 30]), dirs)).toEqual([]);
@@ -1184,6 +1208,58 @@ describe("judging a run's result", () => {
 		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
 			'1 pixels differ from the image of the first thread mode, which every mode must draw',
 		]);
+	});
+
+	it("names the bound of an Apple GPU without multisampling when a mode's pixels pass it", () => {
+		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), image([10, 20, 30]));
+		const apple = { gpuVendor: 'apple', antialias: 'none' };
+		const first = resultOf(image([10, 20, 30]), { ...engineFacts('webgpu'), ...apple });
+		const later = resultOf(image([10, 20, 30], { at: 3, rgb: [10, 20, 31] }), {
+			...engineFacts('webgpu', ENGINE_MODES[1]),
+			...apple,
+		});
+		// One pixel of eight is past 6 per cent of the image.
+		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, by up to 1 levels, and an Apple GPU without multisampling may differ at 6% of pixels by up to 48 levels',
+		]);
+	});
+
+	it('lets pixels group freely only on an Apple GPU that draws without multisampling', () => {
+		expect(groupsPixelsFreely({ gpuVendor: 'apple', antialias: 'none' })).toBe(true);
+		expect(groupsPixelsFreely({ gpuVendor: 'apple', antialias: 'fxaa' })).toBe(true);
+		expect(groupsPixelsFreely({ gpuVendor: 'apple', antialias: 'msaa' })).toBe(false);
+		expect(
+			groupsPixelsFreely({
+				gpuVendor: 'angle (apple, angle metal renderer: apple m3 max)',
+				antialias: 'fxaa',
+			}),
+		).toBe(true);
+		expect(groupsPixelsFreely({ gpuVendor: 'nvidia', antialias: 'none' })).toBe(false);
+		expect(groupsPixelsFreely({ antialias: 'none' })).toBe(false);
+		const pixels = 640 * 360;
+		const most = Math.floor(FREE_GROUPING_SHARE * pixels);
+		expect(withinFreeGrouping({ count: most, levels: FREE_GROUPING_LEVELS }, pixels)).toBe(true);
+		expect(withinFreeGrouping({ count: most + 1, levels: 1 }, pixels)).toBe(false);
+		expect(withinFreeGrouping({ count: 1, levels: FREE_GROUPING_LEVELS + 1 }, pixels)).toBe(false);
+	});
+
+	it('fails a mode that handed the GPU other commands or bytes than the first mode', () => {
+		const drawn = (capture: string) => ({
+			ok: true,
+			digests: ['frame 121: 00', 'load frames: none', capture],
+		});
+		expect(
+			digestProblems(drawn('capture of frame 121: aa'), drawn('capture of frame 121: aa')),
+		).toEqual([]);
+		expect(
+			digestProblems(drawn('capture of frame 121: aa'), drawn('capture of frame 121: ab')),
+		).toEqual([
+			'the engine handed the GPU other commands or bytes than in the first thread mode: capture of frame 121: ab, where the first mode had capture of frame 121: aa',
+		]);
+		expect(digestProblems(drawn('capture of frame 121: aa'), { ok: true })).toEqual([
+			'a thread mode published no digests of what the engine handed the GPU',
+		]);
+		expect(digestProblems({ ok: true }, { ok: true })).toEqual([]);
 	});
 
 	it('fails an image of the wrong size or byte count', () => {

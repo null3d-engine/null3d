@@ -294,3 +294,9 @@ export const LevelRaisedAt = 82;
 export const Antialias = 83;
 /** Nonzero while the lowest quality tier applies to the newest recorded frame. */
 export const LowestTier = 84;
+/**
+ * Nonzero while the ?digest= test switch asks the thread that draws for the digests of the lists it
+ * replays, which a capture returns with its pixels: `DIGEST_ON`, or `DIGEST_FAULT`, which first
+ * changes one byte of the first drawn frame's first buffer upload.
+ */
+export const DigestLists = 85;

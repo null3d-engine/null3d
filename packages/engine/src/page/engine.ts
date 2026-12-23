@@ -60,7 +60,13 @@ import type { Drawing } from '../render/recovery';
 import type { DrawingPreload, EarlyStart, Renderer, Tier } from '../render/renderer';
 import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
-import { controlViews, createControlBuffer, Slot } from '../shared/control';
+import {
+	controlViews,
+	createControlBuffer,
+	DIGEST_FAULT,
+	DIGEST_ON,
+	Slot,
+} from '../shared/control';
 import { type Build, type CoreGlue, coreUrls, loadGlue, startCore } from '../shared/core';
 import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
@@ -3447,6 +3453,8 @@ async function startEngine(
 	}
 	if (switches.replayDelay !== undefined)
 		Atomics.store(slots, Slot.ReplayDelayMs, switches.replayDelay);
+	if (switches.digest)
+		Atomics.store(slots, Slot.DigestLists, switches.digest === 'fault' ? DIGEST_FAULT : DIGEST_ON);
 	// Hold mode, a replay and the image tests draw each frame as it is: a still view there must not
 	// accumulate or rest, so a captured frame is the frame the sketch drew once.
 	if (
@@ -4625,6 +4633,7 @@ async function startEngine(
 					height: reply.height,
 					pixels: reply.pixels,
 					frame: reply.frame,
+					digests: reply.digests,
 				};
 			throw captureFailure(reply);
 		};
@@ -5043,6 +5052,7 @@ async function startEngine(
 			// The held frame built every pipeline that the scene draws with, so its words are
 			// complete here, before the page publishes the frame the tool waits on.
 			stopRecording();
+			if (switches.digest) publishHeldFacts(held.digests ?? [], slots, report);
 			// A replay shows its last frame and draws no frame after it, so the scene is built and
 			// settled with that frame, which is drawn now.
 			if (replay !== undefined) {
@@ -5089,6 +5099,20 @@ async function startEngine(
 		await errorFixesReady();
 		throw e;
 	}
+}
+
+/**
+ * Publishes, for the ?digest=on test switch, what an image test compares beside the held frame's
+ * pixels as `window.__null3dHeldFacts`: the digests of the lists that the thread that draws
+ * replayed, the anti-aliasing that the frames drew with, and the GPU's maker, lower case, as
+ * WebGPU's adapter or the WebGL2 renderer names it.
+ */
+function publishHeldFacts(digests: string[], slots: Int32Array, report: CapabilityReport): void {
+	(globalThis as { __null3dHeldFacts?: unknown }).__null3dHeldFacts = {
+		digests,
+		antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+		gpuVendor: (report.webgpu.adapterInfo?.vendor || report.webgl2.renderer || '').toLowerCase(),
+	};
 }
 
 /**
