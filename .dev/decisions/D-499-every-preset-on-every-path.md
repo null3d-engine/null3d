@@ -20,7 +20,7 @@ Each setting of the preset table was read against the frame graph, the device li
 
 | Setting | High and Ultra on WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- |
-| Bounce light (`bounceRays`) and skin blur (`subsurfaceSamples`) | 4 and 8 rays; 17 and 25 taps | Both need HDR color, and compatibility mode cannot multisample float targets, so its MSAA draws the 8-bit path. Once High's or Ultra's light will draw, the engine moves to HDR color with FXAA, and both draw. | HDR color with MSAA where the device multisamples 16-bit floats, else the move that compatibility mode makes. |
+| Bounce light (`bounceRays`) and skin blur (`subsurfaceSamples`) | 4 and 8 rays; 17 and 25 taps | Both need HDR color, and compatibility mode cannot multisample it on a phone (see below), so its MSAA draws the 8-bit path. Once High's or Ultra's light will draw, the engine moves to HDR color with FXAA, and both draw. | HDR color with MSAA where the device multisamples 16-bit floats, else the move that compatibility mode makes. |
 | Anti-aliasing (`antialias`) | MSAA 4x | After the move the frames draw FXAA, which `engine.quality.antialias` reports; the setting keeps MSAA. | MSAA 4x, or FXAA after the move on a device without multisampled 16-bit floats. |
 | Exposure meter (`exposureMeter`) | Histogram | Histogram | 16 x 16 cells: WebGL2 has no compute shaders. |
 | GPU occlusion culling (`gpuOcclusion`) | On | On | Off: no compute shaders. Every object draws, and the picture is the same. |
@@ -49,6 +49,16 @@ Phones on BrowserStack Automate ran Creek, the heaviest showcase, at each fixed 
 The S24's Medium row read 66.7 ms and 479 MB, so High there costs memory and no display period. The runs are in the device records ([S25](../tested-devices/galaxy-s25-sm-s931b-chrome/20261222-234932-vegetation.md), [S24](../tested-devices/galaxy-s24-sm-s921b-chrome/20261222-231252-vegetation.md)).
 
 A weak tablet, the Galaxy Tab A9 Plus (Adreno 619, 4 GB), ran Ultra on WebGL2 without losing the tab. Skyway drew 0.9 frames a second. Island drew its first frame at 148 s and then less than one frame in 5 seconds, with no lost GPU and no crash ([Skyway](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-233002-demos.md), [Island](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-234608-demos.md)). The tablet cannot run Creek at any preset, a limit that its earlier runs at Low found too and that Medium shares unchanged ([record](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-231252-vegetation.md)). A player who picks Ultra on such a device gets a slow picture, not a lost tab, and the first run's calibration never climbs above High.
+
+### Why compatibility mode trades MSAA for FXAA
+
+Compatibility mode cannot multisample 16-bit float color: item 22 of WebGPU's compatibility mode proposal forbids it, and Chrome refuses such a texture with "does not support multisampling". The packed small float format, which the engine takes for HDR color where the device draws into it, may be multisampled in the mode where its feature `rg11b10ufloat-renderable` is offered. A 4x multisampled target of it with a resolve drew in compatibility mode on an M3 Max, on Metal.
+
+Phones that run the mode on OpenGL ES do not offer that feature. BrowserStack's Moto G71 5G (Adreno 619) and Galaxy M32 (Mali-G57), both on Android 11 with Chrome 152, gave adapters without the core features, and neither listed `rg11b10ufloat-renderable`. Their HDR color is therefore 16-bit floats, which the mode cannot multisample: there, MSAA and HDR color exclude each other, and FXAA is the only anti-aliasing that HDR light can draw with. The engine's rule follows the phones. The devices that offer the packed format in the mode, the Mac on Metal and the Galaxy Tab A9 Plus on Vulkan, run core WebGPU for a visitor, and reach compatibility mode only under the `?gpu=compat` switch. On the Tab A9 Plus forced into the mode, High drew about 1 frame a second with MSAA and with FXAA alike (750 to 1,700 ms of GPU time a frame, on a display at 45 Hz), so its figures decide nothing.
+
+### What the redrawn references prove
+
+Every reference that this change redrew on WebGL2 and in compatibility mode on the Mac, 474 of them, drew at High, or at Ultra for the hero shadow demo. One run of those tests with Medium put back as the cap of both paths, as main had it, matched main's references exactly in 469 of them: their change is the preset alone. The other five changed for named reasons. The small S5 crowd is a new test, on each of the two paths. The three bounce light tests in compatibility mode (`bounce-bounce`, `bounce-gloss-bounce` and `demo-bounce-light`) ask for bounce light themselves. On main, compatibility mode with MSAA kept the 8-bit path and drew none of it, so main's `bounce-bounce` picture was the same as `bounce-off`. Rule 2 below moves the engine to HDR color once that light will draw, and the light now shows.
 
 ### Thread modes on Apple's GPU
 
