@@ -1370,6 +1370,7 @@ export class SketchRunner {
 		);
 		this.scene = scene;
 		geometry.users = scene;
+		scene.needSoftSun = () => this.preloads.needSoftSun();
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -2962,6 +2963,7 @@ export class SketchRunner {
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.softShadows = settings.softShadowSamples;
+		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
 		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;

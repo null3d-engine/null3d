@@ -108,15 +108,6 @@ pub const DEFAULT_BLEND: f32 = 0.1;
 /// The largest share of a cascade's length that blends into the next cascade.
 pub const MAX_BLEND: f32 = 0.5;
 
-/// The gap in meters between a caster and a receiver past which a soft edge grows no wider. It is
-/// about the length of a tall tree's shadow under a low sun. The search for casters covers the
-/// edge of this gap, so a longer one would spread its reads thinner.
-pub const SOFT_GAP: f32 = 100.0;
-
-/// The widest radius of a soft edge, in meters, at any angular size. A wider one would spread the
-/// search's reads so thin that they miss narrow casters.
-pub const SOFT_RADIUS: f32 = 0.5;
-
 /// The steps that a box's radius rounds up to, as a share of the radius: fine enough to waste no
 /// texels, and coarse enough that rounding in the camera's scale never changes the radius.
 const RADIUS_STEPS: f32 = 1024.0;
@@ -199,25 +190,14 @@ impl ShadowSettings {
         self.angular_size > 0.0 && self.soft_taps > 0
     }
 
-    /// The soft edges' values for receivers, over `cascades`: the tangent of half the light's angular
-    /// size, the taps of an edge's disc, then the widest radius of an edge in meters. A caster
-    /// [`SOFT_GAP`] away gives the widest edge, up to [`SOFT_RADIUS`] and as far as the last
-    /// cascade's texels can hold it.
-    fn soft(&self, cascades: &Cascades) -> [f32; 4] {
+    /// The soft edges' values as receivers read them, in one number: the taps of the disc that
+    /// blends an edge, plus the tangent of half the light's angular size, which stays below 1. It
+    /// is 0 without soft edges.
+    fn soft(&self) -> f32 {
         if !self.is_soft() {
-            return [0.0; 4];
+            return 0.0;
         }
-        let slope = (self.angular_size * 0.5).tan();
-        let taps = self.soft_taps as f32;
-        let coarsest = cascades.used().last().map_or(0.0, |c| c.texel);
-        [
-            slope,
-            taps,
-            (slope * SOFT_GAP)
-                .min(SOFT_RADIUS)
-                .min(0.5 * taps * coarsest),
-            0.0,
-        ]
+        self.soft_taps as f32 + (self.angular_size * 0.5).tan()
     }
 }
 
@@ -1365,15 +1345,11 @@ pub struct ShadowUniform {
     /// depths ([`CascadeDepth::step`]).
     pub kernel: [f32; 4],
     /// The camera that draws, relative to the camera that fitted the cascades
-    /// ([`Cascades::origin`]), then 0.
+    /// ([`Cascades::origin`]), then the soft edges' values ([`ShadowSettings::soft`]), or 0.
     pub origin: [f32; 4],
     /// Where each cascade's band starts ([`Cascade::band`]). Past it, a receiver blends the
     /// cascade's shadow with the next one's.
     pub bands: [f32; MAX_CASCADES],
-    /// The soft edges of a light with an angular size: the tangent of half its angular size, the
-    /// taps of an edge's disc, or 0 for the fixed filter, then the widest radius of an edge in
-    /// meters.
-    pub soft: [f32; 4],
 }
 
 const _: () = assert!(std::mem::size_of::<ShadowUniform>() == SHADOW_UNIFORM_BYTES as usize);
@@ -1406,9 +1382,8 @@ impl ShadowUniform {
                 cascades.origin[0],
                 cascades.origin[1],
                 cascades.origin[2],
-                0.0,
+                settings.soft(),
             ],
-            soft: settings.soft(cascades),
             ..Self::default()
         };
         let last = cascades.used().last().map_or(0.0, |c| c.end);

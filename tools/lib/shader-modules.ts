@@ -939,6 +939,23 @@ function runShaderBuild(root: string, extra: readonly string[] = [], cache?: Com
 	if (status !== 0) throw new Error('the shader build failed; its output is above');
 }
 
+/**
+ * Stops the build when the soft edges of the sun's shadow do not fit a shader that it wrote
+ * (`sun-join-check.ts`). It runs apart, because it loads every module that the build wrote.
+ */
+function checkSunJoin(root: string): void {
+	const check = join(import.meta.dirname, 'sun-join-check.ts');
+	const { status, error } = spawnSync(process.execPath, [check, join(root, MODULE_DIR)], {
+		cwd: root,
+		stdio: ['ignore', 2, 2],
+	});
+	if (error) throw new Error(`could not run ${check} (${error.message})`);
+	if (status !== 0)
+		throw new Error(
+			"the soft edges of the sun's shadow do not fit the shaders; the output is above",
+		);
+}
+
 /** The entry files in a folder of the per-entry cache, in order: none when it does not exist. */
 function entryFiles(folder: string): string[] {
 	return filesIn(folder, (name) => name.endsWith('.json'));
@@ -1131,6 +1148,7 @@ export function ensureShaderModules(root: string): boolean {
 		if (isFresh(root, inputs)) return;
 		if (restoreFromCache(root, inputs)) return;
 		runShaderBuild(root);
+		checkSunJoin(root);
 		const modules = moduleHash(root);
 		if (modules === null)
 			throw new Error(

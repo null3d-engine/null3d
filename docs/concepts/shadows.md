@@ -216,11 +216,13 @@ export default defineSketch(({ scene }) => {
 });
 ```
 
-`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. From about 0.03, the widest edges can show faint ripples. The default, 0, keeps the fixed [filter](#filtering).
+`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
 
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
 The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
+
+The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. A scene without an `angularSize` downloads none of it.
 
 The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
 

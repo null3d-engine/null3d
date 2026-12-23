@@ -2574,6 +2574,7 @@ export class Light extends Object3D {
 					`${call}() got the shadow distance ${value} on ${this.describe()}, which must be above 0 or 'auto'.`,
 				);
 			this.writeValue(call, which, value === 'auto' ? 0 : value);
+			if (which === C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE && value !== 0) this.scene.needSoftSun();
 		}
 	}
 
@@ -3983,6 +3984,8 @@ function propertyPath(
 export class Scene implements ViewHolder {
 	/** @internal The scene API's checks and errors, for code that loads on first use. */
 	readonly checks: SceneChecks = SCENE_CHECKS;
+	/** @internal Asks for the code of the soft edges of the sun's shadow. */
+	needSoftSun: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCamera: Camera | undefined;

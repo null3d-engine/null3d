@@ -10,12 +10,13 @@ import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../.
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import { type DeviceShaderSet, NEW_WGSL_REFUSED, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
 	keyOf,
 	type ListedPipelines,
+	listsSoftSun,
 	operandsAfterId,
 	PipelineListing,
 } from '../early-builds';
@@ -29,6 +30,7 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
+import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -289,12 +291,19 @@ export class WebGPUBackend {
 	 * this thread yet. Each builds once its shader arrives.
 	 */
 	private readonly parked: Uint32Array[] = [];
+	/** The soft edges of the sun's shadow, which the shaders of lit pipelines take when a light asks. */
+	private readonly sunJoin: SunJoin;
+	/**
+	 * The operands of each render pipeline that reads the sun's shadow and was built before the code
+	 * of the soft edges arrived, by pipeline id. The code's arrival builds them again.
+	 */
+	private readonly hardEdged = new Map<number, Uint32Array>();
 	/**
 	 * In development builds, the operands of each render pipeline of a custom material, by
 	 * pipeline id, which a hot update of the material's shader builds again.
 	 */
 	private readonly customOperands = new Map<number, Uint32Array>();
-	/** The newest hot rebuild of each pipeline, by pipeline id, and the count of rebuilds so far. */
+	/** The newest rebuild behind each pipeline, by pipeline id, and the count of rebuilds so far. */
 	private readonly swaps = new Map<number, number>();
 	private swapCount = 0;
 	/**
@@ -435,13 +444,16 @@ export class WebGPUBackend {
 	) {
 		this.lossState = new DeviceLossState(device);
 		this.canvasFormat = canvasFormat;
-		this.pipelines = new Pipelines(device, shaders);
+		this.images = images ?? new ImageTable();
+		this.sunJoin = new SunJoin('wgsl', this.images.preloads, () =>
+			Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-wgsl')]),
+		);
+		this.pipelines = new Pipelines(device, shaders, this.sunJoin);
 		this.pipelines.prebuildMipmaps((error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
 		this.staging = new StagingRing(device, this.gpuMemory);
 		this.indirect = new IndirectArguments(device, this.gpuMemory);
-		this.images = images ?? new ImageTable();
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.images.warmGeneratorsWith((code) => {
@@ -1184,10 +1196,12 @@ export class WebGPUBackend {
 
 	/**
 	 * True while a pipeline is building. Pipelines whose shaders arrived start to build first, and
-	 * so do those of custom materials whose shader a hot update replaced.
+	 * so do those of custom materials whose shader a hot update replaced, and those that the soft
+	 * edges of the sun's shadow change.
 	 */
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
+		if (this.sunJoin.arrived()) this.swapHardEdged();
 		if (this.parked.length > 0 || this.parkedCompute.length > 0) this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
 		return this.builds > 0;
@@ -1212,41 +1226,60 @@ export class WebGPUBackend {
 			this.pipelines.replaceCustom(template, shader);
 			for (const [id, operands] of this.customOperands) {
 				if (operands[1] !== template) continue;
-				const swap = ++this.swapCount;
-				this.swaps.set(id, swap);
-				this.builds++;
-				this.running++;
-				this.counts.pipelines++;
-				const keep = (error: unknown) =>
-					console.error(
-						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
-					);
-				Promise.resolve()
-					.then(() => {
-						const descriptor = this.renderDescriptor(operands, 0);
-						return this.device
-							.createRenderPipelineAsync(descriptor)
-							.finally(() => this.pipelines.release(descriptor));
-					})
-					.then((pipeline) => {
-						// A pipeline destroyed meanwhile stays gone, and a later swap wins.
-						if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
-					}, keep)
-					.finally(() => {
-						this.builds--;
-						this.running--;
-					});
+				this.buildBehind(id, operands, NEW_WGSL_REFUSED);
 			}
 		}
+	}
+
+	/**
+	 * Builds each pipeline with hard shadow edges again once the code of the soft edges has arrived.
+	 * The old pipelines draw until then, so the shadows turn soft with no frame lost.
+	 */
+	private swapHardEdged(): void {
+		for (const [id, operands] of this.hardEdged) this.buildBehind(id, operands, SOFT_REFUSED);
+		this.hardEdged.clear();
+	}
+
+	/**
+	 * Builds the render pipeline `id` again in the background, from its create command's operands.
+	 * The old pipeline draws until the new one is built. When that fails, the old one stays and the
+	 * console says `refusal` and why.
+	 */
+	private buildBehind(id: number, operands: Uint32Array, refusal: string): void {
+		const swap = ++this.swapCount;
+		this.swaps.set(id, swap);
+		this.builds++;
+		this.running++;
+		this.counts.pipelines++;
+		Promise.resolve()
+			.then(() => {
+				const descriptor = this.renderDescriptor(operands, 0);
+				return this.device
+					.createRenderPipelineAsync(descriptor)
+					.finally(() => this.pipelines.release(descriptor));
+			})
+			.then(
+				(pipeline) => {
+					// A pipeline destroyed meanwhile stays gone, and a later swap wins.
+					if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
+				},
+				(error: unknown) => console.error(`${refusal}: ${messageOf(error)}`),
+			)
+			.finally(() => {
+				this.builds--;
+				this.running--;
+			});
 	}
 
 	/**
 	 * True when a render pipeline template can build a pipeline of `permutation` now: an engine
 	 * template whose build for it is loaded, or a custom material's whose shader arrived, which it
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
-	 * group's or a fold's shader is joined then too, once its host's file has arrived.
+	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
+	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
 	 */
 	private templateReady(template: number, permutation: number): boolean {
+		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
@@ -1303,6 +1336,7 @@ export class WebGPUBackend {
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
+		if (listsSoftSun(list)) this.sunJoin.want();
 		this.early = new EarlyBuilds<GPURenderPipeline | GPUComputePipeline>(list, (op, operands) => {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
@@ -1336,7 +1370,7 @@ export class WebGPUBackend {
 		// Modules prepared for pipelines that did not come are not kept once the first frame has
 		// drawn: each live module costs Safari's GPU process memory.
 		this.pipelines.releasePrepared();
-		return this.listing.take();
+		return this.listing.take(this.sunJoin.wanted);
 	}
 
 	/** The shader modules that the pipelines being built still hold, for tests. */
@@ -1521,6 +1555,8 @@ export class WebGPUBackend {
 			if (!this.unavailable(error, op, words.subarray(a))) throw error;
 			return;
 		}
+		if (!this.sunJoin.ready && readsSun(permutation))
+			this.hardEdged.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
 		// A joined shader always builds in the background, so a frame never waits for it and its
 		// failure only sends its effects back to a pass each.
 		const joined = this.joins.joined(template);
@@ -1709,10 +1745,9 @@ export class WebGPUBackend {
 			this.builds--;
 		}
 		this.renderPipelines[id] = undefined;
-		if (DEV) {
-			this.customOperands.delete(id);
-			this.swaps.delete(id);
-		}
+		this.hardEdged.delete(id);
+		this.swaps.delete(id);
+		if (DEV) this.customOperands.delete(id);
 	}
 
 	/**

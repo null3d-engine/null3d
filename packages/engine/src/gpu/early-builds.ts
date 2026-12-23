@@ -20,6 +20,17 @@ export function operandsAfterId(op: number): number {
 /** The most pipelines that a list holds. A scene's first frame builds well under a hundred. */
 export const PIPELINE_LIST_LIMIT = 512;
 
+/**
+ * The last word of a pipeline list from a start whose sun drew soft edges. No command has this op,
+ * so the builds of the list end there.
+ */
+const SOFT_SUN = 0xff;
+
+/** True when `list` comes from a start whose sun drew soft edges. */
+export function listsSoftSun(list: Uint32Array): boolean {
+	return list[list.length - 1] === SOFT_SUN;
+}
+
 /** The pipelines that a device built up to and including the first frame that it drew. */
 export interface ListedPipelines {
 	/** How many distinct pipelines it built, the ones past the list's limit too. */
@@ -55,11 +66,15 @@ export class PipelineListing {
 		for (let k = 1; k <= operands; k++) listed.push(words[a + k] as number);
 	}
 
-	/** Ends the listing and returns what it listed, or undefined after the first call. */
-	take(): ListedPipelines | undefined {
+	/**
+	 * Ends the listing and returns what it listed, or undefined after the first call. `softSun` says
+	 * that the sun drew soft edges.
+	 */
+	take(softSun = false): ListedPipelines | undefined {
 		const listed = this.words;
 		if (!listed) return undefined;
 		const pipelines = this.keys.size;
+		if (softSun && listed.length > 0) listed.push(SOFT_SUN);
 		this.words = undefined;
 		this.keys.clear();
 		return { pipelines, list: listed.length > 0 ? Uint32Array.from(listed) : undefined };

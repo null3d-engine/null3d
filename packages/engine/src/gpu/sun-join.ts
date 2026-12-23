@@ -1,0 +1,146 @@
+// The soft edges of the sun's shadow on the thread that draws. A light with an angular size asks
+// for them, with a name that the sketch sends among the features to preload. The shaders of the
+// scene's materials hold no code for them: `sun-joiner.ts` puts it in, as text, with the shader
+// file that holds it. Both load the first time a light asks. Each backend has a `SunJoin`, passes
+// it every shader that it picks for a pipeline, and swaps the pipelines that it built before the
+// code arrived.
+
+import {
+	PERMUTATION_CASTER,
+	PERMUTATION_MOTION,
+	PERMUTATION_PREPASS,
+	PERMUTATION_RECEIVE_SHADOWS,
+} from '../generated/gpu';
+import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
+import { SUN_JOIN_PRELOAD } from '../shared/images';
+import { loadError } from './device-shaders';
+import type { SunJoiner } from './sun-joiner';
+
+/** Loads the joiner and the shader file that holds the soft edges for one GPU path. */
+export type SunJoinLoader = () => Promise<
+	[typeof import('./sun-joiner'), { SHADERS: { sun_join: ShaderVariants } }]
+>;
+
+/** The wait after each failed try to load the code, in milliseconds. The last try has none. */
+const RETRY_WAITS: readonly (number | undefined)[] = [250, 500, undefined];
+
+/** The function in every shader that reads the sun's shadow, on both GPU paths. */
+const READS_SUN = ' sun_shadow_unmixed(';
+
+/** True for a build that shades a surface that receives shadows. */
+export function readsSun(permutation: number): boolean {
+	const shades = PERMUTATION_PREPASS | PERMUTATION_CASTER | PERMUTATION_MOTION;
+	return (permutation & PERMUTATION_RECEIVE_SHADOWS) !== 0 && (permutation & shades) === 0;
+}
+
+/** What the console says before why a pipeline could not take the soft edges. */
+export const SOFT_REFUSED =
+	'null3D could not build a material with soft sun shadows on this GPU, so its objects keep the hard edges';
+
+/** A backend's soft edges of the sun's shadow: whether a light asked for them, and their shaders. */
+export class SunJoin {
+	private joiner: SunJoiner | undefined;
+	private loading = false;
+	private settled = false;
+	private told = false;
+	/** True from the code's arrival until `arrived` has said so. */
+	private news = false;
+	/** The shader with soft edges for each shader that a pipeline picked. */
+	private readonly shaders = new WeakMap<object, WgslShader | GlslProgram>();
+
+	constructor(
+		private readonly target: 'wgsl' | 'glsl',
+		private readonly preloads: ReadonlySet<string>,
+		private readonly load: SunJoinLoader,
+		private readonly retryWaits: readonly (number | undefined)[] = RETRY_WAITS,
+	) {}
+
+	/** True once the code has loaded, so that every shader that a pipeline picks has soft edges. */
+	get ready(): boolean {
+		return this.joiner !== undefined;
+	}
+
+	/** True once a light has asked for soft edges on this device. */
+	get wanted(): boolean {
+		return this.loading || this.preloads.has(SUN_JOIN_PRELOAD);
+	}
+
+	/** True while the code that a light asked for loads. The first call after that starts the load. */
+	waits(): boolean {
+		if (this.settled || !this.wanted) return false;
+		this.want();
+		return true;
+	}
+
+	/** Loads the code, once, as when the sketch's last start drew soft edges. */
+	want(): void {
+		if (this.loading) return;
+		this.loading = true;
+		void this.loadJoiner();
+	}
+
+	/** True once: when the code has arrived, and pipelines built without it want new ones. */
+	arrived(): boolean {
+		this.waits();
+		const news = this.news;
+		this.news = false;
+		return news;
+	}
+
+	/** `shader` with soft edges, or itself when it reads no sun shadow or no light asked for them. */
+	wgsl(shader: WgslShader): WgslShader {
+		if (!shader.source.includes(READS_SUN)) return shader;
+		return this.joined(shader, (joiner) => ({ ...shader, source: joiner.join(shader.source) }));
+	}
+
+	/** `program` with soft edges, or itself when it reads no sun shadow or no light asked for them. */
+	glsl(program: GlslProgram): GlslProgram {
+		if (!program.fragment.source.includes(READS_SUN)) return program;
+		return this.joined(program, (joiner) => ({
+			...program,
+			fragment: joiner.joinStage(program.fragment),
+		}));
+	}
+
+	private joined<Shader extends WgslShader | GlslProgram>(
+		shader: Shader,
+		join: (joiner: SunJoiner) => Shader,
+	): Shader {
+		if (!this.joiner) return shader;
+		let made = this.shaders.get(shader) as Shader | undefined;
+		if (!made) {
+			try {
+				made = join(this.joiner);
+			} catch (error) {
+				this.warn(error);
+				made = shader;
+			}
+			this.shaders.set(shader, made);
+		}
+		return made;
+	}
+
+	private async loadJoiner(): Promise<void> {
+		for (const wait of this.retryWaits) {
+			try {
+				const [{ sunJoiner }, { SHADERS }] = await this.load();
+				this.joiner = sunJoiner(this.target, SHADERS.sun_join);
+				this.news = true;
+				break;
+			} catch (reason) {
+				if (wait === undefined) this.warn(loadError('the shaders of soft sun shadows', reason));
+				else await new Promise((resolve) => setTimeout(resolve, wait));
+			}
+		}
+		this.settled = true;
+	}
+
+	/** Says once why shadows keep hard edges. */
+	private warn(error: unknown): void {
+		if (this.told) return;
+		this.told = true;
+		console.warn(
+			`null3D: the sun's shadows keep edges of a fixed width: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+}
