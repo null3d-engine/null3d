@@ -13,6 +13,7 @@ import { coreFailure } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { CALL_VALUE_COUNT } from '../generated/core';
 import type { CoreGlue } from '../shared/core';
+import type { LeftOutPart } from '../shared/left-out';
 import {
 	type HeapConstructor,
 	MemoryViews,
@@ -49,6 +50,9 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 
 	private stoppedNow = false;
 
+	/** The lighting whose code the materials' shaders leave out. */
+	leftOut: readonly LeftOutPart[] = [];
+
 	/**
 	 * `movedAddress` is the address of the core's count of moves of viewed arrays, or 0 for a core
 	 * whose arrays move only when the memory grows.
@@ -61,6 +65,15 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 		super(memory);
 		this.holdViews(this);
 		this.moved = this.movedCount();
+	}
+
+	/** Throws E1449 when `call` uses lighting that the page left out. Call it inside `if (DEV)`. */
+	checkLeftOut(part: LeftOutPart, call: string): void {
+		if (this.leftOut.includes(part))
+			throw new EngineError(
+				'E1449',
+				`${call}() needs the lighting '${part}', which createEngine()'s leaveOut names.`,
+			);
 	}
 
 	/** True once the engine has stopped. */

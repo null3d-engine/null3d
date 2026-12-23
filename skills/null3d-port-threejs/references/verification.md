@@ -127,7 +127,7 @@ Measure both apps on the same device, browser, window size and pixel ratio, with
 | CPU time per frame on the busiest thread | `performance.now()` around update and render in the loop | `cpuMs`, and each thread's phases in `threads` |
 | Main-thread time per frame | Same as above: everything runs there | Close to zero; this is why pages stay responsive |
 | Memory | Browser task manager or memory panel | `memory` from `engine.measure(seconds)`: WebAssembly memory and the JavaScript heap |
-| Load time to the first frame | From navigation to the first rendered frame | `load` from `engine.measure(seconds)` |
+| Start on each phone, first and repeat visits apart | From navigation to the frame that shows the nearby scene, and to the frame that shows the complete scene | `load` from `engine.measure(seconds)`, and the time when your last stage shows |
 | Download size | Network panel, compressed | Same |
 
 A frame callback keeps firing while the GPU falls behind, and `WebGPURenderer` can return from a render with nothing drawn while its pipelines build. So a three.js frame rate from callbacks alone can look far better than the screen. Count the frames that drew and the frames that the GPU finished, and compare null3D's figures with the lower of the two rates:
@@ -146,6 +146,18 @@ renderer.setAnimationLoop(() => {
 With `WebGLRenderer`, place a fence with `gl.fenceSync` after each render, and count it as finished when a later frame finds it signaled. A GPU timer figure from three.js may sum several frames: check how many frames it covers before you compare it with a frame time.
 
 If the original was not optimized, part of the gain comes from idiomatic rewrites rather than from the engine. Say so in the report. A faster start can come from the engine. three.js up to r186 builds each `InstancedMesh`'s shaders on its own, in every pass. null3D builds a pipeline once per shading model and vertex format. Also check the WebGL2 path with `?gpu=webgl2`: phones without WebGPU use it.
+
+### Compare the start
+
+Take the original's start before the port, since it is hard to measure once the page has changed. Then take the port's on the same devices, and compare before you call the port done.
+
+1. Use a real iPhone and a real Android phone. Phone emulation on a computer builds shaders at the computer's speed, so it hides the largest part of a phone's start.
+2. Time a first visit: clear the browser's data for the site, or use a new device session. Then time a repeat visit in the same browser. Take three of each, and never mix the two in one figure.
+3. Record two times from navigation: the first frame that shows the nearby scene, and the frame that shows the complete scene. In the original, note the times where the app hides its loader and where it adds its last stage. A first frame after which most of the scene is still missing is not the same event in both apps.
+4. Repeat one first visit on Chrome's Slow 4G profile, for the downloads.
+5. Record where each app runs in Safari: on the page's thread or in a worker, and WebGPU or WebGL2.
+
+A start that got slower usually waits for pipelines after the setup. `bunx @null3d/cli bench start` prints that wait and the count of WebGL2 programs, and the engine docs page `guides/start-time` gives the ways to shorten it.
 
 ## 6. The porting report
 
@@ -168,6 +180,10 @@ Tested on: <device, OS, browser and version, GPU tier> for each device.
 
 ## Performance
 | Measure | three.js | null3d | Device and browser |
+| --- | --- | --- | --- |
+
+## Start
+| Device, browser and GPU path | Visit | three.js nearby / complete | null3d nearby / complete |
 | --- | --- | --- | --- |
 
 ## Visual differences accepted

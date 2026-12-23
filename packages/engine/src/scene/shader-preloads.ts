@@ -17,7 +17,7 @@ import type { Tier } from '../shared/tier';
  */
 export interface PassFacts {
 	tier: Tier;
-	device: Pick<CoreDevice, 'gpuOcclusion' | 'directDraws' | 'sceneColor'>;
+	device: Pick<CoreDevice, 'gpuOcclusion' | 'directDraws' | 'sceneColor' | 'leaveOut'>;
 	settings: () => Pick<QualitySettings, 'bounceRays' | 'cloudSteps'>;
 }
 
@@ -30,8 +30,8 @@ export interface PassFacts {
 export function passFeatures({ tier, device, settings }: PassFacts): ShaderFeature[] {
 	const features: ShaderFeature[] = [];
 	if (tier !== 'webgl2' && device.gpuOcclusion && !device.directDraws) features.push('occlusion');
-	if (settings().bounceRays > 0 && device.sceneColor !== FORMAT_CANVAS)
-		features.push('ao', 'color_copy');
+	const bounces = settings().bounceRays > 0 && !device.leaveOut.includes('screen_light');
+	if (bounces && device.sceneColor !== FORMAT_CANVAS) features.push('ao', 'color_copy');
 	return features;
 }
 

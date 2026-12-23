@@ -73,6 +73,7 @@ export const DEVICE: CoreDevice = {
 	indexInstances: false,
 	shadowDepthBits: 16,
 	largeWorld: false,
+	leaveOut: [],
 	// A small hint makes the stub grow its scene arrays during setup, which exercises the
 	// moved-count protocol that a fixed-size shortcut would miss.
 	expectedObjects: 16,

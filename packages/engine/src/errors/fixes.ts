@@ -164,6 +164,8 @@ export const ERROR_FIXES = {
 		"Give the mesh a light path: an environment from scene.setEnvironment() and an envIntensity above 0, a probe grid or a reflection probe, a scene light whose layers share a camera with the mesh, a light map on a material with a diffuse color, or an emissive or unlit material. A metal takes nothing from a light map, and a dielectric with environmentDiffuse: false takes nothing from the environment or the probe grid. For W1443, give the mesh the set of texture coordinates that the bake used, or load the light map with uvSet: 0 when its bake used the first set. For W1447, raise the light's bias and normalBias, or move the light further from the surface; ?view=shadows-local shows the surface's shadow. await scene.lightingReport() lists the paths of every mesh. Light the scene in the setup, or await the loads that light it. Use lightingCheck: 'warn' to warn and keep drawing.",
 	E1448:
 		"Fix the cause that the message names, such as a file's address. If the scene can do without the work, catch its rejection in the sketch: ctx.engine.settleAfter(work.catch(() => {})). On the page, catch the rejection of engine.settled and engine.sceneBuilt, then show the scene as it is or a message, and hide the loading screen.",
+	E1449:
+		"Take the name out of createEngine()'s leaveOut list, or remove the call that the message names.",
 	E1501:
 		'Share meshes, materials and textures between objects instead of creating them per object. Draw many copies of one mesh with an instance batch, and size each batch for the rows it uses. For a large crowd of skinned characters on WebGPU, use models with fewer vertices or fewer copies. The crowd draws again once it fits.',
 	E1502:

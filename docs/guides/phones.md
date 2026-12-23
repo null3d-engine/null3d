@@ -163,6 +163,10 @@ A canvas that takes touch gestures needs `touch-action: none` in its CSS. Withou
 canvas { touch-action: none; }
 ```
 
+## Custom materials
+
+A phone compiles each custom material's shaders on its own, at about 0.3 s for each lit one on an iPhone 13. A computer hides this cost. Keep the first view's custom materials few, and merge those that differ only in values ([What a custom material costs on a phone](custom-shaders.md#what-a-custom-material-costs-on-a-phone)).
+
 ## Networks and repeat visits
 
 On a phone, a start is mostly downloads, the round trips between them, and the GPU's pipeline builds. A host that compresses every file, `.wasm` included, and lets the browser keep the build's files saves seconds. So does a sketch that starts its downloads together and draws before its large models arrive. The [Island showcase sketch](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) does both. [A fast start](start-time.md) gives each step, with measured times on real phones.
