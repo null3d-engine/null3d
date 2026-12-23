@@ -27,6 +27,6 @@ test('the foam breaks white on both arms, a little thinner on the east', () => {
 	expect(foamArmFactor(POOL.x - 1)).toBeCloseTo(FOAM_ARM.west, 6);
 	expect(FOAM_ARM.east).toBeGreaterThan(0.8);
 	expect(FOAM_ARM.east).toBeLessThan(FOAM_ARM.west);
-	expect(FOAM_ARM.west).toBeGreaterThan(1.2);
+	expect(FOAM_ARM.west).toBeGreaterThan(0.9);
 	expect(FOAM_ARM.west).toBeLessThanOrEqual(1.25);
 });

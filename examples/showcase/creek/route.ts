@@ -16,9 +16,9 @@ import { streamHalf, streamZ } from './land';
  * creek. The opening pose repeats in the second shot: a shot starts at its own pose, so without the
  * repeat the camera would snap when the hold ends.
  */
-export const WIDE: readonly [number, number, number] = [19.6, 15.6, 40.4];
+export const WIDE: readonly [number, number, number] = [21.4, 17.2, 44];
 /** The point that the opening shot looks at, over the creek in front of the garden's middle. */
-export const WIDE_LOOK: readonly [number, number, number] = [5.4, 0.9, 12];
+export const WIDE_LOOK: readonly [number, number, number] = [5.4, 0.8, 12];
 
 /**
  * A point over the creek at x, at a height, and across it by a share of its half width: 0 on its

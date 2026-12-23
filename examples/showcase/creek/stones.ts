@@ -1,9 +1,9 @@
 // The creek's stones: mossy rocks along the water's edge, in the stream and on the banks, and pebbles
 // on the bed. Each kind of rock is an instance batch whose rows cast and receive the sun's shadows.
-// The broken rock is noise-shaped spheres with a texture made in code, and moss on the parts that
-// face up; the bank row copies the garden's boulder models. The pebbles are small and lie under the
-// water, so they cast none.
+// They all copy the garden's boulder models. The pebbles are made in code; they are small and lie
+// under the water, so they cast none.
 import {
+	type Material,
 	type MeshArrays,
 	math,
 	type QualityPreset,
@@ -25,7 +25,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
-import { boulderRock, mossyRock, type Scans } from './surfaces';
+import { boulderRock, mossyRock, type Scans, whitened } from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
 export interface Obstacle {
@@ -34,6 +34,10 @@ export interface Obstacle {
 	r: number;
 	/** How thick its foam is, from 0 to 1. */
 	strength: number;
+	/** How far its flecks close into solid white water, from 0 to 1. */
+	solid: number;
+	/** How far its foam reaches past its edge, in meters, in place of its arm's reach. */
+	reach?: number;
 }
 
 /** Pebbles at each preset, over all their batches. */
@@ -54,7 +58,7 @@ const TRAIL = { links: 18, step: 0.4, width: 2.6, near: 0.82, far: 0.3 } as cons
  * creek breaks white along most of its length, a little thinner on the east arm, which the opening
  * view looks down on.
  */
-export const FOAM_ARM = { east: 0.95, west: 1.25 } as const;
+export const FOAM_ARM = { east: 0.95, west: 1 } as const;
 /** The share that a foam mark takes on its arm: west before the pool, east past it. */
 export const foamArmFactor = (x: number) => (x < POOL.x ? FOAM_ARM.west : FOAM_ARM.east);
 /**
@@ -62,8 +66,9 @@ export const foamArmFactor = (x: number) => (x < POOL.x ? FOAM_ARM.west : FOAM_A
  * in radians at the most; its least length as a share of the longest; the current under which a
  * stone leaves none, and the current at which its wake reaches full length, in meters a second; the
  * share of a full wake that a riffle's stone leaves, since riffle stones stand close together and
- * their full wakes would join into one white sheet; and the share that a lone stone in the current
- * leaves, so each arm's foam lies in streaks with clear water between, as the concept's.
+ * their full wakes would join into one white sheet; the share that a lone stone in the current
+ * leaves, so each arm's foam lies in streaks with clear water between, as the concept's; and how far
+ * a wake closes into white water at its stone.
  */
 const WAKE = {
 	slant: 0.35,
@@ -73,9 +78,20 @@ const WAKE = {
 	full: 0.25,
 	riffle: 0.75,
 	current: 0.85,
+	solid: 0.6,
 } as const;
-/** The shapes of rock, each one batch. */
-const ROCK_SHAPES = 4;
+/**
+ * The rocks in the current and at the lips, copies of the finished boulders: how far each one's top
+ * stands over the ground, as a share of its size, in the stream and on the bank; the shares of them
+ * that the largest and the middle boulder take; how far each tips, in radians at the most; and how
+ * wet the ones in the stream are.
+ */
+const ROCKS = {
+	crown: { stream: [0.55, 0.78], bank: [0.4, 0.62] },
+	mix: [0.4, 0.75],
+	tilt: 0.16,
+	wet: 0.7,
+} as const;
 
 const { smoothstep } = math;
 
@@ -134,8 +150,24 @@ const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
 const LIP_CLEAR = 1.2;
 /** How far a rock's foot reaches about its middle, as a share of its size. */
 export const ROCK_REACH = 1.6;
-/** The stones in the current. */
-const IN_CURRENT = 56;
+/** The stones in the current, most of them under the water. */
+const IN_CURRENT = 36;
+/**
+ * The boulders that stand out of the creek: how many, how far from the pool, in meters, and their
+ * sizes from least to most, which reach over the water; the share of its size that one takes on the
+ * shallow bed by the far bank; and the shares of the half width where they
+ * stand along the camera's dip, close under either bank, so it glides between them.
+ */
+const BOULDERS = {
+	count: 20,
+	pool: 1.8,
+	size: [0.95, 1.4],
+	shoal: 0.55,
+	dip: [
+		[-1.02, -0.94],
+		[0.45, 0.74],
+	],
+} as const;
 /** The stretch of the creek where the route's dip glides under the water, along its north half. */
 const DIP_REACH = [2.5, 19] as const;
 /**
@@ -143,8 +175,9 @@ const DIP_REACH = [2.5, 19] as const;
  * so each overlaps the last; how far each sinks into the bank, as a share of its size, from least
  * to most, so their tops stand uneven; how far each tips, in radians at the most; the half width
  * of each finished rock model at its own size, largest boulder first, which sets its scale; and
- * the shares of the row that the largest and the middle boulder take, the rest being bank stones; and
- * the size of the near bank's row beside the far one's.
+ * each model's height as a share of that half width; the shares of the row that the largest and the
+ * middle boulder take, the rest being bank stones; and the size of the near bank's row beside the far
+ * one's.
  */
 const BANK = {
 	size: [0.32, 0.95],
@@ -152,6 +185,7 @@ const BANK = {
 	sink: [0.12, 0.4],
 	tilt: 0.35,
 	modelHalf: [2.7, 1.8, 0.9],
+	modelTop: [1.44, 1.28, 0.96],
 	mix: [0.08, 0.2],
 	near: 0.65,
 } as const;
@@ -228,6 +262,16 @@ export function rockPlaces(): StonePlace[] {
 			x > DIP_REACH[0] && x < DIP_REACH[1] ? 0.35 + 0.25 * next() : (next() * 2 - 1) * 0.5;
 		add(x, across, 0.5 + 0.3 * next(), 'broken', WAKE.current);
 	}
+	for (let k = 0; k < BOULDERS.count; k++) {
+		const x = from + 0.8 + ((to - from - 1.6) * (k + 0.2 + 0.6 * next())) / BOULDERS.count;
+		const size = math.lerp(BOULDERS.size[0], BOULDERS.size[1], next());
+		const dips = x > DIP_REACH[0] - 1 && x < DIP_REACH[1] + 1;
+		const band = dips ? (BOULDERS.dip[k % 2] as readonly [number, number]) : ([-0.7, 0.7] as const);
+		const across = math.lerp(band[0], band[1], next());
+		if (Math.abs(x - POOL.x) < BOULDERS.pool) continue;
+		// Close under the far bank the bed is shallow, so a smaller rock stands out of it.
+		add(x, across, dips && k % 2 === 0 ? size * BOULDERS.shoal : size, 'broken', WAKE.current);
+	}
 	for (const [middle, spread, count, near, far] of RIFFLES)
 		for (let k = 0; k < count; k++) {
 			const x = middle + (next() * 2 - 1) * spread;
@@ -267,47 +311,63 @@ export function pebblePlaces(
 }
 
 /**
- * The rapids: the white streaks that the current draws along the creek between its stones. How far
- * apart they start along the creek and how far from the pool, in meters; the shares of the half width
- * that they keep within; the links of a streak and the meters between them; the radius of its foam,
- * from least to most, in meters; and how thick the foam is at its start and its end.
+ * The rapids. At each step in the bed the water breaks along a thin ragged line that slants across the
+ * creek from stone to stone. A few long tongues run on down from it and thin into flecks, and between
+ * them the water pours over smooth and dark: the x of each step; how far its line slants over the
+ * creek's width and how far it wanders, in meters; the places along the line, the share of the half
+ * width they span, and how rough the water must be at one to break there; a tongue's links from the
+ * shortest to the longest and the meters between them; the radius of its foam from least to most and
+ * the reach past it, in meters; how thick the foam is at its start and its end; and how far it closes
+ * into white water at the line.
  */
 const RAPIDS = {
-	spacing: 0.2,
-	pool: 1.6,
-	across: 0.86,
-	links: [4, 13],
-	step: 0.3,
-	radius: [0.03, 0.12],
-	near: 0.95,
+	steps: [-16.8, -12.2, -7.8, 3.4, 6.8, 10.2, 13.4, 16.6],
+	slant: [1.2, 2.8],
+	wander: 0.6,
+	places: 34,
+	across: 0.92,
+	breaks: 0.36,
+	links: [3, 22],
+	step: 0.2,
+	radius: [0.04, 0.12],
+	reach: 0.34,
+	near: 0.9,
 	far: 0.35,
+	solid: 0.8,
 } as const;
 
-/** The marks of the rapids' foam, which gather in bands across the creek with clear water between. */
+/** The marks of the rapids' foam: a ragged white line at each step, and the tongues below it. */
 export function rapids(): Obstacle[] {
 	const next = random(67);
 	const marks: Obstacle[] = [];
-	const bands = new Noise(71);
-	for (let x = LIPS.west + 0.6; x < LIPS.east - 0.6; x += RAPIDS.spacing) {
-		const away = Math.abs(x - POOL.x);
-		const across = (next() * 2 - 1) * RAPIDS.across;
-		const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next()));
-		const radius = math.lerp(RAPIDS.radius[0], RAPIDS.radius[1], next() ** 1.5);
-		const drift = (next() - 0.5) * 0.03;
-		if (away < RAPIDS.pool || bands.value2(x * 0.55, across * 1.1) < -0.25) continue;
-		const down = Math.sign(x - POOL.x);
-		for (let k = 0; k < links; k++) {
-			const t = k / (links - 1);
-			const px = x + down * k * RAPIDS.step;
-			if (px < LIPS.west || px > LIPS.east) break;
-			const share = across + drift * k + 0.05 * bands.value2(px * 1.7, across * 5);
-			marks.push({
-				x: px,
-				z: streamZ(px) + share * streamHalf(px),
-				// A streak swells and then thins away.
-				r: radius * (0.35 + Math.sin(Math.PI * Math.min(1, t * 1.1 + 0.05))),
-				strength: math.lerp(RAPIDS.near, RAPIDS.far, t),
-			});
+	const lines = new Noise(71);
+	for (const step of RAPIDS.steps) {
+		const down = Math.sign(step - POOL.x);
+		const slant = math.lerp(RAPIDS.slant[0], RAPIDS.slant[1], next()) * (next() < 0.5 ? -1 : 1);
+		for (let place = 0; place < RAPIDS.places; place++) {
+			const across = ((place + next()) / RAPIDS.places) * 2 - 1;
+			const from = step + slant * across + RAPIDS.wander * 2 * lines.value2(step, across * 2.3);
+			const breaks = 0.5 + lines.value2(step * 1.3 + 9, across * 2.4);
+			if (breaks < RAPIDS.breaks) continue;
+			// Most of the line breaks for a short way, and a few places send a long tongue down.
+			const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next() ** 2.4));
+			const radius = math.lerp(RAPIDS.radius[0], RAPIDS.radius[1], next());
+			const drift = (next() - 0.5) * 0.03;
+			for (let k = 0; k < links; k++) {
+				const t = k / links;
+				const x = from + down * k * RAPIDS.step;
+				if (x < LIPS.west || x > LIPS.east) break;
+				const side = across * RAPIDS.across + drift * k + 0.05 * lines.value2(x * 1.7, across * 5);
+				marks.push({
+					x,
+					z: streamZ(x) + side * streamHalf(x),
+					r: radius * (1 - 0.6 * t),
+					reach: RAPIDS.reach,
+					strength: math.lerp(RAPIDS.near, RAPIDS.far, t),
+					// The water is white where it breaks, and opens into flecks down the tongue.
+					solid: RAPIDS.solid * (1 - 0.75 * t),
+				});
+			}
 		}
 	}
 	return marks;
@@ -326,14 +386,13 @@ export function stoneFootprints(places = rockPlaces()): (x: number, z: number) =
 export type BankModels = readonly [Part, Part, Part];
 
 /**
- * The stones and the pebbles, and a test of whether anything may stand at a point. The broken rock
- * and the pebbles are made in code; the bank row copies the finished boulder models. A live page may
- * hand the models over still loading: the row then stands once they land, in the same places, and
- * the foam, which only the broken rock in the current leaves, is complete at once.
+ * The stones and the pebbles, and a test of whether anything may stand at a point. The pebbles are
+ * made in code; the rocks and the bank row copy the finished boulder models. A live page may hand the
+ * models over still loading: the stones then stand once they land, in the same places, and the foam
+ * that they leave is complete at once.
  */
 export function createStones(
 	ctx: SketchContext,
-	detail: number,
 	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
 ): {
@@ -342,123 +401,95 @@ export function createStones(
 	obstacles: Obstacle[];
 } {
 	const { scene, geometry, materials } = ctx;
-	const dry = mossyRock(materials, scans, { rockTile: 1.1 });
-	// Stones in the stream and at its edge are wet: darker, and with a sheen.
-	const wet = mossyRock(materials, scans, { rockTile: 1.1, wet: 0.7 });
 	const next = random(43);
 	const places = rockPlaces();
 	const obstacles: Obstacle[] = rapids();
-	// The broken rock takes the second half of the shapes' seeds; the bank row's places take the
-	// boulder models below.
-	for (let shape = ROCK_SHAPES / 2; shape < ROCK_SHAPES; shape++) {
-		const squash = [1, 0.55 + 0.25 * next(), 0.8 + 0.3 * next()] as const;
-		const arrays = rock(300 + shape, detail, squash, 0.12);
-		const mesh = geometry.fromArrays(mossy(arrays, 50 + shape, 0.3));
-		const mine = places
-			.filter(
-				(place, k) =>
-					place.kind === 'broken' && k % (ROCK_SHAPES / 2) === shape % (ROCK_SHAPES / 2),
-			)
-			.map((place) => ({ ...place, yaw: next() * Math.PI * 2 }));
-		for (const wetness of [true, false]) {
-			const group = mine.filter(({ x, z }) => fromStream(x, z) < WET === wetness);
-			if (group.length === 0) continue;
-			const batch = scene.createInstances(mesh, group.length, {
-				material: wetness ? wet : dry,
-				castShadows: true,
-				receiveShadows: true,
-			});
-			group.forEach(({ x, z, size, wake, yaw: turn }, row) => {
-				// A stone in the current sits up on the bed; one on the bank sinks into the ground.
-				const inStream = fromStream(x, z) < IN_STREAM;
-				const y = groundHeight(x, z) - size * (inStream ? 0.05 : 0.2);
-				batch.positions.set([x, y, z], row * 3);
-				batch.rotations.set(yaw(turn), row * 4);
-				batch.scales.set([size, size, size], row * 3);
-				// Where a stone in the stream meets the water's plane, or lies just under it, the water
-				// breaks white around it and in a trail behind it. The stones that line the banks leave the
-				// calm edges clear.
-				const top = y + size * squash[1];
-				const below = (WATER - y) / (size * squash[1]);
-				if (inStream && top > WATER - SHALLOW) {
-					const r =
-						Math.abs(below) < 0.9
-							? size * Math.sqrt(1 - below * below)
-							: size * 0.75 * (1 - Math.max(0, WATER - top) / SHALLOW);
-					// The foam trails behind the stone, whichever way the current runs: a wake that starts
-					// narrow at its downstream side, widens away from it and then fades, so none rings it.
-					// Each wake leaves at its own slant and bends as it goes, so wakes cross and break
-					// rather than run side by side; a stone in still water leaves none.
-					const [vx, vz] = streamCurrent(x, z);
-					const speed = Math.hypot(vx, vz);
-					if (speed > WAKE.still) {
-						const slant = (next() * 2 - 1) * WAKE.slant;
-						const bend = (next() * 2 - 1) * WAKE.bend;
-						// A slow current carries a short wake, a quick one a long wake.
-						const reach = Math.min(1, speed / WAKE.full);
-						const links = Math.max(
-							2,
-							Math.round(
-								TRAIL.links * reach * wake * (WAKE.shortest + (1 - WAKE.shortest) * next()),
-							),
-						);
-						let [px, pz] = [x, z];
-						let angle = Math.atan2(vz, vx) + slant;
-						for (let k = 0; k <= links; k++) {
-							const step = k === 0 ? r + 0.2 : TRAIL.step;
-							px += Math.cos(angle) * step;
-							pz += Math.sin(angle) * step;
-							angle += bend;
-							const spread = Math.min(1, 0.4 + 0.15 * k) * (1 - k / (links + 1));
-							obstacles.push({
-								x: px,
-								z: pz,
-								r: r * TRAIL.width * wake * spread * foamArmFactor(x),
-								strength: TRAIL.near + (TRAIL.far - TRAIL.near) * (k / links),
-							});
-						}
-					}
+	const rocks = places
+		.filter((place) => place.kind === 'broken')
+		.map((place) => {
+			const crown = ROCKS.crown[fromStream(place.x, place.z) < IN_STREAM ? 'stream' : 'bank'];
+			return { ...place, crown: math.lerp(crown[0], crown[1], next()) };
+		});
+	for (const { x, z, size, wake, crown } of rocks) {
+		// Where a stone in the stream meets the water's plane, or lies just under it, the water
+		// breaks white around it and in a trail behind it. The stones that line the banks leave the
+		// calm edges clear.
+		const y = groundHeight(x, z);
+		const top = y + size * crown;
+		const below = (WATER - y) / (size * crown);
+		if (fromStream(x, z) < IN_STREAM && top > WATER - SHALLOW) {
+			const r =
+				Math.abs(below) < 0.9
+					? size * Math.sqrt(1 - below * below)
+					: size * 0.75 * (1 - Math.max(0, WATER - top) / SHALLOW);
+			// The foam trails behind the stone, whichever way the current runs: a wake that starts
+			// narrow at its downstream side, widens away from it and then fades, so none rings it.
+			// Each wake leaves at its own slant and bends as it goes, so wakes cross and break
+			// rather than run side by side; a stone in still water leaves none.
+			const [vx, vz] = streamCurrent(x, z);
+			const speed = Math.hypot(vx, vz);
+			if (speed > WAKE.still) {
+				const slant = (next() * 2 - 1) * WAKE.slant;
+				const bend = (next() * 2 - 1) * WAKE.bend;
+				// A slow current carries a short wake, a quick one a long wake.
+				const reach = Math.min(1, speed / WAKE.full);
+				const links = Math.max(
+					2,
+					Math.round(TRAIL.links * reach * wake * (WAKE.shortest + (1 - WAKE.shortest) * next())),
+				);
+				let [px, pz] = [x, z];
+				let angle = Math.atan2(vz, vx) + slant;
+				for (let k = 0; k <= links; k++) {
+					const step = k === 0 ? r + 0.2 : TRAIL.step;
+					px += Math.cos(angle) * step;
+					pz += Math.sin(angle) * step;
+					angle += bend;
+					const spread = Math.min(1, 0.4 + 0.15 * k) * (1 - k / (links + 1));
+					obstacles.push({
+						x: px,
+						z: pz,
+						r: r * TRAIL.width * wake * spread * foamArmFactor(x),
+						strength: TRAIL.near + (TRAIL.far - TRAIL.near) * (k / links),
+						solid: WAKE.solid * Math.max(0, 1 - (1.6 * k) / links),
+					});
 				}
-			});
-			batch.markDirty();
+			}
 		}
 	}
 
-	// The bank row from the finished rock models: mostly the bank stone, with now and then a small copy
-	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
-	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned
-	// rock and moss of the stream's stones, so both read as one stone. The row takes its draws after the
-	// rock's from the one seeded sequence, so it stands in the same places whenever the models land.
-	const standBank = (models: BankModels): void => {
-		const bank = places
-			.filter((place) => place.kind === 'bank')
-			.map((place) => {
-				const pick = next();
-				return { ...place, model: pick < BANK.mix[0] ? 0 : pick < BANK.mix[1] ? 1 : 2 };
-			});
-		const coarse = boulderRock(materials, scans);
+	/** Stands stones as copies of the three models, each as wide as its place says. */
+	const standCopies = (
+		models: BankModels,
+		stones: readonly {
+			x: number;
+			z: number;
+			size: number;
+			model: 0 | 1 | 2;
+			y: number;
+			tilt: number;
+		}[],
+		material: Material,
+	): void => {
 		for (const model of [0, 1, 2] as const) {
 			const part = models[model];
-			const mine = bank.filter((place) => place.model === model);
+			const mine = stones.filter((stone) => stone.model === model);
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
-				material: coarse,
+				material,
 				castShadows: true,
 				receiveShadows: true,
 			});
-			mine.forEach(({ x, z, size }, row) => {
+			mine.forEach(({ x, y, z, size, tilt }, row) => {
 				const turn = quat.fromEuler(
 					quat.create(),
-					(next() * 2 - 1) * BANK.tilt,
+					(next() * 2 - 1) * tilt,
 					next() * Math.PI * 2,
-					(next() * 2 - 1) * BANK.tilt,
+					(next() * 2 - 1) * tilt,
 					'YXZ',
 				);
-				const sink = BANK.sink[0] + (BANK.sink[1] - BANK.sink[0]) * next();
-				const at = [x, groundHeight(x, z) - size * sink, z] as const;
 				const { position, rotation, scale } = placedTurned(
 					part,
-					at,
+					[x, y, z],
 					turn,
 					size / (BANK.modelHalf[model] as number),
 				);
@@ -469,13 +500,58 @@ export function createStones(
 			batch.markDirty();
 		}
 	};
+	/** Which model a stone copies, from the shares that the two larger ones take. */
+	const pickModel = (mix: readonly [number, number]): 0 | 1 | 2 => {
+		const pick = next();
+		return pick < mix[0] ? 0 : pick < mix[1] ? 1 : 2;
+	};
+
+	// The rocks in the current and at the lips, and the bank row, which is mostly the bank stone, with now and then a small copy
+	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
+	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned rock and moss of
+	// the stream's stones, so both read as one stone.
+	const standModels = (models: BankModels): void => {
+		const dry = boulderRock(materials, scans);
+		// Stones in the stream and at its edge are wet: darker, and with a sheen.
+		const wet = boulderRock(materials, scans, ROCKS.wet);
+		const broken = rocks.map((place) => {
+			const model = pickModel(ROCKS.mix);
+			const y =
+				groundHeight(place.x, place.z) +
+				place.size * (place.crown - (BANK.modelTop[model] as number));
+			return { ...place, model, y, tilt: ROCKS.tilt };
+		});
+		for (const [wetness, material] of [
+			[true, wet],
+			[false, dry],
+		] as const)
+			standCopies(
+				models,
+				broken.filter(({ x, z }) => fromStream(x, z) < WET === wetness),
+				material,
+			);
+		const bank = places
+			.filter((place) => place.kind === 'bank')
+			.map((place) => {
+				const sink = math.lerp(BANK.sink[0], BANK.sink[1], next());
+				return {
+					...place,
+					model: pickModel(BANK.mix),
+					y: groundHeight(place.x, place.z) - place.size * sink,
+					tilt: BANK.tilt,
+				};
+			});
+		standCopies(models, bank, dry);
+	};
 	// A failed load is the caller's to report, through the same models it handed over.
-	if ('then' in bankModels) void bankModels.then(standBank, () => {});
-	else standBank(bankModels);
+	if ('then' in bankModels) void bankModels.then(standModels, () => {});
+	else standModels(bankModels);
 
 	// Pebbles on the bed and the shore: two shapes in three colors, each pair one batch.
 	const tints = ['#6e6455', '#7a6a52', '#5c564c'];
-	const pebbleShapes = [0, 1].map((s) => geometry.fromArrays(rock(500 + s, 1, [1, 0.5, 0.8])));
+	const pebbleShapes = [0, 1].map((s) =>
+		geometry.fromArrays(whitened(rock(500 + s, 1, [1, 0.5, 0.8]))),
+	);
 	const capacity = Math.ceil(PEBBLES.ultra / 6);
 	const pebbles = pebblePlaces(capacity * 6);
 	const pebbleBatches = pebbleShapes.flatMap((mesh, shape) =>

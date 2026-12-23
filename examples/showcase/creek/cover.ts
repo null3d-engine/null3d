@@ -17,7 +17,7 @@ import { Noise, random, rock } from '../../lib/procedural';
 import { grassTuft } from './fronds';
 import { groundHeight, onTop, streamHalf, streamZ } from './land';
 import { ROCK_REACH, rockPlaces } from './stones';
-import { mossyRock, type Scans } from './surfaces';
+import { mossyRock, type Scans, whitened } from './surfaces';
 import {
 	anchorsOf,
 	bare,
@@ -39,7 +39,7 @@ export type LeafColor = Exclude<MapleColor, 'bare'>;
  * 31 on the screen, the concept's red, orange and yellow maples, close together as its are.
  */
 export const MAPLE_TINTS: Record<LeafColor, readonly [number, number, number]> = {
-	red: [0.62, 0.028, 0.02],
+	red: [0.6, 0.02, 0.018],
 	orange: [0.82, 0.17, 0.02],
 	yellow: [0.88, 0.42, 0.03],
 };
@@ -123,13 +123,15 @@ export async function createSedge(
 /**
  * The fallen leaves: the side of one scatter in meters, how deep its box reaches through the
  * ground's slope, the crown's ground that each scatter serves in square meters, how far past the
- * crown leaves blow as a share of its reach, and the texels and leaves of the scatter's image.
+ * crown leaves blow as a share of its reach, the steepest ground that holds them, in meters of
+ * height per meter, and the texels and leaves of the scatter's image.
  */
 const LITTER = {
 	size: 2.6,
 	depth: 1.4,
 	area: 4.4,
 	blown: 1.45,
+	steepest: 0.6,
 	texels: 512,
 	leaves: 1000,
 } as const;
@@ -174,6 +176,9 @@ export function needleFall(trees: readonly Spot<TreeKind>[]): Omit<Scatter, 'col
 	return fallen;
 }
 
+/** How many more times a tree's scatter at the trunk falls before the tree goes without. */
+const FALLS_AGAIN = 12;
+
 /**
  * Lays scatters on the ground under a crown that reaches `reach` meters from its trunk, and hands
  * each to `lay`: denser near the trunk, and none in the creek or past the rim.
@@ -186,10 +191,12 @@ function scatterUnder(
 	lay: (scatter: Omit<Scatter, 'color'>) => void,
 ): void {
 	const count = Math.max(2, Math.round((Math.PI * reach * reach) / LITTER.area));
-	for (let k = 0; k < count; k++) {
+	// The first scatter lies at the trunk, so no tree stands on clean ground: where water or air takes
+	// it, it falls again.
+	let landed = false;
+	for (let k = 0; k < count || (!landed && k < count + FALLS_AGAIN); k++) {
 		const turn = next() * Math.PI * 2;
-		// The first scatter lies at the trunk, so no tree stands on clean ground.
-		const away = LITTER.blown * reach * (k === 0 ? 0.12 : 1) * next() ** 0.65;
+		const away = LITTER.blown * reach * (landed ? 1 : 0.12) * next() ** 0.65;
 		const side = LITTER.size * (0.75 + 0.5 * next());
 		const [px, pz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
 		const spin = next() * Math.PI * 2;
@@ -203,6 +210,8 @@ function scatterUnder(
 			(groundHeight(px + step, pz) - groundHeight(px - step, pz)) / (2 * step),
 			(groundHeight(px, pz + step) - groundHeight(px, pz - step)) / (2 * step),
 		] as const;
+		if (landed && Math.hypot(slope[0], slope[1]) > LITTER.steepest) continue;
+		landed = true;
 		const y = groundHeight(px, pz);
 		lay({ x: px, y, z: pz, turn: spin, slope, size: side, shade });
 	}
@@ -494,7 +503,7 @@ export function createGroundStones(
 	const stones = groundStones();
 	STONE_TONES.forEach((tone, shape) => {
 		const mine = stones.filter((_, k) => k % STONE_TONES.length === shape);
-		const mesh = geometry.fromArrays(rock(610 + shape, 1, [1, 0.6, 0.78]));
+		const mesh = geometry.fromArrays(whitened(rock(610 + shape, 1, [1, 0.6, 0.78])));
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5 }),
 			receiveShadows: true,

@@ -97,7 +97,9 @@ const SWAY = {
  */
 const GLOW = {
 	needles: { share: 0.2, color: [0.2, 0.36, 0.06] },
-	maple: { share: 0.45, color: [0.95, 0.24, 0.04] },
+	red: { share: 0.45, color: [0.9, 0.06, 0.03] },
+	orange: { share: 0.45, color: [0.95, 0.26, 0.03] },
+	yellow: { share: 0.45, color: [0.95, 0.54, 0.05] },
 	plant: { share: 0.22, color: [0.3, 0.36, 0.05] },
 } as const;
 
@@ -340,14 +342,21 @@ export function createPlants(
 			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
 			continue;
 		}
-		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
-		const crowned = spots.filter((spot) => spot.color !== 'bare');
-		stand(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW.maple), {
-			colorOf: (spot) => {
-				const shade = 0.9 + 0.2 * next();
-				return MAPLE_TINTS[(spot.color ?? 'red') as LeafColor].map((share) => share * shade);
-			},
-		});
+		// A maple's leaves take its color, a little lighter or darker, and pass light of that color; a
+		// bare maple keeps its wood alone.
+		for (const [color, tint] of Object.entries(MAPLE_TINTS) as [
+			LeafColor,
+			readonly [number, number, number],
+		][]) {
+			const crowned = spots.filter((spot) => spot.color === color);
+			if (crowned.length === 0) continue;
+			stand(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW[color]), {
+				colorOf: () => {
+					const shade = 0.9 + 0.2 * next();
+					return tint.map((share) => share * shade);
+				},
+			});
+		}
 	}
 	createLeafFall(ctx, valley.trees);
 	createNeedleFall(ctx, valley.trees);

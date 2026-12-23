@@ -19,7 +19,7 @@ export const UNREFLECTED_LAYER = 2;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */
-export const CLOUD_TOP = -12;
+export const CLOUD_TOP = -10.5;
 /**
  * How far past the rim the walls' crags and ledges can stand at the heights the camera reaches past
  * the rim, in meters, with a margin.
@@ -38,14 +38,22 @@ export const OVER_WATER = 0.5;
 export const LIPS = { west: -20.3, east: 20 } as const;
 /**
  * Each lip's fall: how far it drops, so its mist bursts just above the cloud's tops; how far each
- * side widens per meter fallen, so it fans out down the drop; the share of the creek's half width
+ * side widens per meter fallen, so it fans out down the drop; the share of its width that it draws in
+ * under the lip, so it falls as a sheet; the share of the creek's half width
  * that leaves over the lip: the water that shows there, between the lip's shoulders; how far up the
  * creek its water starts, in meters, so it covers the river's square end and piles froth toward the
  * brink; and the speed at which it leaves the lip, in meters a second: slower than the creek's
  * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
  * do.
  */
-export const FALL = { drop: 21, spread: 0.08, width: 1.05, apron: 2.5, speed: 0.3 } as const;
+export const FALL = {
+	drop: 21,
+	spread: 0.05,
+	narrow: 0.12,
+	width: 1.05,
+	apron: 2.5,
+	speed: 0.3,
+} as const;
 /**
  * A bay in the rim beside the west lip, on the side toward the opening view: its bearing, its depth
  * and its half width in radians. It keeps the near wall from hiding the west fall from the concept's
@@ -54,11 +62,11 @@ export const FALL = { drop: 21, spread: 0.08, width: 1.05, apron: 2.5, speed: 0.
 const WEST_BAY = { bearing: (121 * Math.PI) / 180, depth: 2.5, width: 0.22 } as const;
 /**
  * A headland of rock just past the west lip, as the concept picture has at its left fall's back: from
- * the opening view it stands behind the upper half of that fall, so the white water shows against
- * dark rock instead of mist. Its bearing, how far it reaches past the rim, and its half width in
+ * the opening view it stands behind the whole of that fall, so the white water shows against dark
+ * rock instead of mist. Its bearing, how far it reaches past the rim, and its half width in
  * radians.
  */
-const HEADLAND = { bearing: (152 * Math.PI) / 180, reach: 3.5, width: 0.1 } as const;
+const HEADLAND = { bearing: (156 * Math.PI) / 180, reach: 9.5, width: 0.13 } as const;
 /** How far the rim's straight edge at a lip reaches past the creek's banks, in meters. */
 const LIP_MARGIN = 0.1;
 /** The spring pool near the middle that feeds the creek: its x and how far along it widens. */
@@ -255,19 +263,30 @@ export function rimRadius(bearing: number): number {
 		0.08 * rimNoise.value2(c * 41 + 7, s * 41 + 7) -
 		WEST_BAY.depth * Math.exp(-((turn(WEST_BAY.bearing, bearing) / WEST_BAY.width) ** 2)) +
 		HEADLAND.reach * Math.exp(-((turn(HEADLAND.bearing, bearing) / HEADLAND.width) ** 2));
-	for (const x of [LIPS.west, LIPS.east]) {
-		// The lip's edge: the line through the creek's middle at the lip, square to its course.
+	lipEdges ??= [LIPS.west, LIPS.east].map((x) => {
 		const z = streamZ(x);
 		const along = Math.hypot(1, streamSlope(x));
 		const [nx, nz] = [1 / along, streamSlope(x) / along];
-		const facing = c * nx + s * nz;
-		const reach = (x * nx + z * nz) / facing;
 		const width = (streamHalf(x) + LIP_MARGIN) / Math.abs(x);
-		const share = 1 - smoothstep(Math.abs(turn(Math.atan2(z, x), bearing)), width, width + 0.05);
+		return { nx, nz, line: x * nx + z * nz, bearing: Math.atan2(z, x), width };
+	});
+	for (const lip of lipEdges) {
+		const away = Math.abs(turn(lip.bearing, bearing));
+		if (away >= lip.width + 0.05) continue;
+		const reach = lip.line / (c * lip.nx + s * lip.nz);
+		const share = 1 - smoothstep(away, lip.width, lip.width + 0.05);
 		if (share > 0 && reach > 0) r += (reach - r) * share;
 	}
 	return r;
 }
+
+/**
+ * Each lip's edge, found once: the line through the creek's middle at the lip, square to its course,
+ * with the bearing it lies at and the half width of its share of the rim, in radians.
+ */
+let lipEdges:
+	| { nx: number; nz: number; line: number; bearing: number; width: number }[]
+	| undefined;
 
 /** The band of raked gravel behind the creek: where it starts and ends along x, and its height. */
 export const GRAVEL = { from: -15, to: 8, height: 0.62 } as const;
@@ -323,19 +342,27 @@ const smoothMax = (a: number, b: number, k: number) => {
 };
 
 /**
+ * The hill's broken slope: the heights over which it grows in, and how far it steps up and down, in
+ * meters. It stays soft, since the sunk boulders on it make its rock.
+ */
+const CRAGS = { from: [0.9, 2], step: 0.7 } as const;
+
+/**
  * The hill that rises to the terrace, with rocky shoulders on its slopes, and the ridge that runs
  * down from it to the creek's far bank, which the steps climb.
  */
 function hill(x: number, z: number): number {
-	const rough = 0.6 * noise.fbm2(x * 0.35 + 21, z * 0.35, 3);
 	const reach = Math.hypot(x - TERRACE.x, z - TERRACE.z);
-	const fall = smoothstep(reach + rough, TERRACE.top, TERRACE.top + TERRACE.slope);
-	const mound = 0.2 + (TERRACE.height - 0.2) * (1 - fall * fall * (3 - 2 * fall));
 	// The ridge: its spine falls from the terrace's edge to its foot, and its sides fall away.
 	const [ax, az] = [TERRACE.x, TERRACE.z + TERRACE.top];
 	const [dx, dz] = [RIDGE.x - ax, RIDGE.z - az];
 	const along = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
 	const across = Math.hypot(x - (ax + dx * along), z - (az + dz * along));
+	// Past both feet, however rough their edges, the hill lifts nothing.
+	if (reach > TERRACE.top + TERRACE.slope + 1 && across > RIDGE.half * 3.2 + 1) return 0.2;
+	const rough = 0.6 * noise.fbm2(x * 0.35 + 21, z * 0.35, 3);
+	const fall = smoothstep(reach + rough, TERRACE.top, TERRACE.top + TERRACE.slope);
+	const mound = 0.2 + (TERRACE.height - 0.2) * (1 - fall * fall * (3 - 2 * fall));
 	const spine = TERRACE.height - 0.3 - (TERRACE.height - 1.1) * along ** 0.85;
 	const side = smoothstep(
 		across + rough,
@@ -343,7 +370,13 @@ function hill(x: number, z: number): number {
 		RIDGE.half * (3.2 - 1.4 * along),
 	);
 	const ridge = 0.2 + (spine - 0.2) * (1 - side);
-	return Math.max(mound, ridge);
+	const height = Math.max(mound, ridge);
+	// The hill's slopes are uneven, while its foot and the terrace stay calm.
+	const steep =
+		smoothstep(height, CRAGS.from[0], CRAGS.from[1]) *
+		smoothstep(reach, TERRACE.top + 0.4, TERRACE.top + 1.6);
+	if (steep <= 0) return height;
+	return height + steep * CRAGS.step * noise.fbm2(x * 0.55 + 61, z * 0.55 + 13, 2);
 }
 
 /** The height of the dry land at a point, before the creek's channel cuts it. */
@@ -551,42 +584,71 @@ const KNOLLS = {
 	rim: { low: 0.15, from: 0.6, to: 3 },
 } as const;
 
+/** A knoll: its middle, its half width, its turn's cosine and sine, and its rise, in meters. */
+interface Knoll {
+	x: number;
+	z: number;
+	half: number;
+	c: number;
+	s: number;
+	rise: number;
+}
+
+/** The knoll of each cell that a point has asked about, by the cell's key, or none. */
+const knolls = new Map<number, Knoll | undefined>();
+
+/** The knoll that a cell of the grid holds, if it holds one. */
+function knollOf(i: number, k: number): Knoll | undefined {
+	const key = (i + 512) * 1024 + k + 512;
+	if (knolls.has(key)) return knolls.get(key);
+	let knoll: Knoll | undefined;
+	if (knollShare(i, k, 5) <= KNOLLS.share) {
+		const angle = knollShare(i, k, 3) * Math.PI * 2;
+		const half = math.lerp(KNOLLS.size[0], KNOLLS.size[1], knollShare(i, k, 2) ** 1.4);
+		const rise = math.lerp(KNOLLS.height[0], KNOLLS.height[1], knollShare(i, k, 4) ** 1.5);
+		knoll = {
+			x: (i + 0.15 + 0.7 * knollShare(i, k, 0)) * KNOLLS.cell,
+			z: (k + 0.15 + 0.7 * knollShare(i, k, 1)) * KNOLLS.cell,
+			half,
+			c: Math.cos(angle),
+			s: Math.sin(angle),
+			rise: rise * (half / KNOLLS.size[1]) ** 0.5,
+		};
+	}
+	knolls.set(key, knoll);
+	return knoll;
+}
+
 /** How high the knolls lift the ground at a point, over the slope that they stand on. */
 function knollHeight(x: number, z: number): number {
-	const edge = rimRadius(bearingOf(x, z)) - Math.hypot(x, z);
-	const share =
-		smoothstep(fromStream(x, z), KNOLLS.clear[0], KNOLLS.clear[1]) *
-		smoothstep(Math.hypot(x - TERRACE.x, z - TERRACE.z), TERRACE.top + 1, TERRACE.top + 2.5) *
-		math.lerp(KNOLLS.rim.low, 1, smoothstep(edge, KNOLLS.rim.from, KNOLLS.rim.to));
-	if (share <= 0) return 0;
 	const [ci, ck] = [Math.floor(x / KNOLLS.cell), Math.floor(z / KNOLLS.cell)];
-	// A broken outline, so no knoll reads as a round button.
-	const ragged = 0.3 * noise.fbm2(x * 0.9 + 51, z * 0.9 + 87, 3);
+	let ragged: number | undefined;
 	let lift = 0;
 	for (let i = ci - 1; i <= ci + 1; i++)
 		for (let k = ck - 1; k <= ck + 1; k++) {
-			if (knollShare(i, k, 5) > KNOLLS.share) continue;
-			const [dx, dz] = [
-				x - (i + 0.15 + 0.7 * knollShare(i, k, 0)) * KNOLLS.cell,
-				z - (k + 0.15 + 0.7 * knollShare(i, k, 1)) * KNOLLS.cell,
-			];
-			const half = math.lerp(KNOLLS.size[0], KNOLLS.size[1], knollShare(i, k, 2) ** 1.4);
+			const knoll = knollOf(i, k);
+			if (!knoll) continue;
+			const { half, c, s } = knoll;
+			const [dx, dz] = [x - knoll.x, z - knoll.z];
 			if (Math.abs(dx) > 1.5 * half || Math.abs(dz) > 1.5 * half) continue;
-			const angle = knollShare(i, k, 3) * Math.PI * 2;
-			const [c, s] = [Math.cos(angle), Math.sin(angle)];
 			const [along, across] = [dx * c + dz * s, 1.5 * (dz * c - dx * s)];
+			// A broken outline, so no knoll reads as a round button.
+			ragged ??= 0.3 * noise.fbm2(x * 0.9 + 51, z * 0.9 + 87, 3);
 			const reach = Math.hypot(along, across) / half + ragged;
 			if (reach >= 1) continue;
 			// One side breaks off steeply and shows its rock; the other runs out into the moss.
 			const facing = 0.5 + (0.5 * along) / Math.max(1e-3, Math.hypot(along, across));
 			const flank = math.lerp(KNOLLS.flank[1], KNOLLS.flank[0], facing);
-			const rise = math.lerp(KNOLLS.height[0], KNOLLS.height[1], knollShare(i, k, 4) ** 1.5);
-			lift = Math.max(
-				lift,
-				rise * (half / KNOLLS.size[1]) ** 0.5 * smoothstep(1 - reach, 0, flank),
-			);
+			lift = Math.max(lift, knoll.rise * smoothstep(1 - reach, 0, flank));
 		}
 	if (lift <= 0) return 0;
+	const clear =
+		smoothstep(fromStream(x, z), KNOLLS.clear[0], KNOLLS.clear[1]) *
+		smoothstep(Math.hypot(x - TERRACE.x, z - TERRACE.z), TERRACE.top + 1, TERRACE.top + 2.5);
+	if (clear <= 0) return 0;
+	const edge = rimRadius(bearingOf(x, z)) - Math.hypot(x, z);
+	const share =
+		clear * math.lerp(KNOLLS.rim.low, 1, smoothstep(edge, KNOLLS.rim.from, KNOLLS.rim.to));
 	// The tops are uneven and the sides broken, so the rock reads as crags.
 	return lift * share * (1 + 0.3 * noise.fbm2(x * 0.9 + 5, z * 0.9, 3));
 }
@@ -613,6 +675,7 @@ function slopeHeight(x: number, z: number): number {
 	// The gravel lies level, with the moss islands rising out of it as smooth mounds.
 	const { edge } = gravelPlace(x, z);
 	const gravel = 1 - smoothstep(edge, -0.2, 1.2);
+	if (gravel <= 0) return top;
 	let level = GRAVEL.height;
 	for (const island of ISLANDS) {
 		const t =

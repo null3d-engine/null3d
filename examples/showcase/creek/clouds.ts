@@ -94,7 +94,7 @@ const DRIFT = [0.45, 0.2] as const;
 /** The texels round the cliff's rim in the walls' map, one per bearing. */
 export const RIM_TEXELS = 256;
 /** The rim radii, in meters, that the walls' map stores in a byte: the lowest and the span. */
-export const RIM_RANGE = { low: 18, span: 16 } as const;
+export const RIM_RANGE = { low: 18, span: 20 } as const;
 /**
  * The bearings, in radians from +x toward +z, where the front wall faces the opening view: no heap
  * rises there, so the dark wall shows from the rim down to the frame's foot, as in the concept.
@@ -214,7 +214,7 @@ fn near_falls(p: vec2f, strength: vec2f, near: f32, far: f32) -> f32 {
 fn wall_at(p: vec2f) -> vec4f {
     let turn = atan2(p.y, p.x) / 6.283185307 + 0.5;
     let w = textureSampleLevel(walls, wallsSampler, vec2f(turn, 0.5), 0.0);
-    return vec4f(18.0 + 16.0 * w.r, w.g, w.b, w.a);
+    return vec4f(18.0 + 20.0 * w.r, w.g, w.b, w.a);
 }
 
 /// The cloud at a point: its height there, in meters, from the sea's two layers of billows, the
@@ -262,11 +262,11 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         // climbs. It veils the rock over the billows, so the wall fades into the cloud.
         let foot = 1.0 - smoothstep(1.0, 11.0, r - wall.x);
         let rise = p.y - (material.top - 2.0);
-        if foot * wall.z > 0.001 && p.y > h - 0.5 && rise < 9.0 {
+        if foot * wall.z > 0.001 && p.y > h - 0.5 && rise < 11.0 {
             let along = atan2(p.z, p.x) * wall.x;
-            let reach = 3.0 + 6.0 * textureSampleLevel(billows, billowsSampler, vec2f(along / 70.0 + 0.37, 0.61), 0.0).b;
+            let reach = mix(3.0, 5.0, wall.w) + 6.0 * textureSampleLevel(billows, billowsSampler, vec2f(along / 70.0 + 0.37, 0.61), 0.0).b;
             // No wisp climbs past a few meters under the rim, so the walls' upper part stays clear.
-            let band = smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(reach * 0.25, reach, rise)) * (1.0 - smoothstep(-4.5, -1.5, p.y));
+            let band = smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(reach * 0.35, reach, rise)) * (1.0 - smoothstep(-4.0, -1.0, p.y));
             // Round puffs, from the billow map's domes stood upright against the wall, that climb
             // slowly.
             let puff = textureSampleLevel(billows, billowsSampler, vec2f(along, (p.y - cloud_clock() * 0.3) * 1.4) / 26.0, 0.0).r;
@@ -280,13 +280,13 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
             mist = foot * wall.z * (band * mix(0.35, 2.6, wall.w) * smoothstep(0.25, 0.65, puff) + close * veil) * (1.0 - climbing);
         }
         // Spray where a fall drops into the cloud: a mass of round puffs round its foot, densest low
-        // down, that climbs only a little over the tops, below the stream's end. It thins over the
+        // down, that climbs over the tops and takes in the stream's last third. It thins over the
         // last meters before the rock, so it meets the wall softly.
         let spraying = near_falls(p.xz, material.spray, 4.0, 16.0);
         if spraying > 0.001 {
             let climb = p.y - (material.top - 2.0);
             let soft = mix(0.3, 1.0, smoothstep(0.5, 5.0, r - wall.x));
-            let spray = spraying * soft * smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(1.5, 5.0, climb));
+            let spray = spraying * soft * smoothstep(-0.5, 0.8, p.y - h) * (1.0 - smoothstep(3.0, 8.5, climb));
             let along = atan2(p.z, p.x) * wall.x;
             let billow = textureSampleLevel(billows, billowsSampler, vec2f(along + 31.0, (p.y - cloud_clock() * 0.8) * 1.4) / 18.0, 0.0).r;
             mist = max(mist, spray * (0.8 + 1.6 * smoothstep(0.25, 0.7, billow)));
@@ -639,13 +639,14 @@ fn unlit(input: SurfaceInput) -> vec4f {
         let along = atan2(at.z, at.x) * 24.0;
         let slow = textureSampleLevel(billows, billowsSampler, vec2f(along, (at.y - cloud_clock() * 0.2) * 1.6) / 52.0, 1.0).r;
         let fine_tongue = textureSampleLevel(billows, billowsSampler, vec2f(along + 17.0, (at.y - cloud_clock() * 0.35) * 1.3) / 19.0, 1.0).b;
-        let climb = mix(3.0, 9.0, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
+        let climb = mix(1.5, 4.5, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
         let rise = (at.y - (material.top + 0.5)) / climb;
-        let veil = (1.0 - smoothstep(0.0, 1.0, rise)) * select(0.0, 1.0, length(at.xz) < NEAR);
-        // The mist takes the tone of the sea's lit tops round it, so the wall's foot has no outline.
-        let mist = aerial(cloud_color(mix(0.78, 0.95, slow), 0.25 * max(material.toward.y, 0.0)), end);
-        color = mix(color, mist, veil);
-        clear *= 1.0 - veil;
+        // The cloud that the ray crossed keeps its own form in front; the mist fills what it leaves, in
+        // the middle tone of the sea round it, so the wall's foot has no outline.
+        let veil = clear * (1.0 - smoothstep(0.0, 1.0, rise)) * select(0.0, 1.0, length(at.xz) < NEAR);
+        let mist = aerial(cloud_color(mix(0.6, 0.72, slow), 0.15 * max(material.toward.y, 0.0)), end);
+        color += veil * mist;
+        clear -= veil;
     }
     let alpha = 1.0 - clear;
     if alpha < 0.001 {
@@ -775,8 +776,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let overhead = mix(1.0, 0.94, smoothstep(0.0, 0.1, dir.y)) - 0.1 * smoothstep(0.1, 1.0, dir.y);
     // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
     let brightness = dot(material.air, vec3f(0.2126, 0.7152, 0.0722));
-    let open = material.clear * smoothstep(-0.005, 0.02, dir.y);
-    let pale = brightness * mix(vec3f(1.05, 1.6, 2.4), vec3f(0.07, 0.42, 2.0), smoothstep(0.0, 0.3, dir.y));
+    let open = material.clear * smoothstep(-0.035, -0.005, dir.y);
+    let pale = brightness * mix(vec3f(1.7, 2.3, 3.0), vec3f(0.06, 0.42, 2.0), pow(smoothstep(-0.03, 0.34, dir.y), 0.6));
     let day = mix(aerial(color, distance) * overhead, pale, open);
     // Higher up it lends the sky a deep, clear blue.
     let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
@@ -922,10 +923,10 @@ const turnBetween = (a: number, b: number) =>
  */
 export function wallData(): Uint8Array {
 	const next = random(509);
-	// The concept's heaps: high against the west wall behind the west fall, along the back walls
+	// The concept's heaps: high against the west wall past the headland, along the back walls
 	// behind the island, and up the east wall beside the east fall; a few smaller ones elsewhere.
 	const bumps = [
-		{ at: Math.PI, width: 0.7, height: 1 },
+		{ at: -2.75, width: 0.4, height: 1 },
 		{ at: -1.6, width: 0.8, height: 0.9 },
 		{ at: 0.2, width: 0.45, height: 0.7 },
 		...Array.from({ length: 5 }, () => ({

@@ -11,7 +11,7 @@ import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
 import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
-import { mossyRock, type Scans } from './surfaces';
+import { mossyRock, type Scans, standRock } from './surfaces';
 import { createTurf } from './turf';
 import type { Spot } from './valley';
 
@@ -59,7 +59,7 @@ const SOIL = { depth: 0.75 } as const;
  * folds back into the wall as a hollow instead.
  */
 const LIP_RECESS = {
-	margin: 0.4,
+	margin: 2.6,
 	sheet: 1.45,
 	clear: 3,
 	proud: 0.15,
@@ -71,7 +71,7 @@ const LIP_RECESS = {
  * speed times the depth over 2 m to the `power`, as the water add-on's fall does (at 1.2 m/s, 0.6 m
  * out 2 m down and 1.3 m out 13 m down), and the rock stands `gap` meters behind it.
  */
-const HUG = { reach: 0.5, power: 0.41, gap: 0.35 } as const;
+const HUG = { reach: 0.5, power: 0.41, gap: 0.3 } as const;
 /** How deep the upright fissures cut into the face beside each lip, and how far its ledges step. */
 const LIP_BREAK = { fissure: 0.7, ledge: 0.45 } as const;
 /**
@@ -540,12 +540,7 @@ export function createCliff(
 	scans: Scans,
 ): Spot<'low-shrub'>[] {
 	const wall = wallArrays(rim);
-	scene.createMesh({
-		mesh: geometry.fromArrays(wall),
-		material: mossyRock(materials, scans, WALL_SURFACE),
-		receiveShadows: true,
-		castShadows: true,
-	});
+	standRock(scene, geometry.fromArrays(wall), mossyRock(materials, scans, WALL_SURFACE));
 	createTurf({ scene, geometry, materials }, rim, scans);
 	rimFringe({ scene, geometry, materials }, rim, scans);
 	return wallGrowth(wall, rim.length / 3);

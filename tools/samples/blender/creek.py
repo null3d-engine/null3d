@@ -849,6 +849,7 @@ def build_cave(mat, rng):
 #            `level_error` measures for each level of the wood and of the bodies
 #   bark     the bark's mean color in the concept, which the wood's vertex colors bring it to
 #   plate    the width of the bark's plates, in meters
+#   sway     how far the finished tree winds to its side and to its front, in meters, as `wound` says
 #   bare     the share of the wood's height that carries no pad
 #   stub     the shortest limb, as a share of the wood's height, that carries a pad; twig is the
 #            length of bare wood at a limb's end, as such a share, that `trim_twigs` cuts where no
@@ -891,7 +892,7 @@ def build_cave(mat, rng):
 # The tall trunk, which the wide pine and the narrow one are both finished from.
 TALL_TRUNK = dict(
     raw='pine-tall/model.glb', sha256='907b52ee4e6bed5b47760243d8f4e917b194c23a962bda28531d47cbc7884cd6',
-    turn=-90, height=7.5, sink=0.08, limit=0.03, bark=(0.42, 0.29, 0.22), plate=0.13,
+    turn=-90, height=7.5, sink=0.08, limit=0.03, bark=(0.27, 0.205, 0.165), plate=0.12, sway=(0.34, 0.12),
 )
 PINES = {
     'pine-tall': dict(
@@ -906,7 +907,7 @@ PINES = {
     ),
     'pine-low': dict(
         raw='pine-low/model.glb', sha256='0220c9fd94322434bc66b47af260208f4e9ad72e964db39c67ef41973101569f',
-        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.38, 0.26, 0.19), plate=0.09,
+        turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.26, 0.195, 0.155), plate=0.085, sway=(0.12, 0.05),
         fan=(0.3, (0.8,), (0.50,)), rigid=0.25, climb=(0.3, 0.3, 1.5, 0.35), bare=0.3, stub=0.12, twig=0.25, keep=0.3, girth=0.12, drop=0.08, sag=0.3, prune=True,
         gap=0.055, pad=(0.6, 0.46), taper=0.6, spacing=2.2, slope=2.0, flatten=0.8, hold=1.0, level=70,
         floor=0.3, spread=2.0, deep=(0.5,), flat=3.2, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
@@ -992,7 +993,7 @@ def texel_places(obj, size):
 def plated(obj, maps, size, plate):
     """
     Lays an old pine's bark over a raw trunk's maps: long plates about `plate` meters across, each a
-    little redder or greyer than the next, with dark, deep cracks between them. The plates lie on the
+    little lighter or darker than the next, with dark, deep cracks between them. The plates lie on the
     trunk itself, so no seam of the texture cuts one.
     """
     def shrink(texels):
@@ -1003,6 +1004,9 @@ def plated(obj, maps, size, plate):
     places, held = texel_places(obj, size)
     p = places / np.array([plate, plate, 2.2 * plate])
     p += 0.35 * np.sin(p[..., [1, 2, 0]] * 1.7 + np.array([0.3, 1.1, 2.0]))
+    # Slower waves pull the plates to uneven sizes, so they never read as a pattern.
+    p += 0.8 * np.sin(p[..., [2, 0, 1]] * 0.55 + np.array([1.9, 0.4, 2.7]))
+    weather = 0.5 + 0.25 * np.sin(places[..., 2] * 2.3 + 1.7 * np.sin(places[..., 0] * 5)) + 0.25 * np.sin(places[..., 1] * 7 + places[..., 2])
     base = np.floor(p).astype(np.int64)
     nearest, second = np.full(p.shape[:2], 9.0), np.full(p.shape[:2], 9.0)
     tone = np.zeros(p.shape[:2])
@@ -1018,8 +1022,8 @@ def plated(obj, maps, size, plate):
     rise = smoothstep(0.02, 0.3, second - nearest)
     rise = np.where(held, rise, 1.0)
     color = shrink(maps['Base Color'])
-    warm = np.stack([0.95 + 0.25 * tone, np.full_like(tone, 0.95), 1.0 - 0.2 * tone], axis=-1)
-    color[..., :3] *= (0.3 + 0.7 * rise)[..., None] * np.where(held[..., None], warm * (0.82 + 0.3 * tone)[..., None], 1.0)
+    warm = np.stack([0.97 + 0.08 * tone, np.full_like(tone, 0.96), 0.97 - 0.05 * tone], axis=-1)
+    color[..., :3] *= (0.3 + 0.7 * rise)[..., None] * np.where(held[..., None], warm * (0.55 + 0.3 * tone + 0.4 * weather)[..., None], 1.0)
     out = {**maps, 'Base Color': color}
     if maps['Normal'] is not None:
         raw = shrink(maps['Normal'])
@@ -1479,6 +1483,14 @@ def held(points, pads, grow):
     return inside_any
 
 
+def roomy(pads):
+    """
+    The pads, each at least a third as thick as it is wide, for finding the wood that belongs to
+    one: a flat pad rests on its limb, so the limb's end lies just under it and not inside it.
+    """
+    return [(c, Vector((r.x, r.y, max(r.z, 0.33 * min(r.x, r.y)))), n) for c, r, n in pads]
+
+
 def cap_trunk(plant, spec, middles, limb, axis):
     """
     Hides the trunk's top end in a pad, as a pruned pine's leader ends inside its top layer, when
@@ -1594,7 +1606,7 @@ def trim_twigs(obj, plant, bearers, spec, ends, inverse, middles, distance, pare
     # lower third, so the wood that bears the dome's clumps stays.
     c, r, _ = max(plant.pads, key=lambda pad: pad[0].z)
     gone = (z > c.z - (2 / 3 * r.z if 'crest' in spec else 0.0)) | (clear & (
-        ~borne | (~held(middles, plant.pads, spec.get('snug', 2.0)) & (z > spec['bare'] * height) & near)
+        ~borne | (~held(middles, roomy(plant.pads), spec.get('snug', 2.0)) & (z > spec['bare'] * height) & near)
     ))
     if spec.get('prune'):
         # The crown is pruned to its outline: no wood reaches out past its pads, nor hangs far
@@ -1628,7 +1640,7 @@ def trim_twigs(obj, plant, bearers, spec, ends, inverse, middles, distance, pare
     # A pad whose wood was all cut would float, so it goes too, unless it rests on a pad that
     # keeps its wood, as the side clumps of the top's dome rest on its middle.
     co = positions(mesh)
-    borne = [held(co, [pad], 2.0).any() for pad in plant.pads]
+    borne = [held(co, [pad], 2.0).any() for pad in roomy(plant.pads)]
     plant.pads = [
         pad for pad, own in zip(plant.pads, borne)
         if own or any(kept and held(np.array([pad[0]]), [other], 4.0)[0] for other, kept in zip(plant.pads, borne))
@@ -1897,6 +1909,13 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
         light = (0.55 + 0.45 * smoothstep(0.0, 1.0, p.z)) * (1 - 0.35 * under)
         return tuple(float(light * c) for c in shade)
 
+    pads = roomy(plant.pads)
+
+    def pads_near(p):
+        """The pads that hold a point, each as (how far out in the pad it lies, the pad's middle)."""
+        out = ((((p.x - c.x) / r.x) ** 2 + ((p.y - c.y) / r.y) ** 2 + ((p.z - c.z) / r.z) ** 2, c) for c, r, _ in pads)
+        return [near for near in out if near[0] < 1]
+
     builder = Builder()
     for tier in tiers:
         for _, _, cells in tier:
@@ -1908,13 +1927,16 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
                 pick.append(cells[-1])
             points = [Vector(tuple(middles[c])) for c in pick]
 
-            def under_a_pad(p):
-                return any(((p.x - c.x) / r.x) ** 2 + ((p.y - c.y) / r.y) ** 2 < 1.3 for c, r, _ in plant.pads)
-
-            last = max((i for i, p in enumerate(points) if under_a_pad(p)), default=-1)
+            # The limb ends in the last pad that it passes through at the pad's own height, and turns up
+            # into that pad's heart, so no bare end shows. A limb that meets no pad is left out.
+            homes = [min(pads_near(p), default=None, key=lambda near: near[0]) for p in points]
+            last = max((i for i, home in enumerate(homes) if home), default=-1)
             if last < 2:
                 continue
+            heart = homes[last][1]
             points = points[:last + 1]
+            points[-1] = points[-1].lerp(heart, 0.5)
+            points[-1].z = heart.z
             # A limb rises or runs level to its pad: it keeps close to the line between its ends, and
             # its corners round off, so no thin wood hangs in a hook under the crown.
             for i in range(1, len(points) - 1):
@@ -1938,6 +1960,32 @@ def round_limbs(obj, plant, tiers, middles, axis, phase, shade, name):
     limbs.select_set(True)
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.join()
+
+
+def wound(meshes, plant, spec):
+    """
+    Winds the finished tree about its upright line, as wind and age bend an old pine: it leans one way
+    low down, comes back past the middle and ends over its foot. Every part moves sideways by its height
+    alone, so each limb still ends in its own pad.
+    """
+    side, front = spec['sway']
+    turn = 2 * math.pi / (0.92 * spec['height'])
+
+    def aside(z):
+        z = np.maximum(z, 0.0)
+        return side * np.sin(turn * z), front * np.sin(1.4 * turn * z)
+
+    for mesh in meshes:
+        co = positions(mesh)
+        dx, dy = aside(co[:, 2])
+        co[:, 0] += dx
+        co[:, 1] += dy
+        mesh.vertices.foreach_set('co', co.astype(np.float32).ravel())
+        mesh.update()
+    for c, _, _ in plant.pads:
+        dx, dy = aside(c.z)
+        c.x += float(dx)
+        c.y += float(dy)
 
 
 def build_pine(name, spec, raw, leaf_mat, rng):
@@ -2000,6 +2048,7 @@ def build_pine(name, spec, raw, leaf_mat, rng):
             before = errors[f'{name}-{part}']
             before.append(max(found, round(1.1 * before[-1], 4)) if before else found)
         objects += list(level.values())
+    wound({o.data for o in objects}, plant, spec)
     raw_mesh = wood.data
     bpy.data.objects.remove(wood)
     bpy.data.meshes.remove(raw_mesh)
@@ -2425,7 +2474,7 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 #   spacing  the distance between pads along a limb, in meters
 #   past     how far the last pad stands out past the limb's end along the limb, as the leaves reach
 #            past the wood: in full on a limb that rises, a third of it on one that runs level
-#   layers, settle and droop lay the pads in tiers, as `maple_crown` says
+#   layers, wave, settle, free, droop and ragged lay the pads in tiers, as `maple_crown` says
 #   pad      a pad's half-width and half-height, in meters
 #   cards, up, depth, card, lift, scatter, centered, cells, fold, bend, tint and shade as the
 #            pines' needles take them
@@ -2433,7 +2482,7 @@ MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
     turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.52, 0.39, 0.27),
     hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.36, clear=0.35, spacing=0.55, past=1.1, pad=(0.8, 0.09),
-    layers=4, settle=0.95, droop=0.35,
+    layers=5, wave=0.34, settle=0.75, free=0.3, droop=1.0, ragged=0.55,
     cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.2, scatter=0.18, centered=0.4, cells=(0, 1, 2, 3),
     fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9,
 )
@@ -2443,7 +2492,7 @@ MAPLE_PALE = ((0.97, 0.95, 0.92), (0.98, 0.93, 0.88), (0.95, 0.95, 0.86), (0.86,
 MAPLE_TWIG = (0.32, 0.28, 0.26)
 # The colors that the previews give the three kinds of copy, from the concept's maples: red,
 # orange and yellow.
-MAPLE_TINTS = {'red': (1.0, 0.54, 0.32), 'orange': (1.0, 0.65, 0.32), 'yellow': (1.0, 0.74, 0.32)}
+MAPLE_TINTS = {'red': (0.8, 0.18, 0.15), 'orange': (0.92, 0.45, 0.15), 'yellow': (0.94, 0.68, 0.19)}
 
 
 def maple_leaf(tile, middle, angle, length, tone, patch):
@@ -2497,10 +2546,13 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
     trunk, a pad every `spacing` meters of wood that stands above the crown's base and clear of the
     trunk, one on the limb's end, so no cut end shows, and one past it, as `past` says. Each pad but
     the one on the end settles `settle` of the way onto the nearest of `layers` heights between the
-    crown's base and the wood's top; every pad droops by `droop` meters at the crown's rim and
-    narrows toward it, so the sprays lie in tapering tiers with dark and limbs between them. A pad
-    nearer than most of the spacing to one already grown is left out. Limb k's pads hang from
-    branch k + 1, whose phase its wood carries.
+    crown's base and the wood's top, but for a share `free` of the pads, which stay where their wood
+    is, so some leaves fill the gaps between the tiers. A tier's height wanders by `wave` meters
+    round the trunk. Every pad droops by up to `droop` meters toward the crown's rim, the higher ones
+    most, and narrows toward it, so each tier bends down at its ends and the top closes as a dome.
+    The outline is uneven: by its bearing and its tier, a pad past the limb's end reaches up to
+    `ragged` less or more of `past`. A pad nearer than most of the spacing to one already grown is
+    left out. Limb k's pads hang from branch k + 1, whose phase its wood carries.
     """
     plant = Plant()
     height = spec['height']
@@ -2508,7 +2560,15 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
     half, thick = spec['pad']
     base = spec['base'] * height
     reach = float(np.hypot(middles[:, 0], middles[:, 1]).max())
-    tiers = np.linspace(base + thick, float(middles[:, 2].max()), spec['layers'])
+    top = float(middles[:, 2].max())
+    tiers = np.linspace(base + thick, top, spec['layers'])
+    turns = rng.random((spec['layers'], 2)) * 2 * math.pi
+
+    def wander(p, tier):
+        """A slow wave round the trunk, from -1 to 1, of a tier's own."""
+        bearing = math.atan2(p.y, p.x)
+        return 0.6 * math.sin(2 * bearing + turns[tier][0]) + 0.4 * math.sin(3 * bearing + turns[tier][1])
+
     for k, e in enumerate(ends):
         path = root_path(e, parent)
         branch = plant.branch([Vector(middles[path[0]]), Vector(middles[e])], [0.05, 0.02], 1)
@@ -2517,7 +2577,9 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
         tip = Vector(middles[e])
         along = tip - Vector(middles[path[max(0, len(path) - 6)]])
         along = along.normalized() if along.length > 1e-3 else Vector((0, 0, 1))
-        spots = [(tip, False), (tip + along * spec['past'] * (1 + 2 * max(0.0, along.z)) / 3, True)]
+        own = int(np.argmin(np.abs(tiers - tip.z)))
+        past = spec['past'] * (1 + spec['ragged'] * wander(tip, (own + 1) % len(tiers)))
+        spots = [(tip, False), (tip + along * past * (1 + 2 * max(0.0, along.z)) / 3, True)]
         mark = spec['spacing']
         for c in reversed(path):
             if distance[e] - distance[c] < mark:
@@ -2528,8 +2590,11 @@ def maple_crown(spec, ends, middles, distance, parent, kept, rng):
             if p.z < base or math.hypot(p.x, p.y) < spec['clear']:
                 continue
             out = min(1.0, math.hypot(p.x, p.y) / reach)
-            layer = float(tiers[np.argmin(np.abs(tiers - p.z))])
-            q = Vector((p.x, p.y, p.z + (layer - p.z) * (spec['settle'] if settles else 0.0) - spec['droop'] * out * out))
+            tier = int(np.argmin(np.abs(tiers - p.z)))
+            layer = float(tiers[tier]) + spec['wave'] * wander(p, tier)
+            settles = settles and rng.random() > spec['free']
+            bend = spec['droop'] * out * out * (0.35 + 0.65 * max(0.0, p.z - base) / (top - base))
+            q = Vector((p.x, p.y, p.z + (layer - p.z) * (spec['settle'] if settles else 0.0) - bend))
             if any((q - c).length < 0.7 * spec['spacing'] for c, _, _ in plant.pads):
                 continue
             size = half * (0.8 + 0.4 * rng.random()) * (1.15 - 0.45 * out)

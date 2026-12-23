@@ -5,7 +5,7 @@ import { math } from '@null3d/engine';
 import { Noise, random } from '../../lib/procedural';
 import { groundHeight, streamHalf, streamZ } from './land';
 import { TEXTURED_MOSS } from './stones';
-import { mossyRock, type Scans } from './surfaces';
+import { mossyRock, type Scans, standRock } from './surfaces';
 
 const { smoothstep } = math;
 const noise = new Noise(97);
@@ -260,12 +260,11 @@ export function createTurf(
 	scans: Scans,
 ): void {
 	const lips = sodLip(rim);
-	scene.createMesh({
-		mesh: geometry.fromArrays(sodArrays(lips)),
-		material: mossyRock(materials, scans, { mossTile: 0.7, ledges: 1 }),
-		castShadows: true,
-		receiveShadows: true,
-	});
+	standRock(
+		scene,
+		geometry.fromArrays(sodArrays(lips)),
+		mossyRock(materials, scans, { mossTile: 0.7, ledges: 1 }),
+	);
 	scene.createMesh({
 		mesh: geometry.fromArrays(fringeArrays(lips)),
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),

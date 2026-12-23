@@ -3,7 +3,7 @@
 // color with its height, and the normal with the roughness and the occlusion. The scans keep their
 // own detail, while each mesh's vertex colors set the tone, so moss, rock and maples stay in one
 // autumn palette.
-import type { Material, SketchContext, Texture } from '@null3d/engine';
+import type { Material, MeshArrays, MeshGeometry, SketchContext, Texture } from '@null3d/engine';
 import { sampleUrl } from '../../lib/samples';
 import { WATER } from './land';
 
@@ -190,11 +190,14 @@ export interface MossyRock {
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
 	readonly ledges?: number;
-	/** The stone's color, for a mesh that carries no vertex colors. */
+	/** A color that multiplies the mesh's own, for a mesh with plain white ones. */
 	readonly tone?: string;
 }
 
-/** The rock that wears moss, on a mesh whose vertex colors set its tones, or in one `tone`. */
+/**
+ * The rock that wears moss, on a mesh whose vertex colors set its tones. A mesh in one `tone` carries
+ * white colors, so every rock of the scene draws with one GPU program.
+ */
 export const mossyRock = (
 	materials: SketchContext['materials'],
 	scans: Scans,
@@ -216,7 +219,8 @@ export const mossyRock = (
 ): Material =>
 	materials.shader({
 		wgsl: mossyRockWgsl,
-		...(tone === undefined ? { vertexColors: true } : { color: tone }),
+		vertexColors: true,
+		...(tone !== undefined && { color: tone }),
 		uniforms: {
 			rockTile,
 			mossTile,
@@ -237,6 +241,37 @@ export const mossyRock = (
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
 
-/** The dark, weathered stone of the finished rock models, with moss on what faces up. */
-export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
-	mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3 });
+/** A mesh of rock with plain white colors, for a material that gives it one tone. */
+export function whitened(arrays: MeshArrays): MeshArrays {
+	const { length } = arrays.positions as ArrayLike<number>;
+	return { ...arrays, colors: new Float32Array(length).fill(1) };
+}
+
+/**
+ * The dark, weathered stone of the finished rock models, with moss on what faces up; `wet` as
+ * `mossyRock` takes it.
+ */
+export const boulderRock = (
+	materials: SketchContext['materials'],
+	scans: Scans,
+	wet = 0,
+): Material => mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3, wet });
+
+/**
+ * Stands one mesh of rock at the scene's origin. It draws as a batch of one copy, so it shares the GPU
+ * programs of the scattered rocks, and the scene starts with fewer to build.
+ */
+export function standRock(
+	scene: SketchContext['scene'],
+	mesh: MeshGeometry,
+	material: Material,
+): void {
+	const batch = scene.createInstances(mesh, 1, {
+		material,
+		castShadows: true,
+		receiveShadows: true,
+	});
+	batch.rotations.set([0, 0, 0, 1]);
+	batch.scales.set([1, 1, 1]);
+	batch.markDirty();
+}

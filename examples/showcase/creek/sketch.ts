@@ -194,10 +194,11 @@ const BOUNCE = {
 	rock: [0.12, 0.11, 0.095],
 } as const;
 /**
- * Midday's sky, whose sun stands in the open: the share of it that clouds cover, and its brightness as
- * a factor, below one so its blue stays deep beside the sunlit ground.
+ * The open sky of the moods whose sun stands in the open: the share of it that clouds cover, its
+ * brightness as a factor, below one so its blue stays deep beside the sunlit ground, and how far the
+ * afternoon opens toward it, where midday opens the whole way.
  */
-const MIDDAY_SKY = { cloud: 0.12, sky: 0.72 } as const;
+const OPEN_SKY = { cloud: 0.12, sky: 0.72, afternoon: 0.8 } as const;
 
 const { smoothstep } = math;
 /** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
@@ -398,7 +399,7 @@ function createCreekWater(
 			ctx,
 			obstacles.map((stone) => ({
 				...stone,
-				...(stone.x < POOL.x && { reach: FOAM_REACH_WEST }),
+				...(stone.x < POOL.x && { reach: stone.reach ?? FOAM_REACH_WEST }),
 			})),
 			{
 				origin: FOAM_BOX.origin,
@@ -552,7 +553,6 @@ export default defineSketch(async (ctx) => {
 	createSteps(ctx, detail.rock, scans);
 	const stones = createStones(
 		ctx,
-		detail.rock,
 		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
@@ -622,11 +622,12 @@ export default defineSketch(async (ctx) => {
 						speed: FALL.speed,
 						drop: FALL.drop,
 						spread: FALL.spread,
+						narrow: FALL.narrow,
 						apron: FALL.apron,
 						// Fine enough that the water turns over the lip as a curve.
 						mesh: { across: 48, down: 64 },
-						// The cloud draws before the falls, so each fall fades out into it below the cloud's
-						// tops, and its water bursts into mist over the drop above them.
+						// The cloud draws before the falls, so each fall thins out into it below the
+						// cloud's tops, in front of the spray that climbs round its foot.
 						fadeBelow: CLOUD_TOP,
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
 						// own, which its spray light would draw greyer over the cloud's.
@@ -689,21 +690,21 @@ export default defineSketch(async (ctx) => {
 	/** Lights the fireflies that the hour calls for. */
 	const showFireflies = () =>
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
-	/** How far the sky has opened toward Midday's now, from 0 to 1. */
+	/** How far the sky has opened now, from 0 to 1. */
 	let openSky = 0;
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
 		look.share = mix.share;
-		const midday = moodShare(look, 'Midday');
-		clouds.setClear(midday);
-		if (midday !== openSky)
+		const opened = moodShare(look, 'Midday') + OPEN_SKY.afternoon * moodShare(look, 'Afternoon');
+		clouds.setClear(opened);
+		if (opened !== openSky)
 			stage.setWeather({
-				cloud: math.lerp(STAGE.cloudCoverage, MIDDAY_SKY.cloud, midday),
-				sky: math.lerp(1, MIDDAY_SKY.sky, midday),
+				cloud: math.lerp(STAGE.cloudCoverage, OPEN_SKY.cloud, opened),
+				sky: math.lerp(1, OPEN_SKY.sky, opened),
 			});
-		openSky = midday;
+		openSky = opened;
 		moodSkies.setLook(look);
 		clouds.setEvening(moodShare(look, 'Dusk'));
 		lanternFire.setLook(look);
