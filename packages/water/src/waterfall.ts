@@ -98,6 +98,12 @@ export interface WaterfallOptions {
 	 */
 	readonly spread?: number;
 	/**
+	 * The share of the lip's width that the water draws in over its first meters, from 0 to below 1.
+	 * It is 0.75 by default, so the water gathers into a stream. Near 0 it falls as a sheet as wide
+	 * as the lip.
+	 */
+	readonly narrow?: number;
+	/**
 	 * How far upstream of the lip the fall's water starts, lying on the river's surface, in meters.
 	 * There it fades in at uneven distances and takes the place of the river's own surface, so the
 	 * river's square end at the lip is covered and the water runs into the fall with no straight
@@ -234,6 +240,7 @@ export async function createWaterfall(
 		speed,
 		drop: options.drop,
 		spread: options.spread ?? SPREAD,
+		...(options.narrow !== undefined && { narrow: options.narrow }),
 		apron: options.apron ?? APRON,
 		...(options.mesh && { mesh: options.mesh }),
 	};

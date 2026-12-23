@@ -59,6 +59,8 @@ export interface FallSheet {
 	readonly drop: number;
 	/** How far each side of the sheet widens for each meter that the water falls. */
 	readonly spread: number;
+	/** The share of the lip's width that the water draws in over its first meters, from 0 to 1. */
+	readonly narrow?: number;
 	/** How far upstream of the lip the apron reaches over the river's surface, in meters. */
 	readonly apron?: number;
 	/** The mesh's detail. */
@@ -121,6 +123,9 @@ export function checkFallSheet(sheet: FallSheet): void {
 	if (sheet.drop <= 0) throw error("a waterfall's drop must be above 0");
 	finite(sheet.spread, 'spread');
 	if (sheet.spread < 0) throw error("a waterfall's spread must be 0 or more");
+	finite(sheet.narrow ?? NARROW, 'narrow');
+	if ((sheet.narrow ?? NARROW) < 0 || (sheet.narrow ?? NARROW) >= 1)
+		throw error("a waterfall's narrow must be from 0 to below 1");
 	finite(sheet.apron ?? APRON, 'apron');
 	if ((sheet.apron ?? APRON) <= 0) throw error("a waterfall's apron must be above 0");
 	for (const [value, what] of [
@@ -153,7 +158,7 @@ export function brinkAt(across: number, out: [shift: number, slope: number]): vo
 		BRINK * (0.3 * 5.1 * Math.cos(5.1 * across + 0.7) + 0.2 * 11.3 * Math.cos(11.3 * across + 2.1));
 }
 
-/** The share of the lip's width that the falling water draws in over its first meters. */
+/** The share of the lip's width that the falling water draws in over its first meters, by default. */
 export const NARROW = 0.75;
 /** The meters that the water falls before it has drawn in most of that share, as a scale. */
 const NARROW_GROWTH = 1;
@@ -176,14 +181,19 @@ function spreadOf(spread: number, fallen: number): [far: number, rate: number] {
  * Half the falling water's width after it has fallen `fallen` meters, leaving out the sides' wander:
  * the lip's half width, drawn in over the first meters and widened by the spread, slowly at first.
  */
-export function drawnHalf(halfWidth: number, spread: number, fallen: number): number {
+export function drawnHalf(
+	halfWidth: number,
+	spread: number,
+	fallen: number,
+	narrow: number = NARROW,
+): number {
 	const f = Math.max(fallen, 0);
-	return halfWidth * (1 - NARROW * (1 - Math.exp(-f / NARROW_GROWTH))) + spreadOf(spread, f)[0];
+	return halfWidth * (1 - narrow * (1 - Math.exp(-f / NARROW_GROWTH))) + spreadOf(spread, f)[0];
 }
 
 /**
  * Half the column's width on one side, after the water has fallen `fallen` meters, and its rate
- * for each meter fallen: the lip's half width drawn in to a quarter over the first meters, each
+ * for each meter fallen: the lip's half width drawn in by the share `narrow` over the first meters, each
  * side wandering in and out on its own as it falls, then widened by the spread, more lower down. `side` is 1
  * for the water's right and -1 for its left.
  */
@@ -193,6 +203,7 @@ export function sideAt(
 	fallen: number,
 	side: number,
 	out: [half: number, rate: number],
+	narrow: number = NARROW,
 ): void {
 	const f = Math.max(fallen, 0);
 	const drawn = Math.exp(-f / NARROW_GROWTH);
@@ -200,10 +211,10 @@ export function sideAt(
 	const wander = Math.sin(0.9 * f + phase) + 0.5 * Math.sin(2.3 * f + 2 * phase);
 	const dWander = 0.9 * Math.cos(0.9 * f + phase) + 1.15 * Math.cos(2.3 * f + 2 * phase);
 	const grown = 1 - Math.exp(-f / 2);
-	out[0] = drawnHalf(halfWidth, spread, f) + halfWidth * WOBBLE * wander * grown;
+	out[0] = drawnHalf(halfWidth, spread, f, narrow) + halfWidth * WOBBLE * wander * grown;
 	out[1] =
 		halfWidth *
-			((-NARROW * drawn) / NARROW_GROWTH +
+			((-narrow * drawn) / NARROW_GROWTH +
 				WOBBLE * (dWander * grown + (wander * Math.exp(-f / 2)) / 2)) +
 		spreadOf(spread, f)[1];
 }
@@ -220,6 +231,25 @@ export function columnDepth(halfWidth: number, fallen: number): number {
 	if (fallen <= 0) return 0;
 	const grown = 1 - Math.exp(-fallen / DEPTH_GROWTH);
 	return TONGUE + (COLUMN_DEPTH * halfWidth - TONGUE) * grown;
+}
+
+/** How far below the lip the water has turned from level to straight down at its front, in meters. */
+export const ROLL = 0.45;
+
+/**
+ * The share of its reach out from the lip that the water has after it has fallen `fallen` meters: a
+ * quarter of an ellipse, so it leaves level and turns down with no corner. It writes the share and
+ * its rate for each meter fallen into `out`.
+ */
+export function rollAt(fallen: number, out: [share: number, rate: number]): void {
+	if (fallen >= ROLL) {
+		out[0] = 1;
+		out[1] = 0;
+		return;
+	}
+	const left = 1 - Math.max(fallen, 0) / ROLL;
+	out[0] = Math.sqrt(1 - left * left);
+	out[1] = out[0] > 0 ? left / (ROLL * out[0]) : 0;
 }
 
 /** The rate at which the column's half depth grows for each meter that the water falls. */
@@ -247,7 +277,7 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 	// Across the lip, to the water's right: with the flow and up, it makes front faces that look out.
 	const rx = -dz;
 	const rz = dx;
-	const { halfWidth, spread, level, speed } = sheet;
+	const { halfWidth, spread, narrow, level, speed } = sheet;
 	const apron = sheet.apron ?? APRON;
 	const end = fallTime(sheet.drop);
 	const rows = APRON_ROWS + down + 1;
@@ -260,6 +290,7 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 	const indices = new Uint32Array((rows - 1) * around * 6);
 	const place: [number, number] = [0, 0];
 	const brink: [number, number] = [0, 0];
+	const roll: [number, number] = [0, 0];
 	const right: [number, number] = [0, 0];
 	const left: [number, number] = [0, 0];
 	let v = 0;
@@ -276,10 +307,14 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 		// The path's speeds out from the lip and down, which the tangent down the column reads.
 		const out = falling ? speed * Math.exp(-t / DRAG_TIME) : speed;
 		const fallSpeed = falling ? FALL_SPEED * Math.tanh(t / DRAG_TIME) : 0;
-		sideAt(halfWidth, spread, fallen, 1, right);
-		sideAt(halfWidth, spread, fallen, -1, left);
+		sideAt(halfWidth, spread, fallen, 1, right, narrow);
+		sideAt(halfWidth, spread, fallen, -1, left, narrow);
 		const depth = columnDepth(halfWidth, fallen);
 		const deepen = columnDepthSlope(halfWidth, fallen) * fallSpeed;
+		rollAt(fallen, roll);
+		// On the apron the water runs level, so the turn over the lip does not shorten it.
+		const reach = falling ? roll[0] : 1;
+		const turning = roll[1] * fallSpeed;
 		for (let column = 0; column < columns; column++, v++) {
 			const share = column / around;
 			const angle = share * Math.PI * 2;
@@ -292,16 +327,17 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 			// Each side of the column has its own width as it falls.
 			const half = sn >= 0 ? right[0] : left[0];
 			const widen = (sn >= 0 ? right[1] : left[1]) * fallSpeed;
-			const outward = forward + depth * (1 + c) + brink[0];
+			const stands = forward + depth * (1 + c);
+			const outward = stands * reach + brink[0];
 			positions[v * 3] = sheet.lip[0] + dx * outward + rx * half * sn;
 			positions[v * 3 + 1] = level + APRON_LIFT - fallen;
 			positions[v * 3 + 2] = sheet.lip[1] + dz * outward + rz * half * sn;
 			// The tangent round the section and the tangent down the column; their cross product is
 			// the normal that looks out from the column's middle.
-			const ra = -depth * sn + brink[1] * c;
+			const ra = -depth * reach * sn + brink[1] * c;
 			const ax = dx * ra + rx * half * c;
 			const az = dz * ra + rz * half * c;
-			const along = out + deepen * (1 + c);
+			const along = (out + deepen * (1 + c)) * reach + stands * turning;
 			const bx = dx * along + rx * widen * sn;
 			const by = -fallSpeed;
 			const bz = dz * along + rz * widen * sn;
@@ -407,7 +443,7 @@ export function fallEmitters(sheet: FallSheet): FallEmitter[] {
 		sheet.level + height,
 		sheet.lip[1] + dz * forward,
 	];
-	const halfAt = (fallen: number) => drawnHalf(sheet.halfWidth, sheet.spread, fallen);
+	const halfAt = (fallen: number) => drawnHalf(sheet.halfWidth, sheet.spread, fallen, sheet.narrow);
 	const middle = sheet.drop * MIST_DEPTH;
 	fallPlace(fallTime(middle), sheet.speed, place);
 	const mistOut = place[0];
