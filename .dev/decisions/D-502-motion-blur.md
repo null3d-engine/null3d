@@ -72,9 +72,14 @@ The test scene `tests/pages/sketches/motion-blur-sketch.ts` holds a flying ball,
 - The post stays sharp beside and in front of the streaks. A scene with nothing in motion draws the same pixels with the blur on and off.
 - A turning, a driving and a following camera streak the scene along their own directions. The ball that the camera follows stays sharp.
 - A camera cut, `post.cut()` and an object that jumps leave no streak.
-- The ball and the lamp streak alike at 30, 60, 120 and 240 frames per second. The turning bar differs a little, because the motion of one frame is a straight line.
+- The ball and the lamp streak alike at 30, 60, 120 and 240 frames per second. The turning bar differs a little. The motion of one frame is a straight line, so its direction lags the bar by half of the frame's turn: 15 degrees at 30 frames per second, and 2 at 240. Its length changes by about 1%.
+- In front of a wall of one color, the bar and the ball fade smoothly at up to four times the default shutter. No tile shows, and no outline.
 
-Three limits stay visible. A streak over a striped wall keeps a faint outline of the object, because the picture holds nothing of the wall behind it. A shutter four times the default shows grain. A very bright lamp in front of a wall that moves another way keeps a few bright specks at its edge.
+Three limits stay visible:
+
+- Over a striped wall, a streak shows the stripes through it, and the object's old outline shows faintly. The picture holds nothing of the wall behind the object. The outline is faint at twice the default shutter and plain at four times.
+- Medium's samples leave a fine dot pattern along streaked edges, on WebGPU and WebGL2 alike. High's do not at the default shutter.
+- A very bright lamp in front of a wall that moves another way keeps a few bright specks at its edge.
 
 ## Consequences
 

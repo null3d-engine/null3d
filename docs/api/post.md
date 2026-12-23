@@ -340,6 +340,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 
 - The shutter is a fixed time, not a share of the frame. A streak has the same length at 30, 60 and 120 frames per second, and does not grow when the frame rate drops.
 - A film camera at 24 pictures per second is often shot with a shutter of 1.25. A sports camera has about 0.1, which looks crisp.
+- Up to a `shutter` of 1, twice the default, streaks look smooth on High. From there up they turn grainy, and a fast object's old outline shows faintly over a busy background. Ultra takes the most samples and shows the least grain. Low and Medium show a fine dot pattern in the streaks, also at the default shutter.
 - `maxBlur` caps the streaks of things that rush past the camera.
 - A paused engine and a frame in which no time passes draw no streaks.
 - The engine draws no streaks in a frame that jumps. It finds a new active camera, a large jump or turn of the camera, a sudden zoom, and an object that crosses much of the image in one frame. For a smaller jump, such as a cut to a camera close by, call `post.cut()` in the update that makes it. The call also starts the history of temporal anti-aliasing again.

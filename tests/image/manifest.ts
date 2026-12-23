@@ -327,6 +327,46 @@ function dofTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the motion blur tests: a ball, a lamp and a turning bar behind a still post. */
+const MOTION_BLUR_SKETCH = 'tests/pages/sketches/motion-blur-sketch.ts';
+
+/**
+ * Motion blur on every tier: things that move past a still camera, a camera that turns, and long
+ * streaks of a ball that comes out from behind the still post, whose edge stays sharp. A camera cut
+ * and a small jump that `post.cut()` tells of draw the scene where nothing moves. That scene is the
+ * one without blur, except in compatibility mode, where blur moves the engine to HDR color with
+ * another edge smoothing. A device with no HDR target draws no blur: the page's switch that turns
+ * HDR off stands in for one. At half the render scale the steps draw into the corners of the same
+ * targets.
+ */
+function motionBlurTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `motion-blur-${name}`,
+		sketch: `${MOTION_BLUR_SKETCH}${query}`,
+		hold: 1,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('objects', '?blur'),
+		test('pan', '?blur&pan'),
+		{ ...test('behind', '?blur&shutter=2&max=0.2'), hold: 0.97 },
+		{ ...test('cut', '?blur&cut'), reference: 'motion-blur-still' },
+		{ ...test('told-cut', '?blur&nudge'), reference: 'motion-blur-still' },
+		{ ...test('still', '?blur&still'), samePicture: 'motion-blur-off' },
+		test('scale-50', '?scale=0.5&blur'),
+		{
+			...test('8-bit', '?blur'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'motion-blur-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
 /** The sketch of the automatic exposure tests: boxes and a lamp under a sun. */
 const EXPOSURE_SKETCH = 'tests/pages/sketches/exposure-sketch.ts';
 
@@ -1838,6 +1878,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	...bloomTests(),
 	...dofTests(),
+	...motionBlurTests(),
 	...exposureTests(),
 	...fogVolumeTests(),
 	...effectsTests(),

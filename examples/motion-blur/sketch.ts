@@ -48,10 +48,12 @@ export default defineSketch(async (ctx) => {
 	const part = (material: MeshOptions['material'], position: Vec3, scale: Vec3, more = {}) =>
 		scene.createMesh({ mesh: box, material, position, scale, ...more });
 
-	// The fairground: a floor of worn boards, and a ring of stalls whose lamps light it.
+	// The fairground: open ground to the horizon, a floor of worn boards, and a ring of stalls whose
+	// lamps light it.
+	part(paint('#4d463c', 0.8), [0, -0.3, -60], [400, 0.2, 160]);
 	for (let k = 0; k < 40; k++) {
 		const shade = ['#4a3d38', '#43372f', '#524439'][(k * 7) % 3];
-		part(paint(shade, 0.55), [0, -0.05, 10 - k * 0.62], [46, 0.1, 0.6]);
+		part(paint(shade, 0.55), [0, -0.05, 10 - k * 0.62], [46, 0.1, 0.62]);
 	}
 	const awnings = ['#b3262b', '#1f6f78', '#c98a2b', '#5b3f8c'].map((color) => paint(color));
 	for (let k = 0; k < 9; k++) {
@@ -120,7 +122,7 @@ export default defineSketch(async (ctx) => {
 		part(steel, [x, 1.15, 6], [0.05, 2.3, 0.05], { mesh: drum });
 		part(warm, [x, 2.4, 6], [0.12, 0.12, 0.12], { mesh: ball });
 	}
-	scene.createPointLight({ position: [-2.6, 2.6, 7.4], color: '#ffd09a', intensity: 9, range: 8 });
+	scene.createPointLight({ position: [-1.8, 3, 7.2], color: '#ffd09a', intensity: 60, range: 14 });
 
 	return {
 		onUpdate(dt) {
