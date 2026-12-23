@@ -510,6 +510,7 @@ export interface DirectionalLightOptions extends LightOptions {
 }
 
 export interface DirectionalShadowOptions {
+	angularSize?: number;
 	bias?: number;
 	cascades?: number;
 	contactDistance?: number;
@@ -1689,6 +1690,7 @@ export interface MaterialFeatures {
 	doubleSided?: boolean;
 	fog?: boolean;
 	forceSinglePass?: boolean;
+	shadowSide?: ShadowSide;
 	toneMapped?: boolean;
 	vertexColors?: boolean;
 	wireframe?: boolean;
@@ -2472,6 +2474,7 @@ export interface QualitySettings {
 	shadowTileSize: number;
 	shadowTiles: number;
 	softParticles: boolean;
+	softShadowSamples: 0 | 16 | 24 | 32;
 	softwareOcclusion: boolean;
 	ssrScale: 0 | 0.25 | 0.5;
 	ssrSteps: 16 | 24 | 32 | 48 | 64;
@@ -2750,6 +2753,8 @@ export interface ShadowCatcherOptions extends ShadowCatcherValues, MaterialName 
 
 export interface ShadowCatcherValues extends MaterialOptions {
 }
+
+export type ShadowSide = 'auto' | 'both';
 
 export interface ShapeLevels {
 	levels?: LevelsOption;

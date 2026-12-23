@@ -85,22 +85,27 @@ fn clouds_toward(direction: vec3f, steps: u32, start: f32, footprint: f32) -> ve
 /// `cloud_march` gives them, toward the unit `direction`.
 fn blended(clouds: vec4f, direction: vec3f, position: vec2f) -> vec4f {
     let scale = values.view.z * frame.output.exposure;
-    // The clouds sit in the fog that the sky behind them takes, so their light dims by the share
-    // of the background's own light that the fog leaves.
-    let left = null3d::fog::background_clear(frame.fog, direction, frame.camera_range.y);
+    // The clouds take the fog that the sky behind them takes, so they fade into the same haze.
+    let cloud = null3d::fog::fogged_cloud(
+        frame.fog,
+        clouds,
+        scale,
+        direction,
+        frame.camera_range.y,
+        frame.sun_direction.xyz,
+        frame.sun_color.xyz,
+    );
     let color =
         null3d::tonemap::finish(
-            clouds.rgb * (scale * left),
+            cloud.rgb,
             position,
             frame.occlusion.y,
             frame.output,
             frame.target_size.xy,
             frame.vignette,
         );
-    // A dense cloud hides the sky behind it completely, so the sun's and moon's discs cannot
-    // show through the last few percent of its coverage.
-    let alpha = mix(clouds.w, 1.0, smoothstep(0.8, 0.94, clouds.w));
-    return vec4f(color.rgb * alpha, alpha);
+    // Blending adds the premultiplied light over the sky and keeps the rest of the sky.
+    return vec4f(color.rgb * cloud.a, cloud.a);
 }
 
 /// A view that keeps no cloud history: the march in the draw itself, with each pixel's start held

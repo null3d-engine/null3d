@@ -79,8 +79,9 @@ The same settings put the cloud in the same place on both tiers. They give it th
 the choice moves the look and not the scene.
 
 A cloud on either tier carries the same light. Over the top two-fifths of the physical clouds scene
-the march draws 0.94 of the flat layer's brightness on a Mac's WebGPU, and 0.32 without the
-reciprocal of the march's reflectance. `tests/image/physical-cloud-brightness.spec.ts` draws both
+the march draws 1.03 of the flat layer's brightness on a Mac's WebGPU, with the blend of
+[D-506](D-506-cloud-light-over-the-sky.md). Without the reciprocal of the march's reflectance it
+draws 0.34. `tests/image/physical-cloud-brightness.spec.ts` draws both
 and measures the ratio. A light that leaves the physical clouds dark then fails before any reference
 picture can record it.
 

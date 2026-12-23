@@ -2275,6 +2275,36 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		switches: ['shadowTiles=12', 'shadowTileSize=1024', 'pointLightShadows'],
 	},
+	// Sun shadows whose edges soften with the distance to the caster. The first scene holds posts,
+	// slabs and leaves at rising heights, whose edges must widen and stay free of specks. The second
+	// draws one shadow across every kind of material, whose shaders each join the soft edges in turn,
+	// so a kind that misses them breaks the shadow at its seam. The third is terrain under a low sun,
+	// where neither stripes nor sunlit triangles may show in the shade.
+	{
+		name: 'soft-shadows',
+		sketch: 'tests/pages/sketches/soft-shadows-sketch.ts?angle=0.02',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'soft-shadow-materials',
+		sketch: 'tests/pages/sketches/soft-shadow-materials-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'low-sun',
+		sketch: 'tests/pages/sketches/low-sun-sketch.ts?sun=8&angle=0.0093',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The skinned characters' own shadows, with soft edges.
+	{
+		name: 'skinning-soft-shadows',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?shadows&soft',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+	},
 	// Skinning: three characters skinned to chains of joints, each in another pose of one clip. The
 	// parity test compares the image with three.js's SkinnedMesh. Every tier skins them in the
 	// vertex shader of each pass. ?shadows stands them on a ground under a sun whose shadows must
@@ -3318,6 +3348,30 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	{
 		name: 'terrain',
 		sketch: 'tests/pages/sketches/terrain-sketch.ts',
+		hold: 1,
+	},
+	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
+	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
+	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the
+	// slopes, and a dark, smooth band at the water line.
+	{
+		name: 'terrain-maps',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts',
+		hold: 1,
+	},
+	// The same ground from higher up at the Low preset, whose reads are fewer: slopes that show several
+	// layers and sides at once keep soft joins, with no edge where a small layer or side drops out.
+	{
+		name: 'terrain-maps-low',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?view=high',
+		switches: ['preset=low'],
+		hold: 1,
+	},
+	// Layers packed from texels that the page gives: rows of studs whose normals and occlusion the
+	// add-on makes from their height, beside two layers that it makes in code.
+	{
+		name: 'terrain-maps-own',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
 		hold: 1,
 	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's

@@ -19,7 +19,16 @@ export const SWAY = 6;
 export const FULL_PIXELS = 16;
 
 /** The cases that ?case= picks in the sketch. */
-export const MOTION_CASES = ['slide', 'rows', 'sway', 'masked', 'skin', 'morph'] as const;
+export const MOTION_CASES = [
+	'slide',
+	'rows',
+	'sway',
+	'masked',
+	'skin',
+	'morph',
+	'tasks',
+	'one-task',
+] as const;
 export type MotionCase = (typeof MOTION_CASES)[number];
 
 /** How many pixels a speed in meters per second moves in one frame step on the exact cases' view. */

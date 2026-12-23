@@ -143,10 +143,25 @@ fn fogged_background(
     return mix(color, fogged, share);
 }
 
-/// How much of a background's own light survives the fog along `direction`, `far` from the
-/// camera: 1 where the background takes no fog, and 0 where the fog hides everything. A light that
-/// a pass adds over the sky, such as a cloud's, dims by this, so it sits in the fog that the sky
-/// behind it takes instead of standing out of it.
-fn background_clear(fog: Fog, direction: vec3f, far: f32) -> f32 {
-    return 1.0 - background_share(fog, direction, far);
+/// A cloud over the background, after the fog that the background takes: the cloud's own exposed
+/// linear color in `xyz` and the opacity to blend it with in `w`. `cloud` holds the cloud's light
+/// premultiplied by its opacity, and its opacity. `exposure` is the factor of that light. Apply the
+/// tone curve to the color, then blend `color * opacity` over the background's share of
+/// `1 - opacity`. A cloud that the fog hides takes the fog's color, as the sky behind it does.
+fn fogged_cloud(
+    fog: Fog,
+    cloud: vec4f,
+    exposure: f32,
+    direction: vec3f,
+    far: f32,
+    light_direction: vec3f,
+    light_color: vec3f,
+) -> vec4f {
+    // The least opacity that divides the light keeps rounding in a nearly clear pixel from growing
+    // into a speck. The blend multiplies by the true opacity, so such a pixel stays nearly clear.
+    let own = cloud.rgb * (exposure / max(cloud.a, 1e-3));
+    let color = fogged_background(fog, own, direction, far, light_direction, light_color);
+    // A dense cloud hides the background behind it completely, so the sun's and moon's discs cannot
+    // show through the last few percent of its coverage.
+    return vec4f(color, mix(cloud.a, 1.0, smoothstep(0.8, 0.94, cloud.a)));
 }
