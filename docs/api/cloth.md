@@ -102,14 +102,16 @@ const cloth = createCloth(ctx, { camera, wind });
 
 A stronger wind pushes the cloth harder up to a limit. Above 13 m/s a flag flies no harder: its ripples go faster, and it streams no straighter. The limit keeps a storm from stretching the threads like rubber, because the solver's small steps can hold only so much push.
 
-| Piece near the camera | The push grows up to |
+| Piece near the camera, at its default `mass` | The push grows up to |
 | --- | --- |
 | Flag | 13 m/s |
 | Awning, rope, pennants, and a sheet that hangs from its top | 10 m/s |
-| Blind: a sheet with `pins: 'topBottom'` | 7 m/s |
-| Sail: a sheet with `pins: 'corners'` | 4 m/s |
+| Blind of 3 m or more: a sheet with `pins: 'topBottom'` | 7 m/s |
+| Sail of 5 m or more: a sheet with `pins: 'corners'` | 4 m/s |
 
-The limit belongs to the kind of piece. It is the same for every size and `mass`. It counts the air's speed past the cloth, so a flag on a fast boat meets it in a weaker wind.
+The limit follows the weight, as the root of `mass` over the default `mass`. Cloth of a quarter of the weight stops at half the speed. Heavy cloth goes higher, but a line of pennants does not. Small sails and blinds stop earlier: a sail of 2 m at 2.5 m/s, and one of 1 m at 1.8 m/s.
+
+The limit counts the air's speed past the cloth, so a flag on a fast boat meets it in a weaker wind.
 
 The cloth reads the steady field with its gusts, its long gusts and a gust that the page sent. It does not read the pushes that a page gives to the air.
 
@@ -188,7 +190,13 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 - A sketch has one cloth. Make every piece with it.
 - The solver takes the pieces near the one camera that `createCloth` got. In a split screen, the other views show the shader's bend up close.
 - Five awnings, six flags and three sheets together have 17,158 vertices when the solver moves them all, and 5,231 when none of them is near.
-- The solver keeps a thread's length closely, not exactly. A limp flag in a weak wind can stretch by about a tenth near its top corner, for a moment. A sail can stretch by a fifth at its corners.
+- The solver keeps a thread's length closely, not exactly. The longest threads sit at the corners that carry the cloth, and most others stay within a few percent.
+  - A default flag can stretch by a third near its top corner, for a moment, in a wind of 1.5 m/s or above 15 m/s.
+  - A flag of 0.3 kg or more sags like rubber in a wind of 1 to 3 m/s, by up to 40% at that corner. Give a heavy flag more wind, or a lower `mass`.
+  - A sail can stretch by a fifth at its corners, and one of 1 to 3 m by a third.
+- A line of pennants or a rope comes to rest in still air at every length. A long or tight one takes more small steps, so it costs more. A line of 30 m takes about six times the solver's time of one of 8 m.
+- A line hangs by at least 0.5% of its length, also with `sag: 0`. Past 120 m, a line with the default pennants and sag hangs deeper than you ask.
+- String pennants no steeper than 45 degrees. On a steeper line they lie along the cord, and their threads stretch in the wind.
 - One piece takes at most 16 colliders.
 - A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
 - Cloth does not touch other pieces of cloth.
@@ -198,7 +206,7 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 
 | Error | Cause |
 | --- | --- |
-| `cloth E2600` | An option that the call does not know, a value that it cannot use, an option that it needs, or a piece with too many vertices for one mesh |
+| `cloth E2600` | An option that the call does not know, a value that it cannot use, an option that it needs, a sheet with no area, a line with both ends in one place, or a piece with too many vertices for one mesh |
 | `cloth E2601` | A call on a piece, a collider or a cloth that the page destroyed, or an index past the list |
 | `cloth E2602` | A second `createCloth` in a sketch that has a cloth |
 

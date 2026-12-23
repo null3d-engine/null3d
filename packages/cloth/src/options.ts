@@ -1,6 +1,7 @@
 // The check of a maker's options. A wrong option stops the call with an error that names it, so a
 // typing mistake never draws a piece that the page did not ask for.
 import { BAD_OPTION, clothError } from './namespace';
+import type { Point } from './shapes';
 
 /** What an option takes. */
 type Rule =
@@ -152,4 +153,47 @@ export function checkOptions(
 				BAD_OPTION,
 				`${call}() needs the option "${name}": ${CHECKS[rules[name] as Rule][1]}.`,
 			);
+}
+
+/** Throws when a line's two ends are in one place. */
+export function checkApart(call: string, from: Point, to: Point): void {
+	if (from.every((x, c) => x === to[c]))
+		throw clothError(
+			BAD_OPTION,
+			`${call}() got one place, ${shown(from)}, for "from" and "to". Put the two ends apart.`,
+		);
+}
+
+/** Throws when four corners enclose no area, as when they lie on one line. */
+export function checkArea(call: string, corners: readonly [Point, Point, Point, Point]): void {
+	const [a, b, c, d] = corners;
+	const p = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
+	const q = [d[0] - b[0], d[1] - b[1], d[2] - b[2]] as const;
+	const twice = Math.hypot(
+		p[1] * q[2] - p[2] * q[1],
+		p[2] * q[0] - p[0] * q[2],
+		p[0] * q[1] - p[1] * q[0],
+	);
+	if (!(twice > LEAST_AREA))
+		throw clothError(
+			BAD_OPTION,
+			`${call}() got "corners" with no area between them. Give the top left, the top right, the bottom right and the bottom left corner, in that order.`,
+		);
+}
+
+/** The least area of a sheet, in square meters. */
+const LEAST_AREA = 1e-6;
+
+/** Throws when a list of headings has not one for each place. */
+export function checkHeadings(
+	call: string,
+	at: Point | readonly Point[],
+	headings: number | readonly number[] | undefined,
+): void {
+	const places = typeof at[0] === 'number' ? 1 : at.length;
+	if (typeof headings === 'object' && headings.length !== places)
+		throw clothError(
+			BAD_OPTION,
+			`${call}() got ${headings.length} heading(s) for ${places} place(s). Give one for each, or one number for all.`,
+		);
 }

@@ -35,10 +35,10 @@ const NO_LEAN = 2048 * 4096 + 2048;
 /** The triangles of 64 far flags and their shadows, with room for one near flag. */
 const MOST_TRIANGLES = 90_000;
 /**
- * How much faster the free end may move in the hard ride than in the steady one, at most. Two steady
- * rides differ by about two times, because a gust of the flag's own meets a frame or misses it.
+ * The fastest that the free end may move, seen from its pole, in meters a second. A flag that flies
+ * by itself stays well below it, and one that a late answer throws about goes well above it.
  */
-const FASTER = 3;
+const FASTEST = 6;
 
 /** The least movement of a frame that counts as one, in meters, above what rounding makes. */
 const LEAST_MOVE = 1e-5;
@@ -86,12 +86,13 @@ for (const [path, isolated] of [
 		expect(ride.solved).toBeGreaterThan(200);
 		expect(ride.apart).toBeLessThan(1e-3);
 		// The hard ride has a frame of 100 ms and one of 500 ms, which the engine counts in part. Then
-		// other tasks hold the job workers, so the solver's answer is late. A flag in the wind moves by
-		// itself, and the steady ride tells how fast.
+		// other tasks hold the job workers, so the solver's answer is late. The steady ride has
+		// neither.
 		const gaps = ride.at.map((at, k) => at - (ride.at[k - 1] ?? at));
 		expect(gaps.filter((gap) => gap > 0.08).length).toBeGreaterThanOrEqual(2);
 		expect(still(ride.end), 'frames that waited for the workers').toBeGreaterThan(10);
-		expect(fastest(ride)).toBeLessThan(FASTER * fastest(steady));
+		expect(fastest(steady), 'the steady ride').toBeLessThan(FASTEST);
+		expect(fastest(ride), 'the hard ride').toBeLessThan(FASTEST);
 		// A lantern moves in about every frame, as its rope does, and not once for each solver step.
 		expect(still(steady.lantern)).toBeLessThan(0.2 * steady.lantern.length);
 		for (const { lantern } of [steady, ride])

@@ -22,7 +22,14 @@ import { CLOTH_TASK } from './cloth-task';
 import { clothFeature, MOST_SOLVED } from './feature';
 import * as L from './layout';
 import { BAD_OPTION, clothError, DESTROYED, NAMESPACE, SECOND } from './namespace';
-import { checkMove, checkOptions, type Rules } from './options';
+import {
+	checkApart,
+	checkArea,
+	checkHeadings,
+	checkMove,
+	checkOptions,
+	type Rules,
+} from './options';
 import {
 	awningFrame,
 	cutAwning,
@@ -33,6 +40,7 @@ import {
 	type Point,
 	pointCount,
 	type Shape,
+	STUFFS,
 	type Stuff,
 	shapeFloats,
 	sheetPegs,
@@ -142,7 +150,10 @@ export interface BuntingOptions extends ClothLook {
 	from: Point;
 	/** Where the line ends. */
 	to: Point;
-	/** How far the middle of the line hangs below its ends, in meters. */
+	/**
+	 * How far the middle of the line hangs below its ends, in meters. The least is
+	 * half a percent of the length, and more for a line that is long or has many pieces.
+	 */
 	sag?: number;
 	/** How many pennants hang from the line. The default fills it with pennants 0.3 meters wide. */
 	pennants?: number;
@@ -206,7 +217,10 @@ export interface RopeOptions
 	from: Point;
 	/** Where the line ends. */
 	to: Point;
-	/** How far the middle of the rope hangs below its ends, in meters. */
+	/**
+	 * How far the middle of the rope hangs below its ends, in meters. The least is
+	 * half a percent of the length, and more for a line that is long or has many pieces.
+	 */
 	sag?: number;
 	/** The rope's radius in meters. The default is 0.012. */
 	radius?: number;
@@ -1083,7 +1097,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		if (most > MOST_VERTICES)
 			throw clothError(
 				BAD_OPTION,
-				`${call}() needs ${most} vertices for a piece of this size, and a mesh has at most ${MOST_VERTICES}. Cut it into smaller pieces, or give it fewer pennants.`,
+				`${call}() needs ${most} vertices for a piece of this size, and a mesh has at most ${MOST_VERTICES}. ${call === 'bunting' ? 'Give it fewer pennants, or hang two lines' : 'Make several smaller pieces'}.`,
 			);
 		const texture =
 			look.map ?? (look.colors ? stripes(look.colors, look.stripes ?? look.colors.length) : white);
@@ -1235,7 +1249,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			guard('flag');
 			checkOptions('flag', o, { ...LOOK, at: 'places', size: 'size' }, ['at']);
 			const size = o.size ?? [1.5, 1];
-			const own = stuff(o, { mass: 0.12, stiffness: 0.3, ripple: 0.11 });
+			const own = stuff(o, STUFFS.flag);
 			return add(
 				'flag',
 				o,
@@ -1264,6 +1278,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				},
 				['at', 'width', 'depth'],
 			);
+			checkHeadings('awning', o.at, o.heading);
 			const size = {
 				width: o.width,
 				depth: o.depth,
@@ -1271,7 +1286,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				valance: o.valance ?? 0.24,
 				scallops: o.edge === 'straight' ? 0 : (o.stripes ?? 9),
 			};
-			const own = stuff(o, { mass: 0.3, stiffness: 0.7, ripple: 0.16 });
+			const own = stuff(o, STUFFS.awning);
 			const heading = (k: number) =>
 				typeof o.heading === 'number' ? o.heading : (o.heading?.[k] ?? 0);
 			const places = list(o.at).map((at, k) => placeAt(at, heading(k)));
@@ -1300,9 +1315,10 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				{ ...LOOK, corners: 'corners', pins: 'pins', stripes: 'count', pegs: 'colorOrNone' },
 				['corners'],
 			);
+			checkArea('sheet', o.corners);
 			const frame = sheetFrame(o.corners);
 			const corners = o.corners.map((p) => inside(frame, p)) as unknown as SheetOptions['corners'];
-			const own = stuff(o, { mass: 0.36, stiffness: 0.3, ripple: 0.05 });
+			const own = stuff(o, STUFFS.sheet);
 			const size = { corners, pins: o.pins ?? 'top' } as const;
 			const shape = (fine: boolean) => cutSheet(size, own, fine);
 			const pegs =
@@ -1334,9 +1350,10 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				},
 				['from', 'to'],
 			);
+			checkApart('bunting', o.from, o.to);
 			const { run, rise, length, turn } = toward(o.from, o.to);
 			const pennants = o.pennants ?? Math.max(1, Math.round(length / 0.3));
-			const own = stuff(o, { mass: 0.12, stiffness: 0.5, ripple: 0.12 });
+			const own = stuff(o, STUFFS.bunting);
 			const shape = cutBunting(
 				{
 					length: run,
@@ -1382,8 +1399,9 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					'material',
 					'count',
 				]);
+			checkApart('rope', o.from, o.to);
 			const { run, rise, length, turn } = toward(o.from, o.to);
-			const own = { mass: 0.2, stiffness: 0.3, ripple: 0 };
+			const own = STUFFS.rope;
 			const size = {
 				length: run,
 				rise,

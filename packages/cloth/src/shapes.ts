@@ -41,6 +41,8 @@ export interface Shape extends Stuff {
 	mostAir: number;
 	/** The rounds in which the threads settle in each of the solver's small steps. */
 	rounds: number;
+	/** The fewest small steps in each step of the solver, for a piece that needs more than the preset. */
+	steps: number;
 	/** The give of a woven piece across its weave, and against a fold along a row and down the rows. */
 	skew: number;
 	folds: readonly [number, number];
@@ -71,12 +73,31 @@ export interface Shape extends Stuff {
 	swing: number;
 }
 
+/** The stuff that each maker cuts its cloth from, unless the page gives its own. */
+export const STUFFS = {
+	flag: { mass: 0.12, stiffness: 0.3, ripple: 0.11 },
+	awning: { mass: 0.3, stiffness: 0.7, ripple: 0.16 },
+	sheet: { mass: 0.36, stiffness: 0.3, ripple: 0.05 },
+	bunting: { mass: 0.12, stiffness: 0.5, ripple: 0.12 },
+	rope: { mass: 0.2, stiffness: 0.3, ripple: 0 },
+} as const satisfies Record<string, Stuff>;
+
+/**
+ * The air's speed from which its push grows no more. The threads hold a pull for each kilogram that
+ * lies behind them, and the push grows with the square of the speed. So light cloth stops at a lower
+ * speed than its maker's own stuff, and heavy cloth at a higher one.
+ */
+const mostAir = (most: number, own: Stuff, stuff: Stuff): number =>
+	most * Math.sqrt(stuff.mass / own.mass);
+
 /** The give of a link that keeps the cloth's length, and of one that keeps it from folding. */
 const TIGHT = 1e-7;
 /** The give of a link across the weave, and of one that keeps cloth from folding, for silk and for
  * canvas. Woven cloth skews far more easily than it stretches, which lets it fall in round folds. */
 const SKEWS = [0.03, 0.0006] as const;
 const FOLDS = [0.12, 0.002] as const;
+/** The most air in meters a second that pushes on hanging cloth, awnings, pennants and ropes. */
+const MOST_AIR = 10;
 /** The mass of a cubic meter of rope, in kilograms. */
 const ROPE_DENSITY = 700;
 /** The sides of a drawn rope. */
@@ -104,8 +125,9 @@ export class Cutter {
 	doubles = 0;
 	edgeRow = 0;
 	scallops = 0;
-	mostAir = 10;
+	mostAir = MOST_AIR;
 	rounds = 2;
+	steps = 1;
 	folds: readonly [number, number];
 	gap = 0;
 	rope = 0;
@@ -315,6 +337,7 @@ export class Cutter {
 			scallops: this.scallops,
 			mostAir: this.mostAir,
 			rounds: this.rounds,
+			steps: this.steps,
 			skew: give(SKEWS, this.stuff),
 			folds: this.folds,
 			gap: this.gap,
@@ -439,6 +462,7 @@ export function writeShape(
 	h[p + L.P_SCALLOPS] = s.scallops;
 	h[p + L.P_MOST_AIR] = s.mostAir;
 	h[p + L.P_ROUNDS] = s.rounds;
+	h[p + L.P_STEPS] = s.steps;
 }
 
 /** The least side of a solved cell, in meters. The solver's small steps are too long for smaller ones,
@@ -465,7 +489,7 @@ export function cutFlag(size: readonly [number, number], stuff: Stuff, fine: boo
 		doubles: fine ? 1 : undefined,
 	});
 	cutter.gap = cell * 0.45;
-	cutter.mostAir = 13;
+	cutter.mostAir = mostAir(13, STUFFS.flag, stuff);
 	const wave = (2 * Math.PI) / width;
 	return cutter.finish({ flies: true, span: width, across: 0.35 * wave, along: 1.6 * wave, size });
 }
@@ -480,6 +504,7 @@ export function cutAwning(
 	const cutter = new Cutter(stuff);
 	// The wall and the front bar hold the canvas between them, and one round settles it.
 	cutter.rounds = 1;
+	cutter.mostAir = mostAir(MOST_AIR, STUFFS.awning, stuff);
 	const slope = Math.hypot(depth, drop);
 	// A scallop takes a whole number of the mesh's columns, so every one has the same curve.
 	const round = scallops > 0 && valance > 0;
@@ -695,9 +720,16 @@ export function cutSheet(
 	const both = size.pins === 'corners' || size.pins === 'topBottom';
 	// Cloth that is held on two sides carries the whole push in its threads, as a drum's skin does.
 	// Its threads take more rounds to settle, and so do those of a whole edge that hangs.
-	if (both) cutter.mostAir = size.pins === 'corners' ? 4 : 7;
 	if (size.pins !== 'top') cutter.rounds = both ? 4 : 3;
 	const cell = Math.max(LEAST_CELL, Math.max(width, height) / (fine ? 18 : 14));
+	// Small cells hold less of such a push, because less cloth lies behind each thread. The second
+	// number is the side of the cell, in meters, that the speed belongs to.
+	const [most, tested] = size.pins === 'corners' ? [4, 5 / 18] : [7, 3 / 18];
+	cutter.mostAir = mostAir(
+		both ? most * Math.sqrt(Math.min(1, cell / tested)) : MOST_AIR,
+		STUFFS.sheet,
+		stuff,
+	);
 	const gap = pegGap(size.corners);
 	// Whole cells between two pegs put a point of the cloth at each peg.
 	const columns = both
@@ -798,6 +830,29 @@ function line(length: number, rise: number, sag: number) {
 	return { at, swing, run };
 }
 
+/** The most small steps that a line takes in each step of the solver. */
+const MOST_STEPS = 16;
+/** The least sag, as a share of a line's length. A line with no slack at all cannot give way. */
+const LEAST_SAG = 0.005;
+/** The gap from point to point of a rope, and from pennant to pennant, in meters, at which a line
+ * needs as many small steps as the root of its pull. */
+const ROPE_GAP = 0.08;
+const PENNANT_GAP = 0.3;
+
+/**
+ * The small steps that keep a line calm, and the sag that it hangs with. The pull in a line grows
+ * with its length and as it hangs tighter, and short pieces of cord shake when a small step is too
+ * long for that pull. `gap` is the length of the pieces, as a share of the one that needs as many
+ * small steps as the root of the pull. A line that would need too many small steps hangs a little
+ * deeper instead.
+ */
+function calm(size: { length: number; rise: number; sag: number }, gap: number) {
+	const long = Math.hypot(size.length, size.rise);
+	const sag = Math.max(size.sag, LEAST_SAG * long, long ** 2 / (8 * (MOST_STEPS * gap) ** 2));
+	const pull = long ** 2 / (8 * sag) + Math.abs(size.rise);
+	return { sag, steps: Math.min(MOST_STEPS, Math.ceil(Math.sqrt(pull) / gap)) };
+}
+
 /** A rope, with the points that things hang from. */
 export function cutRope(
 	size: { length: number; rise: number; sag: number; radius: number; hangs: number },
@@ -805,10 +860,14 @@ export function cutRope(
 	fine: boolean,
 ): Shape {
 	const cutter = new Cutter(stuff);
-	const { at, swing, run } = line(size.length, size.rise, size.sag);
 	const gaps = size.hangs + 1;
-	const each = Math.max(1, Math.ceil((fine ? 24 : 12) / gaps));
-	const points = gaps * each;
+	const pointsOf = (least: number) => gaps * Math.max(1, Math.ceil(least / gaps));
+	const points = pointsOf(fine ? 24 : 12);
+	// A far rope hangs as the near one does, which has more points.
+	const gap = Math.hypot(size.length, size.rise) / pointsOf(24);
+	const { sag, steps } = calm(size, gap / ROPE_GAP);
+	cutter.steps = steps;
+	const { at, swing, run } = line(size.length, size.rise, sag);
 	cutter.string(
 		Array.from({ length: points + 1 }, (_, k) => k / points),
 		at,
@@ -816,8 +875,8 @@ export function cutRope(
 		size.radius,
 		run,
 	);
-	cutter.hangs = Array.from({ length: size.hangs }, (_, k) => (k + 1) * each);
-	return cutter.finish({ span: Math.max(size.sag, 0.2), across: 1, along: 1, edgeOn: 0.05 });
+	cutter.hangs = Array.from({ length: size.hangs }, (_, k) => ((k + 1) * points) / gaps);
+	return cutter.finish({ span: Math.max(sag, 0.2), across: 1, along: 1, edgeOn: 0.05 });
 }
 
 /** A rope of pennants: triangles of cloth, each hung by its top edge. */
@@ -833,7 +892,12 @@ export function cutBunting(
 	stuff: Stuff,
 ): Shape {
 	const cutter = new Cutter(stuff);
-	const { at, swing, run } = line(size.length, size.rise, size.sag);
+	const { sag, steps } = calm(
+		size,
+		Math.hypot(size.length, size.rise) / size.pennants / PENNANT_GAP,
+	);
+	cutter.steps = steps;
+	const { at, swing, run } = line(size.length, size.rise, sag);
 	const { pennants, drop } = size;
 	// Each pennant's top edge fills most of its share of the rope.
 	const us = Array.from({ length: pennants }, (_, n) => [
@@ -841,6 +905,8 @@ export function cutBunting(
 		(n + 0.94) / pennants,
 	]);
 	cutter.string([0, ...us.flat(), 1], at, swing, size.radius, run);
+	// Heavy pennants pull on a cord that is no heavier, so they get no higher limit.
+	cutter.mostAir = Math.min(MOST_AIR, mostAir(MOST_AIR, STUFFS.bunting, stuff));
 	const fold = give(FOLDS, stuff);
 	for (let n = 0; n < pennants; n++) {
 		const [left, right] = [n * 2 + 1, n * 2 + 2];

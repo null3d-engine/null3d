@@ -42,19 +42,26 @@ The switch was measured on a live page. The camera moved at 1.5 m/s past the dis
 
 Two of these sixteen switches pass their neighbors, by 0.007 and 0.012. Awnings and pennants stay under their neighbors in 7 of 16 switches. The rest pass them by at most 0.013, except one of 0.06 in a frame that took 35 ms. The eye does not see a change of that size, so it stays.
 
-A thread's length was followed for 30 seconds in a wind of 12 m/s with gusts. The table holds the most that any thread was too long by.
+A thread's length was followed for 30 seconds in a wind with gusts. The table holds how much too long the worst thread was in the worst step, and in the middle step. The masses are the makers' own unless the table names one.
 
-| Piece | Too long by, at most |
-| --- | --- |
-| Awning | 1.5% |
-| Sheet | 2.3% |
-| Flag | 3.2% |
-| Bunting | 4.7% |
-| Blind | 5.2% |
-| Curtain | 6.3% |
-| Sail | 19.7% |
+| Piece | Its limit, m/s | Worst at 1.5 to 3 m/s | Worst at 12 to 30 m/s | Middle step |
+| --- | --- | --- | --- | --- |
+| Flag, 1.5 by 1 m | 13 | 28% | 34% | at most 7% |
+| The same, 0.03 kg | 6.5 | 15% | 25% | at most 1% |
+| The same, 0.45 kg | 25 | 36% | 31% | at most 10% |
+| The same, 1.5 kg | 46 | 43% | 7% | at most 20% |
+| Laundry, 1.3 by 1.2 m | 10 | 1% | 10% | at most 2% |
+| The same, 0.05 kg | 3.7 | 2% | 7% | at most 1% |
+| Awning, 3 by 1.5 m | 10 | 0% | 1% | 0% |
+| Curtain, 2 by 3 m, 0.1 kg | 5.3 | 1% | 25% | at most 7% |
+| Blind, 2 by 3 m | 7 | 0% | 6% | at most 2% |
+| Blind, 0.5 by 0.7 m | 3.4 | 6% | 11% | at most 3% |
+| Sail, 5 by 4 m | 4 | 11% | 21% | at most 3% |
+| The same, 0.05 kg | 1.5 | 19% | 19% | at most 2% |
+| Sail, 2 by 2 m | 2.5 | 27% | 32% | at most 3% |
+| Sail, 1 by 1 m | 1.8 | 23% | 30% | at most 3% |
 
-At 25 m/s a flag reaches 27.8% in one step of 900. Cloth of 20 cm or less stays under 3%.
+The worst thread sits at a corner that carries the cloth.
 
 ## Look
 
@@ -76,11 +83,23 @@ Rejected: a baked animation for each kind of piece, which repeats and cannot fol
 
 ## The limit on the air's push
 
-A flag's push grows up to 13 m/s. Awnings, ropes, pennants and hanging sheets stop at 10 m/s, a blind at 7 m/s and a sail at 4 m/s.
+A flag's push grows up to 13 m/s. Awnings, ropes, pennants and hanging sheets stop at 10 m/s, a blind at 7 m/s and a sail at 4 m/s. These speeds belong to the makers' own masses, to a blind of 3 m and to a sail of 5 m.
 
 The reason is the solver. A stronger push stretches the threads by more than one small step can bring back, and the cloth looks like rubber.
 
-Above its limit a flag flies no harder, and only its ripples go faster. A real flag has no such limit. The limit belongs to the kind of piece, and is the same for every size and mass. More small steps would raise it, at a higher cost.
+The threads hold a pull for each kilogram. So the limit grows with the root of the mass, and for small sails and blinds with the root of the cell's size. One fixed speed let laundry of 0.05 kg stretch by 148% at 20 m/s. Pennants get no higher limit when they are heavy, because their cord is no heavier.
+
+Above its limit a flag flies no harder, and only its ripples go faster. A real flag has no such limit. More small steps would raise it, at a higher cost.
+
+## The small steps of a line
+
+A long line of pennants shook without end in still air. The pull in a line grows with its length squared over its sag. The short cord between two pennants then moves too far in one small step.
+
+- A line takes as many small steps as the root of that pull, times 0.3 m over the gap between pennants. A rope does the same with 0.08 m over the gap between its points. The preset's count is the least.
+- One rule fits lines of 3 to 130 m, sags of 0.5% to 6%, and gaps of 0.05 to 1 m. All rest in still air, most of them with one small step to spare.
+- A line takes at most 16 small steps, and hangs by at least 0.5% of its length. A tighter one hangs deeper than the page asks.
+
+Two other cures were tried. More rounds in each small step cost the same and failed at 60 m. A cord that its own pull makes stiffer shook more.
 
 ## Consequences
 

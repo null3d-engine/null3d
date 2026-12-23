@@ -90,6 +90,8 @@ pub const P_SCALLOPS: usize = 32;
 pub const P_MOST_AIR: usize = 33;
 /// The rounds in which a woven piece's threads settle in each small step.
 pub const P_ROUNDS: usize = 34;
+/// The fewest small steps in each step, for a piece that needs more than the preset gives.
+pub const P_STEPS: usize = 35;
 
 /// A solved point: its place and its velocity, counted from the slot's origin, and its place in the
 /// piece's own space two steps before the next answer's end.

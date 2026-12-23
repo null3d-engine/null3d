@@ -10,6 +10,7 @@ import {
 	cutSheet,
 	pointCount,
 	type Shape,
+	STUFFS,
 	shapeFloats,
 	sheetPegs,
 	vertexCount,
@@ -24,47 +25,23 @@ const square = (width: number, height: number): readonly [V3, V3, V3, V3] => [
 	[-width / 2, -height / 2, 0],
 ];
 const SHAPES: Record<string, Shape> = {
-	flag: cutFlag([1.8, 1.1], { mass: 0.12, stiffness: 0.3, ripple: 0.11 }, true),
+	flag: cutFlag([1.8, 1.1], STUFFS.flag, true),
 	awning: cutAwning(
 		{ width: 3, depth: 1.5, drop: 0.6, valance: 0.24, scallops: 9 },
-		{ mass: 0.3, stiffness: 0.7, ripple: 0.16 },
+		STUFFS.awning,
 		true,
 	),
-	sheet: cutSheet(
-		{ corners: square(1.3, 1.2), pins: 'top' },
-		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
-		true,
-	),
+	sheet: cutSheet({ corners: square(1.3, 1.2), pins: 'top' }, STUFFS.sheet, true),
 	bunting: cutBunting(
 		{ length: 8, rise: 0, sag: 0.4, radius: 0.006, pennants: 22, drop: 0.3 },
-		{ mass: 0.12, stiffness: 0.5, ripple: 0.12 },
+		STUFFS.bunting,
 	),
-	sail: cutSheet(
-		{ corners: square(5, 4), pins: 'corners' },
-		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
-		true,
-	),
-	curtain: cutSheet(
-		{ corners: square(2, 3), pins: 'topEdge' },
-		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
-		true,
-	),
-	blind: cutSheet(
-		{ corners: square(2, 3), pins: 'topBottom' },
-		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
-		true,
-	),
-	'small flag': cutFlag([0.15, 0.1], { mass: 0.12, stiffness: 0.3, ripple: 0.11 }, true),
-	handkerchief: cutSheet(
-		{ corners: square(0.2, 0.2), pins: 'top' },
-		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
-		true,
-	),
-	rope: cutRope(
-		{ length: 7, rise: 0, sag: 0.1, radius: 0.012, hangs: 0 },
-		{ mass: 0.2, stiffness: 0.3, ripple: 0 },
-		true,
-	),
+	sail: cutSheet({ corners: square(5, 4), pins: 'corners' }, STUFFS.sheet, true),
+	curtain: cutSheet({ corners: square(2, 3), pins: 'topEdge' }, STUFFS.sheet, true),
+	blind: cutSheet({ corners: square(2, 3), pins: 'topBottom' }, STUFFS.sheet, true),
+	'small flag': cutFlag([0.15, 0.1], STUFFS.flag, true),
+	handkerchief: cutSheet({ corners: square(0.2, 0.2), pins: 'top' }, STUFFS.sheet, true),
+	rope: cutRope({ length: 7, rise: 0, sag: 0.1, radius: 0.012, hangs: 0 }, STUFFS.rope, true),
 };
 
 interface Solver {
@@ -221,6 +198,11 @@ class Piece {
 		);
 	}
 
+	/** Sets the small steps of the preset. */
+	preset(substeps: number): void {
+		this.block[L.H_SUBSTEPS] = substeps;
+	}
+
 	/** Runs some steps. `lost` counts the steps that the page left out before them. */
 	run(from: number, steps: number, away: number, lost = 0): void {
 		const h = this.block;
@@ -356,6 +338,90 @@ test('a flag on a moving pole takes no blow from a frame that takes long', () =>
 	}
 });
 
+test('a line of pennants or a rope comes to rest in still air', () => {
+	const pennants = (length: number, sag: number, gap = 0.3) =>
+		cutBunting(
+			{ length, rise: 0, sag, radius: 0.006, pennants: Math.round(length / gap), drop: gap },
+			STUFFS.bunting,
+		);
+	const rope = (length: number, sag: number, hangs: number) =>
+		cutRope({ length, rise: 0, sag, radius: 0.012, hangs }, STUFFS.rope, true);
+	const lines: Record<string, Shape> = {
+		'8 m, no sag': pennants(8, 0),
+		'12 m': pennants(12, 0.72),
+		'20 m': pennants(20, 1.2),
+		'20 m, small pennants': pennants(20, 1.2, 0.15),
+		'30 m': pennants(30, 1.8),
+		'60 m': pennants(60, 3.6),
+		'a rope of 40 m, no sag': rope(40, 0, 0),
+		'a rope with 200 lanterns': rope(8, 0.48, 200),
+	};
+	for (const [name, shape] of Object.entries(lines))
+		for (const substeps of [4, 5]) {
+			const piece = new Piece(shape, 0);
+			piece.preset(substeps);
+			piece.run(0, 200, 5);
+			let fastest = 0;
+			let stretch = 0;
+			for (let step = 200; step < 260; step++) {
+				piece.run(step, 1, 5);
+				fastest = Math.max(fastest, piece.fastest());
+				stretch = Math.max(stretch, piece.stretch());
+			}
+			const what = `${name}, ${substeps} small steps: ${fastest.toFixed(3)} m/s, ${stretch.toFixed(3)}`;
+			expect([what, piece.solved, fastest < 0.05, stretch < 0.01]).toEqual([
+				what,
+				true,
+				true,
+				true,
+			]);
+		}
+});
+
+test('a line that asks for no sag hangs a little, and a slack one as it asks', () => {
+	const low = (length: number, sag: number) => {
+		const size = { length, rise: 0, sag, radius: 0.006, pennants: 27, drop: 0.3 };
+		const { rest, rope } = cutBunting(size, STUFFS.bunting);
+		return -Math.min(...Array.from({ length: rope }, (_, k) => rest[k * L.REST + 1] as number));
+	};
+	expect(low(8, 0)).toBeGreaterThan(0.02);
+	expect(low(8, 0)).toBeLessThan(0.05);
+	expect(low(8, 0.48)).toBeCloseTo(0.48, 2);
+});
+
+test('thin cloth, heavy cloth and small cloth hold their threads in a storm', () => {
+	const sheet = (side: number, pins: 'top' | 'corners' | 'topBottom', mass: number) =>
+		cutSheet({ corners: square(side, side), pins }, { ...STUFFS.sheet, mass }, true);
+	const flag = (mass: number) => cutFlag([1.5, 1], { ...STUFFS.flag, mass }, true);
+	const line = { length: 20, rise: 0, sag: 1.2, radius: 0.006, pennants: 67, drop: 0.3 };
+	const own = STUFFS.sheet.mass;
+	const pieces: Record<string, Shape> = {
+		'thin flag': flag(0.03),
+		'heavy flag': flag(0.45),
+		'thin laundry': sheet(1.3, 'top', 0.05),
+		'thin sail': sheet(4, 'corners', 0.05),
+		'small sail': sheet(1, 'corners', own),
+		'thin blind': sheet(2, 'topBottom', 0.05),
+		'small blind': sheet(0.5, 'topBottom', own),
+		'thin pennants': cutBunting(line, { ...STUFFS.bunting, mass: 0.03 }),
+		'heavy pennants': cutBunting(line, { ...STUFFS.bunting, mass: 0.5 }),
+	};
+	for (const [name, shape] of Object.entries(pieces)) {
+		const piece = new Piece(shape, 20);
+		const near = 5 * Math.min(1, shape.radius);
+		piece.run(0, 45, near);
+		const all: number[] = [];
+		for (let step = 45; step < 345; step++) {
+			piece.run(step, 1, near);
+			all.push(piece.stretch());
+		}
+		all.sort((a, b) => a - b);
+		const [middle, worst] = [all[150] as number, all[299] as number];
+		const what = `${name}: ${middle.toFixed(3)}, at worst ${worst.toFixed(3)}`;
+		expect([what, middle < 0.05, worst < 0.35]).toEqual([what, true, true]);
+	}
+});
+
 test('folds and pegs keep their proportion on small cloth', () => {
 	const depth = (shape: Shape) => {
 		let most = 0;
@@ -365,7 +431,7 @@ test('folds and pegs keep their proportion on small cloth', () => {
 	};
 	for (const side of [0.1, 0.2]) {
 		const size = { corners: square(side, side), pins: 'top' } as const;
-		const small = cutSheet(size, { mass: 0.36, stiffness: 0.3, ripple: 0.05 }, true);
+		const small = cutSheet(size, STUFFS.sheet, true);
 		expect(depth(small)).toBeLessThan(0.3 * side);
 		const pegs = sheetPegs(size.corners).positions;
 		const heights = Array.from(pegs).filter((_, k) => k % 3 === 1);

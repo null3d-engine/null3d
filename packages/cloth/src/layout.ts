@@ -59,6 +59,7 @@ export const P_EDGE_ROW = 31;
 export const P_SCALLOPS = 32;
 export const P_MOST_AIR = 33;
 export const P_ROUNDS = 34;
+export const P_STEPS = 35;
 
 export const POINT = 9;
 export const REST = 4;

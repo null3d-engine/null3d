@@ -284,7 +284,7 @@ fn run(room: &mut Room) {
                 let (head, tail) = moving.split_at_mut(state);
                 let points = &mut tail[..points];
                 let solids = &head[collider_at..][..colliders * COLLIDER];
-                let substeps = fixed[H_SUBSTEPS] as usize;
+                let substeps = fixed[H_SUBSTEPS].max(shape[P_STEPS]) as usize;
                 if shape[P_COLUMNS] > 0.0 {
                     grid.read(fixed, shape, points);
                     grid.step(fixed, shape, &before, &now, origin, &air, solids, substeps);
