@@ -19,8 +19,9 @@ export const CHECK_MAX_FPS = 60;
 export const CHECK_HOLD_SHARE = 0.9;
 /**
  * A lowering improves the frame rate meaningfully when the lowered preset reaches this share more
- * than the preset before it. A step that gains less is taken back, so a device that cannot gain
- * from a lighter preset keeps its picture.
+ * than the last preset that the steps kept. A step that gains less leads on to the next lighter
+ * preset, and the kept preset comes back where none gains, so a device that cannot gain from a
+ * lighter preset keeps its picture.
  */
 export const CHECK_GAIN_SHARE = 0.1;
 /**
@@ -288,8 +289,8 @@ export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean
 }
 
 /**
- * True when `next` reaches the share more than `previous` that makes a step down worth its picture
- * cost.
+ * True when `next` reaches the share more than `previous`, the last preset that the steps kept,
+ * that makes a step down worth its picture cost.
  */
 export function improved(previous: PresetCheckRound, next: PresetCheckRound): boolean {
 	return roundRate(next) >= roundRate(previous) * (1 + CHECK_GAIN_SHARE);

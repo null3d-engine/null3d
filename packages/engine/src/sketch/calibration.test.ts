@@ -104,6 +104,25 @@ test('a desktop that misses High steps down to the first preset that holds, and 
 	expect(back.host.preset).toBe('medium');
 });
 
+test('a step down that gains too little leads on to a lighter preset that gains, or back where none does', async () => {
+	// A large canvas: Medium gains under a tenth on High, and Low holds.
+	const on = await calibrate({ start: 'high', rates: { high: 18.5, medium: 20, low: 60 } });
+	expect(on.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(on.result).toMatchObject({ endedAt: 'low' });
+	expect(on.host.preset).toBe('low');
+	expect(on.host.backCalls).toEqual([]);
+	// No lighter preset gains a tenth on High, so High comes back.
+	const back = await calibrate({ start: 'high', rates: { high: 30, medium: 31, low: 32 } });
+	expect(back.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(back.result).toMatchObject({ endedAt: 'high' });
+	expect(back.host.backCalls).toEqual(['high']);
+	expect(back.host.preset).toBe('high');
+	// A lighter preset that holds without that gain gives the kept one back too.
+	const held = await calibrate({ start: 'high', rates: { high: 50, medium: 52, low: 54.5 } });
+	expect(held.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(held.result?.endedAt).toBe('high');
+});
+
 test('a desktop that holds High stays there, and tries no Ultra', async () => {
 	const { result, measured } = await calibrate({ start: 'high' });
 	expect(measured).toEqual(['high']);

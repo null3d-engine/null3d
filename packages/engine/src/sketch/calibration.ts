@@ -6,8 +6,9 @@
 // the device may run. The first preset that misses ends it, and the last one that held comes back.
 // A preset that misses gets a second measurement while time is left, so one hitch does not decide.
 // Where the device's own preset misses, it goes down instead, one preset at a time, until one holds
-// or Low is reached. A step that gains too little is taken back and ends the run there. A lost GPU
-// counts as a miss. A fixed time limits the whole run: shader builds and switches count, and time in the background does not. A heavier
+// or Low is reached. Each step must gain a tenth on the last preset that the steps kept: where
+// none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
+// whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. A run that ends with a preset still to
 // measure says that it is unfinished. The rules and the times live in quality/check.ts.
 
@@ -231,27 +232,36 @@ export async function calibratePreset(
 	if (found === 'stopped') return undefined;
 	if (found === 'untested') return at(first);
 	// A first preset that misses steps down, one preset at a time, until one holds or Low is
-	// reached. A step that gains too little is taken back, and the steps stop there.
+	// reached. Each step is judged against the last preset that the steps kept. A step that gains
+	// too little on it is kept only as a way down: a preset that holds without that gain, or a
+	// Low that misses without it, gives the kept preset back. So a device that gains nothing from
+	// lighter presets keeps its picture, and one whose gain comes from a later step still finds it.
 	let current = first;
 	let result = found;
+	let kept = first;
+	let keptRound = rounds.at(-1);
+	let keptLost = found === 'lost';
 	while (result !== 'holds') {
 		const lighter = lowered(current, 1);
-		const missed = rounds.at(-1);
-		if (lighter === current) return at(current);
+		if (lighter === current) return kept === current ? at(current) : back(kept, result);
 		const next = await change(lighter, at(lighter), 1);
 		if (next === 'stopped') return undefined;
 		// A lighter preset that never got its trial stays: the one before it is known to miss.
 		if (next === 'untested') await host.hold();
 		const measured = rounds.at(-1);
 		const gained =
-			result === 'lost' ||
+			keptLost ||
 			next === 'untested' ||
 			next === 'lost' ||
-			!missed ||
+			!keptRound ||
 			!measured ||
-			improved(missed, measured);
-		if (!gained) return back(current, next);
-		if (next !== 'misses') return at(lighter, next === 'untested' && result === 'misses');
+			improved(keptRound, measured);
+		if (gained) {
+			if (next !== 'misses') return at(lighter, next === 'untested' && result === 'misses');
+			kept = lighter;
+			keptRound = measured;
+			keptLost = false;
+		} else if (next === 'holds') return back(kept, next);
 		current = lighter;
 		result = next;
 	}
