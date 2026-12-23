@@ -9,7 +9,7 @@
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
-import { FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
+import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans } from './surfaces';
 
@@ -476,6 +476,7 @@ const WALL_SURFACE = {
 	cracks: 0.5,
 	ledges: 1,
 	seeps: 0.8,
+	damp: { share: 1, from: -1.5, to: CLOUD_TOP + 1 },
 } as const;
 
 /** Makes the cliff's walls under the land's rim. */
