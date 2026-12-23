@@ -344,8 +344,11 @@ test('a line of pennants or a rope comes to rest in still air', () => {
 			{ length, rise: 0, sag, radius: 0.006, pennants: Math.round(length / gap), drop: gap },
 			STUFFS.bunting,
 		);
-	const rope = (length: number, sag: number, hangs: number) =>
-		cutRope({ length, rise: 0, sag, radius: 0.012, hangs }, STUFFS.rope, true);
+	const rope = (length: number, sag: number, hangs: number, degrees = 0) => {
+		const slope = (degrees * Math.PI) / 180;
+		const [across, rise] = [length * Math.cos(slope), length * Math.sin(slope)];
+		return cutRope({ length: across, rise, sag, radius: 0.012, hangs }, STUFFS.rope, true);
+	};
 	const lines: Record<string, Shape> = {
 		'8 m, no sag': pennants(8, 0),
 		'12 m': pennants(12, 0.72),
@@ -355,15 +358,20 @@ test('a line of pennants or a rope comes to rest in still air', () => {
 		'60 m': pennants(60, 3.6),
 		'a rope of 40 m, no sag': rope(40, 0, 0),
 		'a rope with 200 lanterns': rope(8, 0.48, 200),
+		'a rope of 20 m with 200 lanterns, no sag': rope(20, 0, 200),
+		'a steep rope of 6 m, no sag': rope(6, 0, 0, 85),
+		'an upright rope of 6 m, no sag': rope(6, 0, 0, 90),
 	};
+	// A line that needs more small steps than a preset asks takes the same count on both.
 	for (const [name, shape] of Object.entries(lines))
-		for (const substeps of [4, 5]) {
+		for (const substeps of new Set([4, 5].map((least) => Math.max(least, shape.steps)))) {
 			const piece = new Piece(shape, 0);
 			piece.preset(substeps);
-			piece.run(0, 200, 5);
+			// A long rope bounces for some seconds before it hangs still.
+			piece.run(0, 600, 5);
 			let fastest = 0;
 			let stretch = 0;
-			for (let step = 200; step < 260; step++) {
+			for (let step = 600; step < 660; step++) {
 				piece.run(step, 1, 5);
 				fastest = Math.max(fastest, piece.fastest());
 				stretch = Math.max(stretch, piece.stretch());

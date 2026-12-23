@@ -65,7 +65,9 @@ The worst thread sits at a corner that carries the cloth.
 
 ## Look
 
-Solved cloth looks better than the bend: it folds, drapes over its pins and swings with its own weight. The bend is close enough at the distance where a preset uses it. Three things hide the switch. The shader takes its normal from the bent shape, a far sheet has the columns of a near one, and both know the sag between two pegs.
+Solved cloth looks better than the bend: it folds, drapes over its pins and swings with its own weight. The bend is close enough at the distance where a preset uses it.
+
+Three things hide the switch. The shader takes its normal from the bent shape. A far sheet has the columns of a near one. Both know the sag between two pegs.
 
 ## Decision
 
@@ -95,9 +97,15 @@ Above its limit a flag flies no harder, and only its ripples go faster. A real f
 
 A long line of pennants shook without end in still air. The pull in a line grows with its length squared over its sag. The short cord between two pennants then moves too far in one small step.
 
-- A line takes as many small steps as the root of that pull, times 0.3 m over the gap between pennants. A rope does the same with 0.08 m over the gap between its points. The preset's count is the least.
+- A line takes as many small steps as the root of that pull, times 0.3 m over the gap between pennants. A rope does the same with 0.1 m over the gap between its points. The preset's count is the least.
+- At 0.08 m a rope of 8 m with 200 lanterns and no sag still moved 0.26 cm in a frame. An 8 m rope with no sag now takes 5 small steps and not 4, and with 40 lanterns 8 and not 6.
 - One rule fits lines of 3 to 130 m, sags of 0.5% to 6%, and gaps of 0.05 to 1 m. All rest in still air, most of them with one small step to spare.
 - A line takes at most 16 small steps, and hangs by at least 0.5% of its length. A tighter one hangs deeper than the page asks.
+
+A tight rope that is steep, or that holds many lanterns, flew apart in still air. A straight chain between two pins has no single answer, so the solver divided by almost nothing. Each link of a cord now gives to its pull, as a real cord does:
+
+- A bare rope takes the speed of sound of nylon, 2,000 m/s, which sets how far a pull stretches it. A 60 m rope with no sag grows by 0.05%.
+- The cord of a line of pennants takes 16,000 m/s. The rope's value made lines of 40 m and more with no sag move by 1 cm in a frame.
 
 Two other cures were tried. More rounds in each small step cost the same and failed at 60 m. A cord that its own pull makes stiffer shook more.
 
