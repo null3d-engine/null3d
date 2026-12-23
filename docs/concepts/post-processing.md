@@ -166,7 +166,7 @@ post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 <summary>Technical details: how depth of field draws</summary>
 
 1. The setup step reads four pixels of the scene's color and depth for each texel of a target at half the render size. It finds each pixel's blur, and writes their color with the smallest blur. In-focus color counts less in the average, so sharp detail does not bleed into the blur.
-2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel. Both fields grow in as the blur does, so no line shows where a floor comes toward the camera.
+2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel. Both fields grow in as the blur does, so a floor that comes toward the camera blurs with no line across it.
 3. A small tent filter smooths the gather.
 4. The composite mixes the blur into each pixel of the scene's color at the render size. The pixel's own blur, read from the full-size depth, decides how much, and so does how much of it the near field covers.
 
