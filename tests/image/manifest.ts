@@ -353,6 +353,7 @@ function motionBlurTests(): ImageTest[] {
 		test('follow', '?blur&chase=50'),
 		test('rotor', '?blur&spin=80'),
 		test('jump', '?blur&jump'),
+		test('weapon', '?blur&weapon&shutter=2&max=0.2'),
 		test('inset', '?blur&pan&inset&shutter=2&max=0.2'),
 		{ ...test('behind', '?blur&shutter=2&max=0.2'), hold: 0.97 },
 		{ ...test('cut', '?blur&cut'), reference: 'motion-blur-still' },

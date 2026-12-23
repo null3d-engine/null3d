@@ -3,7 +3,7 @@
 // must be the settled picture of its shape. Publishes, for each shape, the most that a picture
 // differed from the settled one after it, in levels of a channel on average, and how many pictures
 // it read.
-import { createEngine } from '@null3d/engine';
+import { meanChange, startBlurPage } from './lib/motion-blur-page';
 import { run } from './lib/result';
 
 /** The canvas's CSS widths, in the order that the page sets them. */
@@ -15,37 +15,7 @@ const FRAMES = 20;
 const HEIGHT = 270;
 
 run('motion-blur-resize', async () => {
-	const canvas = document.querySelector('canvas');
-	if (!canvas) throw new Error('the page has no canvas');
-	const sketch = new URL('./sketches/motion-blur-sketch.ts', import.meta.url);
-	sketch.search = '?blur&still&shutter=4&max=0.2';
-	let settled = () => {};
-	const blurs = new Promise<void>((resolve) => {
-		settled = resolve;
-	});
-	const engine = await createEngine({
-		canvas,
-		sketch,
-		maxPixelRatio: 1,
-		onSketchMessage: (name) => {
-			if (name === 'settled') settled();
-		},
-	});
-	await engine.firstFrame;
-	await engine.presetChecked;
-	engine.postToSketch('blur');
-	await blurs;
-
-	const context = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-	if (!context) throw new Error('the browser has no 2D canvas');
-	const read = () => {
-		const { width, height } = canvas;
-		context.canvas.width = width;
-		context.canvas.height = height;
-		context.drawImage(canvas, 0, 0);
-		return context.getImageData(0, 0, width, height).data;
-	};
-	const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+	const { engine, canvas, frame, read } = await startBlurPage('?blur&still&shutter=4&max=0.2');
 	const shapes = WIDTHS.map((width) => ({ width, change: 0, pictures: 0 }));
 	for (let round = 0; round < ROUNDS; round++)
 		for (const shape of shapes) {
@@ -59,12 +29,8 @@ run('motion-blur-resize', async () => {
 				if (picture.some((value, at) => at % 4 !== 3 && value > 0)) pictures.push(picture);
 			}
 			const settledPicture = pictures[FRAMES - 1] ?? new Uint8ClampedArray();
-			for (const picture of pictures) {
-				let sum = 0;
-				for (let at = 0; at < picture.length; at++)
-					sum += Math.abs((picture[at] ?? 0) - (settledPicture[at] ?? 0));
-				shape.change = Math.max(shape.change, sum / picture.length);
-			}
+			for (const picture of pictures)
+				shape.change = Math.max(shape.change, meanChange(picture, settledPicture));
 			shape.pictures += pictures.length;
 		}
 	return { mode: engine.mode, tier: engine.capabilities.tier, shapes };

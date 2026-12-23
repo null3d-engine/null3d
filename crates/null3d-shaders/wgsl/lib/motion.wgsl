@@ -127,9 +127,15 @@ fn direction_of(clip: vec4f) -> vec3f {
     return vec3f(clip.x * motion_block.aspect, clip.y, clip.w);
 }
 
+/// The least distance from the camera, in meters, at which an origin's turn around it is judged as it
+/// is. Nearer, the turn counts as if the origin made the same move at this distance.
+const NEAREST_TURN: f32 = 1.0;
+
 /// True for an object that was put where it is and did not move there: its origin turned too far
 /// around the camera in one frame. An origin that the camera follows does not turn, however fast the
-/// two travel, and the hub of a wheel stays while its rim races.
+/// two travel, and the hub of a wheel stays while its rim races. The origin of a thing that the
+/// camera carries may lie at the eye, where the least sway turns it all the way around, so the move
+/// must also be a long one.
 fn jumped(found: Instance, before: Transform) -> bool {
     let limit = motion_block.jump_limit;
     if limit <= 0.0 {
@@ -139,7 +145,8 @@ fn jumped(found: Instance, before: Transform) -> bool {
     let last_origin = transform_point(before, vec3f(0.0));
     let now = direction_of(frame.view_proj * vec4f(origin, 1.0));
     let then = direction_of(motion_block.last_view_proj * vec4f(last_origin, 1.0));
-    return length(cross(now, then)) > limit * dot(now, then);
+    let turned = length(cross(now, then)) > limit * dot(now, then);
+    return turned && distance(now, then) > limit * NEAREST_TURN;
 }
 
 /// The places in the last frame of the point `now` of the instance `found`, relative to the camera,

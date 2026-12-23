@@ -8,6 +8,8 @@
 // ?cut the camera, each from far away, so neither may leave a streak; ?nudge moves the camera by a
 // step too small to tell from a move, and calls post.cut(). ?swap draws the held frame with another
 // camera a short step from the first. ?taa turns temporal anti-aliasing on.
+// ?weapon holds a striped bar in front of a camera that slides from side to side. The bar's origin is
+// at the camera's eye and sways through it by a hair, as a first-person weapon's does.
 // ?inset draws a second, still camera into a corner of the canvas. ?scale= draws at that render scale, with a range that reaches down to 0.5. With ?fixed the range
 // holds that scale alone, the governor is off and the motion repeats for ever, for timing.
 //
@@ -28,6 +30,34 @@ const FIXED = on('fixed');
 const SPEED = number('chase') || 14;
 const FOLLOW_Z = number('chase') ? 3.4 : 7;
 const SPIN = number('spin') || 16;
+/** The striped bar's distance ahead of its origin, and its sway in meters and radians per second. */
+const [WEAPON_AHEAD, SWAY, SWAY_RATE] = [0.6, 0.0002, 24];
+
+/** Every second upright stripe of the bar, from stripe `first` on, ahead of the origin. */
+function stripes(first = 0) {
+	const [width, low, high] = [0.04, -0.2, -0.06];
+	const positions = [];
+	const normals = [];
+	const indices = [];
+	for (let k = first; k < 8; k += 2) {
+		const left = (k - 4) * width;
+		const base = positions.length / 3;
+		for (const [x, y] of [
+			[left, low],
+			[left + width, low],
+			[left + width, high],
+			[left, high],
+		])
+			positions.push(x ?? 0, y ?? 0, -WEAPON_AHEAD);
+		normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1);
+		indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+	}
+	return {
+		positions: new Float32Array(positions),
+		normals: new Float32Array(normals),
+		indices: new Uint16Array(indices),
+	};
+}
 
 export default defineSketch(({ scene, materials, geometry, post, quality, time, page }) => {
 	const camera = scene.createPerspectiveCamera({
@@ -96,6 +126,12 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 	});
 	if (on('spin')) bar.setPosition(1.5, 2, 0);
 	else bar.setPosition(2.9, 1.7, 0);
+	// Two combs of stripes, one of each color, which fill each other's gaps.
+	const weapon = !on('weapon')
+		? []
+		: [pale, paint('#a8322a')].map((material, k) =>
+				scene.createMesh({ mesh: geometry.fromArrays(stripes(k)), material }),
+			);
 
 	const blur = { shutter: number('shutter', 0.5), maxBlur: number('max', 0.05) };
 	if (on('blur')) post.set({ motionBlur: blur });
@@ -131,6 +167,15 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 			if (on('chase')) {
 				camera.setPosition(SPEED * t, 1.6, FOLLOW_Z);
 				camera.lookAt(SPEED * t, 1.4, 0);
+			}
+			if (on('weapon')) {
+				// The camera passes the middle at full speed in the held frame, and the sway passes the eye
+				// halfway between that frame and the one before it.
+				const x = 1.5 * Math.sin(4 * (time.now - 1));
+				const sway = SWAY * Math.sin(SWAY_RATE * (time.now - 1 + 1 / 120));
+				camera.setPosition(x, 1.6, 7);
+				camera.lookAt(x, 1.6, 0);
+				for (const comb of weapon) comb.setPosition(x + sway, 1.6, 7);
 			}
 			if (on('cut')) {
 				camera.setPosition(held ? 0 : 6, 1.6, held ? 7 : 3);
