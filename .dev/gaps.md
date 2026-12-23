@@ -45,6 +45,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
 - No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
 - Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.
+- Depth of field draws a thin dark edge beside a blurred object in front, up to 26% darker on single pixels in a 480 x 270 image. The gather reads its taps filtered, and a tap between a sharp and a blurred texel mixes their colors and their blur sizes apart. Two cures are ruled out. Reading single texels cuts the error to 5%, but gives small highlights uneven shapes. Reading and weighing four texels for each tap costs about four times the reads. docs/concepts/post-processing.md. No workaround.
 - glTF points and lines: the loader leaves them out, and development builds warn. docs/guides/assets-pipeline.md. Read a PLY point cloud's positions and colors in code and pass them to `scene.createPoints`.
 
 ## Gaps in the skills
