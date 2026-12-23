@@ -133,6 +133,19 @@ From these parts follows how long a settled scene calibrates, with the time of a
 
 The reading of the display, 1.2 s at most where the setup was too short for it, counts too.
 
+These runs measured Creek on an Apple M3 Max in Chrome 156, at the head of this change. Each run was a first run with fresh shaders, and the job queue held the machine quiet:
+
+| Canvas | GPU path | Runs | Preset | Time used of 6 s | Rounds |
+| --- | --- | --- | --- | --- | --- |
+| Desktop, 1440 by 900 at a pixel ratio of 2 | WebGPU | 5 | Low, 5 of 5 | 5.45 to 5.67 s | High 16 to 20 fps twice, Medium 20 to 22, Low 60 |
+| Desktop, 1440 by 900 at a pixel ratio of 2 | WebGL2 | 5 | Low, 5 of 5 | 4.1 to 4.3 s | Medium 13 to 14 twice, Low 51 to 52 |
+| Desktop, 1280 by 720 at a pixel ratio of 1 | WebGPU | 5 | Low, 5 of 5 | 5.1 to 5.2 s | High 29 to 36 twice, Medium 34 to 36, Low 60 |
+| Desktop, 1280 by 720 at a pixel ratio of 1 | WebGL2 | 5 | Low, 5 of 5 | 3.9 to 4.0 s | Medium 20 to 22 twice, Low 60 |
+| Phone near the line, 500 by 1110 at 2 | WebGPU | 10 | Medium, 10 of 10 | 5.1 to 6.0 s | Low 52 to 55, Medium 51 to 59, High 45 to 49 |
+| Phone near the line, 360 by 780 at 1 | WebGL2 | 10 | Low, 10 of 10 | 4.7 to 4.9 s | Low 60, Medium 47 to 51 |
+
+No run was unfinished, and no switch built a pipeline, since the load builds the presets on both sides of the start. A step down still takes 0.2 to 0.4 s at the large canvas, for its targets. On WebGL2 the switch to Medium at the near-line size takes 1.1 s, while about 139 programs of the level-of-detail fade compile in the background.
+
 | Calibrating again | Value | Why |
 | --- | --- | --- |
 | Headroom that marks a result | 30 s | The governor's trial of a step up, which covers the heat that slowed an iPad 9 to 15 s after a step |
