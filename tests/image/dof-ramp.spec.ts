@@ -3,7 +3,8 @@
 // little, would draw a line straight across the image. The first test reads the light of each row
 // of a plain ground, which a blur must leave alone. The second reads how much of a striped ground's
 // detail each row keeps, which must start to fall softly. The third reads the light of small bright
-// lamps, which a blur spreads and neither adds to nor takes away.
+// lamps, which a blur spreads and neither adds to nor takes away. The last pulls the focus slowly
+// across a wall behind a blurred post, whose soft edge must follow in steps too small to see.
 import { expect, type Page, test } from '@playwright/test';
 
 const SKETCH = '/tests/pages/sketches/dof-ramp-sketch.ts';
@@ -17,7 +18,7 @@ const LIGHT = 0.02;
  * the blur draws a thin dark edge.
  */
 const PIXEL_GAIN = 0.06;
-const PIXEL_LOSS = 0.3;
+const PIXEL_LOSS = 0.08;
 /** The rows where the near blur starts, and the most of its detail that the ground loses over them. */
 const SOFT_ROWS = 8;
 const SOFT_LOSS = 0.11;
@@ -32,6 +33,13 @@ const LAMPS = {
 	compat: { light: 0.15, shimmer: 0.08 },
 	webgl2: { light: 0.05, shimmer: 0.02 },
 } as const;
+
+/** The focus distances of the pull, in meters, a centimeter apart up to the wall's 8 m and past it. */
+const PULL = Array.from({ length: 13 }, (_, k) => (7.9 + 0.01 * k).toFixed(2));
+/** The posts of the pull, darker and brighter than the wall, and as bright as it. */
+const POSTS = ['101010', 'f0f0f0', '808080'];
+/** The most that a column's light may change in one step of the pull, as a share of the brightest. */
+const PULL_STEP = 0.02;
 
 interface Frame {
 	width: number;
@@ -140,5 +148,38 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 		);
 		for (const share of shares) expect(Math.abs(share - 1)).toBeLessThan(LAMPS[gpu].light);
 		expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(LAMPS[gpu].shimmer);
+	});
+
+	test(`a slow focus pull moves the edge of a blurred post softly on ${gpu}`, async ({ page }) => {
+		test.setTimeout(1_200_000);
+		const columnsOf = ({ width, height, light }: Frame) =>
+			Array.from({ length: width }, (_, x) => {
+				let sum = 0;
+				for (let y = 0; y < height; y++) sum += light[y * width + x] as number;
+				return sum / height;
+			});
+		for (const post of POSTS) {
+			let before: number[] | undefined;
+			const steps: number[] = [];
+			let least = 1;
+			for (const focus of PULL) {
+				const columns = columnsOf(await draw(page, gpu, `dof&wall=${post}&focus=${focus}`));
+				// The image's first column lies far from the post, so it holds the wall's own light.
+				const wall = columns[0] as number;
+				least = Math.min(least, ...columns.map((light) => light / wall));
+				if (before)
+					steps.push(
+						Math.max(...columns.map((light, x) => Math.abs(light - (before?.[x] ?? 0)))) /
+							Math.max(...columns),
+					);
+				before = columns;
+			}
+			console.log(
+				`dof-ramp: ${gpu}: post ${post}: a step of the pull changes a column by ${steps.map((step) => (100 * step).toFixed(1)).join(', ')}%, and the darkest column keeps ${(100 * least).toFixed(1)}%`,
+			);
+			expect(Math.max(...steps)).toBeLessThan(PULL_STEP);
+			// A post of the wall's own light leaves no edge at all.
+			if (post === '808080') expect(1 - least).toBeLessThan(PIXEL_LOSS);
+		}
 	});
 }
