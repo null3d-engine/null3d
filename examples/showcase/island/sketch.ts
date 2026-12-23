@@ -281,7 +281,7 @@ export const SHOTS: readonly Shot[] = [
  * night: the day's warm light lifts the shadows' undersides, and the night's keeps a faint, cool
  * glow so nothing reads as black.
  */
-const AMBIENT_DAY = { sky: '#b9a890', ground: '#c2965c', intensity: 0.35 } as const;
+const AMBIENT_DAY = { sky: '#b9a890', ground: '#c2965c', intensity: 0.2 } as const;
 const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.06 } as const;
 
 /**
@@ -451,7 +451,7 @@ export default defineSketch(
 			studioFog: 0.00006,
 			backgroundFog: Number(params.get('background-fog') ?? 1),
 			exposureScale: 5,
-			environmentScale: 1.3,
+			environmentScale: 1,
 			sunScale: 1.2,
 			aerialPerspective: 1.5,
 			cloudCoverage: 0.3,

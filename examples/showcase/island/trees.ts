@@ -419,6 +419,8 @@ const SWAY: Record<PlantKind, SwayLook> = {
 
 /** The old trees' size for each unit of the plan's scale, which gives them a square's height. */
 const OLD_TREE_SIZE = 1.28;
+/** How far from the square's middle the old trees stand, in meters. */
+const OLD_TREE_REACH = 45;
 /** How far the soil of a bed lies over the paving that the plan stands its trees on, in meters. */
 const BED_SOIL = 0.5;
 /** How the old trees' wood and leaves move, and the light that comes through their leaves. */
@@ -429,13 +431,17 @@ const OLD_TREE = {
 		stiffness: 2.4,
 		rustle: 0.018,
 		perSize: true,
-		translucency: { share: 0.4, color: [0.42, 0.62, 0.12] },
+		translucency: { share: 0.22, color: [0.34, 0.42, 0.16] },
 	},
 } as const satisfies Record<string, SwayLook>;
 
-/** Whether a tree of the plan stands in the square, whose beds hold old trees of their own. */
-const inSquare = ({ x, z }: TreeSpot): boolean =>
+/** Whether a tree stands in one of the square's beds, over the paving. */
+const inBed = ({ x, z }: TreeSpot): boolean =>
 	Math.abs(x - SQUARE.x) < SQUARE.hx && Math.abs(z - SQUARE.z) < SQUARE.hz;
+
+/** Whether a tree of the plan stands in the square or beside it, where the old trees grow. */
+const inSquare = ({ x, z }: TreeSpot): boolean =>
+	Math.hypot(x - SQUARE.x, z - SQUARE.z) < OLD_TREE_REACH;
 
 /** A cypress's foliage: upward sprays of darker and paler green, near white, which its colors tint. */
 function spireMap({ textures }: SketchContext) {
@@ -746,7 +752,7 @@ export async function createTrees(
 			.filter((spot) => spot.kind === OAK && inSquare(spot))
 			.map((spot) => ({
 				...spot,
-				y: spot.y + BED_SOIL,
+				y: spot.y + (inBed(spot) ? BED_SOIL : 0),
 				yaw: spot.turn,
 				size: spot.scale * OLD_TREE_SIZE,
 			}));

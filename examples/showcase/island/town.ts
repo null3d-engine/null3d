@@ -1693,7 +1693,7 @@ function createSquare(
 		'cobble',
 		{
 			vertexColors: false,
-			color: '#a09786',
+			color: '#7d7a73',
 			unwrapped: FAN_PERIOD,
 			drift: 0.9,
 			hue: 0.8,
@@ -3901,7 +3901,7 @@ interface KitLandmarks {
 
 /**
  * The material of each landmark part that a scanned surface draws, by the part's name. The glazed
- * dome and the glass keep their file's own.
+ * dome and the lamp room keep their file's own.
  */
 function landmarkSurfaces(
 	ctx: SketchContext,
@@ -3911,23 +3911,38 @@ function landmarkSurfaces(
 	// The drum, the apse and the lighthouse are round, so their stone lies by the mesh's own
 	// coordinates, whose unit covers a little over a meter.
 	const dressed = townSurface(ctx, scans, 'limestone', {
-		color: '#cdbfa6',
+		color: '#cfc4b0',
 		hue: 0.6,
 		drift: 0.5,
 		unwrapped: 1.3,
 	});
 	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
 	const walls = townSurface(ctx, scans, 'plaster', {
-		color: '#dcd6cb',
+		color: '#cfc8bb',
 		foot: WALL_TILE,
 		stains: 1,
+		// The cornices of the aisles, the nave, the tower's middle and its top.
+		ledges: [6.1, 10.6, 15.9, 21.5],
 		relief: 1.4,
 		drift: 0.35,
 	});
 	const keep = townSurface(ctx, scans, 'rubble', { ...WALL_STONE, color: '#c9b48f' });
+	// Blue glazed tiles, whose gloss gives the dome its sharp sun.
+	const dome = townSurface(ctx, scans, 'tile', {
+		vertexColors: false,
+		color: '#143a80',
+		hue: 0,
+		drift: 0.35,
+		relief: 1.3,
+		roughness: 0.42,
+		tile: 1.9,
+		unwrapped: 1,
+	});
 	return (part) => {
 		if (part === 'keep-stone') return keep;
+		if (part.endsWith('-glass') && part !== 'lighthouse-glass') return houses.glass;
 		if (part === 'lighthouse-walls') return shaft;
+		if (part === 'church-dome') return dome;
 		if (part.endsWith('-stone')) return dressed;
 		if (part.endsWith('-walls')) return walls;
 		if (part.endsWith('-roof')) return houses.roof;

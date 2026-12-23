@@ -251,11 +251,6 @@ def _unit(v):
     return (v[0] / length, v[1] / length, v[2] / length)
 
 
-def _sstep(a, b, x):
-    t = min(1.0, max(0.0, (x - a) / (b - a)))
-    return t * t * (3 - 2 * t)
-
-
 class Geo:
     """Faces of one material, in the scene's coordinates, drawn into a Builder in Blender's axes."""
 
@@ -277,6 +272,7 @@ class Geo:
         n = normal or _unit(turned)
         if normal and _dot(turned, normal) < 0:
             points = tuple(reversed(points))
+            uvs = uvs and tuple(reversed(uvs))
         if abs(n[0]) >= abs(n[1]) and abs(n[0]) >= abs(n[2]):
             u_axis, v_axis = (0, 0, 1), (0, 1, 0)
         elif abs(n[1]) >= abs(n[2]):
@@ -286,11 +282,7 @@ class Geo:
         ids = []
         for k, p in enumerate(points):
             uv = uvs[k] if uvs is not None else (_dot(p, u_axis) / tile, _dot(p, v_axis) / tile)
-            if abs(n[1]) > 0.7:
-                shade = 1.0 if n[1] > 0 else 0.5
-            else:
-                shade = 0.70 + 0.30 * _sstep(0.0, 5.5, p[1])
-            ids.append(self.vertex(p, uv, tuple(c * shade for c in color), n))
+            ids.append(self.vertex(p, uv, color, n))
         self.builder.face(*ids)
 
     def box(self, x0, y0, z0, x1, y1, z1, color, tile=1.5, top=True, bottom=False):
@@ -322,8 +314,7 @@ class Geo:
                 for point in quad:
                     a = math.tau * j / sides
                     uv = (a * rings[i][1] / tile, point[1] / tile)
-                    shade = 0.70 + 0.30 * _sstep(0.0, 5.5, point[1])
-                    ids.append(self.vertex(point, uv, tuple(c * shade for c in color),
+                    ids.append(self.vertex(point, uv, color,
                                            _unit((math.sin(a), slope, math.cos(a)))))
                 self.builder.face(*ids)
         if cap_top:
@@ -397,8 +388,13 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
     w = wall_at(origin[0], origin[1], origin[2], normal[0], normal[1])
     full = (normal[0], 0.0, normal[1])
     [hw, hh] = [width / 2, height / 2]
+    # The pane's texture coordinates run from 0 to 1 over it, and the whole number that they add
+    # across it names the window, so a shader can tell one from the next.
+    model.windows = getattr(model, 'windows', 0) + 1
+    number = model.windows % 16
     glass.face(
-        [w(-hw, -hh, 0.02), w(hw, -hh, 0.02), w(hw, hh, 0.02), w(-hw, hh, 0.02)], DARK, 1.0, full
+        [w(-hw, -hh, 0.02), w(hw, -hh, 0.02), w(hw, hh, 0.02), w(-hw, hh, 0.02)], DARK, 1.0, full,
+        uvs=[(number + 0.01, 0), (number + 0.99, 0), (number + 0.99, 1), (number + 0.01, 1)],
     )
     if mid:
         # The deep surround stands proud of the wall, so the pane lies behind its face.
@@ -408,8 +404,14 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
         wall_box(trim, w, -hw - 0.12, hw + 0.12, hh, hh + 0.12, 0, depth + 0.03, PALE)
         if fine:
             wall_box(trim, w, -hw - 0.16, hw + 0.16, -hh - 0.12, -hh, 0, depth + 0.08, PALE)
-            wall_box(paint, w, -0.025, 0.025, -hh, hh, 0, 0.06, PALE)
-            wall_box(paint, w, -hw, hw, 0.1, 0.14, 0, 0.06, PALE)
+            # The sash: a frame around the pane, the two leaves' meeting stiles and their glazing bars.
+            wall_box(paint, w, -hw, -hw + 0.06, -hh, hh, 0, 0.075, PALE)
+            wall_box(paint, w, hw - 0.06, hw, -hh, hh, 0, 0.075, PALE)
+            wall_box(paint, w, -hw + 0.06, hw - 0.06, hh - 0.06, hh, 0, 0.075, PALE)
+            wall_box(paint, w, -hw + 0.06, hw - 0.06, -hh, -hh + 0.08, 0, 0.075, PALE)
+            wall_box(paint, w, -0.045, 0.045, -hh + 0.08, hh - 0.06, 0, 0.085, PALE)
+            for y in (-hh + height / 3, -hh + 2 * height / 3):
+                wall_box(paint, w, -hw + 0.06, hw - 0.06, y - 0.014, y + 0.014, 0, 0.055, PALE)
     if not shutters:
         return
     for side in (-1, 1):
@@ -417,15 +419,24 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
         [a0, a1] = (s0, s1) if side > 0 else (s1, s0)
         if fine:
             # Each shutter folds back flat, with a frame and louvres that catch the light in rows.
-            wall_box(paint, w, a0, a1, -hh, hh, 0, 0.045, shutter)
-            slats = max(3, int(height / 0.26))
-            for k in range(slats):
-                y = -hh + 0.04 + (k * (height - 0.08)) / slats
-                paint.face(
-                    [w(a0 + 0.03, y, 0.075), w(a1 - 0.03, y, 0.075),
-                     w(a1 - 0.03, y + 0.065, 0.048), w(a0 + 0.03, y + 0.065, 0.048)],
-                    tuple(c * 1.35 for c in shutter), 1.0, full,
-                )
+            rail = 0.055
+            paint.face([w(a0, -hh, 0.03), w(a1, -hh, 0.03), w(a1, hh, 0.03), w(a0, hh, 0.03)],
+                       tuple(c * 0.6 for c in shutter), 1.0, full)
+            for [b0, b1, y0, y1] in (
+                (a0, a0 + rail, -hh, hh), (a1 - rail, a1, -hh, hh), (a0 + rail, a1 - rail, hh - rail, hh),
+                (a0 + rail, a1 - rail, -hh, -hh + rail), (a0 + rail, a1 - rail, -rail / 2, rail / 2),
+            ):
+                wall_box(paint, w, b0, b1, y0, y1, 0, 0.075, shutter)
+            for [y0, y1] in ((-hh + rail, -rail / 2), (rail / 2, hh - rail)):
+                slats = max(3, round((y1 - y0) / 0.075))
+                step = (y1 - y0) / slats
+                for k in range(slats):
+                    y = y0 + k * step
+                    paint.face(
+                        [w(a0 + rail, y, 0.068), w(a1 - rail, y, 0.068),
+                         w(a1 - rail, y + step * 0.95, 0.036), w(a0 + rail, y + step * 0.95, 0.036)],
+                        shutter, 1.0, None,
+                    )
         else:
             paint.face(
                 [w(a0, -hh, 0.05), w(a1, -hh, 0.05), w(a1, hh, 0.05), w(a0, hh, 0.05)],

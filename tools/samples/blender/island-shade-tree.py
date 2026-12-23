@@ -10,7 +10,7 @@
 # file. The raw folder holds the scan's 1K glTF files in a folder named by its Poly Haven id.
 #
 # It writes `shade-tree.glb` with three parts, `shade-tree-trunk`, `shade-tree-limbs` and
-# `shade-tree-leaves`, each with two lower levels. The second texture coordinates hold the sway.
+# `shade-tree-leaves`, with lower levels of each. The second texture coordinates hold the sway.
 
 import math
 import os
@@ -31,15 +31,15 @@ SCAN = 'island_tree_01'
 SEED = 7411
 # The triangles of the trunk and of the limbs at each level.
 TRUNK = (15000, 4500, 900)
-LIMBS = (12000, 3600, 700)
+LIMBS = (12000, 5300)
 # A card's side, in meters, and the side of the cells that spread the cards over the crown.
-CARD = 0.95
-CELL = 0.34
+CARD = 0.72
+CELL = 0.235
 # Each level's share of the cards, and how much larger its cards grow to fill the crown.
-CARDS = ((1.0, 1.0), (0.45, 1.35), (0.18, 1.95))
+CARDS = ((1.0, 1.0), (0.42, 1.45), (0.16, 2.3))
 LEAF_ERRORS = (0.03, 0.09)
 # The atlas's side, in texels. It holds four sprays.
-ATLAS = 1024
+ATLAS = 2048
 
 
 def positions(mesh):
@@ -210,6 +210,17 @@ def sprays(tree, slots, centers, radius):
     return atlases[False], atlases[True]
 
 
+def olive(pixels):
+    """The scan's yellow green turned toward the gray green of an olive's leaves, in linear light."""
+    srgb = pixels[..., :3]
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    light = linear @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    toned = 0.3 * linear + 0.7 * light[..., None] * np.array([0.84, 1.04, 0.66], np.float32)
+    out = pixels.copy()
+    out[..., :3] = np.where(toned <= 0.0031308, toned * 12.92, 1.055 * np.maximum(toned, 1e-6) ** (1 / 2.4) - 0.055)
+    return out
+
+
 def atlas_image(name, pixels, data):
     made = bpy.data.images.new(name, ATLAS, ATLAS, alpha=True)
     made.colorspace_settings.name = 'Non-Color' if data else 'sRGB'
@@ -242,7 +253,7 @@ def leaves(places, share, grow, mat, name, top, reach, seed):
         out = p - heart
         rim = out.length / spread
         out = out.normalized() if out.length > 1e-3 else Vector((0, 0, 1))
-        facing = (out * 0.6 + Vector((0, 0, 0.45)) + Vector(rng.normal(0, 0.45, 3))).normalized()
+        facing = (out + Vector((0, 0, 0.12)) + Vector(rng.normal(0, 0.3, 3))).normalized()
         along = Vector(rng.normal(0, 1, 3)) + out * 0.8
         along = (along - facing * along.dot(facing)).normalized()
         size = CARD * grow * (0.8 + 0.4 * rng.random())
@@ -250,8 +261,10 @@ def leaves(places, share, grow, mat, name, top, reach, seed):
         u, v = (cell % 2) * 0.5, (cell // 2) * 0.5
         # Young leaves at the rim are lighter and yellower than the old ones inside.
         young = rim * rng.random()
-        light = 0.82 + 0.26 * rng.random()
-        color = (light * (0.86 + 0.32 * young), light * (0.95 + 0.12 * young), light * (0.95 - 0.3 * young))
+        light = 0.5 + 0.22 * rng.random()
+        # A share of the sprays shows its leaves' pale undersides.
+        silver = 0.35 if rng.random() < 0.22 else 0.0
+        color = (light * (0.85 + 0.2 * young + silver), light * (0.97 + 0.08 * young + silver), light * (1.0 - 0.2 * young + silver * 1.4))
         card(b, p - along * size * 0.5, along, facing, size, (u, v, u + 0.5, v + 0.5), color, heart,
              sway_of(place, top, reach), fold=0.14, bend=0.6)
     return b.build(name, mat)
@@ -285,7 +298,7 @@ def main():
         near = [int((np.linalg.norm(points[::7] - p, axis=1) < CARD / 2).sum()) for p in rim]
         centers.append(rim[int(np.argmax(near))])
     color, facing = sprays(tree, (leaf_slot, twig_slot), centers, CARD / 2)
-    leaf_mat = material('shade-tree-leaves', atlas_image('shade-tree-leaves-color', color, False),
+    leaf_mat = material('shade-tree-leaves', atlas_image('shade-tree-leaves-color', olive(color), False),
                         atlas_image('shade-tree-leaves-normal', facing, True), cutout=True, roughness=0.62)
 
     everything, levels = [], {'shade-tree-leaves': LEAF_ERRORS}

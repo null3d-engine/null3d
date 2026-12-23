@@ -74,6 +74,8 @@ struct Uniforms {
     // How stained the wall is, and how much plaster has come off its rubble, each from 0 to 1.
     stains: f32,
     bare: f32,
+    // The heights of the wall's ledges, in meters over its foot, from which the rain's streaks run.
+    ledges: vec4f,
     // 1 lays the scan by the mesh's own texture coordinates, for a curved surface.
     unwrapped: f32,
     // How wet the surface is, from 0 to 1.
@@ -89,8 +91,6 @@ const RUBBLE_REPEATS: f32 = 0.5;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
-/// The height of a floor, whose ledge holds the rain back from the wall under it.
-const FLOOR: f32 = 3.05;
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -145,16 +145,25 @@ fn surface(input: SurfaceInput) -> Surface {
         let reach = 0.35 + 0.75 * value2(vec2f(side * 0.55, p.y * 0.2)) + 0.25 * value2(vec2f(side * 3.1, p.y * 2.0));
         let damp = 1.0 - smoothstep(0.1 * reach, reach, height);
         color *= mix(vec3f(1.0), vec3f(0.66, 0.59, 0.48), damp * material.stains);
-        // Rain carries dust down the wall in threads of many widths, under each ledge and sill and
-        // from the wall's top, and leaves whole stretches gray where it runs often.
-        let under = fract(height / FLOOR) * FLOOR;
-        let ledge = smoothstep(FLOOR - 2.2, FLOOR - 0.05, under);
-        let sill = smoothstep(0.0, 0.9, under) * (1.0 - smoothstep(0.88, 0.95, under));
-        let fall = vec2f(side, height * 0.05);
-        let thread = 0.5 * value2(fall * vec2f(3.1, 1.0)) + 0.3 * value2(fall * vec2f(11.0, 2.0) + 7.0) + 0.2 * value2(fall * vec2f(37.0, 5.0) + 3.0);
-        let often = smoothstep(0.3, 0.75, value2(vec2f(side * 0.45 + 9.0, height * 0.16)));
-        let streak = smoothstep(0.42, 0.72, thread) * (0.25 + 0.75 * max(ledge, 0.7 * sill)) * (0.3 + 0.7 * often);
-        color *= mix(vec3f(1.0), vec3f(0.62, 0.58, 0.5), streak * material.stains);
+        // Rain runs off each ledge and drags its dust down the wall. Every thread has a length, a
+        // width and a strength of its own, and wanders a little as it falls.
+        var drop = 1e3;
+        for (var k = 0; k < 4; k++) {
+            let below = material.ledges[k] - height;
+            drop = select(drop, min(drop, below), below > 0.0);
+        }
+        if (drop < 6.0) {
+            let lane = side + 0.05 * (value2(vec2f(side * 2.0, height * 1.7)) - 0.5);
+            let broad = value2(vec2f(lane * 1.3 + 9.0, 3.0));
+            let fine = 0.45 * value2(vec2f(lane * 5.3, 1.0)) + 0.33 * value2(vec2f(lane * 17.0, 7.0)) + 0.22 * value2(vec2f(lane * 47.0, 13.0));
+            let length = 0.25 + 3.6 * broad * broad * (0.35 + fine);
+            let fade = 1.0 - smoothstep(0.0, length, drop);
+            let streak = fade * smoothstep(0.34, 0.74, fine + 0.22 * (broad - 0.5)) * (0.35 + 0.65 * broad);
+            color *= mix(vec3f(1.0), vec3f(0.5, 0.46, 0.39), streak * material.stains);
+            // A line of soot and lichen gathers in the shelter right under the ledge.
+            let shelter = (1.0 - smoothstep(0.0, 0.1 + 0.16 * fine, drop));
+            color *= mix(vec3f(1.0), vec3f(0.6, 0.57, 0.5), shelter * 0.7 * material.stains);
+        }
         // The lime itself weathers unevenly over a hand's breadth and over a meter.
         let lime = value3(p * 2.3 + 17.0) * 0.6 + value3(p * 7.9) * 0.4;
         color *= 1.0 - 0.16 * material.stains * smoothstep(0.35, 0.8, lime);
@@ -206,6 +215,8 @@ export interface TownSurface {
 	readonly foot?: number;
 	/** How stained the wall is, from 0 to 1. It needs `foot`. */
 	readonly stains?: number;
+	/** The heights of the wall's ledges over its foot, in meters, from which its streaks run. */
+	readonly ledges?: readonly [number, number, number, number];
 	/** How much plaster has come off the wall's rubble, from 0 to 1. It needs `foot`. */
 	readonly bare?: number;
 	/** The meters that one unit of the mesh's texture coordinates covers, for a curved surface. */
@@ -231,6 +242,7 @@ export function townSurface(
 		foot = 0,
 		stains = 0,
 		bare = 0,
+		ledges = [0, 0, 0, 0],
 		unwrapped = 0,
 		wet = 0,
 		roughness = 1,
@@ -251,9 +263,71 @@ export function townSurface(
 			foot,
 			stains,
 			bare,
+			ledges,
 			unwrapped,
 			wet,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
+}
+
+const WINDOW_GLASS = /* wgsl */ `
+#import null3d::noise::{value2, value3}
+
+/// The meters that a window covers, across and up, near enough to place what stands behind it.
+const PANE: vec2f = vec2f(1.0, 1.6);
+/// How far behind the glass the curtain hangs and the room ends, in meters.
+const CURTAIN_DEPTH: f32 = 0.16;
+const ROOM_DEPTH: f32 = 3.2;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let n = normalize(input.normal);
+    // The whole number tells one window from the next, and the place of the house one house from the
+    // next.
+    let number = floor(input.uv.x);
+    let house = floor(input.worldPosition.xz * 0.12);
+    let own = value2(vec2f(number * 7.31 + house.x * 3.17 + 0.5, house.y * 5.71 + number * 1.93));
+    let other = fract(own * 57.0 + number * 0.37);
+    let at = vec2f(fract(input.uv.x), 1.0 - input.uv.y);
+
+    // The eye's ray goes on through the glass, to the curtain and to the room's back wall.
+    let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
+    let up = cross(n, along);
+    let ray = -input.viewDirection;
+    let ahead = max(dot(ray, -n), 0.12);
+    let slide = vec2f(dot(ray, along), dot(ray, up)) / ahead;
+    let cloth = at + slide * CURTAIN_DEPTH / PANE;
+    let room = at + slide * ROOM_DEPTH / PANE;
+
+    // A dim room: paler toward the ceiling and the floor by the window, with a dark back.
+    let wall = smoothstep(-1.0, 1.6, room.y) * 0.5 + 0.5 * value2(room * 1.7 + own * 40.0);
+    var color = mix(vec3f(0.018, 0.016, 0.014), vec3f(0.06, 0.05, 0.04), wall);
+    // Some windows have curtains, drawn by a share of their own, in folds.
+    let open = 0.25 + 0.95 * other;
+    let edge = abs(cloth.x - 0.5) * 2.0;
+    let fold = sin(cloth.x * 46.0 + 3.0 * value2(vec2f(cloth.x * 9.0, cloth.y * 1.5)) + own * 9.0);
+    let drawn = smoothstep(open - 0.02, open + 0.02, edge + 0.03 * fold + 0.06 * cloth.y);
+    let linen = mix(vec3f(0.42, 0.39, 0.33), vec3f(0.5, 0.42, 0.3), own) * (0.7 + 0.3 * fold);
+    color = mix(color, linen, drawn * step(0.3, own));
+    // The frame around the opening shades the glass that lies behind it.
+    let rim = min(min(at.x, 1.0 - at.x) * PANE.x, (1.0 - at.y) * PANE.y);
+    s.baseColor = color * (0.55 + 0.45 * smoothstep(0.0, 0.18, rim));
+    s.metalness = 0.0;
+    // Dust dulls the glass in patches, and every old pane sits and bends a little of its own way.
+    s.roughness = 0.04 + 0.1 * smoothstep(0.45, 0.9, value3(input.worldPosition * 2.7));
+    let lie = vec2f(own - 0.5, other - 0.5) * 0.035;
+    let wave = (vec2f(value3(input.worldPosition * 3.1), value3(input.worldPosition * 3.1 + 19.0)) - 0.5) * 0.03;
+    s.normal = normalize(n + along * (lie.x + wave.x) + up * (lie.y + wave.y));
+    return s;
+}
+`;
+
+/**
+ * The windows' glass. It mirrors the sky, and behind it lie a dim room and, in some windows, drawn
+ * curtains, which slide as the eye moves. The mesh's texture coordinates run from 0 to 1 over each
+ * window, with a whole number across that names the window.
+ */
+export function windowGlass({ materials }: Pick<SketchContext, 'materials'>): Material {
+	return materials.shader({ wgsl: WINDOW_GLASS, ior: 1.9 });
 }
