@@ -10,6 +10,7 @@
 // quality preset. `?governor=on` and `?governor=off` set the quality governor in a scene that leaves
 // it to the engine. `?stored-preset=low` starts from a stored calibration result at Low, under a key
 // of the page's own, and the published figures then say whether play marked lasting headroom.
+// `?stored-preset=kept` starts from the result that an earlier page stored under that key.
 import { createEngine, type Engine, type EngineOptions, type SecondRates } from '@null3d/engine';
 import { timedRun } from '../../../packages/cli/src/protocol.js';
 import {
@@ -234,10 +235,12 @@ export function runNull3dPage(
 		// cap to the quality preset, and a page of the protocol's size draws at its pixel ratio.
 		const maxPixelRatio = options.maxPixelRatio ?? (filled ? undefined : CANVAS.pixelRatio);
 		// `?stored-preset=` starts from a stored calibration result at that preset, as a later visit
-		// does, under a key of the page's own, so play can show lasting headroom.
+		// does, under a key of the page's own, so play can show lasting headroom. `kept` starts from
+		// the result as an earlier page left it, so a page can show what the next start does.
 		const storedPreset = params.get('stored-preset');
 		const storageKey = storedPreset === null ? undefined : `bench-stored-${sceneName}`;
-		if (storageKey !== undefined && storedPreset !== null) storeResult(storageKey, storedPreset);
+		if (storageKey !== undefined && storedPreset !== null && storedPreset !== 'kept')
+			storeResult(storageKey, storedPreset);
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,

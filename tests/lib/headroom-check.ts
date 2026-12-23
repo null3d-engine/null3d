@@ -1,0 +1,91 @@
+// Judges the runs that start a bench page from a stored calibration result: whether play marked
+// lasting headroom, whether the mark agrees with the rate of the next preset up, and whether the
+// start after a mark calibrates again.
+import { CHECK_HOLD_SHARE } from '../../packages/engine/src/quality/check.ts';
+import { HEADROOM_DELAY_PERCENT } from '../../packages/engine/src/quality/headroom.ts';
+
+/**
+ * What a run from a stored result must show:
+ * - `marks`: play at Low, on a page with clear headroom, marks lasting headroom.
+ * - `agrees`: the run at Medium agrees with the mark of the run at Low that `with` names. A mark
+ *   needs Medium to hold the target, and a Medium that holds it with the GPU under the watch's line
+ *   at Low needs a mark.
+ * - `recalibrates`: the start after a mark calibrates again from Low.
+ */
+export type HeadroomCheck =
+	| { kind: 'marks' }
+	| { kind: 'agrees'; with: string }
+	| { kind: 'recalibrates' };
+
+/** The target of the stored result that the runs start from, in frames a second. */
+export const STORED_TARGET_FPS = 60;
+
+/** A time's percentiles, in ms, as the bench page reports them. */
+interface Spread {
+	median?: number;
+	p95?: number;
+}
+
+/** The parts of a bench page's result that these checks read. */
+export interface HeadroomResult {
+	ok?: boolean;
+	/** True once play marked lasting headroom in the page's stored result. */
+	headroom?: boolean;
+	stats?: { presentedFps?: number; completedFps?: number; gpuLatencyMs?: Spread };
+	mode?: {
+		calibrates?: boolean;
+		presetCheck?: { from?: string; reused?: boolean } | null;
+	};
+}
+
+/** The time from a frame's start to the GPU's finish of it, under which the watch counts headroom. */
+const lineMs = () => ((1000 / STORED_TARGET_FPS) * HEADROOM_DELAY_PERCENT) / 100;
+
+/** The rate that a run held: the lower of its presented and its completed rates. */
+const heldFps = (result: HeadroomResult) =>
+	Math.min(result.stats?.presentedFps ?? 0, result.stats?.completedFps ?? 0);
+
+const ms = (value: number | undefined) => (value === undefined ? 'no' : value.toFixed(1));
+
+/** The figures that say why a run at Low marked headroom or did not, in words. */
+export function headroomFigures(result: HeadroomResult): string {
+	const delay = result.stats?.gpuLatencyMs;
+	return `${result.headroom === true ? 'marked' : 'no mark'}, the GPU done ${ms(delay?.median)} ms after a frame's start in the middle and ${ms(delay?.p95)} ms at the 95th percentile, against a line of ${lineMs().toFixed(1)} ms`;
+}
+
+/**
+ * The problems of a run from a stored result. `resultOf` gives another run's result by its id, for
+ * a run at Medium that compares with a run at Low.
+ */
+export function headroomProblems(
+	check: HeadroomCheck,
+	result: HeadroomResult,
+	resultOf: (id: string) => HeadroomResult | undefined,
+): string[] {
+	if (check.kind === 'marks')
+		return result.headroom === true
+			? []
+			: [`play at Low with clear headroom set no headroom mark: ${headroomFigures(result)}`];
+	if (check.kind === 'recalibrates') {
+		const { calibrates, presetCheck } = result.mode ?? {};
+		return calibrates === true && presetCheck?.from === 'low' && presetCheck.reused === false
+			? []
+			: [
+					`the start after a headroom mark did not calibrate again from Low: it ${calibrates === true ? 'calibrated' : 'ran the stored result'}, from ${presetCheck?.from ?? 'no preset'}`,
+				];
+	}
+	const low = resultOf(check.with);
+	if (!low?.ok) return [`the run at Low, ${check.with}, gave no result to compare with`];
+	const fps = heldFps(result);
+	const holds = fps >= STORED_TARGET_FPS * CHECK_HOLD_SHARE;
+	const p95 = low.stats?.gpuLatencyMs?.p95;
+	const under = p95 !== undefined && p95 <= lineMs();
+	const figures = `Medium held ${fps.toFixed(1)} fps; at Low, ${headroomFigures(low)}`;
+	if (low.headroom === true && !holds)
+		return [`play at Low marked headroom, but Medium misses the target: ${figures}`];
+	if (low.headroom !== true && holds && under)
+		return [
+			`play at Low set no headroom mark, though Medium holds the target and the GPU stayed under the line: ${figures}`,
+		];
+	return [];
+}

@@ -130,6 +130,7 @@ import {
 	skippedForImages,
 	skippedPath,
 } from './gpu-paths.ts';
+import { type HeadroomCheck, headroomProblems } from './headroom-check.ts';
 import { borrowedRun, type HarnessDirs, type ImageRun, imageProblems } from './images.ts';
 import { JITTER_TABLE_HEAD, jitterRows, saveJitterResult } from './jitter-checks.ts';
 import { type Ktx2Result, ktx2FormatsNote, ktx2Problems } from './ktx2-checks.ts';
@@ -273,6 +274,8 @@ export type Check =
 			variant?: string;
 			/** A showcase scene's sustained run, which must hold its target frame rate. */
 			sustained?: true;
+			/** What a run from a stored calibration result must show of lasting headroom. */
+			headroom?: HeadroomCheck;
 	  }
 	/** The visual page of a benchmark scene: its shadow figures and frames, on one GPU path. */
 	| { kind: 'visual'; tier: Tier; scene: BenchScene }
@@ -464,10 +467,13 @@ export interface BenchSwitches {
 	 */
 	variant?: string;
 	/**
-	 * True starts a null3D page from a stored calibration result at Low, and its figures say whether
-	 * play marked lasting headroom.
+	 * The stored calibration result that a null3D page starts from: one at Low, written by the page,
+	 * or `kept`, the one that an earlier page of the same scene left. Its figures then say whether play
+	 * marked lasting headroom.
 	 */
-	headroom?: true;
+	stored?: 'low' | 'kept';
+	/** What the run from a stored result must show of lasting headroom. */
+	headroom?: HeadroomCheck;
 }
 
 /** The reflection pass's sizes that S1's `reflection` switch takes. */
@@ -481,7 +487,7 @@ export type ReflectionSize = 'quarter' | 'half' | 'full';
 export function benchItem(
 	id: string,
 	page: BenchPageKind,
-	{ seconds, n, jobs, capture, reflection, variant, headroom }: BenchSwitches = {},
+	{ seconds, n, jobs, capture, reflection, variant, stored, headroom }: BenchSwitches = {},
 	scene: BenchScene = 's1',
 ): PlanItem<Check> {
 	const switches = [
@@ -489,7 +495,7 @@ export function benchItem(
 			value === undefined ? [] : [`${name}=${value}`],
 		),
 		...(capture ? ['capture'] : []),
-		...(headroom ? ['stored-preset=low'] : []),
+		...(stored ? [`stored-preset=${stored}`] : []),
 		...(variant ? [variant] : []),
 	];
 	const tier = gpuApiOfPage(page);
@@ -505,6 +511,7 @@ export function benchItem(
 			...(jobs !== undefined && { jobs }),
 			...(reflection && { reflection }),
 			...(variant && { variant }),
+			...(headroom && { headroom }),
 		},
 	};
 }
@@ -2761,10 +2768,16 @@ const PLAIN_SECONDS = 5;
 const NEAR_LINE_FPS = 9;
 
 /**
- * The warm-up and the measured seconds of the phone town's run from a stored result: 40 s of play,
- * past the 30 s of lasting headroom that marks a result.
+ * The warm-up and the measured seconds of a run from a stored result: 40 s of play, past the 30 s of
+ * lasting headroom that marks a result.
  */
 const HEADROOM_SECONDS = 20;
+
+/**
+ * The switches of a light page, where Low leaves clear headroom on a phone: the phone town at a
+ * quarter of its pixels.
+ */
+const LIGHT_SWITCHES = 'maxPixelRatio=0.5';
 
 /**
  * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
@@ -2775,9 +2788,10 @@ const HEADROOM_SECONDS = 20;
  * that the calibration's rounds should match. Loads on core WebGPU with a target near the pass line
  * of a phone's presets show whether its rounds tell them apart, which the runner selects by name for
  * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 40 s of play,
- * which reports whether play marked lasting headroom, and at Medium with the governor off, whose rate
- * says whether a mark was due. The capabilities page comes first, so a device without core WebGPU
- * skips that path.
+ * and then at Medium with the governor off: the run fails when the mark and Medium's rate disagree.
+ * The town at a quarter of its pixels, where Low leaves clear headroom, must set the mark, and the
+ * start after it must calibrate again from Low. The capabilities page comes first, so a device
+ * without core WebGPU skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
@@ -2842,20 +2856,44 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 				),
 			),
 		),
-		...(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) => [
-			benchItem(
-				`calibration-headroom-s4-${page}`,
-				page,
-				{ seconds: HEADROOM_SECONDS, headroom: true },
-				's4',
-			),
-			benchItem(
-				`calibration-headroom-s4-medium-${page}`,
-				page,
-				{ seconds: PLAIN_SECONDS, variant: 'preset=medium&governor=off' },
-				's4',
-			),
-		]),
+		...(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) => {
+			const low = `calibration-headroom-s4-${page}`;
+			return [
+				benchItem(low, page, { seconds: HEADROOM_SECONDS, stored: 'low' }, 's4'),
+				benchItem(
+					`calibration-headroom-s4-medium-${page}`,
+					page,
+					{
+						seconds: PLAIN_SECONDS,
+						variant: 'preset=medium&governor=off',
+						headroom: { kind: 'agrees', with: low },
+					},
+					's4',
+				),
+				benchItem(
+					`calibration-headroom-light-${page}`,
+					page,
+					{
+						seconds: HEADROOM_SECONDS,
+						variant: LIGHT_SWITCHES,
+						stored: 'low',
+						headroom: { kind: 'marks' },
+					},
+					's4',
+				),
+				benchItem(
+					`calibration-headroom-light-next-${page}`,
+					page,
+					{
+						seconds: PLAIN_SECONDS,
+						variant: LIGHT_SWITCHES,
+						stored: 'kept',
+						headroom: { kind: 'recalibrates' },
+					},
+					's4',
+				),
+			];
+		}),
 	];
 }
 
@@ -4614,6 +4652,9 @@ export function judge(
 				...(frames > 0 && !timed ? ['the run recorded no CPU time'] : []),
 				...(jobs ? [jobs] : []),
 				...(frames > 0 && check.sustained ? sustainedProblems(result) : []),
+				...(frames > 0 && check.headroom
+					? headroomProblems(check.headroom, result, (id) => context?.resultOf(id))
+					: []),
 			];
 		}
 		case 'hold':
