@@ -13,6 +13,7 @@ import { deathIn } from '../runner/lib/app-log.mjs';
 import { lockPhone, phonesOf, picturesIn, takePhone } from './phone.mjs';
 import {
 	brokenCopies,
+	engineGpuFallback,
 	HELD_FILES,
 	judgeRun,
 	kindOf,
@@ -619,6 +620,67 @@ test('another phone than the one of the table is refused', () => {
 	expect(wrongPhone(two, facts, { gpu: 'Samsung Xclipse 920' })).toEqual([]);
 });
 
+/** The Moto G22 row and the system facts that phone reports. */
+const MOTO = {
+	key: 'moto-g22',
+	device: 'Motorola Moto G22',
+	osVersion: '12',
+	brand: 'Motorola',
+	gpu: 'PowerVR GE8320',
+	tier: 'webgpu-compat',
+	targetFps: 30,
+	class: 'cheap-powervr',
+	service: 'fake',
+};
+const MOTO_FACTS = {
+	manufacturer: 'motorola',
+	model: 'moto g22',
+	platformVersion: '12',
+	gpu: { renderer: 'PowerVR Rogue GE8320' },
+};
+
+test('an engine fallback is not another phone', () => {
+	// The engine marker names no device, names the Null backend, or carries no vendor and architecture.
+	expect(engineGpuFallback({ gpu: 'Null backend', vendor: '', architecture: '' })).toBe(true);
+	expect(engineGpuFallback({ gpu: 'NULL BACKEND', vendor: 'arm', architecture: 'valhall' })).toBe(
+		true,
+	);
+	expect(engineGpuFallback({ gpu: '', vendor: 'arm', architecture: 'valhall' })).toBe(true);
+	expect(engineGpuFallback({ gpu: 'Adreno 730', vendor: '', architecture: '' })).toBe(true);
+	expect(engineGpuFallback({ gpu: 'Mali-G57', vendor: 'arm', architecture: 'valhall' })).toBe(
+		false,
+	);
+	expect(engineGpuFallback({ gpu: 'Mali-G57' })).toBe(false);
+	expect(engineGpuFallback({ gpu: 'x', vendor: 'img-tec', architecture: '' })).toBe(false);
+	expect(engineGpuFallback({ gpu: 'x', vendor: '', architecture: '' })).toBe(true);
+	expect(engineGpuFallback({ gpu: '  null backend  ' })).toBe(true);
+	expect(engineGpuFallback({ gpu: 'Adreno 730' })).toBe(false);
+	expect(
+		engineGpuFallback({
+			gpu: 'PowerVR C-Series CXTP-48-1536 MC1',
+			vendor: 'img-tec',
+			architecture: '',
+		}),
+	).toBe(false);
+
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: 'Null backend' })).toEqual([]);
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: 'NULL BACKEND' })).toEqual([]);
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: '' })).toEqual([]);
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: undefined })).toEqual([]);
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: 'Adreno 730', fallback: true })).toEqual([]);
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: 'PowerVR Rogue GE8320' })).toEqual([]);
+
+	// A real GPU that differs from the table is still another phone.
+	expect(wrongPhone(MOTO, MOTO_FACTS, { gpu: 'Mali-G57' })).toEqual([
+		'the GPU is Mali-G57, and the table names PowerVR GE8320',
+		"the engine runs on Mali-G57, and the phone's system names PowerVR Rogue GE8320",
+	]);
+	// The system GPU is checked even when the engine reported a fallback.
+	expect(
+		wrongPhone(MOTO, { ...MOTO_FACTS, gpu: { renderer: 'Adreno 610' } }, { gpu: 'Null backend' }),
+	).toEqual(['the GPU is Adreno 610, and the table names PowerVR GE8320']);
+});
+
 test("Play's memory limit follows the phone's total memory", () => {
 	const limit = (mib: number) => (playMemoryLimitKb(mib * 1024) ?? 0) / GIB;
 	expect([3000, 3200, 4799, 4800, 7000, 9216, 15_000, 18_432].map(limit)).toEqual([
@@ -711,19 +773,25 @@ describe('the runs on a phone', () => {
 		expect(silent.holds).toHaveLength(1);
 	});
 
-	/** Takes one sound run on a phone that the test describes, and gives the run of the row. */
+	/** Takes one run on a phone that the test describes, and gives the run of the row. */
 	function taker({
 		run = 'sound',
 		log = soundLog(),
-		whole = `${log}\n${SOUND_END}`,
+		invalidLog = '',
+		whole,
 		facts,
+		phone = PHONE,
+		evidenceOf = (_run: string, given: object) => given,
 		noUpload,
 		noSession,
 	}: {
 		run?: string;
 		log?: string;
+		invalidLog?: string;
 		whole?: string;
 		facts?: object;
+		phone?: typeof PHONE;
+		evidenceOf?: (run: string, given: object) => object;
 		/** What the service says when it refuses the app file, or opens no session. */
 		noUpload?: string;
 		noSession?: string;
@@ -731,6 +799,8 @@ describe('the runs on a phone', () => {
 		const marked: boolean[] = [];
 		const uploads: unknown[] = [];
 		const uploaded = new Map();
+		const wholeLog =
+			whole ?? (run === 'picture' ? `${log}\n${invalidLog}` : `${log}\n${SOUND_END}`);
 		const service = {
 			name: 'fake',
 			redact: (text: string) => text,
@@ -740,13 +810,15 @@ describe('the runs on a phone', () => {
 			},
 			open: async () => {
 				if (noSession) throw new Error(noSession);
-				const phone = fakePhone({
-					'open SoundActivity': [`${log}\n${SOUND_END}`],
-				});
+				const phone = fakePhone(
+					run === 'picture'
+						? { 'open CiActivity': [log, invalidLog] }
+						: { 'open SoundActivity': [`${log}\n${SOUND_END}`] },
+				);
 				return facts ? { ...phone, facts: async () => facts } : phone;
 			},
 			close: async () => ({
-				log: whole,
+				log: wholeLog,
 				mark: async (passed: boolean) => {
 					marked.push(passed);
 				},
@@ -756,12 +828,12 @@ describe('the runs on a phone', () => {
 		const take = async (row: object = {}) =>
 			takePhone({
 				service,
-				phone: PHONE,
+				phone,
 				apps: { picture: app, creek: app, sound: app },
 				runs: [run],
 				row,
 				rules: 'r',
-				evidenceOf: (_run: string, given: object) => given,
+				evidenceOf,
 				log: () => {},
 				clock: clock(),
 				uploaded,
@@ -887,6 +959,92 @@ describe('the runs on a phone', () => {
 		expect(picture.lines.picture.text).toContain('the app named no GPU');
 		expect(picture.lines.picture.passed).toBe(false);
 		expect(picture.fault).toBeUndefined();
+	});
+	/** A picture run of the accepted Galaxy S20 fixture, with another phone and GPU marker in its log. */
+	function pictureOn(device: string, gpu: string) {
+		const base = pictureRun();
+		const swap = (text: string) =>
+			text
+				.replaceAll(
+					'"manufacturer":"samsung","model":"SM-G981B","device":"x1s","hardware":"exynos990","release":"10","apiLevel":29',
+					device,
+				)
+				.replace(/\{"vendor":"arm","architecture":"valhall","device":"Mali-G77"[^}]*\}/g, gpu);
+		const log = swap(base.log);
+		const invalidLog = swap(base.invalidLog);
+		expect(log).toContain(device);
+		expect(log).toContain(gpu);
+		const evidence = (_run: string, given: object) => ({
+			...given,
+			picture: base.picture,
+			reference: base.reference,
+			limits: base.limits,
+		});
+		return { log, invalidLog, evidence };
+	}
+	const MOTO_DEVICE =
+		'"manufacturer":"motorola","model":"moto g22","device":"hawaiip","hardware":"mt6765","release":"12","apiLevel":31';
+	const NULL_BACKEND = '{"vendor":"","architecture":"","device":"Null backend","description":""}';
+
+	test('a Moto G22 Null backend run is an app outcome with the true tier finding', async () => {
+		const { log, invalidLog, evidence } = pictureOn(MOTO_DEVICE, NULL_BACKEND);
+		const { take } = taker({
+			run: 'picture',
+			phone: MOTO,
+			log,
+			invalidLog,
+			facts: MOTO_FACTS,
+			evidenceOf: evidence,
+		});
+		const picture = (await take()).runs.picture;
+		expect(picture.lines.start.passed).toBe(true);
+		expect(picture.lines.picture.passed).toBe(false);
+		expect(picture.lines.picture.text).toContain(
+			'the held frame drew on webgpu, not on webgpu-compat',
+		);
+		expect(picture.lines.picture.text).not.toContain('the GPU is Null backend');
+		expect(picture.lines.picture.text).not.toContain('the engine runs on');
+		expect(picture.fault).toBeUndefined();
+	});
+	test('a different phone with a real GPU is still an excused wrong phone', async () => {
+		const { log, invalidLog, evidence } = pictureOn(
+			'"manufacturer":"xiaomi","model":"M2216","device":"dandelion","hardware":"mt6765","release":"12","apiLevel":31',
+			'{"vendor":"arm","architecture":"valhall","device":"Mali-G57","description":"Mali-G57"}',
+		);
+		const { take } = taker({
+			run: 'picture',
+			phone: MOTO,
+			log,
+			invalidLog,
+			facts: {
+				manufacturer: 'xiaomi',
+				model: 'M2216',
+				platformVersion: '12',
+				gpu: { renderer: 'Mali-G57' },
+			},
+			evidenceOf: evidence,
+		});
+		const picture = (await take()).runs.picture;
+		expect(picture.lines.picture.passed).toBe(false);
+		expect(picture.fault).toContain('the phone is from xiaomi');
+		expect(picture.fault).toContain('the GPU is Mali-G57, and the table names PowerVR GE8320');
+	});
+	test('a real phone whose system GPU differs from the table still fails', async () => {
+		const { log, invalidLog, evidence } = pictureOn(MOTO_DEVICE, NULL_BACKEND);
+		const { take } = taker({
+			run: 'picture',
+			phone: MOTO,
+			log,
+			invalidLog,
+			facts: { ...MOTO_FACTS, gpu: { renderer: 'Adreno 610' } },
+			evidenceOf: evidence,
+		});
+		const picture = (await take()).runs.picture;
+		expect(picture.lines.picture.passed).toBe(false);
+		expect(picture.lines.picture.text).toContain(
+			'the GPU is Adreno 610, and the table names PowerVR GE8320',
+		);
+		expect(picture.fault).toContain('the GPU is Adreno 610, and the table names PowerVR GE8320');
 	});
 	test('one runner at a time takes a phone', () => {
 		const path = resolve(mkdtempSync(resolve(tmpdir(), 'phones-')), 'lock');

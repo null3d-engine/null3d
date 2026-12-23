@@ -32,6 +32,7 @@ import { parseMarkerFromLog } from '../runner/lib/marker.mjs';
 import { buildStamp, readJson, sha256, writeJson, writeText } from '../runner/lib/util.mjs';
 import {
 	closedBy,
+	engineGpuFallback,
 	HELD_FILES,
 	judgeRun,
 	RUNS,
@@ -127,12 +128,20 @@ async function judgedRun({ service, session, phone, run, model, evidenceOf, cloc
 	}
 	const problems = [];
 	if (broke) problems.push(`the run broke off: ${broke}`);
-	const gpu = run === 'picture' ? ciMarkersFromLog(given.log).gpu?.device : undefined;
+	const marker = run === 'picture' ? ciMarkersFromLog(given.log).gpu : undefined;
+	const gpu = marker?.device;
 	// An app that stops before it names its GPU says nothing about which phone this is.
 	const silent = run === 'picture' && !gpu;
 	if (silent) problems.push('the app named no GPU');
+	const fallback =
+		marker !== undefined &&
+		engineGpuFallback({
+			gpu: marker.device,
+			vendor: marker.vendor,
+			architecture: marker.architecture,
+		});
 	const good = !silent && Object.values(lines).every((line) => line.passed);
-	const other = facts ? wrongPhone(phone, facts, { model, gpu }) : [];
+	const other = facts ? wrongPhone(phone, facts, { model, gpu, fallback }) : [];
 	problems.push(...other);
 	const late = failureIn(whole);
 	const cut = ended && !reachesEnd(run, whole);

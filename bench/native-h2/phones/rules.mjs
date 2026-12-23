@@ -537,12 +537,29 @@ const gpuModel = (name) =>
 		.replace(/\(tm\)|\s/g, '');
 
 /**
+ * True when the engine reported a fallback adapter instead of the phone's GPU: it named no device,
+ * named the Null backend, or its marker had no vendor and no architecture.
+ */
+export function engineGpuFallback({ gpu, vendor, architecture } = {}) {
+	const name = String(gpu ?? '')
+		.trim()
+		.toLowerCase();
+	const blank = (text) => typeof text === 'string' && text.trim() === '';
+	return name === '' || name === 'null backend' || (blank(vendor) && blank(architecture));
+}
+
+/**
  * What shows that this is another phone than the one of the table, or nothing. `facts` is what the
  * phone says of itself, `model` is the model that earlier runs of the row had, and `gpu` is the name
  * that the engine read, which only the small sketch logs. Some services read the name of the GPU
- * from the phone's system too, and then it must fit in every run.
+ * from the phone's system too, and then it must fit in every run. When the engine reports a fallback
+ * adapter, only the phone's own system GPU is compared with the table, because the fallback names
+ * no hardware.
+ * @param {any} phone
+ * @param {any} facts
+ * @param {{ model?: string | undefined, gpu?: string | undefined, fallback?: boolean }} [options]
  */
-export function wrongPhone(phone, facts, { model, gpu } = {}) {
+export function wrongPhone(phone, facts, { model, gpu, fallback = false } = {}) {
 	const problems = [];
 	const makers = [facts?.manufacturer, facts?.brand].map((name) => String(name).toLowerCase());
 	if (!makers.includes(phone.brand.toLowerCase()))
@@ -556,13 +573,14 @@ export function wrongPhone(phone, facts, { model, gpu } = {}) {
 	else if (model && model !== facts.model)
 		problems.push(`the phone is a ${facts.model}, and earlier runs had a ${model}`);
 	const system = facts?.gpu?.renderer;
+	const engineFallback = fallback || engineGpuFallback({ gpu });
 	if (!phone.modelOpen) {
 		const known = phone.gpu.split(' or ').map(gpuModel);
-		for (const name of [gpu, system])
+		for (const name of engineFallback ? [system] : [gpu, system])
 			if (name !== undefined && !known.includes(gpuModel(name)))
 				problems.push(`the GPU is ${name}, and the table names ${phone.gpu}`);
 	}
-	if (gpu && system && gpuModel(gpu) !== gpuModel(system))
+	if (!engineFallback && gpu && system && gpuModel(gpu) !== gpuModel(system))
 		problems.push(`the engine runs on ${gpu}, and the phone's system names ${system}`);
 	return problems;
 }
