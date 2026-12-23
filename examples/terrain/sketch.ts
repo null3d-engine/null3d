@@ -51,7 +51,7 @@ export default defineSketch(async (ctx) => {
 	scene.createDirectionalLight({
 		...day.light,
 		castShadows: true,
-		shadow: { distance: 320, normalBias: 0.4 },
+		shadow: { distance: 320 },
 	});
 	const camera = scene.createPerspectiveCamera({ fov: 52, near: 0.3, far: 4000 });
 	scene.setActiveCamera(camera);

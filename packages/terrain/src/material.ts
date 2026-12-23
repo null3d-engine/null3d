@@ -199,7 +199,9 @@ export function splatMaterial(
 			selection: [options.scale, options.quads],
 		},
 		roughness: 1,
-		doubleSided: true,
+		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so the
+		// lit ground cannot shadow itself. The skirts face outward, the one side that a gap shows.
+		doubleSided: false,
 	});
 	return { material, white };
 }

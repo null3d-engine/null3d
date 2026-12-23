@@ -102,6 +102,8 @@ The quadtree is the ground's levels of detail, so each block mesh takes `levels:
 
 A skirt hangs from the edge of each block to close the seam between blocks of different detail. On a very steep seam a thin sliver of skirt can still show.
 
+The ground draws its upper side only, so a camera under it looks through it. The hills still cast their shadows.
+
 <details>
 <summary>Technical details: the morph and the skirt</summary>
 

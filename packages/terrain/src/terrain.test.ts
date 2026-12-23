@@ -54,6 +54,8 @@ function fakeContext() {
 	const tints: (readonly [number, number, number])[] = [];
 	/** The uniforms that each material was made with. */
 	const uniforms: Record<string, unknown>[] = [];
+	/** Whether each material draws both sides of its faces. */
+	const bothSides: (boolean | undefined)[] = [];
 	/** Every texture that the ground made, with its texels, and whether it still lives. */
 	const textures: { data: Uint8Array; width: number; destroyed: boolean }[] = [];
 	const texture = (source: { data: Uint8Array; width: number }) => {
@@ -70,8 +72,9 @@ function fakeContext() {
 	const context = {
 		textures: { fromData: texture },
 		materials: {
-			shader: (options: { uniforms: Record<string, unknown> }) => {
+			shader: (options: { uniforms: Record<string, unknown>; doubleSided?: boolean }) => {
 				uniforms.push(options.uniforms);
+				bothSides.push(options.doubleSided);
 				return {
 					destroy: () => {},
 					set: (values: {
@@ -140,7 +143,7 @@ function fakeContext() {
 	} as unknown as SketchContext;
 	const visible = () => blocks.filter((b) => b.visible && !b.destroyed);
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
-	return { context, blocks, selections, tints, uniforms, textures, visible, area };
+	return { context, blocks, selections, tints, uniforms, bothSides, textures, visible, area };
 }
 
 const SIZE = 1024;
@@ -463,6 +466,12 @@ describe('terrain block spheres', () => {
 		expect(existing.length).toBeGreaterThan(0);
 		for (const block of existing) expect(block.boundsCalls).toBe(1);
 	});
+});
+
+test('the ground draws its upper side alone, so it casts no shadow on itself in the light', () => {
+	const maps = { color: { depth: 4 } as Texture };
+	expect(terrain().bothSides).toEqual([false]);
+	expect(terrain({ maps }).bothSides).toEqual([false]);
 });
 
 describe('the rock on steep faces', () => {

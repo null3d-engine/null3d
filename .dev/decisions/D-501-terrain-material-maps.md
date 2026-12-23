@@ -81,5 +81,6 @@ A second material that `maps` turns on, options A for the packing and the repeat
 - `@null3d/terrain` exports `terrainMaps`. `createTerrain` takes `maps`, `variation` and `wetness`, and a layer takes `normalStrength`, `hideRepeat`, `farTile`, `variation` and `porosity`. A layer's `map` is optional when `maps` is given.
 - `terrainTextures` is unchanged. `terrainMaps` is the function that makes matching normals and roughness, since its result is two arrays and not four textures.
 - Both materials move their blocks with the same vertex function. A unit test holds the two copies equal, because a WGSL file of a package cannot import another.
-- The ground of a low sun shows stripes of its own shadow at the light's default `normalBias`, with either material. The demo's light sets a larger one.
+- Both ground materials draw the upper side only. A sun's shadow map holds the faces that turn away from the sun, and a surface that draws both sides goes in whole, so sunlit ground would stripe itself with its own shadow. A camera under the ground looks through it.
+- With the sun 8 to 10 degrees high, thin slivers of light show on some far folds.
 - The docs page, the skills, the three.js mapping, the demo, and the references `terrain-maps`, `terrain-maps-own` and `demo-terrain`.
