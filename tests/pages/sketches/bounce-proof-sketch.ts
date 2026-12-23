@@ -1,7 +1,7 @@
 // The bounce light proof: a street and a valley, each lit by a sun and a gradient sky, with a light
 // probe grid that a tool baked on the CPU. ?place names the scene, ?hour the sun, ?grid the bake
 // and ?view a second camera.
-import { defineSketch, LightProbeGridData } from '@null3d/engine';
+import { bakeProbes, defineSketch, LightProbeGridData, type QueryTarget } from '@null3d/engine';
 import {
 	HOURS,
 	type ProbeBox,
@@ -24,6 +24,7 @@ const hour = HOURS.find((h) => h.name === (params.get('hour') ?? 'high')) ?? HOU
 export default defineSketch(
 	async ({ scene, assets, materials, geometry, textures, quality, post }) => {
 		quality.set({ bounceRays: 0 });
+		const colors = new Map<QueryTarget, Triple>();
 		const [width, height] = [128, 64];
 		const data = new Float32Array(width * height * 4);
 		const light: Triple = [0, 0, 0];
@@ -92,17 +93,39 @@ export default defineSketch(
 							target: [0, 2.8, 3.4],
 						}),
 			);
-			for (const box of STREET)
-				scene.createMesh({
+			for (const box of STREET) {
+				const house = scene.createMesh({
 					mesh: geometry.box({ width: box.size[0], height: box.size[1], depth: box.size[2] }),
 					material: materials.standard({ color: box.color, roughness: 1 }),
 					position: box.at,
 					castShadows: true,
 					receiveShadows: true,
 				});
+				colors.set(house, box.color);
+			}
 		}
 		const grid = params.get('grid');
 		if (!grid) return {};
+		if (grid === 'live') {
+			const box = valley ? VALLEY_PROBES : STREET_PROBES;
+			const start = performance.now();
+			const baked = bakeProbes(scene, {
+				box,
+				spacing: box.spacing,
+				liveBounce: true,
+				albedo: (object, _, normal) =>
+					valley ? valleyColor(normal[1] as number) : object ? colors.get(object) : undefined,
+			}).finish();
+			console.warn(`bake of ${baked.validity.length} probes: ${performance.now() - start} ms`);
+			scene.setLightProbeGrid({
+				texture: baked.toTexture(textures),
+				origin: baked.origin,
+				spacing: baked.spacing,
+				counts: baked.counts,
+				liveBounce: baked.liveBounce,
+			});
+			return {};
+		}
 		const box: ProbeBox = valley ? VALLEY_PROBES : STREET_PROBES;
 		const answer = await fetch(
 			`/tests/pages/bounce-proof-grids/${place}-${hour.name}-${grid}.json`,

@@ -2391,9 +2391,9 @@ fn light_surface(
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
 #ifdef CUSTOM_AMBIENT_NORMAL
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal)), engine_frame.probe_grid.params.y);
+            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal)), engine_frame.probe_grid.bounce.w);
 #else
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal)), engine_frame.probe_grid.params.y);
+            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal)), engine_frame.probe_grid.bounce.w);
 #endif
         }
 #endif

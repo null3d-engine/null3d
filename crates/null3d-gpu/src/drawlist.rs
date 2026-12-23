@@ -1867,7 +1867,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1216;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1248;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;

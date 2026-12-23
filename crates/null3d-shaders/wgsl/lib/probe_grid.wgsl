@@ -14,6 +14,10 @@
 // The coefficients leave the sky out. The fourth sub-volume's second number holds the share of the
 // sky that each probe sees, which the live environment's light multiplies here, so an hour that
 // moves the sky needs no new bake.
+//
+// The frame gives the factor of the coefficients: the grid's own intensity where they hold the
+// bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
+// part depends on which way a surface faces, so the factor is linear in the normal.
 
 @group(0) @binding(10) var probe_grid_map: texture_3d<f32>;
 
@@ -25,7 +29,8 @@ fn has_probe_grid(grid: ProbeGrid) -> bool {
 
 /// The irradiance that the scene's probe grid gives a surface at world position `world`, whose
 /// unit normal is `normal`, times the grid's intensity: the light that the probes baked from their
-/// surroundings, and the live environment's light `environment` times the sky each probe sees.
+/// surroundings times the frame's factor, and the live environment's light `environment` times the
+/// sky each probe sees.
 /// Zero where the scene sets no grid.
 fn probe_grid_irradiance(
     grid: ProbeGrid,
@@ -71,5 +76,6 @@ fn probe_grid_irradiance(
     // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
     let tilt = min(1.0, 2.0 * (1.0 - mask.y));
     let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));
-    return saturate(mask.x) * (bounce * grid.params.x + sky * grid.params.z);
+    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
+    return saturate(mask.x) * (bounce * light + sky * grid.bounce_x.w);
 }

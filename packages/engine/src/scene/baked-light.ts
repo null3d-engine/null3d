@@ -53,6 +53,14 @@ export {
 	readLightMapPayloads,
 } from '@null3d/baked-light/payload';
 
+/**
+ * The feature of a probe grid whose coefficients hold the bounce of a white sky, which the live sky
+ * and the sun light. A reader that does not know it would draw the grid far too bright.
+ */
+const LIVE_BOUNCE_FEATURE = 'live-bounce';
+/** The features that a probe-grid file may require. */
+const PROBE_GRID_FEATURES: ReadonlySet<string> = new Set([LIVE_BOUNCE_FEATURE]);
+
 /** The version of a probe-grid file, whose payloads are base64 in the JSON. */
 export const PROBE_GRID_VERSION = 1;
 
@@ -333,7 +341,7 @@ export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'
 	if (bakedLightKind(file, wanted) === 'light-map')
 		return readLightMapObject(file) as BakedLightMapFile;
 	requireVersion(file, 'a probe grid', PROBE_GRID_VERSION);
-	requireFeatures(file);
+	requireFeatures(file, PROBE_GRID_FEATURES);
 	return readProbeGrid(file);
 }
 
@@ -360,7 +368,7 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 	return `{
 \t"format": "${BAKED_LIGHT_FORMAT}",
 \t"version": ${PROBE_GRID_VERSION},
-\t"kind": "probe-grid",
+\t"kind": "probe-grid",${grid.liveBounce ? `\n\t"requires": ["${LIVE_BOUNCE_FEATURE}"],` : ''}
 \t"origin": ${three(grid.origin)},
 \t"spacing": ${three(grid.spacing)},
 \t"counts": ${three(counts)},
@@ -416,7 +424,15 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', probes, 0);
 	return {
 		kind: 'probe-grid',
-		grid: new LightProbeGridData(origin, spacing, counts, coefficients, validity, skyVisibility),
+		grid: new LightProbeGridData(
+			origin,
+			spacing,
+			counts,
+			coefficients,
+			validity,
+			skyVisibility,
+			Array.isArray(file.requires) && file.requires.includes(LIVE_BOUNCE_FEATURE),
+		),
 	};
 }
 

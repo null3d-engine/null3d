@@ -5,6 +5,7 @@ import {
 	LIGHT_PROBE_VALUE_COUNTS,
 	LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT,
 	LIGHT_PROBE_VALUE_INTENSITY,
+	LIGHT_PROBE_VALUE_LIVE_BOUNCE,
 	LIGHT_PROBE_VALUE_ORIGIN,
 	LIGHT_PROBE_VALUE_SPACING,
 } from '../generated/core';
@@ -31,9 +32,10 @@ import type { Texture, Textures } from './textures';
 // A probe's coefficients hold the light that its surroundings bounce back. They leave out the sky
 // itself, which no longer has to bake: the fourth sub-volume holds how much sky the probe sees, and
 // the shader weights that by the surface's tilt toward the sky and multiplies it by the live
-// environment's light, so time of day needs no new bake. A probe that lies inside geometry cannot
-// light anything, and its validity is 0, which keeps its light from leaking through the wall around
-// it.
+// environment's light, so time of day needs no new bake. A bake with a live bounce goes further: its
+// coefficients hold the bounce of a plain white sky, and the renderer multiplies them by the live
+// sky and the scene's directional lights. A probe that lies inside geometry cannot light anything,
+// and its validity is 0, which keeps its light from leaking through the wall around it.
 
 /** The sub-volumes of a probe's texture along Z: three of coefficients and one of its masks. */
 export const PROBE_SUBVOLUMES = 4;
@@ -274,6 +276,13 @@ export interface LightProbeGridOptions {
 	 * hour without a new bake.
 	 */
 	environmentWeight?: number;
+	/**
+	 * True for a grid that `bakeProbes` baked with `liveBounce`, as `LightProbeGridData.liveBounce`
+	 * says. The sky and the scene's directional lights then light its bounce in each frame, so it
+	 * follows the sun, the moon and the hour. The default is false: the probes hold the bounce as
+	 * the bake lit it.
+	 */
+	liveBounce?: boolean;
 }
 
 const CALL = 'setLightProbeGrid';
@@ -310,6 +319,7 @@ export class SceneLightProbeGrid implements ViewHolder {
 			}
 			values[LIGHT_PROBE_VALUE_INTENSITY] = intensity;
 			values[LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT] = environmentWeight;
+			values[LIGHT_PROBE_VALUE_LIVE_BOUNCE] = grid.liveBounce ? 1 : 0;
 		}
 		const status = this.core.glue.setLightProbeGrid(grid ? grid.texture.handle : 0);
 		this.core.check(status, CALL, 'a light probe grid', true);
@@ -421,9 +431,18 @@ export interface BakeProbesOptions {
 	/** How far a ray reaches before it counts as the sky, in meters. The default is the box's diagonal. */
 	distance?: number;
 	/**
+	 * Bakes a bounce that follows the hour: the sun, the moon and the sky light it in each frame,
+	 * with no new bake. Turn it on for every outdoor scene with a sun. The bake then lights the
+	 * surroundings with a plain white sky and reads no `environment`, and pass the grid's own
+	 * `liveBounce` to `scene.setLightProbeGrid`. It casts two more rays for each ray that hits a
+	 * surface, so the bake takes up to three times as long. The default is false, for a scene that
+	 * a fixed environment lights alone, such as a room.
+	 */
+	liveBounce?: boolean;
+	/**
 	 * The scene's environment: the light that a surface sends back when a ray hits it. Without
-	 * one, the bake counts no bounce light. The sky itself never bakes, because the shader reads
-	 * the environment's live light for it.
+	 * one, and without `liveBounce`, the bake counts no bounce light. The sky itself never bakes,
+	 * because the shader reads the environment's live light for it.
 	 */
 	environment?: Environment | null;
 	/**
@@ -434,11 +453,11 @@ export interface BakeProbesOptions {
 	/**
 	 * The color a ray takes when it hits a surface, for one colored bounce: the surface sends
 	 * back that share of the environment's light at its normal, as a matte surface does. The
-	 * bounce sees the whole sky, so the light of a hit has no occlusion of its own, and the bake
-	 * counts no lamps. A ray whose hit has no color gives no bounce light, so a scene without this
-	 * bakes the probes' sky visibility and validity alone. `normal` is reused from hit to hit, so
-	 * copy what you keep, and return the same array each time where you can: the bake calls this
-	 * for every hit.
+	 * bounce sees the whole sky, so the light of a hit has no occlusion of its own, unless
+	 * `liveBounce` is on. The bake counts no lamps. A ray whose hit has no color gives no bounce
+	 * light, so a scene without this bakes the probes' sky visibility and validity alone. `normal`
+	 * is reused from hit to hit, so copy what you keep, and return the same array each time where
+	 * you can: the bake calls this for every hit.
 	 */
 	albedo?: (
 		object: QueryTarget | null,
@@ -471,6 +490,11 @@ export class LightProbeGridData {
 		readonly validity: Float32Array,
 		/** One number per probe: the share of the sky that its rays reached, 0 to 1. */
 		readonly skyVisibility: Float32Array,
+		/**
+		 * True where the coefficients hold the bounce of a plain white sky, which the live sky and
+		 * the scene's directional lights color. `scene.setLightProbeGrid` takes it by the same name.
+		 */
+		readonly liveBounce = false,
 	) {}
 
 	/** The `rgba16float` 3D texture that `scene.setLightProbeGrid` takes. */
@@ -543,6 +567,11 @@ function inverseRotation(rotation: readonly [number, number, number], out: Float
 	]);
 }
 
+/** The rays toward the sky from each surface that a ray of a live bounce's bake hits. */
+const SKY_RAYS = 2;
+/** How far those rays start above the surface, in meters, so they do not meet it again. */
+const SKY_RAY_LIFT = 0.01;
+
 /**
  * A progressive bake of a light probe grid: `step` bakes the next probes and `finish` gives the
  * grid. Bake a few probes a frame from `onUpdate`, so a loading screen can show progress, or call
@@ -578,6 +607,10 @@ export class ProbeBake {
 	private readonly near = new Uint32Array(6);
 	/** The neighbours that the fill's queue reads, kept apart from the list that a visit writes. */
 	private readonly around = new Uint32Array(6);
+	/** The rays from the hits of a live bounce toward the sky, and what they met. */
+	private readonly skyRays: Float32Array | undefined;
+	private readonly skyHits: RaycastBatchHits | undefined;
+	private readonly skyFaces: Uint8Array | undefined;
 	private next = 0;
 	private filled = false;
 
@@ -611,7 +644,14 @@ export class ProbeBake {
 			new Float32Array(this.total * PROBE_FLOATS),
 			new Float32Array(this.total).fill(1),
 			new Float32Array(this.total),
+			options.liveBounce === true,
 		);
+		if (options.liveBounce && options.albedo) {
+			const count = this.samples * SKY_RAYS;
+			this.skyRays = new Float32Array(count * 6);
+			this.skyHits = { distances: new Float32Array(count) };
+			this.skyFaces = new Uint8Array(count);
+		}
 		this.directions = new Float32Array(this.samples * 3);
 		fibonacciDirections(this.samples, this.directions);
 		this.rays = new Float32Array(this.samples * 6);
@@ -682,6 +722,9 @@ export class ProbeBake {
 		// Monte Carlo projection over the whole sphere: each direction stands for 4 pi / samples.
 		const scale = (4 * Math.PI) / this.samples;
 		const { normals, hitNormal } = this;
+		const live = this.grid.liveBounce;
+		if (this.skyRays) this.castSkyRays(index, this.skyRays);
+		let front = 0;
 		let sky = 0;
 		let enclosed = 0;
 		for (let s = 0; s < this.samples; s++) {
@@ -699,6 +742,7 @@ export class ProbeBake {
 				continue;
 			}
 			if (!this.options.albedo) continue;
+			const place = front++;
 			hitNormal[0] = normals[s * 3] as number;
 			hitNormal[1] = normals[s * 3 + 1] as number;
 			hitNormal[2] = normals[s * 3 + 2] as number;
@@ -709,11 +753,13 @@ export class ProbeBake {
 			);
 			if (!albedo) continue;
 			// A matte surface sends back albedo times its irradiance over pi.
-			const light = this.environmentIrradiance(
-				hitNormal[0] as number,
-				hitNormal[1] as number,
-				hitNormal[2] as number,
-			);
+			const light = live
+				? this.whiteIrradiance(place)
+				: this.environmentIrradiance(
+						hitNormal[0] as number,
+						hitNormal[1] as number,
+						hitNormal[2] as number,
+					);
 			const red = ((albedo[0] as number) * (light[0] as number)) / Math.PI;
 			const green = ((albedo[1] as number) * (light[1] as number)) / Math.PI;
 			const blue = ((albedo[2] as number) * (light[2] as number)) / Math.PI;
@@ -738,6 +784,59 @@ export class ProbeBake {
 		// A probe that most rays enter from behind stands inside geometry. Its light is the solid's,
 		// so it takes none, and the fill below hands it the light of the probes around it.
 		validity[index] = enclosed * 2 > this.samples ? 0 : 1;
+	}
+
+	/**
+	 * Casts the rays that find how much of a white sky the surfaces around probe `index` see, from
+	 * each point where its rays hit a surface's front, in the order of the rays. Their directions
+	 * follow the cosine about the surface's normal, so the share that gets away is the share of the
+	 * light. A sequence that spreads evenly gives each hit its own directions, and the many hits of
+	 * a probe smooth out the few rays of each.
+	 */
+	private castSkyRays(index: number, rays: Float32Array): void {
+		const { distances, points, normals, backFacing } = this;
+		let count = 0;
+		for (let s = 0; s < this.samples; s++) {
+			if ((distances[s] as number) < 0 || backFacing[s] !== 0) continue;
+			const nx = normals[s * 3] as number;
+			const ny = normals[s * 3 + 1] as number;
+			const nz = normals[s * 3 + 2] as number;
+			// Two axes across the normal, with no branch where the normal is nearly along an axis.
+			const side = nz >= 0 ? 1 : -1;
+			const a = -1 / (side + nz);
+			const b = nx * ny * a;
+			for (let r = 0; r < SKY_RAYS; r++) {
+				const at = count++ * 6;
+				const order = (index * this.samples + s) * SKY_RAYS + r + 1;
+				const out = (order * 0.7548776662466927) % 1;
+				const turn = 2 * Math.PI * ((order * 0.5698402909980532) % 1);
+				const across = Math.sqrt(out);
+				const u = across * Math.cos(turn);
+				const v = across * Math.sin(turn);
+				const w = Math.sqrt(1 - out);
+				rays[at] = (points[s * 3] as number) + nx * SKY_RAY_LIFT;
+				rays[at + 1] = (points[s * 3 + 1] as number) + ny * SKY_RAY_LIFT;
+				rays[at + 2] = (points[s * 3 + 2] as number) + nz * SKY_RAY_LIFT;
+				rays[at + 3] = u * (1 + side * nx * nx * a) + v * b + w * nx;
+				rays[at + 4] = u * side * b + v * (side + ny * ny * a) + w * ny;
+				rays[at + 5] = -u * side * nx - v * ny + w * nz;
+			}
+		}
+		if (count === 0) return;
+		this.scene.raycastBatchFaces(
+			rays.subarray(0, count * 6),
+			this.rayOptions,
+			this.skyHits as RaycastBatchHits,
+			this.skyFaces as Uint8Array,
+		);
+	}
+
+	/** The irradiance of a white sky of radiance 1 at the surface of a probe's hit `place`. */
+	private whiteIrradiance(place: number): Float32Array {
+		const distances = (this.skyHits as RaycastBatchHits).distances;
+		let free = 0;
+		for (let r = 0; r < SKY_RAYS; r++) if ((distances[place * SKY_RAYS + r] as number) < 0) free++;
+		return SKY.fill((Math.PI * free) / SKY_RAYS);
 	}
 
 	/**

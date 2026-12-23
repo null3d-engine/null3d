@@ -181,9 +181,14 @@ struct ProbeGrid {
     inverse_spacing: vec4f,
     /// The probes along each axis, and the depth of one sub-volume along z, `nz + 2`.
     counts: vec4f,
-    /// The grid's intensity times the frame's exposure, the share of the environment's diffuse
-    /// light that the grid takes over, the grid's intensity alone, and a spare.
-    params: vec4f,
+    /// The factor of the probes' bounce, exposed, in `xyz`, and the share of the environment's
+    /// diffuse light that the grid takes over.
+    bounce: vec4f,
+    /// What each unit of a surface normal's x adds to the bounce's factor, in `xyz`, and the factor
+    /// of the sky's light.
+    bounce_x: vec4f,
+    /// What each unit of a surface normal's z adds to the bounce's factor, in `xyz`, and a spare.
+    bounce_z: vec4f,
 }
 
 /// One material's whole row of the material table, as the core writes it (`materials.rs` in the

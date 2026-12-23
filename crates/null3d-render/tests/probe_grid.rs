@@ -7,6 +7,7 @@ mod common;
 
 use common::World;
 use null3d_core::handle::Handle;
+use null3d_core::lights::{FillLight, MAX_FILL_DIRECTIONAL_LIGHTS};
 use null3d_gpu::drawlist::{Op, format, layout, template, view};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
@@ -53,6 +54,7 @@ fn grid(texture: Handle) -> ProbeGrid {
         counts: COUNTS,
         intensity: 0.5,
         environment_weight: 1.0,
+        live_bounce: false,
     }
 }
 
@@ -116,8 +118,51 @@ fn check_grid<B: FrameBuilder>(
     assert_eq!(uniform.origin, [-1.0, 0.0, -2.0, 1.0]);
     assert_eq!(uniform.inverse_spacing, [1.0, 0.5, 2.0, 0.0]);
     assert_eq!(uniform.counts, [3.0, 2.0, 4.0, 6.0]);
-    assert_eq!(uniform.params[1], 1.0);
-    assert_eq!(uniform.params[2], 0.5);
+    // The probes hold the bounce itself, so its factor is the grid's intensity whatever lights the
+    // scene has, and no surface's facing changes it.
+    assert_eq!(uniform.bounce, [0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(uniform.bounce_x, [0.0, 0.0, 0.0, 0.5]);
+    assert_eq!(uniform.bounce_z, [0.0; 4]);
+
+    // The same grid with a live bounce takes the frame's directional lights: the first one, high in
+    // the south, and a second one. The scene has no environment, so no sky adds to them.
+    let settings = world.renderer.settings_mut();
+    settings.set_probe_grid(Some(ProbeGrid {
+        live_bounce: true,
+        ..grid(volume)
+    }));
+    settings.set_sun([0.0, -0.8, -0.6], [1.0, 2.0, 4.0]);
+    let mut fills = [FillLight::default(); MAX_FILL_DIRECTIONAL_LIGHTS];
+    fills[0].direction = [0.6, -0.8, 0.0];
+    fills[0].color = [1.0, 0.0, 0.0];
+    settings.set_fills(&fills, 1);
+    world.step(&mut mock, false);
+    let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    let strength = 0.8 * std::f32::consts::FRAC_1_PI * 0.5;
+    near(
+        uniform.bounce,
+        [2.0 * strength, 2.0 * strength, 4.0 * strength, 1.0],
+    );
+    near(uniform.bounce_x, [0.6 * strength, 0.0, 0.0, 0.5]);
+    near(
+        uniform.bounce_z,
+        [-0.6 * strength, -1.2 * strength, -2.4 * strength, 0.0],
+    );
+
+    // With no directional light and no environment, the bounce gives nothing.
+    let settings = world.renderer.settings_mut();
+    settings.set_sun([0.0, -1.0, 0.0], [0.0; 3]);
+    settings.set_fills(&fills, 0);
+    world.step(&mut mock, false);
+    let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    assert_eq!(uniform.bounce, [0.0, 0.0, 0.0, 1.0]);
+}
+
+/// Checks that two rows of a uniform agree but for rounding.
+fn near(got: [f32; 4], want: [f32; 4]) {
+    for (a, b) in got.iter().zip(want) {
+        assert!((a - b).abs() < 1e-5, "{got:?} is not {want:?}");
+    }
 }
 
 fn camera_grid(frame: Option<&ViewFrame>) -> Option<ProbeGridUniform> {

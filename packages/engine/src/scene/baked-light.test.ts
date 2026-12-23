@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LIGHT_MAP_LONGEST_SIDE, requireVersion } from '../../baked-light/payload.js';
+import {
+	LIGHT_MAP_LONGEST_SIDE,
+	requireFeatures,
+	requireVersion,
+} from '../../baked-light/payload.js';
 import * as stats from '../../baked-light/stats.js';
 import { directionSrgbBytes } from '../../baked-light/stats.js';
 import {
@@ -832,6 +836,22 @@ test('a grid that the engine bakes writes the format and reads back the same', (
 	expect(Array.from(file.grid.spacing)).toEqual(Array.from(grid.spacing));
 	expect(file.grid.counts).toEqual(grid.counts);
 	expect(Array.from(file.grid.coefficients)).toEqual(Array.from(grid.coefficients));
+});
+
+test('a grid with a live bounce says so in its file, and an older reader refuses it', () => {
+	const file = readBakedLight(fixture('probe-grid'));
+	if (file.kind !== 'probe-grid') throw new Error('the file is not a probe grid');
+	expect(file.grid.liveBounce).toBe(false);
+	const { origin, spacing, counts, coefficients, validity, skyVisibility } = file.grid;
+	const live = writeBakedProbeGrid(
+		new LightProbeGridData(origin, spacing, counts, coefficients, validity, skyVisibility, true),
+	);
+	const back = readBakedLight(live);
+	if (back.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
+	expect(back.grid.liveBounce).toBe(true);
+	expect(Array.from(back.grid.coefficients)).toEqual(Array.from(coefficients));
+	// A reader without the feature draws no wrong light: it names the feature and stops.
+	expect(() => requireFeatures(JSON.parse(live))).toThrow('"live-bounce"');
 });
 
 test('a version that the engine does not read is named', () => {

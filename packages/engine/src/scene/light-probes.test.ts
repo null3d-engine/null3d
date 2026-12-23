@@ -138,9 +138,12 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 		source.indexOf('fn probe_grid_irradiance'),
 	);
 	expect(presence).toContain('grid.origin.w');
-	expect(presence).not.toContain('grid.params');
+	expect(presence).not.toContain('grid.bounce');
 	// Both the baked light and the live sky take the intensity, so 0 gives none of either.
-	expect(source).toContain('bounce * grid.params.x + sky * grid.params.z');
+	expect(source).toContain('bounce * light + sky * grid.bounce_x.w');
+	expect(source).toContain(
+		'grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z',
+	);
 	// The sky comes from the live environment and the fourth sub-volume, so it needs no bake. The
 	// mask counts the whole sphere and the environment's irradiance the surface's hemisphere, so
 	// the surface's own tilt toward a sky above the horizon weights the share. The weight fades as
@@ -547,6 +550,72 @@ test("the bounce takes the environment's intensity and its rotation", () => {
 		rotation: [0, Math.PI / 2, 0],
 	});
 	expect(turned.light(0, 1, 0)[0]).toBeCloseTo(0.5 * 2 * (0.886227 - 1.023328), 2);
+});
+
+/** A floor at y = 0 and, where `wall` is on, a wall at x = 0: both without end. */
+function openGround(wall: boolean): Scene {
+	return {
+		raycastBatchFaces(
+			rays: Float32Array,
+			_options: unknown,
+			hits: RaycastBatchHits,
+			backFacing: Uint8Array,
+		) {
+			for (let i = 0; i < rays.length / 6; i++) {
+				const [x, y, z, dx, dy, dz] = rays.subarray(i * 6, i * 6 + 6) as unknown as number[] &
+					[number, number, number, number, number, number];
+				const floor = dy < 0 ? -y / dy : Number.POSITIVE_INFINITY;
+				const side = wall && dx < 0 ? -x / dx : Number.POSITIVE_INFINITY;
+				const near = Math.min(floor, side);
+				hits.distances[i] = Number.isFinite(near) ? near : -1;
+				backFacing[i] = 0;
+				hits.points?.set([x + dx * near, y + dy * near, z + dz * near], i * 3);
+				hits.normals?.set(floor < side ? [0, 1, 0] : [1, 0, 0], i * 3);
+			}
+		},
+	} as unknown as Scene;
+}
+
+/** The irradiance that a live bounce's bake gives a surface with the unit normal `n`. */
+function liveLight(scene: Scene, n: [number, number, number]): number {
+	const grey = [0.4, 0.4, 0.4] as const;
+	const grid = bakeProbes(scene, {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 2048,
+		liveBounce: true,
+		albedo: () => grey,
+	}).finish();
+	expect(grid.liveBounce).toBe(true);
+	const out = new Float32Array(3);
+	l1Irradiance(grid.coefficients, 0, ...n, out);
+	return out[0] as number;
+}
+
+test('a live bounce bakes the light that open ground sends back under a white sky', () => {
+	// The floor sees the whole sky, so it sends back its color, and a surface that faces it takes pi
+	// times that.
+	expect(liveLight(openGround(false), [0, -1, 0]) / (Math.PI * 0.4)).toBeCloseTo(1, 1);
+});
+
+test('a live bounce counts the sky that the surroundings hide from each other', () => {
+	// A floor and a wall without end hide half of the sky from each other, so both send back half of
+	// their color. They fill three quarters of the probe's sphere, and the constant and linear terms
+	// that a probe holds give a surface that faces the corner this share of a full sphere's light.
+	const share = 3 / 4 + Math.SQRT2 / 4;
+	const corner = liveLight(openGround(true), [-Math.SQRT1_2, -Math.SQRT1_2, 0]);
+	expect(corner / (Math.PI * 0.4)).toBeCloseTo(0.5 * share, 1);
+});
+
+test('a live bounce bakes the same light whatever the step, and only when it is asked for', () => {
+	const box = { min: [1, 1, 1], max: [3, 3, 3] } as const;
+	const options = { box, spacing: 1, samples: 32, albedo: () => [0.5, 0.5, 0.5] as const };
+	const whole = bakeProbes(openGround(true), { ...options, liveBounce: true }).finish();
+	const steps = bakeProbes(openGround(true), { ...options, liveBounce: true });
+	while (!steps.step(5));
+	expect(Array.from(steps.finish().coefficients)).toEqual(Array.from(whole.coefficients));
+	const plain = bakeProbes(openGround(true), options).finish();
+	expect(plain.liveBounce).toBe(false);
+	expect(plain.coefficients.every((value) => value === 0)).toBe(true);
 });
 
 test('a probe inside a wall takes no validity, and the fill gives it its neighbours light', () => {
