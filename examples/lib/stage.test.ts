@@ -486,6 +486,22 @@ test('a mood’s own turn moves its sun, and no other mood’s', () => {
 	}
 });
 
+test('a mood’s own sun hour lowers its sun, and no other mood’s', () => {
+	const plain = staged();
+	const late = staged({ sunHourAt: { Midday: 10 } });
+	const height = (last: { dir?: readonly number[] }) => Math.abs(last.dir?.[1] as number);
+	for (const { stage, frames } of [plain, late]) {
+		stage.set('Midday');
+		frames(240);
+	}
+	expect(height(late.last)).toBeLessThan(height(plain.last) - 0.05);
+	for (const { stage, frames } of [plain, late]) {
+		stage.set('Golden');
+		frames(240);
+	}
+	expect(height(late.last)).toBeCloseTo(height(plain.last), 3);
+});
+
 test('layered clouds and the air’s haze reach the sky only when a scene asks for them', () => {
 	const sky = (last: { background?: unknown }) =>
 		(last.background as { atmosphere: Record<string, unknown> }).atmosphere;
