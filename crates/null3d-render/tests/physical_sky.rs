@@ -490,7 +490,9 @@ fn destroyed(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
         .collect()
 }
 
-fn the_sky_tiers_hold_no_texture_while_they_do_not_draw<B: FrameBuilder>(mut world: World<B>) {
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept<B: FrameBuilder>(
+    mut world: World<B>,
+) {
     let mut mock = MockBackend::default();
     let atmosphere = Atmosphere {
         cloud_coverage: 0.4,
@@ -512,11 +514,22 @@ fn the_sky_tiers_hold_no_texture_while_they_do_not_draw<B: FrameBuilder>(mut wor
         "the tiers make their tables and their noise"
     );
 
-    // A lighter preset draws the analytic sky and the flat layer: both tiers' textures go.
+    // A lighter preset draws the analytic sky and the flat layer. While a calibration keeps the
+    // tiers, their textures stay for its switch.
     let settings = world.renderer.settings_mut();
+    settings.set_keep_sky_tiers(true);
     settings.set_physical_sky(false);
     settings.set_cloud_steps(0);
     settings.set_background_source(physical(atmosphere));
+    for _ in 0..2 {
+        let gone = destroyed(&world.step(&mut mock, false));
+        for id in tables.iter().chain(&noise) {
+            assert!(!gone.contains(id), "kept texture {id} stays: {gone:?}");
+        }
+    }
+
+    // Once nothing keeps them, the next frame frees both tiers' textures.
+    world.renderer.settings_mut().set_keep_sky_tiers(false);
     let gone = destroyed(&world.step(&mut mock, false));
     for id in tables.iter().chain(&noise) {
         assert!(gone.contains(id), "texture {id} goes: {gone:?}");
@@ -543,21 +556,21 @@ fn the_sky_tiers_hold_no_texture_while_they_do_not_draw<B: FrameBuilder>(mut wor
 }
 
 #[test]
-fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_on_webgpu() {
-    the_sky_tiers_hold_no_texture_while_they_do_not_draw(World::build(GpuDrivenRenderer::new(
-        RendererConfig {
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept_on_webgpu() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept(World::build(
+        GpuDrivenRenderer::new(RendererConfig {
             canvas: HDR,
             ..RendererConfig::default()
-        },
-    )));
+        }),
+    ));
 }
 
 #[test]
-fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_on_webgl2() {
-    the_sky_tiers_hold_no_texture_while_they_do_not_draw(World::build(CpuCulledRenderer::new(
-        CpuCulledConfig {
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept_on_webgl2() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw_unless_kept(World::build(
+        CpuCulledRenderer::new(CpuCulledConfig {
             canvas: HDR,
             ..CpuCulledConfig::default()
-        },
-    )));
+        }),
+    ));
 }

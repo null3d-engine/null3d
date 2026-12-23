@@ -1,6 +1,6 @@
 // The calibration of a first run on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
-import { CALIBRATION_LIMIT_MS, CALIBRATION_LOAD_MS } from '../quality/check';
+import { CALIBRATION_LIMIT_MS, CALIBRATION_LOAD_MS, CALIBRATION_TIMING } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
@@ -148,6 +148,23 @@ test('a slow download takes none of the time: the clock and the reports start af
 	expect(slow.host.clock - settledAt).toBeLessThan(CALIBRATION_LIMIT_MS);
 });
 
+test('the result gives where the limit went: the reading, the warm-up, each round and the time left', async () => {
+	const spentMs = 400;
+	const { result } = await calibrate({ prebuilt: ['medium', 'high'] }, { spentMs });
+	const times = result?.times;
+	expect(times?.readingMs).toBe(spentMs);
+	expect(times?.warmUpMs).toBeGreaterThanOrEqual(CALIBRATION_TIMING.warmUpMs);
+	let at = spentMs + (times?.warmUpMs ?? 0);
+	for (const round of result?.rounds ?? []) {
+		// Each round starts after the one before it, and after the switch to its preset.
+		expect(round.startMs).toBeGreaterThanOrEqual(at + (round.switchMs ?? 0));
+		expect(round.endMs).toBeGreaterThan(round.startMs ?? Number.POSITIVE_INFINITY);
+		at = round.endMs ?? at;
+	}
+	expect(times?.leftMs).toBeGreaterThan(0);
+	expect(at + (times?.leftMs ?? 0)).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS);
+});
+
 test('the time that went by before the calibration counts in its limit and its reports', async () => {
 	const spentMs = 1200;
 	const whole = await calibrate({ rates: { medium: 50 } });
@@ -258,7 +275,15 @@ test('a display that saves power gives no result, and ends at once', async () =>
 		});
 		expect([known, result]).toEqual([
 			known,
-			{ from: 'low', targetFps: 30, rounds: [], reused: false, endedAt: 'low' },
+			{
+				from: 'low',
+				targetFps: 30,
+				rounds: [],
+				reused: false,
+				endedAt: 'low',
+				// The warm-up read the display, and measured nothing after it.
+				times: { readingMs: 0, warmUpMs: expect.any(Number), leftMs: expect.any(Number) },
+			},
 		]);
 		expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS / 4);
 	}

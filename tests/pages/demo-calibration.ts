@@ -1,8 +1,11 @@
 // Times the calibration of a demo's first run on a device: it starts the demo live with a fresh
 // calibration, follows the calibration's progress, and reports when the first frame drew, when the
 // calibration began and ended, when it came to each preset, what each round measured, and the preset
-// that it chose. A round after a switch also gives the switch's time and the pipelines that the switch
-// built, where the engine reports them. ?demo= names the demo, and the engine's own switches, such as
+// that it chose. The calibration's result gives where its time limit went: the reading of the display,
+// the warm-up, each round's start and end, and the time left. A round after a switch also gives the
+// switch's time and the pipelines that the switch built, where the engine reports them. It also gives
+// how long the demos' loading overlay would cover the page: from the page's start until the scene
+// settled, which waits for the calibration. ?demo= names the demo, and the engine's own switches, such as
 // ?gpu=, ?preset-check=first-run, ?check=fresh and ?preset=, reach the engine from the page's address.
 // ?measure= adds a plain reading of that many seconds of the preset that runs, once the scene settled
 // and any calibration ended, with the measure that the frames page takes, to set beside the rates of
@@ -89,9 +92,12 @@ run('demo-calibration', async () => {
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
 	// When the scene stood built and settled, or why it never did: a calibration waits for both.
 	const outcomes: Record<string, string> = {};
+	/** When each signal resolved, in ms from the navigation, where the loading overlay starts. */
+	const reached: Record<string, number> = {};
 	const follow = (name: string, signal: Promise<unknown>) =>
 		signal.then(
 			() => {
+				reached[name] = Math.round(performance.now());
 				outcomes[name] = `resolved at ${Math.round(performance.now() - startedAt)} ms`;
 			},
 			(error: unknown) => {
@@ -136,8 +142,9 @@ run('demo-calibration', async () => {
 		firstFramePipelines: metrics.load.firstFramePipelines,
 		calibrationBeganAtMs: began ? began.atMs - firstFrameAt : null,
 		calibrationEndedAtMs: endedAt - firstFrameAt,
-		calibrationLengthMs: steps.at(-1)?.done ?? null,
 		limitMs: steps.at(-1)?.total ?? null,
+		builtAtMs: reached.sceneBuilt ?? null,
+		overlayMs: reached.settled ?? null,
 		presets,
 		check,
 		refreshHz: metrics.refreshHz,

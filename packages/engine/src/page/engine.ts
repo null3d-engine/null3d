@@ -275,9 +275,10 @@ export interface EngineOptions {
 	 * With `first-run`, the game calibrates at its first run on a device, before play and for 5
 	 * seconds at most. It starts at the device's preset and goes up one preset at a time while each
 	 * holds the target, up to High, or Medium where the GPU path allows no more. While the scene
-	 * loads, the engine builds the pipelines of those heavier presets, so a switch during the
-	 * calibration waits for none. The result holds for good, until the player picks a preset
-	 * through `quality.setPreset` in the sketch.
+	 * loads, the engine builds the pipelines of those heavier presets where they build in the
+	 * background: on WebGPU, and on WebGL2 where the browser compiles shaders in the background. A
+	 * switch during the calibration then waits for none. The result holds for good, until the
+	 * player picks a preset through `quality.setPreset` in the sketch.
 	 * `onProgress` reports the `calibration` stage, and `calibrationScreen` turns the engine's own
 	 * screen off. Another value fails with E1213. The `?preset-check=` switch wins over it.
 	 */
@@ -902,9 +903,9 @@ export interface EngineMode {
 	/**
 	 * How this start measures its preset: `first-run` for a calibration, the check's own timing for
 	 * a check, or null where it measures nothing, as with a stored result, a preset that the page, a
-	 * switch or the player names, hold mode, or a check at the lowest preset. It keeps its value once the measurement ends. A
-	 * loading screen that gives up on a scene after a fixed time reads it, because a calibration
-	 * holds the settled signal until it ends.
+	 * switch or the player names, hold mode, or a check at the lowest preset. It keeps its value once
+	 * the measurement ends. A loading screen that gives up on a scene after a fixed time reads it,
+	 * because a calibration holds the settled signal until it ends.
 	 */
 	presetCheckTiming: PresetCheckTiming | null;
 	/**

@@ -171,6 +171,28 @@ export interface PresetCheckRound {
 	 * preset.
 	 */
 	pipelines?: number;
+	/**
+	 * For a round of a first run's calibration: when the round began, with its grace, in ms of the
+	 * calibration's time limit, which counts the reading of the display.
+	 */
+	startMs?: number;
+	/** For the same round: when its measurement ended, in ms of the same limit. */
+	endMs?: number;
+}
+
+/**
+ * Where the time limit of a first run's calibration went, in ms, as `PresetCheck.times` gives it.
+ * The rounds give their own start and end, and each switch its length.
+ *
+ * @category api/quality
+ */
+export interface CalibrationTimes {
+	/** The ms of the limit that the reading of the display's refresh rate took, before the warm-up. */
+	readingMs: number;
+	/** The ms that the warm-up took, from the end of that reading until the first round. */
+	warmUpMs: number;
+	/** The ms of the limit that were left when the calibration ended. */
+	leftMs: number;
 }
 
 /**
@@ -211,6 +233,8 @@ export interface PresetCheck {
 	 * starts give without this mark.
 	 */
 	unfinished?: true;
+	/** For a first run's calibration that measured: where its time limit went. */
+	times?: CalibrationTimes;
 }
 
 /**

@@ -87,7 +87,7 @@ A switch to a heavier preset builds that preset's pipelines first. On a phone th
 - The scene settles only after the last of those frames has its pipelines, so the builds never fall inside a measurement. Setup frames hold for no build meanwhile, so the scene's uploads go on.
 - They run only on a start that calibrates: not with a stored result, a player's pick, a named preset, hold mode, a replay, the start after a crash, nor a scene whose named work failed.
 - The first frame's stored pipeline list ends at the first drawn frame, so it never holds them.
-- The price: `engine.sceneBuilt` and `engine.settled` wait for them, and so does a calibration before play, whose wait for the scene ends after 10 s. For one frame each, the GPU holds the targets of a heavier preset. The physical sky's tables and the cloud noise field, which Medium and High make, go in the first frame that draws without them, so a calibration that ends at Low holds the memory of a start that built nothing ahead.
+- The price: `engine.sceneBuilt` and `engine.settled` wait for them, and so does a calibration before play, whose wait for the scene ends after 10 s. For one frame each, the GPU holds the targets of a heavier preset. The physical sky's tables (Medium and above, 0.6 MB) and the cloud noise field (High and above, 2 MB) stay until the calibration ends, so its switch to High does not fill the noise field again. Once it ends, the first frame that draws without them frees them, so a calibration that ends at Low holds the memory of a start that built nothing ahead.
 
 ## A switch that can stop
 

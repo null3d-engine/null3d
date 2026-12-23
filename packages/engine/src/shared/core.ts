@@ -1009,6 +1009,11 @@ export interface CoreGlue extends CoreErrors {
 	setPhysicalSky(on: boolean): number;
 	/** Sets the steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer. */
 	setCloudSteps(steps: number): number;
+	/**
+	 * Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+	 * that draw neither; else the first such frame frees them.
+	 */
+	setKeepSkyTiers(keep: boolean): number;
 	/** Removes the scene pass of a view place, or fails with the render graph's error. */
 	removeScenePass(place: number): number;
 	/** Switches the scene pass of a view place on or off. */
@@ -1721,6 +1726,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeLightImage',
 	'setPhysicalSky',
 	'setCloudSteps',
+	'setKeepSkyTiers',
 	'removeScenePass',
 	'setScenePassEnabled',
 	'setScenePassEvery',

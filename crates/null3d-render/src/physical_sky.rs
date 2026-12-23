@@ -15,7 +15,8 @@
 //! The first two hold the air alone, so they draw again only when the air changes. The sky view
 //! draws again when the air, the sun, the moon or the camera's height changes, and the panorama
 //! when a sky map starts a refresh. While the scene draws no physical sky, the pass records
-//! nothing and holds no GPU object: one that it made goes in the first frame without the sky. A
+//! nothing and holds no GPU object: one that it made goes in the first frame without the sky,
+//! unless the settings keep it, as they do while a calibration may switch back to the sky. A
 //! table draws only once its pipeline is built: until then the pass draws it again each frame,
 //! and the background waits.
 //!
@@ -349,7 +350,7 @@ pub(crate) fn record_frame(
         sky.as_ref().map(|(atmosphere, _)| atmosphere),
         camera,
         sky.map_or(1.0, |(_, intensity)| intensity),
-        cloud_steps,
+        (cloud_steps, settings.keeps_sky_tiers()),
         |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
     if let Some(height) = pass.height() {
@@ -502,7 +503,8 @@ impl PhysicalSkyPass {
 
     #[allow(clippy::too_many_arguments)]
     /// Records the frame's tables for `atmosphere` seen from a camera at `camera` in the scene,
-    /// with the background's `intensity`, or nothing without a physical sky. `built` says whether
+    /// with the background's `intensity`, or nothing without a physical sky, which then frees the
+    /// tables unless `keep` holds them. `cloud_steps` is the cloud tier's. `built` says whether
     /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
     /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(
@@ -512,12 +514,12 @@ impl PhysicalSkyPass {
         atmosphere: Option<&Atmosphere>,
         camera: [f32; 3],
         intensity: f32,
-        cloud_steps: u32,
+        (cloud_steps, keep): (u32, bool),
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
         let Some(atmosphere) = atmosphere else {
-            return self.release(list);
+            return if keep { Ok(()) } else { self.release(list) };
         };
         let Some(pipeline) = self.pipeline else {
             return Ok(());

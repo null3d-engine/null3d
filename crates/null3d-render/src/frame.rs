@@ -1249,6 +1249,9 @@ pub struct SceneSettings {
     /// The steps of each ray of the sky's volumetric cloud tier, which the quality settings set: 0
     /// draws the flat layer.
     cloud_steps: u32,
+    /// True while the physical sky's tables and the cloud noise field stay on the GPU in frames that
+    /// draw neither.
+    keep_sky_tiers: bool,
     /// True while the clouds draw with the reference march.
     cloud_reference: bool,
     /// True while each camera view draws a depth prepass before its opaque pass, which the
@@ -1506,6 +1509,7 @@ impl SceneSettings {
             air: None,
             physical_sky: true,
             cloud_steps: 0,
+            keep_sky_tiers: false,
             cloud_reference: false,
             depth_prepass: false,
             stand_in: None,
@@ -3209,6 +3213,19 @@ impl SceneSettings {
     /// number greater than 0 the volumetric clouds, at that many steps.
     pub fn set_cloud_steps(&mut self, steps: u32) {
         self.cloud_steps = steps;
+    }
+
+    /// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+    /// that draw neither; else the first such frame frees them. A calibration keeps them from the
+    /// frames that build its heavier presets ahead until it ends, so its switch finds them made.
+    pub fn set_keep_sky_tiers(&mut self, keep: bool) {
+        self.keep_sky_tiers = keep;
+    }
+
+    /// True while the physical sky's tables and the cloud noise field stay in frames that draw
+    /// neither.
+    pub fn keeps_sky_tiers(&self) -> bool {
+        self.keep_sky_tiers
     }
 
     /// The steps of each ray of the sky's volumetric cloud tier: 0 draws the flat layer.

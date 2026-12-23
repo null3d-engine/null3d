@@ -1145,6 +1145,11 @@ export class SketchRunner {
 	 * first pass did not see.
 	 */
 	private prebuildAgain = false;
+	/**
+	 * True while the core keeps the GPU objects of the sky tiers that only heavier presets draw, from
+	 * the builds ahead until the calibration ends, so its switch finds them made.
+	 */
+	private keepsSkyTiers = false;
 	/** The last frame that built a heavier preset's pipelines ahead. */
 	private probeFrame = 0;
 	/** The calibration of this start, once the start or the sketch asked for it. */
@@ -1896,6 +1901,12 @@ export class SketchRunner {
 			return Promise.resolve(false);
 		this.calibrating = true;
 		this.calibratesSettled = false;
+		// The content that the game loaded before its call can need pipelines that no build ahead saw,
+		// so a call during play builds the heavier presets ahead again, and the calibration waits.
+		if (asked && this.setUp && this.prebuildQueued && this.buildsAhead()) {
+			this.prebuildAgain = false;
+			this.queueProbes(this.sketch.quality.calibrateTo);
+		}
 		// The page hears at once of a call during play, while the scene still loads.
 		if (asked) this.sketch.calibrating?.(0, CALIBRATION_LIMIT_MS, quality.preset, true);
 		const run = this.setUp ? this.calibrateDuringPlay() : this.checkBeforePlay();
@@ -1906,6 +1917,7 @@ export class SketchRunner {
 			})
 			.finally(() => {
 				this.calibrating = false;
+				this.keepSkyTiers(false);
 				this.failSettled();
 			});
 		return this.calibration;
@@ -2118,30 +2130,56 @@ export class SketchRunner {
 	 * are built. One frame for each preset records with that preset's settings, and draws nothing,
 	 * so its targets and pipelines are created. The core keeps every pipeline that it created, so
 	 * the calibration's switch to such a preset then finds its pipelines built. A scene whose
-	 * calibration waits for later work gets a second pass once that work has arrived. Pipelines must build
-	 * in the background: on WebGPU always, on WebGL2 only with parallel compiles, since a program
-	 * that compiles in the frame would stop the thread that draws.
+	 * calibration waits for later work gets a second pass once that work has arrived, and a game's
+	 * own call to calibrate one more. Pipelines must build in the background: on WebGPU always, on
+	 * WebGL2 only with parallel compiles, since a program that compiles in the frame would stop the
+	 * thread that draws.
 	 */
 	private prebuildPresets(): void {
 		if (this.prebuildQueued || this.holdsFrames) return;
 		this.prebuildQueued = true;
-		const { calibrateTo } = this.sketch.quality;
-		if (calibrateTo === undefined || this.calibrated || this.quality.picked || this.lacksPart())
-			return;
-		const { slots } = this.sketch.control;
-		if (this.sketch.capabilities.tier === 'webgl2' && Atomics.load(slots, Slot.WebglParallel) === 0)
-			return;
-		this.queueProbes(calibrateTo);
-		this.prebuildAgain = this.prebuilding && (this.calibratesSettled || this.calibratesOnCall);
+		if (!this.buildsAhead()) return;
+		this.queueProbes(this.sketch.quality.calibrateTo);
+		this.prebuildAgain = this.prebuilding && this.calibratesSettled;
 	}
 
-	/** Queues one frame for each preset above the one that runs, up to `calibrateTo`. */
-	private queueProbes(calibrateTo: QualityPreset): void {
+	/**
+	 * True when this start builds the heavier presets ahead: it calibrates and has found no preset,
+	 * and its pipelines build in the background.
+	 */
+	private buildsAhead(): boolean {
+		if (
+			this.sketch.quality.calibrateTo === undefined ||
+			this.calibrated ||
+			this.quality.picked ||
+			this.lacksPart()
+		)
+			return false;
+		const { slots } = this.sketch.control;
+		return (
+			this.sketch.capabilities.tier !== 'webgl2' || Atomics.load(slots, Slot.WebglParallel) !== 0
+		);
+	}
+
+	/**
+	 * Queues one frame for each preset above the one that runs, up to `calibrateTo`. The core keeps
+	 * the sky tiers that those presets draw until the calibration ends.
+	 */
+	private queueProbes(calibrateTo: QualityPreset | undefined): void {
+		if (calibrateTo === undefined) return;
 		for (let k = presetIndex(this.quality.preset) + 1; k <= presetIndex(calibrateTo); k++) {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
 			this.probes.push(this.quality.stepSettings(preset));
 		}
 		this.prebuilding = this.probes.length > 0;
+		if (this.prebuilding) this.keepSkyTiers(true);
+	}
+
+	/** Tells the core whether to keep the GPU objects of the sky tiers in frames that skip them. */
+	private keepSkyTiers(keep: boolean): void {
+		if (this.keepsSkyTiers === keep) return;
+		this.keepsSkyTiers = keep;
+		this.sketch.glue.setKeepSkyTiers(keep);
 	}
 
 	/**
@@ -2184,6 +2222,8 @@ export class SketchRunner {
 			this.prebuildPresets();
 		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame))
 			this.prebuilding = false;
+		// A preset that the player or the sketch picks leaves no calibration to switch.
+		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
 		this.prebuildGrown();
 		const settings = this.probes[0];
 		if (!settings || this.sketch.glue.pickWaiting() !== 0) return false;

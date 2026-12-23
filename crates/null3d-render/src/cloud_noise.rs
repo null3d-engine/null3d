@@ -1,8 +1,9 @@
 //! The noise field of the sky's volumetric cloud tier: a 64-cube of four tiling noises that the
 //! cloud march samples with a linear filter. The renderer makes it on the first frame that draws
 //! the tier and writes it into GPU memory, so no file ships and every page's clouds come from the
-//! same bytes. The first frame that draws the flat layer again releases it. The field repeats at
-//! its edges, so the march wraps it without a seam.
+//! same bytes. The first frame that draws the flat layer again releases it, unless the settings
+//! keep it, as they do while a calibration may switch back to the tier. The field repeats at its
+//! edges, so the march wraps it without a seam.
 //!
 //! Each voxel holds four numbers, from 0 to 1:
 //!

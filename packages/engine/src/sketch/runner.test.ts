@@ -122,6 +122,7 @@ const KEPT_ARGUMENTS = new Set([
 	'setMorphTargets',
 	'setCanvasOutput',
 	'drawDebugLines',
+	'setKeepSkyTiers',
 ]);
 
 /** How the log shows a change of one of the core's texture settings. */
@@ -5019,6 +5020,51 @@ describe('SketchRunner and quality presets', () => {
 					...first,
 					...(['medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
 				]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'builds the heavier presets ahead again on the game call, and keeps the sky tiers until the end',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			const kept = () =>
+				calls.filter((call) => call[0] === 'setKeepSkyTiers').map((call) => call[1]);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 30);
+				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
+				expect(sizes()).toEqual(first);
+				// The sky tiers that the heavier presets draw stay while the calibration may come.
+				expect(kept()).toEqual([true]);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				// The game's content may have grown since, so the call builds ahead once more.
+				expect(sizes()).toEqual([
+					...first,
+					...(['medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+				]);
+				expect(context.quality.preset).toBe('high');
+				expect(kept()).toEqual([true, false]);
 			} finally {
 				stopDrawing();
 			}

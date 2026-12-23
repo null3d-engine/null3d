@@ -2748,17 +2748,45 @@ const CALIBRATION_TIMEOUT_SECONDS = 540;
 const PLAIN_SECONDS = 5;
 
 /**
+ * The target of the calibration loads near the pass line. On the Pixel 9 with core WebGPU, Creek
+ * draws Low far above its pass line, Medium a few per cent above it and High below it, so a climb
+ * shows whether short rounds tell a preset that only just holds from one that misses.
+ */
+const NEAR_LINE_FPS = 9;
+
+/**
  * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
  * page's production build, with fresh shaders and a fresh calibration, as a first visit is. It reports
  * the first frame, when the calibration began and ended, each switch and the preset that it chose, on
  * core WebGPU, in compatibility mode and on WebGL2. Each load then reads the chosen preset plainly once
  * the scene settled. Low and Medium fixed by the address, with the governor off, give the plain rates
- * that the calibration's rounds should match. The capabilities page comes first, so a device without
- * core WebGPU skips that path.
+ * that the calibration's rounds should match. Loads on core WebGPU with a target near the pass line
+ * of a phone's presets show whether its rounds tell them apart, which the runner selects by name for
+ * that phone. The capabilities page comes first, so a device without core WebGPU skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
 		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...Array.from({ length: runs }, (_, k) =>
+			pageItem(
+				`calibration-creek-near-line-webgpu-${k + 1}`,
+				'demo-calibration',
+				{ kind: 'probe', tier: 'webgpu' },
+				{
+					switches: [
+						'gpu=webgpu',
+						'demo=creek',
+						'preset-check=first-run',
+						'check=fresh',
+						'shaders=fresh',
+						`target-fps=${NEAR_LINE_FPS}`,
+						`measure=${PLAIN_SECONDS}`,
+					],
+					timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+					load: { kind: 'cold', key: runnerKey(`calibration-near-line-webgpu-${k + 1}`) },
+				},
+			),
+		),
 		...(['webgpu', 'compat', 'webgl2'] as const).flatMap((path) =>
 			Array.from({ length: runs }, (_, k) =>
 				pageItem(

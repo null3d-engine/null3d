@@ -224,6 +224,12 @@ export interface CacheStore {
 	namespace(name: string, version: string): DerivedCache;
 }
 
+export interface CalibrationTimes {
+	leftMs: number;
+	readingMs: number;
+	warmUpMs: number;
+}
+
 declare abstract class Camera extends Object3D {
 	get far(): number;
 	abstract readonly isOrthographic: boolean;
@@ -2333,14 +2339,17 @@ export interface PresetCheck {
 	reused: boolean;
 	rounds: PresetCheckRound[];
 	targetFps: number;
+	times?: CalibrationTimes;
 	unfinished?: true;
 }
 
 export interface PresetCheckRound {
 	completedFps: number;
+	endMs?: number;
 	pipelines?: number;
 	presentedFps: number;
 	preset: QualityPreset;
+	startMs?: number;
 	switchMs?: number;
 }
 

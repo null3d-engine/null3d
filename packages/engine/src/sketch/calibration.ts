@@ -13,6 +13,7 @@
 
 import {
 	CALIBRATION_TIMING,
+	type CalibrationTimes,
 	type CalibrationTiming,
 	CHECK_SETTLE_WAIT_MS,
 	checkTargetFps,
@@ -130,6 +131,9 @@ export async function calibratePreset(
 	const trialMs = timing.graceMs + timing.windowMs;
 	let end = Number.POSITIVE_INFINITY;
 	const left = () => end - clock.now();
+	/** The ms of the limit that have passed. */
+	const since = () => Math.round(clock.now() - (end - timing.limitMs));
+	let times: Pick<CalibrationTimes, 'readingMs' | 'warmUpMs'> | undefined;
 	const rounds: PresetCheckRound[] = [];
 	const { from } = start;
 	let { targetFps } = start;
@@ -148,6 +152,7 @@ export async function calibratePreset(
 		reused: false,
 		endedAt: preset,
 		...(unfinished && { unfinished }),
+		...(times && { times: { ...times, leftMs: Math.max(0, Math.round(left())) } }),
 	});
 	/**
 	 * Measures the preset that runs, at most `tries` times while it misses and time is left. The
@@ -160,11 +165,13 @@ export async function calibratePreset(
 		let found: Trial = 'untested';
 		for (let k = 0; k < tries && left() >= trialMs; k++) {
 			const uploadWaitMs = Math.min(timing.uploadWaitMs, left() - trialMs);
-			const round = await measure(clock, { ...timing, uploadWaitMs }, () => left() >= trialMs);
-			if (round === undefined) return 'stopped';
+			const startMs = since();
+			const measured = await measure(clock, { ...timing, uploadWaitMs }, () => left() >= trialMs);
+			if (measured === undefined) return 'stopped';
 			if (lost()) return 'lost';
-			if (round === null) break;
+			if (measured === null) break;
 			targetFps = raiseTarget(targetFps, refreshRate(host.metrics), host.maxTargetFps);
+			const round = { ...measured, startMs, endMs: since() };
 			rounds.push(k === 0 && switched ? { ...round, ...switched } : round);
 			if (holdsTarget(round, targetFps)) return 'holds';
 			found = 'misses';
@@ -208,6 +215,8 @@ export async function calibratePreset(
 	const fullFps = checkTargetFps(0, host.maxTargetFps);
 	const light = await lightFor(clock, timing.warmUpMs, fullFps);
 	if (light === undefined) return undefined;
+	const readingMs = Math.round(spentMs);
+	times = { readingMs, warmUpMs: since() - readingMs };
 	// A GPU that falls behind slows the refresh rate's reading, so a low one counts only where the
 	// GPU had room, or where the meter read it before the calibration's frames.
 	const refreshHz = refreshRate(host.metrics);

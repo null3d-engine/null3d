@@ -6085,6 +6085,16 @@ pub fn set_cloud_steps(steps: u32) -> u32 {
     })
 }
 
+/// Keeps the physical sky's tables and the cloud noise field on the GPU while `keep`, in frames
+/// that draw neither; else the first such frame frees them.
+#[wasm_bindgen(js_name = setKeepSkyTiers)]
+pub fn set_keep_sky_tiers(keep: bool) -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().set_keep_sky_tiers(keep);
+        0
+    })
+}
+
 // Makes cube texture `texture`, which a generator fills, a sky map: an environment map of the
 // scene's sky, which fills in the first frame after the generator ran and refreshes over the next
 // frames, one of its `stages` stages a frame, whenever the sky moves past a step that shows: half
