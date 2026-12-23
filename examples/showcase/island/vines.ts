@@ -14,7 +14,7 @@ import {
 import { markPlant } from '../../lib/layers';
 import { sampleUrl } from '../../lib/samples';
 import type { Sway } from '../../lib/sway';
-import { placeShare } from './objects';
+import { DOORS, placeShare } from './objects';
 
 /** The file that holds every form of the plant. */
 export const VINES_MODEL = sampleUrl('sources/showcase/island-vines/vines.glb');
@@ -141,6 +141,30 @@ export interface YardPlant {
 const FLOWERING = 0.34;
 const GROUP_FROM = 1.2;
 
+/** The way to a door that no plant blocks: half its width, and how far out it runs, in meters. */
+const WAY_HALF = 0.9;
+const WAY_OUT = 3.2;
+
+/** A yard's plant, moved sideways where it would stand before a door. */
+function besideDoors(lots: readonly VineLot[], plant: YardPlant): YardPlant {
+	for (const lot of lots) {
+		const [dx, dz] = [plant.x - lot.x, plant.z - lot.z];
+		if (dx * dx + dz * dz > 150) continue;
+		const [door, front] = DOORS[lot.kind] ?? [0, 4];
+		const [cos, sin] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
+		const [u, v] = [dx * cos - dz * sin, dx * sin + dz * cos];
+		const clear = WAY_HALF + plant.scale * 0.6;
+		if (v < front - 0.5 || v > front + WAY_OUT || Math.abs(u - door) > clear) continue;
+		const aside = door + (u < door ? -clear : clear);
+		return {
+			...plant,
+			x: lot.x + aside * cos + v * sin,
+			z: lot.z - aside * sin + v * cos,
+		};
+	}
+	return plant;
+}
+
 /** Where every form stands: on the houses' fronts and rails, and in the yards. */
 export function vinePlaces(
 	lots: readonly VineLot[],
@@ -190,7 +214,9 @@ export function vinePlaces(
 		}
 	}
 	// A wide plant is a group of true-sized ones, so its leaves stay as small as its neighbors'.
-	for (const { x, y, z, scale } of yards) {
+	for (const yard of yards) {
+		const { x, z, scale } = besideDoors(lots, yard);
+		const y = x === yard.x && z === yard.z ? yard.y : ground(x, z) - 0.05;
 		const form = placeShare(x, z, 46) < FLOWERING ? 'bush' : 'shrub';
 		const count = scale > GROUP_FROM ? 3 : 1;
 		const turn = placeShare(x, z, 47) * Math.PI * 2;
@@ -234,5 +260,5 @@ export function standVines(
 		markPlant(standPart(ctx, leaves, stands, swayingPart(sway, leaves, LEAVES, true)));
 	}
 	if (places.petals.length > 0)
-		standPart(ctx, vines.petals, places.petals, vines.petals.material, false);
+		markPlant(standPart(ctx, vines.petals, places.petals, vines.petals.material, false));
 }

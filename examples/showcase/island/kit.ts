@@ -568,6 +568,8 @@ export interface HouseKind {
 	readonly town: boolean;
 	/** The half width of the walls along the road, and their half depth, in meters. */
 	readonly half: readonly [number, number];
+	/** Each block that stands on the ground: its near and far corners in x and z, and its floors. */
+	readonly blocks: readonly HouseBlock[];
 	/** True for walls of bare stone, and false for plastered walls that take an instance's color. */
 	readonly stone: boolean;
 	readonly walls: Build;
@@ -579,6 +581,9 @@ export interface HouseKind {
 
 /** A roof terrace's top room over a block: its near and far corners, in meters. */
 type Room = readonly [number, number, number, number];
+
+/** A house's block: its near and far corners in x and z, its floors and its top room, if any. */
+type HouseBlock = readonly [number, number, number, number, number, Room?];
 
 /** The height of a roof terrace's top room, in meters. */
 const ROOM_HEIGHT = 2.3;
@@ -610,7 +615,7 @@ function farHip(roof: Build, x0: number, z0: number, x1: number, z1: number, y: 
 function kind(
 	town: boolean,
 	stone: boolean,
-	blocks: readonly (readonly [number, number, number, number, number, Room?])[],
+	blocks: readonly HouseBlock[],
 	add: (w: Build, r: Build) => void,
 ): HouseKind {
 	const w = build();
@@ -658,6 +663,7 @@ function kind(
 		reach: Math.hypot(hx, hz),
 		town,
 		half: [hx, hz],
+		blocks,
 		stone,
 		walls: w,
 		roof: r,

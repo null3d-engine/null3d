@@ -446,6 +446,39 @@ export const VERGE_DROP = 0.03;
 export const ROAD_SKIRT = 0.9;
 export const SKIRT_END = -0.15;
 
+/** One straight piece of a road's line, with the road's half width. */
+interface RoadPiece {
+	readonly a: RoadPoint;
+	readonly b: RoadPoint;
+	readonly half: number;
+}
+/** The side of a cell that lists road pieces, and how far from a piece a cell still lists it, in meters. */
+const PIECE_CELL = 16;
+const PIECE_REACH = 14;
+let roadPieces: Map<number, RoadPiece[]> | undefined;
+const pieceKey = (i: number, j: number) => i * 4096 + j;
+const pieceCell = (value: number) => Math.floor(value / PIECE_CELL) + 2048;
+
+/** The road pieces that pass near a point, or nothing far from every road. */
+function piecesNear(x: number, z: number): readonly RoadPiece[] {
+	if (!roadPieces) {
+		roadPieces = new Map();
+		for (const { points, half } of ROADS)
+			for (let k = 0; k + 1 < points.length; k++) {
+				const [a, b] = [points[k] as RoadPoint, points[k + 1] as RoadPoint];
+				const [i0, i1] = [Math.min(a.x, b.x) - PIECE_REACH, Math.max(a.x, b.x) + PIECE_REACH];
+				const [j0, j1] = [Math.min(a.z, b.z) - PIECE_REACH, Math.max(a.z, b.z) + PIECE_REACH];
+				for (let i = pieceCell(i0); i <= pieceCell(i1); i++)
+					for (let j = pieceCell(j0); j <= pieceCell(j1); j++) {
+						const list = roadPieces.get(pieceKey(i, j));
+						if (list) list.push({ a, b, half });
+						else roadPieces.set(pieceKey(i, j), [{ a, b, half }]);
+					}
+			}
+	}
+	return roadPieces.get(pieceKey(pieceCell(x), pieceCell(z))) ?? [];
+}
+
 /**
  * The height of the drawn surface at a point, in meters: a road's crowned asphalt, its flat shoulder
  * or its falling skirt, or the bare ground. An object by a road stands on it.
@@ -453,22 +486,19 @@ export const SKIRT_END = -0.15;
 export function drawnGround(x: number, z: number): number {
 	const ground = groundHeight(x, z);
 	if (roadEdge(x, z) > ROAD_VERGE + ROAD_SKIRT + 0.5) return ground;
-	let [near, half, line] = [Infinity, 0, 0];
-	for (const road of ROADS)
-		for (let k = 0; k + 1 < road.points.length; k++) {
-			const a = road.points[k] as RoadPoint;
-			const b = road.points[k + 1] as RoadPoint;
-			const [dx, dz] = [b.x - a.x, b.z - a.z];
-			const t = Math.max(
-				0,
-				Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)),
-			);
-			const d = hypot(x - (a.x + dx * t), z - (a.z + dz * t));
-			if (d < near) [near, half, line] = [d, road.half, a.y + (b.y - a.y) * t];
-		}
-	if (near <= half) return line + ROAD_LIFT + ROAD_CROWN * (1 - (near / half) ** 2);
+	let [near, wide, line] = [Infinity, 0, 0];
+	for (const { a, b, half } of piecesNear(x, z)) {
+		const [dx, dz] = [b.x - a.x, b.z - a.z];
+		const t = Math.max(
+			0,
+			Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)),
+		);
+		const d = hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+		if (d < near) [near, wide, line] = [d, half, a.y + (b.y - a.y) * t];
+	}
+	if (near <= wide) return line + ROAD_LIFT + ROAD_CROWN * (1 - (near / wide) ** 2);
 	const shoulder = line + ROAD_LIFT - VERGE_DROP;
-	const past = near - half - ROAD_VERGE;
+	const past = near - wide - ROAD_VERGE;
 	if (past <= 0) return shoulder;
 	if (past >= ROAD_SKIRT) return ground;
 	return Math.max(ground, shoulder + ((line + SKIRT_END - shoulder) * past) / ROAD_SKIRT);
@@ -1358,7 +1388,7 @@ export const fillSpots = (): readonly TreeSpot[] => growPlan().fills;
 export const shrubSpots = (): readonly ShrubSpot[] => growPlan().shrubs;
 
 /** The fingerprint of the stored plan, which the plan tests and the browser test both hold it to. */
-export const PLAN_FINGERPRINT = 2604729754;
+export const PLAN_FINGERPRINT = 3289910430;
 
 /**
  * A number that changes with any road, house, tree, wall or sample of the ground, to the millimeter. A

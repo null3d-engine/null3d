@@ -5,6 +5,7 @@
 import { math, type QualityPreset, type SketchContext } from '@null3d/engine';
 import { createTerrain, type Terrain, type TerrainLayerMaps, terrainMaps } from '@null3d/terrain';
 import { Noise, random } from '../../lib/procedural';
+import { footpath } from './ground';
 import {
 	beachShare,
 	GROUND,
@@ -16,6 +17,7 @@ import {
 	SEA_LEVEL,
 	sandWidth,
 	sandyBed,
+	TOWN,
 	VILLAGES,
 	WET_SAND,
 } from './island';
@@ -40,6 +42,98 @@ function crownRock(x: number, z: number, y: number, slope: number): number {
 	return smoothstep(slope, 0.5, 1) * (0.1 + 0.4 * strata);
 }
 
+/** The share of pale sand in the ground beside a path, whose own trodden earth lies over it. */
+const PATH_SAND = 0.3;
+
+/** How far to each side a place looks for the rise of the ground around it, in meters. */
+const HOLLOW_REACH = 2.5;
+
+/**
+ * How much dark soil a hollow of the town's banks has gathered, from 0 to 1: rain washes it down to
+ * where the ground bends up around a place, and it breaks up in patches elsewhere.
+ */
+function hollow(x: number, z: number, y: number): number {
+	const inTown = 1 - smoothstep(hypot(x - TOWN.x, z - TOWN.z), TOWN.radius, TOWN.radius + 25);
+	if (inTown === 0) return 0;
+	const around =
+		(groundHeight(x - HOLLOW_REACH, z) +
+			groundHeight(x + HOLLOW_REACH, z) +
+			groundHeight(x, z - HOLLOW_REACH) +
+			groundHeight(x, z + HOLLOW_REACH)) /
+		4;
+	const patch = smoothstep(noise.fbm2(x * 0.21 + 60, z * 0.21, 3), 0, 0.3);
+	return inTown * Math.min(1, smoothstep(around - y, 0.02, 0.3) * 0.8 + patch * 0.55);
+}
+
+/** The depths between which sea grass starts to grow on the sand, in meters. */
+const MEADOW_FROM = 2.5;
+const MEADOW_FULL = 5;
+/** How much rarer the meadows are where the harbour's anchors drag. */
+const HARBOUR_BARE = 0.14;
+
+/** How much sea grass covers the sand of the sea's bed, from 0 to 1: dark meadows with torn edges. */
+function seaGrass(x: number, z: number, y: number): number {
+	const deep = smoothstep(SEA_LEVEL - y, MEADOW_FROM, MEADOW_FULL);
+	if (deep === 0) return 0;
+	const field = noise.fbm2(x * 0.028 + 131, z * 0.028 + 7, 4);
+	const tufts = 0.35 * noise.fbm2(x * 0.3, z * 0.3 + 41, 2);
+	return deep * smoothstep(field + tufts - HARBOUR_BARE * harbourShare(x, z), 0.09, 0.2);
+}
+
+/** The size of a plot of land, in meters, and how far its sides wander. */
+const PLOT = 26;
+const PLOT_WANDER = 7;
+/** The distance between the rows of a planted plot, in meters. */
+const ROW_SPACING = 5;
+/** The half width of the trodden strip between two plots, in meters. */
+const BALK = 1.1;
+
+/** What a plot does to the open ground at a place. */
+interface Plot {
+	/** The share of green and dark soil that takes the dry grass's place, from 0 to 1. */
+	green: number;
+	/** The share of pale trodden earth, from 0 to 1. */
+	bare: number;
+}
+
+/** One number from 0 to 1 for a plot, by its cell and a channel. */
+function plotNumber(i: number, k: number, channel: number): number {
+	const n = Math.imul(i * 73856093 + channel * 83492791, 19349663) ^ Math.imul(k, 2654435761);
+	return (Math.imul(n ^ (n >>> 15), 2246822519) >>> 0) / 4294967296;
+}
+
+/**
+ * The plot that a place of open ground lies in, by its nearest middle: a garden with green rows, a
+ * bare field with furrows, or dry grass, with a trodden strip where two plots meet.
+ */
+function plotAt(x: number, z: number, out: Plot): void {
+	const u = (x + PLOT_WANDER * noise.fbm2(x * 0.03 + 17, z * 0.03, 2)) / PLOT;
+	const v = (z + PLOT_WANDER * noise.fbm2(x * 0.03, z * 0.03 + 71, 2)) / PLOT;
+	const [i0, k0] = [Math.floor(u), Math.floor(v)];
+	let nearest = Infinity;
+	let second = Infinity;
+	let [i, k] = [i0, k0];
+	for (let a = i0 - 1; a <= i0 + 1; a++)
+		for (let b = k0 - 1; b <= k0 + 1; b++) {
+			const away = hypot(a + plotNumber(a, b, 0) - u, b + plotNumber(a, b, 1) - v);
+			if (away < nearest) {
+				second = nearest;
+				nearest = away;
+				[i, k] = [a, b];
+			} else if (away < second) second = away;
+		}
+	const use = plotNumber(i, k, 2);
+	const turn = plotNumber(i, k, 3) * Math.PI;
+	const across = (x * Math.cos(turn) + z * Math.sin(turn)) * ((2 * Math.PI) / ROW_SPACING);
+	const row = smoothstep(Math.sin(across), -0.3, 0.6);
+	const strip = 1 - smoothstep((second - nearest) * PLOT * 0.5, BALK * 0.4, BALK * 1.4);
+	out.green = use < 0.34 ? 0.35 + 0.55 * row : use < 0.5 ? 0.6 : use > 0.82 ? 0.15 : 0;
+	out.bare = use > 0.82 ? 0.25 + 0.3 * row : 0;
+	out.green *= 1 - strip;
+	out.bare = Math.max(out.bare, 0.55 * strip);
+}
+const plot: Plot = { green: 0, bare: 0 };
+
 /** The weights of forest floor, dry ground, rock and sand at a point. */
 function splat(x: number, z: number, out: number[]): void {
 	const d = inland(x, z);
@@ -53,7 +147,9 @@ function splat(x: number, z: number, out: number[]): void {
 	// Each part below that a factor of nothing multiplies is left out: the bed's sand and weed on dry
 	// land, the beach's width off the beach, the crags' noise off their slopes and heights, and the
 	// earth's mottle wherever rock or sand covers the ground in full. The weights come out the same.
-	const sandy = under === 0 ? 0 : sandyBed(x, z);
+	const bed = under === 0 ? 0 : sandyBed(x, z);
+	const meadow = bed === 0 ? 0 : seaGrass(x, z, y);
+	const sandy = bed * (1 - meadow);
 	const sand = Math.max(
 		beach === 0 ? 0 : beach * (1 - smoothstep(d, sandWidth(x, z) - 2, sandWidth(x, z) + 5)),
 		under * sandy,
@@ -61,7 +157,11 @@ function splat(x: number, z: number, out: number[]): void {
 	const weed =
 		under === 0
 			? 0
-			: under * (1 - sandy) * smoothstep(noise.fbm2(x * 0.035 + 9, z * 0.035, 3), -0.08, 0.02);
+			: under *
+				Math.max(
+					bed * meadow,
+					(1 - bed) * smoothstep(noise.fbm2(x * 0.035 + 9, z * 0.035, 3), -0.08, 0.02),
+				);
 	const cragSlope = smoothstep(slope, 0.95, 1.35);
 	const cragHeight = smoothstep(y, 90, 130);
 	// Bare rock stands in the cliffs, on the coast and on the steepest ground.
@@ -81,15 +181,29 @@ function splat(x: number, z: number, out: number[]): void {
 	// The ground lies dark under trees and dry in the open, mottled at a few meters.
 	const open = (1 - rock) * (1 - sand);
 	let earth = 0;
+	let tilled = 0;
 	if (open !== 0) {
 		const under_trees = canopyAt(x, z);
 		const mottle = smoothstep(noise.fbm2(x * 0.09 + 3, z * 0.09, 3), -0.25, 0.25);
 		const kept = golfShare(x, z);
 		earth = Math.max(0, 1 - under_trees * 1.2) * (0.55 + 0.45 * mottle) * (1 - kept);
+		earth *= 1 - hollow(x, z, y);
+		// Gentle open ground is worked land. Steep banks and the golf course's rough keep their own.
+		const worked = earth * (1 - smoothstep(slope, 0.45, 0.7));
+		if (worked > 0) {
+			plotAt(x, z, plot);
+			tilled = plot.bare * worked;
+			earth *= 1 - worked * plot.green;
+		}
 	}
-	out[3] = sand;
-	out[2] = rock * (1 - sand);
-	out[1] = open === 0 ? 0 : earth * open;
+	const trodden =
+		footpath(x, z) *
+		PATH_SAND *
+		(0.7 + 0.3 * smoothstep(noise.fbm2(x * 0.6, z * 0.6, 2), -0.2, 0.2));
+	const worn = Math.max(trodden, tilled * open);
+	out[3] = Math.max(sand, worn * (1 - rock));
+	out[2] = rock * (1 - out[3]);
+	out[1] = open === 0 ? 0 : earth * open * (1 - worn);
 	out[0] = Math.max(0, 1 - (out[1] as number) - (out[2] as number) - (out[3] as number));
 }
 
@@ -261,6 +375,31 @@ const dryGrass = (size: number) =>
 		},
 	);
 
+/** The beach's sand: pale, trodden into soft dents, with coarse grains and bits of broken shell. */
+function beachSand(size: number): TerrainLayerMaps {
+	const data = new Uint8Array(size * size * 4);
+	const next = random(97);
+	for (let i = 0; i < size * size; i++) {
+		const u = (i % size) / size;
+		const v = Math.floor(i / size) / size;
+		// Many feet leave dents that melt into each other, so no ripple runs across the map.
+		const dents = noise.fbm2(u * 9 + 5, v * 9, 3, 9);
+		const ridges = 1 - Math.abs(noise.fbm2(u * 14, v * 14 + 3, 2, 14)) * 2.4;
+		const fine = noise.fbm2(u * 80, v * 80 + 9, 2, 80);
+		const height = math.clamp(0.42 + 0.55 * dents + 0.16 * ridges + 0.12 * fine, 0, 1);
+		const grain = 0.93 + 0.14 * next() + 0.1 * fine;
+		// Damp shows darker in the dents, and one grain in some hundreds is shell or dark stone.
+		const dry = smoothstep(height, 0.2, 0.75);
+		const speck = next();
+		const tone = speck < 0.0022 ? 1.18 : speck > 0.9965 ? 0.55 : grain;
+		data[i * 4] = Math.min(255, (186 + 32 * dry) * tone);
+		data[i * 4 + 1] = Math.min(255, (165 + 35 * dry) * tone);
+		data[i * 4 + 2] = Math.min(255, (131 + 40 * dry) * tone);
+		data[i * 4 + 3] = 255 * height;
+	}
+	return { color: data, relief: 0.03 };
+}
+
 /**
  * The screen error, in pixels, that a block's cell may show at each preset. A coarse block's grid spans
  * a road's cut and lifts ground through the road by about a quarter of its cell, so this keeps that
@@ -287,13 +426,13 @@ export function createLand(ctx: SketchContext): Terrain {
 		maps: terrainMaps(ctx.textures, {
 			size,
 			seed: 5,
-			layers: [litter(size), dryGrass(size), 'rock', 'sand'],
+			layers: [litter(size), dryGrass(size), 'rock', beachSand(size)],
 		}),
 		layers: [
 			{ tile: 3, contrast: 0.6 },
 			{ tile: 3.5, contrast: 0.6 },
 			{ tile: 8, farTile: 64, contrast: 0.6, porosity: 0.6 },
-			{ tile: 4, contrast: 0.6, variation: 0.4, porosity: 0.35 },
+			{ tile: 3.3, contrast: 0.6, variation: 0.55, porosity: 0.75 },
 		],
 		splat,
 		splatResolution: detail.splat,

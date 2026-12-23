@@ -12,8 +12,11 @@ export const STREAMS = 10;
 const LIP = 0.17;
 const THROW = 0.3;
 /** The steps down each stream, and its half width at the lip and at the water, in meters. */
-const STEPS = 8;
+const STEPS = 14;
 const WIDE = [0.05, 0.03] as const;
+/** The height over the water in which a stream breaks into drops, and the half width they spread to, in meters. */
+const BREAK = 0.32;
+const SPRAY = 0.075;
 /** The water's depth in the basin and in the bowl, in meters. */
 const DEPTH = { basin: 0.45, bowl: 0.2 } as const;
 
@@ -39,6 +42,19 @@ fn caustics(p: vec2f, time: f32) -> f32 {
     return pow(a * b, 5.0);
 }
 
+/// The rims of the air bubbles that drift out from a landing and burst, from 0 to 1.
+fn bubbles(away: vec2f, far: f32, time: f32) -> f32 {
+    let cell = away * 15.0;
+    let home = floor(cell);
+    let seed = random2(home + 3.0);
+    let life = fract(time * (0.35 + 0.4 * seed) + seed * 9.0);
+    let middle = 0.35 + 0.3 * vec2f(random2(home + 19.0), random2(home + 41.0));
+    let size = (0.12 + 0.2 * seed) * min(life * 6.0, 1.0);
+    let edge = abs(length(cell - home - middle) - size);
+    let stands = step(0.45 + far * 0.9, random2(home + 77.0)) * (1.0 - step(0.86, life));
+    return stands * (1.0 - smoothstep(0.03, 0.09, edge));
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz - material.middle;
@@ -48,21 +64,33 @@ fn surface(input: SurfaceInput) -> Surface {
 
     // Rings run out from each landing and die away over a meter or so.
     var slope = vec2f(0.0);
-    var foam = 0.0;
+    var crest = 0.0;
     for (var k = 0.0; k < material.streams; k += 1.0) {
         let turn = 6.2831853 * k / material.streams;
         let away = p - vec2f(sin(turn), cos(turn)) * material.landing;
         let far = max(length(away), 1e-3);
         let out = away / far;
-        let fine = cos(far * 34.0 - time * 11.0 + k * 1.7) * exp(-far * 2.1) * (1.0 - smoothstep(0.03, 0.09, pixel));
-        let wide = cos(far * 13.0 - time * 6.0 + k * 2.9) * exp(-far * 1.1) * (1.0 - smoothstep(0.08, 0.24, pixel));
-        slope += out * (0.34 * fine + 0.15 * wide);
-        // Broken foam boils at the foot, and thins into flecks that drift out on the rings.
-        let boil = value2(away * 30.0 - out * time * 3.0 + k * 7.0);
-        foam = max(foam, 1.0 - smoothstep(0.05, 0.2, far + 0.11 * boil));
-        let flecks = smoothstep(0.62, 0.8, value2(away * 21.0 - out * time * 1.6 + k * 3.0));
-        foam = max(foam, 0.7 * flecks * (1.0 - smoothstep(0.16, 0.44, far)) * (1.0 - smoothstep(0.02, 0.07, pixel)));
+        let fine = cos(far * 18.0 - time * 8.0 + k * 1.7) * exp(-far * 1.9) * (1.0 - smoothstep(0.06, 0.17, pixel));
+        let wide = cos(far * 7.0 - time * 4.0 + k * 2.9) * exp(-far * 1.0) * (1.0 - smoothstep(0.15, 0.45, pixel));
+        slope += out * (0.62 * fine + 0.2 * wide);
+        // The top of a young ring carries a thin line of air.
+        crest += smoothstep(0.55, 0.95, sin(far * 18.0 - time * 8.0 + k * 1.7)) * exp(-far * 3.2) * smoothstep(0.1, 0.25, far);
     }
+    // Broken foam boils at the foot of the nearest stream, and thins into flecks and bubbles that
+    // drift out on the rings.
+    let own = round(atan2(p.x, p.y) * 0.15915494 * material.streams);
+    let turn = 6.2831853 * own / material.streams;
+    let away = p - vec2f(sin(turn), cos(turn)) * material.landing;
+    let far = max(length(away), 1e-3);
+    let out = away / far;
+    let drift = away - out * time * 0.09;
+    let boil = 0.5 * value2(drift * 31.0 + own * 7.0) + 0.32 * value2(drift * 74.0 + own * 3.0) + 0.18 * value2(drift * 160.0);
+    var foam = 1.0 - smoothstep(0.02, 0.34, far + 0.3 * (boil - 0.35));
+    foam *= 0.55 + 0.45 * smoothstep(0.35, 0.6, boil);
+    let flecks = smoothstep(0.52, 0.72, boil);
+    foam = max(foam, 0.6 * flecks * (1.0 - smoothstep(0.2, 0.62, far)) * (1.0 - smoothstep(0.03, 0.1, pixel)));
+    foam = max(foam, 0.3 * min(crest, 1.0) * (0.4 + 0.6 * boil));
+    foam = max(foam, 0.8 * bubbles(away - out * time * 0.02, far, time) * (1.0 - smoothstep(0.006, 0.02, pixel)));
     // A faint chop covers the whole surface.
     let chop = vec2f(value2(p * 5.0 + time * 0.6), value2(p * 5.0 + 23.0 - time * 0.5)) - 0.5;
     slope += chop * 0.1 * (1.0 - smoothstep(0.05, 0.2, pixel));
@@ -79,13 +107,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let bed = p + ray.xz * reach;
 
     // Pale stone slabs lie in rings, with joints between them and a film of algae near the wall.
-    let out = length(bed);
-    let course = out * 1.9;
+    let bedOut = length(bed);
+    let course = bedOut * 1.9;
     let around = atan2(bed.x, bed.y) * 0.15915494 * floor(max(course, 1.0)) * 6.0 + 0.5 * floor(course);
     let joint = 1.0 - smoothstep(0.44, 0.49, max(abs(fract(course) - 0.5), abs(fract(around) - 0.5)));
     let grain = 0.72 + 0.35 * value2(bed * 9.0) + 0.2 * (value2(bed * 31.0) - 0.5) + 0.16 * random2(vec2f(floor(course), floor(around)));
     var stone = vec3f(0.43, 0.4, 0.31) * grain * mix(0.55, 1.0, joint);
-    let algae = smoothstep(0.55, 1.05, out / material.radius + 0.3 * (value2(bed * 2.7) - 0.5));
+    let algae = smoothstep(0.55, 1.05, bedOut / material.radius + 0.3 * (value2(bed * 2.7) - 0.5));
     stone = mix(stone, stone * vec3f(0.45, 0.62, 0.42), 0.65 * algae);
     stone = mix(stone, vec3f(0.13, 0.14, 0.1) * grain, wall);
     stone *= 1.0 + 1.5 * caustics(bed, time) * (1.0 - wall) * (1.0 - smoothstep(0.05, 0.25, pixel));
@@ -106,6 +134,9 @@ const STREAM = /* wgsl */ `
 
 struct Uniforms {
     time: f32,
+    // The stream's height, and the last part of it that falls as drops, in meters.
+    fall: f32,
+    breaks: f32,
 }
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -114,7 +145,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let run = vec2f(input.uv.x * 3.0, fall * 7.0 - material.time * 9.0 * (0.5 + fall * 0.1));
     let strand = 0.65 * value2(run) + 0.35 * value2(run * 3.1);
     let side = 1.0 - pow(abs(fract(input.uv.x) * 2.0 - 1.0), 2.0);
-    s.alpha = clamp(side * smoothstep(0.12 + 0.3 * fall, 0.75, strand + 0.25) * 0.75, 0.0, 1.0);
+    let sheet = side * smoothstep(0.12 + 0.3 * fall, 0.75, strand + 0.25);
+    // Near the water the strands tear into short drops, fewer and farther apart toward the end.
+    let near = 1.0 - smoothstep(0.0, material.breaks, material.fall - fall);
+    let across = input.uv.x * 13.0;
+    let drops = value2(vec2f(across, fall * 24.0 - material.time * 34.0 + 5.0 * value2(vec2f(across * 0.7, 3.0))));
+    let torn = smoothstep(0.4 + 0.22 * near, 0.56 + 0.22 * near, drops);
+    s.alpha = clamp(mix(sheet, max(side, 0.35) * torn, smoothstep(0.1, 0.6, near)) * 0.75, 0.0, 1.0);
     s.baseColor = vec3f(0.72, 0.78, 0.8);
     s.roughness = 0.12;
     return s;
@@ -156,7 +193,8 @@ function stream(b: Build, turn: number, from: number, to: number, fall: number, 
 			const t = k / STEPS;
 			const r = from + (to - from) * Math.sqrt(t);
 			const y = fall * (1 - t);
-			const half = WIDE[0] + (WIDE[1] - WIDE[0]) * t;
+			const near = Math.max(0, 1 - y / BREAK);
+			const half = WIDE[0] + (WIDE[1] - WIDE[0]) * t + (SPRAY - WIDE[1]) * near * near;
 			b.positions.push(sin * r - ax * half, y, cos * r - az * half);
 			b.positions.push(sin * r + ax * half, y, cos * r + az * half);
 			b.colors.push(1, 1, 1, 1, 1, 1);
@@ -204,7 +242,7 @@ export function createFountain(
 		depthWrite: false,
 		doubleSided: true,
 		forceSinglePass: true,
-		uniforms: { time: 0 },
+		uniforms: { time: 0, fall: bowlAbove - basinAbove, breaks: BREAK },
 	});
 	scene.createMesh({
 		mesh: geometry.fromArrays(finish(falls)),

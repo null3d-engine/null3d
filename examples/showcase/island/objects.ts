@@ -131,7 +131,7 @@ export function plantBox(
 }
 
 /** The front door of each kind of house: its offset from the house's middle, across and forward. */
-const DOORS: readonly (readonly [across: number, forward: number])[] = [
+export const DOORS: readonly (readonly [across: number, forward: number])[] = [
 	[0, 3.8],
 	[-2, 4.2],
 	[-2, 4],

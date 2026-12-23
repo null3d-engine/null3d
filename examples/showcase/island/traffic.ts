@@ -324,8 +324,8 @@ export interface Traffic {
 /** The seed of the default plan. */
 export const TRAFFIC_SEED = 20261122;
 
-/** How near a watched place a parked car stands under a cloth, in meters. */
-const COVERED_REACH = 16;
+/** The nearest and farthest that the car under the cloth stands from a watched place, in meters. */
+const COVERED_REACH = [9, 40] as const;
 
 /** The default numbers of cars, parked cars and people. */
 const DEFAULT_CARS = 9;
@@ -3343,9 +3343,18 @@ export function createTraffic(
 	});
 
 	const watched = options.watch ?? [];
-	const isCovered = (car: ParkedCar): boolean =>
-		models.covered !== undefined &&
-		watched.some((at) => Math.hypot(at[0] - car.x, at[2] - car.z) < COVERED_REACH);
+	// The nearest parked car that stands a little away from the route's places wears the cloth, so a
+	// view holds its whole shape. The cars right beside the route show their paint and glass.
+	const clothed =
+		models.covered &&
+		plan.parked
+			.map((car) => ({
+				car,
+				away: Math.min(...watched.map((at) => Math.hypot(at[0] - car.x, at[2] - car.z))),
+			}))
+			.filter(({ away }) => away > COVERED_REACH[0] && away < COVERED_REACH[1])
+			.sort((p, q) => p.away - q.away)[0]?.car;
+	const isCovered = (car: ParkedCar): boolean => car === clothed;
 	const covered = plan.parked.filter(isCovered);
 	const parked = plan.parked.filter((car) => !isCovered(car));
 	const parkedParts = parked.length === 0 ? [] : bindParts(ctx, models.car, parked.length, false);
