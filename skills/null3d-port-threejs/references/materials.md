@@ -57,7 +57,8 @@ Every `materials.standard` option in section 1 is built, and the material shades
 | `toneMapped: false` | `toneMapped: false` | Fixed when the material is created. The material keeps its color as the display shows it on both paths. On the HDR path a blended surface keeps the curve |
 | `dithering` | Always on in the final pass | |
 | `clippingPlanes`, `clipShadows` | A surface function with `alphaMode: 'mask'` (section 8) | The shadow is cut at the plane too, as with `clipShadows: true`: a masked material's shadow caster runs the alpha that its surface function sets. three.js's default is `clipShadows: false`. For it, also declare `fn coverage(input: SurfaceInput) -> f32` returning `1.0`: the caster then tests the coverage in place of the alpha, and the whole shadow stays |
-| `shadowSide`, `precision`, `premultipliedAlpha` | Not needed | To store a texture's colors multiplied by alpha: `loadTexture(url, { premultipliedAlpha: true })` |
+| `shadowSide: DoubleSide` | `shadowSide: 'both'` | For ground that is an open sheet. The default matches three.js's |
+| `precision`, `premultipliedAlpha` | Not needed | To store a texture's colors multiplied by alpha: `loadTexture(url, { premultipliedAlpha: true })` |
 
 ## 2. MeshPhysicalMaterial
 

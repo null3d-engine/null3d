@@ -203,6 +203,29 @@ Each read weights the texels by where the point falls between them, so an edge m
 
 More texels per meter remove them. For the directional light, use a shorter `distance`, a larger `mapSize` or another cascade. For spot and point lights, use a larger `shadowTileSize`.
 
+## Soft edges that follow the distance
+
+Outdoors, a post's shadow is sharp at its foot and blurred at its top. The sun is a disc in the sky, so an edge blurs more as the gap between the caster and the surface grows. Give the light an `angularSize` to draw its shadows this way:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene }) => {
+  scene.createDirectionalLight({ direction: [-1, -0.8, -0.4], intensity: 3, castShadows: true,
+    shadow: { angularSize: 0.0093 } });
+});
+```
+
+`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. Set it for a low sun too: with hard edges, a long shadow's edge on a slope can break into comb teeth, and 0.0093 smooths them. 0.02 is the largest size that looks clean. Above it, the widest edges can show ripples. The default, 0, keeps the fixed [filter](#filtering).
+
+The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
+
+The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
+
+The shader code of soft edges downloads the first time a light asks for them. The first frame waits for it when you set `angularSize` as you create the light. When you set it later, the shadows keep hard edges for a moment while the engine builds the materials' shaders in the background. A scene without an `angularSize` downloads none of it.
+
+The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:
@@ -212,7 +235,7 @@ A surface that casts and receives shadows can shadow itself in stripes, which is
 
 A surface that faces the light takes little of either. A surface at a steep angle takes more, because its depth changes faster across each texel. The casters draw only the faces that point away from the light. A closed mesh's lit faces then compare with its far side, which keeps acne off most surfaces.
 
-A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne.
+A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne. [`shadowSide: 'both'`](#ground-that-casts-shadows) removes it.
 
 A bias in world units keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 0.02 world units, 2 cm in a scene in meters.
 
@@ -235,6 +258,47 @@ So where a mesh's triangle faces away from the light, the biases do not apply. T
 A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
+
+### Ground that casts shadows
+
+By default, a material casts the faces that point away from the light, or both faces when it has `doubleSided`. That suits closed objects. A ground is an open sheet, and neither choice suits it:
+
+- A `doubleSided` ground casts its own lit top. It shows dark stripes across its lit surface, at any height of the sun.
+- A single-sided ground does not cast its sunny slopes. When the sun is low, lit triangles show inside the shadow of a hill. A cellar or a cave under the ground is lit at any height of the sun.
+
+Give the material of such a ground `shadowSide: 'both'`. Both of its faces then cast, a little farther from the light than they are:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials }) => {
+  scene.createMesh({
+    mesh: geometry.plane({ width: 200, height: 200, widthSegments: 100, heightSegments: 100 }),
+    material: materials.standard({ color: '#7d8a5a', shadowSide: 'both' }),
+    rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+    castShadows: true,
+    receiveShadows: true,
+  });
+});
+```
+
+Terrain from [`createTerrain`](../api/terrain.md) does this already. It also closes its border for the shadow maps, so a low sun does not shine in under a hill at the edge. If your own ground ends in a hill, add a wall that casts under that edge.
+
+A ground from a glTF file needs a copy of its material with the option:
+
+```ts
+import { defineSketch, type Mesh } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials }) => {
+  const level = await assets.loadGltf('/models/level.glb');
+  const ground = scene.instantiate(level).find('ground') as Mesh;
+  const file = level.materialValues.find((entry) => entry.name === 'ground');
+  if (file && !file.unlit)
+    ground.setMaterial(materials.standard({ ...file.values, ...file.maps, shadowSide: 'both' }));
+});
+```
+
+Two limits remain. A thin gray line can show along a sharp fold between two large triangles. Add `doubleSided: true` beside the option to remove almost all of it. And where a triangle leans away from the sun but its smooth normals still face it, the triangle shades itself and looks dark. Use a finer mesh or height field there.
 
 <details>
 <summary>Technical details: depth precision and the bias floor</summary>

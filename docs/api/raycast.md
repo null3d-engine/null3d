@@ -238,7 +238,7 @@ Overlap queries do not find sprites, points or lines.
 ## What queries test
 
 - Each object and instance row with a mesh, on the query's layers. Groups, cameras and lights have no mesh. Raycasts also test the sprites, points and line segments in use on the query's layers.
-- Each triangle as its material draws it: front faces only, or both faces for a material with `doubleSided: true`.
+- Each triangle as its material draws it: front faces only, or both faces for a material with `doubleSided: true`. A material with `colorWrite: false`, `depthWrite: false` and `shadowSide: 'both'` only casts shadows, so queries skip its objects.
 - Shown objects only. A hidden object is never hit.
 - The positions of the last frame's update. A move, a new object or a destroy in your `onUpdate` counts from the next frame. In `onLateUpdate`, queries see this frame's positions, but rows of instance batches still have the last frame's positions.
 - Before the first frame, a query applies the objects that `setup` has created and their transforms. A bake that `setup` runs therefore sees the scene as `setup` has built it. Moves that `setup` makes after its first query count from the first frame.

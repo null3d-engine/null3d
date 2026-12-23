@@ -11,7 +11,6 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Particles: cast no shadows, lights do not light them, no back-to-front sort inside a system. docs/api/particles.md. No workaround.
 - `materials.shader` and custom materials take no standard texture maps. docs/api/materials.md, docs/concepts/materials.md. They take up to 6 textures of their own.
 - The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. docs/api/quality.md, docs/concepts/quality-presets.md, docs/concepts/lighting.md. The generated preset table leaves out the two rows.
-- Terrain that faces the sun casts no shadow on what lies under it, so a cellar, a tunnel or a cave below it is sunlit. docs/api/terrain.md. Close the space with a mesh of its own that has `castShadows: true`.
 - Terrain has no collision. docs/api/terrain.md. Read `heightAt` and `normalAt` to place things on the ground.
 - Materials cannot sample a cube map. docs/api/textures.md. A cube map can be a background (`assets.loadCubemap`).
 - Direct array writes to a single object. docs/concepts/static-dynamic.md. Move a single object with its setters.
@@ -40,6 +39,9 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Light probe grid: one grid for each scene. `bakeProbes` counts no sun and no lamps, so bounce light does not follow the sun. docs/api/environment.md. A grid baked in another tool can hold the sun of one hour.
 - Fog: one color and one height layer. Volumetric fog has no local volumes and no light from the probe grid. docs/api/environment.md. The physical sky's aerial perspective colors far land by direction.
 - Directional lights take no light picture, and lamps take no IES profile. docs/api/lights.md. Draw the profile into a spot light's `map`.
+- A shadow starts a little away from the foot of its caster. The gap grows with the shadow map's texel, and no bias setting removes it. docs/concepts/shadows.md. A shorter `distance` or a larger `mapSize` narrows it.
+- Soft sun shadows pass a surface point's position through a struct, whose numbers some Adreno drivers on WebGL2 keep at half precision ([Driver bugs](driver-bugs.md)). An edge far from the camera could then show steps. Not seen on a device. docs/concepts/shadows.md. No workaround.
+- Spot and point lights: no shadow edges that soften with distance. docs/concepts/shadows.md. No workaround.
 - No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
