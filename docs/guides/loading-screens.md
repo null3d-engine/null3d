@@ -631,7 +631,9 @@ await Promise.all([scene.warmUp(), engine.resident(group)]);
 copy.setVisible(true);
 ```
 
-`scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
+During play, `scene.warmUp()` builds the pipelines of every object in the scene, hidden objects too, and resolves once they are all built. `engine.resident(group)` resolves once no load of the group runs and none of its textures waits to upload. The two waits run together, because the group's textures upload over frames that also build its pipelines. Then the objects show with their maps and their pipelines in one frame.
+
+A warm-up in the setup, before the first frame, is different on WebGL2 without `KHR_parallel_shader_compile`, as in Chrome on some Android phones. It resolves once the objects that show in the first frame are built, so that hidden objects do not hold the first frame. Their programs compile one at a time in the frames after the first. An object that shows before its program's turn compiles it at its first draw, and that frame waits for the compile. To show hidden objects with no wait, await a second `scene.warmUp()` after the first frame, then show them ([Pipelines on phones](start-time.md#pipelines-on-phones)).
 
 `engine.resident(group)` waits for each texture's first map. A picture compared later needs every mip level: `engine.resident(group, { full: true })` waits for the full chains.
 
@@ -716,7 +718,7 @@ Their shaders compile before the first frame, as far as the files alone allow. O
 
 </details>
 
-To build those too before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
+To build those too before the loading screen goes, create the objects in the setup and `await scene.warmUp()`, as [A later loading stage](#a-later-loading-stage) shows. On WebGL2 without `KHR_parallel_shader_compile`, that warm-up builds only the objects that show in the first frame. For hidden objects there, await a second `scene.warmUp()` after the first frame, post a phase when it resolves, and hide the loader at that phase. The `createEngine` call throws [E1421](../errors/E1421.md) for a name it does not know.
 
 The engine does not put every feature into the start's file. That file would then grow for every page, also for the pages that never use a feature. A list keeps the cost on the games that ask for it.
 

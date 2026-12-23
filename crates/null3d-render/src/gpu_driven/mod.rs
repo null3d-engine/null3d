@@ -4560,6 +4560,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         } else {
             forecast
         };
+        self.pipelines.note_list(input.frame, &list);
         let marks = StillMarks::of(input, &self.settings, &self.graph, &self.pipelines);
         self.lists.restore(
             input.frame,

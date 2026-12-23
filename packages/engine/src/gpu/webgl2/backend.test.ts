@@ -1200,6 +1200,117 @@ describe('WebGL2Backend', () => {
 		}
 	});
 
+	it('holds only the pipelines of the scene’s objects while the first frame finishes, without background compiles', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const pass = G.TEMPLATE_CUSTOM_FIRST;
+		const objects = G.TEMPLATE_CUSTOM_FIRST + 1;
+		backend.defineTemplate(pass, { shader, pipeline: 'main' });
+		backend.defineTemplate(objects, { shader, pipeline: 'main', objects: true });
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		for (const [id, template] of [
+			[4, pass],
+			[5, objects],
+		] as const)
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[id, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [4]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		// A frame after the first, while the GPU still draws the first one: the builds are held.
+		backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		backend.holdBuilds = true;
+		const from = backend.prepare(list, 0, list.length);
+		backend.resetCounts();
+		backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+		// The pass's program compiles at its creation, as it would without the hold: a skipped pass
+		// draws no picture. The objects' pipeline waits for the hold's end, as its program would
+		// wait in the queue.
+		expect(backend.counts.skippedDraws).toBe(0);
+		expect(backend.counts.drawCalls).toBe(1);
+		expect(backend.holding).toBe(true);
+		backend.holdBuilds = false;
+		expect(backend.pendingBuilds).toBe(1);
+	});
+
+	it('counts a compile at a draw as a step of the queue, so the frames count as held only later', async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext(false, (name) => {
+			if (name === 'getProgramParameter') now += 5;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const templates = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k);
+		for (const template of templates)
+			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		for (const [k, template] of templates.entries())
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[4 + k, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		const front = words.length;
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [6]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// The list's front alone: no frame draws with these programs yet. A step compiles one.
+			const from = backend.prepare(list, 0, front);
+			backend.compileStep();
+			const stepped = links();
+			expect(backend.pendingBuilds).toBe(2);
+			// Long after that step, a capture's replay draws with a waiting program and compiles it at
+			// once. A capture is no frame, so the queue's state stays as the step left it.
+			now += 200;
+			backend.capturing = true;
+			backend.waitForPrograms = true;
+			try {
+				backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			} finally {
+				backend.capturing = false;
+				backend.waitForPrograms = false;
+			}
+			expect(backend.counts.skippedDraws).toBe(0);
+			expect(links()).toBe(stepped + 1);
+			// That compile counts as the queue's last step, so an ask at once does not read the frames
+			// as held, and compiles nothing more.
+			expect(backend.building).toBe(true);
+			expect(links()).toBe(stepped + 1);
+			now += 100;
+			expect(backend.building).toBe(false);
+			expect(links()).toBe(stepped + 2);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it('compiles quick programs of the queue together, within a step of a frame', async () => {
 		const { gl, calls } = fakeContext();
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;

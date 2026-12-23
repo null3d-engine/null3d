@@ -30,6 +30,7 @@
 // A failure names its seed and the events up to it. NULL3D_QUEUE_SEEDS sets how many seeds run,
 // NULL3D_QUEUE_SEED runs one, and NULL3D_QUEUE_PROBLEMS sets how many failures it lists.
 import { describe, expect, it, spyOn } from 'bun:test';
+import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
 import * as G from '../../generated/gpu';
 import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
 import { Presenter } from '../../render/loop';
@@ -42,6 +43,8 @@ import { createMetricsBuffer } from '../../shared/metrics';
 import { DeviceShaderSet } from '../device-shaders';
 import type { WebGL2Backend } from './backend';
 
+/** The interval in ms at which the renderer checks the fence after the first drawn frame. */
+const FENCE_CHECK_MS = 1;
 /** How long a slow and a quick compile take, in ms, as on a Mali phone. */
 const SLOW_MS = 400;
 const QUICK_MS = 2;
@@ -329,8 +332,22 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 			shaders,
 			undefined,
 		);
-		renderer.finished = () => Promise.resolve(true);
 		backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
+		// The hold on builds after the first drawn frame (`holdBuilds`) ends when `finished`
+		// settles: the renderer's `contextFinished` checks a fence that follows the frame on a timer,
+		// and settles once the GPU has finished, or once the context is lost. Its answer would come
+		// in a promise, which this test's loop never waits for, so a timer of the engine's own, on
+		// the test's clock, ends the hold as that check would, after the GPU's time for the frame.
+		const holder = backend;
+		renderer.finished = () => {
+			setTimeout(
+				() => {
+					holder.holdBuilds = false;
+				},
+				pick([FENCE_CHECK_MS, 16, 200]),
+			);
+			return new Promise<boolean>(() => {});
+		};
 		const replayList = backend.replay.bind(backend);
 		backend.replay = ((...args: Parameters<WebGL2Backend['replay']>) => {
 			const [words, , from, end, , draws = true] = args;
@@ -694,20 +711,24 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 }
 
 describe('the WebGL2 compile queue over random sequences', () => {
-	it('lets every wait end, compiles one slow program a frame in play, and skips no draw that it must draw', async () => {
-		const glsl = await loadGlslShaders(0);
-		const one = process.env.NULL3D_QUEUE_SEED;
-		const seeds = one ? [Number(one)] : [];
-		if (!one) {
-			const count = Number(process.env.NULL3D_QUEUE_SEEDS ?? 2000);
-			for (let seed = 1; seed <= count; seed++) seeds.push(seed);
-		}
-		const problems: string[] = [];
-		for (const seed of seeds) {
-			const problem = await runSequence(seed, glsl);
-			if (problem) problems.push(problem);
-			if (problems.length >= Number(process.env.NULL3D_QUEUE_PROBLEMS ?? 3)) break;
-		}
-		expect(problems).toEqual([]);
-	}, 600_000);
+	it(
+		'lets every wait end, compiles one slow program a frame in play, and skips no draw that it must draw',
+		async () => {
+			const glsl = await loadGlslShaders(0);
+			const one = process.env.NULL3D_QUEUE_SEED;
+			const seeds = one ? [Number(one)] : [];
+			if (!one) {
+				const count = Number(process.env.NULL3D_QUEUE_SEEDS ?? 2000);
+				for (let seed = 1; seed <= count; seed++) seeds.push(seed);
+			}
+			const problems: string[] = [];
+			for (const seed of seeds) {
+				const problem = await runSequence(seed, glsl);
+				if (problem) problems.push(problem);
+				if (problems.length >= Number(process.env.NULL3D_QUEUE_PROBLEMS ?? 3)) break;
+			}
+			expect(problems).toEqual([]);
+		},
+		scaledBudget(600_000),
+	);
 });

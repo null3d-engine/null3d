@@ -1401,9 +1401,17 @@ export class WebGL2Backend {
 	/**
 	 * Creates the pipeline of a `CreateRenderPipeline` command with its operands at `a`. A new
 	 * program compiles in the background when `background` is set; otherwise its first draw waits
-	 * for it.
+	 * for it. With `holds`, the pipeline waits while the builds are held (`holdBuilds`). Without
+	 * background compiles, only a pipeline of the scene's objects waits there, as its program would
+	 * wait in the queue: a pass's program compiles at its creation, since a skipped pass draws no
+	 * picture.
 	 */
-	private createPipeline(words: Uint32Array, a: number, background: boolean): void {
+	private createPipeline(
+		words: Uint32Array,
+		a: number,
+		background: boolean,
+		holds = background,
+	): void {
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
 		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
@@ -1411,7 +1419,13 @@ export class WebGL2Backend {
 		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
 		if (DEV) this.buildVersions?.note(words, a);
 		try {
-			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
+			const ready = this.templateReady(template, permutation);
+			const held =
+				ready &&
+				holds &&
+				this.holdBuilds &&
+				(this.queue.background || this.templates[template]?.objects === true);
+			if (!ready || held) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,
@@ -1685,9 +1699,11 @@ export class WebGL2Backend {
 				case G.OP_CREATE_RENDER_PIPELINE:
 					// A list that creates a pipeline after other commands waits for it at its first draw.
 					// Without background compiles, a program of the scene's objects waits in the queue, as
-					// at the list's front, and a draw while the frames wait compiles it at once.
+					// at the list's front, and a draw while the frames wait compiles it at once. The hold
+					// on builds leaves it alone: the frame loop names the frame as drawn with every
+					// pipeline built before its replay comes here, and a capture skips no draw.
 					this.listing.add(op, words, a);
-					this.createPipeline(words, a, !this.parallel);
+					this.createPipeline(words, a, !this.parallel, false);
 					break;
 				case G.OP_CREATE_BIND_GROUP: {
 					this.counts.objects++;

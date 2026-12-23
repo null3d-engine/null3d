@@ -19,10 +19,11 @@
 //! frame's values, the accumulation's weight, and the commands that blend and show the history. A
 //! frame that blends therefore compares equal to the frame before the view became still.
 //!
-//! A frame counts as still only once every pipeline is built. A frame drawn while one builds may
-//! skip its draws, and its list still compares equal, so an object whose pipeline finished halfway
-//! through the accumulation would stay faint in the converged image until the view moved. Such a
-//! frame starts the accumulation again instead (`PipelineCache::every_built`).
+//! A frame counts as still only once every render and compute pipeline is built. A frame drawn
+//! while one builds may skip its draws or dispatches, and its list still compares equal, so an
+//! object whose pipeline finished halfway through the accumulation, or a light whose clustering
+//! pass did, would stay faint in the converged image until the view moved. Such a frame starts the
+//! accumulation again instead (`PipelineCache::every_built`).
 
 use std::ops::Range;
 

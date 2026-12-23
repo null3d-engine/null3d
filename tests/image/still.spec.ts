@@ -26,6 +26,8 @@ interface StillResult {
 	restAgainFrames?: number;
 	lateObject?: number;
 	builtObject?: number;
+	lateLight?: number;
+	builtLight?: number;
 }
 
 /**
@@ -36,9 +38,9 @@ const REST_FRAMES = 64 + 2 + 30;
 /** The least share of the resting frame that the bars and the box light. */
 const LIT_SHARE = 0.01;
 /**
- * The largest gap between the added object's brightness in the two resting views, as a share. The
- * two views blend the same samples, so they match but for rounding. One frame of the 64 without the
- * object would leave it about 1.6 per cent fainter.
+ * The largest gap between the added object's or light's brightness in the two resting views, as a
+ * share. The two views blend the same samples, so they match but for rounding. One frame of the 64
+ * without the object would leave it about 1.6 per cent fainter.
  */
 const LATE_OBJECT_GAP = 0.002;
 
@@ -55,6 +57,8 @@ const CASES = [
 	{ gpu: 'compat', switches: '&late-object' },
 	{ gpu: 'webgl2', switches: '&late-object' },
 	{ gpu: 'webgl2', switches: '&late-object&compile=wait' },
+	{ gpu: 'webgpu', switches: '&late-light' },
+	{ gpu: 'compat', switches: '&late-light' },
 ] as const;
 
 for (const { gpu, switches } of CASES) {
@@ -77,6 +81,11 @@ for (const { gpu, switches } of CASES) {
 		if (switches.includes('late-object')) {
 			expect(result.builtObject).toBeGreaterThan(0);
 			const gap = Math.abs((result.lateObject ?? 0) / (result.builtObject ?? 1) - 1);
+			expect(gap).toBeLessThanOrEqual(LATE_OBJECT_GAP);
+		}
+		if (switches.includes('late-light')) {
+			expect(result.builtLight).toBeGreaterThan(0);
+			const gap = Math.abs((result.lateLight ?? 0) / (result.builtLight ?? 1) - 1);
 			expect(gap).toBeLessThanOrEqual(LATE_OBJECT_GAP);
 		}
 	});

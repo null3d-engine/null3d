@@ -6,7 +6,9 @@
 // ?late-object the page first adds an object whose pipeline builds while the view accumulates, and
 // reports how bright the object is in the resting view, then again after the box moved, when its
 // pipeline had long been built: a view that blended frames drawn without the object leaves it
-// fainter the first time. With ?image it
+// fainter the first time. ?late-light does the same with the scene's first point light, whose
+// compute pipelines build while the view accumulates on WebGPU, and compares the green channel of
+// the resting view before and after the box moved and came back. With ?image it
 // instead captures the converged frame of the resting view, for the image tests. With ?scale the
 // sketch fixes the render scale at that value, and the page reports the share of the resting
 // view's pixels that its bars and box light.
@@ -40,6 +42,13 @@ function greenSum(pixels: Uint8Array): number {
 		const b = pixels[i + 2] ?? 0;
 		if (g > r + GREEN_MARGIN && g > b + GREEN_MARGIN) sum += g;
 	}
+	return sum;
+}
+
+/** The sum of the green channel over the RGBA `pixels`. */
+function greenTotal(pixels: Uint8Array): number {
+	let sum = 0;
+	for (let i = 1; i < pixels.length; i += 4) sum += pixels[i] ?? 0;
 	return sum;
 }
 
@@ -141,6 +150,25 @@ run('still', async () => {
 		progress(settled ? 'rested with the added object' : 'did not rest with the added object');
 		if (drew && settled) lateObject = greenSum((await engine.captureFrame()).pixels);
 	}
+	const lateLit = new URLSearchParams(location.search).has('late-light');
+	let lateLight: number | undefined;
+	let builtLight: number | undefined;
+	if (lateLit) {
+		const shown = Atomics.load(slots, Slot.FramePresented);
+		engine.postToSketch('light', null);
+		const drew = await drawsAfter(slots, shown);
+		const settled = await rest(slots);
+		progress(settled ? 'rested with the added light' : 'did not rest with the added light');
+		if (drew && settled) lateLight = greenTotal((await engine.captureFrame()).pixels);
+		// The box moves and comes back, so the view accumulates the same scene again, long after
+		// the light's pipelines were built.
+		for (const message of ['move', 'back']) {
+			const before = Atomics.load(slots, Slot.FramePresented);
+			engine.postToSketch(message, null);
+			await drawsAfter(slots, before);
+		}
+		if (await rest(slots)) builtLight = greenTotal((await engine.captureFrame()).pixels);
+	}
 	const presented = Atomics.load(slots, Slot.FramePresented);
 	engine.postToSketch('move', null);
 	const drewAfterChange = await drawsAfter(slots, presented);
@@ -158,5 +186,7 @@ run('still', async () => {
 		restAgainFrames: again?.frames,
 		lateObject,
 		builtObject,
+		lateLight,
+		builtLight,
 	};
 });
