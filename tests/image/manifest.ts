@@ -3381,6 +3381,48 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},
+	// The cloth add-on's five kinds of piece. The solver moves the near ones, and the wind bend the far
+	// ones. A camera that goes out hands each piece from the solver to the bend, so the picture is the
+	// one of a camera that stood far from the start. A camera that comes back hands them over the
+	// other way, and each piece has had two seconds in the solver.
+	{
+		name: 'cloth-near',
+		sketch: 'packages/cloth/page/sketch.ts',
+		hold: 2,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-near-to-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=out',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+		reference: 'cloth-far',
+	},
+	{
+		name: 'cloth-far-to-near',
+		sketch: 'packages/cloth/page/sketch.ts?camera=back',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The solved and the bent shape both give the frame before, so the cloth moves in the motion view.
+	{
+		name: 'cloth-motion',
+		sketch: 'packages/cloth/page/sketch.ts?view=motion&only=flag&speed=14',
+		hold: 2,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
 	// Impostors of the impostors add-on: cards far from the world's origin, each blending the three
 	// atlas views nearest its direction to the eye and lit by the sun from the normal the surface
 	// atlas stores, and a merged row of a plain, a turned and a mirrored panel, which draws only

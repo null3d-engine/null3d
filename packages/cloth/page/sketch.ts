@@ -3,7 +3,7 @@
 //
 // Switches: `?view=motion` shows how far each pixel moved. `?only=flag` draws one maker's piece, close
 // to the camera. `?camera=far` stands past the solver's reach, so the wind bend alone moves the
-// cloth. `?camera=trip` stands near, goes far after a second and comes back after three.
+// cloth. `?camera=out` stands near and goes far after a second, and `?camera=back` the other way.
 // `?speed=1.5` sets the wind's speed. `?camera=slow` backs away through the edge of the solver's reach.
 import { defineSketch } from '@null3d/engine';
 import { createCloth } from '../src/index.ts';
@@ -51,7 +51,7 @@ export default defineSketch((ctx) => {
 		camera.setPosition(look[0] + 2, look[1] + 1, look[2] + 18 + seconds);
 		camera.lookAt(look[0], look[1], look[2]);
 	};
-	stand(move === 'far');
+	stand(move === 'far' || move === 'back');
 	scene.setActiveCamera(camera);
 	scene.createDirectionalLight({
 		direction: [-0.5, -0.6, -0.7],
@@ -139,7 +139,8 @@ export default defineSketch((ctx) => {
 		});
 	return {
 		onUpdate() {
-			if (move === 'trip') stand(time.now >= 1 && time.now < 3);
+			if (move === 'out') stand(time.now >= 1);
+			if (move === 'back') stand(time.now < 1);
 			if (move === 'slow') backAway(time.now);
 			cloth.update();
 		},
