@@ -29,6 +29,7 @@ import type {
 	WalkerModel,
 	WalkerPart,
 } from './traffic';
+import { VINES_MODEL } from './vines';
 
 /** The plants that the model files always carry, and that the scene cannot stand without. */
 export const SPECIES = ['stone-pine', 'olive', 'holm-oak', 'oleander'] as const;
@@ -258,6 +259,7 @@ export function plantFiles(): readonly string[] {
 		TREES_MODEL,
 		SHRUBS_MODEL,
 		SHADE_TREE_MODEL,
+		VINES_MODEL,
 		...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
 	];
 }

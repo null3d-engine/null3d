@@ -25,7 +25,7 @@ from mathutils import Vector
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, arguments, card, export, level_error, material  # noqa: E402
+from common import Builder, arguments, card, export, level_error, material, spread_edges  # noqa: E402
 
 SCAN = 'island_tree_01'
 SEED = 7411
@@ -140,23 +140,6 @@ def picture_material(source, normals):
     links.new(glow.outputs[0], mix.inputs[2])
     links.new(mix.outputs[0], out.inputs['Surface'])
     return mat
-
-
-def spread_edges(rgba, rounds=6):
-    """Fills the texels that no leaf covers with their neighbors' color, so no edge draws a dark rim."""
-    color, weight = rgba[..., :3] * rgba[..., 3:], rgba[..., 3:].copy()
-    filled, filled_weight = color.copy(), weight.copy()
-    step = 1
-    for _ in range(rounds):
-        for axis in (0, 1):
-            filled = filled + np.roll(filled, step, axis) + np.roll(filled, -step, axis)
-            filled_weight = filled_weight + np.roll(filled_weight, step, axis) + np.roll(filled_weight, -step, axis)
-        scale = max(float(filled_weight.max()), 1e-6)
-        filled, filled_weight = filled / scale, filled_weight / scale
-        step *= 2
-    soft = filled / np.maximum(filled_weight, 1e-6)
-    share = np.clip(rgba[..., 3:] * 4, 0, 1)
-    return np.concatenate([rgba[..., :3] * share + soft * (1 - share), rgba[..., 3:]], axis=2)
 
 
 def sprays(tree, slots, centers, radius):

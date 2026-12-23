@@ -30,8 +30,12 @@ export interface CafeSet {
 	readonly laid: boolean;
 }
 
-/** Sets a table with its chairs at a place on the ground. */
-export function cafeSet(at: { x: number; y: number; z: number }, covered: boolean): CafeSet {
+/** Sets a table with its chairs at a place on the ground. A covered one is round and has a cloth. */
+export function cafeSet(
+	at: { x: number; y: number; z: number },
+	covered: boolean,
+	umbrella = covered,
+): CafeSet {
 	const own = (salt: number) => placeShare(at.x, at.z, salt);
 	const round = covered || own(31) > 0.45;
 	const turn = own(0) * Math.PI;
@@ -56,7 +60,7 @@ export function cafeSet(at: { x: number; y: number; z: number }, covered: boolea
 		table: { ...at, yaw: turn, size: 1 },
 		chairs,
 		cloth: round && (covered || own(53) > 0.4),
-		umbrella: covered,
+		umbrella,
 		laid: own(54) > 0.35,
 	};
 }

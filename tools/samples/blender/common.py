@@ -96,6 +96,23 @@ def dilate(rgba):
 TEXTURE_DIR = tempfile.mkdtemp(prefix='showcase-textures-')
 
 
+def spread_edges(rgba, rounds=6):
+    """Fills the texels that no leaf covers with their neighbors' color, so no edge draws a dark rim."""
+    color, weight = rgba[..., :3] * rgba[..., 3:], rgba[..., 3:].copy()
+    filled, filled_weight = color.copy(), weight.copy()
+    step = 1
+    for _ in range(rounds):
+        for axis in (0, 1):
+            filled = filled + np.roll(filled, step, axis) + np.roll(filled, -step, axis)
+            filled_weight = filled_weight + np.roll(filled_weight, step, axis) + np.roll(filled_weight, -step, axis)
+        scale = max(float(filled_weight.max()), 1e-6)
+        filled, filled_weight = filled / scale, filled_weight / scale
+        step *= 2
+    soft = filled / np.maximum(filled_weight, 1e-6)
+    share = np.clip(rgba[..., 3:] * 4, 0, 1)
+    return np.concatenate([rgba[..., :3] * share + soft * (1 - share), rgba[..., 3:]], axis=2)
+
+
 def image(name, pixels, colorspace='sRGB'):
     """Saves texels (rows from the bottom, values as stored) as a JPEG when opaque, else a PNG, and loads it."""
     h, w, channels = pixels.shape

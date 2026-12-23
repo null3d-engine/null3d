@@ -43,6 +43,7 @@ import {
 import {
 	CYPRESS,
 	canopyAt,
+	drawnGround,
 	fillSpots,
 	groundHeight,
 	LOTS,
@@ -59,7 +60,8 @@ import {
 	treeSpots,
 	UMBRELLA,
 } from './plan';
-import { onRetainingWall, parkLawns } from './town';
+import { HOUSE_LOTS, onRetainingWall, parkLawns } from './town';
+import { loadVines, standVines, vinePlaces } from './vines';
 
 /** The share of the plan's trees that each preset stands on the island. */
 export const TREE_SHARE: Record<QualityPreset, number> = {
@@ -419,6 +421,8 @@ const SWAY: Record<PlantKind, SwayLook> = {
 
 /** The old trees' size for each unit of the plan's scale, which gives them a square's height. */
 const OLD_TREE_SIZE = 1.28;
+/** The town's share of the ground at a place, from which its shrubs are the yards' own. */
+const TOWN_YARDS = 0.15;
 /** How far from the square's middle the old trees stand, in meters. */
 const OLD_TREE_REACH = 45;
 /** How far the soil of a bed lies over the paving that the plan stands its trees on, in meters. */
@@ -442,6 +446,9 @@ const inBed = ({ x, z }: TreeSpot): boolean =>
 /** Whether a tree of the plan stands in the square or beside it, where the old trees grow. */
 const inSquare = ({ x, z }: TreeSpot): boolean =>
 	Math.hypot(x - SQUARE.x, z - SQUARE.z) < OLD_TREE_REACH;
+
+/** Whether a shrub grows among the town's houses, where a visitor walks past it. */
+const inTown = ({ x, z }: { x: number; z: number }): boolean => townShare(x, z) >= TOWN_YARDS;
 
 /** A cypress's foliage: upward sprays of darker and paler green, near white, which its colors tint. */
 function spireMap({ textures }: SketchContext) {
@@ -702,10 +709,14 @@ export async function createTrees(
 	};
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
-	const [{ species, cypress: cypressModel }, shadeTree] = await Promise.all([
+	const [{ species, cypress: cypressModel }, shadeTree, vines] = await Promise.all([
 		loadPlants(ctx, load),
 		loadShadeTree(ctx, load).catch((error: unknown) => {
 			console.warn('island: the square keeps its forest oaks, since its old trees failed', error);
+			return undefined;
+		}),
+		loadVines(ctx, load).catch((error: unknown) => {
+			console.warn('island: the houses stand without their climbing plants', error);
 			return undefined;
 		}),
 	]);
@@ -774,13 +785,16 @@ export async function createTrees(
 	} else if (spires) {
 		fallbackSpires = placeCypresses(ctx, kept, fills);
 	}
+	const shrubs = standing(shrubSpots(), TREE_SHARE[preset]);
+	if (vines)
+		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, shrubs.filter(inTown), drawnGround));
 	// A shrub's turn comes from its place in the plan, since the plan gives it none. The rim scrub
 	// breaks the edges of the bare strips that the plan's shrubs keep clear of.
 	plant(
 		'oleander',
 		species.oleander,
 		[
-			...standing(shrubSpots(), TREE_SHARE[preset]),
+			...shrubs.filter((spot) => !(vines && inTown(spot))),
 			...standing(edgeScrub(), TREE_SHARE[preset]),
 		].map((spot, k) => ({
 			x: spot.x,
