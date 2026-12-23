@@ -31,7 +31,7 @@ import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
 import { footpath, inCore, underChurch } from './ground';
 import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
-import { type Build, boulder, build, type Color, cypress, finish, quad, shrub } from './kit';
+import { type Build, build, type Color, cypress, finish, quad, shrub } from './kit';
 import {
 	loadPlants,
 	loadShadeTree,
@@ -42,6 +42,7 @@ import {
 } from './models';
 import { placeShare } from './objects';
 import {
+	CHURCH_AT,
 	CYPRESS,
 	canopyAt,
 	drawnGround,
@@ -70,6 +71,7 @@ import {
 	dryFlower,
 	dryTuft,
 	type FloorSpot,
+	fieldStone,
 	gritPatch,
 	insideHouses,
 	pavingEdge,
@@ -298,6 +300,11 @@ const BANK_MARGIN = 15;
 const WALL_CLEAR = 0.3;
 
 /** All that grows and lies on the town's open ground: at the walls, at the square's edge, on the banks. */
+/** How far from a wall the leaves gather, in meters. */
+const WALL_LEE = 0.9;
+/** The circle of thick growth around the church, and the distance between its places, in meters. */
+const CHURCH_BANKS = 46;
+const CHURCH_BANK_STEP = 0.38;
 /** How far past the town's edge its gardens reach, in meters, and the steepest ground they take. */
 const GARDEN_MARGIN = 70;
 const GARDEN_SLOPE = 0.5;
@@ -326,7 +333,27 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 		beachShare(x, z) < 0.12 &&
 		!lawns.some((lawn) => lawn.where(x, z));
 	const ground = { height: drawnGround, free };
-	const banks = bankGrowth({ ...TOWN, radius: TOWN.radius + BANK_MARGIN }, ground, footpath);
+	const near = insideHouses(HOUSE_LOTS, WALL_LEE);
+	const lee = (x: number, z: number) =>
+		near(x, z) ||
+		[WALL_LEE, -WALL_LEE].some((off) => underChurch(x + off, z) || underChurch(x, z + off));
+	// The banks around the church stand beside the square, where visitors walk, so they grow thicker.
+	const close = { ...CHURCH_AT, radius: CHURCH_BANKS };
+	const beside = (x: number, z: number) => Math.hypot(x - close.x, z - close.z) < close.radius;
+	const outer = bankGrowth(
+		{ ...TOWN, radius: TOWN.radius + BANK_MARGIN },
+		{ ...ground, lee, free: (x, z) => !beside(x, z) && free(x, z) },
+		footpath,
+	);
+	const inner = bankGrowth(close, { ...ground, lee }, footpath, CHURCH_BANK_STEP);
+	const banks = {
+		tufts: [...outer.tufts, ...inner.tufts],
+		grit: [...outer.grit, ...inner.grit],
+		stones: [...outer.stones, ...inner.stones],
+		leaves: [...outer.leaves, ...inner.leaves],
+		flowers: [...outer.flowers, ...inner.flowers],
+		shrubs: [...outer.shrubs, ...inner.shrubs],
+	};
 	const foot = wallFoot(HOUSE_LOTS, drawnGround, offRoad);
 	const edge = pavingEdge(paving, ground, squarePavingHeight);
 	return {
@@ -964,7 +991,7 @@ export async function createTrees(
 	const [share, reach] = [FLOOR_SHARE[preset], FLOOR_REACH[preset]];
 	standFloor(ctx, dryTuft(), town.tufts, share, reach, true);
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
-	standFloor(ctx, boulder(), town.stones, share, reach, true);
+	standFloor(ctx, fieldStone(), town.stones, share, reach, true);
 	standFloor(ctx, shrub(44), town.rows, 1, GARDEN_REACH, false);
 	standFloor(ctx, dryFlower(), town.flowers, share, reach, false);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);

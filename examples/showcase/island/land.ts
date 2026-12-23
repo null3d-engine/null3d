@@ -331,22 +331,25 @@ function beachSand(size: number): TerrainLayerMaps {
 	for (let i = 0; i < size * size; i++) {
 		const u = (i % size) / size;
 		const v = Math.floor(i / size) / size;
-		// Many feet leave dents that melt into each other, so no ripple runs across the map.
-		const dents = noise.fbm2(u * 9 + 5, v * 9, 3, 9);
-		const ridges = 1 - Math.abs(noise.fbm2(u * 14, v * 14 + 3, 2, 14)) * 2.4;
+		// Many feet leave broad dents that melt into each other, and between them the wind draws low
+		// ripples, which fade in and out over the map. The grains show as color, with no depth.
+		const dents = noise.fbm2(u * 5 + 5, v * 5, 2, 5);
+		const bend = noise.fbm2(u * 4 + 9, v * 4 + 2, 2, 4);
+		const calm = smoothstep(noise.fbm2(u * 3 + 1, v * 3 + 7, 2, 3), -0.1, 0.25);
+		const ripple = Math.sin((v * 26 + bend * 2.6) * Math.PI * 2) * calm;
 		const fine = noise.fbm2(u * 80, v * 80 + 9, 2, 80);
-		const height = math.clamp(0.42 + 0.55 * dents + 0.16 * ridges + 0.12 * fine, 0, 1);
+		const height = math.clamp(0.5 + 0.75 * dents + 0.05 * ripple + 0.012 * fine, 0, 1);
 		const grain = 0.93 + 0.14 * next() + 0.1 * fine;
 		// Damp shows darker in the dents, and one grain in some hundreds is shell or dark stone.
-		const dry = smoothstep(height, 0.2, 0.75);
+		const dry = smoothstep(height, 0.15, 0.7);
 		const speck = next();
 		const tone = speck < 0.0022 ? 1.18 : speck > 0.9965 ? 0.55 : grain;
-		data[i * 4] = Math.min(255, (186 + 32 * dry) * tone);
-		data[i * 4 + 1] = Math.min(255, (165 + 35 * dry) * tone);
-		data[i * 4 + 2] = Math.min(255, (131 + 40 * dry) * tone);
+		data[i * 4] = Math.min(255, (198 + 20 * dry) * tone);
+		data[i * 4 + 1] = Math.min(255, (178 + 22 * dry) * tone);
+		data[i * 4 + 2] = Math.min(255, (146 + 25 * dry) * tone);
 		data[i * 4 + 3] = 255 * height;
 	}
-	return { color: data, relief: 0.07 };
+	return { color: data, relief: 0.05 };
 }
 
 /**
@@ -391,7 +394,8 @@ export function createLand(ctx: SketchContext): Terrain {
 		bakedNormals: false,
 		steepFaces: true,
 		variation: true,
-		// The waves keep the sand and the foot of the rocks wet a little above the still water.
-		wetness: { height: SEA_LEVEL, band: WET_SAND * 1.6 },
+		// The waves soak the sand and the foot of the rocks a little above the still water, and over that
+		// the ground dries within a few steps.
+		wetness: { height: SEA_LEVEL + WET_SAND * 0.32, band: WET_SAND * 0.42 },
 	});
 }

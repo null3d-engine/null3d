@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'bun:test';
 import { HOUSE_KINDS } from './kit';
 import { DOORS } from './objects';
-import { bankGrowth, insideHouses, pavingEdge, wallFoot } from './weeds';
+import { bankGrowth, fieldStone, insideHouses, pavingEdge, wallFoot } from './weeds';
 
 const lots = HOUSE_KINDS.map((_, kind) => ({ x: 0, y: 0, z: kind * 100, yaw: 0, kind }));
 const flat = () => 0;
@@ -95,5 +95,36 @@ describe('the houses that a place may lie in', () => {
 		expect(inside(50 + v, 20 - u)).toBe(true);
 		expect(inside(50 + z1 + 0.1, 20 - u)).toBe(false);
 		expect(inside(50 + z0 - 40, 20)).toBe(false);
+	});
+});
+
+describe('a loose stone', () => {
+	const { positions, indices, colors } = fieldStone();
+
+	it('is a closed skin whose faces look away from its middle', () => {
+		const at = (k: number) => positions.slice(k * 3, k * 3 + 3) as [number, number, number];
+		for (let k = 0; k < indices.length; k += 3) {
+			const [a, b, c] = [0, 1, 2].map((i) => at(indices[k + i] as number)) as [
+				[number, number, number],
+				[number, number, number],
+				[number, number, number],
+			];
+			const [u, v] = [b.map((n, i) => n - (a[i] as number)), c.map((n, i) => n - (a[i] as number))];
+			const [ux, uy, uz] = u as [number, number, number];
+			const [vx, vy, vz] = v as [number, number, number];
+			const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+			// The triangles at the two poles have no area.
+			expect(normal.reduce((sum, n, i) => sum + n * (a[i] as number), 0)).toBeGreaterThan(-1e-9);
+		}
+	});
+
+	it('is darker at its foot, where the soil clings to it', () => {
+		const mean = (low: boolean) => {
+			const rows = Array.from({ length: positions.length / 3 }, (_, k) => k).filter(
+				(k) => (positions[k * 3 + 1] as number) < -0.3 === low,
+			);
+			return rows.reduce((sum, k) => sum + (colors[k * 3] as number), 0) / rows.length;
+		};
+		expect(mean(true)).toBeLessThan(mean(false) * 0.85);
 	});
 });

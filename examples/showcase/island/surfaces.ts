@@ -90,6 +90,8 @@ struct Uniforms {
     // How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture
     // coordinate is then the way in from the edge, in meters.
     crumble: f32,
+    // How far loose grains scatter over the edge of a crumbled sheet, in meters.
+    loose: f32,
     // How much pale dust lies on that edge, from 0 to 1.
     dust: f32,
     // 1 for cut stone, which shows its own pores, tool marks, clouds of tone and lichen.
@@ -200,7 +202,8 @@ fn surface(input: SurfaceInput) -> Surface {
         let ground = p.xz;
         let bite = 0.42 * value2(ground * 0.9) + 0.2 * value2(ground * 3.7 + 5.0) + 0.09 * value2(ground * 15.0);
         let inside = input.uv.x - (bite - 0.12) * material.crumble;
-        s.alpha = clamp(0.5 + inside * 28.0, 0.0, 1.0);
+        let grain = 0.6 * value2(ground * 31.0) + 0.4 * value2(ground * 83.0);
+        s.alpha = clamp(0.5 + (inside - material.loose * (grain - 0.25)) * 28.0, 0.0, 1.0);
         let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
         color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit * material.dust);
     }
@@ -363,6 +366,8 @@ export interface TownSurface {
 	 * is then the way in from the edge, in meters.
 	 */
 	readonly crumble?: number;
+	/** How far loose grains scatter over the edge of a crumbled sheet, in meters. */
+	readonly loose?: number;
 	/** How much pale dust lies on that edge, from 0 to 1. All of it is the default. */
 	readonly dust?: number;
 	/** The height of a course of cut blocks, in meters, whose joints show. None is the default. */
@@ -393,6 +398,7 @@ export function townSurface(
 		wet = 0,
 		planks = 0,
 		crumble = 0,
+		loose = 0,
 		dust = 1,
 		courses = 0,
 		tide = false,
@@ -420,6 +426,7 @@ export function townSurface(
 			wet,
 			planks,
 			crumble,
+			loose,
 			dust,
 			cut: name === 'limestone' ? 1 : 0,
 			courses,
@@ -430,14 +437,12 @@ export function townSurface(
 }
 
 const BOAT_HULL = /* wgsl */ `
-#import null3d::noise::{value2, value3}
+#import null3d::noise::{value3}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition;
     let n = normalize(input.normal);
-    let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
-    let side = dot(p, along);
     // A boat rides on the sea's level, so the height over it tells the hull's waterline.
     let height = p.y;
     let upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
@@ -446,15 +451,21 @@ fn surface(input: SurfaceInput) -> Surface {
     let pixel = max(length(dpdx(input.relativePosition)), length(dpdy(input.relativePosition)));
     let seam = (1.0 - smoothstep(0.0015, 0.005 + pixel, plank)) * (1.0 - smoothstep(0.012, 0.04, pixel)) * upright;
     var color = s.baseColor * (0.93 + 0.1 * value3(p * 1.7)) * (1.0 - 0.3 * seam);
+    // The marks read their noise from the place itself and not along the hull, whose facing turns too
+    // fast for that.
+    let low = vec3f(p.x, 0.0, p.z);
     // Rust and rain run down from the deck's edge in thin streaks.
-    let run = smoothstep(0.62, 0.85, 0.5 * value2(vec2f(side * 5.0, 1.0)) + 0.5 * value2(vec2f(side * 19.0, 4.0)));
-    let fall = smoothstep(0.15, 0.9, height) * (0.4 + 0.6 * value2(vec2f(side * 3.0, height * 2.0)));
+    let run = smoothstep(0.55, 0.75, 0.5 * value3(low * 5.0) + 0.5 * value3(low * 17.0 + 4.0));
+    let fall = smoothstep(0.15, 0.9, height) * (0.4 + 0.6 * value3(p * 3.0));
     color = mix(color, color * vec3f(0.72, 0.6, 0.46), 0.55 * run * fall * upright);
     // The harbour's scum dries in a ragged line over the water, green where it stays wet.
-    let line = height + 0.09 * (value2(vec2f(side * 4.3, 2.0)) - 0.5);
-    let scum = (1.0 - smoothstep(0.08, 0.5, line)) * upright;
-    color = mix(color, vec3f(0.17, 0.15, 0.09), 0.72 * scum);
-    color = mix(color, vec3f(0.045, 0.06, 0.025), 0.8 * (1.0 - smoothstep(0.02, 0.17, line)) * upright);
+    let line = height + 0.14 * (value3(low * 3.1) - 0.5) + 0.06 * (value3(p * 13.0) - 0.5);
+    let scum = (1.0 - smoothstep(0.16, 0.6, line)) * upright;
+    color = mix(color, vec3f(0.24, 0.19, 0.1), 0.8 * scum);
+    // Drips of the same dirt reach higher in places, and weed grows in a dark band at the water.
+    let drips = smoothstep(0.5, 0.75, value3(low * 9.0 + 6.0)) * (1.0 - smoothstep(0.3, 1.0, height)) * upright;
+    color = mix(color, vec3f(0.28, 0.22, 0.12), 0.45 * drips);
+    color = mix(color, vec3f(0.035, 0.05, 0.02), 0.92 * (1.0 - smoothstep(0.1, 0.26, line)) * upright);
     s.baseColor = color;
     s.roughness = clamp(s.roughness + 0.25 * scum + 0.12 * value3(p * 5.0), 0.05, 1.0);
     return s;

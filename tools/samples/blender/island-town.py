@@ -578,6 +578,7 @@ SHUTTER_GREEN = (0.22, 0.48, 0.30)
 SHUTTER_BLUE = (0.20, 0.38, 0.62)
 SHUTTER_TEAL = (0.16, 0.50, 0.47)
 WOOD_PAINT = (0.62, 0.42, 0.24)
+DOOR_BLUE = (0.11, 0.24, 0.36)
 RED = (0.95, 0.16, 0.11)
 
 
@@ -1092,33 +1093,42 @@ def waterfront(model, variant, detail):
             wood.arch((0, 0.1, 4.3), (1, 0, 0), (0, 0, 1), 1.6, 3.0, WOOD_PAINT, segments=5, offset=0.07)
             stone_belt(walls, -5.6, 5.6, 4.28, 3.52, 3.72)
         if fine:
-            walls.box(3.6, 9.0, -2.6, 4.4, 10.3, -1.9, paint, 1.2)
+            walls.box(3.6, 7.4, -2.6, 4.4, 9.9, -1.9, paint, 1.2)
+            walls.box(3.52, 9.9, -2.68, 4.48, 10.05, -1.82, PALE, 1.2)
             walls.box(-5.7, 6.5, 4.2, 5.7, 6.66, 4.46, PALE, 1.2)
 
     elif variant == 'b':
-        # Three narrow floors, a balcony and a shop front.
-        walls.box(-4.8, -1.2, -4.4, 4.8, 10.0, 4.4, paint, 1.8)
-        walls.box(-4.8, 10.0, -4.4, 4.8, 10.45, 4.4, paint, 1.8)
-        if fine:
-            for k in range(5):
-                x = -3.9 + k * 1.95
-                walls.box(x - 0.35, 10.45, 4.2, x + 0.35, 10.95, 4.5, paint, 1.2)
+        # Three narrow floors under a tiled hip roof: a boat store's wide door, with a balcony over it.
+        walls.box(-4.8, -1.2, -4.4, 4.8, 10.2, 4.4, paint, 1.8, top=False)
+        eave, ridge, out = 10.5, 12.5, 0.55
+        x, z = 4.8 + out, 4.4 + out
+        for s in (-1, 1):
+            roof.roof_plane([(-x, eave, s * z), (x, eave, s * z), (0.6, ridge, 0), (-0.6, ridge, 0)], WHITE, 1.1)
+            roof.roof_plane([(s * x, eave, -z), (s * x, eave, z), (s * 0.6, ridge, 0)], WHITE, 1.1)
+        # The eaves' underside closes the gap between the roof and the cornice.
+        walls.face([(-x, eave - 0.02, -z), (x, eave - 0.02, -z), (x, eave - 0.02, z), (-x, eave - 0.02, z)],
+                   PALE, 1.8, (0, -1, 0))
         if mid:
-            for y in (3.6, 6.7):
-                for x in (-2.9, 0, 2.9):
-                    window(glass, walls, (x, y, 4.42), (0, 0, 1), 0.95, 1.8, frame=fine, segments=3)
-                    shutters(walls, (x, y, 4.42), (0, 0, 1), 0.95, 1.8, SHUTTER_BLUE)
-            stone_belt(walls, -4.9, 4.9, 4.42, 3.28, 3.5)
-            glass.arch((0, 0.2, 4.42), (1, 0, 0), (0, 0, 1), 2.6, 2.9, DARK, segments=3, offset=0.03)
-            wood.box(-1.5, 0.2, 4.44, 1.5, 2.7, 4.5, WOOD_PAINT, 1.0)
+            walls.band(-4.8, -4.4, 4.8, 4.4, cornice(10.02, 0.4, 0.46), PALE)
+            for y in (3.75, 6.95):
+                for wx in (-2.9, 0, 2.9):
+                    tall = y > 5 and wx == 0
+                    window(glass, walls, (wx, y - (0.12 if tall else 0), 4.42), (0, 0, 1), 0.95,
+                           2.2 if tall else 1.8, frame=fine, segments=6)
+                    shutters(walls, (wx, y - (0.12 if tall else 0), 4.42), (0, 0, 1), 0.95,
+                             2.2 if tall else 1.8, SHUTTER_BLUE)
+            store_door(walls, wood, glass, 0.0, 0.1, 4.4, 2.7, 2.5, fine)
+        if mid:
+            # The balcony: a stone floor on brackets, and a rail that stands on it.
+            low, high, front = 6.58, 6.8, 5.55
+            walls.box(-4.3, low, 4.3, 4.3, high, front, PALE, 1.2, bottom=True)
+            walls.band(-4.3, 4.3, 4.3, front, cornice(low + 0.02, 0.07, 0.2), PALE)
+            for bx in (-3.9, -1.45, 1.45, 3.9):
+                bracket(walls, bx, low, 4.4, 0.95, 0.62, 0.2)
+            rail(wood, -4.22, 4.22, high, 4.4, front - 0.06, 1.0, fine)
         if fine:
-            # A balcony over the shop, with an iron rail.
-            walls.box(-4.4, 6.55, 4.42, 4.4, 6.75, 5.6, PALE, 1.2)
-            for k in range(9):
-                x = -4.2 + k * 1.05
-                walls.box(x - 0.035, 6.75, 5.5, x + 0.035, 7.55, 5.57, IRON, 0.5)
-            walls.box(-4.4, 7.52, 5.5, 4.4, 7.6, 5.57, IRON, 0.5)
-            walls.box(-4.9, 10.0, 4.42, 4.9, 10.16, 4.65, PALE, 1.2)
+            walls.box(2.6, 11.0, -1.5, 3.3, 12.9, -0.8, paint, 1.2)
+            walls.box(2.52, 12.9, -1.58, 3.38, 13.05, -0.72, PALE, 1.2)
 
     elif variant == 'c':
         # A wide house whose whole top is a terrace, with a rear room under a tiled roof.
@@ -1141,6 +1151,72 @@ def waterfront(model, variant, detail):
                 y = (k + 1) * 0.8
                 walls.box(-7.4, y - 0.8, 2.2, -6.2, y, 4.0, PALE, 1.2)
             walls.box(-6.4, 6.3, 4.0, 6.4, 6.48, 4.25, PALE, 1.2)
+
+
+def store_door(walls, wood, glass, x, y, z, width, height, fine):
+    """
+    A boat store's double door in a stone frame: upright boards on each leaf, two ledges and iron
+    straps, under a low light over the lintel. The frame stands out from the wall, so the leaves lie
+    deep in it.
+    """
+    half, out = width / 2, 0.2
+    for s in (-1, 1):
+        x0, x1 = sorted((x + s * half, x + s * (half + 0.28)))
+        walls.box(x0, y - 0.2, z, x1, y + height + 0.5, z + out, PALE, 1.2)
+    walls.box(x - half - 0.36, y + height + 0.5, z, x + half + 0.36, y + height + 0.8, z + out + 0.05, PALE, 1.2, bottom=True)
+    walls.box(x - half, y + height, z, x + half, y + height + 0.1, z + out - 0.05, PALE, 1.2, bottom=True)
+    glass.box(x - half, y + height + 0.1, z, x + half, y + height + 0.5, z + 0.03, DARK, 1.0)
+    walls.box(x - half - 0.1, y - 0.3, z, x + half + 0.1, y, z + 0.45, PALE, 1.2)
+    boards = 12 if fine else 2
+    step = width / boards
+    for k in range(boards):
+        x0 = x - half + k * step
+        tone = 1.0 + 0.14 * math.sin(k * 2.4)
+        depth = 0.035 + (0.006 if k % 2 else 0.0)
+        gap = 0.006 if fine else 0.0
+        wood.box(x0 + gap, y, z, x0 + step - gap, y + height, z + depth,
+                 tuple(c * tone for c in DOOR_BLUE), 1.0, uv_offset=(0.37 * k, 0.21 * k))
+    if not fine:
+        return
+    for s in (-1, 1):
+        x0, x1 = sorted((x + s * 0.03, x + s * (half - 0.04)))
+        for ly in (0.25, height * 0.5, height - 0.42):
+            wood.box(x0, y + ly, z + 0.03, x1, y + ly + 0.17, z + 0.075, tuple(c * 0.86 for c in DOOR_BLUE), 1.0,
+                     bottom=True)
+            strap = sorted((x + s * (half - 0.6), x + s * half))
+            wood.box(strap[0], y + ly + 0.065, z + 0.07, strap[1], y + ly + 0.105, z + 0.085, IRON, 0.5, bottom=True)
+    # The ring that pulls the leaf, and the bolt under it.
+    wood.box(x + 0.09, y + 1.05, z + 0.07, x + 0.15, y + 1.3, z + 0.115, IRON, 0.5, bottom=True)
+    wood.box(x - 0.12, y + 0.95, z + 0.07, x + 0.16, y + 1.0, z + 0.1, IRON, 0.5, bottom=True)
+
+
+def bracket(walls, x, top, z, out, deep, wide):
+    """A stone bracket under a balcony, whose front curves back to the wall."""
+    curve = [(out, top), (out, top - 0.12)]
+    curve += [(out * math.cos(t), top - 0.12 - (deep - 0.12) * math.sin(t)) for t in np.linspace(0.15, math.pi / 2, 6)]
+    for (o0, y0), (o1, y1) in zip(curve, curve[1:]):
+        n = _unit((0, (o1 - o0), (y0 - y1)))
+        walls.face([(x - wide / 2, y0, z + o0), (x + wide / 2, y0, z + o0), (x + wide / 2, y1, z + o1),
+                    (x - wide / 2, y1, z + o1)], PALE, 1.2, n if n[2] >= 0 else tuple(-c for c in n))
+    for s in (-1, 1):
+        for (o0, y0), (o1, y1) in zip(curve, curve[1:]):
+            walls.face([(x + s * wide / 2, y0, z), (x + s * wide / 2, y0, z + o0),
+                        (x + s * wide / 2, y1, z + o1), (x + s * wide / 2, y1, z)], PALE, 1.2, (s, 0, 0))
+
+
+def rail(iron, x0, x1, y, back, front, height, fine):
+    """An iron balcony rail along three sides: a flat hand rail, a low bar and upright rods."""
+    for level, half in ((height, 0.025), (0.1, 0.014)):
+        iron.box(x0, y + level - half, front - 0.02, x1, y + level + half, front + 0.02, IRON, 0.5, bottom=True)
+        for x in (x0, x1):
+            iron.box(x - 0.02, y + level - half, back, x + 0.02, y + level + half, front, IRON, 0.5, bottom=True)
+    step = 0.13 if fine else 0.52
+    rods = [(x0 + (x1 - x0) * k / round((x1 - x0) / step), front) for k in range(round((x1 - x0) / step) + 1)]
+    deep = front - back
+    rods += [(x, front - deep * k / round(deep / step)) for x in (x0, x1) for k in range(1, max(2, round(deep / step)))]
+    for x, z in rods:
+        r = 0.009 if fine else 0.018
+        iron.box(x - r, y, z - r, x + r, y + height, z + r, IRON, 0.5, top=False)
 
 
 def stone_belt(walls, x0, x1, z, y0, y1):

@@ -56,8 +56,11 @@ const HEADING = 4.6;
  */
 const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3 } as const;
 
-/** Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with length. */
-const SUN_HOUR = { Midday: 10 } as const;
+/**
+ * Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with
+ * length. Dusk's has just set, so the sky still glows over the place where it went down.
+ */
+const SUN_HOUR = { Midday: 10, Dusk: 18.1 } as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -477,7 +480,7 @@ export default defineSketch(
 			environmentScale: 0.75,
 			sunScale: 1.2,
 			aerialPerspective: 1.5,
-			ozone: 3,
+			ozone: 1.6,
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
@@ -485,7 +488,8 @@ export default defineSketch(
 				Dusk: 5,
 				Night: 0.8,
 			},
-			haze: { Golden: 0.7 },
+			// The haze is gray at dusk, and would cover the last light over the sea.
+			haze: { Golden: 0.7, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
