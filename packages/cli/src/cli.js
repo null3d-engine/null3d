@@ -13,6 +13,10 @@ export { VERSION };
  * @type {Record<string, { summary: string, load: () => Promise<Command> }>}
  */
 const COMMANDS = {
+	add: {
+		summary: 'Writes the Android app folder into a project, once',
+		load: () => import('./add.js'),
+	},
 	assets: {
 		summary: 'Optimizes glTF models and their textures for the engine',
 		load: () => import('./assets.js'),
@@ -21,6 +25,10 @@ const COMMANDS = {
 		summary:
 			"Measures the engine on the project's page in a production build: its frames and its start",
 		load: () => import('./bench.js'),
+	},
+	build: {
+		summary: 'Builds a project for Android: a debug APK, or a release AAB for the store',
+		load: () => import('./build.js'),
 	},
 	'check-addon': {
 		summary: "Runs the engine's gates on one add-on package, as a listing does",
@@ -38,6 +46,10 @@ const COMMANDS = {
 	mcp: {
 		summary: 'Runs a Model Context Protocol server for the running scene, for coding agents',
 		load: () => import('./mcp.js'),
+	},
+	run: {
+		summary: 'Installs the Android app on a device, shows its log and reloads a changed sketch',
+		load: () => import('./run.js'),
 	},
 	shaders: {
 		summary: "Records the shader permutation words of the project's pages, for a smaller build",

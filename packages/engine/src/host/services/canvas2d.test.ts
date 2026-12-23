@@ -86,7 +86,11 @@ describe('the 2D canvas host service', () => {
 		expect(nativeOffscreenCanvasAvailable()).toBe(false);
 		expect(nativeTransferControlToOffscreenAvailable()).toBe(false);
 		expect(() => createNative2dCanvas(1, 1)).toThrow(/not available/);
-		expect(() => createNativeOffscreenCanvas()).toThrow(/OffscreenCanvas/);
-		expect(() => createNativeProbeCanvas()).toThrow(/WebGL2/);
+		expect(() => createNativeOffscreenCanvas()).toThrow(
+			'null3D: OffscreenCanvas is not available on the native host.',
+		);
+		expect(() => createNativeProbeCanvas()).toThrow(
+			'null3D: WebGL2 is not available on the native host.',
+		);
 	});
 });

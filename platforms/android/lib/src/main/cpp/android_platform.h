@@ -26,7 +26,8 @@ namespace null3d::host {
 // Choreographer and thermal APIs, and keeps all Android calls out of native/host.
 class AndroidPlatform final : public Platform {
 public:
-	explicit AndroidPlatform(AAssetManager* assets, JavaVM* vm = nullptr);
+	explicit AndroidPlatform(
+		AAssetManager* assets, JavaVM* vm = nullptr, std::string asset_directory = {});
 	~AndroidPlatform() override;
 
 	AndroidPlatform(const AndroidPlatform&) = delete;
@@ -160,6 +161,7 @@ private:
 
 	AAssetManager* assets_ = nullptr;
 	JavaVM* vm_ = nullptr;
+	std::string asset_directory_;
 	ImageDecodePool decode_pool_;
 	AndroidAudioOutput audio_;
 	const std::chrono::steady_clock::time_point start_;

@@ -15,6 +15,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <string>
@@ -55,8 +56,11 @@ bool ReadBytes(AAsset* asset, uint8_t* out, size_t length, const std::string& pa
 
 } // namespace
 
-AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm)
-	: assets_(assets), vm_(vm), start_(std::chrono::steady_clock::now()) {
+AndroidPlatform::AndroidPlatform(AAssetManager* assets, JavaVM* vm, std::string asset_directory)
+	: assets_(assets),
+	  vm_(vm),
+	  asset_directory_(std::move(asset_directory)),
+	  start_(std::chrono::steady_clock::now()) {
 	device_info_.user_agent = "null3D Android API " + std::to_string(android_get_device_api_level());
 	const unsigned cores = std::thread::hardware_concurrency();
 	device_info_.hardware_concurrency = cores > 0 ? cores : 1;
@@ -782,6 +786,74 @@ bool AndroidPlatform::ResolveAssetPath(
 	return true;
 }
 
+namespace {
+
+/** The file under the app's asset directory for a resolved asset path. */
+std::string AssetFilePath(const std::string& directory, const std::string& name) {
+	return directory + "/" + name;
+}
+
+/** Reads a whole file from a directory. False with `found` false means the file is not there. */
+bool ReadDirectoryFile(const std::string& directory, const std::string& name,
+	std::vector<uint8_t>* bytes, std::string* error, const std::string& path, bool* found) {
+	*found = false;
+	std::ifstream file(AssetFilePath(directory, name), std::ios::binary | std::ios::ate);
+	if (!file) return false;
+	*found = true;
+	const std::streamoff length = file.tellg();
+	if (length < 0) {
+		SetError(error, "cannot read the size of asset " + path);
+		return false;
+	}
+	if (static_cast<uint64_t>(length) > std::numeric_limits<size_t>::max()) {
+		SetError(error, "asset is too large: " + path);
+		return false;
+	}
+	file.seekg(0, std::ios::beg);
+	bytes->resize(static_cast<size_t>(length));
+	if (length > 0 && !file.read(reinterpret_cast<char*>(bytes->data()), length)) {
+		SetError(error, "cannot read asset " + path);
+		return false;
+	}
+	return true;
+}
+
+/** Reads a byte range of a file from a directory. False with `found` false means it is not there. */
+bool ReadDirectoryRange(const std::string& directory, const std::string& name, uint64_t offset,
+	uint64_t length, std::vector<uint8_t>* bytes, std::string* error, const std::string& path,
+	bool* found) {
+	*found = false;
+	std::ifstream file(AssetFilePath(directory, name), std::ios::binary | std::ios::ate);
+	if (!file) return false;
+	*found = true;
+	const std::streamoff end = file.tellg();
+	if (end < 0) {
+		SetError(error, "cannot read the size of asset " + path);
+		return false;
+	}
+	const uint64_t size = static_cast<uint64_t>(end);
+	if (offset > size) {
+		SetError(error, "asset range starts past the end of " + path);
+		return false;
+	}
+	bytes->clear();
+	if (offset == size || length == 0) return true;
+	const uint64_t wanted = std::min<uint64_t>(length, size - offset);
+	if (wanted > std::numeric_limits<size_t>::max()) {
+		SetError(error, "asset range is too large: " + path);
+		return false;
+	}
+	file.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+	bytes->resize(static_cast<size_t>(wanted));
+	if (!file.read(reinterpret_cast<char*>(bytes->data()), static_cast<std::streamsize>(wanted))) {
+		SetError(error, "cannot read asset " + path);
+		return false;
+	}
+	return true;
+}
+
+} // namespace
+
 bool AndroidPlatform::ReadAsset(
 	const std::string& path, std::vector<uint8_t>* bytes, std::string* error) {
 	if (error != nullptr) error->clear();
@@ -789,12 +861,17 @@ bool AndroidPlatform::ReadAsset(
 		SetError(error, "asset output is null");
 		return false;
 	}
+	std::string name;
+	if (!ResolveAssetPath(path, &name, error)) return false;
+	if (!asset_directory_.empty()) {
+		bool found = false;
+		const bool read = ReadDirectoryFile(asset_directory_, name, bytes, error, path, &found);
+		if (found) return read;
+	}
 	if (assets_ == nullptr) {
 		SetError(error, "no Android asset manager is attached");
 		return false;
 	}
-	std::string name;
-	if (!ResolveAssetPath(path, &name, error)) return false;
 	std::unique_ptr<AAsset, AssetCloser> asset(
 		AAssetManager_open(assets_, name.c_str(), AASSET_MODE_RANDOM));
 	if (!asset) {
@@ -823,12 +900,18 @@ bool AndroidPlatform::ReadAssetRange(
 		SetError(error, "asset output is null");
 		return false;
 	}
+	std::string name;
+	if (!ResolveAssetPath(path, &name, error)) return false;
+	if (!asset_directory_.empty()) {
+		bool found = false;
+		const bool read =
+			ReadDirectoryRange(asset_directory_, name, offset, length, bytes, error, path, &found);
+		if (found) return read;
+	}
 	if (assets_ == nullptr) {
 		SetError(error, "no Android asset manager is attached");
 		return false;
 	}
-	std::string name;
-	if (!ResolveAssetPath(path, &name, error)) return false;
 	std::unique_ptr<AAsset, AssetCloser> asset(
 		AAssetManager_open(assets_, name.c_str(), AASSET_MODE_RANDOM));
 	if (!asset) {

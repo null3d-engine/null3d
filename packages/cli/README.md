@@ -4,9 +4,10 @@ The command-line tool for [null3D](https://github.com/null3d-engine/null3d), a h
 
 You do not need this tool to use the engine. Install `@null3d/engine` from npm, add `@null3d/vite-plugin` to your Vite config, and run Vite. This tool adds jobs that a bundler does not do, such as headless tests, screenshots and benchmarks.
 
-The tool has ten commands:
+The tool has thirteen commands:
 
 - `create` writes a new project from a template. The project holds an `AGENTS.md` for AI agents and one hook that Claude Code and Codex both run. Its templates are `empty`, a turning cube, `product`, a product viewer, and `game`, a small game.
+- `add android` writes the project's `android/` folder once: an Android app that runs the same sketch as the web build. After that the folder is yours. `build android` writes a debug APK or a release AAB. `run android` installs the app on a device or emulator, shows its log, and reloads the sketch when a file changes without another install.
 - `shot` draws one frame of your project's page in a headless browser and saves it as a PNG file.
 - `test` type checks your project and runs its lint script. Then it compares the image tests that `null3d.json` lists with their reference images.
 - `bench frames` measures the engine on a production build of your page: CPU time per frame by thread, GPU time and frame rates, over fresh runs. `bench start` times cold starts of the same build under phone and desktop profiles, from the engine's readiness marks, with every request's bytes, protocol and compression. A budget file can limit its figures.
@@ -19,6 +20,9 @@ The tool has ten commands:
 
 ```sh
 bunx @null3d/cli create my-game
+bunx @null3d/cli add android
+bunx @null3d/cli build android
+bunx @null3d/cli run android
 bunx @null3d/cli shot --out shot.png --time 1.5 --gpu webgl2
 bunx @null3d/cli test --gpu webgpu,webgl2
 bunx @null3d/cli bench frames --gpu webgpu,webgl2
@@ -30,7 +34,9 @@ bunx @null3d/cli upgrade
 bunx @null3d/cli shaders record --page / --live /
 ```
 
-Run `create` where the project should go. Run the other commands in your project's folder. `shot`, `test` and `lighting-report` start your project's own Vite dev server, and `bench frames` and `bench start` build your project with its own Vite config. The `check-addon` command builds the add-on in the folder that you name, or in the current folder. The `mcp` command starts your project's Vite dev server too, unless you give it a server or a Chrome that already runs. `shot`, `bench frames` and `bench start` save a JSON file with their figures and the page's errors, and `test` and `check-addon` print one line for each result. `upgrade` writes `package.json` alone, and you run `bun install` after it. The `shaders record` command starts your project's Vite dev server, unless `--base` names a server. It writes `shader-permutations.txt`. `bunx @null3d/cli <command> --help` lists a command's options.
+Run `create` where the project should go. Run the other commands in your project's folder. `add android`, `build android` and `run android` work on the project's `android/` folder and need the Android SDK and JDK 17.
+
+`shot`, `test` and `lighting-report` start your project's own Vite dev server, and `bench frames` and `bench start` build your project with its own Vite config. The `check-addon` command builds the add-on in the folder that you name, or in the current folder. The `mcp` command starts your project's Vite dev server too, unless you give it a server or a Chrome that already runs. `shot`, `bench frames` and `bench start` save a JSON file with their figures and the page's errors, and `test` and `check-addon` print one line for each result. `upgrade` writes `package.json` alone, and you run `bun install` after it. The `shaders record` command starts your project's Vite dev server, unless `--base` names a server. It writes `shader-permutations.txt`. `bunx @null3d/cli <command> --help` lists a command's options.
 
 ## License
 

@@ -47,7 +47,7 @@ not exist, and it talks to the page through messages. That split is what makes o
 
 ### 2.1 What the developer runs
 
-The names are proposals until the first version is built.
+The names are final from A4.
 
 | Command | What it does |
 | --- | --- |
@@ -57,6 +57,17 @@ The names are proposals until the first version is built.
 
 The web commands stay as they are. The `android/` folder holds only the app's own settings and a
 dependency on the null3D Android library, so an engine update changes one version number.
+
+`add android` writes the folder once. From then on the developer owns its app files:
+`app/build.gradle`, `app/src/main/AndroidManifest.xml`,
+`app/src/main/java/dev/null3d/app/MainActivity.java` and `app/src/main/res/`. The build commands
+write only generated files under `android/.null3d/` and `android/app/src/main/assets/`, and Gradle's
+build folders. `android/app/src/main/assets/` is generated and overwritten on every build; the
+developer keeps their own files outside it. The app template carries a recorded `shader-permutations.txt` so a native build ships
+only the shader builds that the scene draws with. Until A5 publishes the Android library, `build
+android` takes an AAR from `NULL3D_ANDROID_AAR`, or from the null3D checkout above the project, and
+writes it into the app's local Maven repository under the version in `app/build.gradle`. A5 replaces
+that local copy with the published library.
 
 ### 2.2 What the build does
 
@@ -70,9 +81,18 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 - resolves `new URL('./file', import.meta.url)` to a file in the app's assets;
 - gives `import.meta.url` a query as well, which the app fills with its start options. Creek and 13
   other example sketches read their options from `new URL(import.meta.url).searchParams`;
+- merges the app's start options into the native page's search text. A debug app passes its
+  `null3d_options` intent extra as the engine's URL switches (`?preset=low&hold=3`), and the native
+  URL host service adds them to the page address's own search, so a held frame on the device uses
+  the same switches as a browser page;
 - picks each package's native module in place of its WebAssembly file;
 - stops with the name of the package or the browser API when the project uses something that the
   platform lacks.
+
+`bunx @null3d/cli build android` and `bunx @null3d/cli run android` invoke the installed
+`@null3d/vite-plugin` with the
+project's sketch and assets. Custom plugins or resolve aliases in a project's `vite.config.ts` are
+not carried into the Android sketch build; the three starter templates need none.
 
 ### 2.3 What does not carry over by itself
 
@@ -159,7 +179,9 @@ a missing one.
 
 The eight demos that draw with `OffscreenCanvas` are `baked-light`, `canvas-screen`,
 `coat-and-sheen`, `picking`, `shared-textures`, `showroom`, `skyway` and `wet-street`. Most use the
-example add-on in `examples/addons/screens/`.
+example add-on in `examples/addons/screens/`. Their native builds stop with the plugin's named API
+error, as section 2.2 requires. A4 built the three starter templates for both targets and also built
+the shared example `examples/objects` for Android; the full shared-sketch sweep belongs to A5.
 
 ### 2.4 Work that runs in a worker
 
@@ -185,8 +207,13 @@ to settle; the helper thread stays the choice
 - **Find a fault.** The browser stays the first place to debug a sketch, because the same source runs
   there with the browser's tools. On Android, `console` writes to the system log, and an error names
   the file and line of the source through the build's source map. A1 gives both.
-- **See a change.** `run android` watches the project. A change builds the script again, and the app
-  starts the sketch again without a new install. The scene's state is lost. A4 gives this.
+- **See a change.** `run android` watches the project files outside `android/`. A change builds the
+  script again, copies the built files into a versioned folder under the debug app's private
+  `files/` folder, and switches the `files/null3d` symlink to it with one rename. It then sends the
+  app a reload. The Android library reads a file through that pointer before the app's packaged
+  assets, so the app starts the sketch again without a new install. A failed copy keeps the old
+  pointer. Edits inside `android/` need another `run android`. The scene's state is lost. A4 gives
+  this.
 - **Step through code.** No debugger has been tried with either JavaScriptCore build for Android. A4
   tries one, and the docs then state what works.
 
@@ -210,6 +237,7 @@ platforms/macos/             The headless macOS host that CI builds and runs wit
 platforms/android/lib/       The Android library (AAR): JNI, surface, frame clock, input, assets
 platforms/android/app/       The reference app, which runs the shared sketches
 tools/native/                Build scripts: pinned downloads, Rust and C++ builds, packaging
+packages/cli/android-template/ The Android app template that `add android` writes once
 ```
 
 Three rules keep the base ready for the next platform, and each has its own check:
@@ -2387,7 +2415,7 @@ A desktop host adds a window, a mouse and a keyboard.
 | Native UI components and the HTML UI path: messages, label binding and touch ownership | A2 |
 | How a developer's WebAssembly packages run | A3 |
 | `OffscreenCanvas` drawing in a sketch | A3 |
-| The final names of the commands, and who owns which file in `android/` | A4 |
+| The final names of the commands, and who owns which file in `android/` | Resolved in A4: the three command names above; the developer owns the app files under `android/`, while generated assets and local build files stay out of the app source |
 | The download size that an app may add, and which Dawn parts to drop | A5 |
 
 ## 11. Risks

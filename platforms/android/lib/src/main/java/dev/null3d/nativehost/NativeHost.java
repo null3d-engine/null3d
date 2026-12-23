@@ -31,7 +31,9 @@ import java.util.function.IntSupplier;
  * close the old host, the constructor throws at once when a host is still open.
  *
  * <p>The host reads the app's files through the application's AssetManager, which it keeps until
- * close() and which lives as long as the process.
+ * close() and which lives as long as the process. When the constructor gives an asset directory, a
+ * file under that directory shadows the package's asset of the same path, so a development run can
+ * push a new sketch without installing the app again.
  *
  * <p>The UI thread may send surface, pause, input, view, message and sound calls at any time. They
  * only queue their work, keep their order, and do nothing after close(). A call that runs a script,
@@ -81,7 +83,7 @@ public final class NativeHost implements AutoCloseable {
     private volatile int activeViewToken;
 
     public NativeHost(Context context) {
-        this(context, 0f);
+        this(context, 0f, null);
     }
 
     /**
@@ -89,6 +91,20 @@ public final class NativeHost implements AutoCloseable {
      * non-positive or non-finite value keeps the display's density.
      */
     public NativeHost(Context context, float devicePixelRatio) {
+        this(context, devicePixelRatio, null);
+    }
+
+    /**
+     * Starts the host with a directory that can shadow app assets, for a development build that
+     * pushes a new sketch without installing the app again. A null or empty directory reads assets
+     * from the package alone.
+     */
+    public NativeHost(Context context, String assetDirectory) {
+        this(context, 0f, assetDirectory);
+    }
+
+    /** Starts the host with a pixel ratio override and an optional asset directory. */
+    public NativeHost(Context context, float devicePixelRatio, String assetDirectory) {
         if (context == null) throw new IllegalArgumentException("context is null");
         final Context application = context.getApplicationContext();
         this.assets = application.getAssets();
@@ -125,6 +141,7 @@ public final class NativeHost implements AutoCloseable {
                     ShaderStore.mode(),
                     ShaderStore.folder(application),
                     Build.FINGERPRINT,
+                    assetDirectory == null ? "" : assetDirectory,
                     ShaderStore.processRecords(application));
         } finally {
             if (created == 0) PLACE.leave();
@@ -672,6 +689,7 @@ public final class NativeHost implements AutoCloseable {
             int shaderStore,
             String shaderFolder,
             String system,
+            String assetDirectory,
             long[] processRecords);
 
     private static native boolean nativeAttachSurface(long handle, Surface surface);

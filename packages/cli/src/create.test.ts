@@ -89,6 +89,7 @@ describe('createProject', () => {
 			'AGENTS.md',
 			'index.html',
 			'package.json',
+			'shader-permutations.txt',
 			'src/failure.ts',
 			'src/page.ts',
 			'src/sketch.ts',

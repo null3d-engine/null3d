@@ -102,6 +102,7 @@ function packageGroups(name: string): UnitGroup[] {
 		{ paths: heaviest, seconds: 20 },
 		{ paths: others, seconds: 20 },
 		{ paths: ['packages/cli/src/bench'], seconds: 6 },
+		{ paths: ['packages/cli/src/android'], seconds: 5 },
 		{ paths: testsIn('packages/cli/src'), seconds: 20 },
 	];
 }

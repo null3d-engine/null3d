@@ -150,6 +150,13 @@ describe('url host service', () => {
 				expect(nativeImportMetaUrl()).toBe(
 					'https://appassets.androidplatform.net/app/index.html?mood=Night',
 				);
+				expect(nativeLocationSearch()).toBe('?mood=Night');
+				globals.__null3dStartOptions = 'preset=low&hold=3';
+				expect(nativeLocationSearch()).toBe('?preset=low&hold=3');
+				facts.locationHref = 'https://appassets.androidplatform.net/app/index.html?gpu=webgl2';
+				expect(nativeLocationSearch()).toBe('?gpu=webgl2&preset=low&hold=3');
+				delete globals.__null3dStartOptions;
+				expect(nativeLocationSearch()).toBe('?gpu=webgl2');
 			},
 		);
 		Reflect.deleteProperty(GLOBALS, '__null3dHost');

@@ -48,12 +48,12 @@ struct AndroidHost {
 	null3d::host::AndroidPlatform platform;
 	null3d::host::Host host;
 
-	AndroidHost(AAssetManager* assets, JavaVM* vm)
+	AndroidHost(AAssetManager* assets, JavaVM* vm, std::string asset_directory)
 		: assets(assets),
 		  close_log([](const std::string& line) {
 			  __android_log_write(ANDROID_LOG_INFO, "null3d", line.c_str());
 		  }),
-		  platform(assets, vm), host(platform, &close_log) {}
+		  platform(assets, vm, std::move(asset_directory)), host(platform, &close_log) {}
 };
 
 struct PointerLockBridge {
@@ -742,7 +742,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	jint hardware_concurrency, jfloat device_pixel_ratio, jint screen_width, jint screen_height,
 	jdouble device_memory_gb, jboolean pointer_coarse, jboolean prefers_reduced_motion,
 	jstring color_scheme_text, jint shader_store, jstring shader_folder, jstring system,
-	jlongArray process_records) {
+	jstring asset_directory_text, jlongArray process_records) {
 	if (assets_object == nullptr) {
 		ThrowIllegalState(env, "the Android asset manager is null");
 		return 0;
@@ -755,11 +755,13 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	null3d::host::DeviceFacts facts;
 	std::string user_agent;
 	std::string color_scheme;
+	std::string asset_directory;
 	if (!FromJavaChecked(env, user_agent_text, &user_agent)) return 0;
 	if (!FromJavaChecked(env, color_scheme_text, &color_scheme)) return 0;
 	null3d::host::webgpu::ShaderStoreSettings shaders;
 	if (!FromJavaChecked(env, shader_folder, &shaders.folder)) return 0;
 	if (!FromJavaChecked(env, system, &shaders.system)) return 0;
+	if (!FromJavaChecked(env, asset_directory_text, &asset_directory)) return 0;
 	shaders.mode = static_cast<null3d::host::webgpu::ShaderStoreMode>(shader_store);
 	if (process_records != nullptr) {
 		std::vector<null3d::host::ProcessRecord> records(
@@ -788,7 +790,7 @@ Java_dev_null3d_nativehost_NativeHost_nativeCreate(
 	}
 	AndroidHost* host = nullptr;
 	try {
-		host = new AndroidHost(assets, vm);
+		host = new AndroidHost(assets, vm, std::move(asset_directory));
 		host->platform.SetDeviceInfo(facts);
 		host->platform.SetShaderStorage(std::move(shaders));
 	} catch (const std::exception& failure) {

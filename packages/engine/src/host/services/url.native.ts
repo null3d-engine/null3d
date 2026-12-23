@@ -54,12 +54,21 @@ export function importMetaUrl(): string {
 /** The native page address's search text, including the leading question mark, or empty. */
 export function locationSearch(): string {
 	const search = (globalThis as { location?: { search?: unknown } }).location?.search;
-	if (typeof search === 'string') return search;
-	const href = locationHref();
-	const start = href.indexOf('?');
-	if (start < 0) return '';
-	const hash = href.indexOf('#', start);
-	return href.slice(start, hash < 0 ? undefined : hash);
+	let base = '';
+	if (typeof search === 'string') base = search;
+	else {
+		const href = locationHref();
+		const start = href.indexOf('?');
+		if (start >= 0) {
+			const hash = href.indexOf('#', start);
+			base = href.slice(start, hash < 0 ? undefined : hash);
+		}
+	}
+	const options = (globalThis as { __null3dStartOptions?: unknown }).__null3dStartOptions;
+	if (typeof options !== 'string' || options === '') return base;
+	const extra = options.startsWith('?') ? options.slice(1) : options;
+	if (extra === '') return base;
+	return base === '' ? `?${extra}` : `${base}&${extra}`;
 }
 
 /** The native page origin as the context reports it, or from the app address. */
