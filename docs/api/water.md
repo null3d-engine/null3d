@@ -174,6 +174,16 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
+A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
+water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
+blue troughs and torn edges, and clear water between them. Within a few meters of the camera, small
+round bubbles show at the torn edges, and the thick middle stays a soft white. Give the marks where the water breaks a
+high value and the marks downstream of them less, so the white water thins into flecks.
+
+You can also draw a map yourself or load one from a picture. The water reads the red channel of your
+texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
+share in the green channel and set `solid: true` on the `FoamMap`.
+
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
 
@@ -343,7 +353,7 @@ The sheet's material moves each streak with the water from the sketch's time alo
 
 The water rolls over the lip as a smooth glassy tongue and arcs out. It then drops almost straight, as falling water does while the air slows it.
 
-Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over its lower half it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
+Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Broken sheets a hand or two wide run down the column, with a few finer strands between them, and the froth tears their edges. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over the last part of its drop it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
 
 A streak rides down at the water's own speed, and it stretches as the water speeds up. The fall is one closed column with an oval section. It is thin under the brink and deepens out from the cliff over its first few meters as it falls, so the fall has a solid body from the side as well as from the front. Its outline thins and tears wherever the view grazes it, so no side shows a clean edge. Small drops fly off the column.
 
@@ -396,6 +406,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `speed` | A number above 0, in meters a second | 1.2 | The current at the lip. It sets how far the water leaps out from the lip's line: at 1.2 m/s the back of the column is 0.6 m out 2 m down and 1.3 m out 13 m down. A wall that leans out further meets the water, and the column fades near the rock. Give the speed at the lip itself |
 | `drop` | A number above 0, in meters | Required | How far the fall drops below the lip. The sheet thins into mist over the lower half of the drop |
 | `spread` | A number from 0 | 0.3 | How far each side of the sheet widens for each meter that the water falls, once it has fallen a few meters: while it still falls as a stream it spreads little, and lower down it opens into a veil. At 0.3 a creek 5 m wide that falls 13 m is about three quarters as wide as the creek halfway down, and half as wide again at its foot |
+| `narrow` | A number from 0 to below 1 | 0.75 | The share of the lip's width that the water draws in over its first meters. At 0.75 the water leaves a wide lip like a funnel and falls as one narrow stream, with bare rock on both sides. At 0.4 it falls as a band a little over half as wide as the lip. At 0.1 it falls as a curtain almost as wide as the lip, and `spread` then widens it toward the foot |
 | `apron` | A number above 0, in meters | 1 | How far up the river the fall's water starts, lying on the river's surface. It fades in at uneven distances and covers the river's square end, so the water runs into the fall with no straight edge at the lip. Give the reach of the broken water before the brink |
 | `fadeBelow` | A number, in meters | None | The world height of a cloud sea, a fog bank or a mist that the fall drops into. A cloud that draws before the fall does not hide it, so below this height the fall vanishes itself over 2.5 m, each clump at its own depth. The water breaks up and bursts into mist over the part of the drop above it |
 | `spray` | A number from 0 to 3 | 1 | The spray and the mist, as a factor of the fall's own. At 0 the fall makes no particles, and neither `@null3d/particles` nor the engine's particle code loads |
