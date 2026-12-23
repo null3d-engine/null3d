@@ -34,6 +34,9 @@ const CLUMP = 2.3;
 /** The share of the places that carry grit, and the share that grow a tuft where the clumps are thick. */
 const GRIT = 0.6;
 const TUFTS = 0.75;
+/** The share of the places where the wind has heaped leaves, and how far from the wall they reach. */
+const LEAVES = 0.5;
+const LEAVES_OUT = 0.7;
 /** How far to each side of a door the ground is walked bare, in meters. */
 const TRODDEN = 0.85;
 /** How far below a house's floor its walls reach, in meters. */
@@ -53,6 +56,21 @@ const GRIT_TINTS = [
 	[0.33, 0.27, 0.19],
 ] as const;
 
+/** Fallen olive and oak leaves, from fresh brown to gray. */
+const LEAF_TINTS = [
+	[0.3, 0.2, 0.1],
+	[0.36, 0.27, 0.15],
+	[0.24, 0.2, 0.13],
+	[0.27, 0.27, 0.13],
+] as const;
+/** Summer flowers gone to seed: straw heads, some still yellow and a few thistles. */
+const FLOWER_TINTS = [
+	[0.6, 0.47, 0.27],
+	[0.66, 0.55, 0.34],
+	[0.78, 0.55, 0.12],
+	[0.46, 0.32, 0.48],
+] as const;
+
 /** One of a list's entries, by a share from 0 to 1. */
 const pick = <T>(list: readonly T[], share: number): T =>
 	list[Math.min(list.length - 1, Math.floor(share * list.length))] as T;
@@ -65,9 +83,10 @@ export function wallFoot(
 	lots: readonly WallLot[],
 	ground: (x: number, z: number) => number,
 	free: (x: number, z: number) => boolean,
-): { tufts: FloorSpot[]; grit: FloorSpot[] } {
+): { tufts: FloorSpot[]; grit: FloorSpot[]; leaves: FloorSpot[] } {
 	const tufts: FloorSpot[] = [];
 	const grit: FloorSpot[] = [];
+	const leaves: FloorSpot[] = [];
 	for (const lot of lots) {
 		const [cos, sin] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
 		const blocks = HOUSE_KINDS[lot.kind]?.blocks ?? [];
@@ -114,6 +133,19 @@ export function wallFoot(
 							scale: 0.7 + share(74) * 0.6,
 							tint: pick(GRIT_TINTS, share(75)),
 						});
+					const lee = placeShare(lot.x + side, lot.z + Math.floor((at * long) / CLUMP), 79);
+					if (share(80) < LEAVES * lee) {
+						const out = share(81) * share(81) * LEAVES_OUT;
+						const [lx, lz] = [x + (nx * cos + nz * sin) * out, z + (nz * cos - nx * sin) * out];
+						leaves.push({
+							x: lx,
+							y: ground(lx, lz) - 0.008,
+							z: lz,
+							turn,
+							scale: 0.5 + share(82) * 0.4,
+							tint: pick(LEAF_TINTS, share(83)),
+						});
+					}
 					if (share(76) < TUFTS * thick * thick)
 						tufts.push({
 							x,
@@ -127,7 +159,7 @@ export function wallFoot(
 			});
 		});
 	}
-	return { tufts, grit };
+	return { tufts, grit, leaves };
 }
 
 /** The ground that a town's growth reads: its height, and whether a place on it is open. */
@@ -175,8 +207,12 @@ export function insideHouses(
 /** The distance between two places on a bank, in meters. */
 const BANK_STEP = 0.85;
 /** The shares of a bank's places that take a stone and a shrub where they gather most. */
-const BANK_STONES = 0.16;
+const BANK_STONES = 0.24;
 const BANK_SHRUBS = 0.028;
+/** The share of a bank's places that take dry flowers where they gather most. */
+const BANK_FLOWERS = 0.3;
+/** The tufts and fallen leaves around a shrub's foot. */
+const SHRUB_FOOT = 7;
 
 const STONE_TINTS = [
 	[0.55, 0.5, 0.41],
@@ -192,13 +228,38 @@ export function bankGrowth(
 	{ x: cx, z: cz, radius }: { x: number; z: number; radius: number },
 	{ height, free }: OpenGround,
 	worn: (x: number, z: number) => number,
-): { tufts: FloorSpot[]; grit: FloorSpot[]; stones: FloorSpot[]; shrubs: YardPlant[] } {
+): {
+	tufts: FloorSpot[];
+	grit: FloorSpot[];
+	stones: FloorSpot[];
+	leaves: FloorSpot[];
+	flowers: FloorSpot[];
+	shrubs: YardPlant[];
+} {
 	const next = random(1201);
 	const noise = new Noise(1203);
 	const tufts: FloorSpot[] = [];
 	const grit: FloorSpot[] = [];
 	const stones: FloorSpot[] = [];
+	const leaves: FloorSpot[] = [];
+	const flowers: FloorSpot[] = [];
 	const shrubs: YardPlant[] = [];
+	/** Grass and leaves gather around a shrub's foot, so it grows out of the bank. */
+	const skirt = (x: number, z: number, size: number): void => {
+		for (let k = 0; k < SHRUB_FOOT; k++) {
+			const way = (k / SHRUB_FOOT + 0.1 * placeShare(x, z, k)) * Math.PI * 2;
+			const out = size * (0.45 + 0.6 * placeShare(z, x, k));
+			const [px, pz] = [x + Math.cos(way) * out, z + Math.sin(way) * out];
+			if (!free(px, pz) || worn(px, pz) > 0 || Math.hypot(px - cx, pz - cz) > radius) continue;
+			const spot = { x: px, y: height(px, pz) - 0.012, z: pz, turn: way * 5 };
+			tufts.push({
+				...spot,
+				scale: 0.8 + 0.8 * placeShare(px, pz, 92),
+				tint: pick(TUFT_TINTS, placeShare(px, pz, 93)),
+			});
+			leaves.push({ ...spot, scale: 0.6, tint: pick(LEAF_TINTS, placeShare(px, pz, 94)) });
+		}
+	};
 	const count = Math.ceil(radius / BANK_STEP);
 	for (let i = -count; i <= count; i++)
 		for (let j = -count; j <= count; j++) {
@@ -211,8 +272,19 @@ export function bankGrowth(
 			const drift = Math.min(1, Math.max(0, 0.4 + 2 * noise.fbm2(x * 0.17 + 80, z * 0.17, 2)));
 			const y = height(x, z);
 			const turn = tone * 97;
-			if (grows < BANK_SHRUBS * clump && bare === 0)
-				shrubs.push({ x, y: y - 0.05, z, scale: 0.35 + size * 0.5 });
+			if (grows < BANK_SHRUBS * clump && bare === 0) {
+				const scale = 0.35 + size * 0.5;
+				shrubs.push({ x, y: y - 0.12, z, scale });
+				skirt(x, z, scale);
+			} else if (grows > 1 - BANK_FLOWERS * drift * drift * (1 - bare))
+				flowers.push({
+					x,
+					y: y - 0.01,
+					z,
+					turn,
+					scale: 0.7 + size * 0.6,
+					tint: pick(FLOWER_TINTS, (tone * 7) % 1),
+				});
 			else if (grows < (0.18 + 0.82 * clump) * (1 - bare))
 				tufts.push({
 					x,
@@ -235,7 +307,7 @@ export function bankGrowth(
 			else if (lies > 1 - 0.12 - 0.6 * bare)
 				grit.push({ x, y, z, turn, scale: 0.8 + size * 0.7, tint: pick(GRIT_TINTS, tone) });
 		}
-	return { tufts, grit, stones, shrubs };
+	return { tufts, grit, stones, leaves, flowers, shrubs };
 }
 
 /** The distance between two places along a paving's edge, in meters. */
@@ -327,6 +399,41 @@ export function dryTuft(): Build {
 			end,
 			tip,
 		);
+	}
+	return b;
+}
+
+/** A clump of dry flowers: thin stalks that lean apart, each with a flat head of seeds or petals. */
+export function dryFlower(): Build {
+	const b = build();
+	const next = random(919);
+	const stalk: Color = [0.62, 0.68, 0.42];
+	for (let k = 0; k < 7; k++) {
+		const way = next() * Math.PI * 2;
+		const lean = 0.05 + next() * 0.14;
+		const tall = 0.2 + next() * 0.24;
+		const [x, z] = [Math.cos(way) * lean, Math.sin(way) * lean];
+		const [px, pz] = [-Math.sin(way) * 0.0022, Math.cos(way) * 0.0022];
+		const foot = 0.15;
+		quad(
+			b,
+			[x * foot - px, 0, z * foot - pz],
+			[x * foot + px, 0, z * foot + pz],
+			[x + px, tall, z + pz],
+			[x - px, tall, z - pz],
+			stalk,
+		);
+		const wide = 0.012 + next() * 0.018;
+		const tone = 0.85 + next() * 0.35;
+		const rim = (q: number) => {
+			const a = way + (q / 5) * Math.PI * 2;
+			return [x + Math.cos(a) * wide, tall + 0.004, z + Math.sin(a) * wide] as const;
+		};
+		// The head is a low cone, darker on the side that hangs under it.
+		for (let q = 0; q < 5; q++) {
+			triangle(b, rim(q + 1), rim(q), [x, tall + wide * 0.45, z], [tone, tone, tone]);
+			triangle(b, rim(q), rim(q + 1), [x, tall - wide * 0.7, z], [0.5, 0.5, 0.42]);
+		}
 	}
 	return b;
 }

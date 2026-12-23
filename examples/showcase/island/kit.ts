@@ -1553,6 +1553,24 @@ export function streetLamp(): Build {
 	return b;
 }
 
+/** A lantern on an iron arm from the wall behind it, at the height of a street lamp's own. */
+export function wallLantern(): Build {
+	const b = build();
+	box(b, -0.03, 4.22, -0.62, 0.03, 4.27, 0.03, IRON);
+	box(b, -0.09, 3.85, -0.65, 0.09, 4.38, -0.61, IRON);
+	box(b, -0.025, 4.1, -0.025, 0.025, 4.24, 0.025, IRON);
+	for (const [x, z] of [
+		[-0.2, -0.2],
+		[0.18, -0.2],
+		[-0.2, 0.18],
+		[0.18, 0.18],
+	] as const)
+		box(b, x, 3.57, z, x + 0.02, 4.1, z + 0.02, IRON);
+	box(b, -0.24, 4.1, -0.24, 0.24, 4.16, 0.24, IRON);
+	box(b, -0.21, 3.54, -0.21, 0.21, 3.58, 0.21, IRON);
+	return b;
+}
+
 /** An angular rock of uneven broken facets, for the breakwater and the coast. */
 export function boulder(): Build {
 	const b = build();

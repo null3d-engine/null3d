@@ -71,6 +71,7 @@ import {
 	shrub,
 	streetLamp,
 	turned,
+	wallLantern,
 } from './kit';
 import { loadLandmarks, TOWN_MODEL } from './landmarks';
 import { tieBoats } from './mooring';
@@ -132,6 +133,7 @@ import {
 	type TownScans,
 	type TownSurface,
 	townSurface,
+	type WindowGlass,
 } from './surfaces';
 import { footprints, trackLine, trackMesh } from './tracks';
 import { climberOf } from './vines';
@@ -1697,7 +1699,7 @@ function createSquare(
 	fountain: ReturnType<typeof createFountain>;
 } {
 	const { scene, geometry, materials } = ctx;
-	const { x, z, hx, hz } = SQUARE;
+	const { x, z } = SQUARE;
 	const y = groundHeight(x, z);
 	const top = y + DRAPE;
 	// The fans of small stones cover the square's whole floor, out to the streets on its sides. They lie in
@@ -3703,47 +3705,34 @@ export interface TownNight {
 
 /** The warm light of the town's lamps, linear: their glass, their windows and the pools they cast. */
 const LAMP_GLOW: readonly [number, number, number] = [1.0, 0.7, 0.36];
-/**
- * The color of a lit window, linear: deeper than the street's light, so it stays warm where the
- * picture holds it at full brightness.
- */
-const WINDOW_GLOW: readonly [number, number, number] = [1.0, 0.44, 0.12];
+/** The light of a lit room behind its window, at the lamps' full power. */
+const ROOM_GLOW = 0.5;
 /** The share of the lamps' light from which the town switches them on, which the sunset brings. */
 const LAMPS_LIT = 0.32;
 /** The hour that parts the evening's windows from the morning's. */
 const NOON = 12;
 /** The hour at which most of the town goes to bed. */
 const BEDTIME = 23;
-/** The share of the houses that light their windows in the evening, and after bedtime. */
-const EVENING_HOUSES = 0.75;
-const LATE_HOUSES = 0.22;
+/** The share of the windows that are lit in the evening, and after bedtime. */
+const EVENING_WINDOWS = 0.55;
+const LATE_WINDOWS = 0.13;
 
 /**
- * The share of the houses whose windows are lit: most of them from sunset until bedtime, a few until
+ * The share of the town's windows that are lit: most of them from sunset until bedtime, a few until
  * the morning, and none while the town's lamps are out.
  */
 export function windowsLit(lit: boolean, hours: number): number {
 	if (!lit) return 0;
 	const h = ((hours % 24) + 24) % 24;
-	return h > NOON && h < BEDTIME ? EVENING_HOUSES : LATE_HOUSES;
+	return h > NOON && h < BEDTIME ? EVENING_WINDOWS : LATE_WINDOWS;
 }
 
-/** Mixes the stands of the lit panes, so the houses that a share lights lie all over the town. */
-function shuffled<T>(stands: readonly T[]): T[] {
-	const order = (k: number): number => Math.imul(k + 1, 2654435761) >>> 0;
-	return stands
-		.map((stand, k) => ({ stand, at: order(k) }))
-		.sort((a, b) => a.at - b.at)
-		.map(({ stand }) => stand);
-}
 /** The point lights that follow the view, the range of each in meters, and the light of one. */
 const POOL_COUNT = 32;
 const POOL_RANGE = 12;
 const POOL_LUMEN = 45;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
-/** The names of a model's parts that hold lit panes, such as a house's glass. */
-const GLASS_PART = /glass|window|pane/i;
 
 /** The glass of a street lamp's lantern, as a mesh of its own so that it can glow. */
 function lanternGlass(): Build {
@@ -3756,14 +3745,12 @@ function lanternGlass(): Build {
 interface Nightwork {
 	/** The lamp glass's material, whose colour the share drives. */
 	readonly headMaterial: Material;
-	/** The windows' material, whose colour the share and the hour drive. */
-	readonly windowMaterial: Material;
 	/** Adds a lamp's foot to the pool's list. */
 	lamp(x: number, y: number, z: number): void;
 	/** Takes a batch of glowing glass as one of the town's own. */
 	head(batch: InstanceBatch): void;
-	/** Takes a batch of glowing panes as one of the town's own. */
-	window(batch: InstanceBatch): void;
+	/** Takes the windows' glass, whose rooms light up with the hour. */
+	windows(glass: WindowGlass): void;
 }
 
 /** What a caller may ask of the town, such as a cost run with a smaller pool of lights. */
@@ -3785,15 +3772,14 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	const pool = Math.min(48, Math.max(0, Math.floor(count)));
 	const { scene, materials } = ctx;
 	// The glass keeps its warm colour through the tone curve, as a lamp that glows should.
-	const headMaterial = materials.unlit({ color: [0, 0, 0], toneMapped: false });
-	// A pane covers the glass part that its model also draws, so it sits a step nearer.
-	const windowMaterial = materials.unlit({
+	const headMaterial = materials.unlit({
 		color: [0, 0, 0],
 		toneMapped: false,
+		// The glass covers panes that a model also draws, so it sits a step nearer.
 		depthBias: { constant: -1, slopeScale: -1 },
 	});
 	const heads: InstanceBatch[] = [];
-	const windows: InstanceBatch[] = [];
+	let panes: WindowGlass | undefined;
 	const places: number[] = [];
 	const lights = Array.from({ length: pool }, () =>
 		scene.createPointLight({
@@ -3819,24 +3805,21 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	};
 	return {
 		headMaterial,
-		windowMaterial,
 		lamp(x, y, z) {
 			places.push(x, y, z);
 		},
 		head(batch) {
 			heads.push(batch);
 		},
-		window(batch) {
-			windows.push(batch);
+		windows(glass) {
+			panes = glass;
 		},
 		update(eye, lamps, hours) {
 			const lit = lamps >= LAMPS_LIT;
 			headMaterial.set({ color: lit ? [...LAMP_GLOW] : [0, 0, 0] });
 			for (const batch of heads) batch.setActiveCount(lit ? batch.count : 0);
-			// Most of the houses' windows go out at the hour, while the street lamps stay lit.
-			const share = windowsLit(lit, hours);
-			windowMaterial.set({ color: share > 0 ? [...WINDOW_GLOW] : [0, 0, 0] });
-			for (const batch of windows) batch.setActiveCount(Math.round(batch.count * share));
+			panes?.setUniform('lit', windowsLit(lit, hours));
+			panes?.setUniform('glow', lit ? ROOM_GLOW * lamps : 0);
 			if (!lit) {
 				for (const light of lights) light.setVisible(false);
 				return;
@@ -3912,10 +3895,11 @@ export function streetLampPlaces(): { x: number; y: number; z: number; yaw: numb
 	}
 	const { x, z, hx, hz } = SQUARE;
 	for (const [dx, dz] of [
-		[-0.7, -0.4],
-		[0.7, -0.4],
-		[-0.7, 0.5],
-		[0.7, 0.5],
+		// These stand clear of the shade trees, so no lamp burns inside a crown.
+		[-0.93, -0.85],
+		[0.93, -0.85],
+		[-0.93, 0.2],
+		[0.93, 0.2],
 		[-0.3, 0.95],
 		[0.3, 0.95],
 	] as const) {
@@ -3924,6 +3908,9 @@ export function streetLampPlaces(): { x: number; y: number; z: number; yaw: numb
 	}
 	return places;
 }
+
+/** Where the church's lantern hangs from its door, sideways, over the paving and out from the wall. */
+const CHURCH_LANTERN = { x: 2.6, y: 0.4, z: 0.75 } as const;
 
 function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 	const { scene, geometry, materials } = ctx;
@@ -3936,7 +3923,19 @@ function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		row(lamps, k, p.x, p.y, p.z, 0);
 	});
 	lamps.markDirty();
-	standHeads(ctx, night, places);
+	// One lantern hangs beside the church's door and lights its steps.
+	const lantern = {
+		x: CHURCH_AT.x + CHURCH_DOOR.x + CHURCH_LANTERN.x,
+		y: groundHeight(SQUARE.x, SQUARE.z) + CHURCH_LANTERN.y,
+		z: CHURCH_AT.z + CHURCH_DOOR.z + CHURCH_LANTERN.z,
+	};
+	const iron = scene.createInstances(geometry.fromArrays(finish(wallLantern())), 1, {
+		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
+		castShadows: true,
+	});
+	row(iron, 0, lantern.x, lantern.y, lantern.z, 0);
+	iron.markDirty();
+	standHeads(ctx, night, [...places, lantern]);
 	return lamps;
 }
 
@@ -4270,15 +4269,17 @@ async function settleLandmarks(
 		for (const [dressed, name, look] of waiting)
 			dressed.setMaterial(townSurface(ctx, scans, name, look));
 	const dressing = scans && houseLook(ctx, scans);
+	if (dressing) night.windows(dressing.glass);
 	const landmarkLook = scans && dressing && landmarkSurfaces(ctx, scans, dressing);
 	const placed: InstanceBatch[] = [];
 	const stand = (part: Part, x: number, y: number, z: number, yaw = 0): void => {
 		const material = landmarkLook?.(part.name) ?? part.material;
 		placed.push(standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], material));
-		if (GLASS_PART.test(part.name)) {
-			const panes = standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], night.windowMaterial);
-			panes.setActiveCount(0);
-			night.window(panes);
+		if (part.name === 'lighthouse-glass') {
+			// The lamp room's glass burns with the street lamps.
+			const beacon = standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], night.headMaterial);
+			beacon.setActiveCount(0);
+			night.head(beacon);
 		}
 	};
 	/**
@@ -4352,11 +4353,6 @@ async function settleLandmarks(
 			if (where.length === 0) return;
 			try {
 				standHouse(ctx, model, where, dressing);
-				if (model.parts.glass) {
-					const panes = standPart(ctx, model.parts.glass, shuffled(where), night.windowMaterial);
-					panes.setActiveCount(0);
-					night.window(panes);
-				}
 				for (const batch of kit.houses.byKind[kind] ?? []) batch.destroy();
 			} catch (error) {
 				missed(

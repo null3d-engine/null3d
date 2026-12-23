@@ -21,7 +21,10 @@ export interface DirtGround {
 
 /** How far a wall's dirt reaches out, and the step along the wall, in meters. */
 const WALL_REACH = 0.75;
-const WALL_STEP = 1;
+const WALL_STEP = 0.6;
+/** Where the strip reads the ground at the wall's foot, and where it bends, in meters from the wall. */
+const WALL_NEAR = 0.08;
+const WALL_MIDDLE = 0.35;
 /** How far the ground may fall below a house's floor before its wall stands on a plinth, in meters. */
 const WALL_FOOT = 0.7;
 /** How far the sheets lie over the ground, and how far one may lie over the next, in meters. */
@@ -29,8 +32,8 @@ const LIFT = 0.012;
 const LIFT_SPREAD = 0.014;
 /** The dirt's tones as linear colors: damp soil, dry earth and gray grit. */
 const TONES = [
-	[0.13, 0.098, 0.062],
-	[0.2, 0.155, 0.1],
+	[0.17, 0.13, 0.085],
+	[0.22, 0.17, 0.11],
 	[0.2, 0.178, 0.14],
 ] as const;
 /** The sides of a patch, and its rings between the middle and the rim. */
@@ -46,8 +49,9 @@ function point(
 	inside: number,
 	lift: number,
 	tone: readonly [number, number, number],
+	y = ground.height(x, z),
 ): void {
-	b.positions.push(x, ground.height(x, z) + lift, z);
+	b.positions.push(x, y + lift, z);
 	b.colors.push(tone[0], tone[1], tone[2]);
 	b.uvs.push(inside, 0);
 }
@@ -77,11 +81,24 @@ function wallDirt(b: Build, lots: readonly DirtLot[], ground: DirtGround): void 
 						before = -1;
 						continue;
 					}
-					// The strip starts a little inside the wall, so no gap opens at its foot.
+					// The strip starts a little inside the wall, so no gap opens at its foot. The ground
+					// under the house is level, so the strip takes its height from just outside the wall.
 					const [ix, iz] = at(u - nx * 0.1, v - nz * 0.1);
-					point(b, ground, ix, iz, WALL_REACH, lift, tone);
+					const foot = ground.height(...at(u + nx * WALL_NEAR, v + nz * WALL_NEAR));
+					const [mx, mz] = at(u + nx * WALL_MIDDLE, v + nz * WALL_MIDDLE);
+					point(b, ground, ix, iz, WALL_REACH, lift, tone, foot);
+					point(b, ground, mx, mz, WALL_REACH - WALL_MIDDLE, lift, tone);
 					point(b, ground, ox, oz, 0, lift, tone);
-					if (before >= 0) b.indices.push(before, before + 1, first, first, before + 1, first + 1);
+					if (before >= 0)
+						for (const k of [0, 1])
+							b.indices.push(
+								before + k,
+								before + k + 1,
+								first + k,
+								first + k,
+								before + k + 1,
+								first + k + 1,
+							);
 					before = first;
 				}
 			}

@@ -62,10 +62,12 @@ import {
 	treeSpots,
 	UMBRELLA,
 } from './plan';
+import { gardenRows, type RowPlant } from './plots';
 import { HOUSE_LOTS, onRetainingWall, parkLawns, squareFloor, squarePavingHeight } from './town';
 import { loadVines, standVines, vinePlaces } from './vines';
 import {
 	bankGrowth,
+	dryFlower,
 	dryTuft,
 	type FloorSpot,
 	gritPatch,
@@ -296,9 +298,17 @@ const BANK_MARGIN = 15;
 const WALL_CLEAR = 0.3;
 
 /** All that grows and lies on the town's open ground: at the walls, at the square's edge, on the banks. */
+/** How far past the town's edge its gardens reach, in meters, and the steepest ground they take. */
+const GARDEN_MARGIN = 70;
+const GARDEN_SLOPE = 0.5;
+/** How far away the gardens' rows still draw, in meters: they tell the plots apart from the air. */
+const GARDEN_REACH = 420;
+
 function townGrowth(): ReturnType<typeof bankGrowth> & {
 	/** Whether a place on a bank grows grass, thinner toward the footpaths. */
 	readonly grassy: (x: number, z: number) => boolean;
+	/** The plants of the gardens' rows. */
+	readonly rows: RowPlant[];
 } {
 	const offRoad = (x: number, z: number) => roadEdge(x, z) > ROAD_CLEAR && !inWater(x, z);
 	const housed = insideHouses(LOTS, WALL_CLEAR);
@@ -324,6 +334,12 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 		grassy: (x, z) => free(x, z) && footpath(x, z) < 0.15 + 0.5 * placeShare(x, z, 91),
 		tufts: [...foot.tufts, ...edge.tufts, ...banks.tufts],
 		grit: [...foot.grit, ...edge.grit, ...banks.grit],
+		leaves: [...foot.leaves, ...banks.leaves],
+		rows: gardenRows(
+			{ ...TOWN, radius: TOWN.radius + GARDEN_MARGIN },
+			drawnGround,
+			(x, z) => free(x, z) && slopeAt(x, z) < GARDEN_SLOPE && canopyAt(x, z) < 0.5,
+		),
 	};
 }
 
@@ -949,6 +965,9 @@ export async function createTrees(
 	standFloor(ctx, dryTuft(), town.tufts, share, reach, true);
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
 	standFloor(ctx, boulder(), town.stones, share, reach, true);
+	standFloor(ctx, shrub(44), town.rows, 1, GARDEN_REACH, false);
+	standFloor(ctx, dryFlower(), town.flowers, share, reach, false);
+	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
 	standFloor(ctx, leafLitter(), wrack.weed, share, reach, false);
 	standFloor(ctx, gritPatch(), wrack.shells, share, reach, false);
