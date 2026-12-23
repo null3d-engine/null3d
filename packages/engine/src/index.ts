@@ -478,6 +478,7 @@ export type {
 	WgslUniforms,
 } from './scene/wgsl-uniforms';
 export type { GpuLoss, GpuState } from './shared/gpu-state';
+export type { LeftOutPart } from './shared/left-out';
 export type { PhaseName } from './shared/metrics';
 export type { ReplayResult } from './shared/recording';
 export { runTask } from './shared/run-task';

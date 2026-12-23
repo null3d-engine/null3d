@@ -6,7 +6,7 @@ Summary: The tool gives each mesh that encloses space a blocker of one or two bo
 
 ## Question
 
-Software occlusion culling on WebGL2 (D-41) draws each blocker's own mesh, up to 4,096 triangles, and the frame draws at most 16,384 blocker triangles. Raycasts build each mesh's tree on the first query (D-27, D-30). The asset tool can do both jobs once, before a model ships. The question has four parts:
+Software occlusion culling on WebGL2 (D-41) draws each blocker's own mesh, up to 4,096 triangles, and the frame draws at most 16,384 blocker triangles. Raycasts build a mesh's tree when a query first meets it (D-27, D-30). The asset tool can do both jobs once, before a model ships. The question has four parts:
 
 1. How the tool makes a blocker for a mesh, and how it proves that the blocker never hides what the mesh shows.
 2. Which meshes get blockers, and how authors override the choice.
@@ -134,7 +134,7 @@ The city's model files, from the tool with its defaults and with `--bvh 1`, whic
 
 The trees take 2,666,484 bytes before compression, 21.0 bytes per triangle. meshopt compresses a tree to about 60% of its bytes. One building's tree of 26,112 bytes compresses to 15,761.
 
-So a stored tree adds about 9.5 bytes per triangle after meshopt and Brotli. At 10 Mbit/s that downloads in about 7.6 µs, where a build takes 0.2 to 0.3 µs on a Mac. The build runs on the job workers at the first query, so a tree pays only where that build would hold up a frame. A mesh of 20,000 triangles builds in 4 to 6 ms on a Mac in WebAssembly, and a phone's core is slower.
+So a stored tree adds about 9.5 bytes per triangle after meshopt and Brotli. At 10 Mbit/s that downloads in about 7.6 µs, where a build takes 0.2 to 0.3 µs on a Mac. The build runs on the job workers when a query first meets the mesh, so a tree pays only where that build would hold up a frame. A mesh of 20,000 triangles builds in 4 to 6 ms on a Mac in WebAssembly, and a phone's core is slower.
 
 Blockers add 2.9% to the city's files after Brotli, 1,178,419 to 1,212,013 bytes, and 2.5% to the buildings'.
 

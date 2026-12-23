@@ -93,8 +93,8 @@ describe('engineModule', () => {
 	it("names a module by its path in the engine's source or built folder", () => {
 		const installed = join(root, 'app/node_modules/@null3d/engine');
 		expect(engineModule(join(installed, 'lib/scene/ktx2.js'), packageOf)).toBe('scene/ktx2');
-		expect(engineModule(join(installed, 'dist/wasm/single/null3d_bg.wasm'), packageOf)).toBe(
-			'dist/wasm/single/null3d_bg.wasm',
+		expect(engineModule(join(installed, 'dist/wasm/single/null3d_bg-webgpu.wasm'), packageOf)).toBe(
+			'dist/wasm/single/null3d_bg-webgpu.wasm',
 		);
 		const source = join(root, 'repo/packages/engine');
 		expect(engineModule(join(source, 'src/scene/ktx2.ts?worker'), packageOf)).toBe('scene/ktx2');

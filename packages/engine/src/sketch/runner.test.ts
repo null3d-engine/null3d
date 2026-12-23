@@ -123,6 +123,8 @@ const KEPT_ARGUMENTS = new Set([
 	'setMorphTargets',
 	'setCanvasOutput',
 	'drawDebugLines',
+	'setBounceRays',
+	'setContactSteps',
 ]);
 
 /** How the log shows a change of one of the core's texture settings. */
@@ -825,6 +827,7 @@ async function start(
 				indexInstances: false,
 				shadowDepthBits: 16,
 				largeWorld: false,
+				leaveOut: [],
 				expectedObjects: 0,
 				gpuOcclusion: false,
 				directDraws: false,
@@ -2420,6 +2423,19 @@ describe('SketchRunner', () => {
 		runner.step(1000 / 60);
 		runner.step(2000 / 60);
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
+	});
+
+	it("draws the preset's contact shadows and bounce light, and neither once the page leaves out the screen's light", async () => {
+		const settings = { ...presetSettings('high'), contactShadowSteps: 8, bounceRays: 8 } as const;
+		const quality: QualityStart = { ...MEDIUM, preset: 'high', settings };
+		const steps = async (device: Partial<CoreDevice>) => {
+			const { calls } = await start(() => ({}), undefined, { quality, device });
+			const last = (name: string) => calls.findLast((call) => call[0] === name)?.[1];
+			return [last('setContactSteps'), last('setBounceRays')];
+		};
+		expect(await steps({})).toEqual([8, 8]);
+		expect(await steps({ leaveOut: ['environment'] })).toEqual([8, 8]);
+		expect(await steps({ leaveOut: ['screen_light'] })).toEqual([0, 0]);
 	});
 
 	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {

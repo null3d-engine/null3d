@@ -25,6 +25,7 @@ import {
 	readArtifacts,
 	releaseTarget,
 	runBuilds,
+	sharedGlue,
 	sizeCheckLock,
 	type ToolVersions,
 	toolInputs,
@@ -280,6 +281,22 @@ describe('compilerOptions', () => {
 		expect(compilerOptions(VARIANTS[0]!.rustflags, []).CARGO_ENCODED_RUSTFLAGS).toBe(
 			VARIANTS[0]!.rustflags.split(' ').join('\x1f'),
 		);
+	});
+});
+
+describe('sharedGlue', () => {
+	const glue = (pages: number, body = '') =>
+		`memory: memory || new WebAssembly.Memory({initial:${pages}})\n${body}        module_or_path = new URL('null3d_bg.wasm', import.meta.url);\n`;
+
+	it("gives one glue for cores that differ in their memory's first size, and names no core", () => {
+		const shared = sharedGlue([glue(18), glue(19)]);
+		expect(shared).toContain('initial:18');
+		expect(shared).not.toContain('null3d_bg.wasm');
+	});
+
+	it('refuses cores that need different glue, and a glue it does not know', () => {
+		expect(() => sharedGlue([glue(18), glue(18, 'import x;')])).toThrow('cannot share one file');
+		expect(() => sharedGlue(['x', 'x'])).toThrow('update sharedGlue');
 	});
 });
 

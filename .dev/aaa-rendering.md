@@ -1,6 +1,6 @@
 # AAA rendering
 
-This guide lists the rendering techniques behind the look of the best current games, and says which of them null3D has. It is the maintainers' reference for engine work on visuals and for the showcase demos. [Hard rule 46](../AGENTS.md#hard-rules) holds the demos to that look.
+This guide lists the rendering techniques behind the look of the best current games, and says which of them null3D has. It is the maintainers' reference for engine work on visuals and for the showcase demos. [Hard rule 47](../AGENTS.md#hard-rules) holds the demos to that look.
 
 Four guides hold the detail. Each one says, for every technique, what it does for the eye, who ships it, what a browser allows, what it costs and whether null3D should build it.
 

@@ -8,11 +8,13 @@ import { DevTools, evaluate, freePort, sleep } from '../devtools.js';
 import { LAST_MARKS, markAttribute, START_MARKS } from './marks.js';
 import { applyProfile } from './profiles.js';
 import { NETWORK_EVENTS, RequestLog, summarizeRequests, waitForNetworkQuiet } from './requests.js';
+import { COUNT_SHADER_TEXT, READ_SHADER_TEXT, sumShaderText } from './shader-text.js';
 
 /** @import { Browser } from 'playwright-core' */
 /** @import { StartMark } from './marks.js' */
 /** @import { StartProfile, WorkerLimits } from './profiles.js' */
 /** @import { RequestRecord, RequestSummary } from './requests.js' */
+/** @import { ShaderText } from './shader-text.js' */
 
 /**
  * A pipeline list that the engine stored in the page's localStorage: the facts it depends on, and
@@ -79,6 +81,8 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests, waitForNetworkQuiet } fr
  *   list.
  * @property {boolean | null} pipelinesAgree True when the canvas's count equals a stored list's. The
  *   engine counts the same pipelines in both, so false is a fault in it. Null without both.
+ * @property {ShaderText | null} shaderText The shader text that the page and its workers handed to
+ *   the browser until the run ended, or null where none was read.
  * @property {boolean} mayReuseShaders True when an earlier run of the command under the same profile
  *   built the same shaders. On a Mac, the GPU driver keeps them in a cache outside the browser's
  *   profile, so such a run can build its pipelines faster than a first visit. False does not make a
@@ -166,15 +170,15 @@ export function readStoredLists(storage, prefix) {
 }
 
 /**
- * The GPU path and preset of a stored list's conditions, as the engine writes them: its version,
- * GPU path, fixed shader bits, preset and canvas format. Null for conditions of another shape.
+ * The GPU path and preset of a stored list's conditions, as the engine writes them: the GPU path,
+ * fixed shader bits, preset and canvas format. Null for conditions of another shape.
  *
  * @param {string | null} conditions
  * @returns {{ tier: string, preset: string } | null}
  */
 export function listConditions(conditions) {
 	try {
-		const [, tier, , preset] = JSON.parse(conditions ?? 'null') ?? [];
+		const [tier, , preset] = JSON.parse(conditions ?? 'null') ?? [];
 		return typeof tier === 'string' && typeof preset === 'string' ? { tier, preset } : null;
 	} catch {
 		return null;
@@ -329,6 +333,7 @@ function unstartedRun(error, mayReuseShaders) {
 		performanceMarks: {},
 		pipelineLists: [],
 		...comparePipelines(null, []),
+		shaderText: null,
 		mayReuseShaders,
 		navigation: null,
 		device: null,
@@ -406,11 +411,21 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 			else if (type === 'warning') warnings.add(loggedText(/** @type {never} */ (params)));
 		});
 		await devtools.send('Runtime.enable', {}, page);
-		// Each worker reports its errors and its requests.
+		await devtools.send('Page.enable', {}, page);
+		await devtools.send(
+			'Page.addScriptToEvaluateOnNewDocument',
+			{ source: COUNT_SHADER_TEXT },
+			page,
+		);
+		/** @type {string[]} */
+		const threads = [page];
+		// Each worker reports its errors, its requests and its shader text.
 		const { workers } = await applyProfile(devtools, page, profile, {
 			setupWorker: async (sessionId) => {
 				await devtools.send('Runtime.enable', {}, sessionId);
 				await devtools.send('Network.enable', {}, sessionId);
+				await devtools.send('Runtime.evaluate', { expression: COUNT_SHADER_TEXT }, sessionId);
+				threads.push(sessionId);
 			},
 		});
 		const started = Date.now();
@@ -444,6 +459,12 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 		// the request mid-flight.
 		const facts = await evaluate(devtools, page, READ_PAGE, { awaitPromise: true }).catch(
 			() => null,
+		);
+		const shaderText = sumShaderText(
+			await Promise.all(
+				// A worker that has ended has nothing to read.
+				threads.map((session) => evaluate(devtools, session, READ_SHADER_TEXT).catch(() => null)),
+			),
 		);
 		const settled = await waitForNetworkQuiet(log, {
 			quietMs: SETTLE_QUIET_MS,
@@ -481,6 +502,7 @@ export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShade
 			performanceMarks: pageFacts?.performanceMarks ?? {},
 			pipelineLists,
 			...comparePipelines(read.pipelines, pipelineLists),
+			shaderText,
 			mayReuseShaders,
 			navigation: pageFacts?.navigation ?? null,
 			device: pageFacts?.device ?? null,

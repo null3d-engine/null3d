@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { VERSION } from '../shared/version';
 import type { CapabilityReport } from './capabilities';
-import { type PageMemory, PathStore, pathConditions } from './path-store';
+import { type PageMemory, PathStore, pathConditions, refusedBefore } from './path-store';
 
 const SCENE = 'https://example.com/sketch-AAAA.js';
 const CHROME = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/152.0.0.0 Mobile';
@@ -178,5 +178,27 @@ describe('the note for the site', () => {
 			expect(visit(storage)).toBeUndefined();
 		}
 		expect(() => pageLoad(memoryStorage(true).storage)().store.drew()).not.toThrow();
+	});
+});
+
+describe('refusedBefore', () => {
+	it('tells of a note that stands, before WebGPU has reported the GPU', () => {
+		const { storage } = memoryStorage();
+		expect(refusedBefore(storage, CHROME)).toBe(false);
+		pageLoad(storage)().store.fail(LASTS, true);
+		expect(refusedBefore(storage, CHROME)).toBe(true);
+		expect(refusedBefore(storage, `${CHROME} 153`)).toBe(false);
+	});
+
+	it('tells of no suspicion, no note whose time is over, and no storage', () => {
+		const { storage } = memoryStorage();
+		pageLoad(storage)().store.fail(MAY_PASS, true);
+		expect(refusedBefore(storage, CHROME)).toBe(false);
+		wait(11 * MINUTE);
+		pageLoad(storage)().store.fail(MAY_PASS, true);
+		expect(refusedBefore(storage, CHROME)).toBe(true);
+		wait(8 * DAY);
+		expect(refusedBefore(storage, CHROME)).toBe(false);
+		expect(refusedBefore(memoryStorage(true).storage, CHROME)).toBe(false);
 	});
 });

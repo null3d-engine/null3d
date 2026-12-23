@@ -83,7 +83,7 @@ function countBytes(
  * Downloads a WebAssembly file and compiles it as it arrives. `name` says what the file is, for
  * errors. `started` is a download of the file that the page has already begun. `readHead` reads a
  * copy of the download, such as the start of the module, while the browser compiles.
- * `onDownload` hears the bytes as they arrive, with the length that the response announced, or 0
+ * `stopped` ends a download that the call itself started. `onDownload` hears the bytes as they arrive, with the length that the response announced, or 0
  * when it gave none, and hears the last of them before the compile's result returns. Fails with
  * E1406 when the file does not download whole or is not WebAssembly, and with E1418 when the
  * page's Content-Security-Policy blocks WebAssembly.
@@ -101,13 +101,14 @@ export async function compileWasm<T>(
 	readHead?: (stream: ReadableStream<Uint8Array>) => Promise<T>,
 	started?: Promise<Response>,
 	onDownload?: (loaded: number, total: number) => void,
+	stopped?: AbortSignal,
 ): Promise<{ module: WebAssembly.Module; head: T | undefined }> {
 	const where = shownAddress(url);
 	const crossOrigin = isCrossOrigin(url);
 	if (crossOrigin) watchPolicy();
 	let response: Response;
 	try {
-		response = await (started ?? fetch(url));
+		response = await (started ?? fetch(url, { signal: stopped }));
 	} catch (thrown) {
 		if (!crossOrigin)
 			throw error('E1406', `${name} did not download from ${where}: ${reason(thrown)}.`);

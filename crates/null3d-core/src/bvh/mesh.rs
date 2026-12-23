@@ -6,8 +6,8 @@
 //! triangle for the tree (see [`MeshBvh::memory_bytes`]).
 //!
 //! Leaves hold up to [`LEAF_TRIANGLES`] triangles. The build is the SAH build (see
-//! [`super::build`]): it runs once per mesh, on a job worker when the mesh loads, or in the asset
-//! tool, which stores the result in the file (see [`super::format`]).
+//! [`super::build`]): it runs once per mesh, on a job worker when a query first meets the mesh, or in the
+//! asset tool, which stores the result in the file (see [`super::format`]).
 
 use super::build::{SahScratch, build_sah};
 use super::{

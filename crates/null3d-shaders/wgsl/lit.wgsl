@@ -149,7 +149,7 @@ enable draw_index;
 #import null3d::gtao::{screen_occlusion, screen_read}
 #import null3d::ibl::{environment_irradiance, environment_radiance, has_environment}
 #ifdef PROBE_GRID
-#import null3d::probe_grid::{has_probe_grid, probe_grid_irradiance}
+#import null3d::probe_grid::{has_probe_grid, probe_grid_light}
 #endif
 #import null3d::ibl::{reflected_direction}
 #import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
@@ -2065,6 +2065,9 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 struct Surrounding {
     radiance: vec3f,
     irradiance: vec3f,
+    // The environment's part of the radiance, and the share of the reflection that it answers for.
+    sky: vec3f,
+    sky_share: f32,
 }
 
 /// The normal along which the surface reflects the light around it. An anisotropic lobe reflects
@@ -2096,6 +2099,8 @@ fn probe_surrounding(
         radiance = environment_radiance(env, to_view, radiance_normal, roughness);
         irradiance = environment_irradiance(env, normal);
     }
+    var sky = radiance;
+    var sky_share = 1.0;
     // A decal modulates the surface under it, which reflects the probes already, so the decal
     // build reads none: that keeps its fragment stage within WebGL2's texture units.
 #ifndef DECAL
@@ -2108,12 +2113,14 @@ fn probe_surrounding(
 #else
         let local = probe_light(relative, reflected, radiance_normal, roughness);
 #endif
-        radiance = local.radiance + radiance * (1.0 - local.weight);
+        sky_share = 1.0 - local.weight;
+        sky = radiance * sky_share;
+        radiance = local.radiance + sky;
         irradiance = local.irradiance + irradiance * (1.0 - local.weight);
     }
 #endif
     let strength = material_row.uv_u.w;
-    return Surrounding(radiance * strength, irradiance * strength);
+    return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength);
 }
 
 /// True when a surface has light around it to read: the environment's, the probes', or both. A
@@ -2384,7 +2391,7 @@ fn light_surface(
         // The bounce light's share takes the environment's diffuse light with it, so the two do not
         // count the same light twice.
         var irradiance = around.irradiance * (1.0 - bounce_share);
-        let radiance = mix(around.radiance, reflection.rgb, mirrored);
+        var surrounding_radiance = around.radiance;
         // The probe grid takes the environment's diffuse light over where the sketch sets one. It
         // knows how much sky the surface sees, so the bounce light's share takes the place of the
         // grid's own bounce first.
@@ -2392,14 +2399,22 @@ fn light_surface(
         if has_probe_grid(engine_frame.probe_grid) {
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
+            let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
 #ifdef CUSTOM_AMBIENT_NORMAL
-            let grid_light = probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal), bounce_share);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, ambient_normal, reflected, vertex_normal.y, environment_irradiance(env, ambient_normal), bounce_share);
 #else
-            let grid_light = probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal), bounce_share);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, normal, reflected, vertex_normal.y, environment_irradiance(env, normal), bounce_share);
 #endif
-            irradiance = mix(irradiance, grid_light, engine_frame.probe_grid.bounce.w);
+            irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+            // Where the sky is closed off, the light of the surroundings takes the place of its
+            // reflection. The reflection probes keep their share.
+            if grid_light.open < 1.0 {
+                let closed = (1.0 - grid_light.open) * grid_light.weight;
+                surrounding_radiance += closed * (grid_light.around * around.sky_share - around.sky);
+            }
         }
 #endif
+        let radiance = mix(surrounding_radiance, reflection.rgb, mirrored);
         var image = indirect_specular(m, radiance, irradiance, dfg);
         // A surface whose light map holds the light around it takes only the reflection, and the
         // reflection's multiple scattering, which reads the irradiance, stays whole: the diffuse
@@ -2408,8 +2423,9 @@ fn light_surface(
         image.diffuse *= surrounding_diffuse;
 #ifdef DEBUG_CHANNEL
         // The environment's and the probes' light alone: their irradiance and their reflection,
-        // without the bounce light's share, the grid's irradiance, or a screen-space or planar
-        // reflection that takes the reflection's place in the frame.
+        // without the bounce light's share, the grid's irradiance, the grid's dimming of the
+        // reflection, or a screen-space or planar reflection that takes the reflection's place in
+        // the frame.
         var environment_image = indirect_specular(
             m,
             around.radiance,
