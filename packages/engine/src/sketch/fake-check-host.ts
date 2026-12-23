@@ -1,4 +1,4 @@
-// A fake thread that draws for the tests of the preset check and the calibration. The clock and the
+// A fake thread that draws for the tests of the calibration. The clock and the
 // frames come from the host, so a test covers a warm-up and a sustained window without waiting:
 // each drawn frame advances the host's clock by the current preset's frame interval, and records
 // that interval.
@@ -49,8 +49,6 @@ export interface HostOptions {
 	/** The preset whose frames lose the GPU once, a while after the scene has settled. */
 	losesAt?: QualityPreset;
 	highest?: QualityPreset;
-	desktop?: boolean;
-	userChosen?: boolean;
 	/** The page's highest target, 60 without it. */
 	maxTargetFps?: number;
 }
@@ -108,8 +106,6 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		settled: () => clock >= settledAt,
 		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
 		highest: options.highest ?? 'ultra',
-		desktop: options.desktop ?? false,
-		userChosen: options.userChosen ?? false,
 		timing: options.timing,
 		lowerCalls,
 		restoreCalls,

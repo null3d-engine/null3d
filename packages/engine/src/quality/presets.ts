@@ -12,12 +12,7 @@
 import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '../../quality/settings.js';
 import { EngineError } from '../errors/engine-error';
 import type { Tier } from '../shared/tier';
-import {
-	PRESET_CHECK_TIMINGS,
-	type PresetCheckRound,
-	type PresetCheckTiming,
-	type TargetFps,
-} from './check';
+import type { TargetFps } from './check';
 
 /** Bytes in a mebibyte. */
 export const MIB = 1024 * 1024;
@@ -352,7 +347,7 @@ export const QUALITY_SETTINGS = {
 	// The frame-budget governor (governor.ts), which lowers the live settings above when frames take
 	// too long and raises them again when they have time to spare. No preset turns it on: the page
 	// does on phones and tablets, which slow down as they heat up (chooser.ts). A desktop keeps the
-	// picture that the preset check settled on, so a busy moment costs frames and not quality (D-474).
+	// picture that the calibration settled on, so a busy moment costs frames and not quality (D-474).
 	governor: {
 		presets: [false, false, false, false],
 		changes: 'live',
@@ -886,14 +881,6 @@ export function lowered(preset: QualityPreset, steps: number): QualityPreset {
 	return QUALITY_PRESETS[Math.max(0, presetIndex(preset) - steps)] ?? 'low';
 }
 
-/**
- * The preset that the preset check lowers to after `round` missed its target: the next lighter
- * preset. A check lowers at most one step from the preset it started with.
- */
-export function presetAfterMiss(round: PresetCheckRound): QualityPreset {
-	return lowered(round.preset, 1);
-}
-
 /** A setting's value on a preset, on the GPU path `tier`, or on WebGPU without it. */
 export function presetValue<K extends QualitySettingName>(
 	name: K,
@@ -1019,7 +1006,7 @@ export function startValues(settings: QualitySettings): Partial<QualitySettings>
 }
 
 /**
- * The settings of a start on `from` that the preset check moved to `to`: `to`'s values, with
+ * The settings of a start on `from` that the calibration moved to `to`: `to`'s values, with
  * `from`'s for the settings fixed at the start, and the values in `options` where the page's
  * options give them. These are the settings that the check's steps leave, so a start that reuses
  * an earlier check runs them from its first frame.
@@ -1133,19 +1120,6 @@ export function targetFpsOption(value: unknown): TargetFps | undefined {
 	throw new EngineError(
 		'E1213',
 		`createEngine() got ${quoted(value)} for targetFps, which is not 'display' or a whole number from 1 up.`,
-	);
-}
-
-/**
- * When the preset check measures, as `createEngine`'s `presetCheck` option names it, or undefined
- * for no choice. Throws E1213 for a value that names no timing.
- */
-export function presetCheckOption(value: unknown): PresetCheckTiming | undefined {
-	if (value === undefined || (PRESET_CHECK_TIMINGS as readonly unknown[]).includes(value))
-		return value as PresetCheckTiming | undefined;
-	throw new EngineError(
-		'E1213',
-		`createEngine() got ${quoted(value)} for presetCheck, which is not ${listOf(PRESET_CHECK_TIMINGS.map((name) => `'${name}'`))}.`,
 	);
 }
 

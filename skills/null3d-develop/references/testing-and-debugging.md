@@ -136,7 +136,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?uploads=copy` | On WebGL2, copy each upload out of shared memory first, as browsers that refuse shared memory need |
 | `?compile=wait` | On WebGL2, wait for each shader program's compile at its first draw, as browsers without `KHR_parallel_shader_compile` do |
 | `?shaders=fresh` | Make the browser compile every shader again, as on a first visit, to time a cold warm-up |
-| `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the preset check's stored result (`concepts/quality-presets`) |
+| `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the calibration's stored result (`concepts/quality-presets`) |
 | `?builds=fresh` | Start each pipeline build when the first frame asks for it, as on a first visit, instead of building the stored list of an earlier start's first frame ahead (`guides/loading-screens`) |
 | `?compression=bc`, `?compression=astc,etc2`, `?compression=none` | Keep KTX2 textures to the compressed formats that the list names, as on a device with only those. `none` uploads them uncompressed (`api/textures`) |
 | `?derived-cache=off` | Turn the engine's cache of derived data off, so every load makes its data again, as on a first visit: KTX2 files transcode, and `assets.cache` keeps nothing (`api/assets`) |
@@ -156,8 +156,7 @@ URL switches for the dev server and other development builds, such as the CDN bu
 | `?skinning=full`, `skip`, `narrow` | On WebGPU, skin in the skinning pass with fewer of its savings: `full` skins every drawn character every frame with 32-bit normals, `skip` keeps only the skip of unchanged poses, `narrow` keeps only the 8-bit normals (`guides/testing`) |
 | `?half=on`, `?half=off` | Do the scene shaders' color math at half precision, or at full precision; WebGPU needs the device feature `shader-f16`, and `engine.capabilities.halfPrecision` says which one the engine took (`guides/testing`) |
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest (`concepts/quality-presets`) |
-| `?target-fps=display`, `?target-fps=90` | Set the frame rate that the preset check and the governor defend, over the `targetFps` option of `createEngine` (`concepts/quality-presets`) |
-| `?preset-check=during-play`, `?preset-check=before-play`, `?preset-check=first-run` | Set when the preset check measures, over the `presetCheck` option of `createEngine`: in the first frames of play, before play, with `createEngine` waiting for it, or once at a game's first run (`concepts/quality-presets`) |
+| `?target-fps=display`, `?target-fps=90` | Set the frame rate that the calibration and the governor defend, over the `targetFps` option of `createEngine` (`concepts/quality-presets`) |
 | `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Sets the anti-aliasing mode in place of the `antialias` option |
 | `?min-ratio=1`, `?min-ratio=0` | Sets the `minPixelRatio` floor, or takes it away (`concepts/quality-presets`) |
 | `?tier=off`, `?tier=lowest` | `off` keeps the governor out of its lowest quality tier, so a test measures the presets alone; `lowest` starts the page in that tier (`concepts/quality-presets`) |

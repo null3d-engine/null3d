@@ -7,7 +7,7 @@
 // A GPU that falls behind slows the page's callbacks too: Chrome holds them while the page's frames
 // wait on the GPU, in whole steps of the display's period, so a 60 Hz display reads 30, 20 or 15,
 // and a software GPU holds them to the scene's own few frames a second. Taken as the display's, such
-// a rate would be the preset check's target, which any preset holds, since the preset's own frames
+// a rate would be the calibration's target, which any preset holds, since the preset's own frames
 // set it, and the worker would hold every frame to it. A rate that a busy GPU forces lies below the
 // display's, and the GPU is busy for the whole of its period. So the page takes a reading below
 // `UNLISTED_DISPLAY_FLOOR_HZ`, or slower than the rate it holds, only while the GPU keeps up: when no

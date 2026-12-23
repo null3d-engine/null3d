@@ -5,12 +5,12 @@
 // preset: the first frame after it waits for its new pipelines, as the first frame of the engine
 // does, and the change resolves once the thread that draws has taken that frame. The settings fixed
 // when the engine starts keep their values, as the page's options do. A setting that the sketch
-// chose itself keeps its value when the engine's preset check changes the preset. A sketch's own
+// chose itself keeps its value when the engine's calibration changes the preset. A sketch's own
 // systems register budgets, whose scale the frame-budget governor lowers with its other steps.
 
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
-import type { CalibrationTiming, PresetCheck, PresetCheckTiming } from '../quality/check';
+import type { CalibrationTiming, PresetCheck } from '../quality/check';
 import {
 	capTextureMemory,
 	checkSettings,
@@ -52,11 +52,6 @@ export interface QualityStart {
 	 */
 	keepCopies?: boolean;
 	/**
-	 * When the engine checks the preset after its first frame: during play, before it, or before it
-	 * as the calibration of a first run, as the page chose. Without it, the engine checks no preset.
-	 */
-	check?: PresetCheckTiming;
-	/**
 	 * Who chose the preset: a name that the page gave or the player picked, or `'auto'` for the
 	 * engine. Without it, the engine did.
 	 */
@@ -66,30 +61,18 @@ export interface QualityStart {
 	 * of its measurement, or the device's own. Without it, the preset that starts.
 	 */
 	automatic?: QualityPreset;
-	/** The heaviest preset that a first run's calibration tries, on a start that calibrates. */
+	/**
+	 * The heaviest preset that the calibration tries, on a start that calibrates. Without it, the
+	 * start calibrates nothing.
+	 */
 	calibrateTo?: QualityPreset;
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
-	 * The check's times, where a test shortens them so it covers the same rules without the wait.
-	 * The engine leaves it out, and the check's constants apply.
+	 * The calibration's times, where a test shortens them so it covers the same rules without the
+	 * wait. The engine leaves it out, and the calibration's constants apply.
 	 */
 	checkTiming?: Partial<CalibrationTiming>;
-	/**
-	 * The rounds that an earlier start of the sketch measured before its check ended, as the page
-	 * stored them. The start runs the preset that they lowered to, and its check goes on from them.
-	 */
-	resume?: PresetCheck;
-	/**
-	 * True when the device is a desktop, where the check may trial a heavier preset after High
-	 * holds comfortably. False keeps the check from trying a heavier preset on a phone or tablet.
-	 */
-	desktop?: boolean;
-	/**
-	 * True when the visitor chose the preset in the page's controls, which a later start runs
-	 * without a check. The check then never trials a heavier preset than that choice.
-	 */
-	userChosen?: boolean;
 	/**
 	 * True when the page started in the lowest quality tier, through its start switch. The
 	 * governor then gives the tier's settings back when the frames have room for its window.
@@ -122,7 +105,7 @@ const NO_TEXTURE_MEMORY: TextureMemory = {
 
 /**
  * What the page learns after each change: the preset, the settings, and the check's result.
- * `checked` marks the one update that ends the preset check, which carries the check's result
+ * `checked` marks the one update that ends the calibration, which carries the check's result
  * when it measured one. Each lowering by the check carries the check's rounds so far, without
  * `checked`, so the page keeps them should the check never end.
  */
@@ -337,8 +320,8 @@ export interface Quality {
 	 * sketch goes on updating meanwhile, and `setPreset` ends it. Resolves with true when it found a
 	 * preset. It resolves with false when the scene still loads after 10 seconds, on a display that
 	 * saves power, and when a pick ends it. It also resolves with false, at once, when there is
-	 * nothing to find: the page's `presetCheck` is not `first-run`, or this browser keeps a result
-	 * or the player's pick.
+	 * nothing to find: the page fixes the preset, or this browser keeps a result or the player's
+	 * pick.
 	 */
 	calibrate(): Promise<boolean>;
 	/**
@@ -471,7 +454,7 @@ export const BUILD_AHEAD = Symbol('build ahead');
 
 /**
  * The preset that add-on features build ahead for, and the feature hosts that follow it and each
- * step of the preset check.
+ * step of the calibration.
  */
 export interface BuildAhead {
 	/** The heavier preset, or undefined while the features follow the preset that runs. */
@@ -511,7 +494,7 @@ export class SketchQuality implements Quality {
 	/** The preset of the engine's own choice. */
 	private automatic: QualityPreset;
 	private readonly textureCapMiB: number;
-	/** How many times the sketch asked for a preset, which ends a preset check that runs. */
+	/** How many times the sketch asked for a preset, which ends a calibration that runs. */
 	private requests = 0;
 
 	readonly governor: QualityGovernor;
@@ -682,7 +665,7 @@ export class SketchQuality implements Quality {
 	}
 
 	/**
-	 * The preset check's step to the preset `to`. The settings that the page's options give, and
+	 * The calibration's step to the preset `to`. The settings that the page's options give, and
 	 * those that the sketch chose itself, keep their values. `check` is the check's rounds so far,
 	 * which the page hears of with the new preset.
 	 */
@@ -743,7 +726,7 @@ export class SketchQuality implements Quality {
 	}
 
 	/**
-	 * Tells the page that the preset check has ended, with the preset and the settings, and with
+	 * Tells the page that the calibration has ended, with the preset and the settings, and with
 	 * the check's result when it measured one.
 	 */
 	report(check: PresetCheck | undefined): void {

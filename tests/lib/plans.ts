@@ -253,7 +253,7 @@ export type Check =
 	/** The fading-leaves page: whether the driver builds the plants' shader that cuts out and fades leaves. */
 	| { kind: 'fading-leaves'; tier: Tier }
 	| { kind: 'quality' }
-	/** The quality page with a scene too heavy for the GPU: the preset check lowers the preset. */
+	/** The quality page with a scene too heavy for the GPU: the calibration lowers the preset. */
 	| { kind: 'preset-check' }
 	/** A change of preset that needs a new pipeline draws no frame without it. */
 	| { kind: 'preset-change'; tier: Tier }
@@ -1274,7 +1274,7 @@ const OVERLOAD_QUEUES = [undefined, 'off'] as const;
  * The GPU-bound page on each GPU path, in the default thread mode, with each ?queue= setting. The
  * run's summary gives, for each, the presented and completed rates at the load that overloaded the
  * GPU, and the frames that waited on the GPU. Then the quality page with the GPU-bound scene, which
- * the preset check must find too heavy for the preset that the engine chose.
+ * the calibration must find too heavy for the preset that the engine chose.
  */
 export function overloadPlan(): PlanItem<Check>[] {
 	return [
@@ -2776,7 +2776,6 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 					switches: [
 						'gpu=webgpu',
 						'demo=creek',
-						'preset-check=first-run',
 						'check=fresh',
 						'shaders=fresh',
 						`target-fps=${NEAR_LINE_FPS}`,
@@ -2797,7 +2796,6 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 						switches: [
 							`gpu=${path}`,
 							'demo=creek',
-							'preset-check=first-run',
 							'check=fresh',
 							'shaders=fresh',
 							`measure=${PLAIN_SECONDS}`,
@@ -3393,7 +3391,7 @@ const SOAK_START_SECONDS = 180;
 /**
  * The soak and recovery test. First the scene page loses its GPU on purpose in each thread mode on
  * each GPU path, and must draw the whole scene again on a new device. Each run fixes its preset,
- * because the image it compares is drawn in hold mode, which skips the start-up preset check: a slow
+ * because the image it compares is drawn in hold mode, which skips the start-up calibration: a slow
  * device that lowered the preset would draw other anti-aliasing and fail the picture. Then each of
  * `scenes` plays for `minutes` on each GPU path, from the benchmark pages' production build,
  * measured once a minute: the run's summary gives the GPU losses that the engine recovered from, the
@@ -3460,8 +3458,8 @@ export function warmUpSketches(): { scene: string; sketch: string }[] {
 
 /**
  * The warm-up time test: each benchmark scene and each demo starts on each GPU path, first as on a
- * first visit, with fresh shaders that the browser must compile and a preset check that measures
- * again. Then it starts with the shaders as they ship and the stored preset check, the last time
+ * first visit, with fresh shaders that the browser must compile and a calibration that measures
+ * again. Then it starts with the shaders as they ship and the stored calibration, the last time
  * reusing what the browser compiled. Each load reports how long the pipelines held up the first
  * frame, and how long the first frame took to show.
  */
@@ -4773,12 +4771,12 @@ interface QualityResult {
 	hints: DeviceHints;
 }
 
-/** The preset that the engine chose from the device, before the preset check could lower it. */
+/** The preset that the engine chose from the device, before the calibration could lower it. */
 const chosenPreset = ({ mode }: QualityResult) => mode.presetCheck?.from ?? mode.preset;
 
 /**
  * Checks that the engine chose the preset that the chooser gives for the device hints and the GPU
- * path it reported, and notes the preset, the hints and what the preset check measured, so each
+ * path it reported, and notes the preset, the hints and what the calibration measured, so each
  * device's choice is on record.
  */
 function qualityProblems(result: QualityResult, context?: JudgeContext): string[] {
@@ -4787,8 +4785,8 @@ function qualityProblems(result: QualityResult, context?: JudgeContext): string[
 	const expected = choosePreset({ wanted: 'auto', hints, crashedStarts: mode.crashedStarts }, tier);
 	const memory = hints.deviceMemoryGB === null ? 'no memory reading' : `${hints.deviceMemoryGB} GB`;
 	const check = mode.presetCheck
-		? `the preset check measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`
-		: 'no preset check';
+		? `the calibration measured ${mode.presetCheck.rounds.map(roundText).join(', then ')}, against a target of ${mode.presetCheck.targetFps}`
+		: 'no calibration';
 	context?.note?.(
 		`quality preset ${chosen} on ${tier} for a ${deviceKind(hints)} (${hints.coarsePointer ? 'coarse' : 'fine'} pointer, smaller screen edge ${hints.screenMinEdge} px, ${memory}, ${mode.crashedStarts} crashed starts); ${check}; ${mode.preset} runs`,
 	);
@@ -5223,7 +5221,7 @@ export function tabMemorySummary(
 }
 
 /**
- * The soaks as a Markdown table: for each scene on each GPU path, the preset that ran and what the preset check
+ * The soaks as a Markdown table: for each scene on each GPU path, the preset that ran and what the calibration
  * measured, the minutes measured, the GPU losses that the engine recovered from and when, the
  * median and lowest frame rates of a minute, the growth of the WebAssembly memory, and the
  * engine's failures. Undefined when the plan has no soaks.

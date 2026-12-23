@@ -1286,7 +1286,7 @@ export class GovernorLoop {
 	private readonly presented: RingSums;
 	private readonly completed: RingSums;
 	private readonly refresh: RefreshRate;
-	/** The highest frame rate the governor aims for, in hertz, as the preset check's target allows. */
+	/** The highest frame rate the governor aims for, in hertz, as the calibration's target allows. */
 	private readonly maxTargetHz: number;
 	/** True once a completion record has come: the engine's first frames leave none. */
 	private completionsSeen = false;

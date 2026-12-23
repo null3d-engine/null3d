@@ -8,13 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import { GovernorLoop } from '../quality/governor';
-import {
-	checkedSettings,
-	LOWEST_TIER_SCALE,
-	lowestTierSettings,
-	presetSettings,
-} from '../quality/presets';
+import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
 import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
@@ -837,7 +831,7 @@ async function start(
 			loadFrames,
 			capabilities: CAPABILITIES,
 			quality:
-				quality.check === undefined || quality.checkTiming !== undefined
+				quality.calibrateTo === undefined || quality.checkTiming !== undefined
 					? quality
 					: { ...quality, checkTiming: TEST_CHECK_TIMING },
 			applyQuality: (update) => {
@@ -1893,7 +1887,7 @@ describe('SketchRunner', () => {
 		}
 	});
 
-	it('fails the settled signal with the stall at once while no preset check runs', async () => {
+	it('fails the settled signal with the stall at once while no calibration runs', async () => {
 		const error = spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const stalls: EngineError[] = [];
@@ -2350,7 +2344,7 @@ describe('SketchRunner', () => {
 		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 0.2]);
 	});
 
-	it("moves the canvas to the lower preset's anti-aliasing mode when the check lowers the preset", async () => {
+	it("moves the canvas to the lower preset's anti-aliasing mode when the calibration lowers the preset", async () => {
 		const { runner, context, calls } = await start(() => ({}));
 		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
 		expect(moves()).toEqual([]);
@@ -2361,7 +2355,7 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
-	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
+	it("keeps the HDR color that an effect moved an 8-bit start to when the calibration lowers the preset to FXAA's", async () => {
 		const { runner, context, calls } = await start(
 			({ quality }) => {
 				quality.set({ subsurfaceSamples: 11 });
@@ -3475,47 +3469,6 @@ describe('SketchRunner and the settled signal', () => {
 		}
 	});
 
-	it(
-		'reports the scene built before the preset check ends, and holds the settled signal while it measures',
-		async () => {
-			const built: boolean[] = [];
-			const heard: boolean[] = [];
-			const { runner, control, metrics, updates, stopDrawing } = await start(
-				() => ({}),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-					built: () => built.push(updates.some((update) => update.checked)),
-					settled: () => heard.push(updates.some((update) => update.checked)),
-				},
-			);
-			try {
-				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-				const { slots } = control;
-				const end = performance.now() + scaledBudget(8_000);
-				let time = 0;
-				// Frames of play, each once the stand-in for the thread that draws took the one before,
-				// until the scene settles.
-				while (heard.length === 0 && performance.now() < end) {
-					const published = Atomics.load(slots, Slot.FramesPublished);
-					if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-						Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-						time += 16;
-					}
-					await new Promise((resolve) => setTimeout(resolve, 1));
-				}
-				// The scene was built while the check still measured, and it settled only after the check.
-				expect(built).toEqual([false]);
-				expect(heard).toEqual([true]);
-				expect(time).toBeGreaterThan(300);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
 	/** What the page hears of a scene's end: each signal, named work's failure and sketch error. */
 	const listening = () => {
 		const heard: string[] = [];
@@ -3532,8 +3485,8 @@ describe('SketchRunner and the settled signal', () => {
 	};
 
 	/**
-	 * What the page's signals hear of work that failed with `message`, while no preset check or
-	 * calibration runs: the built signal fails with its detail, and the settled signal fails then.
+	 * What the page's signals hear of work that failed with `message`, while no calibration runs:
+	 * the built signal fails with its detail, and the settled signal fails then.
 	 */
 	const failure = (message: string) => [
 		`failed: work that the sketch named with ctx.engine.settleAfter() failed: ${message}.`,
@@ -3906,166 +3859,6 @@ describe('SketchRunner and the settled signal', () => {
 			]);
 		});
 	});
-
-	for (const when of [
-		'in the setup',
-		'while the check waits for the scene',
-		'while the check measures',
-	] as const)
-		it(
-			`fails the built signal at once for named work that fails ${when}, and the settled signal once the preset check during play has ended`,
-			async () => {
-				const error = new Error('the later wave did not load');
-				await watched([error], async () => {
-					const heard: string[] = [];
-					const work = Promise.withResolvers<void>();
-					// Work that keeps the scene from settling, as a later stage that still loads does.
-					const busy = Promise.withResolvers<void>();
-					const waits = when === 'while the check waits for the scene';
-					const updates: QualityUpdate[] = [];
-					const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-					const { runner, control, metrics, context, stopDrawing } = await start(
-						(ctx) => {
-							if (when === 'in the setup') {
-								ctx.engine.settleAfter(work.promise);
-								work.reject(error);
-							}
-							if (waits) {
-								ctx.engine.settleAfter(work.promise);
-								ctx.engine.settleAfter(busy.promise);
-							}
-							return {};
-						},
-						undefined,
-						{
-							// The check would wait for a busy scene for longer than the test runs.
-							quality: {
-								...MEDIUM,
-								check: 'during-play',
-								checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
-							},
-							drawing: { presentedMs: 16, completedMs: 16.5 },
-							built: () => {
-								heard.push('built');
-								if (when !== 'while the check measures') return;
-								// The check measures by now, and this work fails while it does.
-								context?.engine.settleAfter(work.promise);
-								work.reject(error);
-							},
-							settled: () => heard.push('settled'),
-							workFailed: () => heard.push(`failed ${at()} the check`),
-							settledFailed: () => heard.push(`settled fails ${at()} the check`),
-							sketchError: (message) => heard.push(`sketch error: ${message}`),
-							updates,
-						},
-					);
-					try {
-						new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-						const { slots } = control;
-						const end = performance.now() + scaledBudget(8_000);
-						let time = 0;
-						let frames = 0;
-						let failedAt = 0;
-						while (!heard.some((line) => line.startsWith('settled')) && performance.now() < end) {
-							const published = Atomics.load(slots, Slot.FramesPublished);
-							if (!frameAfter(published, Atomics.load(slots, Slot.FramesTaken))) {
-								Atomics.store(slots, Slot.FramesPublished, runner.step(time));
-								time += 16;
-								// The check waits for the busy scene by now.
-								if (waits && ++frames === 20) {
-									work.reject(error);
-									failedAt = frames;
-								}
-							}
-							await new Promise((resolve) => setTimeout(resolve, 1));
-						}
-						// The page hears at once that the scene misses a part, and its error handlers
-						// hear the work's error. Only the settled signal waits for the check.
-						expect(heard).toEqual([
-							...(when === 'while the check measures' ? ['built'] : []),
-							'failed before the check',
-							'sketch error: the later wave did not load',
-							'settled fails after the check',
-						]);
-						const check = updates.find((update) => update.checked)?.check;
-						if (when === 'while the check measures') {
-							expect(check?.rounds.length).toBeGreaterThan(0);
-						} else {
-							// A check that waits for a scene which can never settle ends at the failure,
-							// before it measures, so the settled signal fails at once too.
-							expect(check).toBeUndefined();
-							expect(frames - failedAt).toBeLessThanOrEqual(5);
-						}
-					} finally {
-						busy.resolve();
-						stopDrawing();
-					}
-				});
-			},
-			scaledBudget(10_000),
-		);
-
-	for (const when of ['in the setup', 'while the check measures'] as const)
-		it(`reports named work that fails ${when} at the setup's end of a preset check before play, after its first frame`, async () => {
-			const error = new Error('the garden did not grow');
-			await watched([error], async () => {
-				const heard: string[] = [];
-				const updates: QualityUpdate[] = [];
-				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-				const measures = when === 'while the check measures';
-				const work = Promise.withResolvers<void>();
-				// Medium misses the target, so the check measures a round before it lowers the preset.
-				const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
-				drawing.onPreset = (preset) => {
-					if (preset !== 'low') return;
-					drawing.completedMs = 16;
-					if (measures) work.reject(error);
-				};
-				const began = performance.now();
-				const { control, stopDrawing } = await start(
-					(ctx) => {
-						ctx.engine.settleAfter(work.promise);
-						if (!measures) work.reject(error);
-						return {};
-					},
-					undefined,
-					{
-						// A check that waited for the scene would wait longer than the test runs.
-						quality: {
-							...MEDIUM,
-							check: 'before-play',
-							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000 },
-						},
-						drawing,
-						updates,
-						workFailed: () => heard.push(`failed ${at()} the check`),
-						settledFailed: () => heard.push(`settled fails ${at()} the check`),
-						sketchError: (message) => heard.push(`sketch error: ${message}`),
-					},
-				);
-				heard.push('started');
-				const taken = Atomics.load(control.slots, Slot.FramesTaken);
-				stopDrawing();
-				// The page hears of the failure as the setup ends, after the check and before the start
-				// ends.
-				expect(heard).toEqual([
-					'failed after the check',
-					'settled fails after the check',
-					'sketch error: the garden did not grow',
-					'started',
-				]);
-				// The warm-up's frame and the one after it have drawn, so the first frame is on the
-				// screen when the start ends.
-				expect(taken).toBeGreaterThanOrEqual(2);
-				const check = updates.find((update) => update.checked)?.check;
-				if (measures) expect(check?.rounds.length).toBeGreaterThan(0);
-				else {
-					// A scene that misses a part gets no result, and the check never waits for it.
-					expect(check).toBeUndefined();
-					expect(performance.now() - began).toBeLessThan(2000);
-				}
-			});
-		});
 
 	// The steps of a hold run with no wait, so the engine hears of a rejection only when the hold
 	// waits: before its first step, and for the first frame that the thread that draws draws. That is
@@ -4714,32 +4507,34 @@ describe('SketchRunner and quality presets', () => {
 		expect(figures[MemoryFigure.MapBytes]).toBe(0);
 	});
 
-	it('checks the preset before play, and keeps a preset that holds the target', async () => {
+	it('calibrates the preset before play, and keeps a preset that holds the target', async () => {
 		const { context, updates, log, stopDrawing } = await start(
 			(_, log) => ({ onUpdate: () => log.push('update') }),
 			undefined,
 			{
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing: { presentedMs: 16, completedMs: 16.5 },
 			},
 		);
 		stopDrawing();
 		expect(context.quality.preset).toBe('medium');
-		// The check draws the scene as the setup built it, without the sketch's update.
+		// The calibration draws the scene as the setup built it, without the sketch's update.
 		expect(log).not.toContain('update');
-		// The setup resolves after the check, whose end the page hears once.
+		// The setup resolves after the calibration, whose end the page hears once.
 		expect(updates.filter((update) => update.checked).length).toBe(1);
 		const check = updates.at(-1)?.check;
 		expect(updates.at(-1)?.checked).toBe(true);
 		expect(check?.from).toBe('medium');
 		expect(check?.targetFps).toBe(60);
-		expect(check?.rounds).toEqual([{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 }]);
+		expect(check?.rounds).toMatchObject([
+			{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 },
+		]);
 	});
 
-	it('settles before play without waiting for the check’s settle limit', async () => {
-		// The scene has nothing to load, so the check settles at once during the setup, before the
-		// runner marks the start. Work that waits for the first frame cannot run before play, so it
-		// must not hold the check either.
+	it('settles before play without waiting for the calibration’s settle limit', async () => {
+		// The scene has nothing to load, so it settles at once during the setup, before the runner
+		// marks the start. Work that waits for the first frame cannot run before play, so it must not
+		// hold the calibration either.
 		const began = performance.now();
 		const { stopDrawing } = await start(
 			(ctx) => {
@@ -4750,7 +4545,7 @@ describe('SketchRunner and quality presets', () => {
 			{
 				quality: {
 					...MEDIUM,
-					check: 'before-play',
+					calibrateTo: 'medium',
 					checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 5000 },
 				},
 				drawing: { presentedMs: 16, completedMs: 16 },
@@ -4769,7 +4564,7 @@ describe('SketchRunner and quality presets', () => {
 				if (preset === 'low') drawing.completedMs = 16;
 			};
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing,
 			});
 			stopDrawing();
@@ -4777,19 +4572,20 @@ describe('SketchRunner and quality presets', () => {
 			expect(context.quality.settings.maxPixelRatio).toBe(1.5);
 			const last = updates.at(-1);
 			expect(last?.preset).toBe('low');
-			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
+			// A preset that misses is measured twice, so one hitch does not decide.
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium', 'low']);
 			expect(last?.check?.rounds[0]?.completedFps).toBe(25);
-			expect(last?.check?.rounds[1]?.completedFps).toBeGreaterThan(50);
+			expect(last?.check?.rounds[2]?.completedFps).toBeGreaterThan(50);
 			// The lowering tells the page of the rounds so far, so a page that closes keeps them.
 			const lowering = updates.filter((update) => update.check && !update.checked);
 			expect(lowering.map((update) => update.preset)).toEqual(['low']);
-			expect(lowering[0]?.check?.rounds.map((round) => round.preset)).toEqual(['medium']);
+			expect(lowering[0]?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium']);
 		},
 		scaledBudget(10_000),
 	);
 
 	it(
-		"keeps the settings that the sketch's setup chose when the check lowers the preset",
+		"keeps the settings that the sketch's setup chose when the calibration lowers the preset",
 		async () => {
 			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
 			drawing.onPreset = (preset) => {
@@ -4804,7 +4600,7 @@ describe('SketchRunner and quality presets', () => {
 				},
 				undefined,
 				{
-					quality: { ...MEDIUM, check: 'before-play' },
+					quality: { ...MEDIUM, calibrateTo: 'medium' },
 					drawing,
 				},
 			);
@@ -4828,14 +4624,14 @@ describe('SketchRunner and quality presets', () => {
 		'takes a lowering back when the lighter preset gains nothing, and keeps the start preset',
 		async () => {
 			// Eleven frames a second on Medium and on Low: the step costs picture quality and gains
-			// nothing, so the check takes it back. The lowest tier stays the governor's step.
+			// nothing, so the calibration takes it back. The lowest tier stays the governor's step.
 			const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-				quality: { ...MEDIUM, check: 'before-play' },
+				quality: { ...MEDIUM, calibrateTo: 'medium' },
 				drawing: { presentedMs: 16, completedMs: 90 },
 			});
 			stopDrawing();
 			const check = updates.at(-1)?.check;
-			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
+			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium', 'low']);
 			expect(context.quality.preset).toBe('medium');
 			expect(check?.endedAt).toBe('medium');
 			expect(context.quality.governor.lowest).toBe(false);
@@ -4846,7 +4642,7 @@ describe('SketchRunner and quality presets', () => {
 				medium.castShadows,
 				medium.bloom,
 			]);
-			// A sketch can still set a floor of its own after the check.
+			// A sketch can still set a floor of its own after the calibration.
 			expect(() => context.quality.set({ minRenderScale: 1 })).not.toThrow();
 		},
 		scaledBudget(10_000),
@@ -4861,7 +4657,6 @@ describe('SketchRunner and quality presets', () => {
 	const FIRST_RUN: QualityStart = {
 		...MEDIUM,
 		...presetOf('low'),
-		check: 'first-run',
 		calibrateTo: 'high',
 		checkTiming: { ...TEST_CHECK_TIMING, limitMs: 5000 },
 	};
@@ -5088,10 +4883,10 @@ describe('SketchRunner and quality presets', () => {
 		);
 	});
 
-	it('starts the target at the refresh rate read before the check, which its load cannot lower', async () => {
+	it('starts the target at the refresh rate read before the calibration, which its load cannot lower', async () => {
 		// A GPU that falls behind slows the frame callbacks, which then read as a slower display.
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-			quality: { ...MEDIUM, check: 'before-play' },
+			quality: { ...MEDIUM, calibrateTo: 'medium' },
 			drawing: { presentedMs: 16, completedMs: 16.5, refreshHz: 90, loadedHz: 45 },
 		});
 		stopDrawing();
@@ -5101,7 +4896,7 @@ describe('SketchRunner and quality presets', () => {
 
 	it('asks for no more than the highest target that the page and ?fps= allow', async () => {
 		const { context, updates, stopDrawing } = await start(() => ({}), undefined, {
-			quality: { ...MEDIUM, check: 'before-play' },
+			quality: { ...MEDIUM, calibrateTo: 'medium' },
 			maxTargetFps: 30,
 			drawing: { presentedMs: 1000 / 30, completedMs: 1000 / 30 },
 		});
@@ -5679,101 +5474,6 @@ describe('SketchRunner and quality presets', () => {
 			scaledBudget(10_000),
 		);
 
-	for (const when of [
-		'while the check waits for the scene',
-		'while the check measures',
-		'while the check measures, and the page then stops the engine',
-	] as const)
-		it(
-			`fails the texture, group and built signals at once for a texture stall ${when}, and the settled signal once the preset check during play has ended`,
-			async () => {
-				const heard: string[] = [];
-				const error = spyOn(console, 'error').mockImplementation(() => {});
-				const waits = when === 'while the check waits for the scene';
-				const stops = when.endsWith('stops the engine');
-				// Work that keeps the scene from settling, as a later stage that still loads does.
-				const busy = Promise.withResolvers<void>();
-				let failing = false;
-				const updates: QualityUpdate[] = [];
-				const at = () => (updates.some((update) => update.checked) ? 'after' : 'before');
-				const { runner, control, metrics, context, stopDrawing } = await start(
-					(ctx) => {
-						if (waits) ctx.engine.settleAfter(busy.promise);
-						return {};
-					},
-					undefined,
-					{
-						// The check would wait for a busy scene for longer than the test runs, and its
-						// window outlasts the frames that the stall needs.
-						quality: {
-							...MEDIUM,
-							check: 'during-play',
-							checkTiming: { ...TEST_CHECK_TIMING, settleLimitMs: 60_000, windowMs: 3000 },
-						},
-						drawing: { presentedMs: 16, completedMs: 16 },
-						answers: memoryFull(() => failing),
-						built: () => {
-							heard.push('built');
-							// The check measures by now, so the stall comes while it does. The textures that
-							// wait keep the scene from settling, as the work stands in for here.
-							context?.engine.settleAfter(busy.promise);
-							failing = true;
-						},
-						settled: () => heard.push('settled'),
-						stall: () => heard.push(`stall ${at()} the check`),
-						settledFailed: () => heard.push(`settled fails ${at()} the check`),
-						updates,
-					},
-				);
-				try {
-					new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
-					failing = waits;
-					let stalledAt = -1;
-					let failedAt = -1;
-					const stalled = () => heard.some((line) => line.startsWith('stall'));
-					await play(
-						runner,
-						control,
-						() => (stops ? stalled() : heard.some((line) => line.startsWith('settled'))),
-						{
-							stepMs: () => (failing ? 250 : 16),
-							stepped: (frames) => {
-								if (stalledAt < 0 && stalled()) stalledAt = frames;
-								if (failedAt < 0 && heard.some((line) => line.startsWith('settled')))
-									failedAt = frames;
-							},
-						},
-					);
-					if (stops) {
-						// The stop clears the running flag at its start, so the check ends without a report,
-						// and nothing reports after it.
-						Atomics.store(control.slots, Slot.Running, 0);
-						let frames = 0;
-						await play(runner, control, () => ++frames > 20, { from: 120_000, stepMs: () => 250 });
-						await new Promise((resolve) => setTimeout(resolve, 20));
-					}
-					// The page hears of the stall at once, and only the settled signal waits for the check.
-					expect(heard).toEqual([
-						...(waits ? [] : ['built']),
-						'stall before the check',
-						...(stops ? [] : ['settled fails after the check']),
-					]);
-					const check = updates.find((update) => update.checked)?.check;
-					if (waits) {
-						// A check that waits for a scene which can never settle ends at the stall, before
-						// it measures, so the settled signal fails at once too.
-						expect(check).toBeUndefined();
-						expect(failedAt - stalledAt).toBeLessThanOrEqual(5);
-					} else if (!stops) expect(check?.rounds.length).toBeGreaterThan(0);
-				} finally {
-					error.mockRestore();
-					busy.resolve();
-					stopDrawing();
-				}
-			},
-			scaledBudget(10_000),
-		);
-
 	it(
 		'ends a calibration during play at the preset that the player picks',
 		async () => {
@@ -5912,175 +5612,6 @@ describe('SketchRunner and quality presets', () => {
 		await context.quality.calibrate();
 		expect(updates.some((update) => update.checked)).toBe(false);
 	});
-
-	it(
-		'checks the preset during play: the setup resolves first, and the sketch plays while the check measures',
-		async () => {
-			const { runner, control, updates, log, stopDrawing } = await start(
-				(_, log) => ({ onUpdate: () => log.push('update') }),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-				},
-			);
-			try {
-				// The setup resolves before the check has measured, and before any frame of play.
-				expect(runner.started).toBe(true);
-				expect(updates.some((update) => update.checked)).toBe(false);
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(ended()).toBe(true);
-				// The sketch's update ran in the frames that the check measured.
-				expect(log.filter((line) => line === 'update').length).toBeGreaterThan(10);
-				const last = updates.at(-1);
-				expect(last?.checked).toBe(true);
-				expect(last?.check?.from).toBe('medium');
-				expect(last?.check?.rounds).toEqual([
-					{ preset: 'medium', presentedFps: 62.5, completedFps: 60.6 },
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'lowers the preset during play, and the sketch hears of it in a frame of play',
-		async () => {
-			const heard: string[] = [];
-			const drawing: FakeDrawing = { presentedMs: 16, completedMs: 40 };
-			// The lower preset draws faster here, so its step gains enough to keep.
-			drawing.onPreset = (preset) => {
-				if (preset === 'low') drawing.completedMs = 16;
-			};
-			const { runner, control, context, updates, stopDrawing } = await start(
-				({ quality }) => {
-					quality.onChange(() => heard.push(quality.preset));
-					return {};
-				},
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing,
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(context.quality.preset).toBe('low');
-				expect(heard).toContain('low');
-				expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
-					'medium',
-					'low',
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		"goes on from the rounds that an earlier start's check measured before it ended",
-		async () => {
-			const earlier = {
-				from: 'medium',
-				targetFps: 60,
-				rounds: [{ preset: 'medium', presentedFps: 62.5, completedFps: 25 }],
-				reused: true,
-			} as const;
-			const { runner, control, context, updates, stopDrawing } = await start(
-				() => ({}),
-				undefined,
-				{
-					quality: {
-						...MEDIUM,
-						preset: 'low',
-						settings: checkedSettings('medium', 'low'),
-						check: 'during-play',
-						resume: { ...earlier, rounds: [...earlier.rounds] },
-					},
-					drawing: { presentedMs: 16, completedMs: 40 },
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				expect(context.quality.preset).toBe('low');
-				const check = updates.at(-1)?.check;
-				expect(check?.from).toBe('medium');
-				expect(check?.reused).toBe(false);
-				expect(check?.rounds.map((round) => [round.preset, round.completedFps])).toEqual([
-					['medium', 25],
-					['low', 25],
-				]);
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'holds the governor until the check during play ends',
-		async () => {
-			const judged = spyOn(GovernorLoop.prototype, 'frame');
-			try {
-				const { runner, control, updates, stopDrawing } = await start(() => ({}), undefined, {
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 16.5 },
-				});
-				try {
-					let callsAtEnd = -1;
-					const ended = () => {
-						if (callsAtEnd < 0 && updates.some((update) => update.checked))
-							callsAtEnd = judged.mock.calls.length;
-						return callsAtEnd >= 0;
-					};
-					await play(runner, control, ended);
-					expect(callsAtEnd).toBe(0);
-					await play(runner, control, () => judged.mock.calls.length > 0);
-					expect(judged.mock.calls.length).toBeGreaterThan(0);
-				} finally {
-					stopDrawing();
-				}
-			} finally {
-				judged.mockRestore();
-			}
-		},
-		scaledBudget(10_000),
-	);
-
-	it(
-		'ends the check during play with no result when the sketch picks its own preset',
-		async () => {
-			const { runner, control, context, updates, stopDrawing } = await start(
-				({ quality, time }) => ({
-					onUpdate: () => {
-						if (time.frame === 3) void quality.setPreset('high');
-					},
-				}),
-				undefined,
-				{
-					quality: { ...MEDIUM, check: 'during-play' },
-					drawing: { presentedMs: 16, completedMs: 40 },
-				},
-			);
-			try {
-				const ended = () => updates.some((update) => update.checked);
-				await play(runner, control, ended);
-				const last = updates.at(-1);
-				expect(last?.checked).toBe(true);
-				expect(last?.check).toBeUndefined();
-				expect(context.quality.preset).toBe('high');
-			} finally {
-				stopDrawing();
-			}
-		},
-		scaledBudget(10_000),
-	);
 });
 
 describe('the held frames that draw', () => {
@@ -6594,7 +6125,7 @@ describe("SketchRunner and a software start's worker reservation", () => {
 				undefined,
 				{
 					device: { softwareRenderer: true },
-					quality: { ...MEDIUM, check: 'before-play' },
+					quality: { ...MEDIUM, calibrateTo: 'medium' },
 					drawing: { presentedMs: 16, completedMs: 16 },
 				},
 			);

@@ -636,6 +636,7 @@ export interface EngineLabels {
 
 export interface EngineMode {
 	build: 'single' | 'threaded';
+	calibrates: boolean;
 	crashedStarts: number;
 	hold: null | number;
 	jobWorkers: number;
@@ -644,7 +645,6 @@ export interface EngineMode {
 	memoryMaximumMiB: null | number;
 	preset: QualityPreset;
 	presetCheck: PresetCheck | null;
-	presetCheckTiming: PresetCheckTiming | null;
 	renderFallback: RenderFallback | null;
 	renderThread: 'main' | 'render-worker' | 'sketch-worker';
 	sketchThread: SketchThread;
@@ -685,7 +685,6 @@ export interface EngineOptions {
 	powerPreference?: 'high-performance' | 'low-power';
 	preload?: readonly ShaderFeature[];
 	preset?: 'auto' | QualityPreset;
-	presetCheck?: PresetCheckTiming;
 	shadowCascades?: number;
 	shadowMapSize?: number;
 	shadowTileSize?: number;
@@ -2352,8 +2351,6 @@ export interface PresetCheckRound {
 	startMs?: number;
 	switchMs?: number;
 }
-
-export type PresetCheckTiming = 'before-play' | 'during-play' | 'first-run';
 
 export declare class ProbeBake {
 	protected constructor();

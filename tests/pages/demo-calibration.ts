@@ -6,7 +6,7 @@
 // switch's time and the pipelines that the switch built, where the engine reports them. It also gives
 // how long the demos' loading overlay would cover the page: from the page's start until the scene
 // settled, which waits for the calibration. ?demo= names the demo, and the engine's own switches, such as
-// ?gpu=, ?preset-check=first-run, ?check=fresh and ?preset=, reach the engine from the page's address.
+// ?gpu=, ?check=fresh and ?preset=, reach the engine from the page's address.
 // ?measure= adds a plain reading of that many seconds of the preset that runs, once the scene settled
 // and any calibration ended, with the measure that the frames page takes, to set beside the rates of
 // the calibration's rounds.

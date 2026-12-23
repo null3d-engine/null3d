@@ -428,7 +428,7 @@ export async function startDemo({
 	);
 	void engine.firstFrame.then(
 		() => {
-			if (running.mode.presetCheckTiming === 'first-run') return;
+			if (running.mode.calibrates) return;
 			const limit = setTimeout(() => {
 				if (shown) return;
 				console.warn(

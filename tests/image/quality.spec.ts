@@ -1,24 +1,20 @@
 // The quality presets in the browser. The ?preset= switch fixes the preset on each GPU path, and
 // the engine and the sketch report the same one. The GPU path caps the preset, and the engine
-// chooses from the device. The preset check then lowers a preset that the GPU cannot draw the
-// scene at, during play or before it, as ?preset-check= says. Each preset's texture settings reach
-// the core. Starts that crash the tab make the next start lighter. The crash note stays out of
-// storage that the browser refuses, and leaves after the first seconds of play. A later start
-// takes the stored result of the preset check, or goes on from the rounds of a check that never
-// ended. A sketch changes its settings, its own upload budget stays until the setting changes, and
-// a setting that the engine does not take is refused. A sketch changes the preset, and no frame
-// draws without the pipelines of the new preset. A first run calibrates the preset once.
+// chooses from the device. Where the engine chooses, the game's first run on a device calibrates
+// the preset: up from the device's preset while each holds, and down from it while it misses. Each
+// preset's texture settings reach the core. Starts that crash the tab make the next start lighter.
+// The crash note stays out of storage that the browser refuses, and leaves after the first seconds
+// of play. A later start takes the stored result of the calibration. A sketch changes its settings,
+// its own upload budget stays until the setting changes, and a setting that the engine does not
+// take is refused. A sketch changes the preset, and no frame draws without the pipelines of the new
+// preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import {
 	PERMUTATION_LOD_FADE,
 	PERMUTATION_UPSCALE,
 } from '../../packages/engine/src/generated/gpu.ts';
-import {
-	CALIBRATION_LIMIT_MS,
-	type PresetCheck,
-	type PresetCheckTiming,
-} from '../../packages/engine/src/quality/check.ts';
+import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../../packages/engine/src/quality/check.ts';
 import {
 	checkedSettings,
 	lowered,
@@ -62,7 +58,7 @@ interface QualityResult {
 	mode: {
 		preset: QualityPreset;
 		presetCheck: PresetCheck | null;
-		presetCheckTiming: PresetCheckTiming | null;
+		calibrates: boolean;
 		crashedStarts: number;
 		memoryMaximumMiB: number | null;
 		keepTextureCopies: boolean;
@@ -75,14 +71,14 @@ interface QualityResult {
 		renderScale: number;
 		lowestTier: boolean;
 	};
-	/** What the preset check had measured when createEngine resolved. */
+	/** What the calibration had measured when createEngine resolved. */
 	presetCheckAtStart: PresetCheck | null;
 	tier: Tier;
 	hints: { coarsePointer: boolean; screenMinEdge: number; deviceMemoryGB: number | null };
 	transientAttachments: boolean;
 	/** The sketch's preset and settings during its setup. */
 	sketch: SketchReport & { preset: string };
-	/** The same once the preset check or the calibration has ended. */
+	/** The same once the calibration has ended. */
 	played: SketchReport & { preset: string };
 	changed?: SketchReport;
 	refused?: string;
@@ -110,7 +106,7 @@ function settingsOf(report: SketchReport): QualitySettings {
 }
 
 /**
- * The preset that the engine chose from the device and the crash notes, before the preset check
+ * The preset that the engine chose from the device and the crash notes, before the calibration
  * could lower it. A busy machine can draw even a light scene too slowly for the check.
  */
 const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? result.mode.preset;
@@ -119,7 +115,7 @@ const chosen = (result: QualityResult) => result.mode.presetCheck?.from ?? resul
 const STALL_MS = 30_000;
 
 /**
- * Opens the quality page with these switches, and returns its result. The preset check takes many
+ * Opens the quality page with these switches, and returns its result. The calibration takes many
  * seconds on a slow GPU, so the wait goes on for as long as the page reports new steps. Each page
  * gives its test the time of two more waits, so a stuck page fails with its last steps before the
  * test's own limit ends it.
@@ -239,35 +235,34 @@ for (const gpu of ['webgpu', 'compat', 'webgl2'] as const) {
 	});
 }
 
-test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2", async ({
+test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2, and calibrates from there", async ({
 	page,
 }) => {
-	const webgpu = await openQuality(page, 'gpu=webgpu');
+	// Each path keeps a result of its own here: a page keeps one calibration for both.
+	const webgpu = await openQuality(page, 'gpu=webgpu&key=desktop-webgpu');
 	expect(webgpu.hints.coarsePointer).toBe(false);
-	// A desktop checks the preset during play by default, and calibrates nothing.
-	expect([webgpu.mode.presetCheckTiming, webgpu.calibration]).toEqual(['during-play', []]);
+	// A desktop calibrates its first run by default, as a phone does.
+	expect(webgpu.mode.calibrates).toBe(true);
+	expect(webgpu.calibration.length).toBeGreaterThan(0);
 	// A desktop frees each texture's copy once its upload is done (D-164).
 	expect(webgpu.mode.keepTextureCopies).toBe(false);
-	// The setup runs at the chosen preset, which the check measures first.
-	expect([chosen(webgpu), webgpu.sketch.preset]).toEqual(['high', 'high']);
+	// The calibration measures the chosen preset first, and the engine runs where it ended.
+	expect(chosen(webgpu)).toBe('high');
 	expect(webgpu.mode.presetCheck?.rounds[0]?.preset).toBe('high');
-	expect(webgpu.mode.presetCheck?.rounds.at(-1)?.preset).toBe(webgpu.mode.preset);
-	expect(webgpu.notesAtFirstFrame).toHaveLength(1);
-	const webgl2 = await openQuality(page, 'gpu=webgl2');
+	expect(webgpu.mode.presetCheck?.endedAt).toBe(webgpu.mode.preset);
+	const webgl2 = await openQuality(page, 'gpu=webgl2&key=desktop-webgl2');
 	expect(chosen(webgl2)).toBe('medium');
 	// A desktop keeps the picture of its preset, so no governor runs on either path (D-474).
 	expect(webgpu.sketch.settings.governor).toBe(false);
 	expect(webgl2.sketch.settings.governor).toBe(false);
 });
 
-test('a desktop calibrates its first run when the address asks for it', async ({ page }) => {
-	const result = await openQuality(
-		page,
-		'gpu=webgpu&preset-check=first-run&target-fps=2&key=desktop-first-run',
-	);
-	expect(result.mode.presetCheckTiming).toBe('first-run');
-	expect(result.mode.presetCheck).toMatchObject({ from: 'high', reused: false });
-	expect(result.calibration.length).toBeGreaterThan(0);
+test('a desktop that holds High stays there, and tries no Ultra', async ({ page }) => {
+	// A low target holds on a slow test machine too.
+	const result = await openQuality(page, 'gpu=webgpu&target-fps=2&key=desktop-first-run');
+	expect(result.mode.presetCheck).toMatchObject({ from: 'high', reused: false, endedAt: 'high' });
+	expect(result.mode.presetCheck?.rounds.map((round) => round.preset)).toEqual(['high']);
+	expect(result.mode.preset).toBe('high');
 });
 
 test("a recording on a desktop lists the shader that scales a phone's picture", async ({
@@ -300,34 +295,25 @@ test.describe('on a phone', () => {
 	});
 
 	test('the engine chooses Low from the coarse pointer and the small screen', async ({ page }) => {
-		const result = await openQuality(page, 'gpu=webgpu&preset-check=during-play');
+		const result = await openQuality(page, 'gpu=webgpu&key=phone-choice');
 		expect(result.hints).toMatchObject({ coarsePointer: true, screenMinEdge: 412 });
 		// A phone keeps each texture's copy, so its maps come back after a GPU loss (D-164).
 		expect(result.mode.keepTextureCopies).toBe(true);
-		expect([result.mode.preset, result.sketch.preset]).toEqual(['low', 'low']);
-		expect(result.sketch.settings.maxPixelRatio).toBe(1.5);
-		// No preset is lighter than Low, so the check during play does not run.
-		expect(result.mode.presetCheckTiming).toBeNull();
-		expect(result.mode.presetCheck).toBeNull();
+		// The calibration starts from Low.
+		expect(chosen(result)).toBe('low');
+		expect(result.mode.presetCheck?.rounds[0]?.preset).toBe('low');
 	});
 
-	test('a phone calibrates its first run by default, and the page or the address can turn it off', async ({
+	test('a phone calibrates its first run by default, and a named preset turns it off', async ({
 		page,
 	}) => {
 		// A low target holds on a slow test machine too, so the calibration goes up from Low.
 		const first = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-default');
-		expect(first.mode.presetCheckTiming).toBe('first-run');
+		expect(first.mode.calibrates).toBe(true);
 		expect(first.mode.presetCheck).toMatchObject({ from: 'low', reused: false });
 		expect(first.calibration.length).toBeGreaterThan(0);
-		const off = await openQuality(
-			page,
-			'gpu=webgpu&target-fps=2&key=phone-off&preset-check=during-play',
-		);
-		// The check during play has no lighter preset to try at Low, so nothing measures.
-		expect(off.mode.presetCheckTiming).toBeNull();
-		expect([off.mode.presetCheck, off.calibration]).toEqual([null, []]);
-		// A named preset skips the calibration whatever the timing.
 		const named = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-named&preset=low');
+		expect(named.mode.calibrates).toBe(false);
 		expect([named.mode.presetCheck, named.calibration]).toEqual([null, []]);
 	});
 
@@ -336,7 +322,7 @@ test.describe('on a phone', () => {
 		['compat', ['low', 'medium']],
 		['webgl2', ['low', 'medium']],
 	] as const)
-		test(`a fast GPU climbs to its ceiling within the 5 seconds, with each switch built ahead, on ${gpu}`, async ({
+		test(`a fast GPU climbs to its ceiling within the 6 seconds, with each switch built ahead, on ${gpu}`, async ({
 			page,
 		}) => {
 			// A target that every preset holds on this computer's GPU, so each round passes and the
@@ -398,7 +384,7 @@ test.describe('on a phone', () => {
 			page,
 		}) => {
 			// A low target holds on a slow test machine too, so the calibration goes up from Low.
-			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=calibrated`;
+			const query = `gpu=${gpu}&target-fps=2&key=calibrated`;
 			const first = await openQuality(page, query);
 			reportFirstRun(gpu, first);
 			const { preset, presetCheck } = first.mode;
@@ -428,7 +414,7 @@ test.describe('on a phone', () => {
 	test('a game whose calibration code does not arrive plays, and keeps its stored result', async ({
 		page,
 	}) => {
-		const query = 'gpu=webgl2&preset-check=first-run&target-fps=2&key=lost';
+		const query = 'gpu=webgl2&target-fps=2&key=lost';
 		const kept = await keptRun(page, query, await openQuality(page, query));
 		const { preset } = kept.mode;
 		expect(preset).not.toBe('low');
@@ -451,7 +437,7 @@ test.describe('on a phone', () => {
 
 	for (const gpu of ['webgpu', 'webgl2'] as const)
 		test(`a sketch calibrates its first run during play on ${gpu}`, async ({ page }) => {
-			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=menu&calibrate=call`;
+			const query = `gpu=${gpu}&target-fps=2&key=menu&calibrate=call`;
 			const first = await openQuality(page, query);
 			reportFirstRun(gpu, first);
 			// The start plays at Low and measures nothing until the sketch asks.
@@ -479,7 +465,7 @@ test.describe('on a phone', () => {
 		test(`a first run measures the scene once its named work has ended on ${gpu}`, async ({
 			page,
 		}) => {
-			const query = `gpu=${gpu}&preset-check=first-run&target-fps=2&key=grown&calibrate=grown`;
+			const query = `gpu=${gpu}&target-fps=2&key=grown&calibrate=grown`;
 			const first = await openQuality(page, query);
 			reportFirstRun(gpu, first);
 			const { preset, presetCheck } = first.mode;
@@ -519,7 +505,7 @@ test.describe('on a phone', () => {
 			);
 			localStorage.setItem('null3d.preset:unfinished', 'high');
 		});
-		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=unfinished';
+		const query = 'gpu=webgpu&target-fps=2&key=unfinished';
 		const first = await openQuality(page, `${query}&pick=auto`);
 		expect([first.sketch.preset, first.mode.presetCheck, first.calibration]).toEqual([
 			'high',
@@ -536,7 +522,7 @@ test.describe('on a phone', () => {
 	test('a first run whose scene never settles keeps no crash note during play', async ({
 		page,
 	}) => {
-		const query = 'gpu=webgl2&preset-check=first-run&key=never&calibrate=never&wait=7000';
+		const query = 'gpu=webgl2&key=never&calibrate=never&wait=7000';
 		const result = await openQuality(page, query);
 		expect(result.notesAtFirstFrame).toHaveLength(1);
 		expect(result.notesAfterWait).toEqual([]);
@@ -547,7 +533,7 @@ test.describe('on a phone', () => {
 		context,
 	}) => {
 		// Each page plays past the first seconds, which the crash note covers, before it dies.
-		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=ends&wait=7000';
+		const query = 'gpu=webgpu&target-fps=2&key=ends&wait=7000';
 		const presets: QualityPreset[] = [];
 		const notes: string[][] = [];
 		let tab: TabStorage = [];
@@ -566,7 +552,7 @@ test.describe('on a phone', () => {
 	});
 
 	test('a page that vanishes with its tab during play changes nothing', async ({ context }) => {
-		const query = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=closes&wait=7000';
+		const query = 'gpu=webgpu&target-fps=2&key=closes&wait=7000';
 		const presets: QualityPreset[] = [];
 		for (let k = 0; k < 3; k++) {
 			const page = await context.newPage();
@@ -577,7 +563,7 @@ test.describe('on a phone', () => {
 	});
 
 	test.describe('a page that vanishes while the calibration tries a heavier preset', () => {
-		const TRIAL = 'gpu=webgpu&preset-check=first-run&target-fps=2&key=trial';
+		const TRIAL = 'gpu=webgpu&target-fps=2&key=trial';
 		/** Opens the game, and lets its page crash once a preset held and the next one is on trial. */
 		const vanish = async (context: BrowserContext) => {
 			const page = await context.newPage();
@@ -612,7 +598,7 @@ test.describe('on a phone', () => {
 	});
 
 	test('a game with a screen of its own turns the calibration card off', async ({ page }) => {
-		const result = await openQuality(page, 'gpu=webgl2&preset-check=first-run&card=off');
+		const result = await openQuality(page, 'gpu=webgl2&card=off');
 		expect(result.calibration.length).toBeGreaterThan(1);
 		expect(result.cardSeen).toBe(false);
 	});
@@ -646,20 +632,22 @@ test('a preset option that names no preset fails the start with E1213', async ({
 });
 
 test('each start that crashed the tab makes the next start lighter', async ({ context }) => {
-	// Each page crashes right after its first frame, before its note leaves.
+	// Each page crashes right after its first frame, before its note leaves. Each start calibrates
+	// afresh, so the preset that the engine chose shows in each.
+	const FRESH = 'gpu=webgpu&check=fresh';
 	const first = await context.newPage();
-	const normalStart = await openQuality(first, 'gpu=webgpu');
+	const normalStart = await openQuality(first, FRESH);
 	expect([chosen(normalStart), normalStart.mode.crashedStarts]).toEqual(['high', 0]);
 	await crash(context, first);
 
 	const second = await context.newPage();
-	const afterOne = await openQuality(second, 'gpu=webgpu');
+	const afterOne = await openQuality(second, FRESH);
 	expect([chosen(afterOne), afterOne.mode.crashedStarts]).toEqual(['medium', 1]);
 	await crash(context, second);
 
 	// After two crashes on WebGPU, a page that leaves the GPU path to the engine gets WebGL2.
 	const third = await context.newPage();
-	const afterTwo = await openQuality(third, '');
+	const afterTwo = await openQuality(third, 'check=fresh');
 	expect([afterTwo.mode.preset, afterTwo.mode.crashedStarts, afterTwo.tier]).toEqual([
 		'low',
 		2,
@@ -671,7 +659,7 @@ test('each start that crashed the tab makes the next start lighter', async ({ co
 
 	// The third start closed the page normally, so the next start is a normal one again.
 	const fourth = await context.newPage();
-	const normal = await openQuality(fourth, 'gpu=webgpu');
+	const normal = await openQuality(fourth, FRESH);
 	expect([chosen(normal), normal.mode.crashedStarts]).toEqual(['high', 0]);
 	await fourth.close();
 });
@@ -695,72 +683,21 @@ test('storage that the browser refuses counts as a normal start', async ({ page 
 	expect(result.notesAtFirstFrame).toBeNull();
 });
 
-test('a later start takes the stored preset check, and ?check=fresh measures again', async ({
+test('a later start takes the stored calibration, and ?check=fresh measures again', async ({
 	page,
 }) => {
-	const measured = await openQuality(page, 'gpu=webgpu');
+	const measured = await openQuality(page, 'gpu=webgpu&key=stored');
 	const check = measured.mode.presetCheck;
 	expect(check?.reused).toBe(false);
-	const later = await openQuality(page, 'gpu=webgpu');
-	expect(later.mode.presetCheck).toEqual({ ...check, reused: true } as PresetCheck);
-	// The setup already runs the preset that the check chose, with the settings its steps leave.
+	const later = await openQuality(page, 'gpu=webgpu&key=stored');
+	expect(later.mode.calibrates).toBe(false);
+	expect(later.presetCheckAtStart).toEqual(storedCheck(measured));
+	// The setup already runs the preset that the calibration chose, with the settings it leaves.
 	const { preset } = measured.mode;
 	expect([later.mode.preset, later.sketch.preset]).toEqual([preset, preset]);
 	expect(settingsOf(later.sketch)).toEqual(checkedSettings('high', preset));
-	const fresh = await openQuality(page, 'gpu=webgpu&check=fresh');
+	const fresh = await openQuality(page, 'gpu=webgpu&key=stored&check=fresh');
 	expect(fresh.mode.presetCheck?.reused).toBe(false);
-});
-
-test('the preset check measures during play by default, and before play with ?preset-check=before-play', async ({
-	page,
-}) => {
-	// During play, createEngine resolves before the check has measured, and engine.presetChecked
-	// resolves once it has.
-	const during = await openQuality(page, 'gpu=webgpu&check=fresh');
-	expect(during.presetCheckAtStart).toBeNull();
-	expect(during.mode.presetCheck?.reused).toBe(false);
-	expect(during.mode.presetCheck?.rounds.at(-1)?.preset).toBe(during.mode.preset);
-	// Before play, createEngine resolves after the check, as engine.presetChecked does.
-	const before = await openQuality(page, 'gpu=webgpu&check=fresh&preset-check=before-play');
-	expect(before.presetCheckAtStart?.reused).toBe(false);
-	expect(before.mode.presetCheck).toEqual(before.presetCheckAtStart);
-	// A stored result applies from the start, whichever the timing.
-	const stored = await openQuality(page, 'gpu=webgpu');
-	expect(stored.presetCheckAtStart?.reused).toBe(true);
-});
-
-test('a confirmed check that never ended runs the preset it lowered to, and this start goes on from its rounds', async ({
-	page,
-}) => {
-	const measured = await openQuality(page, 'gpu=webgpu');
-	const from = measured.mode.presetCheck?.from;
-	if (!from) throw new Error('the engine did not check the preset');
-	// The page closed after the check's first round missed the target and lowered the preset by
-	// one, and a second start measured the same lowering, so the store holds that round alone and
-	// marks it confirmed. The round is written here, so the test does not depend on the GPU's speed.
-	const missed = { preset: from, presentedFps: 40, completedFps: 40 };
-	await page.evaluate((round) => {
-		const key = Object.keys(localStorage).find((name) => name.startsWith('null3d.check:'));
-		if (!key) throw new Error('the page stored no check');
-		const stored = JSON.parse(localStorage.getItem(key) as string);
-		stored.check.rounds = [round];
-		delete stored.check.endedAt;
-		stored.confirmed = true;
-		localStorage.setItem(key, JSON.stringify(stored));
-	}, missed);
-	const resumed = await openQuality(page, 'gpu=webgpu');
-	// The start runs the lower preset from its setup on, and its own check goes on from the round.
-	expect(resumed.presetCheckAtStart).toBeNull();
-	expect(resumed.sketch.preset).toBe(lowered(from, 1));
-	const merged = resumed.mode.presetCheck;
-	expect(merged?.from).toBe(from);
-	expect(merged?.reused).toBe(false);
-	expect(merged?.rounds[0]).toEqual(missed);
-	expect(merged?.rounds[1]?.preset).toBe(lowered(from, 1));
-	expect(resumed.mode.preset).toBe(merged?.endedAt ?? merged?.rounds.at(-1)?.preset);
-	// The check that went on stores its result for the next start.
-	const later = await openQuality(page, 'gpu=webgpu');
-	expect(later.mode.presetCheck).toEqual({ ...merged, reused: true });
 });
 
 // The sketch's thread hands the change to the page, which sizes the canvas: through a message
@@ -837,7 +774,7 @@ test("a sketch's own upload budget stays until the setting changes", async ({ pa
 });
 
 test('a sketch that changes a setting the engine does not take gets E1213', async ({ page }) => {
-	// A fixed preset skips the preset check, whose lower preset on a slow machine is a change too.
+	// A fixed preset skips the calibration, whose lower preset on a slow machine is a change too.
 	const result = await openQuality(
 		page,
 		`gpu=webgpu&preset=high&set=${JSON.stringify({ shadows: 2 })}`,
@@ -872,7 +809,7 @@ for (const [gpu, highest] of [
 	['compat', 'medium'],
 	['webgl2', 'medium'],
 ] as const) {
-	test(`the preset check lowers the preset of a scene too heavy for the GPU on ${gpu}`, async ({
+	test(`the calibration steps down from the preset of a scene too heavy for the GPU on ${gpu}`, async ({
 		page,
 	}) => {
 		test.setTimeout(120_000);

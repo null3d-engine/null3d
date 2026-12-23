@@ -911,28 +911,35 @@ describe('the checks plan', () => {
 		};
 		expect(judge(quality.check, result('medium'), NONE_MISSING, context)).toEqual([]);
 		expect(notes).toEqual([
-			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the preset check measured medium at 60 frames per second, against a target of 60; medium runs',
+			'quality preset medium on webgpu for a tablet (coarse pointer, smaller screen edge 834 px, no memory reading, 0 crashed starts); the calibration measured medium at 60 frames per second, against a target of 60; medium runs',
 		]);
 		expect(judge(quality.check, result('high'), NONE_MISSING, context)).toEqual([
 			'the engine chose the high preset, where the chooser gives medium',
 		]);
 
-		// The heavy scene's page: the check must lower the chosen preset.
+		// The heavy scene's page: the calibration must lower the chosen preset.
 		const heavy = overloadPlan().find((item) => item.id === 'preset-check');
-		if (!heavy) throw new Error('the plan lacks the preset check page');
+		if (!heavy) throw new Error('the plan lacks the calibration page');
 		expect(heavy.path).toBe('/tests/pages/quality.html?spheres=32768&check=fresh');
 		const lowered = result('medium', [round('medium', 20), round('low', 25)]);
 		expect(judge(heavy.check, lowered, NONE_MISSING, context)).toEqual([]);
 		expect(judge(heavy.check, result('medium'), NONE_MISSING, context)).toEqual([
-			'the check kept medium without trying a lighter preset',
+			'the calibration kept medium without trying a lighter preset',
 		]);
-		// A phone starts at Low, which the engine does not check.
+		// A phone starts at Low, where a calibration that misses twice stays.
 		const phone = {
-			...result('low'),
-			mode: { preset: 'low', presetCheck: null, crashedStarts: 0 },
+			...result('low', [round('low', 20), round('low', 21)]),
 			hints: { ...tablet, screenMinEdge: 412 },
 		};
 		expect(judge(heavy.check, phone, NONE_MISSING, context)).toEqual([]);
+		expect(
+			judge(
+				heavy.check,
+				{ ...phone, mode: { ...phone.mode, presetCheck: null } },
+				NONE_MISSING,
+				context,
+			),
+		).toEqual(['the engine did not calibrate the preset it chose']);
 	});
 
 	it("checks the stats overlay and the sketch's frame figures on both GPU paths", () => {

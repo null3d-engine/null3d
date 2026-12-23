@@ -584,7 +584,7 @@ const DOCS = {
 	E1427: {
 		title: 'Scene swap refused',
 		cause:
-			"engine.swapScene() was called when the engine could not replace its scene: another swap of the engine still ran, the engine was paused, the preset check still measured the scene, or the engine ran hold mode, a replay or a recording, whose scene is the one it draws. A swap also fails when the new sketch's setup throws; the engine then draws an empty scene, and the call rejects with the setup's error.",
+			"engine.swapScene() was called when the engine could not replace its scene: another swap of the engine still ran, the engine was paused, the calibration still measured the scene, or the engine ran hold mode, a replay or a recording, whose scene is the one it draws. A swap also fails when the new sketch's setup throws; the engine then draws an empty scene, and the call rejects with the setup's error.",
 		example:
 			'E1427: engine.swapScene() found another swap of this engine still running. Wait for the one before it to settle.',
 	},
@@ -665,7 +665,7 @@ const DOCS = {
 	E1448: {
 		title: 'Named work failed',
 		cause:
-			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A preset check or a calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
+			"Work that the sketch named with `ctx.engine.settleAfter(work)` rejected before the scene settled, such as a later model whose file did not load. The scene misses that part, so `engine.sceneBuilt` and `engine.settled` reject with this error, or only `engine.settled` when the scene was built already. The engine keeps drawing, and `onSketchError` receives the work's own error once. The calibration of a first run then gives no result, unless it has already switched the preset. `engine.sceneBuilt` rejects at once. A calibration that measures holds the rejection of `engine.settled` until it ends, and one that still waits for the scene to settle stops at the failure.",
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],

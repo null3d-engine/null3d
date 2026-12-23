@@ -14,9 +14,10 @@
 // release builds give the sketch calls that do nothing. Each core step of the frame can grow the
 // engine's memory, so the views of it are made again after each step that sketch code or a
 // development check follows, and at the end of the frame, for code that runs between frames. When
-// the engine chose the preset itself, the setup ends with the preset check (preset-check.ts), which
-// loads after the first frame. The first frame after a change of preset, and the first frame whose
-// handlers hear of it, wait for their pipelines on the thread that draws.
+// the engine chose the preset itself and no stored result applies, the setup ends with the
+// calibration (calibration.ts), which loads after the first frame. The first frame after a change
+// of preset, and the first frame whose handlers hear of it, wait for their pipelines on the thread
+// that draws.
 
 import { DebugChannel } from '../debug/channel';
 import type { DebugStartOptions } from '../debug/debug';
@@ -59,7 +60,7 @@ import {
 	type SceneOutput,
 } from '../page/limits';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
-import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
+import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
@@ -236,10 +237,6 @@ interface PresetSwitch {
 /** The longest that frames draw nothing so the meter reads the display's rate, in ms. */
 const DISPLAY_READ_MS = 1200;
 
-/** True when the preset check runs after the setup and before the sketch's first update. */
-const checksBeforePlay = (check: PresetCheckTiming | undefined): boolean =>
-	check === 'before-play' || check === 'first-run';
-
 export interface SketchCore {
 	glue: CoreGlue;
 	memory: WebAssembly.Memory;
@@ -289,7 +286,7 @@ export interface SketchCore {
 	/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
 	data?: string;
 	/**
-	 * The highest frame rate that the preset check and the governor aim for: the page's `targetFps`
+	 * The highest frame rate that the calibration and the governor aim for: the page's `targetFps`
 	 * setting under the ?fps= cap, and infinity for the display's full rate.
 	 */
 	maxTargetFps: number;
@@ -350,13 +347,13 @@ export interface SketchCore {
 	/**
 	 * Tells the page that the scene is built after its first frame: no load runs, no texture waits
 	 * for its full chain, no pipeline builds and no work that the sketch named with
-	 * `ctx.engine.settleAfter` runs, for a short quiet time, without waiting for the preset check.
+	 * `ctx.engine.settleAfter` runs, for a short quiet time, without waiting for the calibration.
 	 * It reports once per engine, and never after `workFailed`.
 	 */
 	built?(): void;
 	/**
 	 * Tells the page that the scene has settled after its first frame: no load runs, no texture
-	 * waits for its full chain, no pipeline builds, the preset check has ended and no work that the
+	 * waits for its full chain, no pipeline builds, the calibration has ended and no work that the
 	 * sketch named with `ctx.engine.settleAfter` runs, for a short quiet time. It reports once per
 	 * engine, and never after `workFailed`.
 	 */
@@ -795,7 +792,7 @@ export class SketchRunner {
 	/**
 	 * True once the current scene's settling failed before it settled, until it settles: a texture
 	 * stall, or named work that left the scene without a part. Such a scene never settles for the
-	 * page, so a preset check or a calibration that waits for it stops. A scene that settles after a
+	 * page, so a calibration that waits for it stops. A scene that settles after a
 	 * stall stands whole again, so a later calibration measures it.
 	 */
 	private settleFailed = false;
@@ -1123,8 +1120,8 @@ export class SketchRunner {
 	 */
 	private readonly holdsFrames: boolean;
 	/**
-	 * True while the preset check measures the frames of play. The governor waits until it ends, so
-	 * the check measures each preset at the full render scale.
+	 * True while the calibration measures the frames of play. The governor waits until it ends, so
+	 * the calibration measures each preset at the full render scale.
 	 */
 	private checking = false;
 	/** How the calibration's current switch draws its frames. */
@@ -1169,7 +1166,7 @@ export class SketchRunner {
 	private calibratesSettled = false;
 	/**
 	 * The refresh rate that the thread that draws measured when the sketch's setup returned, before
-	 * the frames of play loaded the GPU, or 0 before it measured one. The preset check's target and
+	 * the frames of play loaded the GPU, or 0 before it measured one. The calibration's target and
 	 * the governor's start from it.
 	 */
 	private setupRefreshHz = 0;
@@ -1553,7 +1550,7 @@ export class SketchRunner {
 	 */
 	private beginLoads(): void {
 		if (!this.sketch.device.softwareRenderer || this.holdsFrames) return;
-		if (checksBeforePlay(this.sketch.quality.check)) return;
+		if (this.sketch.quality.calibrateTo !== undefined) return;
 		const tasks = jobTasks();
 		if (tasks) tasks.reserveFrameWorker = false;
 	}
@@ -1565,10 +1562,10 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Runs the sketch's setup function, which returns the sketch's callbacks. When the page asks for
-	 * the preset check before play, the check follows, and the setup resolves after it. When it asks
-	 * for the check during play, the check starts as the setup resolves, and measures the frames
-	 * that the frame loop draws from then on. In hold mode, it then steps the sketch to the held time
+	 * Runs the sketch's setup function, which returns the sketch's callbacks. On a start that
+	 * calibrates, the calibration follows, and the setup resolves after it, unless the scene waits
+	 * for named work or the sketch calibrates on its own call: the calibration then measures the
+	 * frames of play later. In hold mode, it then steps the sketch to the held time
 	 * (see `hold`). Options out of range fail with E1214 before the setup function runs. A live
 	 * start's listed files are downloading by then; hold mode, a replay and a recording leave each
 	 * file to its load, so their order stays as without the list.
@@ -1608,9 +1605,9 @@ export class SketchRunner {
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			this.setupRefreshHz = refreshRate(this.metrics);
 			this.governorLoop?.startTarget(this.setupRefreshHz);
-			const check = this.holdsFrames ? undefined : this.sketch.quality.check;
+			const calibrates = !this.holdsFrames && this.sketch.quality.calibrateTo !== undefined;
 			this.calibratesOnCall = options.calibrateOnCall === true;
-			if (check === 'first-run') {
+			if (calibrates) {
 				// A sketch that calibrates later, or whose scene lacks a part, leaves the start with no
 				// check to wait for.
 				if (this.calibration) await this.calibration;
@@ -1620,7 +1617,7 @@ export class SketchRunner {
 				// the scene then.
 				else if (this.settleHolds > 0) this.calibratesSettled = true;
 				else await this.calibrate();
-			} else if (check === 'before-play') await this.checkBeforePlay();
+			}
 			// Warm-ups that the setup started without waiting for them publish their frames first, so
 			// the frame loop never records while a setup frame does.
 			await this.setupFrames;
@@ -1632,9 +1629,6 @@ export class SketchRunner {
 				this.input.recorder = this.recorder;
 			}
 			this.setUp = true;
-			// A check that starts on a scene whose settling failed ends with no result, and the settled
-			// signal then fails.
-			if (check === 'during-play') void this.checkDuringPlay();
 			this.reportWorkFailure();
 			if (this.holdSeconds !== undefined) await this.hold(this.holdSeconds);
 			else if (this.replayProgram !== undefined) await this.replay(this.replayProgram);
@@ -1714,7 +1708,7 @@ export class SketchRunner {
 		if (this.checking)
 			throw new EngineError(
 				'E1427',
-				'engine.swapScene() cannot replace the scene while the preset check measures it. Wait for engine.presetChecked, then swap.',
+				'engine.swapScene() cannot replace the scene while the calibration measures it. Wait for engine.presetChecked, then swap.',
 			);
 		if (Atomics.load(this.sketch.control.slots, Slot.Paused) !== 0)
 			throw new EngineError(
@@ -1902,7 +1896,7 @@ export class SketchRunner {
 			this.holdsFrames ||
 			this.calibrated ||
 			quality.picked ||
-			this.sketch.quality.check !== 'first-run' ||
+			this.sketch.quality.calibrateTo === undefined ||
 			this.lacksPart()
 		)
 			return Promise.resolve(false);
@@ -1916,7 +1910,7 @@ export class SketchRunner {
 		}
 		// The page hears at once of a call during play, while the scene still loads.
 		if (asked) this.sketch.calibrating?.(0, CALIBRATION_LIMIT_MS, quality.preset, true);
-		const run = this.setUp ? this.calibrateDuringPlay() : this.checkBeforePlay();
+		const run = this.setUp ? this.calibrateDuringPlay() : this.calibrateBeforePlay();
 		this.calibration = run
 			.then((measured) => {
 				this.calibrated = measured;
@@ -1931,19 +1925,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * The preset check or the calibration before play, with frames that it publishes itself. It ends
-	 * as `checkGoesOn` says, as during play.
+	 * The calibration before play, with frames that it publishes itself. It ends as `checkGoesOn`
+	 * says, as during play.
 	 */
-	private checkBeforePlay(): Promise<boolean> {
+	private calibrateBeforePlay(): Promise<boolean> {
 		const goesOn = this.checkGoesOn();
-		return this.checkPreset(async () => (await this.drawSetupFrame()) && goesOn());
+		return this.runCalibration(async () => (await this.drawSetupFrame()) && goesOn());
 	}
 
 	/**
-	 * Makes the test that each frame of a check or a calibration passes, before play and during
-	 * play. A preset that the sketch asks for itself ends the check, which then reports no result:
-	 * the sketch chose its preset. Named work that leaves the scene without a part ends a
-	 * calibration in the same way while it has not switched the preset, since a scene without a
+	 * Makes the test that each frame of a calibration passes, before play and during play. A preset
+	 * that the sketch asks for itself ends the calibration, which then reports no result: the
+	 * sketch chose its preset. Named work that leaves the scene without a part ends it in the same
+	 * way while it has not switched the preset, since a scene without a
 	 * part would keep a preset too heavy for the whole one.
 	 */
 	private checkGoesOn(): () => boolean {
@@ -1954,28 +1948,21 @@ export class SketchRunner {
 			!(this.calibrating && quality.preset === from && this.lacksPart());
 	}
 
+	/**
+	 * The calibration during play: the frame loop draws the scene and runs the sketch, and the
+	 * calibration measures its frames. The governor is off until it ends, with every setting of the
+	 * preset back. It ends as `checkGoesOn` says. A failure of the scene's settling fails the page's
+	 * settled signal at the end.
+	 */
 	private async calibrateDuringPlay(): Promise<boolean> {
 		const { governor } = this;
+		const { slots } = this.sketch.control;
 		governor.setOn(false);
 		this.applyGovernedSteps();
-		try {
-			return await this.checkDuringPlay();
-		} finally {
-			governor.setOn(this.quality.settings.governor);
-		}
-	}
-
-	/**
-	 * The preset check during play: the frame loop draws the scene and runs the sketch, and the
-	 * check measures its frames. The governor waits until the check ends. It ends as `checkGoesOn`
-	 * says. A failure of the scene's settling fails the page's settled signal at the end.
-	 */
-	private async checkDuringPlay(): Promise<boolean> {
-		const { slots } = this.sketch.control;
 		const goesOn = this.checkGoesOn();
 		this.checking = true;
 		try {
-			return await this.checkPreset(async () => {
+			return await this.runCalibration(async () => {
 				if (Atomics.load(slots, Slot.Running) === 0) return false;
 				// The frame that the sketch records next, which has every change made before this call.
 				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
@@ -1984,46 +1971,46 @@ export class SketchRunner {
 		} finally {
 			this.checking = false;
 			this.failSettled();
+			governor.setOn(this.quality.settings.governor);
 		}
 	}
 
 	/**
-	 * The preset check, after the setup: the first frame draws with every pipeline built, then the
-	 * check measures the scene, and lowers the preset where the device cannot hold its frame rate.
+	 * The calibration, after the setup: the first frame draws with every pipeline built, then the
+	 * calibration measures the scene, and moves the preset to the heaviest that holds the target.
 	 * `drawFrame` resolves once the thread that draws has taken one more frame: a frame that it
 	 * publishes of the scene as the setup built it, before play, or the frame loop's next frame,
-	 * during play. It resolves with false when the check must stop. The check's code loads after the
-	 * first frame, while the scene keeps drawing. A check that cannot load leaves the preset as it
-	 * is. It goes on from the rounds that an earlier start measured before its check ended, when the
-	 * page gives them. While the engine runs, the page hears of each lowering with the rounds so
-	 * far, and that the check ended, with its result when it measured one. A scene whose settling
-	 * failed never settles for the page, so a check that has not measured yet ends then with no
-	 * result. Resolves with true when it measured.
+	 * during play. It resolves with false when the calibration must stop. Its code loads after the
+	 * first frame, while the scene keeps drawing. A calibration that cannot load leaves the preset
+	 * as it is. While the engine runs, the page hears of each switch with the rounds so far, and
+	 * that the calibration ended, with its result when it measured one. A scene whose settling
+	 * failed never settles for the page, so a calibration that has not measured yet ends then with
+	 * no result. Resolves with true when it measured.
 	 */
-	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
+	private async runCalibration(drawFrame: () => Promise<boolean>): Promise<boolean> {
 		let check: PresetCheck | undefined;
 		try {
 			check = await this.measurePreset(drawFrame);
 		} catch (error) {
-			console.warn(`null3D could not check the quality preset: ${messageOf(error)}`);
+			console.warn(`null3D could not calibrate the quality preset: ${messageOf(error)}`);
 		}
 		if (this.engineStopped) return false;
 		try {
 			this.quality.report(check);
 		} catch (error) {
-			console.warn(`null3D could not report the quality preset check: ${messageOf(error)}`);
+			console.warn(`null3D could not report the calibration: ${messageOf(error)}`);
 		}
 		return check !== undefined && check.rounds.length > 0;
 	}
 
 	/**
-	 * Runs the preset check with `drawFrame`, as `checkPreset` says, once the thread that draws has
-	 * built the pipelines that the scene needs; undefined when it stopped, or when the scene's
-	 * settling failed before the check measured. Before play, the check's first frame puts the
-	 * scene on the screen before the start ends, so that frame draws also for such a scene.
+	 * Runs the calibration with `drawFrame`, as `runCalibration` says, once the thread that draws
+	 * has built the pipelines that the scene needs; undefined when it stopped, or when the scene's
+	 * settling failed before it measured. Before play, its first frame puts the scene on the screen
+	 * before the start ends, so that frame draws also for such a scene.
 	 */
 	private async measurePreset(drawFrame: () => Promise<boolean>): Promise<PresetCheck | undefined> {
-		// A frame before the check measures, which stops it once the scene can never settle.
+		// A frame before the calibration measures, which stops it once the scene can never settle.
 		const waits = async () => !this.settleFailed && (await drawFrame());
 		if (this.setUp && this.settleFailed) return undefined;
 		await this.warmUp();
@@ -2031,12 +2018,8 @@ export class SketchRunner {
 		if (!shown) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
 		const { quality } = this;
-		const { calibrateTo, resume } = this.sketch.quality;
-		const calibrates = this.calibrating;
-		const loading = Promise.all([
-			import('./preset-check'),
-			calibrates ? import('./calibration') : undefined,
-		]);
+		const { calibrateTo } = this.sketch.quality;
+		const loading = Promise.all([import('./preset-check'), import('./calibration')]);
 		let loaded = false;
 		const settled = () => {
 			loaded = true;
@@ -2047,8 +2030,7 @@ export class SketchRunner {
 		const readsFrom = performance.now();
 		const readUntil = readsFrom + DISPLAY_READ_MS;
 		let readMs = 0;
-		const readsDisplay = () =>
-			calibrates && refreshRate(this.metrics) === 0 && performance.now() < readUntil;
+		const readsDisplay = () => refreshRate(this.metrics) === 0 && performance.now() < readUntil;
 		try {
 			while (!loaded || readsDisplay()) {
 				this.drawsNothing = readsDisplay();
@@ -2058,10 +2040,10 @@ export class SketchRunner {
 		} finally {
 			this.drawsNothing = false;
 		}
-		if (calibrates && this.setupRefreshHz === 0) this.setupRefreshHz = refreshRate(this.metrics);
+		if (this.setupRefreshHz === 0) this.setupRefreshHz = refreshRate(this.metrics);
 		// The calibration waits for the scene to settle, and the builds ahead are part of that wait.
-		if (calibrates) this.prebuildPresets();
-		const [{ checkPreset, checkStart }, calibration] = await loading;
+		this.prebuildPresets();
+		const [{ checkStart }, calibration] = await loading;
 		const step = async (check: PresetCheck, to: QualityPreset, building?: () => boolean) => {
 			this.switching = { building, drawFrame, requests: quality.presetRequests };
 			try {
@@ -2079,8 +2061,6 @@ export class SketchRunner {
 			settled: () => this.sceneSettled(),
 			failed: () => this.settleFailed,
 			highest: quality.highest,
-			desktop: this.sketch.quality.desktop === true,
-			userChosen: this.sketch.quality.userChosen === true,
 			timing: this.sketch.quality.checkTiming,
 			change: (check, to, building) =>
 				building ? step(check, to, building) : quality.step(check, to),
@@ -2093,21 +2073,13 @@ export class SketchRunner {
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 		};
-		const start = checkStart(
-			quality.preset,
-			this.setupRefreshHz,
-			maxTargetFps,
-			calibrates ? undefined : resume,
-		);
-		return calibration
-			? calibration.calibratePreset(host, {
-					highest: calibrateTo ?? quality.highest,
-					start,
-					loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
-					spentMs: readMs,
-					report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
-				})
-			: checkPreset(host, start);
+		return calibration.calibratePreset(host, {
+			highest: calibrateTo ?? quality.highest,
+			start: checkStart(quality.preset, this.setupRefreshHz, maxTargetFps),
+			loadMs: this.setUp ? undefined : this.sketch.quality.calibrationLoadMs,
+			spentMs: readMs,
+			report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
+		});
 	}
 
 	/**
@@ -2363,11 +2335,11 @@ export class SketchRunner {
 
 	/**
 	 * Fails the page's settled signal once the scene's settling failed after the setup, and no
-	 * preset check or calibration measures. Each holds the settled signal on a success too, so a
-	 * loading screen that leaves at the failure never shows the preset change. A check or a
-	 * calibration that still waits for the scene stops at the failure, so the signal then fails at
-	 * once, and so does a calibration that waits for the scene before it starts. Their ends call
-	 * this again. After a stop, nothing reports: the stop fails the signals that still wait.
+	 * calibration measures. A calibration holds the settled signal on a success too, so a loading
+	 * screen that leaves at the failure never shows the preset change. A calibration that still
+	 * waits for the scene stops at the failure, so the signal then fails at once, and so does a
+	 * calibration that waits for the scene before it starts, which ends with no result. A
+	 * calibration's end calls this again. After a stop, nothing reports: the stop fails the signals that still wait.
 	 */
 	private failSettled(): void {
 		if (!this.settleFailed || this.settledFailedReported || !this.setUp || this.engineStopped)
@@ -2392,7 +2364,7 @@ export class SketchRunner {
 	}
 
 	/**
-	 * True when the scene has settled for the preset check: nothing loads, uploads or builds, and
+	 * True when the scene has settled for the calibration: nothing loads, uploads or builds, and
 	 * no work that the sketch named runs. Before play, work that the sketch named can wait for the
 	 * first frame, and the full texture chains wait for it too, so the check waits only for the
 	 * first maps. During play it waits for the named work and every full chain. The check itself is
@@ -2417,7 +2389,7 @@ export class SketchRunner {
 	/**
 	 * Tells the host once that the scene is built and once that it has settled: after its first
 	 * frame, nothing loads, uploads or builds and the sketch's named work is done, for a quiet time
-	 * that a frame alone cannot span. The built report comes without waiting for the preset check;
+	 * that a frame alone cannot span. The built report comes without waiting for the calibration;
 	 * the settled report waits for it to end. A frame calls it after its residency check.
 	 */
 	private checkSettled(): void {

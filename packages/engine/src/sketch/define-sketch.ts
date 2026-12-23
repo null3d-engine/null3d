@@ -167,7 +167,7 @@ export interface SketchEngine {
 	 *
 	 * A failure of work named before the scene settled also gives the calibration of a first run no
 	 * result, and the next start tries again, unless that calibration has already switched the
-	 * preset. A preset check or a calibration that measures holds the rejection of `engine.settled`
+	 * preset. A calibration that measures holds the rejection of `engine.settled`
 	 * until it ends. One that still waits for the scene to settle stops at the failure, with no
 	 * result.
 	 */
@@ -322,8 +322,8 @@ export interface SketchOptions {
 	/**
 	 * True when the sketch starts the calibration of a first run itself, with
 	 * `ctx.quality.calibrate()`. A game that opens with a menu sets it: the engine would otherwise
-	 * measure the menu, which is lighter than play. It has no effect on a page whose `presetCheck`
-	 * is not `first-run`. The default is false.
+	 * measure the menu, which is lighter than play. It has no effect on a page that fixes the
+	 * preset. The default is false.
 	 */
 	calibrateOnCall?: boolean;
 	/**

@@ -16,7 +16,6 @@ import {
 	memoryPreset,
 	type PresetRequest,
 	presetCapped,
-	presetCheckDefault,
 	TABLET_MIN_EDGE,
 	textureMemoryCap,
 	visitorPreset,
@@ -133,19 +132,6 @@ describe('antialiasChoice', () => {
 	it("keeps the page's own mode", () => {
 		for (const mode of ['none', 'fxaa', 'msaa'] as const)
 			expect(antialiasChoice('phone', 'webgpu', true, mode)).toBe(mode);
-	});
-});
-
-describe('presetCheckDefault', () => {
-	it('calibrates the first run on a phone and a tablet, and checks during play on a desktop', () => {
-		const phone = hints({ coarsePointer: true, screenMinEdge: 384 });
-		const tablet = hints({ coarsePointer: true, screenMinEdge: 820 });
-		// A laptop with a touch screen whose main pointer is fine stays a desktop.
-		const laptop = hints({ coarsePointer: false, screenMinEdge: 384 });
-		expect(presetCheckDefault(deviceKind(phone))).toBe('first-run');
-		expect(presetCheckDefault(deviceKind(tablet))).toBe('first-run');
-		expect(presetCheckDefault(deviceKind(laptop))).toBe('during-play');
-		expect(presetCheckDefault(deviceKind(hints()))).toBe('during-play');
 	});
 });
 

@@ -56,7 +56,7 @@ The engine docs page `guides/content-pages` has the full guide with code; this f
 
 ### Weak devices
 
-- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 or WebGPU's compatibility mode. Then `engine.capabilities.tier` is not `'webgpu'`. Judge it when the check starts: the preset check can lower the preset after the setup.
+- Treat a device as weak when it runs the scene's lightest level, such as the `low` preset, or draws with WebGL2 or WebGPU's compatibility mode. Then `engine.capabilities.tier` is not `'webgpu'`. Judge it once `engine.presetChecked` resolves: the calibration can change the preset after the setup.
 - On a weak device, the canvas waits for a speed check once `engine.settled` resolves. The sketch counts frames in `onUpdate` over about 4 seconds of the real clock (`performance.now()`). The sketch's step is capped at a quarter of a second, so a sum of steps overstates the rate. Under about 12 frames a second, the stills stay.
 - A `dt` of 0 marks a pause and starts the window again. A strong device shows the canvas without the check.
 - Run the check before the canvas shows. A check that starts after it can never stop a slow scene from showing.

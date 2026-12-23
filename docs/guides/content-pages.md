@@ -299,7 +299,7 @@ A weak device runs the scene's lightest level, such as the `low` preset, or draw
 let check: { frames: number; since: number } | null = null;
 page.onMessage((type) => {
   if (type !== 'check') return;
-  // Judged now, after the preset check, which can lower the preset after the setup.
+  // Judged now, after the calibration, which can change the preset after the setup.
   const weak = engine.capabilities.tier !== 'webgpu' || quality.preset === 'low';
   if (weak) check = { frames: 0, since: performance.now() };
   else page.post('fast');

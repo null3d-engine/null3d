@@ -2,11 +2,11 @@
 // with the engine's mode, its GPU path, the device hints of its capability report, and the crash
 // notes in localStorage once the first frame is on screen. ?option= passes createEngine's preset
 // option, and ?antialias= its anti-aliasing option. ?spheres=<n> starts the GPU-bound page's scene
-// with n spheres instead, without levels of detail, for the preset check to measure. ?budget= has
+// with n spheres instead, without levels of detail, for the calibration to measure. ?budget= has
 // the sketch set its own texture upload budget in bytes first. ?set= sends the sketch settings to
 // change, as JSON, and reports the change it hears of, or the error that refused it. ?wait=<ms>
 // waits that long after the first frame and reports the notes again. The page waits for the
-// preset check to end, and reports what the check had measured when createEngine resolved. It also
+// calibration to end, and reports what the check had measured when createEngine resolved. It also
 // reports a first run's calibration: each report of it, and whether the engine's card showed and is
 // gone. It reports the sketch's preset and settings twice: from the setup, and once the check has
 // ended. ?key= passes createEngine's storage key, ?pick= has the sketch change the preset as a
@@ -14,7 +14,7 @@
 // play, once the check at the start has ended. With ?calibrate=grown, the setup names work that
 // loads textures after the first frame, and the page reports what had happened when that work ended
 // and when the scene settled. With ?calibrate=never, that work never ends, and neither does the
-// preset check, so the page does not wait for it.
+// calibration, so the page does not wait for it.
 import {
 	createEngine,
 	type EngineOptions,
@@ -81,7 +81,7 @@ run('quality', async () => {
 			waiters.get(name)?.(data);
 		},
 	});
-	// What the preset check had measured when createEngine resolved: nothing yet, when the check
+	// What the calibration had measured when createEngine resolved: nothing yet, when the check
 	// measures during play.
 	const presetCheckAtStart = engine.mode.presetCheck;
 	await engine.firstFrame;

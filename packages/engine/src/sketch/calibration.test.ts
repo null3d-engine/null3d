@@ -87,6 +87,29 @@ test('the first preset that misses ends it, and the last one that held comes bac
 	expect(host.preset).toBe('low');
 });
 
+test('a desktop that misses High steps down to the first preset that holds, and stores it', async () => {
+	const down = await calibrate({ start: 'high', rates: { high: 30, medium: 45, low: 60 } });
+	expect(down.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(down.result).toMatchObject({ endedAt: 'low' });
+	expect(down.result?.unfinished).toBeUndefined();
+	expect(down.host.preset).toBe('low');
+	// Medium holds, so the steps stop there.
+	const medium = await calibrate({ start: 'high', rates: { high: 30, medium: 60 } });
+	expect(medium.measured).toEqual(['high', 'high', 'medium']);
+	expect(medium.result?.endedAt).toBe('medium');
+	// A step that gains too little is taken back: Low gains under a tenth on Medium.
+	const back = await calibrate({ start: 'high', rates: { high: 30, medium: 40, low: 42 } });
+	expect(back.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(back.result?.endedAt).toBe('medium');
+	expect(back.host.preset).toBe('medium');
+});
+
+test('a desktop that holds High stays there, and tries no Ultra', async () => {
+	const { result, measured } = await calibrate({ start: 'high' });
+	expect(measured).toEqual(['high']);
+	expect(result?.endedAt).toBe('high');
+});
+
 test('goes down one step when the first preset misses, and tries nothing above', async () => {
 	const { host, result, measured } = await calibrate({
 		start: 'medium',

@@ -281,7 +281,7 @@ export type WorkerReply =
 	| { type: 'sketch-error'; message: string }
 	/**
 	 * The quality preset and settings after a change, for the settings that the page applies, with
-	 * the preset check's result once it has run.
+	 * the calibration's result once it has run.
 	 */
 	| { type: 'quality'; update: QualityUpdate }
 	/** The sketch asked to show or hide the stats overlay, which the page draws. */
@@ -328,7 +328,7 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
-	/** The scene is built, without waiting for the preset check. */
+	/** The scene is built, without waiting for the calibration. */
 	| { type: 'built' }
 	| { type: 'settled' }
 	/** Work that the sketch named failed before the scene settled, for the reason in `detail`. */

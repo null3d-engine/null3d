@@ -321,7 +321,7 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
  * the first table, the sprite code with the first sprite batch, and the line code with the first
  * line batch. The code of a feature draw, and of the instance draw that a compute pass fills, loads
  * in the thread that runs the sketch with the first call that makes one.
- * The preset check loads after the first frame, in the thread that runs the sketch, so no download
+ * The calibration loads after the first frame, in the thread that runs the sketch, so no download
  * before the first frame counts it. The calibration of a first run loads in that thread too, and its
  * card on the page, where the page asks for one and the browser holds no result. The store of the
  * calibration's result, the report of its progress and the note of a running game load on the page

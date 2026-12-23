@@ -207,7 +207,7 @@ export const DRAWING_STEPS = [
 export type DrawingStep = (typeof DRAWING_STEPS)[number];
 
 /**
- * Float64 index of the epoch time, in ms, at which the latest preset check or calibration began to
+ * Float64 index of the epoch time, in ms, at which the latest calibration began to
  * measure, or 0 before the first. That is when its wait for the scene ends: once the scene has
  * settled, or once the wait's time limit passes. A calibration can end there for a scene that still
  * loads, and then measures nothing.
@@ -337,7 +337,7 @@ export function refreshRate(buffer: ArrayBufferLike): number {
 }
 
 /**
- * Records that a preset check or a calibration begins to measure, at the end of its wait for the
+ * Records that a calibration begins to measure, at the end of its wait for the
  * scene: once the scene has settled, or once the wait's time limit passes. A test page waits for
  * it, to act while the check measures.
  */
@@ -346,7 +346,7 @@ export function markCheckMeasures(buffer: ArrayBufferLike): void {
 		performance.timeOrigin + performance.now();
 }
 
-/** The epoch time at which the latest preset check or calibration began to measure, or 0 before. */
+/** The epoch time at which the latest calibration began to measure, or 0 before. */
 export function checkMeasuresAt(buffer: ArrayBufferLike): number {
 	return new Float64Array(buffer, 0, HEADER_WORDS / 2)[CHECK_MEASURES] as number;
 }

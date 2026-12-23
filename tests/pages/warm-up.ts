@@ -2,7 +2,7 @@
 // in the mode and on the GPU path that the switches ask for. It measures play, then asks the sketch
 // to add an object that needs a new pipeline, which the sketch warms up before it shows the object.
 // It reports what each measurement built, and whether the capture shows the new object. Load it
-// with `?check=fresh` and `?builds=fresh`, so the preset check measures this start and the first
+// with `?check=fresh` and `?builds=fresh`, so the calibration measures this start and the first
 // frame builds every pipeline itself: the plans and the image test do.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
@@ -23,10 +23,10 @@ run('warm-up', async () => {
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(error.code));
 	// Play starts once the first frame, which built the scene's pipelines, is on screen. The page
-	// measures once the preset check has chosen the preset that play keeps.
+	// measures once the calibration has chosen the preset that play keeps.
 	await engine.firstFrame;
 	await engine.presetChecked;
-	// The engine builds its remaining pipelines behind the first frame. A preset check's rounds
+	// The engine builds its remaining pipelines behind the first frame. A calibration's rounds
 	// would hide those builds, but the engine runs no check at Low, so wait for a measured window
 	// with no builds before the play measurement.
 	let settling = await engine.measure(SECONDS);

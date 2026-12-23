@@ -1,7 +1,7 @@
 ---
 id: guides/start-time
 title: A fast start
-summary: "Where a page's start goes, on a simulated phone link and on real phones; a budget model with the rates to plan it; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, residency groups and progressive first maps for the textures that the first view does not need or needs at less detail; reading a model's materials once; the preset check; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
+summary: "Where a page's start goes, on a simulated phone link and on real phones; a budget model with the rates to plan it; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, residency groups and progressive first maps for the textures that the first view does not need or needs at less detail; reading a model's materials once; the calibration of a first run; pipelines on phones; testing and measuring a start, with bench start and on an Android phone."
 ---
 
 # A fast start
@@ -20,7 +20,7 @@ flowchart LR
     during --> setup["The setup downloads<br/>and builds the first view"]
     core --> setup
     setup --> frame["The first frame<br/>builds its pipelines"]
-    frame --> later["Large models and the<br/>preset check during play"]
+    frame --> later["Large models, and the<br/>calibration of a first run"]
 ```
 
 </details>
@@ -88,7 +88,7 @@ The same demos ran on real phones, over a tunnel of about 100 ms for each round 
 | Galaxy Tab A9 Plus, Chrome | 11.3 s | 17.7 s | 39 s | 31 s |
 | iPhone 17, Safari | 8.9 s | 17.2 s | 20.4 s | 11.1 s |
 
-The phones start at Low and run no preset check. On the Galaxy Tab A9 Plus, the check runs during play for 12 to 38 seconds after the first frame, and settles on Low. There the creek demo lost its GPU in 2 of 6 loads. The iPhone 17's repeat visits drew their first frame in 0.4 to 3.1 seconds. The small demo's times follow the tunnel's speed, which differed between the two runs.
+On the Galaxy Tab A9 Plus, the creek demo lost its GPU in 2 of 6 loads. The iPhone 17's repeat visits drew their first frame in 0.4 to 3.1 seconds. The small demo's times follow the tunnel's speed, which differed between the two runs.
 
 </details>
 
@@ -358,11 +358,11 @@ A model that appears after the first frame draws once its pipelines are built, o
 
 The same holds for work that the first view does not need. Light maps that a scene can draw without, such as a sky's environment, need not be awaited: hand them over when they land. Make a map that only one mode of the page uses, such as a studio's room light, when that mode is first picked.
 
-## The preset check
+## The calibration
 
-When the engine picks the quality preset itself, it checks the preset on a first visit, and the check can lower the preset in front of the viewer. On a Galaxy Tab A9 Plus, a check during play ran 12 to 38 seconds after the first frame. A check before play held the loading screen 8 to 18 seconds after it. `presetCheck: 'before-play'` hides the change behind the loading screen, and `createEngine` waits for it ([The preset check](../concepts/quality-presets.md#the-preset-check)).
+When the engine picks the quality preset itself, a game's first run on a device calibrates it, for 6 seconds at most after the scene has settled. A scene that the setup loads itself is measured before play, so `createEngine` waits for it behind the loading screen ([The calibration](../concepts/quality-presets.md#the-calibration)). A later start runs the stored result, and adds no time.
 
-A page or a tool that measures steady play waits for `engine.presetChecked`, because the check can lower the preset inside the measured window.
+A page or a tool that measures steady play waits for `engine.presetChecked`, because the calibration can change the preset inside the measured window.
 
 ## Pipelines on phones
 
@@ -453,7 +453,7 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 | `load.coreMs` | From the start of `createEngine` until the core was downloaded and compiled |
 | `load.probeMs` | From the start of `createEngine` until the probe of the GPU paths finished |
 | `load.drawingStart` | When the thread that draws got its WebGPU adapter and device, its shader file, the core and its renderer, in milliseconds from the page's navigation |
-| `load.engineStartMs` | How long `createEngine` took, with the setup, and with the preset check before play |
+| `load.engineStartMs` | How long `createEngine` took, with the setup, and with a calibration before play |
 | `load.firstFrameMs` and `load.firstFrameDoneMs` | From the page's navigation until the first frame was submitted, and until the GPU finished it |
 | `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many distinct pipelines the GPU built up to and including the first frame |
 
@@ -514,7 +514,7 @@ The engine's repository times its own start with `bun run bench:startup`. It loa
 
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): compression, cache headers and the compiled core.
 - [Offline play](offline-play.md): the service worker that caches the game's files.
-- [Loading screens and warm-up](loading-screens.md): progress, warm-up and the preset check.
-- [Quality presets](../concepts/quality-presets.md#the-preset-check): the preset check's rules.
+- [Loading screens and warm-up](loading-screens.md): progress, warm-up and the calibration.
+- [Quality presets](../concepts/quality-presets.md#the-calibration): the calibration's rules.
 - [Phones and tablets](phones.md): networks and repeat visits.
 - [Network use](../getting-started/network-use.md): what the engine downloads, and when.

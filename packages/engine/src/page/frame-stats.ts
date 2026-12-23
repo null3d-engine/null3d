@@ -434,7 +434,7 @@ export interface LoadFigures {
 	drawingStart: DrawingStart;
 	/**
 	 * The quality preset in force when the first frame was drawn: the one the engine starts with.
-	 * It can differ from the preset the page ends on, because the engine's own preset check may
+	 * It can differ from the preset the page ends on, because the engine's own calibration may
 	 * step down afterwards, and the frame's pipelines are the ones its own preset builds.
 	 */
 	firstFramePreset: string;

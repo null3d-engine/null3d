@@ -16,7 +16,7 @@
 
 import { type PresetCheck, slowDisplay } from '../quality/check';
 import { presetIndex, type QualityPreset } from '../quality/presets';
-import { isCheck } from './check-store';
+import { isCheck } from './preset-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.calibration:';
