@@ -121,8 +121,6 @@ const UNPACK_ALIGNMENT = 16;
 /**
  * Features whose builds vary in every material bit, tens of programs for each device. A scene's
  * materials draw with a few of them, so a preload compiles none, and `scene.warmUp()` builds those.
- * The fade between levels of detail is one: the fade buckets of a scene's meshes name the builds
- * that it draws, and a calibration's frames that build a preset ahead make them before its switch.
  */
 const WARM_UP_FEATURES: ReadonlySet<string> = new Set(['skinning', 'morph']);
 /**

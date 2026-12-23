@@ -7335,22 +7335,6 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
     })
 }
 
-/// Builds the query trees of the meshes made since the last query, on the job workers, when the
-/// scene has queried before; else does nothing. The calibration calls it in its frames, so that
-/// no query of its trial pays for the trees of meshes that arrived before.
-#[wasm_bindgen(js_name = buildQueryTrees)]
-pub fn build_query_trees() -> u32 {
-    let Some(jobs) = JOBS.get() else {
-        return 0;
-    };
-    with_engine(
-        |e| match e.queries.build_new_mesh_trees(e.renderer.settings(), jobs) {
-            Ok(()) => 0,
-            Err(error) => core_failure(error),
-        },
-    )
-}
-
 /// Casts the first `count` rays of the ray array on the job workers.
 #[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {

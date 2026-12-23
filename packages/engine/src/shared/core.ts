@@ -360,11 +360,6 @@ export interface CoreGlue extends CoreErrors {
 	/** Casts the first `count` rays of the ray array on the job workers; returns the hit count. */
 	raycastBatch(count: number, layers: number): number;
 	/**
-	 * Builds the query trees of the meshes made since the last query, when the scene has queried
-	 * before, so that the next query does not pay for them.
-	 */
-	buildQueryTrees(): number;
-	/**
 	 * Finds the objects with a triangle in the input's sphere or box (`QUERY_SPHERE` or
 	 * `QUERY_BOX`); returns their count, or `QUERY_FAILED`.
 	 */
@@ -1621,7 +1616,6 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'reserveRays',
 	'raycast',
 	'raycastBatch',
-	'buildQueryTrees',
 	'overlap',
 	'requestPick',
 	'pickWaiting',

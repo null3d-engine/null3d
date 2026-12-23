@@ -195,8 +195,6 @@ pub struct SceneQueries {
     batch: Vec<Option<QueryHit>>,
     /// True while a query tests both faces of every triangle, whatever its material says.
     all_faces: bool,
-    /// True once a sync has run: the scene queries.
-    synced: bool,
 }
 
 #[inline(always)]
@@ -535,20 +533,6 @@ impl SceneQueries {
         &mut self,
         meshes: &M,
         jobs: &JobSystem,
-    ) -> Result<(), CoreError> {
-        if !self.synced {
-            return Ok(());
-        }
-        self.build_mesh_trees(meshes, jobs, false)
-    }
-
-    /// Builds the trees of the meshes that have none: the new ones, and with `taken` those of
-    /// removed or changed meshes whose ids new meshes took.
-    fn build_mesh_trees<M: QueryMeshes>(
-        &mut self,
-        meshes: &M,
-        jobs: &JobSystem,
-        taken: bool,
     ) -> Result<(), CoreError> {
         let first = self.trees.len() as u32;
         let count = meshes.count().max(first);
