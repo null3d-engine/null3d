@@ -121,6 +121,11 @@ const UNPACK_ALIGNMENT = 16;
  * materials draw with a few of them, so a preload compiles none, and `scene.warmUp()` builds those.
  */
 const WARM_UP_FEATURES: ReadonlySet<string> = new Set(['skinning', 'morph']);
+/**
+ * The most builds of one shader of the scene's objects that a preload compiles. A shader with more
+ * has a build for each mix of a material's features, and a scene draws with a few of them.
+ */
+const PRECOMPILED_BUILDS = 2;
 
 /** Where drawing into the canvas goes during a capture: an offscreen stand-in of the same size. */
 export interface CanvasTarget {
@@ -986,8 +991,11 @@ export class WebGL2Backend {
 	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
 	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
 	 * They compile in the background where the browser can, and the first frame waits for them.
-	 * Skinning's and morph targets' builds vary in every material bit, and a scene's materials draw
-	 * with a few of them, so `scene.warmUp()` builds those, as for any material.
+	 *
+	 * A shader of the scene's objects that has a build for each mix of a material's features stays
+	 * uncompiled: a scene draws with a few of its builds, and the first frame would wait for all of
+	 * them. The frame that first draws one starts it, or `scene.warmUp()` before that, as for any
+	 * material. Skinning's and morph targets' files hold such builds for the most part.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -995,9 +1003,11 @@ export class WebGL2Backend {
 		for (const [name, builds] of Object.entries(module)) {
 			const variants = held?.[name];
 			if (!variants) continue;
+			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
 				if (template?.shader !== variants) return;
-				for (const build of Object.values(builds as ShaderVariants))
+				if (template.meshPrepass && list.length > PRECOMPILED_BUILDS) return;
+				for (const build of list)
 					if (build.glsl?.[template.pipeline]) this.programOf(id, build.permutation, true);
 			});
 		}

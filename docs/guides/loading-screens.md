@@ -689,7 +689,7 @@ The listed files download beside the engine's own shaders, so the start waits on
 <details>
 <summary>Technical details: what a preload list builds before the first frame</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU only the shaders of passes, such as bloom's, compile ahead. A new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
+Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. Full-screen passes, such as bloom's, compile ahead on both GPU paths. On WebGL2, sprites and lines compile ahead too, so the first ones draw at once. Other objects wait for their pipelines, and can take a few frames to appear. A feature such as `row_values`, `bump` or `skinning` has a shader for each mix of a material's features. The engine cannot tell which ones the scene needs until its objects exist, and compiling them all would hold up the first frame.
 
 </details>
 
