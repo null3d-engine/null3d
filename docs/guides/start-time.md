@@ -33,7 +33,7 @@ Budget the start first, so the plan names its largest term ([Budget a start](#bu
 4. [Keep the early core script](#keep-the-early-core-script), and create the engine as soon as the page can.
 5. [Start the first view's downloads at the top of the setup](#start-the-first-views-downloads-at-the-top-of-the-setup).
 6. [Draw the first frame before the large models](#draw-the-first-frame-before-the-large-models).
-7. [Keep the first view's pipelines few](#pipelines-on-phones).
+7. [Keep the first view's pipelines few](#pipelines-on-phones), and [leave out lighting that the scene never uses](#leave-out-lighting-that-the-scene-never-uses).
 8. [Start an offline cache only after the first frame](#cache-for-offline-play-after-the-first-frame).
 9. [Test a production build](#test-a-production-build), and [measure the start](#measure-a-start).
 
@@ -415,6 +415,14 @@ const engine = await createEngine({
 - A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build draws without that light and gives no error.
 - The list holds for the engine's whole life. Name only what no part of the app turns on later.
 - The option works on WebGPU, and does nothing on WebGL2.
+
+The engine's first-visit test scene has 10 custom materials in its first view. With all four kinds left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
+
+| Phone and visit | Whole lighting | Left out |
+| --- | --- | --- |
+| iPhone 17 Pro Max, Safari, first visit | 8.7 s | 7.0 s |
+| Pixel 9, Chrome, first visit | 2.1 s | 1.5 s |
+| Pixel 9, Chrome, repeat visit | 1.4 s | 0.7 s |
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>

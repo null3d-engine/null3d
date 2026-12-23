@@ -1,6 +1,6 @@
 # D-500: A phone's first visit waits less for its shaders
 
-Status: decided and built in part. Open: the phone runs of the left-out lighting on Android, of the single core download, of the warm-up order, and of a new release on Android and WebGL2.
+Status: decided and built in part. Open: the phone runs of the single core download, of the warm-up order, and of a new release on Android and WebGL2.
 
 Summary: A production site on 0.3.5 waited 12 s on an iPhone 17 Pro Max and 23 to 24 s on an iPhone 13 between its setup's end and its first frame, on a first visit. A test scene of the same kind showed the causes on an iPhone 13. The engine compiled 91 WebGL2 programs where the scene drew with 31, and one question about a finished compile held the page for 17 s. With both fixed, the wait fell from 20 to 21 s to 8 to 9 s, and the page stays free meanwhile.
 
@@ -77,6 +77,13 @@ A `const` that is false, a pipeline constant that turns a branch off, and removi
 | 6 | 8.44 s | |
 
 The mean falls from 8.73 to 7.00 s, by 20%. The first frame came 9.4 to 10.5 s after the navigation, so the target of 8 s is not met on this scene. Each lit material still costs about 0.35 to 0.55 s, so a scene reaches 8 s with fewer materials.
+
+The same option on a Pixel 9 in Chrome 152, with WebGPU and workers. Each session is a phone that had not opened the page, and the shaders were not changed between visits:
+
+| Visit | Whole lighting | `leaveOut` with all four kinds |
+| --- | --- | --- |
+| First | 2.03, 2.06, 2.21 s | 1.48, 1.42, 1.50 s |
+| Repeat | 1.28, 1.43 s | 0.68, 0.80 s |
 
 **The first draw.** Between the last lit material and the end of the first frame, 1.6 to 1.9 s pass with whole shaders, and 0.9 to 1.1 s with the lighting left out. The draw path is not the cause. The engine's probe already picks direct draws on this phone, and runs 5 and 6 forced them on. With indirect draws forced on, the wait was 9.22 s on a phone of the same speed.
 

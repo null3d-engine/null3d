@@ -87,7 +87,8 @@ it. The docs pages are in `node_modules/@null3d/engine/docs/`.
 2. Create the first view's materials, and one mesh for each, before the setup's long work
    (`guides/loading-screens`).
 3. Keep the first view's custom materials few. Merge those that differ only in values
-   (`guides/custom-shaders`).
+   (`guides/custom-shaders`). Name the kinds of lighting that no part of the app uses in
+   `createEngine`'s `leaveOut` option (`guides/start-time`).
 4. Keep a loading stage after the setup's last one, and hide the loader at `engine.firstFrame`. The
    wait for pipelines comes between the two (`guides/loading-screens`).
 5. After you deploy, compare the core's download with its best size:

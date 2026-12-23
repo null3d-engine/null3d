@@ -101,6 +101,8 @@ This phase is where most of the speed comes from. Measure before and after it.
 
 Compare parity images for every camera view on WebGPU and on WebGL2 (`?gpu=webgl2`). Compare performance with the baseline on the same device and browser. Compare the start with its baseline on the same phones, first and repeat visits apart. Test on phones if the original targets them. Details: `references/verification.md`.
 
+If phones open the port, name the kinds of lighting that the original never uses in `createEngine`'s `leaveOut`. WebGPU phones then compile less before the first frame (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`).
+
 ### Phase 7: Report
 
 Write `PORTING-REPORT.md` with the template in `references/verification.md`. It says what was ported, the parity results per view, and performance before and after. It also says what changed visually and why, and lists every feature left out with its workaround.
