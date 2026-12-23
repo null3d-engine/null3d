@@ -337,6 +337,9 @@ export function createPlants(
 			// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
 			// They write the depth of their solid part, so the lit fog stops at the leaf. They draw every
 			// card, so the ground cover keeps no card levels; the trees keep theirs.
+			// The conifer's needles are cut instead: their soft edges would cover its rim's whole width,
+			// and each would show the bright cloud where more needles stand behind it.
+			const needled = kind === 'rim-conifer';
 			parts.forEach((part, k) => {
 				stand(
 					part,
@@ -344,9 +347,9 @@ export function createPlants(
 					swayingPart(
 						sway,
 						part,
-						kind === 'rim-conifer' ? SWAY.shrubNeedles : SWAY.plant,
+						needled ? SWAY.shrubNeedles : SWAY.plant,
 						k > 0,
-						k > 0 && 'depth',
+						k > 0 && !needled && 'depth',
 					),
 				);
 			});

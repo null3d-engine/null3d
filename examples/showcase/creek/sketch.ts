@@ -69,6 +69,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { createCloseLens } from './lens';
 import {
 	createLanternFire,
 	createMoodSkies,
@@ -163,6 +164,8 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 };
 
 const { smoothstep } = math;
+/** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
+const SHARPEN = 0.3;
 const params = new URL(import.meta.url).searchParams;
 
 /** The effects that the Creek's HUD offers, which its controls answer. */
@@ -571,6 +574,8 @@ export default defineSketch(async (ctx) => {
 						drop: FALL.drop,
 						spread: FALL.spread,
 						apron: FALL.apron,
+						// Fine enough that the water turns over the lip as a curve.
+						mesh: { across: 48, down: 64 },
 						// The cloud draws before the falls, so each fall fades out into it below the cloud's
 						// tops, and its water bursts into mist over the drop above them.
 						fadeBelow: CLOUD_TOP,
@@ -749,6 +754,8 @@ export default defineSketch(async (ctx) => {
 	});
 	// The camera stands at the route's opening pose now, so the shadows reach as far as it needs.
 	controls.fitShadows();
+	post.set({ sharpen: SHARPEN });
+	const closeLens = createCloseLens(ctx, target, WATER);
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
 	const crawl = watchCrawl(ctx, () => page.post('too-heavy', {}));
@@ -799,6 +806,8 @@ export default defineSketch(async (ctx) => {
 				underAir[c] = (stage.airColor[c] as number) + (DEEP_LIGHT[c] as number);
 			underwater?.update(underAir, caustics);
 			const lens = controls.lens();
+			camera.getPosition(here);
+			closeLens(here, lens === null && film.mode === 'auto');
 			if (lens) post.set(lens);
 			water?.update();
 		},
