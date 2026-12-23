@@ -344,7 +344,7 @@ flowchart LR
     spray --> fall
 ```
 
-`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
+`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. It turns over the lip as a curve of clear water. The curve stands up to 26 cm out from a square edge, whatever the width: about 5% of the width of a fall 5 m wide, and half the width of a fall 0.5 m wide. Over its first meters the water draws in by default to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. The `narrow` option changes that. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
 
 The sheet's material moves each streak with the water from the sketch's time alone, so the fall costs the CPU nothing in a frame. Spray froths at the lip, and a plume of mist rises at its foot.
 
