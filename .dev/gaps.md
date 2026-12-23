@@ -33,7 +33,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.
 - The canvas is 8-bit sRGB, with no Display P3 or HDR display output. docs/concepts/color-management.md. No workaround.
 - Layered clouds: no light shafts through their gaps, no shadow on the ground or on objects, and no shade that a tower casts on a layer beside it. The history finds each pixel's last value by direction alone, so a camera that flies through a layer smears it for a few frames. The march runs at the full render size, and the sky's environment map draws each layer as a plane. A still camera whose clouds drift costs about the turning figure, because the kept pixels pay the layered shader's cost. docs/api/environment.md. No workaround.
-- Terrain layers take color maps only, up to four layers, and no object's foot blends into the ground. docs/api/terrain.md. No workaround.
+- Terrain takes up to four layers, and no object's foot blends into the ground. docs/api/terrain.md. No workaround.
 - Decals cannot change one property alone, such as roughness. docs/api/scene.md. No workaround.
 - Light probe grid: one grid for each scene. `bakeProbes` counts no sun and no lamps, so bounce light does not follow the sun. docs/api/environment.md. A grid baked in another tool can hold the sun of one hour.
 - Fog: one color and one height layer. Volumetric fog has no local volumes and no light from the probe grid. docs/api/environment.md. The physical sky's aerial perspective colors far land by direction.
