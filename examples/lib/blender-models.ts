@@ -158,6 +158,11 @@ export interface SwayLook {
 	readonly spring?: number;
 	/** True scales the bend by each copy's own size, so a large tree bends farther than a small one. */
 	readonly perSize?: boolean;
+	/** The light that passes through the part's leaves from behind: its share and its linear color. */
+	readonly translucency?: {
+		readonly share: number;
+		readonly color: readonly [number, number, number];
+	};
 }
 
 /**
@@ -170,7 +175,7 @@ export function swayingPart(
 	part: Part,
 	look: SwayLook,
 	cutout: boolean,
-	blended = false,
+	blended: boolean | 'depth' = false,
 ): Material {
 	return sway.material({
 		...(part.maps.map && { map: part.maps.map }),
@@ -178,7 +183,7 @@ export function swayingPart(
 		// The scripts pack the occlusion with the metalness and roughness, in one texture.
 		...(part.maps.metalnessRoughnessMap && { ormMap: part.maps.metalnessRoughnessMap }),
 		...(cutout && { cutout: true }),
-		...(cutout && blended && { blended: true }),
+		...(cutout && blended && { blended }),
 		weight: 'uv1',
 		...look,
 		// The file's own node scale is part of each copy's scale, so perSize divides it out and
