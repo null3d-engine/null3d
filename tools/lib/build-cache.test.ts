@@ -401,21 +401,27 @@ rm -rf '${lock}'`;
 		scaledBudget(120_000),
 	);
 
-	it('stops waiting for a holder at normal priority that makes no progress, and leaves it running', async () => {
-		const folder = mkdtempSync(join(tmpdir(), 'null3d-lock-'));
-		const lock = join(folder, 'build.lock');
-		const holder = await heldBySleeper(lock, ['sleep', '30']);
-		try {
-			expect(() => acquireLock(lock, { watch: QUICK_WATCH })).toThrow(
-				`stopped waiting for the lock at ${lock}: its holder, pid ${holder.pid}`,
-			);
-			expect(holder.exitCode).toBeNull();
-			expect(readFileSync(join(lock, 'pid'), 'utf8')).toBe(String(holder.pid));
-		} finally {
-			holder.kill();
-			rmSync(folder, { recursive: true, force: true });
-		}
-	});
+	// The holder inherits this process's priority, and macOS lets no process at background priority
+	// start a child above it, or lift one out of it. A run at background priority, such as one that
+	// the job queue lowers while a timing run measures, cannot start the holder, so it skips the test.
+	it.skipIf(processPriority() === BACKGROUND_PRIORITY)(
+		'stops waiting for a holder at normal priority that makes no progress, and leaves it running',
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), 'null3d-lock-'));
+			const lock = join(folder, 'build.lock');
+			const holder = await heldBySleeper(lock, ['sleep', '30']);
+			try {
+				expect(() => acquireLock(lock, { watch: QUICK_WATCH })).toThrow(
+					`stopped waiting for the lock at ${lock}: its holder, pid ${holder.pid}`,
+				);
+				expect(holder.exitCode).toBeNull();
+				expect(readFileSync(join(lock, 'pid'), 'utf8')).toBe(String(holder.pid));
+			} finally {
+				holder.kill();
+				rmSync(folder, { recursive: true, force: true });
+			}
+		},
+	);
 
 	// A process at background priority that only sleeps needs no processor time, so this test holds
 	// at any load, unlike the ones that wait for such a process to print.
