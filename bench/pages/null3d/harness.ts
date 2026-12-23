@@ -8,7 +8,8 @@
 // base64, so people can see what the device drew at full speed. The engine's own switches, such
 // as `?gpu=webgpu`, `?latency=low` or `?preset=low`, pick the GPU path, the thread mode and the
 // quality preset. `?governor=on` and `?governor=off` set the quality governor in a scene that leaves
-// it to the engine.
+// it to the engine. `?stored-preset=low` starts from a stored calibration result at Low, under a key
+// of the page's own, and the published figures then say whether play marked lasting headroom.
 import { createEngine, type Engine, type EngineOptions, type SecondRates } from '@null3d/engine';
 import { timedRun } from '../../../packages/cli/src/protocol.js';
 import {
@@ -232,6 +233,11 @@ export function runNull3dPage(
 		// `?maxPixelRatio=` caps the pixel ratio. Without it, a page that fills the window leaves the
 		// cap to the quality preset, and a page of the protocol's size draws at its pixel ratio.
 		const maxPixelRatio = options.maxPixelRatio ?? (filled ? undefined : CANVAS.pixelRatio);
+		// `?stored-preset=` starts from a stored calibration result at that preset, as a later visit
+		// does, under a key of the page's own, so play can show lasting headroom.
+		const storedPreset = params.get('stored-preset');
+		const storageKey = storedPreset === null ? undefined : `bench-stored-${sceneName}`;
+		if (storageKey !== undefined && storedPreset !== null) storeResult(storageKey, storedPreset);
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,
@@ -244,6 +250,7 @@ export function runNull3dPage(
 			...engineOptionsOf(options),
 			...(params.has('tileShadows') && { pointLightShadows: true, shadowTiles: 24 }),
 			hold: options.hold ?? undefined,
+			...(storageKey !== undefined && { storageKey }),
 		});
 		bindLabels(engine, Number(params.get('labels') ?? 0));
 		const whole = pageOptions.started?.(engine);
@@ -323,12 +330,36 @@ export function runNull3dPage(
 				...(trace && { trace }),
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
+				...(storageKey !== undefined && { headroom: headroomMarked(storageKey) }),
 				userAgent: navigator.userAgent,
 			};
 		} finally {
 			await engine.destroy();
 		}
 	});
+}
+
+/** The localStorage key of the engine's calibration for the game `gameKey`. */
+const calibrationKey = (gameKey: string): string => `null3d.calibration:${gameKey}`;
+
+/**
+ * Stores a calibration result that ended at `preset` for the game `gameKey`: kept now, run by no
+ * start yet, with one round that held its target.
+ */
+function storeResult(gameKey: string, preset: string): void {
+	const round = { preset, presentedFps: 60, completedFps: 60 };
+	const check = { from: preset, endedAt: preset, targetFps: 60, rounds: [round] };
+	const stored = { check, ended: true, loads: 0, since: Date.now(), starts: 0 };
+	localStorage.setItem(calibrationKey(gameKey), JSON.stringify(stored));
+}
+
+/** True once play marked lasting headroom in the stored calibration of the game `gameKey`. */
+function headroomMarked(gameKey: string): boolean {
+	try {
+		return JSON.parse(localStorage.getItem(calibrationKey(gameKey)) ?? '{}').room === true;
+	} catch {
+		return false;
+	}
 }
 
 /**

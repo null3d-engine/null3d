@@ -463,6 +463,11 @@ export interface BenchSwitches {
 	 * page's row of the summary.
 	 */
 	variant?: string;
+	/**
+	 * True starts a null3D page from a stored calibration result at Low, and its figures say whether
+	 * play marked lasting headroom.
+	 */
+	headroom?: true;
 }
 
 /** The reflection pass's sizes that S1's `reflection` switch takes. */
@@ -476,7 +481,7 @@ export type ReflectionSize = 'quarter' | 'half' | 'full';
 export function benchItem(
 	id: string,
 	page: BenchPageKind,
-	{ seconds, n, jobs, capture, reflection, variant }: BenchSwitches = {},
+	{ seconds, n, jobs, capture, reflection, variant, headroom }: BenchSwitches = {},
 	scene: BenchScene = 's1',
 ): PlanItem<Check> {
 	const switches = [
@@ -484,6 +489,7 @@ export function benchItem(
 			value === undefined ? [] : [`${name}=${value}`],
 		),
 		...(capture ? ['capture'] : []),
+		...(headroom ? ['stored-preset=low'] : []),
 		...(variant ? [variant] : []),
 	];
 	const tier = gpuApiOfPage(page);
@@ -2755,6 +2761,12 @@ const PLAIN_SECONDS = 5;
 const NEAR_LINE_FPS = 9;
 
 /**
+ * The warm-up and the measured seconds of the phone town's run from a stored result: 40 s of play,
+ * past the 30 s of lasting headroom that marks a result.
+ */
+const HEADROOM_SECONDS = 20;
+
+/**
  * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
  * page's production build, with fresh shaders and a fresh calibration, as a first visit is. It reports
  * the first frame, when the calibration began and ended, each switch and the preset that it chose, on
@@ -2762,7 +2774,10 @@ const NEAR_LINE_FPS = 9;
  * the scene settled. Low and Medium fixed by the address, with the governor off, give the plain rates
  * that the calibration's rounds should match. Loads on core WebGPU with a target near the pass line
  * of a phone's presets show whether its rounds tell them apart, which the runner selects by name for
- * that phone. The capabilities page comes first, so a device without core WebGPU skips that path.
+ * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 40 s of play,
+ * which reports whether play marked lasting headroom, and at Medium with the governor off, whose rate
+ * says whether a mark was due. The capabilities page comes first, so a device without core WebGPU
+ * skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
@@ -2827,6 +2842,20 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 				),
 			),
 		),
+		...(['null3d-webgpu', 'null3d-webgl2'] as const).flatMap((page) => [
+			benchItem(
+				`calibration-headroom-s4-${page}`,
+				page,
+				{ seconds: HEADROOM_SECONDS, headroom: true },
+				's4',
+			),
+			benchItem(
+				`calibration-headroom-s4-medium-${page}`,
+				page,
+				{ seconds: PLAIN_SECONDS, variant: 'preset=medium&governor=off' },
+				's4',
+			),
+		]),
 	];
 }
 

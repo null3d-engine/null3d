@@ -139,7 +139,7 @@ From these parts follows how long a settled scene calibrates, with the time of a
 
 The reading of the display, 1.2 s at most where the setup was too short for it, counts too.
 
-These runs measured Creek on an Apple M3 Max in Chrome 156, at the head of this change. Each run was a first run with fresh shaders, and the job queue held the machine quiet. Two WebGPU loads at the large canvas before and after each group showed the GPU in its fast clock state:
+These runs measured Creek on an Apple M3 Max in Chrome 156, at the head of this change. Each run was a first run with fresh shaders, and the job queue held the machine quiet. Two WebGPU loads at the large canvas before and after each group read the GPU's clock state. The large-canvas rows ran in its fast state. The other rows read the same in its fast and middle states:
 
 | Canvas | GPU path | Runs | Preset | Time used of 6 s | Rounds |
 | --- | --- | --- | --- | --- | --- |
