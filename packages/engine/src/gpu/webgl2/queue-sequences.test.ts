@@ -1,14 +1,23 @@
-// Seeded random sequences over the real WebGL2 backend without background compiles, the frame
-// replay and the frame loop: load-only and drawn frames, new programs of objects and of passes,
-// hidden objects that show later, holds, captures, frames that stop as in a hidden tab, slow
-// phones, and lost contexts. After each step the test checks three properties of the compile
-// queue:
+// Seeded random sequences over the engine's own WebGL2 renderer on a context without background
+// compiles, with its frame replay, its capture and the frame loop's presenter. A sequence mixes
+// load-only and drawn frames; new programs of objects, of mask pipelines and of passes, created at
+// a list's front or among its other commands; objects whose shader file comes late; hidden objects
+// that show later; a stored list of pipelines from the last visit; holds; captures; warm-ups; a
+// resting view; frames that stop, as in a hidden tab; slow phones; replays that take time; and
+// contexts lost between frames or while a frame waits. The context's compiles run in order, as in
+// Chrome's GPU process, so a query waits for every link before it.
 //
-// 1. Progress: a frame that waits draws within a bounded number of asks, and a capture's wait ends
-//    within a bounded number of polls.
-// 2. In play, the queue compiles at most one slow program before any drawn frame.
-// 3. No frame skips a draw before a frame drawn with every pipeline built has been published, and
-//    no frame skips one while the frames wait for builds.
+// After each step the test checks these properties of the compile queue:
+//
+// 1. Progress: a frame that waits draws within a bounded number of asks, a capture's wait ends
+//    within a bounded number of polls, a warm-up ends within a bounded number of frames, and at the
+//    end every pipeline builds.
+// 2. In play, the queue compiles at most one slow program of the scene's objects from the end of
+//    one frame to the end of the next, the frame's replay and every read after it included.
+// 3. No frame skips a draw before a frame drawn with every pipeline built has been published, nor
+//    while the frames wait for builds; no pass draw ever skips; and a capture skips no draw.
+// 4. No program of the scene's objects compiles unless a list created a pipeline that draws with
+//    it, as a mask pipeline's program or a plain one.
 //
 // A failure names its seed and the events up to it. NULL3D_QUEUE_SEEDS sets how many seeds run,
 // NULL3D_QUEUE_SEED runs one, and NULL3D_QUEUE_PROBLEMS sets how many failures it lists.
@@ -17,21 +26,49 @@ import * as G from '../../generated/gpu';
 import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
 import { Presenter } from '../../render/loop';
 import type { Renderer } from '../../render/renderer';
-import { FrameReplay, recordCounts } from '../../render/scene-renderer';
+import { FrameReplay } from '../../render/scene-renderer';
+import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
-import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
-import { WebGL2Backend } from './backend';
+import { type CustomShader, ImageTable } from '../../shared/images';
+import { createMetricsBuffer } from '../../shared/metrics';
+import { DeviceShaderSet } from '../device-shaders';
+import type { WebGL2Backend } from './backend';
 
 /** How long a slow and a quick compile take, in ms, as on a Mali phone. */
 const SLOW_MS = 400;
 const QUICK_MS = 2;
-/** The asks of a waiting frame, and the polls of a capture, that a wait may take at most. */
+/** The asks of a waiting frame, the polls of a capture and the frames of a warm-up, at most. */
 const ASK_LIMIT = 400;
-const POLL_LIMIT = 400;
-/** The templates of the scene's objects and of passes that a sequence draws with. */
-const OBJECT_TEMPLATES = 24;
-const PASS_TEMPLATES = 4;
+const POLL_LIMIT = 2000;
+const WARM_LIMIT = 300;
+/** The frames that the end of a sequence draws, at most, for every pipeline to build. */
+const DRAIN_LIMIT = 300;
+/** How often a capture polls, in ms, as the frame replay does. */
+const CAPTURE_POLL_MS = 4;
+/** The latest time after a sequence's start that a late shader file arrives, in ms. */
+const LATE_ARRIVAL_MS = 4000;
 const EVENTS = 40;
+/** A draw's vertex count is this plus its pipeline's id, so the context knows what drew. */
+const DRAW_BASE = 1000;
+
+/** The templates by kind: objects, objects drawn as masks, passes, and objects whose file comes late. */
+const OBJECTS = 16;
+const MASKS = 4;
+const PASSES = 4;
+const LATES = 4;
+const FIRST = G.TEMPLATE_CUSTOM_FIRST;
+const MASK_FIRST = FIRST + OBJECTS;
+const PASS_FIRST = MASK_FIRST + MASKS;
+const LATE_FIRST = PASS_FIRST + PASSES;
+const TEMPLATES = LATE_FIRST + LATES;
+type Kind = 'object' | 'mask' | 'pass' | 'late';
+
+function kindOf(template: number): Kind {
+	if (template < MASK_FIRST) return 'object';
+	if (template < PASS_FIRST) return 'mask';
+	if (template < LATE_FIRST) return 'pass';
+	return 'late';
+}
 
 /** A small seeded random source (mulberry32). */
 function random(seed: number): () => number {
@@ -45,15 +82,36 @@ function random(seed: number): () => number {
 	};
 }
 
-const stage = { source: '', uniformBlocks: [], textures: [] };
-const shader: ShaderVariants = {
-	table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
-};
+/**
+ * A template's shader, whose sources name the template, and the mask build's sources the mask
+ * too, so the context knows which program each link is.
+ */
+function shaderOf(template: number): CustomShader {
+	const stage = (name: string) => ({ source: `// ${name}`, uniformBlocks: [], textures: [] });
+	const program = (name: string) => ({ vertex: stage(name), fragment: stage(name) });
+	const variants = {
+		table: {
+			permutation: 0,
+			wgsl: null,
+			glsl: { main: program(`T${template}`), mask: program(`T${template} mask`) },
+		},
+	} as unknown as ShaderVariants;
+	const shader = { variants, locations: [], textures: 0 };
+	return kindOf(template) === 'pass' ? { ...shader, kind: 'effect' } : shader;
+}
 
 interface Pipe {
 	template: number;
-	object: boolean;
+	kind: Kind;
 	shown: boolean;
+	/** True when its list creates it among other commands, not at the list's front. */
+	among: boolean;
+}
+
+/** The operands of a pipeline's create command, its id first. */
+function createOperands(id: number, template: number, mask: boolean): number[] {
+	const color = mask ? G.FORMAT_R8_UNORM : G.FORMAT_RGBA16_FLOAT;
+	return [id, template, 0, color, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
 }
 
 /** One sequence; returns a problem, or undefined when every property held. */
@@ -61,33 +119,75 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 	const next = random(seed);
 	const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
 	const log: string[] = [];
+	let problem: string | undefined;
+	const fail = (what: string) => {
+		problem ??= `seed ${seed}: ${what}\n  events: ${log.join(', ')}`;
+	};
 	let now = 1000;
-	/** True while a frame replays, so the compiles that it makes count apart from the queue's. */
-	let replaying = false;
-	let stepCompiles = 0;
-	/** The compile time of each program, by its GL object. */
-	const slowness = new Map<object, number>();
-	const linked: object[] = [];
-	const answer = (name: string, args: unknown[]) => {
-		if (name === 'createProgram') {
-			const program = {};
-			slowness.set(program, next() < 0.7 ? SLOW_MS : QUICK_MS);
-			return program;
+
+	// The engine's timers run on the test's clock.
+	let timerId = 0;
+	const timers = new Map<number, { at: number; run: () => void }>();
+	const runTimers = () => {
+		for (;;) {
+			let first: [number, { at: number; run: () => void }] | undefined;
+			for (const entry of timers) if (!first || entry[1].at < first[1].at) first = entry;
+			if (!first || first[1].at > now) return;
+			timers.delete(first[0]);
+			first[1].run();
 		}
-		if (name === 'linkProgram') linked.push(args[0] as object);
-		if (name === 'getProgramParameter') {
-			const program = args[0] as object;
-			const at = linked.indexOf(program);
-			if (at >= 0) {
-				// A status query waits for the program's compile, once.
-				linked.splice(at, 1);
-				const ms = slowness.get(program) ?? QUICK_MS;
-				now += ms;
-				if (!replaying && ms === SLOW_MS) stepCompiles++;
+	};
+
+	// Late shader files arrive at times of their own.
+	const images = new ImageTable();
+	const arrivals = new Map<number, number>();
+	for (let t = LATE_FIRST; t < TEMPLATES; t++) arrivals.set(t, now + next() * LATE_ARRIVAL_MS);
+	const arrive = (all = false) => {
+		for (const [template, at] of arrivals)
+			if (all || at <= now) {
+				arrivals.delete(template);
+				images.setShader(template, shaderOf(template));
 			}
-			return true;
+	};
+	for (let t = FIRST; t < LATE_FIRST; t++) images.setShader(t, shaderOf(t));
+	const advance = (ms: number) => {
+		now += ms;
+		arrive();
+		runTimers();
+	};
+
+	// The pipelines by id, and the keys of the programs that the lists' pipelines draw with.
+	const pipes = new Map<number, Pipe>();
+	const listed = new Set<string>();
+	/** True while a frame or a capture replays, and while a capture replays. */
+	let replaying = false;
+	let capturing = false;
+	/** The slow compiles of the scene's objects since the end of the last frame. */
+	let slowCompiles = 0;
+	/** The pipelines whose draws reached the context during the replay. */
+	const drew = new Set<number>();
+	let lost = false;
+
+	const shaderText = new Map<object, string>();
+	const programs = new Map<object, { name?: string; ms: number }>();
+	let links: object[] = [];
+	/** A query waits for every link before it, as Chrome's GPU process runs its commands in order. */
+	const finishLinks = () => {
+		const done = links;
+		links = [];
+		for (const program of done) {
+			const info = programs.get(program);
+			if (!info) continue;
+			now += info.ms;
+			const match = /T(\d+)( mask)?/.exec(info.name ?? '');
+			if (!match) continue;
+			const template = Number(match[1]);
+			if (kindOf(template) === 'pass') continue;
+			const key = `${template}${match[2] ?? ''}`;
+			if (!listed.has(key))
+				fail(`the program of ${key} compiled, and no list created a pipeline that draws with it`);
+			if (info.ms === SLOW_MS && !(replaying && capturing)) slowCompiles++;
 		}
-		return undefined;
 	};
 	const constants = new Map<string, number>();
 	const constant = (name: string) => {
@@ -100,226 +200,428 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 			get(_, name: string) {
 				if (/^[A-Z0-9_]+$/.test(name)) return constant(name);
 				return (...args: unknown[]) => {
-					const answered = answer(name, args);
-					if (answered !== undefined) return answered;
-					if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE');
+					if (name === 'isContextLost') return lost;
 					if (name === 'getExtension') return null;
 					if (name === 'getParameter') return 4;
-					if (name === 'isContextLost') return false;
+					if (/^(get|check|readPixels|clientWaitSync|finish)/.test(name)) {
+						finishLinks();
+						if (lost) return null;
+					}
+					switch (name) {
+						case 'createProgram': {
+							const program = {};
+							programs.set(program, { ms: QUICK_MS });
+							return program;
+						}
+						case 'shaderSource':
+							shaderText.set(args[0] as object, args[1] as string);
+							return null;
+						case 'attachShader': {
+							const info = programs.get(args[0] as object);
+							if (info && info.name === undefined) info.name = shaderText.get(args[1] as object);
+							return null;
+						}
+						case 'linkProgram': {
+							const info = programs.get(args[0] as object);
+							if (info) info.ms = next() < 0.7 ? SLOW_MS : QUICK_MS;
+							links.push(args[0] as object);
+							return null;
+						}
+						case 'drawArraysInstanced':
+							drew.add((args[2] as number) - DRAW_BASE);
+							return null;
+						case 'checkFramebufferStatus':
+							return constant('FRAMEBUFFER_COMPLETE');
+						case 'getProgramParameter':
+						case 'getShaderParameter':
+							return true;
+					}
 					if (name.startsWith('create')) return {};
 					return null;
 				};
 			},
 		},
 	) as WebGL2RenderingContext;
-	const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+	const canvas = Object.assign(new EventTarget(), { width: 4, height: 4 }) as OffscreenCanvas;
 	const memory = new ArrayBuffer(1 << 16);
 	const heap = new Uint32Array(memory);
 	const control = createControlBuffer(false);
 	const { slots } = controlViews(control);
 	Atomics.store(slots, Slot.Running, 1);
+	const shaders = new DeviceShaderSet(glsl, 0, () => Promise.reject(new Error('no file')));
 
+	// A stored list of the pipelines that the last visit's first frame built: some that this visit
+	// draws with, some that it does not.
+	let stored: Uint32Array | undefined;
+	if (next() < 0.5) {
+		const words: number[] = [];
+		const count = 2 + Math.floor(next() * 8);
+		for (let k = 0; k < count; k++) {
+			const template = FIRST + Math.floor(next() * (LATE_FIRST - FIRST));
+			words.push(
+				G.OP_CREATE_RENDER_PIPELINE,
+				...createOperands(0, template, kindOf(template) === 'mask').slice(1),
+			);
+		}
+		stored = Uint32Array.from(words);
+		log.push('stored list');
+	}
+
+	let renderer!: Renderer;
 	let backend!: WebGL2Backend;
-	let replay!: FrameReplay;
 	let presenter!: Presenter;
-	let loadOnly = false;
-	let skipped = 0;
-	let problem: string | undefined;
-	const fail = (what: string) => {
-		problem ??= `seed ${seed}: ${what}\n  events: ${log.join(', ')}`;
+	/** How long the next replay of a frame takes, in ms. */
+	let replayMs = 0;
+
+	/** Checks the draws of a replay of the list in `words[from, end)` against what drew. */
+	const checkDraws = (words: Uint32Array, from: number, end: number, waits: boolean) => {
+		const skipped: number[] = [];
+		let current = -1;
+		for (let i = from; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) break;
+			const op = header & 0xff;
+			if (op === G.OP_SET_PIPELINE) current = words[i + 1] as number;
+			if (op === G.OP_DRAW && !drew.has(current)) skipped.push(current);
+			i += length;
+		}
+		if (skipped.length === 0) return;
+		const where = `frame ${Atomics.load(slots, Slot.FramesTaken)}`;
+		if (capturing) fail(`a capture of ${where} skipped the draws of ${skipped.join(', ')}`);
+		const passes = skipped.filter((id) => pipes.get(id)?.kind === 'pass');
+		if (passes.length > 0) fail(`${where} skipped the pass draws of ${passes.join(', ')}`);
+		if (Atomics.load(slots, Slot.PipelinesBuilt) === 0)
+			fail(`${where} skipped ${skipped.length} draws while the built frame read 0`);
+		if (waits) fail(`${where} skipped ${skipped.length} draws while the frames waited`);
 	};
+
 	const start = () => {
-		backend = new WebGL2Backend(gl, canvas, glsl, true, 'reversed');
-		for (let k = 0; k < OBJECT_TEMPLATES; k++)
-			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, {
-				shader,
-				pipeline: 'main',
-				objects: true,
-			});
-		for (let k = 0; k < PASS_TEMPLATES; k++)
-			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + OBJECT_TEMPLATES + k, {
-				shader,
-				pipeline: 'main',
-			});
-		replay = new FrameReplay(backend, { buffer: memory } as WebAssembly.Memory, control);
-		const renderer = {
-			prepare: (frame: number) => replay.prepare(frame),
-			get building() {
-				return backend.building;
-			},
-			get holding() {
-				return backend.holding;
-			},
-			drawFrame: (input: { frame: number }, record: FrameRecorder) => {
-				const waits = (backend as { waitForPrograms?: boolean }).waitForPrograms === true;
-				backend.resetCounts();
-				replaying = true;
-				replay.replay(input.frame, !loadOnly);
+		renderer = webgl2Renderer(
+			canvas,
+			gl,
+			{
+				tier: 'webgl2',
+				scene: { memory: { buffer: memory } as WebAssembly.Memory, control },
+				device: {
+					sharedUploads: true,
+					depth: 'reversed',
+					parallelCompile: false,
+					transparent: false,
+					multiDraw: false,
+				},
+				imageTable: images,
+				earlyBuilds: stored,
+			} as never,
+			shaders,
+			undefined,
+		);
+		renderer.finished = () => Promise.resolve(true);
+		backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
+		const replayList = backend.replay.bind(backend);
+		backend.replay = ((...args: Parameters<WebGL2Backend['replay']>) => {
+			const [words, , from, end, , draws = true] = args;
+			const waits = backend.waitForPrograms;
+			drew.clear();
+			replaying = true;
+			try {
+				replayList(...args);
+			} finally {
 				replaying = false;
-				skipped = backend.counts.skippedDraws;
-				if (skipped > 0 && Atomics.load(slots, Slot.PipelinesBuilt) === 0)
-					fail(`frame ${input.frame} skipped ${skipped} draws while the built frame read 0`);
-				if (skipped > 0 && waits)
-					fail(`frame ${input.frame} skipped ${skipped} draws while the frames waited`);
-				recordCounts(record, backend, replay);
-			},
-			firstFramePipelines: 0,
-			finished: () => Promise.resolve(true),
-			confirmLoss: () => Promise.resolve(undefined),
-			resize() {},
-		} as unknown as Renderer;
+			}
+			if (!capturing) advance(replayMs);
+			if (draws) checkDraws(words, from, end, waits);
+		}) as WebGL2Backend['replay'];
 		presenter = new Presenter(slots, renderer, createMetricsBuffer(false, 0), {});
 	};
-	start();
 
-	/** The pipelines by id, which the next list creates when `created` lacks them. */
-	const pipes = new Map<number, Pipe>();
 	let created = new Set<number>();
 	let nextId = 1;
 	let frame = 0;
 	/** The gap between frames, in ms: a desktop, a phone, or a phone below ten frames a second. */
 	let gap = pick([16, 50, 300]);
-	/** True while frames come one after another with no stop, hold or loss between them. */
+	/** True while frames come one after another with no stop, hold, loss or waiting capture. */
 	let flowing = false;
+	/** The warm-ups that wait, with the frame each waits for and the frames it has waited. */
+	let warmUps: { target: number; frames: number }[] = [];
+	/** The context of the frame taken last, or -1 before the first. */
+	let takenEpoch = -1;
+	/** The asks after which the next frame that waits loses its context, or 0. */
+	let loseAfter = 0;
 
-	const drawFrame = () => {
+	/** Records the next frame's list into its parity's slots. */
+	const record = (loadOnly: boolean, rests: boolean) => {
 		frame++;
 		const words: number[] = [];
 		const push = (op: number, operands: number[]) =>
 			words.push(op | ((operands.length + 1) << 8), ...operands);
-		for (const [id, pipe] of pipes) {
-			if (created.has(id)) continue;
-			push(G.OP_CREATE_RENDER_PIPELINE, [
-				...[id, pipe.template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
-				...[0, 0],
-			]);
-			created.add(id);
-		}
+		const create = (among: boolean) => {
+			for (const [id, pipe] of pipes) {
+				if (created.has(id) || pipe.among !== among) continue;
+				const mask = pipe.kind === 'mask';
+				push(G.OP_CREATE_RENDER_PIPELINE, createOperands(id, pipe.template, mask));
+				listed.add(`${pipe.template}${mask ? ' mask' : ''}`);
+				created.add(id);
+			}
+		};
+		create(false);
 		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
 		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
-		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
-		for (const [id, pipe] of pipes) {
-			if (!pipe.shown) continue;
-			push(G.OP_SET_PIPELINE, [id]);
-			push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_CREATE_TEXTURE, [2, 4, 4, 1, G.FORMAT_R8_UNORM, usage, 1, 1, G.VIEW_2D]);
+		create(true);
+		for (const [target, masks] of [
+			[1, false],
+			[2, true],
+		] as const) {
+			push(G.OP_BEGIN_RENDER_PASS, [target, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+			for (const [id, pipe] of pipes) {
+				if (!pipe.shown || (pipe.kind === 'mask') !== masks) continue;
+				push(G.OP_SET_PIPELINE, [id]);
+				push(G.OP_DRAW, [DRAW_BASE + id, 1, 0, 0]);
+			}
+			push(G.OP_END_RENDER_PASS, []);
 		}
-		push(G.OP_END_RENDER_PASS, []);
-		const at = (frame & 1) * (1 << 14);
+		const parity = frame & 1;
+		const at = parity * (1 << 14);
 		heap.set(words, at / 4);
-		Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), at);
-		Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), words.length);
-		Atomics.store(slots, Slot.DrawListFrame0 + (frame & 1), frame);
-		const inPlay = flowing && (backend as { waitForPrograms?: boolean }).waitForPrograms === false;
-		stepCompiles = 0;
+		Atomics.store(slots, Slot.DrawListAddress0 + parity, at);
+		Atomics.store(slots, Slot.DrawListWords0 + parity, words.length);
+		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
+		Atomics.store(slots, Slot.LoadFrame0 + parity, loadOnly ? frame : 0);
+		Atomics.store(slots, Slot.FrameRest0 + parity, rests && !loadOnly ? 1 : 0);
+		Atomics.store(slots, Slot.FrameEpoch0 + parity, Atomics.load(slots, Slot.GpuEpoch));
+	};
+
+	/** A new context after a loss, as the recovery makes it: the next list creates every pipeline. */
+	const recover = () => {
+		renderer.destroy();
+		lost = false;
+		links = [];
+		Atomics.store(slots, Slot.PipelinesBuilt, 0);
+		Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
+		Atomics.add(slots, Slot.GpuEpoch, 1);
+		created = new Set();
+		flowing = false;
+		start();
+	};
+
+	/** Ends a frame that the loop handled: checks the compiles since the last one, and the warm-ups. */
+	const endFrame = (inPlay: boolean) => {
+		if (inPlay && slowCompiles > 1)
+			fail(`frame ${frame} in play met ${slowCompiles} slow compiles of the queue`);
+		slowCompiles = 0;
+		const built = Atomics.load(slots, Slot.FramePipelinesBuilt);
+		warmUps = warmUps.filter((warm) => built < warm.target);
+		for (const warm of warmUps)
+			if (++warm.frames > WARM_LIMIT)
+				fail(`a warm-up for frame ${warm.target} still waited after ${WARM_LIMIT} frames`);
+	};
+
+	/** Records a frame and has the loop draw it, once it may. */
+	const drawFrame = (loadOnly: boolean, rests = false): void => {
+		record(loadOnly, rests);
+		const inPlay = flowing && backend.waitForPrograms === false;
+		replayMs = pick([0, 10, 30]);
 		let asks = 0;
-		while (!presenter.ready(frame)) {
+		for (;;) {
+			let ready: boolean;
+			try {
+				ready = presenter.ready(frame);
+			} catch (error) {
+				fail(`frame ${frame} threw while it waited: ${error}`);
+				return;
+			}
+			if (ready) break;
 			if (++asks > ASK_LIMIT) {
 				fail(`frame ${frame} still waited after ${ASK_LIMIT} asks`);
 				return;
 			}
-			now += 16;
+			if (loseAfter > 0 && asks >= loseAfter) {
+				// The context is lost while the frame waits: the loop asks on until the recovery.
+				loseAfter = 0;
+				lost = true;
+				log.push(`lost after ${asks} asks`);
+				for (let k = 0; k < 2; k++)
+					try {
+						presenter.ready(frame);
+					} catch (error) {
+						fail(`frame ${frame} threw after its context was lost: ${error}`);
+						return;
+					}
+				recover();
+				drawFrame(loadOnly, rests);
+				return;
+			}
+			advance(16);
 		}
-		if (inPlay && stepCompiles > 1)
-			fail(`frame ${frame} in play met ${stepCompiles} slow compiles of the queue`);
-		presenter.draw(frame, now);
-		now += gap;
+		Atomics.store(slots, Slot.FramesTaken, frame);
+		takenEpoch = Atomics.load(slots, Slot.GpuEpoch);
+		try {
+			presenter.draw(frame, now);
+		} catch (error) {
+			fail(`frame ${frame} threw while it drew: ${error}`);
+			return;
+		}
+		endFrame(inPlay);
+		advance(gap);
 		flowing = true;
 	};
 
-	// A capture's wait, as `FrameReplay.builtTaken` polls: a step, then the builds that the frames
-	// wait for. Then its replay of the last list, as `FrameReplay.replayForCapture` makes it, which
-	// skips no draw.
-	const capture = () => {
+	/** A capture through the renderer's own capture, with its waits on the test's clock. */
+	const capture = async () => {
+		// Until the loop takes a frame of the current context, a capture waits for the loop.
+		if (takenEpoch !== Atomics.load(slots, Slot.GpuEpoch)) return;
+		let settled = false;
+		let error: unknown;
+		// The WebGL2 renderer's capture draws the frame taken last and reads nothing of its input.
+		void renderer.capture({ frame } as never).then(
+			() => {
+				settled = true;
+			},
+			(reason) => {
+				settled = true;
+				error = reason;
+			},
+		);
 		let polls = 0;
 		for (;;) {
-			backend.compileStep?.();
-			if (!(backend.building && backend.holding)) break;
+			await new Promise((resolve) => setImmediate(resolve));
+			if (settled) break;
 			if (++polls > POLL_LIMIT) {
 				fail(`a capture still waited after ${POLL_LIMIT} polls`);
 				return;
 			}
-			now += 50;
+			advance(CAPTURE_POLL_MS);
 		}
-		if (frame === 0 || !created.size) return;
-		const start = ((frame & 1) * (1 << 14)) / 4;
-		const end = start + Atomics.load(slots, Slot.DrawListWords0 + (frame & 1));
-		const from = backend.restStart(heap, start, end);
-		const waits = (backend as { waitForPrograms?: boolean }).waitForPrograms;
-		(backend as { waitForPrograms?: boolean }).waitForPrograms = true;
-		backend.resetCounts();
-		replaying = true;
-		backend.replay(heap, new Float32Array(memory), from, end, memory);
-		replaying = false;
-		(backend as { waitForPrograms?: boolean }).waitForPrograms = waits;
-		if (backend.counts.skippedDraws > 0)
-			fail(`a capture of frame ${frame} skipped ${backend.counts.skippedDraws} draws`);
+		if (error) fail(`a capture failed: ${error}`);
+		// A capture that waited for builds held the frames.
+		if (polls > 1) flowing = false;
+	};
+
+	/** Adds new pipelines, at the list's front or among its commands, and names them for the log. */
+	const addPipes = (count: number) => {
+		const added: string[] = [];
+		for (let k = 0; k < count; k++) {
+			const kind = pick<Kind>(['object', 'object', 'object', 'mask', 'pass', 'late']);
+			const [first, size] = {
+				object: [FIRST, OBJECTS],
+				mask: [MASK_FIRST, MASKS],
+				pass: [PASS_FIRST, PASSES],
+				late: [LATE_FIRST, LATES],
+			}[kind] as [number, number];
+			const template = first + Math.floor(next() * size);
+			const shown = kind === 'pass' || next() < 0.6;
+			const among = next() < 0.4;
+			pipes.set(nextId++, { template, kind, shown, among });
+			added.push(`${kind}${shown ? '' : ' hidden'}${among ? ' among' : ''}`);
+		}
+		return `+${added.join('+')}`;
 	};
 
 	const clock = spyOn(performance, 'now').mockImplementation(() => now);
+	const setTimer = spyOn(globalThis, 'setTimeout').mockImplementation(((
+		run: () => void,
+		ms = 0,
+	) => {
+		timers.set(++timerId, { at: now + ms, run });
+		return timerId;
+	}) as unknown as typeof setTimeout);
+	const clearTimer = spyOn(globalThis, 'clearTimeout').mockImplementation(((id: number) => {
+		timers.delete(id);
+	}) as unknown as typeof clearTimeout);
+	// A capture's replay counts apart from the frames'.
+	const replayForCapture = FrameReplay.prototype.replayForCapture;
+	const captureReplay = spyOn(FrameReplay.prototype, 'replayForCapture').mockImplementation(
+		function (this: FrameReplay, list) {
+			capturing = true;
+			try {
+				replayForCapture.call(this, list);
+			} finally {
+				capturing = false;
+			}
+		},
+	);
 	try {
+		start();
 		for (let event = 0; event < EVENTS && !problem; event++) {
 			const roll = next();
-			if (roll < 0.3) {
-				// A frame that brings new objects, shown or hidden, or a new pass.
-				const count = 1 + Math.floor(next() * 3);
-				const added: string[] = [];
-				for (let k = 0; k < count; k++) {
-					const object = next() < 0.8;
-					const template = object
-						? G.TEMPLATE_CUSTOM_FIRST + Math.floor(next() * OBJECT_TEMPLATES)
-						: G.TEMPLATE_CUSTOM_FIRST + OBJECT_TEMPLATES + Math.floor(next() * PASS_TEMPLATES);
-					const shown = !object || next() < 0.6;
-					pipes.set(nextId++, { template, object, shown });
-					added.push(`${object ? 'object' : 'pass'}${shown ? '' : ' hidden'}`);
-				}
-				loadOnly = next() < 0.3;
-				log.push(`frame +${added.join('+')}${loadOnly ? ' load-only' : ''}`);
-				drawFrame();
-			} else if (roll < 0.45) {
-				// A hidden object shows.
+			if (roll < 0.24) {
+				const added = addPipes(1 + Math.floor(next() * 3));
+				const loadOnly = next() < 0.3;
+				log.push(`frame ${added}${loadOnly ? ' load-only' : ''}`);
+				drawFrame(loadOnly);
+			} else if (roll < 0.34) {
 				const hidden = [...pipes.values()].filter((pipe) => !pipe.shown);
 				if (hidden.length > 0) pick(hidden).shown = true;
-				loadOnly = false;
 				log.push('show');
-				drawFrame();
-			} else if (roll < 0.7) {
-				loadOnly = next() < 0.3;
+				drawFrame(false);
+			} else if (roll < 0.52) {
+				const loadOnly = next() < 0.3;
 				log.push(loadOnly ? 'load-only frame' : 'frame');
-				drawFrame();
-			} else if (roll < 0.78) {
+				drawFrame(loadOnly);
+			} else if (roll < 0.57) {
 				// A hold from the next frame on, as a change of preset makes.
 				Atomics.store(slots, Slot.PipelineHold, frame + 1);
 				flowing = false;
 				log.push('hold');
-			} else if (roll < 0.86) {
+			} else if (roll < 0.64) {
 				log.push('capture');
-				capture();
-			} else if (roll < 0.93) {
+				await capture();
+			} else if (roll < 0.7) {
 				// The frames stop for a while, as in a hidden tab.
-				now += pick([200, 1000, 5000]);
+				advance(pick([200, 1000, 5000]));
 				flowing = false;
 				log.push('stop');
-			} else if (roll < 0.97) {
+			} else if (roll < 0.74) {
 				gap = pick([16, 50, 300]);
 				log.push(`gap ${gap}`);
-			} else {
-				// The context is lost: a new backend starts, and the next list creates every pipeline.
+			} else if (roll < 0.8) {
+				// A still view that has accumulated its frames: the loop takes frames without drawing.
+				// Only a frame like the one before it rests, so a drawn frame creates the pipelines first.
+				// Content that comes just before it may still wait in the queue as the view rests.
+				const count = pick([1, 3, 8, 20]);
+				const added = next() < 0.5 ? ` after ${addPipes(2 + Math.floor(next() * 4))}` : '';
+				log.push(`rest ${count}${added}`);
+				drawFrame(false);
+				for (let k = 0; k < count && !problem; k++) drawFrame(false, true);
+			} else if (roll < 0.86) {
+				// A warm-up waits for the next frame's pipelines.
+				warmUps.push({ target: frame + 1, frames: 0 });
+				log.push('warm-up');
+			} else if (roll < 0.9) {
 				log.push('lost context');
-				Atomics.store(slots, Slot.PipelinesBuilt, 0);
-				Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
-				created = new Set();
-				flowing = false;
-				start();
+				recover();
+			} else if (roll < 0.93) {
+				loseAfter = 1 + Math.floor(next() * 5);
+				log.push('lose in the next wait');
+			} else {
+				const loadOnly = next() < 0.5;
+				log.push(loadOnly ? 'load-only frame' : 'frame');
+				drawFrame(loadOnly);
 			}
 		}
+		// Every shader file arrives, and the frames go on until every pipeline is built.
+		arrive(true);
+		loseAfter = 0;
+		for (let k = 0; !problem; k++) {
+			if (k >= DRAIN_LIMIT) {
+				fail(`the builds never finished in ${DRAIN_LIMIT} frames`);
+				break;
+			}
+			drawFrame(false);
+			if (Atomics.load(slots, Slot.PipelinesBuilt) === frame && warmUps.length === 0) break;
+		}
 	} finally {
+		captureReplay.mockRestore();
 		clock.mockRestore();
+		setTimer.mockRestore();
+		clearTimer.mockRestore();
 	}
 	return problem;
 }
 
 describe('the WebGL2 compile queue over random sequences', () => {
-	it('lets every wait end, compiles one slow program a frame in play, and skips no draw before a built frame', async () => {
+	it('lets every wait end, compiles one slow program a frame in play, and skips no draw that it must draw', async () => {
 		const glsl = await loadGlslShaders(0);
 		const one = process.env.NULL3D_QUEUE_SEED;
 		const seeds = one ? [Number(one)] : [];

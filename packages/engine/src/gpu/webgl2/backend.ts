@@ -591,14 +591,16 @@ export class WebGL2Backend {
 	/**
 	 * The state of the queue's steps, one of two:
 	 *
-	 * - `replayed`: a list replayed since the last step that compiled, with its draws or without. The
-	 *   next step, before a frame or in a capture's wait, is a frame's step: it compiles one slow
-	 *   program at most.
-	 * - `stepped`: no list replayed since that step. Once a while has passed, the frames are held,
-	 *   and a step compiles every program that they wait for. Reads of `building` take only these.
+	 * - `replayed`: a frame's list replayed since the last step that compiled, with its draws or
+	 *   without. The next step, before a frame or in a capture's wait, is a frame's step: it compiles
+	 *   one slow program at most.
+	 * - `stepped`: no frame's list replayed since that step. Once a while has passed, the frames are
+	 *   held: a step compiles every program that they wait for, or in play compiles for longer.
+	 *   Reads of `building` take only these.
 	 *
-	 * A replay moves to `replayed`, and a step that compiles moves to `stepped`. The start is
-	 * `stepped`, long ago, so the first frame's programs compile together.
+	 * A frame's replay moves to `replayed`, and a step that compiles moves to `stepped`. A capture's
+	 * replay draws no frame, so it moves nowhere. The start is `stepped`, long ago, so the first
+	 * frame's programs compile together.
 	 */
 	private stepState: 'replayed' | 'stepped' = 'stepped';
 	/** True once a list has replayed with its draws. */
@@ -1068,11 +1070,12 @@ export class WebGL2Backend {
 	 * of them. One step before each frame lets the frames draw on between the compiles. While the
 	 * frames are held, as during a warm-up or a held frame, a step compiles for longer, so the
 	 * compiles run back to back. Until a frame has drawn, a step compiles only the programs that a
-	 * prepared frame draws with, so the first frame waits for no other, and while the frames are
-	 * held, those start together.
+	 * prepared frame draws with, so the first frame waits for no other. While the frames are held
+	 * and wait for builds, those start together. In play the frames wait for none: a resting view
+	 * or a capture's wait holds them, and the input that ends it waits for one compile at most.
 	 */
 	private compileQueued(held: boolean): void {
-		if (held && this.wanted.length > 0) {
+		if (held && this.waitForPrograms && this.wanted.length > 0) {
 			this.compileWanted();
 			return;
 		}
@@ -1090,13 +1093,17 @@ export class WebGL2Backend {
 		this.stepState = 'stepped';
 	}
 
-	/** Takes a program out of the queue and compiles it now. */
+	/**
+	 * Takes a program out of the queue and compiles it now. It counts as the queue's last compile,
+	 * so the time it took does not hold the frames.
+	 */
 	private compileNow(program: Program): void {
 		for (const queue of [this.wanted, this.queued]) {
 			const at = queue.indexOf(program);
 			if (at >= 0) queue.splice(at, 1);
 		}
 		this.compile(program);
+		this.queuedAt = performance.now();
 	}
 
 	/** Compiles a program of the queue and waits for its link, whose result waits for the compile. */
@@ -1462,7 +1469,7 @@ export class WebGL2Backend {
 		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
 		this.unpackUsed = 0;
 		this.programTimes?.replayStarted();
-		this.stepState = 'replayed';
+		if (!this.canvasTarget) this.stepState = 'replayed';
 		try {
 			this.replayOps(words, floats, start, end, draws);
 			this.programTimes?.replayEnded();
@@ -1607,8 +1614,10 @@ export class WebGL2Backend {
 				}
 				case G.OP_CREATE_RENDER_PIPELINE:
 					// A list that creates a pipeline after other commands waits for it at its first draw.
+					// Without background compiles, a program of the scene's objects waits in the queue, as
+					// at the list's front, and a draw while the frames wait compiles it at once.
 					this.listing.add(op, words, a);
-					this.createPipeline(words, a, false);
+					this.createPipeline(words, a, !this.parallel);
 					break;
 				case G.OP_CREATE_BIND_GROUP: {
 					this.counts.objects++;

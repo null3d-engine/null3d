@@ -410,7 +410,7 @@ describe('the WebGL2 compile queue', () => {
 		}
 	});
 
-	it('compiles every program that a waiting frame draws with in one step, and one a frame in play', async () => {
+	it('compiles every program that a waiting frame draws with in one step, and one a frame in play or at rest', async () => {
 		let now = 1000;
 		const { gl, calls } = fakeContext((name) => {
 			if (name === 'getProgramParameter') now += 400;
@@ -419,7 +419,7 @@ describe('the WebGL2 compile queue', () => {
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
 		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
 		const first = G.TEMPLATE_CUSTOM_FIRST;
-		for (let k = 0; k < 6; k++)
+		for (let k = 0; k < 7; k++)
 			backend.defineTemplate(first + k, { shader, pipeline: 'main', objects: true });
 		const links = () => calls.filter((name) => name === 'linkProgram').length;
 		const clock = spyOn(performance, 'now').mockImplementation(() => now);
@@ -448,15 +448,16 @@ describe('the WebGL2 compile queue', () => {
 				new ArrayBuffer(64),
 			);
 			backend.waitForPrograms = false;
-			// In play, three new programs show at once: the step before each frame compiles one.
+			// In play, four new programs show at once: the step before each frame compiles one.
 			const shown = new Uint32Array(
 				frameList(
 					[
 						[7, first + 3],
 						[8, first + 4],
 						[9, first + 5],
+						[10, first + 6],
 					],
-					[7, 8, 9],
+					[7, 8, 9, 10],
 				),
 			);
 			const at = backend.prepare(shown, 0, shown.length);
@@ -465,8 +466,14 @@ describe('the WebGL2 compile queue', () => {
 			before = links();
 			backend.compileStep();
 			expect(links() - before).toBe(1);
-			// No frame replays after that step for a while, as in a hold: the next step compiles the
-			// rest together.
+			// No frame replays after that step for a while, as in a resting view: the frames are
+			// held, but in play they wait for none of these, so a step still compiles one.
+			now += 200;
+			before = links();
+			backend.compileStep();
+			expect(links() - before).toBe(1);
+			// A hold makes the frames wait: the next step compiles the rest together.
+			backend.waitForPrograms = true;
 			now += 200;
 			before = links();
 			backend.compileStep();

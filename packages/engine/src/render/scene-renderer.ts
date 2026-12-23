@@ -353,7 +353,9 @@ export class FrameReplay {
 
 	/**
 	 * Resolves with the list that the capture draws and the frame whose recording it holds, once
-	 * every pipeline is built, including those of that list. Frames go on while it waits, and the
+	 * the builds that the frames wait for are done, those of that list's draws included. A queued
+	 * program that no frame waits for, as a hidden object's, compiles at its draw in the capture's
+	 * replay (`replayForCapture`), so the capture skips no draw. Frames go on while it waits, and the
 	 * sketch thread records into a taken frame's list again once the next frame is taken, so the
 	 * caller replays the list at once, before this thread can take another. It fails when the
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
