@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cargoTargetBase, runCargo } from './lib/build-cache.ts';
 import { checkNoMachineFolders, rustMachine } from './lib/rust-remap.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,39 +32,57 @@ const MODULES = [
 	},
 ] as const;
 
-// The modules name no folder of the machine that builds them, so no page downloads such a name.
-const machine = rustMachine(root);
-execFileSync(
-	'cargo',
-	[
-		'build',
-		'--release',
-		'--target',
-		TARGET,
-		...MODULES.flatMap(({ crate }) => ['--package', crate]),
-	],
-	{
-		cwd: root,
-		stdio: 'inherit',
-		env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: machine.options.join('\x1f') },
-	},
-);
+/**
+ * Builds the modules with cargo in `checkout`, with `rustflags` as the compiler's options, and
+ * returns each module with the path of the file that cargo wrote. The build folder follows the rule
+ * of every other Rust build of the repository (see cargoTargetBase), and the cargo call names it,
+ * so the paths name this build's files whatever build folder the environment names.
+ */
+export function buildModules(
+	checkout: string,
+	rustflags: readonly string[],
+	override = process.env.NULL3D_CARGO_TARGET,
+) {
+	const targetDir = cargoTargetBase(checkout, override);
+	const run = runCargo(
+		checkout,
+		[
+			'build',
+			'--release',
+			'--target',
+			TARGET,
+			...MODULES.flatMap(({ crate }) => ['--package', crate]),
+		],
+		{ env: { CARGO_ENCODED_RUSTFLAGS: rustflags.join('\x1f') }, targetDir },
+	);
+	if (run.error) throw run.error;
+	if (run.status !== 0)
+		throw new Error(`cargo failed to build the add-on modules, status ${run.status}`);
+	return MODULES.map((module) => ({
+		...module,
+		path: join(targetDir, TARGET, 'release', module.built),
+	}));
+}
 
-for (const module of MODULES) {
-	const built = join(root, 'target', TARGET, 'release', module.built);
-	// The same optimizer that the engine's own WebAssembly takes, which carries each module well
-	// under the budget of a file that an add-on loads after the start.
-	execFileSync(join(root, 'node_modules/.bin/wasm-opt'), ['-Oz', built, '-o', built], {
-		stdio: 'inherit',
-	});
-	checkNoMachineFolders(readFileSync(built), machine.folders, module.out);
-	// The file goes in place whole, so a dev server or a page of the same checkout never reads half
-	// of it while a build writes it.
-	const out = join(root, module.out);
-	mkdirSync(dirname(out), { recursive: true });
-	const temporary = `${out}.${process.pid}.tmp`;
-	copyFileSync(built, temporary);
-	renameSync(temporary, out);
-	const bytes = statSync(out).size;
-	console.log(`wrote ${module.out}, ${(bytes / 1024).toFixed(1)} KB`);
+if (import.meta.main) {
+	// The modules name no folder of the machine that builds them, so no page downloads such a name.
+	const machine = rustMachine(root);
+	for (const module of buildModules(root, machine.options)) {
+		const built = module.path;
+		// The same optimizer that the engine's own WebAssembly takes, which carries each module well
+		// under the budget of a file that an add-on loads after the start.
+		execFileSync(join(root, 'node_modules/.bin/wasm-opt'), ['-Oz', built, '-o', built], {
+			stdio: 'inherit',
+		});
+		checkNoMachineFolders(readFileSync(built), machine.folders, module.out);
+		// The file goes in place whole, so a dev server or a page of the same checkout never reads
+		// half of it while a build writes it.
+		const out = join(root, module.out);
+		mkdirSync(dirname(out), { recursive: true });
+		const temporary = `${out}.${process.pid}.tmp`;
+		copyFileSync(built, temporary);
+		renameSync(temporary, out);
+		const bytes = statSync(out).size;
+		console.log(`wrote ${module.out}, ${(bytes / 1024).toFixed(1)} KB`);
+	}
 }

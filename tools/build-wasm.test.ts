@@ -12,7 +12,6 @@ import {
 	buildCodeHash,
 	buildLog,
 	cargoHomeRemap,
-	cargoTargetBase,
 	checkHeapStart,
 	checkNoMachineFolders,
 	compilerOptions,
@@ -35,7 +34,7 @@ import {
 	variantStagingFolder,
 	writeArtifacts,
 } from './build-wasm';
-import { CACHE_ROOT } from './lib/build-cache';
+import { CACHE_ROOT, cargoTargetBase } from './lib/build-cache';
 import { compilerInputStamp, inputFiles } from './lib/shader-modules';
 
 /** The crate folders of the modules that the tools and the add-ons load, whose files key their entry. */
@@ -402,21 +401,6 @@ describe('variantStagingFolder', () => {
 			expect(staged.startsWith(`${process.cwd()}/target/`)).toBe(true);
 			expect(staged.endsWith(`out-${process.pid}`)).toBe(true);
 		}
-	});
-});
-
-describe('cargoTargetBase', () => {
-	it('gives two checkouts two Rust build folders by default, each inside its checkout', () => {
-		// Cargo finds the engine's crates at the same workspace paths in every checkout and judges
-		// them fresh by file times, so a shared folder lets one checkout link another's crates.
-		for (const override of [undefined, '', 'local']) {
-			const one = cargoTargetBase('/work/one', override);
-			const two = cargoTargetBase('/work/two', override);
-			expect(one).toBe('/work/one/target');
-			expect(two).toBe('/work/two/target');
-		}
-		expect(cargoTargetBase(process.cwd()).startsWith(CACHE_ROOT)).toBe(false);
-		expect(cargoTargetBase('/work/one', '/elsewhere')).toBe('/elsewhere');
 	});
 });
 
