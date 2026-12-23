@@ -758,6 +758,15 @@ export interface DirectionalShadowOptions {
 	 * shader.
 	 */
 	intensity?: number;
+	/**
+	 * The size of the light in the sky, as the angle in radians across its disc, from 0 to 0.2.
+	 * Above 0, each shadow's edge is sharp where the caster touches the surface and widens with the
+	 * distance between them, as real shadows do. The real sun's angle is 0.0093, which widens an
+	 * edge by about 1 cm for each meter to the caster. A larger angle gives the softer light of a
+	 * hazy sun. The quality setting `softShadowSamples` gives the samples of each edge, and 0 there
+	 * keeps every edge at the fixed width of `shadowFilter`. The default is 0, which costs nothing.
+	 */
+	angularSize?: number;
 }
 
 /**
@@ -996,6 +1005,12 @@ const LIGHT_LIMITS: Record<number, readonly [string, number, number, string]> = 
 	[C.LIGHT_VALUE_SHADOW_BIAS]: ['shadow bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_NORMAL_BIAS]: ['shadow normal bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_INTENSITY]: ['shadow intensity', 0, 1, 'from 0 to 1'],
+	[C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE]: [
+		'shadow angular size',
+		0,
+		0.2,
+		"from 0 to 0.2 radians. The real sun's is 0.0093",
+	],
 	[C.LIGHT_VALUE_SHADOW_CASCADES]: ['shadow cascades', 1, 4, 'a whole number from 1 to 4'],
 	[C.LIGHT_VALUE_SHADOW_MAP_SIZE]: [
 		'shadow map size',
@@ -1051,6 +1066,7 @@ const SHADOW_NUMBERS = [
 	['contactDistance', C.LIGHT_VALUE_SHADOW_CONTACT],
 	['heroTileSize', C.LIGHT_VALUE_HERO_SIZE],
 	['intensity', C.LIGHT_VALUE_SHADOW_INTENSITY],
+	['angularSize', C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE],
 ] as const;
 
 /** The direction a new directional or spot light points: straight down. */

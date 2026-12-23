@@ -949,6 +949,7 @@ pub fn typescript() -> String {
                 ("IMAGE", light_value::IMAGE),
                 ("HERO_SIZE", light_value::HERO_SIZE),
                 ("SHADOW_INTENSITY", light_value::SHADOW_INTENSITY),
+                ("SHADOW_ANGULAR_SIZE", light_value::SHADOW_ANGULAR_SIZE),
             ],
         ),
         (

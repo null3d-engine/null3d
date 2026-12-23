@@ -16,6 +16,13 @@
 // cascade's texels four at a time and compares each with the receiver's plane at that texel's
 // center, then blends them, so a shadow's edge fades over a square of 3 or 5 texels.
 //
+// A light with an angular size of its own softens each edge with the gap between the caster and the
+// receiver instead. A search over the texels around the receiver finds how far away the casters
+// that can hide the light stand, which gives the radius of the soft edge in meters. A disc of taps
+// of that radius then gives the share of the light that arrives. Every tap keeps its place in the
+// shadow map's axes, so an edge holds no noise and stays still under a moving camera. An edge too
+// wide for the taps reads a coarser cascade, so its width in meters is the same in every cascade.
+//
 // Point and spot lights cast shadows into the tiles of the shadow atlas, a second depth texture
 // array with one tile per layer. A spot light's tile is a perspective view from the light that
 // holds its cone. A point light has six tiles in a row, one per face of a cube around it. Each
@@ -52,6 +59,10 @@ struct ShadowCascades {
     /// From there to the cascade's end, a receiver blends its shadow with the next cascade's. The
     /// last cascade's band starts at its end.
     bands: vec4f,
+    /// The soft edges of a light with an angular size: the tangent of half its angular size, the
+    /// taps of the disc that blends an edge, or 0 for the fixed square of texels, then the widest
+    /// radius of an edge in meters.
+    soft: vec4f,
 }
 
 /// The tiles of the shadow atlas, as the core writes them each frame.
@@ -65,17 +76,12 @@ struct ShadowTiles {
     kernel: vec4f,
 }
 
-#ifdef WEBGL2
-// WebGL2's shading language has no read of four texels at once, so the filter compares each texel
-// on its own, through the comparison sampler at the texel's center. In WebGL2's `standard` depth
-// mode, the backend makes that sampler pass every comparison, as the map holds depths the other
-// way round there.
-@group(0) @binding(4) var shadow_map: texture_depth_2d_array;
-#else
 // The cascades' depths, which the filter reads four texels at a time as floats, so that each texel
 // compares with a depth of its own. WebGPU's compatibility mode reads a depth texture through a
-// comparison sampler alone, so the map binds as a float texture.
+// comparison sampler alone, so the map binds as a float texture. WebGL2's shading language has no
+// read of four texels at once, so there each texel is a fetch of its own, with no sampler.
 @group(0) @binding(4) var shadow_map: texture_2d_array<f32>;
+#ifndef WEBGL2
 @group(0) @binding(14) var shadow_texels: sampler;
 #endif
 @group(0) @binding(5) var shadow_sampler: sampler_comparison;
@@ -281,36 +287,43 @@ fn receiver_plane(
     return ReceiverPlane(at, clip.z - margin, slope);
 }
 
-/// Whether the receiver sees past each of four texels of layer `layer` of the cascades: 1 for a
-/// texel that lies behind it, 0 for one that shadows it. `first` is the first texel's place, in
-/// whole texels from the map's corner. The others are the next along x, the next along y and the
-/// next along both, in that order. Each texel compares with the receiver's `plane` at the texel's
-/// center, or with the receiver's own `depth` where that lies nearer the light. A caster such as a
-/// pavement slab holds its own bottom face under its lit top. That face rises toward the light
-/// across the texels as the top does, so it stays below the plane at every texel, and the top
-/// stays lit however coarse the texels are. A caster on the plane or in front of it, such as a box
-/// standing on it, shadows it, so the shadow meets the box's base. `size` is the texels on each
-/// side of a layer.
-fn sun_texels(first: vec2f, layer: u32, depth: f32, plane: ReceiverPlane, size: f32) -> vec4f {
-    let slope = plane.slope;
-    let at_first = plane.depth + dot(first + 0.5 - plane.at, slope);
-    let reference = max(vec4f(depth), at_first + vec4f(0.0, slope.x, slope.y, slope.x + slope.y));
+/// The depths that four texels of layer `layer` of the cascades store: the texel at `first`, in whole
+/// texels from the map's corner, the next along x, the next along y and the next along both.
+/// `size` is the texels on each side of a layer. Texels past the layer's edge read the edge's own.
+fn sun_stored(first: vec2f, layer: u32, size: f32) -> vec4f {
 #ifdef WEBGL2
-    // A comparison at a texel's center tests that texel alone.
-    let center = (first + 0.5) / size;
-    let next = vec2f(1.0 / size, 0.0);
+    let last = vec2i(i32(size) - 1);
+    let near = clamp(vec2i(first), vec2i(0), last);
+    let far = clamp(vec2i(first) + 1, vec2i(0), last);
     return vec4f(
-        textureSampleCompareLevel(shadow_map, shadow_sampler, center, layer, reference.x),
-        textureSampleCompareLevel(shadow_map, shadow_sampler, center + next, layer, reference.y),
-        textureSampleCompareLevel(shadow_map, shadow_sampler, center + next.yx, layer, reference.z),
-        textureSampleCompareLevel(shadow_map, shadow_sampler, center + next.xx, layer, reference.w),
+        textureLoad(shadow_map, near, layer, 0).r,
+        textureLoad(shadow_map, vec2i(far.x, near.y), layer, 0).r,
+        textureLoad(shadow_map, vec2i(near.x, far.y), layer, 0).r,
+        textureLoad(shadow_map, far, layer, 0).r,
     );
 #else
     // One read gives the four texels around the corner that they share: the next along y, the
     // next along both, the next along x, then the first.
-    let stored = textureGather(0, shadow_map, shadow_texels, (first + 1.0) / size, layer).wzxy;
-    return step(stored, reference);
+    return textureGather(0, shadow_map, shadow_texels, (first + 1.0) / size, layer).wzxy;
 #endif
+}
+
+/// The depths that the four texels from `first` on (`sun_stored`) compare with. Each texel compares
+/// with the receiver's `plane` at the texel's center, or with the receiver's own `depth` where that
+/// lies nearer the light. A caster such as a pavement slab holds its own bottom face under its lit
+/// top. That face rises toward the light across the texels as the top does, so it stays below the
+/// plane at every texel, and the top stays lit however coarse the texels are. A caster on the plane
+/// or in front of it, such as a box standing on it, shadows it, so the shadow meets the box's base.
+fn sun_references(first: vec2f, depth: f32, plane: ReceiverPlane) -> vec4f {
+    let slope = plane.slope;
+    let at_first = plane.depth + dot(first + 0.5 - plane.at, slope);
+    return max(vec4f(depth), at_first + vec4f(0.0, slope.x, slope.y, slope.x + slope.y));
+}
+
+/// Whether the receiver sees past each of four texels of layer `layer` of the cascades: 1 for a
+/// texel that lies behind it, 0 for one that shadows it, in the order of `sun_stored`.
+fn sun_texels(first: vec2f, layer: u32, depth: f32, plane: ReceiverPlane, size: f32) -> vec4f {
+    return step(sun_stored(first, layer, size), sun_references(first, depth, plane));
 }
 
 /// The blend of the block of 2 x 2 texels from `first` on (`sun_texels`), with the weights `x` of
@@ -327,20 +340,20 @@ fn sun_block(
     return dot(x.xyxy * y.xxyy, sun_texels(first, layer, depth, plane, size));
 }
 
-/// The share of the main directional light that reaches a receiver at `uv` in layer `layer` of the
+/// The share of the main directional light that reaches a receiver at `at`, in texels from the corner of layer `layer` of the
 /// cascades, blended over the filter's square of texels. `kernel` holds the texels on each side of
 /// a layer and the filter's square. Each texel takes its share in the atlas's filter (`filtered`),
 /// whose samples blend the texels in pairs. So the square of 3 texels weights 4 x 4 texels, the
 /// square of 5 weights 6 x 6, and a smaller value the 2 x 2 around the point, as one sample of the
 /// comparison sampler does. Each texel compares with `depth` and `plane` (`sun_texels`), four at a
 /// time, so the squares of 3 and 5 take 4 and 9 reads, as many as the atlas's filter.
-fn sun_filtered(kernel: vec4f, uv: vec2f, layer: u32, depth: f32, plane: ReceiverPlane) -> f32 {
+fn sun_filtered(kernel: vec4f, at: vec2f, layer: u32, depth: f32, plane: ReceiverPlane) -> f32 {
     let size = kernel.x;
     let taps = kernel.z;
     // The texel corner nearest to the point, and the point's place from the center of the texel
     // before that corner, from 0 to 1 on each axis. That texel's place is `corner - 1`.
-    let corner = floor(uv * size + 0.5);
-    let s = uv * size + 0.5 - corner;
+    let corner = floor(at + 0.5);
+    let s = at + 0.5 - corner;
     let t = vec2f(1.0) - s;
     if taps < 3.0 {
         return sun_block(corner - 1.0, vec2f(t.x, s.x), vec2f(t.y, s.y), layer, depth, plane, size);
@@ -388,15 +401,9 @@ fn sun_filtered(kernel: vec4f, uv: vec2f, layer: u32, depth: f32, plane: Receive
 
 /// The main directional light's bias toward the light and its normal bias in cascade `cascade`, in
 /// meters. The bias toward the light covers at least `DEPTH_STEPS_FLOOR` steps of the depth that
-/// the cascade stores, which grow with the length of its box. The cascade's matrix gives the
-/// change in depth over one meter along the light in its third row.
+/// the cascade stores, which grow with the length of its box.
 fn sun_biases(cascade: u32) -> vec2f {
-    let row = vec3f(
-        shadows.cascades.view_proj[cascade][0].z,
-        shadows.cascades.view_proj[cascade][1].z,
-        shadows.cascades.view_proj[cascade][2].z,
-    );
-    let least = DEPTH_STEPS_FLOOR * shadows.cascades.kernel.w / length(row);
+    let least = DEPTH_STEPS_FLOOR * shadows.cascades.kernel.w / sun_depth_per_meter(cascade);
     return vec2f(max(shadows.cascades.biases.x, least), shadows.cascades.biases.y);
 }
 
@@ -404,8 +411,15 @@ fn sun_biases(cascade: u32) -> vec2f {
 /// where the hero's box does not reach the point, which the cascades then shadow. The box holds
 /// the object's own shadow alone, so a point outside it in the light's view sees no caster of the
 /// tile's. `face_normal` is the triangle's unit normal turned toward the camera
-/// (`receiver_offset`).
-fn sun_hero(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+/// (`receiver_offset`). `edge` is the radius in meters of the soft edge at the point, or 0 for the
+/// filter's fixed square.
+fn sun_hero(
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    edge: f32,
+) -> f32 {
     let params = shadows.hero.params;
     if params.w < 0.5 {
         return -1.0;
@@ -433,7 +447,25 @@ fn sun_hero(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
     // WebGL2 keeps the rows of a drawn texture bottom first.
     uv.y = 1.0 - uv.y;
 #endif
-    return filtered(shadows.tiles.kernel, uv, u32(params.w) - 1u, clip.z);
+    let layer = u32(params.w) - 1u;
+    if edge <= 0.0 {
+        return filtered(shadows.tiles.kernel, uv, layer, clip.z);
+    }
+    // The disc of `sun_disc`, through the comparison sampler, which blends four texels at each tap.
+    let soft = shadows.cascades.soft;
+    let taps_in_disc = u32(soft.y);
+    let radius = max(edge / texel, LEAST_SOFT_TEXELS) * shadows.tiles.kernel.y;
+    let row = vec3f(view_proj[0].z, view_proj[1].z, view_proj[2].z);
+    let rise = SOFT_RISE * edge / soft.x * length(row);
+    var turn = vec2f(1.0, 0.0);
+    var sum = 0.0;
+    for (var k = 0u; k < taps_in_disc; k++) {
+        let out = sqrt((f32(k) + 0.5) / soft.y);
+        let at = uv + turn * (out * radius);
+        turn = next_turn(turn);
+        sum += textureSampleCompareLevel(shadow_atlas, shadow_sampler, at, layer, clip.z + rise * out);
+    }
+    return sum / soft.y;
 }
 
 /// How much of the main directional light reaches a point: 1 in full light, 0 in full shadow,
@@ -456,18 +488,54 @@ fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light:
 /// (`sun_layer`). Where it faces away, the map holds the triangle itself, and the point moves off
 /// it instead (`receiver_offset`).
 fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+    if shadows.cascades.soft.y > 0.0 {
+        return sun_soft(relative, mesh_normal, face_normal, to_light);
+    }
     // The hero object draws its own shadow into a tile of the atlas, fitted tightly to it. A
     // receiver inside that box reads it before the cascades, whose texels are far coarser there.
-    let hero = sun_hero(relative, mesh_normal, face_normal, to_light);
+    let hero = sun_hero(relative, mesh_normal, face_normal, to_light, 0.0);
     if hero >= 0.0 {
         return hero;
     }
+    let place = sun_place(relative, mesh_normal, face_normal, to_light);
+    if place.cascade == MAX_CASCADES {
+        return 1.0;
+    }
+    let cascade = place.cascade;
+    var lit = sun_layer(cascade, place.clip, relative, face_normal, to_light);
+    // Only the band's receivers read a second layer.
+    if place.band > 0.0 {
+        let next = cascade + 1u;
+        let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
+        if sun_holds(at) {
+            lit = mix(lit, sun_layer(next, at, relative, face_normal, to_light), place.band);
+        }
+    }
+    return mix(lit, 1.0, place.fade);
+}
+
+/// Where a receiver reads the cascades.
+struct SunPlace {
+    /// The nearest cascade that holds the receiver, or `MAX_CASCADES` where none does, which leaves
+    /// it in full light.
+    cascade: u32,
+    /// The receiver's place in that cascade's clip space (`sun_clip`).
+    clip: vec4f,
+    /// The share of the next cascade's shadow in the receiver's, from 0 to 1: above 0 in the band
+    /// where one cascade blends into the next.
+    band: f32,
+    /// The share of full light, which rises from 0 to 1 toward the end of the shadow distance.
+    fade: f32,
+}
+
+/// The cascade that a receiver reads, with the arguments of `sun_shadow_unmixed`.
+fn sun_place(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> SunPlace {
     let count = u32(shadows.cascades.forward.w);
     let seen = relative + shadows.cascades.origin.xyz;
     let along = dot(seen, shadows.cascades.forward.xyz);
     let end = shadows.cascades.ends[max(count, 1u) - 1u];
     if count == 0u || along >= end {
-        return 1.0;
+        return SunPlace(MAX_CASCADES, vec4f(0.0), 0.0, 1.0);
     }
     // Behind a perspective camera, a receiver's cascade comes from its distance from the camera,
     // which turning the camera leaves alone, so its shadow stays the same as the view turns. Behind
@@ -501,22 +569,292 @@ fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, t
             }
         }
     }
-    if cascade == MAX_CASCADES {
-        return 1.0;
-    }
-    var lit = sun_layer(cascade, clip, relative, face_normal, to_light);
     // In the band at the cascade's far end, the shadow fades linearly into the next cascade's, which
-    // the next box holds there. Only the band's receivers read a second layer.
-    let band = shadows.cascades.bands[cascade];
-    if cascade == first && cascade + 1u < count && distance > band {
-        let next = cascade + 1u;
-        let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
-        if sun_holds(at) {
-            let weight = (distance - band) / max(shadows.cascades.ends[cascade] - band, 1e-6);
-            lit = mix(lit, sun_layer(next, at, relative, face_normal, to_light), min(weight, 1.0));
+    // the next box holds there.
+    var weight = 0.0;
+    if cascade == first && cascade + 1u < count {
+        let band = shadows.cascades.bands[cascade];
+        weight = saturate((distance - band) / max(shadows.cascades.ends[cascade] - band, 1e-6));
+    }
+    return SunPlace(cascade, clip, weight, smoothstep(end * (1.0 - FADE_SHARE), end, along));
+}
+
+/// The smallest radius of a soft edge, in texels of its cascade: the blend that hides the steps
+/// between the map's texels, about as wide as the square of 3 texels blends.
+const LEAST_SOFT_TEXELS: f32 = 1.7;
+/// The share of the gap to the casters, times a tap's place from the disc's center to its rim, by
+/// which the tap leaves nearer casters out. A caster near the receiver hides only the middle of the
+/// light, so a tap toward the disc's rim must not count it.
+const SOFT_RISE: f32 = 0.5;
+/// The turn from one tap of the disc to the next, a golden angle, as its cosine and sine. The taps
+/// then lie evenly over the disc at any count.
+const GOLDEN_TURN: vec2f = vec2f(-0.737368878, 0.675490294);
+/// The blocks of texels that the search next to the receiver reads.
+const NEAR_TAPS: u32 = 4u;
+/// The reach of the widest search, in texels of the cascade that it reads: the first one whose
+/// texels are at least this coarse for it.
+const WIDE_SEARCH_TEXELS: f32 = 6.0;
+/// The least gap to a caster, in meters, that the mean gap counts, so a caster that touches the
+/// receiver does not outweigh every other.
+const LEAST_GAP: f32 = 0.01;
+/// What `sun_edge` returns for a receiver that every texel around it shadows.
+const UMBRA: f32 = -1.0;
+
+/// The receiver's place in the texels of a cascade's layer, from the map's corner.
+fn sun_texel_place(clip: vec4f, size: f32) -> vec2f {
+    var uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+#ifdef WEBGL2
+    // WebGL2 keeps the rows of a drawn texture bottom first.
+    uv.y = 1.0 - uv.y;
+#endif
+    return uv * size;
+}
+
+/// The plane of a receiver in cascade `cascade` (`receiver_plane`), or none where its triangle faces
+/// away from the light.
+fn sun_plane(cascade: u32, relative: vec3f, face_normal: vec3f, to_light: vec3f) -> ReceiverPlane {
+    if dot(face_normal, to_light) < 0.0 {
+        return no_plane();
+    }
+    let m = shadows.cascades.view_proj[cascade];
+    return receiver_plane(m, relative, face_normal, to_light, shadows.cascades.kernel.x);
+}
+
+/// The change in depth of cascade `cascade` over one meter along the light: the length of the
+/// matrix's third row.
+fn sun_depth_per_meter(cascade: u32) -> f32 {
+    let m = shadows.cascades.view_proj[cascade];
+    return length(vec3f(m[0].z, m[1].z, m[2].z));
+}
+
+/// The next direction of a disc's taps after `turn`, a golden angle on.
+fn next_turn(turn: vec2f) -> vec2f {
+    return vec2f(
+        turn.x * GOLDEN_TURN.x - turn.y * GOLDEN_TURN.y,
+        turn.x * GOLDEN_TURN.y + turn.y * GOLDEN_TURN.x,
+    );
+}
+
+/// What a search for casters found: the sum of the casters' weights times the root of their gaps to
+/// the receiver, the sum of those weights over the root, and the share of the texels that hold no
+/// caster. The first over the second is a mean gap that leans toward the nearer casters, so a
+/// tall caster behind a low one does not blur the low one's foot.
+struct SunSearch {
+    gaps: f32,
+    hidden: f32,
+    open: f32,
+}
+
+/// Searches a disc of `reach` meters around the receiver in cascade `cascade`, over `taps` blocks of
+/// 2 x 2 texels that lie evenly over it, for the casters that can hide a part of the light. A caster
+/// at a gap from the receiver hides light only inside the cone that the light's angular size opens
+/// from the receiver, so it counts only where the cone at its gap holds it, with `slack` meters to
+/// spare. Each block's texels take the weights of a linear blend at the block's center, so the
+/// result changes smoothly as the receiver moves over the texels.
+fn sun_search(
+    cascade: u32,
+    clip: vec4f,
+    plane: ReceiverPlane,
+    reach: f32,
+    slack: f32,
+    taps: u32,
+) -> SunSearch {
+    let size = shadows.cascades.kernel.x;
+    let texel = shadows.cascades.texels[cascade];
+    let slope = shadows.cascades.soft.x;
+    let meters = 1.0 / sun_depth_per_meter(cascade);
+    let at = sun_texel_place(clip, size);
+    let share = 1.0 / f32(taps);
+    var turn = vec2f(1.0, 0.0);
+    var found = SunSearch(0.0, 0.0, 0.0);
+    for (var k = 0u; k < taps; k++) {
+        let block = at + turn * (sqrt((f32(k) + 0.5) * share) * reach / texel) - 0.5;
+        turn = next_turn(turn);
+        let first = floor(block);
+        let s = block - first;
+        let part = vec4f((1.0 - s.x) * (1.0 - s.y), s.x * (1.0 - s.y), (1.0 - s.x) * s.y, s.x * s.y)
+            * share;
+        let gaps = (sun_stored(first, cascade, size) - sun_references(first, clip.z, plane)) * meters;
+        // Each texel's distance from the receiver across the light.
+        let x = first.x + 0.5 - at.x + vec4f(0.0, 1.0, 0.0, 1.0);
+        let y = first.y + 0.5 - at.y + vec4f(0.0, 0.0, 1.0, 1.0);
+        let across = sqrt(x * x + y * y) * texel;
+        let inside = saturate((slope * max(gaps, vec4f(0.0)) + slack - across) / texel + 0.5);
+        let root = sqrt(max(gaps, vec4f(LEAST_GAP)));
+        let casters = part * inside * step(vec4f(1e-6), gaps);
+        found.gaps += dot(casters, root);
+        found.hidden += dot(casters, 1.0 / root);
+        found.open += dot(part, step(gaps, vec4f(0.0)));
+    }
+    return found;
+}
+
+/// The radius in meters of the soft edge at a receiver in cascade `cascade`: 0 where no caster hides
+/// any of the light, or `UMBRA` where casters hide all of it. Three searches cover the texels next
+/// to the receiver, the widest edge, and the reach halfway between them in scale, so both a low
+/// caster's narrow edge and a high one's wide edge find their caster. Each search reads the
+/// first cascade whose texels are not too fine for its reach.
+fn sun_edge(
+    cascade: u32,
+    clip: vec4f,
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+) -> f32 {
+    let soft = shadows.cascades.soft;
+    let count = u32(shadows.cascades.forward.w);
+    let slack = LEAST_SOFT_TEXELS * shadows.cascades.texels[cascade];
+    let widest = max(soft.z, slack);
+    let own = sun_plane(cascade, relative, face_normal, to_light);
+    let near = sun_search(cascade, clip, own, slack, slack, NEAR_TAPS);
+    let middle = sun_search(cascade, clip, own, sqrt(slack * widest), slack, u32(soft.y) / 3u);
+    var wide = cascade;
+    for (var k = 1u; k < count; k++) {
+        if k == wide + 1u && k > cascade && shadows.cascades.texels[wide] * WIDE_SEARCH_TEXELS < widest {
+            wide = k;
         }
     }
-    return mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
+    var at = clip;
+    var plane = own;
+    if wide != cascade {
+        at = sun_clip(wide, relative, mesh_normal, face_normal, to_light);
+        if sun_holds(at) {
+            plane = sun_plane(wide, relative, face_normal, to_light);
+        } else {
+            wide = cascade;
+            at = clip;
+        }
+    }
+    let far = sun_search(wide, at, plane, widest, slack, u32(soft.y) * 2u / 3u);
+    let hidden = near.hidden + middle.hidden + far.hidden;
+    if hidden < 1e-4 {
+        return 0.0;
+    }
+    if near.open + middle.open + far.open < 1e-4 {
+        return UMBRA;
+    }
+    return clamp(soft.x * (near.gaps + middle.gaps + far.gaps) / hidden, 1e-4, soft.z);
+}
+
+/// The share of the main directional light that reaches a receiver through cascade `cascade`, where
+/// it lies at `clip`, blended over a disc of `radius` meters across the light. The taps lie
+/// evenly over the disc in the map's axes, and each blends four texels.
+fn sun_disc(
+    cascade: u32,
+    clip: vec4f,
+    relative: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    radius: f32,
+) -> f32 {
+    let size = shadows.cascades.kernel.x;
+    let soft = shadows.cascades.soft;
+    let taps = u32(soft.y);
+    let texels = max(radius / shadows.cascades.texels[cascade], LEAST_SOFT_TEXELS);
+    let at = sun_texel_place(clip, size);
+    let plane = sun_plane(cascade, relative, face_normal, to_light);
+    let rise = SOFT_RISE * radius / soft.x * sun_depth_per_meter(cascade);
+    var turn = vec2f(1.0, 0.0);
+    var sum = 0.0;
+    for (var k = 0u; k < taps; k++) {
+        let out = sqrt((f32(k) + 0.5) / soft.y);
+        let tap = at + turn * (out * texels) - 0.5;
+        turn = next_turn(turn);
+        let first = floor(tap);
+        let s = tap - first;
+        let raised = ReceiverPlane(plane.at, plane.depth + rise * out, plane.slope);
+        sum += sun_block(
+            first,
+            vec2f(1.0 - s.x, s.x),
+            vec2f(1.0 - s.y, s.y),
+            cascade,
+            clip.z + rise * out,
+            raised,
+            size,
+        );
+    }
+    return sum / soft.y;
+}
+
+/// The widest radius of a soft edge that the taps fill without gaps, in texels of a cascade.
+fn sun_disc_reach() -> f32 {
+    return 0.5 * shadows.cascades.soft.y;
+}
+
+/// The lookup of `sun_shadow_unmixed` for a light with an angular size: 1 in full light, 0 in full
+/// shadow, and a soft edge between them whose width follows the gap to the caster.
+fn sun_soft(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+    let place = sun_place(relative, mesh_normal, face_normal, to_light);
+    if place.cascade == MAX_CASCADES {
+        let far_hero = sun_hero(relative, mesh_normal, face_normal, to_light, 0.0);
+        return select(far_hero, 1.0, far_hero < 0.0);
+    }
+    let edge = sun_edge(place.cascade, place.clip, relative, mesh_normal, face_normal, to_light);
+    if edge == UMBRA {
+        return place.fade;
+    }
+    // The hero's tile holds its object in the finest texels, so it draws the edges that its taps
+    // can fill, and the cascades draw the wider ones.
+    let hero_reach = sun_disc_reach() * shadows.hero.params.x;
+    let hero_share = 1.0 - smoothstep(0.75 * hero_reach, hero_reach, edge);
+    var hero = -1.0;
+    if hero_share > 0.0 {
+        hero = sun_hero(relative, mesh_normal, face_normal, to_light, edge);
+        if hero >= 0.0 && hero_share >= 1.0 {
+            return hero;
+        }
+    }
+    var lit = 1.0;
+    if edge > 0.0 {
+        lit = sun_soft_edge(place, relative, mesh_normal, face_normal, to_light, edge);
+    }
+    lit = mix(lit, 1.0, place.fade);
+    return select(lit, mix(lit, hero, hero_share), hero >= 0.0);
+}
+
+/// The share of the light at a receiver whose soft edge has a radius of `edge` meters: from its own
+/// cascade while the taps fill the edge there, and from a coarser one past that. The two blend
+/// over the widths just before the change, and over the band between two cascades.
+fn sun_soft_edge(
+    place: SunPlace,
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    edge: f32,
+) -> f32 {
+    let count = u32(shadows.cascades.forward.w);
+    let reach = sun_disc_reach();
+    var cascade = place.cascade;
+    for (var k = 1u; k < count; k++) {
+        if k == cascade + 1u && edge >= reach * shadows.cascades.texels[cascade] {
+            cascade = k;
+        }
+    }
+    var clip = place.clip;
+    if cascade != place.cascade {
+        clip = sun_clip(cascade, relative, mesh_normal, face_normal, to_light);
+        if !sun_holds(clip) {
+            cascade = place.cascade;
+            clip = place.clip;
+        }
+    }
+    let lit = sun_disc(cascade, clip, relative, face_normal, to_light, edge);
+    let widest = reach * shadows.cascades.texels[cascade];
+    var share = smoothstep(0.75 * widest, widest, edge);
+    if cascade == place.cascade {
+        share = max(share, place.band);
+    }
+    let next = cascade + 1u;
+    if share <= 0.0 || next >= count {
+        return lit;
+    }
+    let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
+    if !sun_holds(at) {
+        return lit;
+    }
+    return mix(lit, sun_disc(next, at, relative, face_normal, to_light, edge), share);
 }
 
 /// The clip position in cascade `cascade` of a receiver at `relative`, with the mesh's unit normal
@@ -567,17 +905,9 @@ fn sun_layer(
     face_normal: vec3f,
     to_light: vec3f,
 ) -> f32 {
-    var uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
-#ifdef WEBGL2
-    // WebGL2 keeps the rows of a drawn texture bottom first.
-    uv.y = 1.0 - uv.y;
-#endif
-    var plane = no_plane();
-    if dot(face_normal, to_light) >= 0.0 {
-        let m = shadows.cascades.view_proj[cascade];
-        plane = receiver_plane(m, relative, face_normal, to_light, shadows.cascades.kernel.x);
-    }
-    return sun_filtered(shadows.cascades.kernel, uv, cascade, clip.z, plane);
+    let kernel = shadows.cascades.kernel;
+    let plane = sun_plane(cascade, relative, face_normal, to_light);
+    return sun_filtered(kernel, sun_texel_place(clip, kernel.x), cascade, clip.z, plane);
 }
 
 /// The comparison of `depth` with layer `layer` of the shadow atlas around `uv`, blended over the

@@ -4168,6 +4168,8 @@ impl SceneSettings {
             distance,
             filter: quality.filter,
             blend: quality.blend,
+            angular_size: shadow.angular_size,
+            soft_taps: quality.soft_taps,
         };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);

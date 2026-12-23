@@ -120,6 +120,16 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [3, 5],
 	},
+	// The taps of the disc that blends the soft shadow edges of a directional light with an angular
+	// size. The radius that the taps fill grows with their count, and a wider edge reads a coarser
+	// cascade, so fewer taps keep an edge's width and lose its detail. 0 keeps the fixed filter of
+	// `shadowFilter` at any angular size, as phones on Low draw. The taps live in a uniform block, so
+	// a change makes no GPU object (D-499).
+	softShadowSamples: {
+		presets: [0, 16, 24, 32],
+		changes: 'live',
+		values: [0, 16, 24, 32],
+	},
 	// The frames between two draws of each far shadow cascade. The nearest cascade draws in every
 	// frame, and a far cascade keeps its layer of the shadow map in between.
 	farCascadeInterval: {
@@ -524,6 +534,13 @@ export interface QualitySettings {
 	 * receives shadows. It changes during play.
 	 */
 	shadowFilter: 3 | 5;
+	/**
+	 * The samples that blend each soft shadow edge of a directional light with an `angularSize`: 0,
+	 * 16, 24 or 32. More samples keep more detail in a wide edge and cost more in the pixels near
+	 * edges. 0 draws every edge with the fixed square of `shadowFilter`. It changes nothing for
+	 * a light with no angular size. It changes during play.
+	 */
+	softShadowSamples: 0 | 16 | 24 | 32;
 	/**
 	 * How often each far shadow cascade draws: once in this many frames, a whole number from 1 to
 	 * 8. The nearest cascade draws in every frame, and the far ones take turns. A far cascade that a

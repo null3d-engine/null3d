@@ -203,6 +203,27 @@ Each read weights the texels by where the point falls between them, so an edge m
 
 More texels per meter remove them. For the directional light, use a shorter `distance`, a larger `mapSize` or another cascade. For spot and point lights, use a larger `shadowTileSize`.
 
+## Soft edges that follow the distance
+
+Outdoors, a post's shadow is sharp at its foot and blurred at its top. The sun is a disc in the sky, so an edge blurs more as the gap between the caster and the surface grows. Give the light an `angularSize` to draw its shadows this way:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene }) => {
+  scene.createDirectionalLight({ direction: [-1, -0.8, -0.4], intensity: 3, castShadows: true,
+    shadow: { angularSize: 0.0093 } });
+});
+```
+
+`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. The default, 0, keeps the fixed [filter](#filtering).
+
+The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
+
+The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
+
+The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:

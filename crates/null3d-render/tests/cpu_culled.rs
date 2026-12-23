@@ -1115,6 +1115,7 @@ fn cell_culling_lists_exactly_the_casters_that_each_cascade_lists_without_it() {
         cascades: CASCADES as u32,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 300.0,
