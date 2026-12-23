@@ -133,7 +133,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		page,
 	}) => {
 		test.setTimeout(330_000);
-		await page.goto(`destroy-memory.html?gpu=${gpu}&warm=${WARM_ROUNDS}`);
+		// Two job workers, which the first round's loads start. The engine starts more as loads wait on
+		// a busy machine, and the stack of each would count as growth.
+		await page.goto(`destroy-memory.html?gpu=${gpu}&warm=${WARM_ROUNDS}&jobs=2`);
 		// The wait allows a machine twice as slow as the slowest of CI's runs at the whole render
 		// scale (.dev/image-tests.md, "Tests on slow machines"), and the test's limit clears the wait.
 		// Where the run's time went: the page's trail notes when each round's checkpoint came, in ms

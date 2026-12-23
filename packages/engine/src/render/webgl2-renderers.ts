@@ -204,7 +204,7 @@ class WebGL2SceneRenderer implements Renderer {
 		this.canvasFormat = device.transparent ? gl.RGBA8 : gl.RGB8;
 		this.completions = metrics && new FenceCompletion(gl, metrics);
 		this.timer = metrics && WebGL2GpuTimer.create(gl, metrics);
-		this.frames = new FrameReplay(this.backend, memory, control, lists);
+		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
 
 	/** The frame's draw list resizes the canvas, in the frame built for the new size. */

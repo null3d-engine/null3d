@@ -119,6 +119,7 @@ import {
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { BuildTimes } from '../build-times';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
@@ -293,21 +294,23 @@ export interface Program {
 	 */
 	background: boolean;
 	/**
-	 * True while the program waits for its turn to compile, on a context that compiles one program
-	 * at a time in the foreground: its compile has not started, and the draws that use it draw
-	 * nothing.
-	 */
-	waiting?: boolean;
-	/**
 	 * For a joined effects' shader: its template, when its compile started, and whether it failed,
 	 * which leaves its draws drawing nothing while its effects go back to a pass each.
 	 */
 	joined?: { readonly template: number; readonly start: number; failed: boolean };
 	/**
-	 * True for a program that a start compiles ahead of its pipeline, from the list of the last
-	 * start's first frame: no frame waits for it until a pipeline takes it.
+	 * Set for a program that a start compiles ahead of its pipeline, by what named it: the list of
+	 * the last start's first frame, or the page's `preload`. No frame waits for it until a pipeline
+	 * takes it.
 	 */
-	early?: boolean;
+	early?: 'listed' | 'preloaded';
+	/**
+	 * True until the compile starts, for a program that waits its turn in the queue (see
+	 * `ProgramQueue`). The draws that use it draw nothing until then.
+	 */
+	waiting?: boolean;
+	/** In development builds, when a program of the queue started to compile. */
+	startedAt?: number;
 	/**
 	 * For a program of a template that draws the scene's meshes: its template and permutation, which
 	 * name it, and whether the driver refused to link it twice, which leaves its draws drawing
@@ -569,17 +572,22 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 	return shader;
 }
 
+function created(gl: WebGL2RenderingContext): WebGLProgram {
+	const program = gl.createProgram();
+	if (!program) throw new Error('WebGL2 could not create a program');
+	return program;
+}
+
 /**
- * Starts compiling a program's two shaders, each source with `tail` added, and linking them into a
- * new GL program.
+ * Starts compiling a program's two shaders, each source with `tail` added, and linking them into
+ * `program`.
  */
 function link(
 	gl: WebGL2RenderingContext,
 	source: GlslProgram,
 	tail: string,
+	program = created(gl),
 ): { program: WebGLProgram; shaders: WebGLShader[] } {
-	const program = gl.createProgram();
-	if (!program) throw new Error('WebGL2 could not create a program');
 	const shaders = [
 		compile(gl, gl.VERTEX_SHADER, source.vertex.source + tail),
 		compile(gl, gl.FRAGMENT_SHADER, source.fragment.source + tail),
@@ -594,15 +602,16 @@ function link(
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
  * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
  * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one. With `start` false, the program waits for
- * `startProgram` to compile it.
+ * has one, else the prepass fragment that writes one. With `waits`, the program compiles once
+ * `startProgram` runs. `listed` is the permutation that the list named, whose variant stands in
+ * where the loaded set lacks the build's own.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
 	mask = false,
-	start = true,
+	waits = false,
 	listed = permutation,
 ): Program {
 	const build = buildPermutation(template, permutation);
@@ -618,30 +627,194 @@ export function createProgram(
 			listedWord(build),
 			`a render pipeline template: ${missingVariant(build)}`,
 		);
-	const placeholder = start ? null : gl.createProgram();
-	const { program, shaders } = placeholder
-		? { program: placeholder, shaders: [] }
-		: link(gl, source, '');
+	const { program, shaders } = waits ? { program: created(gl), shaders: [] } : link(gl, source, '');
 	return {
 		program,
 		source,
 		shaders,
+		...(waits && { waiting: true }),
 		firstInstance: null,
 		firstInstanceValue: 0,
 		textureUnits: [],
 		ready: false,
 		background: false,
-		waiting: placeholder !== null,
 	};
 }
 
-/** Starts compiling and linking a program that waited for its turn, into a new GL program. */
+/** Starts the compile of a program that waits for its turn. A program that does not wait keeps on. */
 export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
-	gl.deleteProgram(p.program);
-	const started = link(gl, p.source, '');
-	p.program = started.program;
-	p.shaders = started.shaders;
-	p.waiting = false;
+	if (!p.waiting) return;
+	p.waiting = undefined;
+	if (DEV) p.startedAt = performance.now();
+	p.shaders = link(gl, p.source, '', p.program).shaders;
+}
+
+/**
+ * The most programs that compile at the same time in the background. Safari on iOS compiles them
+ * one after another in its GPU process. With tens under way, the next command that asks for an
+ * answer waits until most are done, and holds the page's thread for seconds. With this many, each
+ * answer comes at once.
+ */
+export const COMPILES_AT_ONCE = 6;
+
+/** How often the queue looks for finished compiles while no frame does, in ms. */
+const QUEUE_LOOK_MS = 16;
+
+/**
+ * The programs that wait for their turn to compile, in one of two modes, by the context:
+ *
+ * - In the background, where the context has `KHR_parallel_shader_compile`: a few compile at the
+ *   same time, in the order they came. The queue looks for finished ones by itself, so the
+ *   compiles go on while a setup runs and no frame draws.
+ * - In steps, where the context compiles each program in the foreground: none starts by itself.
+ *   The backend takes them one at a time between frames (`next`), those that a prepared frame
+ *   draws with first (`want`), so a slow compile holds at most one frame.
+ *
+ * In either mode a program that a frame waits for goes ahead of the others, and the early ones,
+ * which no pipeline has taken yet, come last.
+ */
+export class ProgramQueue {
+	private readonly running: Program[] = [];
+	private readonly waiting: Program[] = [];
+	/** In steps, the waiting programs that a prepared frame draws with: the frames wait for these. */
+	private readonly wanted: Program[] = [];
+	private timer: ReturnType<typeof setTimeout> | undefined;
+
+	/**
+	 * A queue on `gl` that compiles in the background when `completed`, the extension's completion
+	 * status, is given, and in steps otherwise.
+	 */
+	constructor(
+		private readonly gl: WebGL2RenderingContext,
+		private readonly completed: number | undefined,
+		private readonly times?: BuildTimes,
+	) {}
+
+	/** True where the context compiles in the background. */
+	get background(): boolean {
+		return this.completed !== undefined;
+	}
+
+	/** In steps, the programs that wait and that no prepared frame has drawn with yet. */
+	get waitingCount(): number {
+		return this.waiting.length;
+	}
+
+	/** In steps, the waiting programs that a prepared frame draws with. */
+	get wantedCount(): number {
+		return this.wanted.length;
+	}
+
+	/**
+	 * In steps, moves a waiting program that a prepared frame draws with ahead of the rest, and the
+	 * frames wait for it. False when it does not wait here.
+	 */
+	want(p: Program): boolean {
+		const at = this.waiting.indexOf(p);
+		if (at < 0) return false;
+		this.waiting.splice(at, 1);
+		this.wanted.push(p);
+		return true;
+	}
+
+	/**
+	 * In steps, takes the next program to compile: one that a prepared frame draws with, else, with
+	 * `any`, the first that waits.
+	 */
+	next(any: boolean): Program | undefined {
+		return this.wanted.shift() ?? (any ? this.waiting.shift() : undefined);
+	}
+
+	/** In steps, takes every program that a prepared frame draws with. */
+	takeWanted(): Program[] {
+		return this.wanted.splice(0);
+	}
+
+	/** Adds a program made with `waits`, and starts it when there is room. */
+	add(p: Program): void {
+		this.wait(p);
+		this.fill();
+	}
+
+	/** Puts a program that a frame now waits for ahead of the early ones that wait. */
+	hurry(p: Program): void {
+		if (!p.waiting) return;
+		const at = this.waiting.indexOf(p);
+		if (at >= 0) this.waiting.splice(at, 1);
+		this.wait(p);
+		this.fill();
+	}
+
+	/** Follows a program whose compile started again outside the queue. */
+	follow(p: Program): void {
+		this.running.push(p);
+	}
+
+	/** True while a program of the queue waits or compiles. */
+	has(p: Program): boolean {
+		return p.waiting === true || this.running.includes(p);
+	}
+
+	/** Drops the finished programs and starts as many of the waiting ones. */
+	look(): void {
+		const { gl, running, completed } = this;
+		if (running.length === 0 || completed === undefined) return;
+		let kept = 0;
+		for (const p of running)
+			if (!p.ready && gl.getProgramParameter(p.program, completed) !== true) running[kept++] = p;
+			else if (DEV && this.times && p.objects && p.startedAt !== undefined)
+				this.times.note(p.objects.template, performance.now() - p.startedAt);
+		if (kept === running.length) return;
+		running.length = kept;
+		this.fill();
+	}
+
+	/** Forgets a program that is deleted, or that compiles now outside its turn. */
+	remove(p: Program): void {
+		for (const list of [this.running, this.waiting, this.wanted]) {
+			const at = list.indexOf(p);
+			if (at >= 0) list.splice(at, 1);
+		}
+	}
+
+	/** Forgets every program, and starts no more. */
+	clear(): void {
+		if (this.timer !== undefined) clearTimeout(this.timer);
+		this.timer = undefined;
+		this.running.length = 0;
+		this.waiting.length = 0;
+		this.wanted.length = 0;
+	}
+
+	/** Puts a program behind those that wait, or ahead of the early ones when a frame needs it. */
+	private wait(p: Program): void {
+		const at = p.early ? -1 : this.waiting.findIndex((other) => other.early);
+		if (at < 0) this.waiting.push(p);
+		else this.waiting.splice(at, 0, p);
+	}
+
+	/**
+	 * Starts as many waiting programs as there is room for, in the background. A lost context makes
+	 * no shader, and the engine's recovery then replaces the queue with its backend, so the rest stay
+	 * where they are. In steps, the backend starts each.
+	 */
+	private fill(): void {
+		if (!this.background) return;
+		while (this.running.length < COMPILES_AT_ONCE && !this.gl.isContextLost()) {
+			const next = this.waiting.shift();
+			if (!next) break;
+			// A program that a draw needed at once started then, and may be done.
+			if (!next.waiting) continue;
+			startProgram(this.gl, next);
+			this.running.push(next);
+		}
+		if (this.waiting.length === 0 || this.timer !== undefined || this.gl.isContextLost()) return;
+		this.timer = setTimeout(() => {
+			this.timer = undefined;
+			this.look();
+			this.fill();
+		}, QUEUE_LOOK_MS);
+	}
 }
 
 /**
@@ -805,6 +978,7 @@ export function prepareProgram(gl: WebGL2RenderingContext, p: Program, depth: De
 	const [vertexUnits, fragmentUnits] = stageTextureUnits(gl);
 	checkStageUnits(p.source.vertex, 'vertex', vertexUnits);
 	checkStageUnits(p.source.fragment, 'fragment', fragmentUnits);
+	startProgram(gl, p);
 	if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) {
 		if (!metalFault(gl, p)) throw linkError(gl, p, '');
 		relink(gl, p);

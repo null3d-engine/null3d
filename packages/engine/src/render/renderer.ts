@@ -156,7 +156,10 @@ export interface RendererOptions {
 }
 
 /** What a scene's renderer does with pipeline lists, as `RendererOptions` gives it. */
-export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds'>;
+export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds'> & {
+	/** In development builds, no warning of slow builds comes from a software renderer. */
+	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'>;
+};
 
 /**
  * What the thread that draws can start as soon as the probe has chosen the GPU path, before the

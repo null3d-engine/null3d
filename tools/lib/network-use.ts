@@ -90,6 +90,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 2,
 		why: "the build fetches the engine's shader release, and declares the fetch it offers",
 	},
+	'packages/cli/src/bench/core-size.js': {
+		fetch: 1,
+		why: "`bench start` downloads the engine core of the page that it measures once more, from the address that the page took it from, to compare its size with Brotli's best level",
+	},
 	'packages/cli/src/browser.js': {
 		fetch: 1,
 		why: "downloads the pinned Chrome for Testing build once, on first use, into this computer's cache, to draw on its GPU, and refuses an archive whose SHA-256 hash is not the one it records; a page never makes the request",

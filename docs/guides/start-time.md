@@ -33,7 +33,7 @@ Budget the start first, so the plan names its largest term ([Budget a start](#bu
 4. [Keep the early core script](#keep-the-early-core-script), and create the engine as soon as the page can.
 5. [Start the first view's downloads at the top of the setup](#start-the-first-views-downloads-at-the-top-of-the-setup).
 6. [Draw the first frame before the large models](#draw-the-first-frame-before-the-large-models).
-7. [Keep the first view's pipelines few](#pipelines-on-phones).
+7. [Keep the first view's pipelines few](#pipelines-on-phones), and [leave out lighting that the scene never uses](#leave-out-lighting-that-the-scene-never-uses).
 8. [Start an offline cache only after the first frame](#cache-for-offline-play-after-the-first-frame).
 9. [Test a production build](#test-a-production-build), and [measure the start](#measure-a-start).
 
@@ -44,7 +44,7 @@ The engine's demos were timed as a production build over a simulated phone conne
 | Step | Cost when skipped | What shortens it |
 | --- | --- | --- |
 | The HTML page | 0.5 s | Three round trips on a new connection: TCP, TLS and the request. [Serve over HTTP/2](#serve-over-http2) |
-| The engine core | 2.3 s | 2.0 MB of WebAssembly with no compression. [Compress every file](#compress-every-file) makes it about 0.6 MB |
+| The engine core | 2.3 s | 2.0 MB of WebAssembly on 0.3.5 with no compression, and 1.6 MB in the next release. [Compress every file](#compress-every-file) makes that about 0.5 MB |
 | The sketch module's imports | 0.6 to 1.0 s | Three or four rounds of imports, one after another. [The import chain, asked for at once](#what-the-engine-does-while-the-core-downloads) |
 | The sketch module's top-level code | 1.2 s in one scene | Terrain built as the module loaded. [Start the first view's downloads early](#start-the-first-views-downloads-at-the-top-of-the-setup) |
 | The scene's own files | 22 s in one scene | 18 MB of models in two batches. [Draw the first frame before the large models](#draw-the-first-frame-before-the-large-models) |
@@ -201,7 +201,7 @@ The host's compression decides the size of the start's largest downloads. Send e
 | The largest WebGL2 start shader file | 1.4 MB | 0.21 MB | 0.06 MB |
 | The largest WebGPU start shader file | 0.47 MB | 0.09 MB | 0.04 MB |
 
-The engine core's `.wasm` file takes about 0.6 MB with Brotli ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
+The engine core's `.wasm` file takes about 0.5 MB with Brotli ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
 
 The null3D Vite plugin compresses in both of its servers ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). `vite preview` compresses the build's files and models with Brotli, `.wasm` included, for every visitor. The dev server compresses its answers to other devices, such as a phone on the network, and leaves `localhost` as it is.
 
@@ -217,6 +217,21 @@ The engine also keeps the work done on those files. A repeat load of a glTF mode
 - Send the build's files as [Hosting](../getting-started/hosting.md#let-browsers-keep-the-build-files) shows, including the header that lets Chrome keep the compiled core ([let Chrome keep the compiled core](../getting-started/hosting.md#let-chrome-keep-the-compiled-core)).
 
 On the engine's test page, a repeat visit took 160 ms to the first frame with the compiled core kept. It took 176 to 180 ms with only the file kept. Chrome recompiled 3 functions in the first case, and 273 in the second.
+
+### A visit after a release
+
+A returning visitor keeps the compiled shaders when you release the site again, and when the release brings a new engine version. The browser finds them by the shader's own content, and the engine keeps its list of pipelines. Only the files whose content changed download again. So keep the site on the same address, because a new domain starts every visitor from nothing.
+
+The wait from the setup's end to the first frame, on the engine's first-visit test scene with 10 custom materials, three runs each:
+
+| Device and GPU path | First visit | Repeat visit | First visit after a site release | First visit after the update from 0.3.5 to the next release |
+| --- | --- | --- | --- | --- |
+| iPhone 17 Pro Max, Safari, WebGPU | about 9 s | 0.1 s | 0.1 to 0.2 s | 0.1 to 0.2 s |
+| iPhone 13, Safari, WebGL2 | 8.0 to 9.2 s | 5.2 to 5.5 s | 4.8 to 4.9 s | 5.0 to 5.3 s |
+| Pixel 9, Chrome, WebGPU | 1.9 to 2.0 s | 1.2 to 1.5 s | 1.6 to 1.7 s | 1.6 s |
+| Galaxy S23, Chrome, WebGPU | 1.5 to 1.6 s | 1.1 to 1.2 s | 1.2 to 1.4 s | 1.2 to 1.4 s |
+
+A release that changes a shader builds that shader again. An engine version can change the shaders of all lit materials, so measure a returning visit after an engine update.
 
 ## Serve over HTTP/2
 
@@ -235,8 +250,8 @@ Over the simulated phone connection, HTTP/2 cut a small demo's first visit from 
 
 A production build with the null3D Vite plugin adds a small script to the head of each page that starts the engine ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts), [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). The script starts the core's download as soon as the HTML arrives, before the page's own scripts have downloaded and run. It picks the build that `createEngine` will pick, and the engine takes its download. In the engine's startup benchmark on Slow 4G, the first frame came 0.2 seconds sooner on a MacBook Pro. On a Galaxy S24+ it came about 0.3 seconds sooner.
 
-- Keep the script as the first tag in the page's head. A step that rewrites the built HTML must keep its `<script type="module" async>` tag.
-- Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.6 MB more. Safari can also download the core twice.
+- Keep the script as the first tag in the page's head. A step that rewrites the built HTML must keep its `<script type="module">` tag as it is. With `async` added, Safari can run it after the page's own scripts.
+- Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.5 MB more. Safari can also download the core twice.
 - Create the engine as soon as the page can. A page that waits for something else first, such as a framework's hydration, delays every step that the engine takes while the core downloads.
 - The dev server's pages have no early script.
 - Vite adds the script only to the HTML pages that it builds. [Start the downloads from the page's head](existing-websites.md#start-the-downloads-from-the-pages-head) shows how a page of Gatsby, Next.js or a CMS adds it.
@@ -248,7 +263,7 @@ A production build with the null3D Vite plugin adds a small script to the head o
 
 - It starts the sketch worker and the render worker, and the sketch worker imports the sketch module with all its imports.
 - It tests the GPU, then asks for the WebGPU device and downloads the chosen GPU path's renderer files, their static dependencies and its device shader file together. The Vite plugin writes their list into the early core script. The list is grouped by GPU path, drawing role and device settings, so no extra request is needed to find them.
-- It downloads the files of the features that `createEngine`'s `preload` lists.
+- It downloads the files of the features that `createEngine`'s `preload` lists. A build with a [shader list](shader-builds.md#build-only-the-shader-permutations-you-draw-with) also names those files in the early core script, with the files of the sketch's custom materials. The engine then asks for them in the same round as the renderer's files. Without a list, it finds them one after another, and a material's file only once the setup makes the material.
 - It downloads the job workers' script, so a job worker that starts later takes it from the cache.
 
 So when the core arrives, the setup starts almost at once.
@@ -373,6 +388,7 @@ Building the first frame's pipelines is the largest processor cost of a start on
 - Keep the first view's pipelines few. A pipeline serves every object of one shading model, vertex format and set of material features, as the [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists. A new feature on one material, such as a normal map, makes a new pipeline.
 - Warm up behind the loading screen, so play builds no pipeline ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
 - Time the start on the phones and tablets of your audience. A desktop browser that emulates a phone builds pipelines at the computer's speed.
+- Read the development build's console on the phone. When a first frame waits 3 seconds or longer for its pipelines, the engine warns, and names the shaders that took longest by the file that holds them ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
 
 A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with Samsung's Xclipse GPU, Chrome has no WebGPU, so a page draws with WebGL2. There, a city stage of a content page took 5.3 seconds to warm up, on a repeat visit too.
 
@@ -385,13 +401,67 @@ The engine's own passes add pipelines too, and the first frame builds only those
 - On WebGPU, the pass that lists each cluster's point, spot and area lights takes 4 compute pipelines. Where the GPU fits the clusters to the measured depth (`lightFit`), it takes 4 more. A first frame whose scene holds none of these lights leaves them out.
 - The final pass's second step scales a lower render scale up to the canvas, and takes 1 pipeline on both paths. A first frame at the whole render scale that does not sharpen leaves it out.
 
-The pipelines that the first frame leaves out build in the background once it shows. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 9 on WebGPU and 5 on WebGL2.
+The pipelines that the first frame leaves out build in the background once the GPU has finished that frame. A browser that builds pipelines one after another, as Safari does, would otherwise build them before it shows the frame. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 9 on WebGPU and 5 on WebGL2.
 
 A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
 
 The engine keeps a list of the pipelines that a sketch's first frame needed, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
 
 The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. A start stores one list. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and keeps the list that the start stored. A GPU lost before the first frame leaves the list to the new device.
+
+### One shader, many builds
+
+The GPU compiles a custom shader once for each different way that the scene draws with it. The number grows quickly, because the ways multiply:
+
+- **Material features**: a cut-out, blending, vertex colors, a level-of-detail fade.
+- **Object features**: instance colors, which an instance batch has with `colors: true`.
+- **The mesh's vertex layout** on WebGPU: which attributes the mesh holds, such as a second UV set or tangents.
+- **The pass**: the shadow maps and the depth prepass use builds of their own.
+
+One plant shader in an engine demo needed 18 builds. On an iPhone 17, they held the picture still for about 8 seconds. A computer hides this, so a development build counts the builds of each shader. From 12 builds, it warns in the console and says how many layouts, features and passes they come from ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
+
+To need fewer builds:
+
+- Give the meshes that share a shader the same attributes. Export every model of a kind with the same set.
+- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits.
+- Give every batch of a shader `colors: true`, or none. White changes no color. In the demo above, this step alone cut 18 builds to 12.
+- Pass a choice as a uniform where both sides cost little, instead of making a second material with another option.
+- Keep a cut-out apart from solid parts. The cut-out test on solid parts slows every frame on a phone.
+- Build what the first view needs behind the loading screen, and warm up later stages one at a time ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+
+### Leave out lighting that the scene never uses
+
+Each lit material's shader holds the code of every kind of light, and the phone compiles all of it, used or not. Name the kinds that the scene never uses in `createEngine`'s `leaveOut` option ([left-out.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/left-out.ts)):
+
+```ts
+const engine = await createEngine({
+	canvas,
+	sketch,
+	leaveOut: ['area_lights', 'environment', 'screen_light', 'shadow_catcher'],
+});
+```
+
+| Name | What the scene then cannot use |
+| --- | --- |
+| `'area_lights'` | Rectangular area lights and tube lights |
+| `'environment'` | The environment's light, reflection probes and light probe grids |
+| `'screen_light'` | Ambient occlusion, screen-space reflections, contact shadows and bounce light |
+| `'shadow_catcher'` | The shadow catcher material |
+
+- A scene that uses none of the kinds it names draws the same picture. The quality preset's own contact shadows and bounce light turn off with `'screen_light'`, so compare the picture at each preset.
+- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build draws without that light and gives no error.
+- The list holds for the engine's whole life. Name only what no part of the app turns on later.
+- The option works on WebGPU, and does nothing on WebGL2.
+
+The engine's first-visit test scene has 10 custom materials in its first view. With all four kinds left out, the wait from the setup's end to the first frame fell, on the release that follows 0.3.5:
+
+| Phone and visit | Whole lighting | Left out |
+| --- | --- | --- |
+| iPhone 17 Pro Max, Safari, first visit | 8.7 s | 7.0 s |
+| Pixel 9, Chrome, first visit | 2.1 s | 1.5 s |
+| Pixel 9, Chrome, repeat visit | 1.4 s | 0.7 s |
+| Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
+| Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>
@@ -414,7 +484,7 @@ On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built e
 
 Chrome on Android keeps about 2 MB of a site's compiled WebGPU pipelines between visits, and 128 KB on a low-end phone. A computer keeps 6 MB. A scene with many large shaders overflows it, so the engine keeps a list of its own.
 
-The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. The dev server and a production build store the same list for the same scene and preset. A production build ignores the `?preset=` switch unless the Vite plugin's `urlSwitches` option is on. Without the option, it says so in the console. So compare two lists only when their conditions name the same preset.
+The list is kept for each sketch, GPU path, set of the device's shader bits, preset and canvas format. A new release of the site or of the engine keeps it when the null3D Vite plugin builds the site: the plugin names each sketch by its source file. Moving or renaming that file starts a new list, and so does a new file name in a build without the plugin. A list from an older release costs at most some builds that no frame takes. The dev server and a production build store the same list for the same scene and preset. A production build ignores the `?preset=` switch unless the Vite plugin's `urlSwitches` option is on. Without the option, it says so in the console. So compare two lists only when their conditions name the same preset.
 
 A scene that changed since the last start builds some pipelines that no frame takes, and its first frame stores a new list. Before the first frame, the engine also builds in the background the pipelines that the frame's list asks for partway through. Identical pipelines share one build.
 

@@ -444,7 +444,10 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 	/** Ends each warm-up whose frame the loop reports built, and takes on its promise. */
 	const endWarmUps = () => {
 		const built = Atomics.load(slots, Slot.FramePipelinesBuilt);
-		const queued = (backend as unknown as { queued: unknown[] }).queued.length;
+		const { queue } = backend as unknown as {
+			queue: { waitingCount: number; wantedCount: number };
+		};
+		const queued = queue.waitingCount + queue.wantedCount;
 		warmUps = warmUps.filter((warm) => {
 			if (built < warm.target) return true;
 			if (lost && queued > 0)
