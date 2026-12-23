@@ -113,6 +113,7 @@ const CASES: Record<string, Case> = {
 	ao: ({ post }) => post.set({ ao: {} }),
 	bloom: ({ post }) => post.set({ bloom: { intensity: 0.4 } }),
 	dof: ({ post }) => post.set({ dof: { focusDistance: 4, aperture: 4 } }),
+	motion_blur: ({ post }) => post.set({ motionBlur: {} }),
 	exposure: ({ post }) => post.set({ autoExposure: {} }),
 	// The temporal resolve's prototype. Its reprojection reads the motion target, which draws
 	// nothing in a still scene, so this case loads the resolve's own file alone.

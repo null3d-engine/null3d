@@ -203,7 +203,7 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`, and [motion blur](post-processing.md#motion-blur) with `post.set({ motionBlur })`. No custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
 
 The [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) module records the pass, and [`motion.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion.wgsl) draws it.
 
