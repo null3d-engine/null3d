@@ -132,6 +132,10 @@ export interface AllowedHost {
 export const ALLOWED_HOSTS: readonly AllowedHost[] = [
 	{ host: 'example.com', why: 'example addresses in error messages, never fetched' },
 	{ host: 'www.w3.org', why: 'the SVG namespace name, which makes no request' },
+	{
+		host: 'maven.apache.org',
+		why: 'the Maven POM XML namespace and schema name, which make no request',
+	},
 	{ host: 'null3d.invalid', why: 'a reserved name that builds a cache key and never resolves' },
 	{ host: 'root.invalid', why: 'a stand-in root in address checks, which never resolves' },
 	{

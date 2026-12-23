@@ -430,5 +430,5 @@ describe('device commands report every failure', () => {
 				nativeLibrary,
 			}),
 		).rejects.toThrow(/src\/sketch\.ts uses OffscreenCanvas/);
-	}, 30_000);
+	});
 });

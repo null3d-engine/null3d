@@ -152,6 +152,8 @@ export function writeWordList(file: string, words: Iterable<number>, options?: {
 
 // The null3d command: each command, with the options that it takes
 
+null3d add android
+	--help, -h: boolean = false
 null3d assets audit <arguments>
 	--budget: string
 	--fail-black-share: string
@@ -299,6 +301,12 @@ null3d bench start
 	--profile: string = "phone-20"
 	--runs: string
 	--timeout: string = "600"
+null3d build android
+	--abi: string = "arm64-v8a"
+	--help, -h: boolean = false
+	--release: boolean = false
+	--shader-list: string
+	--sketch: string = "src/sketch.ts"
 null3d check-addon <arguments>
 	--help, -h: boolean = false
 	--page: string
@@ -322,6 +330,13 @@ null3d mcp
 	--size: string = "1280x720"
 	--timeout: string = "60"
 	--url: string
+null3d run android
+	--abi: string
+	--help, -h: boolean = false
+	--no-watch: boolean = false
+	--serial: string
+	--shader-list: string
+	--sketch: string = "src/sketch.ts"
 null3d shaders record
 	--base: string
 	--click: string
