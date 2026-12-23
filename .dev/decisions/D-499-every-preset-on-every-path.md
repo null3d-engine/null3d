@@ -60,6 +60,7 @@ Every figure below is S5's held frame at 640 x 360 without multisampling on an M
 - A probe that read each pixel's triangle number marked each 2x2 group that holds two triangles: about 16,300 pixels of S5, over every character. Between two states, 16,325 and 12,757 pixels sat in such groups, and 3,792 flipped. Apple's GPU shades the pixels of neighbouring small triangles of one draw in shared 2x2 groups, never two objects in one group, and switches between a few ways to group them. The slopes in a group, and the mip levels and highlight smoothing that come from them, move with it. Reading the triangle number did not stop the mixing.
 - With half the crowd, S5 still fell into three exact states (13, 3 and 2 of 18 pictures), so the states do not come from a buffer of geometry that fills up.
 - Across 29 pairs of differing pictures, the most pixels that differed was 12,108 of 230,400, 5.3 per cent, and the largest step of a channel was 43 levels of 255; most differed by 1 level.
+- With FXAA, which compatibility mode draws at High where its bounce light draws, the states remain and FXAA spreads each change to the pixels beside it. In compatibility mode, S5 differed in 3 of 27 runs, each time by the same 27,393 pixels, 11.9 per cent, by up to 38 levels. On WebGPU with FXAA, it differed in none of 26 runs.
 
 ## Look
 
@@ -75,7 +76,7 @@ High on WebGL2 and in compatibility mode draws High's shadows, occlusion, contac
 6. The upward trial to Ultra on a desktop that holds High comfortably runs on every path. This item is the builder's reading of the ruling, not the owner's words: the ruling makes Ultra a real preset on every path, and the trial is how a desktop reaches it.
 
 7. Every image run publishes the digests of what the engine handed the GPU (`?digest=on`): each drawn frame's commands with the bytes that their addresses point at, the load frames' uploads summed without order, and the capture's list. Each thread mode must match the first mode's digests exactly, on every path and GPU. `?digest=fault` changes one byte of one upload, and a test shows that the check then fails.
-8. Pictures are compared exactly as before, except on an Apple GPU that draws without multisampling, as the page reports the GPU's maker and the anti-aliasing that the frames drew with: Low with FXAA, and anti-aliasing none or FXAA. There, a thread mode and a reference may differ at up to 6 per cent of pixels, each by up to 48 levels, which holds the measured states with a margin. The rule reads the GPU and the frame, never a scene's name.
+8. Pictures are compared exactly as before, except on an Apple GPU that draws without multisampling, as the page reports the GPU's maker and the anti-aliasing that the frames drew with: Low with FXAA, and anti-aliasing none or FXAA. There, a thread mode and a reference may differ, each pixel by up to 48 levels, at up to 6 per cent of pixels without anti-aliasing and 13 per cent with FXAA, which holds the measured states with a margin. Two thread modes share a bound only when both drew with the same anti-aliasing. The rule reads the GPU and the frame, never a scene's name.
 
 Rejected:
 

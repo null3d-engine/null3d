@@ -1201,13 +1201,17 @@ export function compareWithReference(
 	}
 	// An Apple GPU without multisampling may also draw an accepted picture within the bound of free
 	// pixel grouping, as its thread modes may.
-	const free = page !== undefined && groupsPixelsFreely(page);
+	const bound = page && freeGroupingOf(page);
 	const compared = accepted.map(({ file, image: expected }) => ({
 		file,
 		...compareImages(expected, image, tolerance.threshold),
 		grouped:
-			free &&
-			withinFreeGrouping(pixelDifference(expected.data, image.data), image.width * image.height),
+			bound !== undefined &&
+			withinFreeGrouping(
+				pixelDifference(expected.data, image.data),
+				bound,
+				image.width * image.height,
+			),
 	}));
 	// Any accepted picture within the tolerance passes. The closest decides the candidate and its
 	// diff, so the closest file is the one that the facts name: the one with the fewest figures past
@@ -1342,25 +1346,35 @@ export function digestProblems(first: ItemResult, result: ItemResult): string[] 
 	return [];
 }
 
-/**
- * The share of pixels, and the largest step of a channel in levels of 255, by which two drawings
- * of one frame may differ on a GPU that groups pixels freely. An Apple GPU without multisampling
- * shades the pixels of neighbouring small triangles of one draw in shared 2x2 groups, and switches
- * between a few ways to group them from run to run, so the slopes that pick mip levels move. The
- * states that S5 settled on differed by up to 5.3% of its pixels and 43 levels (D-499).
- */
-export const FREE_GROUPING_SHARE = 0.06;
-export const FREE_GROUPING_LEVELS = 48;
+/** How far two drawings of one frame may differ: a share of pixels, each by up to some levels of 255. */
+export interface FreeGroupingBound {
+	share: number;
+	levels: number;
+}
 
 /**
- * True when a result's GPU groups pixels freely: an Apple GPU that drew without multisampling, as
- * the page's own facts report the GPU's maker and the anti-aliasing that the frames drew with.
+ * The bound of each anti-aliasing mode without multisampling on a GPU that groups pixels freely.
+ * An Apple GPU without multisampling shades the pixels of neighbouring small triangles of one draw
+ * in shared 2x2 groups, and switches between a few ways to group them from run to run, so the
+ * slopes that pick mip levels move. Without anti-aliasing, the states that S5 settled on differed
+ * at up to 5.3% of its pixels, by up to 43 levels. FXAA spreads each change to the pixels beside
+ * it: there, S5's states differed at 11.9% of its pixels, by up to 38 levels (D-499).
  */
-export function groupsPixelsFreely(result: Record<string, unknown>): boolean {
+export const FREE_GROUPING: Readonly<Record<'none' | 'fxaa', FreeGroupingBound>> = {
+	none: { share: 0.06, levels: 48 },
+	fxaa: { share: 0.13, levels: 48 },
+};
+
+/**
+ * The bound of free pixel grouping for a result: an Apple GPU that drew without multisampling,
+ * as the page's own facts report the GPU's maker and the anti-aliasing that the frames drew with.
+ * Undefined for every other drawing, which must match exactly.
+ */
+export function freeGroupingOf(result: Record<string, unknown>): FreeGroupingBound | undefined {
 	const vendor = typeof result.gpuVendor === 'string' ? result.gpuVendor : '';
-	return (
-		vendor.includes('apple') && typeof result.antialias === 'string' && result.antialias !== 'msaa'
-	);
+	const mode = result.antialias;
+	if (!vendor.includes('apple') || (mode !== 'none' && mode !== 'fxaa')) return undefined;
+	return FREE_GROUPING[mode];
 }
 
 /** How many pixels of two RGBA images of one size differ, and the largest step of any channel. */
@@ -1379,14 +1393,13 @@ export function pixelDifference(a: Uint8Array, b: Uint8Array): { count: number; 
 	return { count, levels };
 }
 
-/** True when a difference stays within what free pixel grouping allows in an image of `pixels`. */
+/** True when a difference stays within a bound of free pixel grouping in an image of `pixels`. */
 export function withinFreeGrouping(
 	difference: { count: number; levels: number },
+	bound: FreeGroupingBound,
 	pixels: number,
 ): boolean {
-	return (
-		difference.count <= FREE_GROUPING_SHARE * pixels && difference.levels <= FREE_GROUPING_LEVELS
-	);
+	return difference.count <= bound.share * pixels && difference.levels <= bound.levels;
 }
 
 /** How many pixels of two images of one size differ at all. */
@@ -1496,14 +1509,16 @@ export function imageProblems(
 	const firstImage = first && imageOf(first, run.size);
 	if (firstImage && typeof firstImage !== 'string') {
 		const difference = pixelDifference(firstImage.data, image.data);
-		const free = groupsPixelsFreely(result) && groupsPixelsFreely(first);
+		// Both modes must report the same bound, from the same GPU and anti-aliasing.
+		const bound = freeGroupingOf(result);
+		const free = bound !== undefined && bound === freeGroupingOf(first) ? bound : undefined;
 		if (
 			difference.count > 0 &&
-			!(free && withinFreeGrouping(difference, image.width * image.height))
+			!(free && withinFreeGrouping(difference, free, image.width * image.height))
 		)
 			problems.push(
 				free
-					? `${difference.count} pixels differ from the image of the first thread mode, by up to ${difference.levels} levels, and an Apple GPU without multisampling may differ at ${FREE_GROUPING_SHARE * 100}% of pixels by up to ${FREE_GROUPING_LEVELS} levels`
+					? `${difference.count} pixels differ from the image of the first thread mode, by up to ${difference.levels} levels, and an Apple GPU drawing with ${String(result.antialias)} anti-aliasing may differ at ${free.share * 100}% of pixels by up to ${free.levels} levels`
 					: `${difference.count} pixels differ from the image of the first thread mode, which every mode must draw`,
 			);
 	}
