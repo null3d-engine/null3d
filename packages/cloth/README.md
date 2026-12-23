@@ -15,7 +15,7 @@ export default defineSketch((ctx) => {
   ctx.scene.setActiveCamera(camera);
 
   const cloth = createCloth(ctx, { camera, air: { speed: 5 } });
-  cloth.flag({ at: [-3, 5, 0], size: [1.8, 1.2], colors: ['#1d4e89', '#f4f1e8', '#c8102e'] });
+  cloth.flag({ at: [-3, 5, 0], size: [1.8, 1.2], colors: ['#4b2e5e', '#e6b23a', '#2f6f6a'] });
   cloth.awning({ at: [2, 3, 0], width: 3, depth: 1.4, colors: ['#f4efe2', '#a63a32'] });
 
   return {

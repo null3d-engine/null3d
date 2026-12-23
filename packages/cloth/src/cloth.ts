@@ -407,6 +407,12 @@ interface SolvedSlot {
 
 type ClothMaterial = ReturnType<typeof makeMaterial>;
 
+/** The places and the turns in the block of what hangs from one piece. */
+interface Hung {
+	places: Float32Array;
+	turns: Float32Array;
+}
+
 /** The pieces of one maker's call. */
 interface Group {
 	shape: Shape;
@@ -420,7 +426,7 @@ interface Group {
 	/** What carries the pieces: an awning's bars, or a sheet's line and pegs. */
 	frame: InstanceBatch | undefined;
 	hung: InstanceBatch[];
-	hungAt: { places: Float32Array; turns: Float32Array }[];
+	hungAt: Hung[];
 	move: (anchors: Moves, k: number) => Place;
 	dead: boolean;
 }
@@ -458,8 +464,7 @@ function makeMaterial(
 		swayDistance: look.swayDistance ?? sway,
 		textures: { cloth: texture, weave },
 		uniforms: {
-			alpha: 0,
-			lastAlpha: 0,
+			alpha: [0, 0],
 			flies: shape.flies ? 1 : 0,
 			along: shape.along,
 			across: shape.across,
@@ -735,15 +740,14 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		}
 	};
 
+	/** The time between the solved shapes, for the frame that is drawn and for the frame before it. */
+	const alpha: [number, number] = [0.5, 0.5];
+
 	/** Sets the time between the shape that the meshes hold and the frame that shows them. */
 	const setClock = () => {
-		const alpha = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
-		const last = Math.max(-1.5, alpha - time.dt * RATE);
-		for (const g of groups) {
-			if (g.dead) continue;
-			g.material.setUniform('alpha', alpha);
-			g.material.setUniform('lastAlpha', last);
-		}
+		alpha[0] = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
+		alpha[1] = Math.max(-1.5, alpha[0] - time.dt * RATE);
+		for (const g of groups) if (!g.dead) g.material.setUniform('alpha', alpha);
 	};
 
 	/** Shows an answer: the solved shapes in their meshes and the rows in their batches. */
@@ -752,12 +756,12 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		for (const g of groups) {
 			if (g.dead || g.first < 0) continue;
 			(g.far.values as Float32Array).set(g.rows);
-			g.hung.forEach((batch, k) => {
-				const from = g.hungAt[k];
-				if (!from) return;
+			for (let k = 0; k < g.hungAt.length; k++) {
+				const from = g.hungAt[k] as Hung;
+				const batch = g.hung[k] as InstanceBatch;
 				batch.positions.set(from.places);
 				batch.rotations.set(from.turns);
-			});
+			}
 			for (const slot of g.slots) {
 				const piece = block[
 					(block[L.H_SLOT_AT] as number) + slot.index * L.SLOT + L.S_PIECE
@@ -786,45 +790,34 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		for (let c = 0; c < 4; c++) rotations[row * 4 + c] = place[3 + c] as number;
 	};
 
+	const plain = options.air ?? {};
+	/** The page's own plain wind, in the order of the header's air. */
+	const plainAir = new Float32Array([
+		4, 0, 0.5, 3, 0, 14, 2, 6, 0, 0.08, 1.2, 6, 0, 0, 13, 4.5, 1.2,
+	]);
+
 	/** Writes the air into the header: the wind add-on's settings, or the page's own plain ones. */
 	const writeAir = (at: number) => {
-		const h = block;
 		const air = options.wind?.field.air;
-		if (air) {
-			const [speed, heading, ground, seed] = air.base as unknown as number[];
-			h.set([speed, heading, ground, seed] as number[], at);
-			h.set(air.gust as unknown as number[], at + 4);
-			h.set((air.swirl as unknown as number[]).slice(0, 3), at + 8);
-			h[at + 11] = 6;
-			h.set(air.surge as unknown as number[], at + 13);
-			// The gust that a page sent takes the ring's last slot.
-			h.set(air.sent as unknown as number[], at + 17 + 12);
+		if (!air) {
+			plainAir[0] = plain.speed ?? 4;
+			plainAir[1] = plain.heading ?? 0;
+			plainAir[4] = plainAir[8] = plain.gust ?? 1.5;
+			block.set(plainAir, at);
 			return;
 		}
-		const plain = options.air ?? {};
-		const gust = plain.gust ?? 1.5;
-		h.set(
-			[
-				plain.speed ?? 4,
-				plain.heading ?? 0,
-				0.5,
-				3,
-				gust,
-				14,
-				2,
-				6,
-				gust,
-				0.08,
-				1.2,
-				6,
-				0,
-				0,
-				13,
-				4.5,
-				1.2,
-			],
-			at,
-		);
+		copy(air.base, at, 4);
+		copy(air.gust, at + 4, 4);
+		copy(air.swirl, at + 8, 3);
+		block[at + 11] = 6;
+		copy(air.surge, at + 13, 4);
+		// The gust that a page sent takes the ring's last slot.
+		copy(air.sent, at + 17 + 12, 4);
+	};
+
+	/** Copies numbers into the block, one at a time, so that a frame makes no list. */
+	const copy = (from: ArrayLike<number>, at: number, count: number) => {
+		for (let k = 0; k < count; k++) block[at + k] = from[k] as number;
 	};
 
 	/** Sends the steps up to the one that the newest frame wants. */

@@ -1,4 +1,4 @@
-# D-520: Cloth as an add-on with two ways to move
+# D-510: Cloth as an add-on with two ways to move
 
 Status: decided and built. The frame cost of a full town scene on a quiet machine is pending.
 
@@ -17,17 +17,20 @@ How does a page show many flags, awnings and washing lines in the wind, near and
 
 ## Data
 
-All figures come from an M5 Max in Chrome for Testing. Other work ran on the machine at the same time, with load averages from 68 to 150, so the times are upper values.
+All figures come from an M5 Max and were measured on a busy machine, with load averages from 68 to 150. The solver's times come from the built module in Bun, and the pictures from Chrome for Testing.
 
 | Solver time for one step | Least, ms | Median, ms |
 | --- | --- | --- |
-| Flag | 0.126 | 0.142 |
-| Awning | 0.062 | |
-| Sheet | 0.106 | 0.122 |
-| Bunting | 0.050 | |
-| Five awnings, six flags and three sheets | 1.054 | 1.218 |
+| Flag | 0.127 | 0.143 |
+| Awning | 0.068 | 0.069 |
+| Sheet | 0.120 | 0.128 |
+| Bunting | 0.064 | 0.069 |
+| Five awnings, six flags and three sheets | 1.45 | 1.6 to 1.8 |
 
-The solver runs 30 steps a second, so the last row is about 0.6 ms for each frame at 60 fps, on a worker. The sketch's thread took about 0.2 ms.
+The solver runs 30 steps a second, so the last row is 0.8 to 0.9 ms for each frame at 60 fps, on a worker. The sketch's thread took about 0.2 ms. The sum is at the limit of the rule, and the quiet machine decides.
+
+One change holds most of that cost. It solves each thread whole, in two passes for each small step, so that the thread keeps its length.
+The set took 1.10 ms before it and 1.45 ms after it, measured in turns. One pass saves 0.17 ms, but a flag then stretches by 17% in a steady wind and by 55% in a weak one.
 
 The switch was measured on a live page. The camera moved at 1.5 m/s past the distance where a piece changes from one way to the other. The figure is the mean change of the picture between two frames, from 0 to 255. The second number is the largest of the twelve frames around the switch.
 
@@ -40,7 +43,7 @@ The switch was measured on a live page. The camera moved at 1.5 m/s past the dis
 
 Two of these sixteen switches pass their neighbors, by 0.007 and 0.012. Awnings and pennants stay under their neighbors in 7 of 16 switches. The rest pass them by at most 0.013, except one of 0.06 in a frame that took 35 ms. The eye does not see a change of that size, so it stays.
 
-A thread's length was followed for 60 seconds at several wind speeds. Awnings and sheets stretch by less than 1%, and a flag by at most 1.4% in a steady wind. A limp flag at 1.5 m/s stretches by up to 9% at its top corner for a moment. 99% of its threads stay under 0.8%.
+A thread's length was followed for 60 seconds at several wind speeds. Awnings and sheets stretch by less than 1%, and a flag by at most 1.4% in a steady wind. A limp flag at 1.5 m/s stretches by up to 11% at its top corner for a moment. 99% of its threads stay under 0.8%.
 
 A bunting's cord reaches 10.6% in the strongest gust of the test, with 99% under 3.2%.
 
@@ -51,7 +54,7 @@ Solved cloth looks better than the bend: it folds, drapes over its pins and swin
 ## Decision
 
 - The solver is Rust in a WebAssembly module of the add-on's own, and runs on the engine's job workers. A compute shader would be faster on WebGPU, but WebGL2 has none, and the two would then move differently.
-- The solver takes many small steps with one pass over the links in each. A few large steps with many passes made the cloth stretch and depend on the step's length.
+- The solver takes many small steps, and solves each thread whole in them. A few large steps with many passes made the cloth stretch and depend on the step's length.
 - It runs at a fixed 30 steps a second, and the shader draws a smooth curve through the last three. The drawn cloth is therefore a little behind the solver, and the same at every frame rate.
 - The nearest pieces for their size take the solver, up to a count that the preset sets. The shader bends every other piece, so distance costs vertices only.
 - The bend's formula is written once in Rust and once in the shader. The solver starts each piece from the bend, at the bend's own speed.

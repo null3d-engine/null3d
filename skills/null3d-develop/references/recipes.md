@@ -1266,7 +1266,7 @@ export function lane(ctx: SketchContext, camera: Camera) {
     depth: 1.2,
     colors: ['#f4efe2', '#a63a32'],
   });
-  cloth.flag({ at: [0, 6, -2], size: [1.8, 1.2], colors: ['#1d4e89', '#f4f1e8'] });
+  cloth.flag({ at: [0, 6, -2], size: [1.8, 1.2], colors: ['#4b2e5e', '#e6b23a'] });
   // Walls shelter the lane, and the cloth knows nothing of them: `exposure` weakens its wind.
   cloth.sheet({
     corners: [

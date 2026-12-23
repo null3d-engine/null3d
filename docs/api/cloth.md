@@ -20,7 +20,7 @@ export default defineSketch((ctx) => {
   ctx.scene.setActiveCamera(camera);
 
   const cloth = createCloth(ctx, { camera, air: { speed: 5 } });
-  cloth.flag({ at: [-3, 5, 0], size: [1.8, 1.2], colors: ['#1d4e89', '#f4f1e8', '#c8102e'] });
+  cloth.flag({ at: [-3, 5, 0], size: [1.8, 1.2], colors: ['#4b2e5e', '#e6b23a', '#2f6f6a'] });
   cloth.awning({ at: [2, 3, 0], width: 3, depth: 1.4, colors: ['#f4efe2', '#a63a32'] });
 
   return {
@@ -149,7 +149,7 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 - The solver runs 30 steps a second whatever the frame rate. The shader draws a smooth curve through the last three of them, so the motion is the same on every machine.
 - The mesh is finer than the grid that the solver moves, and lies on the smooth curves through its points.
 - A frame sends at most one request to the job workers, for the step that the answer's frame needs. The sketch's thread never waits.
-- The solver holds points with mass, links that keep their lengths, and pins. Each step takes several small ones with one pass over the links.
+- The solver holds points with mass, links that keep their lengths, and pins. Each step takes several small ones, which solve every thread whole.
 - The solver is Rust, compiled to the add-on's own WebAssembly module. The same module runs on WebGPU and WebGL2.
 - On a page with no shared memory, the engine copies the cloth's numbers to the worker and back.
 - A held frame waits for the solver, so an image test draws the same cloth on every run.
@@ -171,7 +171,7 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 | Bunting, 8 m with 22 pennants | 476 | 476 |
 
 - Five awnings, six flags and three sheets together have 17,158 vertices when the solver moves them all, and 5,231 when none of them is near.
-- The solver keeps a thread's length closely, not exactly. A light flag in a weak wind can stretch by a few percent near its top corner.
+- The solver keeps a thread's length closely, not exactly. A limp flag in a weak wind can stretch by about a tenth near its top corner, for a moment.
 - One piece takes at most 16 colliders.
 - A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
 - Cloth does not touch other pieces of cloth.

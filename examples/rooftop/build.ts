@@ -98,28 +98,50 @@ export class Builder {
 		return this;
 	}
 
-	/** A leaf or a petal: two triangles from its stem to its tip, folded a little at the middle. */
-	leaf(stem: V3, tip: V3, width: number, spin: number): this {
-		const along = unit([tip[0] - stem[0], tip[1] - stem[1], tip[2] - stem[2]]);
+	/** A round leaf with lobes, or one petal of a flower, cupped toward its face. Its texture spans it. */
+	leaf(stem: V3, tip: V3, face: V3, width: number, lobes: number): this {
+		const along = [tip[0] - stem[0], tip[1] - stem[1], tip[2] - stem[2]] as const;
+		const long = Math.hypot(...along);
 		const across = unit([
-			along[2] * Math.cos(spin) - along[1] * Math.sin(spin),
-			0.4 * Math.sin(spin),
-			-along[0],
+			along[1] * face[2] - along[2] * face[1],
+			along[2] * face[0] - along[0] * face[2],
+			along[0] * face[1] - along[1] * face[0],
 		]);
-		const at = (side: number): V3 =>
-			[0, 1, 2].map(
-				(k) =>
-					((stem[k] as number) + (tip[k] as number)) / 2 + (across[k] as number) * width * side,
-			) as unknown as V3;
-		return this.face(stem, at(0.5), tip, at(-0.5));
+		const first = this.positions.length / 3;
+		const rim = lobes * 2 + 2;
+		// The first point lies in the leaf's middle, and the rim starts and ends at the stem.
+		for (let k = -1; k <= rim; k++) {
+			const angle = (k / rim) * Math.PI * 2;
+			const out = k < 0 ? 0 : k % rim === 0 ? 0.72 : k % 2 ? 1 : 0.84;
+			const [x, y] = [-Math.sin(angle) * out * 0.5, 0.5 - Math.cos(angle) * out * 0.5];
+			const cup = out * out * 0.13 * long;
+			const lean = [across[0] * -x, across[1] * -x, across[2] * -x] as const;
+			this.positions.push(
+				stem[0] + along[0] * y + across[0] * x * width + face[0] * cup,
+				stem[1] + along[1] * y + across[1] * x * width + face[1] * cup,
+				stem[2] + along[2] * y + across[2] * x * width + face[2] * cup,
+			);
+			this.normals.push(...unit([face[0] + lean[0], face[1] + lean[1], face[2] + lean[2]]));
+			this.uvs.push(x + 0.5, y);
+			this.colors.push(...this.shade);
+			if (k > 0) this.indices.push(first, first + k + 1, first + k);
+		}
+		return this;
 	}
 
-	/** The numbers of the mesh, whose texture repeats once in every `repeat` meters. */
-	arrays(repeat = 1): MeshArrays {
+	/** The numbers of the mesh. Its texture repeats once in every `repeat` meters, counted from
+	 * `from`, across and up. */
+	arrays(
+		repeat: number | readonly [number, number] = 1,
+		from: readonly [number, number] = [0, 0],
+	): MeshArrays {
+		const size = typeof repeat === 'number' ? [repeat, repeat] : repeat;
 		return {
 			positions: new Float32Array(this.positions),
 			normals: new Float32Array(this.normals),
-			uvs: new Float32Array(this.uvs.map((x) => x / repeat)),
+			uvs: new Float32Array(
+				this.uvs.map((x, k) => (x - (from[k % 2] as number)) / (size[k % 2] as number)),
+			),
 			colors: new Float32Array(this.colors),
 			indices: new Uint32Array(this.indices),
 		};
@@ -142,11 +164,12 @@ const step = (a: number, b: number, x: number) => {
 export const PLASTER_REPEAT = 3;
 export const TILE_REPEAT = 1.6;
 export const ROOF_REPEAT = 2;
+export const CLAY_REPEAT = 0.6;
 
 /** The materials of the place: worn plaster, floor tiles, roof tiles and painted wood. */
 export function surfaces({ textures, materials }: Pick<SketchContext, 'textures' | 'materials'>) {
 	const noise = new Noise(5);
-	const plaster = textureSet(textures, 1024, (u, v, out) => {
+	const plaster = textureSet(textures, 512, (u, v, out) => {
 		const cloud = noise.fbm2(u * 4, v * 4, 5, 4);
 		const trowel = noise.fbm2(u * 24, v * 40, 3, 8);
 		// Where the plaster fell off, the bricks show, set back from the face.
@@ -165,12 +188,12 @@ export function surfaces({ textures, materials }: Pick<SketchContext, 'textures'
 		);
 		const clay = mix([0.5, 0.46, 0.41], [0.6, 0.37, 0.27], brick);
 		[out.r, out.g, out.b] = mix(mix(tone, [0.42, 0.37, 0.32], crack * 0.35), clay, gone);
-		out.height = (1 - gone) * (5 + trowel * 1.6 - crack * 1.2) + gone * brick * 2.5;
+		out.height = (1 - gone) * (2.5 + trowel * 0.8 - crack * 0.6) + gone * brick * 1.25;
 		out.roughness = 0.93;
 		out.occlusion = 1 - gone * 0.35 * (1 - brick) - crack * 0.15;
 	});
 	const tones = Array.from({ length: 64 }, random(3));
-	const floor = textureSet(textures, 1024, (u, v, out) => {
+	const floor = textureSet(textures, 512, (u, v, out) => {
 		const [x, y] = [u * 8, v * 8];
 		const tone = tones[(Math.floor(x) % 8) + (Math.floor(y) % 8) * 8] as number;
 		const edge =
@@ -180,11 +203,11 @@ export function surfaces({ textures, materials }: Pick<SketchContext, 'textures'
 		const wear = noise.fbm2(u * 8, v * 8, 5, 8);
 		const clay = mix([0.62, 0.36, 0.24], [0.74, 0.5, 0.36], tone * 0.7 + wear * 0.6 + 0.15);
 		[out.r, out.g, out.b] = mix([0.42, 0.38, 0.33], clay, tile);
-		out.height = tile * (2.4 + tone * 0.9) + wear * 0.8;
+		out.height = tile * (1.2 + tone * 0.45) + wear * 0.4;
 		out.roughness = 0.62 + 0.3 * (1 - tile) + wear * 0.25;
 		out.occlusion = 0.72 + 0.28 * tile;
 	});
-	const roof = textureSet(textures, 1024, (u, v, out) => {
+	const roof = textureSet(textures, 512, (u, v, out) => {
 		const [x, y] = [u * 10, v * 6];
 		const tone = tones[(Math.floor(x) + Math.floor(y) * 10) % 64] as number;
 		// Rows of half-round tiles, each lapped over the row below it.
@@ -193,9 +216,52 @@ export function surfaces({ textures, materials }: Pick<SketchContext, 'textures'
 		const moss = step(0.12, 0.34, noise.fbm2(u * 6, v * 6 + 3, 5, 6));
 		const clay = mix([0.52, 0.27, 0.18], [0.76, 0.47, 0.33], tone * 0.8 + round * 0.2);
 		[out.r, out.g, out.b] = mix(clay, [0.4, 0.38, 0.26], moss * 0.55);
-		out.height = Math.sqrt(round) * 13 - lap * 5;
+		out.height = Math.sqrt(round) * 6.5 - lap * 2.5;
 		out.roughness = 0.88;
 		out.occlusion = 0.45 + 0.55 * Math.min(round * 1.6, 1) * step(1, 0.86, lap);
+	});
+	// The whole door: six boards, each with a grain of its own, and paint that wore away at their
+	// edges and near the floor.
+	const wood = textureSet(textures, 512, (u, v, out) => {
+		const board = Math.floor(u * 6);
+		const across = (u * 6) % 1;
+		const own = tones[board] as number;
+		const [x, y] = [board % 2 ? 1 - across : across, v + own * 7];
+		const wave = noise.fbm2(x * 1.5 + board * 9, y * 3, 2) * 0.35;
+		const grain = noise.fbm2(x * 9 + wave + board * 9, y * 3.5, 4) * 0.5 + 0.5;
+		const line = step(0.55, 0.3, grain);
+		const rim = step(0.16, 0, Math.min(across, 1 - across));
+		const floor = step(0.3, 0, v);
+		const chip = noise.fbm2(u * 40, v * 26, 4) + line * 0.15;
+		const worn = step(0.42, 0.54, chip * 0.8 + rim * 0.36 + floor * 0.42 + own * 0.08) * 0.9;
+		const tone = 0.85 + own * 0.3;
+		const paint = mix([0.25, 0.43, 0.41], [0.16, 0.3, 0.3], line * 0.8);
+		const bare = mix([0.55, 0.46, 0.35], [0.34, 0.26, 0.19], line);
+		[out.r, out.g, out.b] = mix(paint, bare, worn).map((c) => c * tone) as unknown as V3;
+		out.height = grain * 1.2 + (1 - worn) * 0.6;
+		out.roughness = 0.58 + worn * 0.32;
+		out.occlusion = 1 - line * 0.2;
+	});
+	// Fired clay with damp, lime and dust in it, which the shade of each pot tints.
+	const clay = textureSet(textures, 512, (u, v, out) => {
+		const cloud = noise.fbm2(u * 6, v * 6, 5, 6);
+		const lime = step(0.12, 0.42, noise.fbm2(u * 9, v * 5 + 4, 5, 1));
+		const tone = 0.96 + cloud * 0.35;
+		[out.r, out.g, out.b] = mix([tone, tone, tone], [0.95, 1, 1], lime * 0.55);
+		out.height = cloud * 2.5 + noise.fbm2(u * 48, v * 48, 2, 48) * 0.8;
+		out.roughness = 0.9;
+	});
+	// A geranium's leaf: veins that spread from its stem, and the dark ring around its middle.
+	const leaf = textureSet(textures, 256, (u, v, out) => {
+		const [x, y] = [u - 0.5, v];
+		const [angle, away] = [Math.atan2(x, y + 0.02), Math.hypot(x, y)];
+		const fold = Math.abs(((((angle / 0.42 + 0.5) % 1) + 1) % 1) - 0.5);
+		const vein = step(0.1, 0.02, fold * away) * step(1.05, 0.3, away);
+		const ring = step(0.1, 0, Math.abs(Math.hypot(x, v - 0.5) - 0.27));
+		const tone = 0.82 + noise.fbm2(u * 8, v * 8, 3, 8) * 0.4 - ring * 0.24;
+		[out.r, out.g, out.b] = mix([tone * 0.95, tone, tone * 0.9], [1, 1, 0.85], vein * 0.5);
+		out.height = fold * away * 12 - vein * 1.5;
+		out.roughness = 0.55 + vein * 0.2;
 	});
 	const look = { vertexColors: true, roughness: 1 } as const;
 	return {
@@ -203,12 +269,72 @@ export function surfaces({ textures, materials }: Pick<SketchContext, 'textures'
 		floor: materials.standard({ ...look, ...floor }),
 		roof: materials.standard({ ...look, ...roof, doubleSided: true }),
 		paint: materials.standard({ vertexColors: true, roughness: 0.72 }),
+		door: materials.standard({ ...look, ...wood }),
+		clay: materials.standard({ ...look, ...clay }),
 		leaf: materials.standard({
-			vertexColors: true,
-			roughness: 0.6,
+			...look,
+			...leaf,
 			doubleSided: true,
-			diffuseTransmission: 0.35,
-			diffuseTransmissionColor: '#8fae3c',
+			diffuseTransmission: 0.4,
+			diffuseTransmissionColor: '#b4d24a',
+		}),
+		petal: materials.standard({
+			vertexColors: true,
+			roughness: 0.7,
+			doubleSided: true,
+			diffuseTransmission: 0.45,
+			diffuseTransmissionColor: '#ff4a5e',
 		}),
 	};
+}
+
+/** Whether a point lies in the palm, with its height as 1 and its middle at 0: a straight trunk with
+ * rings, and a round crown of fan leaves whose ends are cut into points. */
+function inPalm(x: number, y: number): boolean {
+	const [foot, crown] = [-0.42, 0.13];
+	const side = Math.abs(x);
+	if (y < foot || side > 0.3) return false;
+	// The trunk tapers from its foot, and thin rings cross it where old leaves stood.
+	const wide = 0.024 + 0.016 * ((crown - y) / (crown - foot)) + 0.03 * Math.exp((foot - y) * 30);
+	if (y < crown && side < wide) return ((y - foot) * 17) % 1 > 0.13;
+	// Nine fans on short stalks, long and short in turn, with a gap between each two.
+	for (let k = 0; k < 5; k++) {
+		const turn = k * 0.62;
+		const long = k === 4 ? 0.2 : k % 2 ? 0.18 : 0.21;
+		const [dx, dy] = [Math.sin(turn), Math.cos(turn)];
+		const [out, over] = [side * dx + (y - crown) * dy, side * dy - (y - crown) * dx];
+		if (out > 0 && out < 0.09 && Math.abs(over) < 0.01) return true;
+		if (out < 0.06 || Math.abs(over) > out - 0.06) continue;
+		const [angle, away] = [Math.atan2(over, out - 0.06), Math.hypot(over, out - 0.06)];
+		const fold = Math.abs(((((angle / 0.2 + 0.5) % 1) + 1) % 1) - 0.5) * 2;
+		if (Math.abs(angle) < 0.4 && away < long * Math.cos(angle * 1.6) * (1.06 - 0.3 * fold))
+			return true;
+	}
+	return false;
+}
+
+/** The picture of a flag with a golden palm, on deep red in a narrow gold border. Its two halves are
+ * alike, so both sides of the cloth show it. */
+export function banner(textures: SketchContext['textures'], width: number, height: number) {
+	const data = new Uint8Array(width * height * 4);
+	const [red, gold] = [[112, 12, 18] as const, [226, 170, 58] as const];
+	const fine = 2;
+	for (let k = 0; k < width * height; k++) {
+		let share = 0;
+		for (let part = 0; part < fine * fine; part++) {
+			const x = ((k % width) + ((part % fine) + 0.5) / fine - width / 2) / height;
+			const y = 0.5 - (Math.floor(k / width) + (Math.floor(part / fine) + 0.5) / fine) / height;
+			const edge = Math.min(width / height / 2 - Math.abs(x), 0.5 - Math.abs(y));
+			if ((edge > 0.045 && edge < 0.062) || inPalm(x, y)) share += 1 / fine / fine;
+		}
+		data.set([...red.map((c, i) => Math.round(c + ((gold[i] as number) - c) * share)), 255], k * 4);
+	}
+	return textures.fromData({
+		width,
+		height,
+		data,
+		colorSpace: 'srgb',
+		mipmaps: true,
+		anisotropy: 8,
+	});
 }
