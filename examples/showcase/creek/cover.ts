@@ -126,6 +126,8 @@ export interface Scatter {
 	readonly y: number;
 	readonly z: number;
 	readonly turn: number;
+	/** The ground's slope across the scatter, in meters of height per meter along x and z. */
+	readonly slope: readonly [number, number];
 	readonly size: number;
 	readonly color: LeafColor;
 	/** How much brighter or darker its leaves are than its maple's. */
@@ -153,7 +155,14 @@ export function leafFall(trees: readonly Spot<TreeKind>[]): Scatter[] {
 			const half = side / 2;
 			if (Math.abs(pz - streamZ(px)) < streamHalf(px) + half * 0.7) continue;
 			if (!onTop(px * (1 + half / 26), pz * (1 + half / 26))) continue;
-			fallen.push({ x: px, y: groundHeight(px, pz), z: pz, turn: spin, size: side, color, shade });
+			// The slope over the scatter's own middle half, so a bump in the ground does not tip it.
+			const step = half / 2;
+			const slope = [
+				(groundHeight(px + step, pz) - groundHeight(px - step, pz)) / (2 * step),
+				(groundHeight(px, pz + step) - groundHeight(px, pz - step)) / (2 * step),
+			] as const;
+			const y = groundHeight(px, pz);
+			fallen.push({ x: px, y, z: pz, turn: spin, slope, size: side, color, shade });
 		}
 	}
 	return fallen;
@@ -249,17 +258,29 @@ export function createLeafFall(
 		}),
 		colors: true,
 	});
-	fallen.forEach(({ x, y, z, turn, size, color, shade }, row) => {
+	fallen.forEach(({ x, y, z, turn, slope, size, color, shade }, row) => {
 		batch.positions.set([x, y, z], row * 3);
-		batch.rotations.set(downward(turn), row * 4);
+		batch.rotations.set(laidOn(slope, turn), row * 4);
 		batch.scales.set([size, size, LITTER.depth], row * 3);
 		batch.colors?.set([...MAPLE_TINTS[color].map((share) => share * shade), 1], row * 4);
 	});
 	batch.markDirty();
 }
 
-/** The turn that points a box's +z axis up, so it lays its picture on the ground, spun by `turn`. */
-function downward(turn: number): Quat {
+/**
+ * The turn that points a box's +z axis out of ground of that `slope`, so it lays its picture on the
+ * ground and stretches none of it down a bank, spun by `turn`.
+ */
+export function laidOn([x, z]: readonly [number, number], turn: number): Quat {
+	// Up first, then the shortest turn from up to the ground's normal.
 	const [c, s] = [Math.SQRT1_2 * Math.cos(turn / 2), Math.SQRT1_2 * Math.sin(turn / 2)];
-	return [-c, s, s, c];
+	const steep = Math.hypot(1, x, z);
+	const size = Math.sqrt(2 * steep * (steep + 1));
+	const [tx, tz, tw] = [-z / size, x / size, (steep + 1) / size];
+	return [
+		-tw * c + tx * c - tz * s,
+		tw * s - tx * s - tz * c,
+		tw * s + tx * s + tz * c,
+		tw * c + tx * c - tz * s,
+	];
 }
