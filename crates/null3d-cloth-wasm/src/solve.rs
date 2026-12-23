@@ -78,6 +78,8 @@ impl Solid<'_> {
     }
 }
 
+/// The rounds in which a rope's links settle in each small step.
+const ROUNDS: usize = 2;
 /// The most colliders that one piece meets in a step.
 const MOST_SOLIDS: usize = 16;
 
@@ -322,8 +324,11 @@ pub fn step(
         }
         cord.places.clear();
         cord.places.extend((0..rope).map(|p| v3(points, p * POINT)));
-        cord.chain
-            .hold(&mut cord.places, &cord.weights, &cord.lengths);
+        // A short link between two long ones turns far in a step, so one round leaves it long.
+        for _ in 0..ROUNDS {
+            cord.chain
+                .hold(&mut cord.places, &cord.weights, &cord.lengths);
+        }
         for (p, place) in cord.places.iter().enumerate() {
             put(points, p * POINT, *place);
         }

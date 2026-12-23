@@ -2,7 +2,9 @@
 // mesh that draws them. A shape is made once, at setup, and every piece of one maker's call shares
 // it. Its own space has x across the piece, y up and z out of its front.
 
-import { BEND, LINK, REST, TRIANGLE, VERTEX } from './layout';
+import * as L from './layout';
+
+const { BEND, LINK, REST, TRIANGLE, VERTEX } = L;
 
 /**
  * Three numbers: a place or a direction in the world, in meters.
@@ -145,8 +147,8 @@ export class Cutter {
 
 	/**
 	 * Cuts a grid of cloth in rows that run away from its pins. `at` gives the place of each share
-	 * along a row and down the rows, and `drawn` the same for the mesh where the two differ. A piece
-	 * that is solved is drawn finer than its points, on the curves through them.
+	 * along a row and down the rows, and `bend` where it lies in the bend. `drawn` and `drawnBend` give
+	 * the same for the mesh where it differs from the grid. A piece that is solved is drawn finer than its points, on the curves through them.
 	 */
 	grid(cut: {
 		columns: number;
@@ -154,6 +156,7 @@ export class Cutter {
 		at: (u: number, v: number) => Point;
 		drawn?: (u: number, v: number) => Point;
 		bend: (u: number, v: number) => readonly [number, number, number, number];
+		drawnBend?: (u: number, v: number) => readonly [number, number, number, number];
 		pinned: (column: number, row: number) => boolean;
 		uv?: (u: number, v: number) => readonly [number, number];
 		/** How often the mesh doubles the columns, or undefined for a piece that is never solved. */
@@ -161,6 +164,7 @@ export class Cutter {
 	}): void {
 		const { columns, rows, at, bend, pinned, doubles } = cut;
 		const drawn = cut.drawn ?? at;
+		const drawnBend = cut.drawnBend ?? bend;
 		const uv = cut.uv ?? ((u, v) => [u, v]);
 		const share = doubles === undefined ? 1 : 2;
 		const wide = columns * 2 ** (doubles ?? 0);
@@ -179,7 +183,7 @@ export class Cutter {
 				const [u, v] = [column / wide, row / (rows * share)];
 				this.vertices.push(this.vertices.length / VERTEX, 0, 0, ...drawn(u, v));
 				this.uvs.push(...uv(u, v));
-				this.looks.push(...bend(u, v));
+				this.looks.push(...drawnBend(u, v));
 			}
 		checker(wide, rows * share, (a, b, c) => this.indices.push(a, b, c));
 	}
@@ -354,6 +358,53 @@ export const linkCount = (s: Shape): number => s.links.length / LINK;
 export const triangleCount = (s: Shape): number => s.triangles.length / TRIANGLE;
 export const vertexCount = (s: Shape): number => s.vertices.length / VERTEX;
 
+/** Writes a shape into the solver's block: its header at `p`, and its lists from `at` on. */
+export function writeShape(
+	h: Float32Array,
+	p: number,
+	at: number,
+	s: Shape,
+	exposure: number,
+): void {
+	let next = at;
+	const put = (values: ArrayLike<number>) => {
+		const from = next;
+		h.set(values, from);
+		next += values.length;
+		return from;
+	};
+	h[p + L.P_KIND] = s.flies ? 1 : 0;
+	h[p + L.P_POINTS] = pointCount(s);
+	h[p + L.P_REST_AT] = put(s.rest);
+	h[p + L.P_BEND_AT] = put(s.bends);
+	h[p + L.P_LINKS] = linkCount(s);
+	h[p + L.P_LINK_AT] = put(s.links);
+	h[p + L.P_TRIANGLES] = triangleCount(s);
+	h[p + L.P_TRIANGLE_AT] = put(s.triangles);
+	h[p + L.P_VERTICES] = vertexCount(s);
+	h[p + L.P_VERTEX_AT] = put(s.vertices);
+	h[p + L.P_HANGS] = s.hangs.length;
+	h[p + L.P_HANG_AT] = put(s.hangs);
+	h[p + L.P_LENGTH] = s.span;
+	h[p + L.P_MASS] = s.mass;
+	h[p + L.P_RIPPLE] = s.ripple;
+	h[p + L.P_WAVE_ACROSS] = s.across;
+	h[p + L.P_WAVE_ALONG] = s.along;
+	h.set(s.center, p + L.P_CENTER);
+	h[p + L.P_RADIUS] = s.radius;
+	h[p + L.P_ROPE] = s.rope;
+	h[p + L.P_EDGE_ON] = s.edgeOn;
+	h[p + L.P_ROPE_AREA] = s.ropeArea;
+	h[p + L.P_COLUMNS] = s.columns;
+	h[p + L.P_EXPOSURE] = exposure;
+	h[p + L.P_GAP] = s.gap;
+	h[p + L.P_SKEW] = s.skew;
+	h.set(s.folds, p + L.P_FOLD_ACROSS);
+	h[p + L.P_DOUBLES] = s.doubles;
+	h[p + L.P_EDGE_ROW] = s.edgeRow;
+	h[p + L.P_SCALLOPS] = s.scallops;
+}
+
 /** Steps across a length that hold a side of about `size` meters, within the solver's room. */
 const cells = (length: number, size: number, most: number): number =>
 	Math.min(most, Math.max(4, Math.round(length / size)));
@@ -406,9 +457,9 @@ export function cutAwning(
 			hang: below > 0 ? Math.max(row - down, 0) / below : 0,
 		};
 	};
+	/** The share of the valance's height that hangs at a place along it. */
 	const reach = (u: number) =>
-		valance *
-		(round ? SCALLOP + (1 - SCALLOP) * Math.sqrt(Math.abs(Math.sin(Math.PI * u * scallops))) : 1);
+		round ? SCALLOP + (1 - SCALLOP) * Math.sqrt(Math.abs(Math.sin(Math.PI * u * scallops))) : 1;
 	const place =
 		(long: (u: number) => number) =>
 		(u: number, v: number): Point => {
@@ -416,24 +467,24 @@ export function cutAwning(
 			// The canvas is cut a little long, so it sags between the wall and the bar, and more in the
 			// middle than at the arms.
 			const sag = SAG * slope * Math.sin(Math.PI * t) * (0.45 + 0.55 * Math.sin(Math.PI * u));
-			return [(u - 0.5) * width, -t * drop - sag - hang * long(u), t * depth];
+			return [(u - 0.5) * width, -t * drop - sag - hang * valance * long(u), t * depth];
+		};
+	const sway =
+		(long: (u: number) => number) =>
+		(u: number, v: number): readonly [number, number, number, number] => {
+			const { t, hang } = where(v);
+			const down = hang * long(u);
+			// The canvas breathes between its bars, and the valance flaps free.
+			return [(u - 0.5) * width, down * valance, 0, hang > 0 ? down : 0.12 * Math.sin(Math.PI * t)];
 		};
 	cutter.grid({
 		columns,
 		rows,
 		// The solver moves a straight edge, and the mesh cuts the scallops out of it.
-		at: place(() => valance),
+		at: place(() => 1),
 		drawn: place(reach),
-		bend: (u, v) => {
-			const { t, hang } = where(v);
-			// The canvas breathes between its bars, and the valance flaps free.
-			return [
-				(u - 0.5) * width,
-				hang * reach(u),
-				0,
-				hang > 0 ? hang : 0.12 * Math.sin(Math.PI * t),
-			];
-		},
+		bend: sway(() => 1),
+		drawnBend: sway(reach),
 		pinned: (_, row) => row === 0 || row === down,
 		uv: (u, v) => {
 			const { t, hang } = where(v);
@@ -446,7 +497,13 @@ export function cutAwning(
 		cutter.scallops = scallops;
 	}
 	const span = Math.max(valance, 0.2);
-	return cutter.finish({ span, across: 5.5, along: 0.8 / span, size: [width, slope + valance] });
+	return cutter.finish({
+		span,
+		across: 5.5,
+		along: 0.8 / span,
+		size: [width, slope + valance],
+		edgeOn: 0.01,
+	});
 }
 
 /** The least part of a scalloped edge's height that hangs between two scallops, which the solver's
@@ -697,7 +754,7 @@ export function cutRope(
 		run,
 	);
 	cutter.hangs = Array.from({ length: size.hangs }, (_, k) => (k + 1) * each);
-	return cutter.finish({ span: Math.max(size.sag, 0.2), across: 1, along: 1, edgeOn: 0.6 });
+	return cutter.finish({ span: Math.max(size.sag, 0.2), across: 1, along: 1, edgeOn: 0.05 });
 }
 
 /** A rope of pennants: triangles of cloth, each hung by its top edge. */
@@ -786,5 +843,5 @@ export function cutBunting(
 		cutter.link(ml, tip, fold);
 		cutter.link(mr, tip, fold);
 	}
-	return cutter.finish({ span: drop, across: 2.2, along: 1.5 / drop, edgeOn: 0.4 });
+	return cutter.finish({ span: drop, across: 2.2, along: 1.5 / drop, edgeOn: 0.01 });
 }
