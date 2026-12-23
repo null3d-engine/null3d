@@ -1332,14 +1332,15 @@ export function skinningPlan(gpu: SkinningGpu = 'webgl2'): PlanItem<Check>[] {
 }
 
 /**
- * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, the
- * sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
+ * The effects that the effect cost page measures: bloom, ambient occlusion, depth of field, motion
+ * blur, the sun's contact shadows, the subsurface blur of skin, the volumetric fog, 4 custom effects, the
  * physical sky, or the sharpening.
  */
 export type CostedEffect =
 	| 'bloom'
 	| 'ao'
 	| 'dof'
+	| 'blur'
 	| 'subsurface'
 	| 'contact'
 	| 'fog'
@@ -1394,6 +1395,7 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * prepass's. The effects plan adds 4 custom effects, so a quarter of its difference is the cost of
  * one effect's pass. The dof plan times depth of field at 16 and 22 taps of its gather, the
  * candidates for Low and Medium, since phones run Low, where the preset's taps draw nothing. The
+ * blur plan times motion blur at the samples of Low, Medium and High. The
  * fog plan times the volumetric fog at 32, 64 and 96 slices, the grids of Medium, High and Ultra;
  * 32 is also the candidate for Low. The contact plan times the sun's contact shadows at 4 and 8
  * steps, the steps of Medium on WebGL2 and of High, with the prepass on in both halves too, as for
@@ -1403,7 +1405,7 @@ export function prepassColorPlan(): PlanItem<Check>[] {
  * Ultra's. The sharpen plan times the sharpening at the whole canvas's render scale, where the
  * frame draws the two-step pass, and at half it, where the upscale sharpens instead. D-21 records
  * the results of the bloom plan and the ao plan, D-71 those of the
- * effects plan, D-119 those of the dof plan, D-133 those of the fog plan, D-135 those of the
+ * effects plan, D-119 those of the dof plan, D-502 those of the blur plan, D-133 those of the fog plan, D-135 those of the
  * contact plan, D-143 those of the physical sky plan, and D-153 those of the subsurface plan.
  */
 export function effectPlan(
@@ -1427,6 +1429,7 @@ export function effectPlan(
 			['-16', ['taps=16']],
 			['-22', ['taps=22']],
 		],
+		blur: [6, 10, 16].map((samples) => [`-${samples}`, [`samples=${samples}`]] as const),
 		contact: [false, true].flatMap((on) =>
 			[4, 8].map(
 				(steps) =>
@@ -3541,6 +3544,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'ao-calls-sync': () => effectPlan('ao', 'sync'),
 	'ao-prepass-color': prepassColorPlan,
 	dof: () => effectPlan('dof'),
+	blur: () => effectPlan('blur'),
 	subsurface: () => effectPlan('subsurface'),
 	contact: () => effectPlan('contact'),
 	fog: () => effectPlan('fog'),

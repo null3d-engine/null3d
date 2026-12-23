@@ -143,6 +143,8 @@ pub enum PassRole {
     SingleComposite = 62,
     /// The camera's cloud step into one of its two histories.
     Clouds = 63,
+    /// A step of motion blur.
+    MotionBlur = 64,
 }
 
 impl PassRole {
@@ -218,6 +220,7 @@ impl PassRole {
             Self::Single => "one-sample layer",
             Self::SingleComposite => "one-sample composite",
             Self::Clouds => "clouds",
+            Self::MotionBlur => "motion blur",
         }
     }
 
@@ -247,7 +250,8 @@ impl PassRole {
             | Self::Taa
             | Self::Sky
             | Self::Bounce
-            | Self::Clouds => Place::Always,
+            | Self::Clouds
+            | Self::MotionBlur => Place::Always,
             _ => Place::Never,
         }
     }
@@ -318,6 +322,7 @@ impl PassRole {
         Self::Single,
         Self::SingleComposite,
         Self::Clouds,
+        Self::MotionBlur,
     ];
 }
 

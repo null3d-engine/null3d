@@ -15,6 +15,7 @@ use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
+use null3d_render::motion_blur::MotionBlur;
 use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::still::MAX_SAMPLES;
 
@@ -87,12 +88,21 @@ fn step_seen<B: FrameBuilder>(
     world: &mut World<B>,
     device: &mut MockBackend,
 ) -> (Vec<(Op, Vec<u32>)>, Seen) {
+    step_of(world, device, STEP)
+}
+
+/// As [`step_seen`], for a frame that took `seconds`.
+fn step_of<B: FrameBuilder>(
+    world: &mut World<B>,
+    device: &mut MockBackend,
+    seconds: f32,
+) -> (Vec<(Op, Vec<u32>)>, Seen) {
     world.frame += 1;
     let frame = world.frame;
     world
         .renderer
         .settings_mut()
-        .set_clock(frame as f32 * STEP, STEP, frame);
+        .set_clock(frame as f32 * STEP, seconds, frame);
     world.record(frame == 1);
     device.replay(world.renderer.list(frame).words()).unwrap();
     let seen = Seen {
@@ -231,6 +241,45 @@ fn a_still_view_rests_below_the_whole_canvas_and_with_fxaa() {
         rest(&mut webgl2, &mut webgl2_device);
         holds(&mut webgl2, &mut webgl2_device, 8);
     }
+}
+
+/// Steps a world with motion blur on through frames of uneven length: the view rests, an object that
+/// moves wakes it, and it rests again.
+fn rests_with_motion_blur<B: FrameBuilder>(mut world: World<B>) {
+    let mut device = device();
+    let settings = world.renderer.settings_mut();
+    settings.set_motion_blur(Some(MotionBlur::default()));
+    settings.set_motion_blur_samples(16);
+    let mut blurs = false;
+    for moved in [false, true] {
+        if moved {
+            let object = world.objects[0];
+            world.scene.set_position(object, [0.0, 3.0, 0.0]).unwrap();
+        }
+        for k in 0..REST_FRAMES {
+            let seconds = STEP * (1.0 + 0.1 * (k % 5) as f32);
+            let (commands, _) = step_of(&mut world, &mut device, seconds);
+            blurs |= commands.iter().any(|(op, operands)| {
+                *op == Op::CreateRenderPipeline && operands[1] == template::MOTION_BLUR_GATHER
+            });
+            assert!(!moved || k > 0 || world.renderer.still().samples() == 0);
+        }
+        assert!(blurs, "motion blur draws");
+        assert!(
+            world.renderer.still().rests(),
+            "a still view with motion blur rests, moved {moved}: {} samples",
+            world.renderer.still().samples()
+        );
+    }
+}
+
+#[test]
+fn a_still_view_rests_while_motion_blur_is_on() {
+    let (mut webgpu, mut webgl2) = worlds(Antialias::Msaa);
+    webgpu.renderer.allow_motion(true, true);
+    webgl2.renderer.allow_motion(true, true);
+    rests_with_motion_blur(webgpu);
+    rests_with_motion_blur(webgl2);
 }
 
 /// The permutation of each render pipeline that a frame's commands create, by the pipeline's id.

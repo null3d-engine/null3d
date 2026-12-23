@@ -537,6 +537,8 @@ const FIRST_USE_ALSO: Partial<Record<ShaderFeature, ShaderFeature>> = {
 	color_copy: 'transmission',
 	// The layered clouds draw only in the physical sky, whose own shader loads with them.
 	cloud_layers: 'physical_sky',
+	// The blur reads how far each surface moved, which the motion pass draws.
+	motion_blur: 'motion',
 };
 
 /**

@@ -121,6 +121,8 @@ pub const SINGLE: u32 = 53;
 pub const SINGLE_COMPOSITE: u32 = 54;
 /// The camera's cloud step into one of its two histories.
 pub const CLOUDS: u32 = 55;
+/// A step of motion blur.
+pub const MOTION_BLUR: u32 = 56;
 
 /// A scope of `kind` for a step by its place, such as the fourth step of bloom's chain.
 pub fn of(kind: u32, index: u32) -> u32 {
