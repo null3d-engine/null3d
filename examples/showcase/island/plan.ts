@@ -1235,8 +1235,8 @@ export function wayOf(lot: Lot): { x: number; y: number; z: number }[] | undefin
 /** The cells of the ground's canopy grid, in meters, and how many trees close a cell. */
 const CANOPY_CELL = 8;
 const CANOPY_FULL = 1.2;
-/** How much an olive counts toward closing a cell of the canopy, since its crown is small. */
-const OLIVE_SHADE = 0.7;
+/** How much an olive counts toward closing a cell of the canopy: its crown is small and open, so grass grows under it. */
+const OLIVE_SHADE = 0.15;
 const CANOPY_SIDE = Math.ceil(GROUND / CANOPY_CELL) + 1;
 
 /** How much of the ground at each cell lies under the trees given, from 0 to 1, spread a little. */

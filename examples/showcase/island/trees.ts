@@ -214,6 +214,8 @@ function placeEdgeScrub(): TreeSpot[] {
  * one size whatever the screen, the render scale or the plant, and one baked card serves them all.
  */
 const CARD_HAND_OVER_PIXELS = 40;
+/** The same for a cypress, whose column stands a quarter as wide as it is tall, so it covers as little. */
+const SPIRE_HAND_OVER_PIXELS = 90;
 /**
  * The lower levels that a tree's wood draws at each preset. A preset whose coarsest level would
  * switch a few meters before the card hand-over draws one level fewer: on the largest trees that
@@ -705,11 +707,12 @@ function cardHandOver(
 	camera: PerspectiveCamera,
 	card: PlantCard,
 	stands: readonly Stand[],
+	pixels: number,
 ): number {
 	const viewport = ctx.engine.viewport;
 	return handOverDistance({
 		height: card.size[1] * typicalSize(stands),
-		pixels: CARD_HAND_OVER_PIXELS,
+		pixels,
 		fov: camera.fov,
 		renderHeight: viewport.height * viewport.pixelRatio * ctx.quality.renderScale,
 	});
@@ -937,7 +940,8 @@ export async function createTrees(
 		// group's own wood and leaves draw only to its own switch, so a frame takes one group's
 		// cards rather than every tree of the species at once.
 		const cards = standCards(ctx, card, stands);
-		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands));
+		const pixels = kind === 'cypress' ? SPIRE_HAND_OVER_PIXELS : CARD_HAND_OVER_PIXELS;
+		const groups = handOverGroups(stands, cardHandOver(ctx, camera, card, stands, pixels));
 		for (const { stands: own, switchDistance } of groups) {
 			handOverMeshes(markPlant(standPart(ctx, wood, own, woodMaterial)), switchDistance);
 			handOverMeshes(markPlant(standPart(ctx, leaves, own, leavesMaterial)), switchDistance);

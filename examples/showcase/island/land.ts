@@ -82,6 +82,9 @@ function seaGrass(x: number, z: number, y: number): number {
 	return deep * smoothstep(field + tufts - HARBOUR_BARE * harbourShare(x, z), 0.09, 0.2);
 }
 
+/** How much leaf litter lies at a place, from 0 to 1: a closed wood drops it, and a loose grove does not. */
+const shadeAt = (x: number, z: number): number => smoothstep(canopyAt(x, z), 0.5, 0.85);
+
 /** How much of a steep bank by the water is rock, from 0 to 1: ledges with soil between them. */
 const bankRock = (x: number, z: number): number =>
 	0.35 + 0.65 * smoothstep(noise.fbm2(x * 0.16 + 31, z * 0.16, 3), -0.12, 0.16);
@@ -92,7 +95,7 @@ function stony(x: number, z: number, d: number, slope: number): number {
 	if (bare === 0) return 0;
 	const field = noise.fbm2(x * 0.037 + 17, z * 0.037 + 88, 2);
 	const cover = smoothstep(field + 0.5 * noise.fbm2(x * 0.24, z * 0.24 + 6, 2), 0.02, 0.3);
-	return cover === 0 ? 0 : 0.62 * bare * cover * (1 - canopyAt(x, z));
+	return cover === 0 ? 0 : 0.62 * bare * cover * (1 - shadeAt(x, z));
 }
 
 const plot: Plot = { green: 0, bare: 0, row: 0, use: 0 };
@@ -149,10 +152,10 @@ function splat(x: number, z: number, out: number[]): void {
 	let earth = 0;
 	let tilled = 0;
 	if (open !== 0) {
-		const under_trees = canopyAt(x, z);
+		const litter = shadeAt(x, z);
 		const mottle = smoothstep(noise.fbm2(x * 0.09 + 3, z * 0.09, 3), -0.25, 0.25);
 		const kept = golfShare(x, z);
-		earth = Math.max(0, 1 - under_trees * 1.2) * (0.72 + 0.28 * mottle) * (1 - kept);
+		earth = (1 - litter) * (0.72 + 0.28 * mottle) * (1 - kept);
 		earth *= (1 - hollow(x, z, y)) * (1 - 0.75 * terraceFoot(x, z));
 		// Gentle open ground is worked land. Steep banks and the golf course's rough keep their own.
 		const worked = earth * (1 - smoothstep(slope, 0.45, 0.7));
