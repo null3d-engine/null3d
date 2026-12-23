@@ -8,7 +8,7 @@ import { Noise, random, rock } from '../../lib/procedural';
 import { gardenPlaces, lowestGround, nearLedge } from './garden';
 import { alongFlight, flights, STAIRS } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
-import { mossyRock, type Scans } from './surfaces';
+import { mossyRock, type Scans, standRock } from './surfaces';
 
 /**
  * The slabs: how far each reaches past its tread's length, so the steps overlap a little; how far its
@@ -303,14 +303,13 @@ export function createSteps(
 		uvs: new Float32Array(built.uvs),
 		indices: new Uint32Array(built.indices),
 	};
-	scene.createMesh({
-		mesh: geometry.fromArrays(arrays),
-		// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn,
-		// warm cut stone, which the rock texture's own warmth deepens.
-		material: mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8 }),
-		castShadows: true,
-		receiveShadows: true,
-	});
+	// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn, warm cut
+	// stone, which the rock texture's own warmth deepens.
+	standRock(
+		scene,
+		geometry.fromArrays(arrays),
+		mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8 }),
+	);
 	// The walls: low courses of rounded stones laid along each side, beyond a band of moss, with moss
 	// over their tops, so each side reads as a low mossy rock wall.
 	const stone = geometry.fromArrays(

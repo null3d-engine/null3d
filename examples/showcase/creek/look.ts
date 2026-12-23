@@ -48,7 +48,7 @@ export const AIR = { density: 0.0045, falloff: 0.02, grey: 0, curve: 'exp2' } as
  * The Creek's lit fog: the sun's rays through the haze, across the whole garden. It stays modest,
  * since a view toward the sun looks through all of it, and more would wash the garden's colors out.
  */
-const CREEK_SHAFTS = { intensity: 0.5, anisotropy: 0.6, distance: 160 } as const;
+const CREEK_SHAFTS = { intensity: 0.32, anisotropy: 0.6, distance: 160 } as const;
 /**
  * The lit fog for a low view among the trees. It covers only the garden, so its steps in depth are
  * fine enough to draw each ray between the branches.
@@ -64,16 +64,16 @@ export const STAGE: StageOptions = {
 	fogCurve: AIR.curve,
 	volumetric: CREEK_SHAFTS,
 	cloudCoverage: 0.3,
-	haze: { Morning: 1.2, Midday: 0.35, Afternoon: 0.4, Golden: 1.2, Dusk: 1.3 },
+	haze: { Morning: 1, Midday: 0.15, Afternoon: 0.2, Golden: 1.2, Dusk: 1.3 },
 	// The sun leads the picture and the sky fills its shade: the main light takes the larger factor,
 	// so each form has a warm side and a cool side, and the exposure opens up until the shade under
 	// the trees reads.
 	exposureScale: 3.3,
 	// The low sun and the sky after sunset give little light, so the lens opens for them.
-	exposureAt: { Dawn: 1.35, Morning: 0.86, Midday: 0.9, Golden: 1.45, Dusk: 3 },
+	exposureAt: { Dawn: 1.35, Morning: 0.86, Midday: 0.76, Afternoon: 0.85, Golden: 1.45, Dusk: 3 },
 	environmentScale: 1.3,
-	sunAt: { Morning: 1.35 },
-	environmentAt: { Midday: 1.35, Afternoon: 1.2 },
+	sunAt: { Morning: 1.45 },
+	environmentAt: { Morning: 0.86, Midday: 1.35, Afternoon: 1.2 },
 	sunScale: 2.4,
 	// After sunset the horizon still lights the garden from one side, so each form keeps a warm rim.
 	afterglow: { color: [1, 0.42, 0.2], intensity: 0.95, height: 0.16 },

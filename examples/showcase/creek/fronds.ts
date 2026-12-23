@@ -205,7 +205,7 @@ export function grassTuft(shape: number, level: 0 | 1 = 0): MeshArrays {
 const SHRUB = [
 	{ leaves: 360, long: 0.185, wide: 0.4, sides: 5 },
 	{ leaves: 160, long: 0.265, wide: 0.44, sides: 4 },
-	{ leaves: 84, long: 0.37, wide: 0.48, sides: 3 },
+	{ leaves: 60, long: 0.43, wide: 0.5, sides: 3 },
 ] as const;
 /** How far a shrub reaches at a size of one, and how high it stands, in meters. */
 const SHRUB_ROOM = { reach: 0.62, height: 0.56 } as const;

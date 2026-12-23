@@ -201,7 +201,7 @@ export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	],
 	'low-shrub': [
 		{
-			triangles: [750, 184, 102],
+			triangles: [750, 184, 78],
 			errors: LEAFY_ERRORS,
 			nodeScale: 1,
 			offset: [0, 0.25, 0],
@@ -333,6 +333,9 @@ export function broadSideToCamera(x: number, z: number): number {
 /** A maple's leaf color: red, orange or yellow, or bare, its leaves fallen. */
 export type MapleColor = 'red' | 'orange' | 'yellow' | 'bare';
 
+/** The narrowest that a maple's crown stands across one side, as a share of its other side. */
+const MAPLE_OVAL = 0.72;
+
 /**
  * The maples' and shrub-trees' places on the planting map: each one's label, its place, its color
  * and its crown's width in meters, which sets its size against the maple model's. M5 and S3 fall
@@ -345,8 +348,8 @@ export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor
 	['M4', -22.3, 8.6, 'bare', 3.1],
 	['M5', -13.4, 17.5, 'red', 5.1],
 	['M6', -5.8, 21.1, 'orange', 5.3],
-	['M7', 6.2, 22.9, 'red', 7.4],
-	['M8', 9.2, 22.1, 'yellow', 5.3],
+	['M7', 5.2, 22.6, 'red', 7],
+	['M8', 8, 22.2, 'yellow', 5],
 	['M9', 0.6, -16.4, 'orange', 9],
 	['M10', 2.7, -18.5, 'red', 6],
 	['M11', 12, -20.5, 'orange', 7],
@@ -358,6 +361,8 @@ export const MAPLE_SPOTS: readonly (readonly [string, number, number, MapleColor
 	['S1', -22.5, 5.2, 'red', 2.4],
 	['S2', 15.4, -18.6, 'red', 2.4],
 	['S3', 19.8, 14.2, 'orange', 2.4],
+	['S4', -11.5, 22, 'yellow', 4],
+	['S5', 14.6, 19.2, 'red', 3.8],
 ];
 
 /** One placed model: its kind, its foot on the ground, its turn about y and its size. */
@@ -378,11 +383,13 @@ export interface Spot<Kind extends string = string> {
 
 /**
  * How a tree near the cliff's edge leans out over it, as trees do that grow toward the light: the most
- * it leans, in radians, and the meters from the rim over which the lean fades.
+ * it leans, in radians; the least share of it that a tree takes, since each leans its own way; and the
+ * meters from the rim over which the lean fades.
  */
-const LEAN = { most: 0.26, from: 1.5, to: 6 } as const;
+const LEAN = { most: 0.4, least: 0.2, from: 2.2, to: 7 } as const;
 const leanAt = (x: number, z: number) =>
 	LEAN.most *
+	math.lerp(LEAN.least, 1, random(Math.round(x * 10) * 7919 + Math.round(z * 10))()) *
 	(1 - math.smoothstep(rimRadius(bearingOf(x, z)) - Math.hypot(x, z), LEAN.from, LEAN.to));
 
 /** The ground's measures that a rule reads, at one point. */
@@ -433,7 +440,7 @@ interface Rule {
 const RULES: readonly Rule[] = [
 	{
 		kind: 'rim-conifer',
-		spacing: 5.4,
+		spacing: 4.6,
 		scale: [1.05, 1.45],
 		clump: [1, 1.4],
 		tolerances: [
@@ -443,7 +450,7 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'autumn-clump',
-		spacing: 3.5,
+		spacing: 3.2,
 		scale: [0.8, 1.1],
 		clump: [1, 1.8],
 		tolerances: [
@@ -473,7 +480,7 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'autumn-clump',
-		spacing: 4.55,
+		spacing: 5.4,
 		scale: [0.8, 1.1],
 		clump: [2, 1.8],
 		tolerances: [
@@ -483,7 +490,7 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'low-shrub',
-		spacing: 0.95,
+		spacing: 0.8,
 		scale: [0.7, 1.7],
 		clump: [3, 0.9],
 		tolerances: [
@@ -493,7 +500,7 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'low-shrub',
-		spacing: 1.7,
+		spacing: 1.35,
 		scale: [0.6, 1.4],
 		clump: [4, 0.9],
 		tolerances: [
@@ -773,10 +780,13 @@ export function placeValley(): Valley {
 	);
 	// Each maple stands at the nearest growing ground to its mapped place that keeps the camera's
 	// route clear, at its mapped width, or a little smaller where the route passes close.
-	const maples = MAPLE_SPOTS.flatMap(([, mx, mz, color, width]): Spot<TreeKind>[] => {
+	const ovals = random(SEED + 7);
+	const maples = MAPLE_SPOTS.flatMap(([, mx, mz, color, span]): Spot<TreeKind>[] => {
 		const yaw = next() * Math.PI * 2;
+		// Each crown is an oval of its own, so with its turn no two copies show one outline.
+		const width = math.lerp(MAPLE_OVAL, 1, ovals());
 		for (const share of [1, 0.9, 0.8, 0.7]) {
-			const size = (width * share) / (2 * SIZES.maple.reach);
+			const size = (span * share) / (2 * SIZES.maple.reach);
 			const at = (x: number, z: number): Spot<TreeKind> => ({
 				kind: 'maple',
 				x,
@@ -785,6 +795,7 @@ export function placeValley(): Valley {
 				yaw,
 				size,
 				lean: leanAt(x, z),
+				width,
 				color,
 			});
 			const found = growingNear(mx, mz, TRUNK * size, (x, z) => clearOfRoute(at(x, z)));

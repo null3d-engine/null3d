@@ -27,7 +27,7 @@ import {
 	TERRACE,
 } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
-import { boulderRock, mossyRock, type Scans } from './surfaces';
+import { boulderRock, mossyRock, type Scans, standRock } from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -178,6 +178,11 @@ const BOULDERS: readonly RockPlace[] = [
 	{ model: 1, x: 4.2, z: -11.5, yaw: 1.2, size: 0.55, sink: 0.06 },
 	{ model: 0, x: 15.2, z: -12.5, yaw: 3.3, size: 0.45, sink: 0.06 },
 	{ model: 1, x: 6.4, z: 5.8, yaw: 5.1, size: 0.4, sink: 0.06 },
+	// The steep back of the statue's hill, which the camera sees from outside the rim.
+	{ model: 0, x: 5.4, z: -22.6, yaw: 0.9, size: 0.62, sink: 0.35 },
+	{ model: 1, x: 11.2, z: -23.4, yaw: 2.6, size: 0.7, sink: 0.35 },
+	{ model: 1, x: 8, z: -22.2, yaw: 4, size: 0.5, sink: 0.4 },
+	{ model: 0, x: 13.6, z: -22, yaw: 5.2, size: 0.5, sink: 0.35 },
 ];
 
 /**
@@ -189,12 +194,12 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 12,
-	group: [2, 4],
-	spread: 1.6,
+	groups: 22,
+	group: [3, 5],
+	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
-	size: [0.22, 0.55],
-	sink: [0.3, 0.55],
+	size: [0.26, 0.8],
+	sink: [0.32, 0.58],
 	stairs: STAIRS.half + 1.4,
 	landing: LANDING.radius + 0.6,
 } as const;
@@ -242,7 +247,7 @@ function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
 	const band = TERRACE_WALLS.size[1] * (TERRACE_WALLS.back + TERRACE_WALLS.reach);
 	const onWall = (x: number, z: number, reach: number) =>
 		walls.some((wall) => wall.some((point) => Math.hypot(x - point.x, z - point.z) < reach + band));
-	const next = random(97);
+	const next = random(101);
 	const rocks: RockPlace[] = [];
 	for (let group = 0, tries = 0; group < HILL.groups && tries < HILL.groups * 40; tries++) {
 		const bearing = next() * Math.PI * 2;
@@ -707,12 +712,7 @@ export function createGarden(
 	const { scene, geometry, materials } = ctx;
 	const stoneMaterial = mossyRock(materials, scans);
 	const places = gardenPlaces();
-	scene.createMesh({
-		mesh: geometry.fromArrays(ledgeArrays(places.ledge)),
-		material: stoneMaterial,
-		castShadows: true,
-		receiveShadows: true,
-	});
+	standRock(scene, geometry.fromArrays(ledgeArrays(places.ledge)), stoneMaterial);
 	// The slab's stone reads grey, as the concept's does, under a cool tint over its warm texture,
 	// on a copy of its material, which it shares with the statue.
 	standPart(ctx, models.slab, [places.statue], tintedPart(materials, models.slab, SLAB_TINT, 0.85));
