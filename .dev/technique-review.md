@@ -155,7 +155,7 @@ The extension points it uses are public, so other add-ons can use them too:
 
 - null3D picks a cascade by distance from the camera. Every other engine read picks by view depth, which moves when the camera turns ([D-16](decisions/D-16-moving-casters-and-bias.md)).
 - Godot caps shadow redraws at 512 passes per frame. null3D caps shadow tile redraws at 12 tiles per frame ([D-61](decisions/D-61-shadow-tile-redraws.md)).
-- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has no PCSS before 1.0.
+- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has PCSS for the sun ([D-508](decisions/D-508-soft-sun-shadows.md)).
 - Bevy's bitmask AO does not run in browsers: it needs 5 storage textures per stage, where WebGPU gives 4. It has 6 sectors, not 32.
 - three.js's `LightProbeGrid` adds to the environment's light. null3D's grid replaces the environment's diffuse light by default.
 
