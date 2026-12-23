@@ -55,7 +55,7 @@ export const FOUNTAIN_WATER = {
 	x: SQUARE.x,
 	z: SQUARE.z,
 	basin: 3.7,
-	basinAbove: 0.95,
+	basinAbove: 0.86,
 	bowl: 1.35,
 	bowlAbove: 2.9,
 } as const;
