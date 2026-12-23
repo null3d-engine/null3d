@@ -421,7 +421,8 @@ export default defineSketch(
 		const ambient = scene.createHemisphereLight({
 			skyColor: AMBIENT_DAY.sky,
 			groundColor: AMBIENT_DAY.ground,
-			intensity: 0,
+			// The first frame may draw before the sky's light is ready, with neither sun nor moon up.
+			intensity: AMBIENT_NIGHT.intensity,
 		});
 		// Auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
 		// occlusion and a light bloom start on, so the shade and the bright glints both read.
