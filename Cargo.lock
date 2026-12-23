@@ -410,8 +410,15 @@ name = "null3d-water-wasm"
 version = "0.3.5"
 
 [[package]]
+name = "null3d-wind"
+version = "0.3.5"
+
+[[package]]
 name = "null3d-wind-wasm"
 version = "0.3.5"
+dependencies = [
+ "null3d-wind",
+]
 
 [[package]]
 name = "num-traits"
