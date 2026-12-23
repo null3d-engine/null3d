@@ -62,6 +62,9 @@ import {
 	TEMPLATE_LIGHT_MAP_VIEW_MAPS,
 	TEMPLATE_LINE,
 	TEMPLATE_LINE_LIT,
+	TEMPLATE_LOCAL_EXPOSURE_ATLAS,
+	TEMPLATE_LOCAL_EXPOSURE_GRID,
+	TEMPLATE_LOCAL_EXPOSURE_LIGHT,
 	TEMPLATE_MOMENT_COMPOSITE,
 	TEMPLATE_MOMENT_DEPTH,
 	TEMPLATE_MOMENT_LIT,
@@ -489,6 +492,9 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	// The automatic exposure meters with its downsample on WebGL2, which has no compute shaders.
 	templates[TEMPLATE_EXPOSURE_LUMINANCE] = { shader: shaders.exposure, pipeline: 'downsample' };
 	templates[TEMPLATE_EXPOSURE_ADAPT] = { shader: shaders.exposure, pipeline: 'adapt' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_LIGHT] = { shader: shaders.local_exposure, pipeline: 'light' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_GRID] = { shader: shaders.local_exposure, pipeline: 'grid' };
+	templates[TEMPLATE_LOCAL_EXPOSURE_ATLAS] = { shader: shaders.local_exposure, pipeline: 'atlas' };
 	if (DEV) {
 		templates[TEMPLATE_DEBUG_LINES] = {
 			shader: DEBUG_LINES_SHADER,
