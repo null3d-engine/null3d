@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import * as C from '../generated/core';
+import { readBakedLight, writeBakedProbeGrid } from './baked-light';
 import { Environment } from './environment';
 import { toHalfFloat } from './half-float';
 import {
@@ -749,6 +750,51 @@ test('the texture tells the scene whether its bounce is live and whether its pro
 		expect(block[C.LIGHT_PROBE_VALUE_LIVE_BOUNCE]).toBe(liveBounce ? 1 : 0);
 		expect(block[C.LIGHT_PROBE_VALUE_SEES_SKY]).toBe(closed ? 0 : 1);
 	}
+});
+
+/** A sealed room 4 m wide around the origin, in a world that is empty outside its walls. */
+const sealedRoom = {
+	raycastBatchFaces(
+		rays: Float32Array,
+		_options: unknown,
+		hits: RaycastBatchHits,
+		backFacing: Uint8Array,
+	) {
+		for (let i = 0; i < rays.length / 6; i++) {
+			let near = Number.POSITIVE_INFINITY;
+			for (let k = 0; k < 3; k++) {
+				const at = rays[i * 6 + k] as number;
+				const toward = rays[i * 6 + 3 + k] as number;
+				if (Math.abs(at) > 2) near = -1;
+				else if (toward !== 0) near = Math.min(near, (2 * Math.sign(toward) - at) / toward);
+			}
+			hits.distances[i] = near;
+			backFacing[i] = 0;
+		}
+	},
+} as unknown as Scene;
+
+test('no sky enters past the box of a sealed room, live or not, baked or read from a file', () => {
+	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	for (const liveBounce of [true, false])
+		for (const [max, last] of [
+			[1, 1],
+			// The count rounds up, so the last probes stand past the wall and see the sky.
+			[1.6, 2],
+		] as const) {
+			const grid = bakeProbes(sealedRoom, {
+				box: { min: [-1.5, -1.5, -1.5], max: [max, max, max] },
+				spacing: last === 1 ? 1.25 : 1.2,
+				samples: 16,
+				liveBounce,
+			}).finish();
+			const end = (grid.origin[0] as number) + (grid.counts[0] - 1) * (grid.spacing[0] as number);
+			expect(end > 2).toBe(last === 2);
+			expect(grid.skyVisibility.some((share) => share > 0)).toBe(last === 2);
+			const file = readBakedLight(writeBakedProbeGrid(grid));
+			if (file.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
+			for (const held of [grid, file.grid]) expect(held.toTexture(textures).seesSky).toBe(false);
+		}
 });
 
 test('a probe inside a wall takes no validity, and the fill gives it its neighbours light', () => {

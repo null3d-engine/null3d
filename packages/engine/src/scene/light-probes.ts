@@ -528,6 +528,13 @@ export class LightProbeGridData {
 		readonly liveBounce = false,
 	) {}
 
+	/**
+	 * @internal True for a bake whose box holds probes in open space and none of them sees the sky.
+	 * The bake may put its last probes past the box, on the far side of a wall, and what those see
+	 * says nothing about the room.
+	 */
+	closed = false;
+
 	/** The `rgba16float` 3D texture that `scene.setLightProbeGrid` takes. */
 	toTexture(textures: Textures): Texture {
 		const [width, height, depth] = gridTexels(this.counts);
@@ -550,7 +557,9 @@ export class LightProbeGridData {
 			'LightProbeGridData.toTexture',
 		);
 		texture.liveBounce = this.liveBounce;
-		texture.seesSky = this.liveBounce || this.skyVisibility.some((share) => share > 0);
+		const each = skyFloats(this.liveBounce);
+		texture.seesSky =
+			!this.closed && this.skyVisibility.some((value, at) => at % each === 0 && value > 0);
 		return texture;
 	}
 }
@@ -646,6 +655,11 @@ export class ProbeBake {
 	private readonly skyRays: Float32Array | undefined;
 	private readonly skyHits: RaycastBatchHits | undefined;
 	private readonly skyFaces: Uint8Array | undefined;
+	/** The probes along each axis that stand inside the box. */
+	private readonly inside: [number, number, number] = [0, 0, 0];
+	/** Whether a probe inside the box stands in open space, and whether one there sees the sky. */
+	private insideOpen = false;
+	private insideSky = false;
 	private next = 0;
 	private filled = false;
 	/** True once a ray met a surface. A bake whose rays all miss is empty, which is a mistake. */
@@ -667,6 +681,8 @@ export class ProbeBake {
 			const span = Math.max((max[k] as number) - (min[k] as number), 0.01);
 			spacing[k] = Math.max(per[k] as number, 0.01);
 			counts[k] = Math.max(FEWEST_PROBES, Math.round(span / (spacing[k] as number)) + 1);
+			// The margin keeps a probe on the box's own side inside it, whatever the division rounds to.
+			this.inside[k] = Math.floor(span / (spacing[k] as number) + 1e-3) + 1;
 			diagonal += span * span;
 		}
 		const shown = counts as ProbeCounts;
@@ -727,6 +743,7 @@ export class ProbeBake {
 					'W1450',
 					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
 				);
+			this.grid.closed = this.insideOpen && !this.insideSky;
 			this.fill();
 		}
 		return true;
@@ -746,9 +763,12 @@ export class ProbeBake {
 		const { origin, spacing, counts, coefficients, validity, skyVisibility } = this.grid;
 		const columns = counts[0];
 		const rows = counts[1];
-		const x = (origin[0] as number) + (index % columns) * (spacing[0] as number);
-		const y = (origin[1] as number) + (Math.floor(index / columns) % rows) * (spacing[1] as number);
-		const z = (origin[2] as number) + Math.floor(index / (columns * rows)) * (spacing[2] as number);
+		const column = index % columns;
+		const row = Math.floor(index / columns) % rows;
+		const layer = Math.floor(index / (columns * rows));
+		const x = (origin[0] as number) + column * (spacing[0] as number);
+		const y = (origin[1] as number) + row * (spacing[1] as number);
+		const z = (origin[2] as number) + layer * (spacing[2] as number);
 		const { rays, directions, backFacing } = this;
 		for (let s = 0; s < this.samples; s++) {
 			rays[s * 6] = x;
@@ -837,7 +857,13 @@ export class ProbeBake {
 		}
 		// A probe that most rays enter from behind stands inside geometry. Its light is the solid's,
 		// so it takes none, and the fill below hands it the light of the probes around it.
-		validity[index] = enclosed * 2 > this.samples ? 0 : 1;
+		const open = enclosed * 2 <= this.samples;
+		validity[index] = open ? 1 : 0;
+		const [across, up, deep] = this.inside;
+		if (open && column < across && row < up && layer < deep) {
+			this.insideOpen = true;
+			this.insideSky ||= sky > 0;
+		}
 	}
 
 	/**
