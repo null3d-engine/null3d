@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
-import { EarlyBuilds, operandsAfterId, PIPELINE_LIST_LIMIT, PipelineListing } from './early-builds';
+import {
+	EarlyBuilds,
+	listsSoftSun,
+	operandsAfterId,
+	PIPELINE_LIST_LIMIT,
+	PipelineListing,
+} from './early-builds';
 
 const RENDER = OP_CREATE_RENDER_PIPELINE;
 const COMPUTE = OP_CREATE_COMPUTE_PIPELINE;
@@ -38,6 +44,18 @@ describe('the pipeline listing', () => {
 			4,
 			6,
 		]);
+	});
+
+	it('marks a start whose sun drew soft edges, apart from an operand of the same value', () => {
+		const listed = (permutation: number, softSun: boolean) => {
+			const listing = new PipelineListing();
+			listing.add(COMPUTE, command(9, 4, permutation), 0);
+			return listing.take(softSun)?.list as Uint32Array;
+		};
+		expect(listsSoftSun(listed(6, true))).toBe(true);
+		expect(listsSoftSun(listed(0xff, true))).toBe(true);
+		expect(listsSoftSun(listed(6, false))).toBe(false);
+		expect(listsSoftSun(listed(0xff, false))).toBe(false);
 	});
 
 	it('reads the operands at the command place in a longer list', () => {
