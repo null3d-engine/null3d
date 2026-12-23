@@ -4,6 +4,11 @@ These guides hold the detail behind [AGENTS.md](../AGENTS.md), so that file can 
 
 | Guide | Contents |
 | --- | --- |
+| [AAA rendering](aaa-rendering.md) | The rendering techniques behind the look of the best current games, which of them null3D has, the most valuable gaps, and how to use them on a scene |
+| [AAA light](aaa-light.md) | The detail on light, shadow, reflections, fog, volumetric light, sky and weather |
+| [AAA surfaces](aaa-surfaces.md) | The detail on materials, texture detail, decals, wet and worn surfaces, and characters |
+| [AAA worlds](aaa-worlds.md) | The detail on geometry, terrain, plants, water, particles, cloth and small life |
+| [AAA image](aaa-image.md) | The detail on exposure, color, lens effects, clean edges, camera work and art direction, with the screenshot checklist |
 | [Benchmarks](benchmarks.md) | How to run the benchmarks and read their numbers, the benchmark job in CI and its expected-change trailer, the sweeps for open defaults, allocation sampling and profiling |
 | [Benchmark results](benchmark-results.md) | Every benchmark scene's figures against three.js, one row per device, browser, GPU path, date and commit, and the archive of each run's records that feeds them |
 | [Code review](code-review.md) | The findings of the library code review that are still open, each with its reason and its fix |

@@ -166,7 +166,7 @@ post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 <summary>Technical details: how depth of field draws</summary>
 
 1. The setup step reads four pixels of the scene's color and depth for each texel of a target at half the render size. It finds each pixel's blur, and writes their color with the smallest blur. In-focus color counts less in the average, so sharp detail does not bleed into the blur.
-2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel.
+2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel. Both fields grow in as the blur does, so a floor that comes toward the camera blurs with no line across it.
 3. A small tent filter smooths the gather.
 4. The composite mixes the blur into each pixel of the scene's color at the render size. The pixel's own blur, read from the full-size depth, decides how much, and so does how much of it the near field covers.
 
@@ -398,7 +398,7 @@ quality.set({ bounceRays: 8 });
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
-- A scene with a [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
+- A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
 - The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs

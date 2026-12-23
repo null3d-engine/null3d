@@ -758,6 +758,15 @@ export interface DirectionalShadowOptions {
 	 * shader.
 	 */
 	intensity?: number;
+	/**
+	 * The size of the light in the sky, as the angle in radians across its disc, from 0 to 0.2.
+	 * Above 0, each shadow's edge is sharp where the caster touches the surface and widens with the
+	 * distance between them, as real shadows do. The real sun's angle is 0.0093, which widens an
+	 * edge by about 1 cm for each meter to the caster. A larger angle gives the softer light of a
+	 * hazy sun. The quality setting `softShadowSamples` gives the samples of each edge, and 0 there
+	 * keeps every edge at the fixed width of `shadowFilter`. The default is 0, which costs nothing.
+	 */
+	angularSize?: number;
 }
 
 /**
@@ -996,6 +1005,12 @@ const LIGHT_LIMITS: Record<number, readonly [string, number, number, string]> = 
 	[C.LIGHT_VALUE_SHADOW_BIAS]: ['shadow bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_NORMAL_BIAS]: ['shadow normal bias', 0, Number.MAX_VALUE, 'at least 0'],
 	[C.LIGHT_VALUE_SHADOW_INTENSITY]: ['shadow intensity', 0, 1, 'from 0 to 1'],
+	[C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE]: [
+		'shadow angular size',
+		0,
+		0.2,
+		"from 0 to 0.2 radians. The real sun's is 0.0093",
+	],
 	[C.LIGHT_VALUE_SHADOW_CASCADES]: ['shadow cascades', 1, 4, 'a whole number from 1 to 4'],
 	[C.LIGHT_VALUE_SHADOW_MAP_SIZE]: [
 		'shadow map size',
@@ -1051,6 +1066,7 @@ const SHADOW_NUMBERS = [
 	['contactDistance', C.LIGHT_VALUE_SHADOW_CONTACT],
 	['heroTileSize', C.LIGHT_VALUE_HERO_SIZE],
 	['intensity', C.LIGHT_VALUE_SHADOW_INTENSITY],
+	['angularSize', C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE],
 ] as const;
 
 /** The direction a new directional or spot light points: straight down. */
@@ -2626,6 +2642,8 @@ export class Light extends Object3D {
 export class DirectionalLight extends Light {
 	/** The light's own choice of cast shadows, which the quality setting may hold off. */
 	private cast = false;
+	/** True while the light's shadow has an angular size, so its edges draw soft. */
+	private soft = false;
 
 	/** @internal */
 	override get lightingRole(): number {
@@ -2646,6 +2664,7 @@ export class DirectionalLight extends Light {
 	setCastShadows(cast: boolean): void {
 		this.cast = cast;
 		this.applyQualityShadows();
+		this.askSoftEdges();
 	}
 
 	/**
@@ -2656,14 +2675,20 @@ export class DirectionalLight extends Light {
 		this.cast = cast;
 	}
 
+	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
+	copyShadowChoices(source: DirectionalLight): void {
+		this.cast = source.cast;
+		this.soft = source.soft;
+	}
+
+	/** Asks for the code of soft edges, when the light casts shadows that need it. */
+	private askSoftEdges(): void {
+		if (this.cast && this.soft) this.scene.needSoftSun();
+	}
+
 	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
 	applyQualityShadows(): void {
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, this.cast && this.scene.qualityShadows);
-	}
-
-	/** @internal The light's own cast-shadows choice, before the quality setting's hold. */
-	get castShadowsWanted(): boolean {
-		return this.cast;
 	}
 
 	/**
@@ -2705,7 +2730,9 @@ export class DirectionalLight extends Light {
 	/** @internal Sets each of the shadow settings that `shadow` gives, the hero among them. */
 	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
 		super.shadow(call, shadow);
-		const hero = (shadow as DirectionalShadowOptions).hero;
+		const { hero, angularSize } = shadow as DirectionalShadowOptions;
+		if (angularSize !== undefined) this.soft = angularSize > 0;
+		this.askSoftEdges();
 		if (hero !== undefined) this.setHeroShadow(hero);
 	}
 }
@@ -3967,6 +3994,8 @@ function propertyPath(
 export class Scene implements ViewHolder {
 	/** @internal The scene API's checks and errors, for code that loads on first use. */
 	readonly checks: SceneChecks = SCENE_CHECKS;
+	/** @internal Asks for the code of the soft edges of the sun's shadow. */
+	needSoftSun: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCamera: Camera | undefined;
@@ -4158,7 +4187,11 @@ export class Scene implements ViewHolder {
 	/** @internal */
 	constructor(
 		/** @internal */ readonly core: CoreMemory,
-		private readonly time: { readonly frame: number; readonly held?: boolean },
+		private readonly time: {
+			readonly frame: number;
+			readonly held?: boolean;
+			readonly setUp?: boolean;
+		},
 		/** True when the engine draws with WebGL2, whose devices draw fewer rows than WebGPU's. */
 		private readonly webgl2: boolean,
 		private readonly warmUpScene: () => Promise<void> = () => Promise.resolve(),
@@ -5076,7 +5109,7 @@ export class Scene implements ViewHolder {
 		// copies.
 		for (const [source, made] of copies)
 			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
-				made.rememberCastShadows(source.castShadowsWanted);
+				made.copyShadowChoices(source);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {
@@ -6659,11 +6692,11 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal Brings the scene's world output up to date before a query that runs before the
-	 * runner's first frame, as a bake in a sketch's setup does, and before the lighting rules judge
-	 * places then: the commands that the sketch queued apply, and the transforms and instance
+	 * @internal Brings the scene's world output up to date before a query that runs in a setup or
+	 * before the runner's first frame, as a bake does, and before the lighting rules judge places
+	 * then. A setup that warmed up has drawn frames already, and so has one that a scene swap runs: the commands that the sketch queued apply, and the transforms and instance
 	 * batches update, as at the start of the frame that the runner would record next. The query
-	 * then finds everything that the sketch has built so far. After the first frame the runner
+	 * then finds everything that the sketch has built so far. After the setup the runner
 	 * keeps the world current, and this costs a compare.
 	 *
 	 * A settle with no new command since the last one is skipped: a bake casts many batches of
@@ -6672,7 +6705,7 @@ export class Scene implements ViewHolder {
 	 * next.
 	 */
 	settleWorld(): void {
-		if (this.time.frame !== 0) return;
+		if (this.time.frame !== 0 && this.time.setUp !== false) return;
 		const commands = this.commandBatches;
 		if (this.settledCommands === commands) return;
 		this.settledCommands = commands;

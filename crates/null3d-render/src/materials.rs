@@ -392,6 +392,11 @@ pub mod feature {
     /// [`ALPHA_MASK`] the parts below the cutoff write nothing at all, so the surface cuts a shape
     /// out of the depth it holds.
     pub const NO_COLOR_WRITE: u32 = 1 << 28;
+    /// Both faces of each triangle draw into the shadow maps, each moved away from the light by a
+    /// share of its own depth slope, so ground that is no closed solid casts the side that the
+    /// light reaches and takes no stripes from it. The camera's view draws the faces that
+    /// [`DOUBLE_SIDED`] picks.
+    pub const CASTS_BOTH_FACES: u32 = 1 << 27;
     /// The material's WGSL moves its vertices by a vertex offset of its own, so its surface moves
     /// in every frame that the offset changes and its shadow follows it.
     pub const MOVING_VERTICES: u32 = 1 << 29;
@@ -432,6 +437,7 @@ pub mod feature {
         | IRIDESCENCE
         | ANISOTROPY
         | NO_COLOR_WRITE
+        | CASTS_BOTH_FACES
         | MOVING_VERTICES
         | STILL_CASTER
         | CASTER_COVERAGE;
@@ -2811,9 +2817,8 @@ mod tests {
     #[test]
     fn features_are_kept_and_flat_shading_no_fog_and_both_faces_are_flags_in_the_row() {
         let mut table = MaterialTable::with_capacity(4);
-        // Every bit of the word but one names a feature, so a material keeps the bits it gives.
-        // The free bit is left for a new feature.
-        assert_eq!(feature::ALL.count_zeros(), 1);
+        // Every bit of the word names a feature, so a material keeps the bits it gives.
+        assert_eq!(feature::ALL.count_zeros(), 0);
         let flat = feature::FLAT_SHADING | feature::DOUBLE_SIDED;
         table.create(Shading::Lit, flat, [1.0; 4]).unwrap();
         table

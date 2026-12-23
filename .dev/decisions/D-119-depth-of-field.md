@@ -35,11 +35,24 @@ Option D is the gather that Unity's post-processing stack ships. The steps are:
 3. **Tent**, at half size: four filtered taps, as far apart as the gather's taps.
 4. **Composite**, at the render size: mixes the blur into each pixel by the pixel's own blur, read from the full-size depth, and by the near field's share, into a target that bloom and the final pass read.
 
-The design changes KinoBokeh in three ways, each for a fault that the image tests show:
+The design changes KinoBokeh in seven ways, each for a fault that showed in a picture:
 
 - **The smallest blur wins in the setup.** KinoBokeh keeps the largest. A sharp object's edge texel at half size then takes the background's blur with the object's color. The gather spreads it as an orange band about 10 pixels wide over the blurred wall above the test scene's box. With the smallest blur, the edge texel stays sharp. Measured in the test scene's column through the box's top edge, the rows above the edge then match the image without depth of field.
 - **A sharp texel gathers the background around it.** Its own result shows only where the composite's filtered read reaches into a blurred pixel beside it. Gathering the background there, by each tap's own blur, removes a dark fringe two pixels wide along the same edge.
 - **A spiral of taps, turned at each texel.** KinoBokeh's rings of 7, 14 and 21 taps leave gaps that a small highlight cannot fill: at Medium's 22 taps the highlights draw seven-lobed blobs and rings. A spiral that turns each tap by the golden angle (Vogel's method) gives each tap an even share of the disk. A round aperture also turns it by a different angle at each texel, from Jimenez's interleaved gradient noise, and the tent reaches half the taps' spacing. The highlights then draw round disks with a fine grain at their edges.
+- **The near field grows in.** KinoBokeh counts a near tap in full from a blur of one texel, and not at all under it. An even surface that runs toward the camera reaches that blur along one row, so a line crosses the image there. A near tap now grows in from a blur of half a texel to two. A start at one texel would leave an object there sharp that a lens blurs a little.
+- **The average takes the dimming back out.** The setup dims a color by how sharp its texel is, so sharp detail does not bleed into the blur. KinoBokeh divides the gathered sum by the full weight, so a surface with a small blur also turns darker. The gather now takes the color that fits all its taps best, by least squares: each tap counts by its own dimming. A filtered tap between a near and a far texel, whose blur sizes cancel but whose colors do not, then counts for little.
+- **The near field covers a pixel once.** KinoBokeh mixes the near field over the far one by the near field's share, and the composite applies that share again on a pixel in focus. A blurred post in front of a sharp wall is then too thin, and its edge jumps as a slow focus pull crosses the wall. The gather now weights the far field by the share that the composite gives it, so the near field's share applies once in both cases. A sharp texel beside a blurred background takes half of that background's share. The tent blends it with its blurred neighbors, which need all of the far color in it, while its own sharp pixels need none. With none, a light line runs along the edge of a sharp object behind the near one, up to 14.5% of white too light on WebGPU, 22.4% in compatibility mode and 14.2% on WebGL2, and the dark line there reaches about 10%. With all of it, the light line falls to 5.0% on WebGPU and the dark one grows to 16.4%. Half splits the error: at most 7.1%, 8.5% and 6.5% too light, and 13.6%, 14.9% and 13.8% too dark.
+- **A texel that nothing reaches takes the color around it.** KinoBokeh leaves it black, and the tent smooths that black into the near field's edge. Every blurred tap now adds a hundredth of its weight, which only shows where no tap reaches.
+
+`tests/image/dof-ramp.spec.ts` holds these rules in a 480 x 270 image. These are its figures on a Mac (Apple M-series), as the worst of the three GPU paths:
+
+| Measure | KinoBokeh's rules | These rules |
+| --- | ---: | ---: |
+| An even ground that crosses the focus: a row's change of light | 14.1% | 0.2% |
+| The same ground, with posts of its own light: the darkest pixel's loss | 19.9% | 5.0% |
+
+A slow focus pull across a wall behind a blurred post changes a column of the image by 1.0% at most for each centimeter.
 
 With MSAA on WebGPU the composite reads each pixel's nearest depth sample. An edge pixel's color is mostly the object in front, so it keeps its own color where that object is sharp, and the edge keeps its smoothing. The setup reads the first sample only: the smallest-blur rule already keeps sharp edges from spreading, and every sample there costs about 0.5 ms more per frame at 1920 x 1080, as it reads the whole multisampled depth twice. WebGL2 reads the copy of one sample that its backend keeps.
 

@@ -41,7 +41,8 @@ This page goes through each three.js material, then the texture settings, then f
 | `vertexColors`, `flatShading`, `wireframe`, `fog` | The same names | Fixed when you create the material. `wireframeLinewidth` has no effect. |
 | `toneMapped: false` | `toneMapped: false` | The material keeps its color as the display shows it. |
 | `clippingPlanes` | A surface function with `alphaMode: 'mask'` | The [clipping plane recipe](#clipping-planes) cuts a mesh at a plane. Its shadow is cut at the plane too, as three.js does with `clipShadows: true`. three.js's default is `clipShadows: false`: for it, also declare `fn coverage(input: SurfaceInput) -> f32` and return `1.0`, so the whole shadow stays. |
-| `dithering`, `precision`, `shadowSide` | Nothing | The final pass always dithers. |
+| `shadowSide` | `shadowSide: 'both'` for `DoubleSide`, and nothing for the rest | [Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows) needs it. |
+| `dithering`, `precision` | Nothing | The final pass always dithers. |
 
 The engine blends in linear color, as three.js's `WebGPURenderer` does. `WebGLRenderer` blends after tone mapping, so see-through surfaces look a little lighter in null3D.
 

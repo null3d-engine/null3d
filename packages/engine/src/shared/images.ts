@@ -178,6 +178,12 @@ function isGenerator(image: ImageBitmap | GeneratorSource): image is GeneratorSo
  */
 export const GENERATORS_PRELOAD = 'environment-generator';
 
+/**
+ * The name that asks the thread that draws for the soft edges of the sun's shadow, among the
+ * features to preload.
+ */
+export const SUN_JOIN_PRELOAD = 'sun-join';
+
 /** The images, texture generators and custom materials' shaders that the thread that draws holds. */
 export class ImageTable {
 	private readonly images = new Map<number, ImageBitmap>();

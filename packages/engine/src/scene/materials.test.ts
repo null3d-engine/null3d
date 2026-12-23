@@ -35,6 +35,7 @@ import {
 	MATERIAL_FEATURE_ANISOTROPY,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_CASTER_COVERAGE,
+	MATERIAL_FEATURE_CASTS_BOTH_FACES,
 	MATERIAL_FEATURE_COAT_SHEEN,
 	MATERIAL_FEATURE_DECAL,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
@@ -792,6 +793,21 @@ describe('Material.set', () => {
 		materials.shader({ wgsl: compiledMaterial(), castsStill: false });
 		materials.shader({ wgsl: compiledMaterial() });
 		expect(features).toEqual([MATERIAL_FEATURE_STILL_CASTER, 0, 0]);
+	});
+
+	test('passes the faces that cast shadows, and refuses a side it does not know', () => {
+		const { features, materials } = fakeCore();
+		materials.standard({ shadowSide: 'both' });
+		materials.unlit({ shadowSide: 'both' });
+		materials.standard({ shadowSide: 'auto' });
+		expect(features).toEqual([
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			0,
+		]);
+		expect(() => materials.standard({ shadowSide: 'back' as 'both' })).toThrow(
+			"E1217: materials.standard() got the shadow side \"back\"; it takes 'auto' or 'both'.",
+		);
 	});
 
 	test('passes the blend alpha mode with each blending', () => {
