@@ -113,6 +113,9 @@ for (const tone of TONE_MAPPINGS.filter((tone) => tone !== 'none'))
 	test(`${tone} tone mapping draws very bright colored light at half precision as at full precision`, async ({
 		page,
 	}) => {
+		// Ten loads at High, the preset of every path, each of which a software GPU may take seconds
+		// to draw.
+		test.setTimeout(180_000);
 		const runs = IMAGE_RUNS.filter((run) =>
 			[toneMappingTest(tone, 0), eightBitTest(tone)].includes(run.test),
 		);

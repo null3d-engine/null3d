@@ -12,20 +12,12 @@ function result(
 	tier = 'webgpu',
 	playPreset = preset,
 ): WarmUpResult {
-	const direct = directDraws && tier === 'webgpu';
+	const direct = directDraws && tier !== 'webgl2';
 	const high = playPreset === 'high' || playPreset === 'ultra';
 	// The added object builds its opaque pipeline, the prepass depth pipeline where the screen
 	// reads depth, and the occluder pipeline on the GPU-driven path at High and above. A device that
 	// draws directly culls on the CPU, so it builds no occluder pipeline.
-	const addedPipelines = direct
-		? high
-			? 2
-			: 1
-		: tier === 'webgl2'
-			? 2
-			: tier === 'webgpu' && high
-				? 3
-				: 1;
+	const addedPipelines = direct ? (high ? 2 : 1) : tier === 'webgl2' ? 2 : high ? 3 : 1;
 	return {
 		tier,
 		firstFramePreset: preset,
@@ -53,8 +45,9 @@ describe('warmUpProblems', () => {
 		// WebGL2 pays the six from Medium up, and only 21 at Low.
 		expect(warmUpProblems(result(false, 27, 'medium', 'webgl2'), 'webgl2')).toEqual([]);
 		expect(warmUpProblems(result(false, 21, 'low', 'webgl2'), 'webgl2')).toEqual([]);
-		// Compatibility mode draws the 8-bit path, which has no bounce at any preset.
-		expect(warmUpProblems(result(false, 15, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		// Compatibility mode builds what core WebGPU builds: no bounce at Medium, all of it at High.
+		expect(warmUpProblems(result(false, 15, 'medium', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(false, 32, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
 	});
 
 	it("judges the added quad at the preset in force when it warmed up, not the first frame's", () => {
@@ -135,10 +128,11 @@ describe('warmUpProblems', () => {
 		]);
 	});
 
-	it('subtracts the culling pipeline on a compatibility-mode direct path', () => {
-		expect(warmUpProblems(result(true, 11, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
+	it("holds a compatibility-mode direct path to the direct path's pipelines", () => {
+		expect(warmUpProblems(result(true, 11, 'medium', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 21, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
 		expect(warmUpProblems(result(true, 13, 'high', 'webgpu-compat'), 'webgpu')).toEqual([
-			"the first frame built 13 pipelines at 'high', not 11 or 12",
+			"the first frame built 13 pipelines at 'high', not 21 or 22",
 		]);
 	});
 
