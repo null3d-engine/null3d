@@ -180,6 +180,8 @@ export interface BakeProbesOptions {
 	distance?: number;
 	environment?: Environment | null;
 	environmentOptions?: EnvironmentOptions;
+	layers?: number;
+	liveBounce?: boolean;
 	samples?: number;
 	spacing?: number | readonly [number, number, number];
 }
@@ -1457,9 +1459,10 @@ export interface LightOptions extends NodeOptions {
 export type LightPath = 'custom' | 'directLights' | 'emissive' | 'environment' | 'lightMap' | 'probeGrid' | 'reflectionProbe' | 'transmission' | 'unlit';
 
 export declare class LightProbeGridData {
-	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array);
+	constructor(origin: Float32Array, spacing: Float32Array, counts: [number, number, number], coefficients: Float32Array, validity: Float32Array, skyVisibility: Float32Array, liveBounce?: boolean);
 	readonly coefficients: Float32Array;
 	readonly counts: [number, number, number];
+	readonly liveBounce: boolean;
 	readonly origin: Float32Array;
 	readonly skyVisibility: Float32Array;
 	readonly spacing: Float32Array;
@@ -1471,6 +1474,7 @@ export interface LightProbeGridOptions {
 	counts: ArrayLike<number>;
 	environmentWeight?: number;
 	intensity?: number;
+	liveBounce?: boolean;
 	origin: ArrayLike<number>;
 	spacing: ArrayLike<number>;
 	texture: Texture;

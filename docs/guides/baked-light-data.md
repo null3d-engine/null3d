@@ -70,7 +70,7 @@ A probe grid file holds the values of `LightProbeGridData`. They are the grid's 
 | `origin` | The grid's corner of least x, y and z, in meters: three numbers |
 | `spacing` | The distance between probes along each axis, in meters: three numbers above 0 |
 | `counts` | The probes along each axis: three whole numbers of 2 or more |
-| `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian |
+| `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian. [`half-float`](#a-probe-grid-with-a-live-bounce) makes them 16-bit |
 | `validity` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
 | `skyVisibility` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
 
@@ -88,6 +88,17 @@ The coefficients hold the light that the surfaces around the probe bounce back. 
 The sky visibility is the share of the sky that the probe's rays reached. The engine weights it by how much a surface faces the sky above the horizon. It multiplies that by the environment's live light, so the hour needs no new bake.
 
 A file without the two masks reads as one that baked the sky into its coefficients. Every probe is valid, and no probe adds the live sky. A bake tool that writes a probe grid without them keeps the look that its coefficients alone give.
+
+### A probe grid with a live bounce
+
+A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with two names in `requires`:
+
+| Name | What it says |
+| --- | --- |
+| `live-bounce` | The coefficients hold the light that the surroundings send back under a white sky, and the engine multiplies them by the live sky and sun. `skyVisibility` holds four numbers for each probe |
+| `half-float` | The base64 members hold 16-bit floats in place of 32-bit floats, so the file is about half the size |
+
+The four numbers of `skyVisibility` give the sky that a surface sees by its direction. The first is the average share. The other three are the change along y, z and x, for a surface that faces that axis. An engine that lacks either feature refuses the file and names the feature.
 
 ## A light map
 

@@ -124,7 +124,8 @@ The figures are in "Figures", from the cost page and the image test.
    `bounceRays`: 0, 0, 4, 8 on the presets, and 0, 4, 4, 8 on WebGL2.
 6. **The 8-bit path draws none.** The copy there holds display color. Compatibility mode draws
    that path, so it draws no bounce light.
-7. **The light is off while a light probe grid is set.** The grid is the engine's global
+7. **The light is off while a plain light probe grid is set.** The addendum on live grids says what
+   a grid with a live bounce does. The grid is the engine's global
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the
    same light twice.
@@ -219,3 +220,13 @@ metal floor and a red glowing panel on the back wall that the floor mirrors, wit
 no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
 red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
 box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.
+
+## Addendum: a grid with a live bounce keeps the light
+
+A light probe grid with a live bounce ([D-507](D-507-live-bounce-light.md)) keeps the screen's light
+on. The grid's light falls by the light's share, as the environment's diffuse light does, so the two
+do not count the same light twice. A plain grid still turns the light off, so its pictures do not
+change.
+
+The case for keeping it is thin. It is not measured against exact rays. In Island it changed nothing
+that the average brightness shows. In Creek it moved the average by 2 of 255 levels or less.

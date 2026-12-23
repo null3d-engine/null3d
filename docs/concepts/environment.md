@@ -196,11 +196,11 @@ Each probe holds L1 spherical harmonics of the light that arrives there, and two
 <details>
 <summary>Technical details: what a probe holds</summary>
 
-The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached.
+The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached. A grid with a live bounce holds the sky by direction in four numbers in place of the two masks. Its enclosed probes hold the average of the open probes around them.
 
 </details>
 
-A scene with a grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice.
+A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes its share of the grid's light away where it draws.
 
 `bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe.
 
@@ -209,6 +209,16 @@ A probe that more than half of its rays leave through back faces stands inside g
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
 The sky itself never bakes. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+
+### Bounce light from the sun and the moon
+
+A bake with `liveBounce` lets the bounce follow the hour too. It lights the surroundings with a plain white sky. Each probe then holds how much light its surroundings can send back, and in which color.
+
+In each frame the engine works out how much light the live sky and the directional lights put on level ground. The shader multiplies the baked bounce by it. A surface that faces the sun's side takes less of the sun's part, and one that faces away takes more, because the surfaces it faces are the lit ones.
+
+The model has a price: it takes how much sky a surface sees as a stand-in for whether the sun reaches it. That holds on average over a place. It misses in a street under a low sun, where one wall is lit and the other is not.
+
+The probes also hold the sky by direction, so a wall in shade takes the light of the side that is open. [The options page](../api/environment.md#a-bounce-that-follows-the-sun) says when to turn the live bounce on, when to bake again, and which cases it misses.
 
 ### What takes the grid's light
 

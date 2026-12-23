@@ -185,7 +185,7 @@ first view and in all. The scene file is JSON:
 
   preset         the quality preset that the page runs: "low", "medium", "high" or "ultra";
                  "medium" by default, and --preset wins over it
-  probeGrid      true when a light probe grid lights the scene
+  probeGrid      true when a plain light probe grid lights the scene, without liveBounce
   sunShadows     true when the sun, the scene's first directional light, casts shadows; false by
                  default, as for the engine's lights. Its contact shadows also need its
                  contactDistance above 0, which it is by default
