@@ -48,7 +48,7 @@ use super::mesh::{MeshBvh, Side, Triangles};
 use super::rows::{RowQuery, RowShape, row_raycast};
 use super::scene::{SceneBvh, Source};
 use super::top::{WorldRay, cell_centre};
-use super::{Aabb, Ray, Reach};
+use super::{Aabb, Ray, Reach, comes_first};
 use crate::CoreError;
 use crate::bitset::Bitset;
 use crate::instances::{BatchTable, InstanceBatch};
@@ -941,7 +941,7 @@ impl SceneQueries {
     }
 
     /// The ray's closest hit on the items on `layers`, or `None`. Of hits at the same distance,
-    /// the one the walk reaches last counts. The job workers build the trees of the meshes that
+    /// the item with the lowest id counts, as in [`SceneQueries::raycast_all`]'s order. The job workers build the trees of the meshes that
     /// the ray reaches first.
     ///
     /// # Errors
@@ -970,14 +970,14 @@ impl SceneQueries {
     ) -> Option<QueryHit> {
         let mut hit = None;
         self.bvh.raycast(ray, reach, |id, ray| {
-            // The walk narrows the ray to the closest hit so far, so the last hit it reports is the
-            // closest. An item whose box it meets but whose triangles the ray misses reports none
-            // and leaves that hit alone.
-            let found = self.item_raycast(view, id, ray, layers);
-            if found.is_some() {
-                hit = found;
+            // The walk narrows the ray to the closest hit so far, and keeps the hit that comes
+            // first by the trees' own order. An item whose box it meets but whose triangles the
+            // ray misses reports none and leaves that hit alone.
+            let found = self.item_raycast(view, id, ray, layers)?;
+            if comes_first(id, found.t, hit.map(|h: RawHit| (h.id, h.t))) {
+                hit = Some(found);
             }
-            found.map(|found| found.t)
+            Some(found.t)
         })?;
         Some(self.finish(view, ray, hit?))
     }

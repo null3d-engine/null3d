@@ -142,11 +142,11 @@ A SAH build of the island's 155,000 static objects takes 23 to 25 ms on seven jo
 
 The job builds from its own copy of the items' boxes, grouped by cell. A later sync takes the job's tree when the job is done and the listing is still the same. It swaps in the nodes, and refits them only when a box changed after the copy.
 
-A new listing makes the job's tree unused, and the sync queues a new job. A sync never waits for a job.
+A new listing makes the job's tree unused, and the sync queues a new job. A sync never waits for a job. The job passes between the threads with no lock: the worker sets a flag once it is done, and the sync takes the job only after it reads the flag. So the sketch thread can never block on the worker (hard rule 5).
 
-Both trees hold the same items, so a query gives the same hits from either. The Morton tree's leaves also hold up to four items. Its build first counts each part's nodes from the Morton codes, on the job workers, and then takes exactly that many slots. The sort's working space goes before that, so the Morton tree holds little more than the SAH tree.
+Both trees hold the same items, so a query gives the same hits from either. A tree's shape sets the order in which a walk reaches hits at the same distance. So every closest-hit query reports the one on the item with the lowest id, as `raycast_all` orders such hits. The hit then never depends on whether the job has finished. The Morton tree's leaves also hold up to four items. Its build first counts each part's nodes from the Morton codes, on the job workers, and then takes exactly that many slots. The sort's working space goes before that, so the Morton tree holds little more than the SAH tree.
 
-A test checks that rays find the same hits as brute force before and after a job's tree is taken. It also checks that the taken tree is the one that a SAH build in the frame makes, node for node. The memory test counts the job's copy too. For 90,000 objects, the first sync and the job peak at 11.0 MB, against a budget of 12.6 MB.
+A test checks that rays find the same hits as brute force before and after a job's tree is taken, the hit object as well as the distance. Half its rows stand two to a place, so many rays hit two rows at the same distance. It also checks that the taken tree is the one that a SAH build in the frame makes, node for node. The memory test counts the job's copy too. For 90,000 objects, the first sync and the job peak at 11.0 MB, against a budget of 12.6 MB.
 
 Natively, for the island's item count, the first sync took 22 ms before and takes 6.2 ms now. The first ray after it takes no build.
 

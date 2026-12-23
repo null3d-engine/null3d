@@ -167,6 +167,38 @@ fn brute_closest(items: &[BruteItem], meshes: &Meshes, ray: &WorldRay) -> Option
     best
 }
 
+/// The nearest hit by brute force, as its item's source and its distance's bits. Of items hit
+/// at the same distance the first counts: `brute_items` lists items in the order of the trees'
+/// ids, and the queries take the lowest id. Also returns whether another item ties with it.
+fn brute_nearest(
+    items: &[BruteItem],
+    meshes: &Meshes,
+    ray: &WorldRay,
+) -> (Option<(String, u32)>, bool) {
+    let mut best: Option<(String, f32)> = None;
+    let mut tied = false;
+    for item in items {
+        let Some(local) = ray.in_cell(item.coords).to_local(&item.matrix) else {
+            continue;
+        };
+        let mesh = meshes.mesh(item.mesh).unwrap();
+        let nearest = (0..mesh.count())
+            .filter_map(|tri| ray_triangle(&local, &mesh.triangle(tri), item.side))
+            .map(|(t, ..)| t)
+            .reduce(f32::min);
+        let Some(t) = nearest else { continue };
+        match &best {
+            Some((_, b)) if t > *b => {}
+            Some((_, b)) if t == *b => tied = true,
+            _ => {
+                best = Some((format!("{:?}", item.source), t));
+                tied = false;
+            }
+        }
+    }
+    (best.map(|(source, t)| (source, t.to_bits())), tied)
+}
+
 /// The items with a triangle that `touches` passes, in their cells' frames.
 fn brute_overlaps(
     items: &[BruteItem],
@@ -537,13 +569,19 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
     let mut scene = SceneStorage::with_capacity(512);
     let mut batches = BatchTable::with_capacity(4);
     let rows = SAH_ON_FRAME_ITEMS + 4_000;
-    // Cubes, whose few triangles keep the brute-force answers quick.
+    // Cubes, whose few triangles keep the brute-force answers quick. Each odd row stands where
+    // the row before it stands, so a ray that hits one hits both at the same distance, and the
+    // hit that a query reports must not depend on which tree it walks.
     let static_rows = batches.create(rows, false, false, 3, 1, 1.0).unwrap();
     let batch = batches.get_mut(static_rows).unwrap();
+    let mut p = [0.0f32; 3];
     for r in 0..rows as usize {
-        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        if r % 2 == 0 {
+            p = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        }
         batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
     }
+    let mut ties = 0;
     let mut live = Vec::new();
     let mut commands = Vec::new();
     for _ in 0..200 {
@@ -566,6 +604,7 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
                  scene: &SceneStorage,
                  batches: &BatchTable,
                  rng: &mut Rng,
+                 ties: &mut u32,
                  what: &str| {
         let view = QueryScene {
             scene,
@@ -582,13 +621,14 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
             let direction: [f32; 3] = std::array::from_fn(|k| (goal[k] - origin[k]) as f32);
             let len = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
             let ray = WorldRay::new(origin, direction.map(|v| v / len));
-            let want = brute_closest(&items, &meshes, &ray);
+            let (want, tied) = brute_nearest(&items, &meshes, &ray);
             let got = queries.raycast(&view, jobs, &ray, u32::MAX).unwrap();
             assert_eq!(
-                got.map(|h| h.distance.to_bits()),
-                want.map(f32::to_bits),
+                got.map(|h| (format!("{:?}", h.source), h.distance.to_bits())),
+                want,
                 "{what}, ray {r}"
             );
+            *ties += u32::from(tied);
         }
     };
     // Syncs until the job worker's tree is taken, waiting on the native thread between syncs.
@@ -645,6 +685,7 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
             &scene,
             &batches,
             &mut rng,
+            &mut ties,
             &format!("frame {frame}, Morton tree"),
         );
         // The second frame rebuilds again before its job's tree is taken.
@@ -657,6 +698,7 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
             &scene,
             &batches,
             &mut rng,
+            &mut ties,
             &format!("frame {frame}, SAH tree"),
         );
         in_frame.sync(&view, &serial).unwrap();
@@ -668,6 +710,7 @@ fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
         assert_eq!(taken.nodes(), built.nodes(), "frame {frame}");
         assert_eq!(taken.roots(), built.roots(), "frame {frame}");
     }
+    assert!(ties > 10, "{ties} rays hit two rows at the same distance");
 }
 
 #[test]

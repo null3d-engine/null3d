@@ -624,6 +624,14 @@ pub fn sphere_touches_box(center: [f32; 3], radius: f32, b: &Aabb) -> bool {
     d2 <= radius * radius
 }
 
+/// True when a hit on item `id` at distance `t` comes before `best`: it is nearer, or as near
+/// with a lower id. Every closest-hit query takes this order, so the hit that it reports never
+/// depends on the order in which a tree's shape makes it reach hits at the same distance.
+#[inline(always)]
+pub fn comes_first(id: u32, t: f32, best: Option<(u32, f32)>) -> bool {
+    best.is_none_or(|(best_id, best_t)| t < best_t || (t == best_t && id < best_id))
+}
+
 /// Sorts `v` by `less`, a strict order, in place, with no allocation. Heap sort keeps the code
 /// small in WebAssembly, where each of the standard library's sorts adds kilobytes per element
 /// type. Equal elements may change places, so callers sort by keys that differ.

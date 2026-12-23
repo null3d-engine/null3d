@@ -31,8 +31,8 @@ use std::ops::Range;
 use super::build::{SahScratch, build_sah_parallel, room_for};
 use super::morton::{MortonInput, MortonScratch, build_morton};
 use super::{
-    Aabb, BoxQuery, Node, Ray, RayBoxes, Reach, SphereQuery, refit_nodes, walk_boxes_any,
-    walk_boxes_near_first, walk_overlap,
+    Aabb, BoxQuery, Node, Ray, RayBoxes, Reach, SphereQuery, comes_first, refit_nodes,
+    walk_boxes_any, walk_boxes_near_first, walk_overlap,
 };
 use crate::cells::{CELL_SIZE, CellCoords, CellTable, MAX_CELLS};
 use crate::clusters::{count_cells, group_by_cell, grow, morton_sort};
@@ -627,7 +627,8 @@ impl TopTree {
     /// The nearest item that `hit` reports a hit on, and the hit's distance. `hit` gets each
     /// item whose box the ray meets, nearest box first, as its id and the ray in its cell's
     /// frame with the far limit at the nearest hit so far; it returns the item's hit distance
-    /// within the ray's limits, or `None`.
+    /// within the ray's limits, or `None`. Of hits at the same distance, the item with the lowest
+    /// id counts (see [`comes_first`]), so trees of other shapes over the same items agree.
     pub fn raycast(
         &self,
         ray: &WorldRay,
@@ -668,8 +669,10 @@ impl TopTree {
                         }
                         let id = self.ids[item as usize];
                         if let Some(t) = hit(id, &local.with_max(limit)) {
-                            limit = t;
-                            best = Some((id, t));
+                            limit = limit.min(t);
+                            if comes_first(id, t, best) {
+                                best = Some((id, t));
+                            }
                         }
                     }
                     limit

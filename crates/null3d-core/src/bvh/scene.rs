@@ -56,13 +56,14 @@
 //! the copy. Both trees hold every item with its own box, so a query finds the same hits with
 //! either; only the time that it takes differs.
 
+use std::cell::UnsafeCell;
 use std::collections::TryReserveError;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use super::rows::RowQuery;
 use super::top::{SahJob, TopTree, WorldRay};
-use super::{Aabb, Ray, Reach};
+use super::{Aabb, Ray, Reach, comes_first};
 use crate::CoreError;
 use crate::bitset::Bitset;
 use crate::handle::Handle;
@@ -87,15 +88,34 @@ const GONE: u32 = u32::MAX;
 pub const SAH_ON_FRAME_ITEMS: u32 = 16_384;
 
 /// A SAH build of the static tree that a job worker runs between frames.
+///
+/// The job passes from thread to thread with no lock, so the thread that syncs never waits: the
+/// worker alone touches it until it sets `done`, with release order, and the syncing thread
+/// touches it only after it reads `done` set, with acquire order.
 #[derive(Debug)]
 struct Refining {
     /// The listing of the static tree that the build is for: see `SceneBvh::listing`.
     listing: u64,
     /// The address of the job system that queued the build, whose loops the build runs inline.
     jobs: usize,
-    job: Mutex<Option<SahJob>>,
+    job: UnsafeCell<Option<SahJob>>,
     /// Set once the build has run.
     done: AtomicBool,
+}
+
+// SAFETY: `done` orders every access to `job`, as the type's note says, so no two threads touch
+// it at once.
+unsafe impl Sync for Refining {}
+
+impl Refining {
+    /// The finished job, once the worker has run it. Never waits.
+    fn take(&self) -> Option<SahJob> {
+        if !self.done.load(Ordering::Acquire) {
+            return None;
+        }
+        // SAFETY: the worker set `done` after its last access, so the job is this thread's now.
+        unsafe { (*self.job.get()).take() }
+    }
 }
 
 /// The background task of a [`Refining`]: its argument is the address of the build's `Arc`,
@@ -106,9 +126,8 @@ fn run_refining(arg: u64, _: WorkerId) {
     // SAFETY: a job worker of the system that queued the task runs it, so the system lives while
     // the task runs.
     let jobs = unsafe { &*(refining.jobs as *const JobSystem) };
-    if let Ok(mut job) = refining.job.lock()
-        && let Some(job) = job.as_mut()
-    {
+    // SAFETY: until `done` is set, only this task touches the job (see `Refining`).
+    if let Some(job) = unsafe { (*refining.job.get()).as_mut() } {
         job.run(jobs);
     }
     refining.done.store(true, Ordering::Release);
@@ -383,7 +402,7 @@ impl SceneBvh {
             if !refining.done.load(Ordering::Acquire) {
                 return;
             }
-            let job = refining.job.lock().ok().and_then(|mut job| job.take());
+            let job = refining.take();
             let current = refining.listing == self.listing;
             self.refining = None;
             if let Some(job) = job
@@ -407,7 +426,7 @@ impl SceneBvh {
         let refining = Arc::new(Refining {
             listing: self.listing,
             jobs: jobs as *const JobSystem as usize,
-            job: Mutex::new(Some(job)),
+            job: UnsafeCell::new(Some(job)),
             done: AtomicBool::new(false),
         });
         let task = BackgroundTask {
@@ -877,9 +896,10 @@ impl SceneBvh {
     ) -> Option<(u32, f32)> {
         let still = self.statics.raycast_reaching(ray, reach, &mut hit);
         let ray = still.map_or(*ray, |(_, t)| ray.with_max(t));
-        self.dynamics
-            .raycast_reaching(&ray, reach, &mut hit)
-            .or(still)
+        match self.dynamics.raycast_reaching(&ray, reach, &mut hit) {
+            Some((id, t)) if comes_first(id, t, still) => Some((id, t)),
+            _ => still,
+        }
     }
 
     /// True when `hit` reports a hit on any item whose box the ray meets. It stops at the first.
