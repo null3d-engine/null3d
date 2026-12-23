@@ -1159,6 +1159,12 @@ export class SketchRunner {
 	private keepsSkyTiers = false;
 	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
+	/**
+	 * The pipelines that the thread that draws had started to build once the last pass of builds
+	 * ahead was built, or -1 before one. Frames of the preset that runs that build more after it
+	 * met content that the pass did not see, such as a mesh whose levels arrived later.
+	 */
+	private builtAhead = -1;
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
 	/** True while a calibration runs. */
@@ -2214,6 +2220,24 @@ export class SketchRunner {
 	}
 
 	/**
+	 * Queues one more pass of builds ahead while the calibration waits to measure, when frames of
+	 * the preset that runs started pipeline builds after the last pass was built: they met content
+	 * that the pass did not see, which the other presets draw with their own pipelines. The core
+	 * keeps the pipelines of the passes before, so a pass that meets nothing new builds nothing,
+	 * and the passes end.
+	 */
+	private prebuildMet(): void {
+		if (
+			this.prebuilding ||
+			this.builtAhead < 0 ||
+			Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted) === this.builtAhead ||
+			!this.buildsAhead()
+		)
+			return;
+		this.queueProbes(this.sketch.quality.calibrateTo);
+	}
+
+	/**
 	 * Applies the settings of the next preset whose pipelines this frame builds ahead, and returns
 	 * true when the frame does so: it then draws nothing. A frame whose GPU pick waits must draw, so
 	 * the build waits for the next frame. A scene whose calibration waits for the work that the
@@ -2228,8 +2252,10 @@ export class SketchRunner {
 			(this.calibratesSettled || this.calibratesOnCall)
 		)
 			this.prebuildPresets();
-		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame))
+		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame)) {
 			this.prebuilding = false;
+			this.builtAhead = Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted);
+		}
 		// A preset that the player or the sketch picks leaves no calibration to switch.
 		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
 		this.prebuildGrown();
@@ -2413,6 +2439,7 @@ export class SketchRunner {
 	 * not part of this: it asks before it measures, and `engine.settled` waits for the check to end.
 	 */
 	private sceneSettled(): boolean {
+		this.prebuildMet();
 		if (
 			this.prebuilding ||
 			this.residency.loads !== 0 ||

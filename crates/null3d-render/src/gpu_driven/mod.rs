@@ -187,6 +187,7 @@ use crate::frame::{
 use crate::frame_graph::{DrawnViews, FrameGraph, GraphIds, Role, ShadowPasses, TilePasses};
 use crate::fullscreen::FullscreenIds;
 use crate::graph::{GraphError, RenderGraph, RenderScale};
+use crate::levels::FadeListing;
 use crate::light_grid::{LightGrid, LightGrids, LightLimits};
 use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
@@ -1899,10 +1900,12 @@ impl GpuDrivenRenderer {
         // A raise of the levels' threshold that waits for the pipelines that measured levels fade
         // with takes effect once the scene's layout listed them and they, and the casters', are
         // built.
-        let fades_built = self.layout.fade_waiting().is_some_and(|scene| {
-            let casters = self.casters.fade_waiting().unwrap_or_default();
-            (self.pipelines).all_built(scene.iter().chain(casters).copied(), input.pipelines_built)
-        });
+        let fades_built = FadeListing::all_built(
+            &self.layout.fades,
+            &self.casters.fades,
+            &self.pipelines,
+            input.pipelines_built,
+        );
         let fades_switched = self.settings.set_fades_built(fades_built);
         // The lit templates switch to or from their builds that shade area lights.
         let area_switched = self

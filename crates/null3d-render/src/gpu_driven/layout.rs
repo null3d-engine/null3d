@@ -43,8 +43,8 @@ use crate::frame::{
     grown_size, joined_rows, words_as_bytes,
 };
 use crate::levels::{
-    BucketKey, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, FadeListing, KeyLinks, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of,
 };
 use crate::materials::feature;
 use crate::meshes::MeshStorage;
@@ -715,10 +715,8 @@ pub(super) struct Layout {
     skin_firsts_rows: u32,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
-    /// The pipelines that measured levels fade with, which the layout asks for without drawing
-    /// with them while the settings list those fades, and whether its last build asked.
-    fade_waiting: Vec<u32>,
-    fades_listed: bool,
+    /// The pipelines that measured levels fade with, as the last build listed them.
+    pub(super) fades: FadeListing,
     /// Bucket records in the culling shader's layout.
     pub(super) bucket_records: Vec<u32>,
     /// True when a bucket draws without writing depth, so a background drawn after the objects
@@ -771,7 +769,7 @@ impl Layout {
             vec_bytes(&self.skinned),
             vec_bytes(&self.skin_firsts),
             vec_bytes(&self.waiting),
-            vec_bytes(&self.fade_waiting),
+            vec_bytes(self.fades.array()),
             vec_bytes(&self.bucket_records),
         ] {
             use_.add(array);
@@ -1011,12 +1009,6 @@ impl Layout {
         &self.waiting
     }
 
-    /// The pipelines that measured levels fade with, which the last build asked for without a
-    /// draw, or none when that build did not list those fades.
-    pub(super) fn fade_waiting(&self) -> Option<&[u32]> {
-        self.fades_listed.then_some(&self.fade_waiting)
-    }
-
     /// Empties the buckets, for a layout that draws nothing until it is built again.
     pub(super) fn clear(&mut self) {
         self.records_dirty = None;
@@ -1036,8 +1028,7 @@ impl Layout {
         self.first_piece_draw = 0;
         self.skinned.clear();
         self.waiting.clear();
-        self.fade_waiting.clear();
-        self.fades_listed = false;
+        self.fades.clear();
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
@@ -1675,14 +1666,18 @@ impl Layout {
                 }
             }
         };
-        self.fade_waiting.clear();
-        self.fades_listed = settings.lists_fades();
-        if self.fades_listed && !self.index_instances {
-            for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
-                let (first, second) = pipelines_of(pipelines, pipeline, material);
-                (self.fade_waiting).extend([first, second].into_iter().filter(|&id| id != 0));
-            }
-        }
+        // A layout that indexes its instances lists none of those fades.
+        let listed: &[(BucketKey, u32)] = if self.index_instances {
+            &[]
+        } else {
+            key_counts
+        };
+        (self.fades).list(
+            settings.lists_fades(),
+            listed,
+            levels,
+            |pipeline, material| pipelines_of(pipelines, pipeline, material),
+        );
         self.waiting.clear();
         for slot in 0..scene_rows {
             if !skinning.hides(slot) {

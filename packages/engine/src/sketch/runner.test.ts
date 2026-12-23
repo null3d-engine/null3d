@@ -4856,6 +4856,61 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'builds the heavier presets ahead once more when play builds after a pass, before the calibration',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			// The scene must stay quiet for long enough that the test can act while the calibration
+			// waits to measure.
+			const checkTiming = { ...TEST_CHECK_TIMING, quietMs: 1500, settleLimitMs: 5000 };
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: { ...FIRST_RUN, checkTiming },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				},
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			const pass = (['medium', 'low', 'high', 'low'] as const).map(morph);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 30);
+				const passes = [morph('low'), ...pass, ...pass];
+				grown();
+				// The second pass runs once the named work arrived. Nothing new builds after it, so the
+				// scene waits to settle with no more passes.
+				frames = 0;
+				await play(runner, control, () => ++frames > 60);
+				expect(sizes()).toEqual(passes);
+				// A frame of Low meets content that no pass saw, such as a mesh whose levels arrived
+				// later, and builds a pipeline for it.
+				Atomics.add(control.slots, Slot.PipelinesStarted, 1);
+				await play(runner, control, () => context.quality.preset === 'high');
+				// The calibration's wait for the scene to settle finds it, so one more pass runs.
+				expect(sizes()).toEqual([...passes, ...pass, ...(['medium', 'high'] as const).map(morph)]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'builds the heavier presets ahead again on the game call, and keeps the sky tiers until the end',
 		async () => {
 			const control = controlViews(createControlBuffer(false));

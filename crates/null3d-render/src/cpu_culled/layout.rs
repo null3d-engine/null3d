@@ -37,8 +37,8 @@ use crate::frame::{
     UploadArena, bucket_of, collect_bucket_keys, put_u32,
 };
 use crate::levels::{
-    BucketKey, StageWatches, expand_level_keys, is_fade_key, key_level, level_key, links_of,
-    measured_fade_pipelines,
+    BucketKey, FadeListing, StageWatches, expand_level_keys, is_fade_key, key_level, level_key,
+    links_of,
 };
 use crate::object_ranges::{ObjectRanges, STREAMED_KEY};
 use crate::outline::mask_keys;
@@ -293,10 +293,8 @@ pub(super) struct Layout {
     pub(super) depthless: bool,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
-    /// The pipelines that measured levels fade with, which the layout asks for without drawing
-    /// with them while the settings list those fades, and whether its last build asked.
-    fade_waiting: Vec<u32>,
-    fades_listed: bool,
+    /// The pipelines that measured levels fade with, as the last build listed them.
+    pub(super) fades: FadeListing,
     /// Bytes of one ring slot of draw records: the opaque draws' records, then room for the
     /// records of the transparent pass's draws, from [`Layout::sorted_records_at`] on.
     pub(super) draws_slot_bytes: u32,
@@ -327,7 +325,7 @@ impl Layout {
             vec_bytes(&self.cluster_buckets),
             vec_bytes(&self.drawn_slots),
             vec_bytes(&self.waiting),
-            vec_bytes(&self.fade_waiting),
+            vec_bytes(self.fades.array()),
         ] {
             use_.add(array);
         }
@@ -367,8 +365,7 @@ impl Layout {
         self.cluster_buckets.clear();
         self.batches.clear();
         self.waiting.clear();
-        self.fade_waiting.clear();
-        self.fades_listed = false;
+        self.fades.clear();
         self.room = CullRoom::default();
         self.material_views = 0;
         self.pick_views = 0;
@@ -378,12 +375,6 @@ impl Layout {
     /// they draw.
     pub(super) fn waiting(&self) -> &[u32] {
         &self.waiting
-    }
-
-    /// The pipelines that measured levels fade with, which the last build asked for without a
-    /// draw, or none when that build did not list those fades.
-    pub(super) fn fade_waiting(&self) -> Option<&[u32]> {
-        self.fades_listed.then_some(&self.fade_waiting)
     }
 
     pub(super) fn batch(&self, target: u32) -> Option<&BatchSlot> {
@@ -802,14 +793,9 @@ impl Layout {
             Drawn::Casters => shadows.pipelines(pipelines, key),
             _ => pipelines.opaque(key, targets, prepass),
         };
-        self.fade_waiting.clear();
-        self.fades_listed = settings.lists_fades();
-        if self.fades_listed {
-            for (pipeline, _) in measured_fade_pipelines(key_counts, levels) {
-                let (first, second) = pipelines_of(pipelines, pipeline);
-                (self.fade_waiting).extend([first, second].into_iter().filter(|&id| id != 0));
-            }
-        }
+        (self.fades).list(settings.lists_fades(), key_counts, levels, |pipeline, _| {
+            pipelines_of(pipelines, pipeline)
+        });
         self.waiting.clear();
         for slot in 0..self.scene_rows as usize {
             if !skins.hides(slot) {
