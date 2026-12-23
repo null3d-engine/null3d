@@ -1081,7 +1081,7 @@ export class Assets {
 	 * same values that `loadLightProbeGrid` reads, so a bake in the browser and a bake in another
 	 * tool give one format. The first call loads the writer, about 5.3 KB after Brotli. Throws E1108
 	 * when the grid's coefficients do not hold 12 numbers for each probe in its counts, or its
-	 * masks do not hold one number for each probe, and E1406 when the writer does not load.
+	 * masks do not hold the numbers that each probe needs, and E1406 when the writer does not load.
 	 */
 	async lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array> {
 		const call = 'assets.lightProbeGridFile';

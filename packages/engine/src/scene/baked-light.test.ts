@@ -27,7 +27,7 @@ import { Environment } from './environment';
 import { FILE_LIMITS } from './file-limits';
 import { toHalfFloat } from './half-float';
 import { checkLightMapPayloads } from './light-map-checks';
-import { bakeProbes, LightProbeGridData } from './light-probes';
+import { bakeProbes, gridTexels, LightProbeGridData, packProbes } from './light-probes';
 import type { RaycastBatchHits } from './queries';
 import type { Scene } from './scene';
 import type { Texture, Textures } from './textures';
@@ -853,6 +853,21 @@ test('a grid with a live bounce says so in its file, and an older reader refuses
 	expect(back.grid.liveBounce).toBe(true);
 	expect(Array.from(back.grid.skyVisibility)).toEqual(Array.from(sky));
 	expect(Array.from(back.grid.coefficients)).toEqual(Array.from(coefficients));
+	// Its numbers are 16-bit floats, as the GPU keeps them.
+	expect(atob(JSON.parse(live).coefficients).length).toBe(coefficients.length * 2);
+	const third = back.grid.coefficients.map((value) => value / 3);
+	const { counts: size, validity: open } = back.grid;
+	const texels = (from: Float32Array) => {
+		const [w, h, d] = gridTexels(size);
+		const out = new Uint16Array(w * h * d * 4);
+		packProbes(size, from, open, sky, out, toHalfFloat, true);
+		return Array.from(out);
+	};
+	const again = readBakedLight(
+		writeBakedProbeGrid(new LightProbeGridData(origin, spacing, size, third, open, sky, true)),
+	);
+	if (again.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
+	expect(texels(again.grid.coefficients)).toEqual(texels(third));
 	// A reader without the feature draws no wrong light: it names the feature and stops.
 	expect(() => requireFeatures(JSON.parse(live))).toThrow('"live-bounce"');
 });
