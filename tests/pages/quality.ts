@@ -59,6 +59,8 @@ run('quality', async () => {
 	const calibrate = params.get('calibrate');
 	const light = new URL('./sketches/quality-sketch.ts', import.meta.url);
 	if (calibrate !== null) light.searchParams.set('calibrate', calibrate);
+	const addon = params.get('addon');
+	if (addon !== null) light.searchParams.set('addon', addon);
 	const calibration: StartupProgress[] = [];
 	const card = () => document.querySelector('[role=progressbar]') !== null;
 	let cardSeen = false;

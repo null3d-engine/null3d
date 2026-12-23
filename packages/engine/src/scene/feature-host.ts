@@ -13,7 +13,7 @@ import { presetIndex, type QualityPreset } from '../quality/presets';
 import { DEV } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, type FeatureStatsMessage } from '../shared/feature-stats';
 import type { Tier } from '../shared/tier';
-import type { Quality, QualityBudget } from '../sketch/quality';
+import { BUILD_AHEAD, type BuildAhead, type Quality, type QualityBudget } from '../sketch/quality';
 import { registerAddonDebugView, unregisterAddonDebugView } from './addon-debug-views';
 import {
 	type FeatureDescription,
@@ -132,6 +132,8 @@ export class FeatureHost {
 	private readonly namespaces: AddonNamespaces;
 	private readonly addon: string;
 	private readonly forget: () => void;
+	/** The engine's builds ahead, where the sketch's quality has them. */
+	private readonly ahead: BuildAhead | undefined;
 	private figures: readonly FeatureStats[] = Object.freeze([]);
 	private stopped = false;
 
@@ -144,7 +146,22 @@ export class FeatureHost {
 				'E1225',
 				`FeatureHost() got the add-on '${this.addon}', which has no namespace in this thread. Claim it with declareAddonNamespace() as the add-on loads.`,
 			);
-		this.forget = options.quality.onChange(() => this.follow());
+		this.ahead = (options.quality as Partial<Record<typeof BUILD_AHEAD, BuildAhead>>)[BUILD_AHEAD];
+		const follow = () => this.follow();
+		const forget = options.quality.onChange(follow);
+		this.ahead?.hosts.add(follow);
+		this.forget = () => {
+			forget();
+			this.ahead?.hosts.delete(follow);
+		};
+	}
+
+	/**
+	 * The preset whose settings the features take: a heavier one while the engine builds its
+	 * shaders ahead, else the one that runs. Budgets always follow the one that runs.
+	 */
+	private get settingsPreset(): QualityPreset {
+		return this.ahead?.preset ?? this.options.quality.preset;
 	}
 
 	/**
@@ -342,7 +359,7 @@ export class FeatureHost {
 				if (setting === undefined) continue;
 				const value = governedValue(
 					setting,
-					featureSettingValue(setting, quality.preset, this.options.tier),
+					featureSettingValue(setting, this.settingsPreset, this.options.tier),
 					scale,
 				);
 				if (hosted.settings[name] !== value) {
@@ -363,7 +380,7 @@ export class FeatureHost {
 	private announce(hosted: Hosted): void {
 		const { quality } = this.options;
 		hosted.announced = true;
-		hosted.feature.quality?.(quality.preset, quality.settings, hosted.quality);
+		hosted.feature.quality?.(this.settingsPreset, quality.settings, hosted.quality);
 	}
 
 	/** Sends the features' figures to the stats overlay. */

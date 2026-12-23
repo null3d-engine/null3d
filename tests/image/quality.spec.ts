@@ -357,6 +357,26 @@ test.describe('on a phone', () => {
 			expect(result.mode.preset).toBe(top);
 		});
 
+	for (const gpu of ['webgpu', 'webgl2'] as const)
+		for (const [when, switches] of [
+			['before play', ''],
+			['after its named work', '&calibrate=grown'],
+		] as const)
+			test(`an add-on that makes a pass from Medium up has it built ahead, so no switch builds one, ${when} on ${gpu}`, async ({
+				page,
+			}) => {
+				const result = await openQuality(
+					page,
+					`gpu=${gpu}&target-fps=2&key=phone-addon&addon=wind${switches}`,
+				);
+				reportFirstRun(gpu, result);
+				const rounds = result.mode.presetCheck?.rounds ?? [];
+				expect(rounds.map((round) => round.preset).slice(0, 2)).toEqual(['low', 'medium']);
+				expect(rounds.slice(1).map((round) => round.pipelines)).toEqual(
+					rounds.slice(1).map(() => 0),
+				);
+			});
+
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
 		page,
 	}) => {

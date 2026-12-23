@@ -6,10 +6,12 @@
 // that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
 // the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
-// ends.
+// ends. With ?addon=wind, it makes the wind add-on, whose grid pass exists only from Medium up.
 import { defineSketch } from '@null3d/engine';
+import { createWind, type Wind } from '@null3d/wind';
 
-const calibrate = new URL(import.meta.url).searchParams.get('calibrate');
+const own = new URL(import.meta.url).searchParams;
+const calibrate = own.get('calibrate');
 /** The boxes of the later work, and the width and height of each one's map. */
 const BOXES = 8;
 const MAP_SIZE = 2048;
@@ -22,7 +24,19 @@ async function noiseMap(): Promise<ImageBitmap> {
 }
 
 export default defineSketch(
-	({ scene, geometry, materials, quality, page, textures, engine }) => {
+	(ctx) => {
+		const { scene, geometry, materials, quality, page, textures, engine } = ctx;
+		let wind: Wind | undefined;
+		if (own.get('addon') === 'wind') {
+			const camera = scene.createPerspectiveCamera({
+				fov: 50,
+				near: 0.1,
+				far: 200,
+				position: [0, 2, 9],
+			});
+			scene.setActiveCamera(camera);
+			wind = createWind(ctx, { camera, box: 64 });
+		}
 		const grow = async () => {
 			await engine.firstFrame;
 			scene.setActiveCamera(
@@ -68,6 +82,7 @@ export default defineSketch(
 				page.post('refused', (error as Error).message);
 			}
 		});
+		return { onUpdate: () => wind?.update() };
 	},
 	{ calibrateOnCall: calibrate === 'call' },
 );

@@ -162,7 +162,13 @@ import type {
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
 import type { CheckHost } from './preset-check';
-import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
+import {
+	BUILD_AHEAD,
+	type QualityStart,
+	type QualityUpdate,
+	RESTART_CHANGE,
+	SketchQuality,
+} from './quality';
 import { HOLD_SEED, RECORDING_SEED, seedMathRandom } from './random';
 import { type LabelSlotSender, Ui } from './ui';
 
@@ -1126,10 +1132,11 @@ export class SketchRunner {
 	/** True while the calibration's frames only build pipelines or read the display's rate. */
 	private drawsNothing = false;
 	/**
-	 * The settings of the heavier presets whose pipelines the next frames build ahead of the
-	 * calibration, one frame for each.
+	 * The heavier presets whose pipelines the next frames build ahead of the calibration, one frame
+	 * for each. A sketch with add-on features takes two: the first gives them the preset's settings,
+	 * so they make its passes as the frame ends, and the second records those passes.
 	 */
-	private readonly probes: QualitySettings[] = [];
+	private readonly probes: { preset: QualityPreset; settings: QualitySettings }[] = [];
 	/** True when the sketch starts the calibration itself, with `calibrateOnCall`. */
 	private calibratesOnCall = false;
 	/** True once this start queued the heavier presets' builds, or found that it builds none. */
@@ -2169,7 +2176,9 @@ export class SketchRunner {
 		if (calibrateTo === undefined) return;
 		for (let k = presetIndex(this.quality.preset) + 1; k <= presetIndex(calibrateTo); k++) {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
-			this.probes.push(this.quality.stepSettings(preset));
+			const probe = { preset, settings: this.quality.stepSettings(preset) };
+			this.probes.push(probe);
+			if (this.quality[BUILD_AHEAD].hosts.size > 0) this.probes.push(probe);
 		}
 		this.prebuilding = this.probes.length > 0;
 		if (this.prebuilding) this.keepSkyTiers(true);
@@ -2225,10 +2234,11 @@ export class SketchRunner {
 		// A preset that the player or the sketch picks leaves no calibration to switch.
 		if (this.quality.picked && !this.prebuilding) this.keepSkyTiers(false);
 		this.prebuildGrown();
-		const settings = this.probes[0];
-		if (!settings || this.sketch.glue.pickWaiting() !== 0) return false;
+		const probe = this.probes[0];
+		if (!probe || this.sketch.glue.pickWaiting() !== 0) return false;
 		this.probes.shift();
-		this.applyProbe(settings);
+		this.quality.buildAhead(probe.preset);
+		this.applyProbe(probe.settings);
 		return true;
 	}
 
@@ -4203,6 +4213,8 @@ export class SketchRunner {
 		if (probe) {
 			this.probeFrame = frame;
 			this.applyFrameSettings(this.quality.settings);
+			// The add-on features take the preset that runs again once no frame builds ahead.
+			if (this.probes.length === 0) this.quality.buildAhead(undefined);
 		}
 		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();

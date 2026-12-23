@@ -462,6 +462,23 @@ export class GameBudgets {
 }
 
 /** No change since the frame that last asked. */
+/**
+ * The key of the preset that add-on features follow while the engine builds a heavier preset's
+ * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
+ * it, and nothing draws with it: the frames that build ahead draw nothing.
+ */
+export const BUILD_AHEAD = Symbol('build ahead');
+
+/**
+ * The preset that add-on features build ahead for, and the feature hosts that follow it and each
+ * step of the preset check.
+ */
+export interface BuildAhead {
+	/** The heavier preset, or undefined while the features follow the preset that runs. */
+	preset: QualityPreset | undefined;
+	readonly hosts: Set<() => void>;
+}
+
 export const NO_CHANGE = 0;
 /** A change of settings that apply during play, which the change handlers hear of. */
 export const LIVE_CHANGE = 1;
@@ -475,6 +492,7 @@ export const RESTART_CHANGE = 2;
  */
 export class SketchQuality implements Quality {
 	preset: QualityPreset;
+	readonly [BUILD_AHEAD]: BuildAhead = { preset: undefined, hosts: new Set() };
 	readonly settings: QualitySettings;
 	readonly handlers = new Set<(quality: Quality) => void>();
 	/** The change that the next frame's handlers hear of. */
@@ -669,7 +687,11 @@ export class SketchQuality implements Quality {
 	 * which the page hears of with the new preset.
 	 */
 	step(check: PresetCheck | undefined, to: QualityPreset): Promise<void> {
-		return this.update(to, this.stepSettings(to), check);
+		const done = this.update(to, this.stepSettings(to), check);
+		// The add-on features follow each step at once. Before play no frame runs the change
+		// handlers, and the check then measures the step with the features' passes all the same.
+		for (const host of this[BUILD_AHEAD].hosts) host();
+		return done;
 	}
 
 	/**
@@ -699,6 +721,17 @@ export class SketchQuality implements Quality {
 	onChange(handler: (quality: Quality) => void): () => void {
 		this.handlers.add(handler);
 		return () => this.handlers.delete(handler);
+	}
+
+	/**
+	 * Gives the add-on features the settings of `preset` while the engine builds its shaders ahead,
+	 * so they make the passes that it draws with; undefined gives them back the preset that runs.
+	 */
+	buildAhead(preset: QualityPreset | undefined): void {
+		const ahead = this[BUILD_AHEAD];
+		if (ahead.preset === preset) return;
+		ahead.preset = preset;
+		for (const host of ahead.hosts) host();
 	}
 
 	/**
