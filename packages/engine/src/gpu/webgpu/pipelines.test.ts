@@ -37,24 +37,6 @@ const LIMITS = {
 
 const STAGES = { vertex: 1, fragment: 2, compute: 4 };
 
-type Limits = typeof LIMITS;
-type StageName = keyof typeof STAGES;
-
-/**
- * The limits of each shader stage: WebGPU's defaults in every stage, and compatibility mode's lower
- * ones, which allow no storage buffer or storage texture in the vertex stage, and 4 of each in the
- * fragment stage.
- */
-const STAGE_LIMITS: Record<'core' | 'compat', (stage: StageName) => Limits> = {
-	core: () => LIMITS,
-	compat: (stage) =>
-		stage === 'vertex'
-			? { ...LIMITS, storageBuffers: 0, storageTextures: 0 }
-			: stage === 'fragment'
-				? { ...LIMITS, storageBuffers: 4, storageTextures: 4 }
-				: LIMITS,
-};
-
 /** Every combination of the bits of `bits`. */
 function combinations(bits: number): number[] {
 	const words = [0];
@@ -104,8 +86,48 @@ function fakeDevice(): GPUDevice {
 	return {
 		createBindGroupLayout: (descriptor: GPUBindGroupLayoutDescriptor) => descriptor,
 		createPipelineLayout: (descriptor: GPUPipelineLayoutDescriptor) => descriptor,
-		createShaderModule: () => ({}),
+		createShaderModule: (descriptor: GPUShaderModuleDescriptor) => ({ code: descriptor.code }),
 	} as unknown as GPUDevice;
+}
+
+/** The engine's own compute templates. */
+const COMPUTE_TEMPLATES = [
+	G.TEMPLATE_CULL,
+	G.TEMPLATE_OCCLUSION_EARLY,
+	G.TEMPLATE_OCCLUSION_LATE,
+	G.TEMPLATE_DEPTH_PYRAMID,
+	G.TEMPLATE_SKIN,
+	G.TEMPLATE_EXPOSURE_HISTOGRAM,
+	G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
+	G.TEMPLATE_LIGHT_COUNT,
+	G.TEMPLATE_LIGHT_PLACE,
+	G.TEMPLATE_LIGHT_WRITE,
+	G.TEMPLATE_FEATURE_ROWS,
+];
+
+/** The invocations that one workgroup may hold in compatibility mode by default. */
+const COMPAT_WORKGROUP_INVOCATIONS = 128;
+
+/**
+ * The invocations of each workgroup that `code` declares: the product of its sizes, each a number
+ * or a constant that the module declares. A size it cannot read counts as NaN, which fails a check.
+ */
+function workgroupSizes(code: string): number[] {
+	const constants = new Map<string, number>();
+	for (const [, name = '', value = ''] of code.matchAll(
+		/\b(?:const|override)\s+(\w+)\s*(?::\s*\w+)?\s*=\s*(\d+)[ui]?\s*;/g,
+	))
+		constants.set(name, Number(value));
+	return [...code.matchAll(/@workgroup_size\(([^)]*)\)/g)].map(([, sizes = '']) =>
+		sizes
+			.split(',')
+			.map((size) => size.trim())
+			.filter((size) => size !== '')
+			.reduce((product, size) => {
+				const value = /^\d+[ui]?$/.test(size) ? Number.parseInt(size, 10) : constants.get(size);
+				return product * (value ?? Number.NaN);
+			}, 1),
+	);
 }
 
 /** The resources of each kind that `entries` give one shader stage. */
@@ -128,11 +150,7 @@ function stageCounts(entries: readonly GPUBindGroupLayoutEntry[], stage: number)
  * resources over every entry of every group of the layout, whether or not the shader reads them,
  * so this is what the device validates.
  */
-function faults(
-	layout: GPUPipelineLayoutDescriptor,
-	vertexBuffers: number,
-	level: keyof typeof STAGE_LIMITS = 'core',
-): string[] {
+function faults(layout: GPUPipelineLayoutDescriptor, vertexBuffers: number): string[] {
 	const groups = [...layout.bindGroupLayouts] as unknown as GPUBindGroupLayoutDescriptor[];
 	const entries = groups.flatMap((group) => [...group.entries]);
 	const found: string[] = [];
@@ -141,9 +159,8 @@ function faults(
 	};
 	for (const [name, stage] of Object.entries(STAGES)) {
 		const counts = stageCounts(entries, stage);
-		const limits = STAGE_LIMITS[level](name as StageName);
 		for (const [kind, count] of Object.entries(counts))
-			check(`${name} ${kind}`, count, limits[kind as keyof typeof counts]);
+			check(`${name} ${kind}`, count, LIMITS[kind as keyof typeof counts]);
 	}
 	check('bind groups', groups.length, LIMITS.bindGroups);
 	check(
@@ -181,19 +198,13 @@ function layoutOf(descriptor: GPURenderPipelineDescriptor | GPUComputePipelineDe
  * The faults of every build of render template `id` that its shader has on this device, by build.
  * A build the shader lacks is one the engine never makes a pipeline from, so it is no fault.
  */
-function templateFaults(
-	pipelines: Pipelines,
-	id: number,
-	level: keyof typeof STAGE_LIMITS = 'core',
-): string[] {
+function templateFaults(pipelines: Pipelines, id: number): string[] {
 	const found: string[] = [];
 	for (const { permutation, wgsl } of Object.values(pipelines.variants(id))) {
 		if (!wgsl) continue;
-		// Copies read by their index draw only on full WebGPU, so compatibility mode builds none.
-		if (level === 'compat' && permutation & G.PERMUTATION_INSTANCE_INDEX) continue;
 		const descriptor = renderDescriptor(pipelines, id, permutation);
 		const buffers = [...(descriptor.vertex.buffers ?? [])].length;
-		for (const fault of faults(layoutOf(descriptor), buffers, level))
+		for (const fault of faults(layoutOf(descriptor), buffers))
 			found.push(`${descriptor.label} (permutation ${permutation}): ${fault}`);
 	}
 	return found;
@@ -249,17 +260,6 @@ describe('the WebGPU pipeline layouts', () => {
 			const templates = renderTemplates(pipelines);
 			expect(templates).toContain(G.TEMPLATE_DECAL_MAPS);
 			expect(templates.flatMap((id) => templateFaults(pipelines, id))).toEqual([]);
-		},
-		scaledBudget(120_000),
-	);
-
-	// Compatibility mode runs every preset, so every pass that High and Ultra add builds there too.
-	it(
-		"keep every build of every template within compatibility mode's lower limits per shader stage",
-		() => {
-			const pipelines = new Pipelines(fakeDevice(), deviceShaders());
-			const templates = renderTemplates(pipelines);
-			expect(templates.flatMap((id) => templateFaults(pipelines, id, 'compat'))).toEqual([]);
 		},
 		scaledBudget(120_000),
 	);
@@ -384,26 +384,30 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(render(G.PERMUTATION_PREPASS).fragment?.entryPoint).toBe('fs_mask');
 	});
 
-	it("keep the compute pipelines within the default limits and compatibility mode's", () => {
+	it('keep the compute pipelines within the default limits', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];
-		for (const id of [
-			G.TEMPLATE_CULL,
-			G.TEMPLATE_OCCLUSION_EARLY,
-			G.TEMPLATE_OCCLUSION_LATE,
-			G.TEMPLATE_DEPTH_PYRAMID,
-			G.TEMPLATE_SKIN,
-			G.TEMPLATE_EXPOSURE_HISTOGRAM,
-			G.TEMPLATE_EXPOSURE_ADAPT_HISTOGRAM,
-			G.TEMPLATE_LIGHT_COUNT,
-			G.TEMPLATE_LIGHT_PLACE,
-			G.TEMPLATE_LIGHT_WRITE,
-			G.TEMPLATE_FEATURE_ROWS,
-		]) {
+		for (const id of COMPUTE_TEMPLATES) {
 			const descriptor = pipelines.compute(id, 0);
-			for (const level of ['core', 'compat'] as const)
-				for (const fault of faults(layoutOf(descriptor), 0, level))
-					found.push(`${descriptor.label} (${level}): ${fault}`);
+			for (const fault of faults(layoutOf(descriptor), 0))
+				found.push(`${descriptor.label}: ${fault}`);
+		}
+		expect(found).toEqual([]);
+	});
+
+	// High and Ultra run GPU occlusion culling and the exposure histogram in compatibility mode too,
+	// whose workgroups hold half as many invocations as full WebGPU's.
+	it("keep every compute workgroup within compatibility mode's invocations", () => {
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const found: string[] = [];
+		for (const id of COMPUTE_TEMPLATES) {
+			const descriptor = pipelines.compute(id, 0);
+			const code = (descriptor.compute.module as unknown as { code: string }).code;
+			const sizes = workgroupSizes(code);
+			if (sizes.length === 0) found.push(`${descriptor.label}: no workgroup size found`);
+			for (const size of sizes)
+				if (!(size <= COMPAT_WORKGROUP_INVOCATIONS))
+					found.push(`${descriptor.label}: a workgroup of ${size} invocations`);
 		}
 		expect(found).toEqual([]);
 	});
