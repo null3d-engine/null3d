@@ -10,6 +10,7 @@ import { ERROR_FIXES } from '../errors/fixes';
 import { refusalText } from '../render/loss';
 import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
 import { Slot } from '../shared/control';
+import { SETUP_STARTED } from '../shared/texture-progress';
 import { VERSION } from '../shared/version';
 import type { WorkerReply } from '../workers/protocol';
 import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
@@ -605,6 +606,17 @@ test('a worker that ran its script keeps the messages that follow', async () => 
 	fake.reply({ type: 'progress', role: 'render', step: 'loaded' });
 	engineWorker.send({ type: 'capture' });
 	expect(fake.sent).toEqual([{ type: 'capture' }]);
+});
+
+test("the page hears that the sketch's setup begins", () => {
+	const fake = fakeWorker();
+	let started = 0;
+	const events = { ...unwatched().events, setupStarted: () => started++ };
+	new EngineWorker(fake.worker, 'sketch', SCRIPT, events);
+	fake.reply({ type: 'progress', role: 'sketch', step: 'sketch import started' });
+	expect(started).toBe(0);
+	fake.reply({ type: 'progress', role: 'sketch', step: SETUP_STARTED });
+	expect(started).toBe(1);
 });
 
 test('a loop that fails before the worker is ready fails the start', async () => {
