@@ -443,7 +443,7 @@ export default defineSketch(
 		// visitor gets the controls while the island is still rising.
 		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
 			heading: HEADING,
-			fogDensity: 0.0001,
+			fogDensity: 0.00005,
 			// The haze lies low over the sea and thins above the hills, so the far water fades into the
 			// sky that it meets and the crowns stay clear.
 			fogHeight: { height: 0, falloff: 0.0005 },
@@ -461,6 +461,7 @@ export default defineSketch(
 				Night: 1,
 			},
 			haze: { Golden: 0.7 },
+			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
 		});
