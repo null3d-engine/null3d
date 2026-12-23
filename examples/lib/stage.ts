@@ -216,6 +216,12 @@ export interface StageOptions {
 	 * and is 0 where none is given.
 	 */
 	turnAt?: Partial<Record<FixedMood, number>>;
+	/**
+	 * The hour whose sun stands in the sky in some moods, such as a midday whose sun is still low
+	 * enough for shadows with length. It moves from mood to mood with the light. A mood that it
+	 * leaves out has the sun of its own hour.
+	 */
+	sunHourAt?: Partial<Record<FixedMood, number>>;
 	/** The density of the outdoor fog. */
 	fogDensity: number;
 	/**
@@ -414,6 +420,7 @@ export function createMoods(
 	const {
 		heading,
 		turnAt = {},
+		sunHourAt = {},
 		fogDensity,
 		cloudCoverage,
 		backdrop,
@@ -530,7 +537,10 @@ export function createMoods(
 		const turnFrom = turnAt[mix.from as FixedMood] ?? 0;
 		const apart = (turnAt[mix.to as FixedMood] ?? 0) - turnFrom;
 		const turn = turnFrom + Math.atan2(Math.sin(apart), Math.cos(apart)) * mix.share;
-		const day = timeOfDay(hours, { heading: heading + turn, model: 'physical' });
+		const lead = (at: FixedMood) => (sunHourAt[at] ?? HOURS[at]) - HOURS[at];
+		const sunHours =
+			hours + blend(lead(mix.from as FixedMood), lead(mix.to as FixedMood), mix.share);
+		const day = timeOfDay(sunHours, { heading: heading + turn, model: 'physical' });
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			target.dir[k] = day.light.direction[k] as number;
