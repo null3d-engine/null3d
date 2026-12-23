@@ -313,7 +313,7 @@ fn rows_give_brute_force_hits_through_the_trees() {
                         meshes: &Meshes,
                         rows,
                     };
-                    queries.sync(&view, jobs).unwrap();
+                    queries.sync(&view, jobs, u32::MAX).unwrap();
                     for layers in [u32::MAX, 0b1, 0b10] {
                         let items = brute_items(&scene, &batches, &kinds, &rows, layers);
                         let mut rays = Vec::new();
@@ -370,7 +370,9 @@ fn rows_give_brute_force_hits_through_the_trees() {
                                 .collect();
                             all.sort();
                             assert_eq!(all, want, "{what}");
-                            let closest = queries.raycast(&view, ray, layers);
+                            let closest = queries
+                                .ask(&view, jobs, |q| q.raycast(&view, ray, layers))
+                                .unwrap();
                             assert_eq!(
                                 closest.map(|h| h.distance.to_bits()),
                                 want.first().map(|w| w.0),
@@ -449,8 +451,11 @@ fn rows_need_a_camera_and_overlaps_skip_them() {
             meshes: &Meshes,
             rows,
         };
-        queries.sync(&view, jobs).unwrap();
-        let hit = queries.raycast(&view, &ray, u32::MAX).map(|h| h.source);
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        let hit = queries
+            .ask(&view, jobs, |q| q.raycast(&view, &ray, u32::MAX))
+            .unwrap()
+            .map(|h| h.source);
         assert!(
             queries
                 .overlap_sphere(&view, [0.0, 0.0, -10.0], 30.0, u32::MAX)

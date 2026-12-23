@@ -314,6 +314,17 @@ describe('the two rules', () => {
 		expect(checkSkills(msg, code).ok).toBe(true);
 	});
 
+	it('ask a performance commit for the page of its advice', () => {
+		const message = (type: string, value: string) =>
+			`${type}: faster rays\n\nDocs-Checked: ${value}`;
+		const page = 're-read docs/guides/performance.md; it still holds';
+		expect(checkDocs(message('perf(core)', 'updated D-30 with the figures'), code).ok).toBe(false);
+		expect(checkDocs(message('perf(core)', page), code).ok).toBe(true);
+		expect(checkDocs(message('fix(core)', 'updated D-30 with the figures'), code).ok).toBe(true);
+		const old = '2026-12-01T00:00:00Z';
+		expect(checkAck(message('perf', 'updated D-30'), code, DOCS_ACK_RULE, old).ok).toBe(true);
+	});
+
 	it('pass docs-only commits and merges without trailers', () => {
 		expect(checkDocs('docs: fix typo', ['docs/concepts/handles.md']).ok).toBe(true);
 		expect(checkSkills('docs: fix typo', ['docs/concepts/handles.md']).ok).toBe(true);

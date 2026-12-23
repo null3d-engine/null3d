@@ -24,7 +24,7 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
-import { BuildTimes } from '../build-times';
+import { BuildTimes, BuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -585,6 +585,7 @@ export class WebGL2Backend {
 	holdBuilds = false;
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
+	private readonly buildVersions = DEV ? new BuildVersions(true) : undefined;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
@@ -932,6 +933,13 @@ export class WebGL2Backend {
 		);
 	}
 
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings(): string[] | undefined {
+		return this.buildVersions?.warnings((template) =>
+			pipelineName(template, 0, this.images.shaders.get(template)?.label),
+		);
+	}
+
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
 		return this.compiling.length + this.parked.size + this.swapping.size;
@@ -1130,6 +1138,7 @@ export class WebGL2Backend {
 		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
 		// draws: its program writes the material's diffuse share rather than shading the surface.
 		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
+		if (DEV) this.buildVersions?.note(words, a);
 		try {
 			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
 				// The command's header, before its operands, gives its length in words.

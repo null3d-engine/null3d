@@ -82,8 +82,15 @@ The same option on a Pixel 9 in Chrome 152, with WebGPU and workers. Each sessio
 
 | Visit | Whole lighting | `leaveOut` with all four kinds |
 | --- | --- | --- |
-| First | 2.03, 2.06, 2.21 s | 1.48, 1.42, 1.50 s |
-| Repeat | 1.28, 1.43 s | 0.68, 0.80 s |
+| First | 2.03, 2.06, 2.21, 2.21 s | 1.48, 1.42, 1.50, 1.47 s |
+| Repeat | 1.28, 1.43, 1.40 s | 0.68, 0.80, 0.75 s |
+
+A Galaxy S23 in Chrome, three pairs on the same build:
+
+| Visit | Whole lighting | `leaveOut` with all four kinds |
+| --- | --- | --- |
+| First | 1.70, 2.00, 1.71 s | 1.01, 1.28, 1.09 s |
+| Repeat | 1.08, 1.11, 1.10 s | 0.35, 0.61, 0.68 s |
 
 **The first draw.** Between the last lit material and the end of the first frame, 1.6 to 1.9 s pass with whole shaders, and 0.9 to 1.1 s with the lighting left out. The draw path is not the cause. The engine's probe already picks direct draws on this phone, and runs 5 and 6 forced them on. With indirect draws forced on, the wait was 9.22 s on a phone of the same speed.
 
@@ -112,6 +119,17 @@ The meshopt files are not needed before the first frame. They load when a mesh o
 
 The stored pipeline list ([D-391](D-391-early-pipeline-builds.md)) held the engine's version and the sketch's hashed file name, so each release of the site or the engine threw it away. It now survives both.
 
+### One shader built many times
+
+Creek's plant shader on WebGPU at High, counted from the pipelines that the page asked for in Chrome on a Mac. The count does not depend on the device.
+
+| Creek | Builds of the plant shader | For colour | For shadow maps |
+| --- | --- | --- | --- |
+| Some plant batches with instance colors, some without | 18 | 12 | 6 |
+| Every plant batch with instance colors | 12 | 8 | 4 |
+
+On an iPhone 17 the 18 builds held the picture still for 8.1 s. The 12 have no phone figure yet. Three of the 12 exist because the trunks hold their second UV set in 32-bit floats and the other parts in 16-bit integers. The others differ in the cut-out, the level-of-detail fade, the leaf cards and blending, which each change what the shader draws.
+
 ### Compression
 
 Cloudflare Pages sent the 0.3.5 core as 816 KB. Brotli's best level makes it 640 KB.
@@ -122,10 +140,21 @@ Bytes at Brotli's best level, on a Mac, from `bun run build`:
 
 | Core | One core for both GPU paths | A core for each path, WebGPU | A core for each path, WebGL2 |
 | --- | --- | --- | --- |
-| One thread, as on an iPhone | 639,165 | 499,349 | 494,244 |
-| Several threads | 640,621 | 500,452 | 495,469 |
+| One thread, as on an iPhone | 639,165 | 500,661 | 495,173 |
+| Several threads | 640,621 | 501,692 | 495,758 |
 
 Three changes make the difference. Each core holds the draw recorder of one GPU path. The compiler optimizes at level 2 in place of 3. A panic stops the core at once, with no message, so the texts of the panics leave the file.
+
+The core's own work for a frame, against the core of main at 29a1c3846. Nine scenes of the bench's kinds ran 1,200 frames each in Node on a Mac at a load of 6. The figure is the median of the frames' paired ratios. The draw data is the same byte for byte in all of them.
+
+| Core | Mean of the scenes | The slowest scene |
+| --- | --- | --- |
+| WebGPU, one thread | -3.0% | +5.7%, 0.007 ms |
+| WebGPU, several threads | -2.9% | +5.9%, 0.008 ms |
+| WebGL2, one thread | +2.1% | +9.2%, 0.015 ms |
+| WebGL2, several threads | +1.8% | +8.6%, 0.012 ms |
+
+So WebGL2 pays up to 0.015 ms of a frame of 16.7 ms on this Mac for a download that is 145 KB smaller. No phone figure exists.
 
 ## Look
 

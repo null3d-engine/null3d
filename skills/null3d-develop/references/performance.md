@@ -520,6 +520,31 @@ What browsers keep, and for how long (MDN, "Storage quotas and eviction criteria
 
 ## 13. Reviewing a scene
 
+An optimization pass covers the load, the frames and the content. The content is how the scene is made and set up: its meshes, materials, textures, instances, levels, lights and effects. Content often holds the larger gain, so do not stop at the code. `guides/performance#an-optimization-pass` lists each check, the figure that shows the fault and the change that fixes it.
+
+1. Run the development build and read the whole console. It names faults that a production build hides, such as a first frame that waits long for its pipelines, and one shader that is built many times.
+2. Measure a production build on the slowest phone in scope. Without a phone, say that the phone's figures are missing.
+3. Take the checks of the load, then those of the frames. Change one thing, measure again, and keep the change only when the figure moved and the picture still looks right.
+4. Report the figure before and after for each change, those that did not help too.
+
+### Content that costs builds
+
+A phone compiles a custom shader once for each mix of material options, instance colors, vertex layout and pass. One plant shader needed 18 builds, and an iPhone 17 drew nothing for 8 seconds. The console warns from 12 (`guides/start-time#one-shader-many-builds`).
+
+```ts
+// WRONG: two builds of one shader, for a tint that only one batch uses.
+scene.createInstances(fern, 200, { material: plant, colors: true });
+scene.createInstances(shrub, 80, { material: plant });
+
+// RIGHT: one build. The rows of `shrub` stay white, which changes no color.
+scene.createInstances(fern, 200, { material: plant, colors: true });
+scene.createInstances(shrub, 80, { material: plant, colors: true });
+```
+
+Export models that share a shader with the same vertex attributes too. Keep cut-out leaves and solid parts in separate materials, because the cut-out test slows solid parts on every frame.
+
+### Questions for the review
+
 Ask these in order, because each answer changes what the next one means.
 
 1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench frames`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.

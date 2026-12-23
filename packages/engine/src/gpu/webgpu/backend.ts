@@ -11,7 +11,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { BuildTimes } from '../build-times';
+import { BuildTimes, BuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
@@ -313,6 +313,7 @@ export class WebGPUBackend {
 	holdBuilds = false;
 	/** In development builds, how long each shader's render pipelines took to build. */
 	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
+	private readonly buildVersions = DEV ? new BuildVersions() : undefined;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
@@ -1214,6 +1215,11 @@ export class WebGPUBackend {
 		);
 	}
 
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings(): string[] | undefined {
+		return this.buildVersions?.warnings((template) => this.pipelines.describe(template, 0));
+	}
+
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
 		return this.builds;
@@ -1529,6 +1535,7 @@ export class WebGPUBackend {
 			);
 			return;
 		}
+		if (DEV) this.buildVersions?.note(words, a);
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
 		try {
 			if (held || !this.templateReady(template, permutation)) {

@@ -392,6 +392,26 @@ The engine keeps a list of the pipelines that a sketch's first frame needed, in 
 
 The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. A start stores one list. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and keeps the list that the start stored. A GPU lost before the first frame leaves the list to the new device.
 
+### One shader, many builds
+
+The GPU compiles a custom shader once for each different way that the scene draws with it. The number grows quickly, because the ways multiply:
+
+- **Material features**: a cut-out, blending, vertex colors, a level-of-detail fade.
+- **Object features**: instance colors, which an instance batch has with `colors: true`.
+- **The mesh's vertex layout** on WebGPU: which attributes the mesh holds, such as a second UV set or tangents.
+- **The pass**: the shadow maps and the depth prepass use builds of their own.
+
+One plant shader in an engine demo needed 18 builds. On an iPhone 17, they held the picture still for about 8 seconds. A computer hides this, so a development build counts the builds of each shader. From 12 builds, it warns in the console and says how many layouts, features and passes they come from ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
+
+To need fewer builds:
+
+- Give the meshes that share a shader the same attributes. Export every model of a kind with the same set.
+- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits.
+- Give every batch of a shader `colors: true`, or none. White changes no color. In the demo above, this step alone cut 18 builds to 12.
+- Pass a choice as a uniform where both sides cost little, instead of making a second material with another option.
+- Keep a cut-out apart from solid parts. The cut-out test on solid parts slows every frame on a phone.
+- Build what the first view needs behind the loading screen, and warm up later stages one at a time ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+
 ### Leave out lighting that the scene never uses
 
 Each lit material's shader holds the code of every kind of light, and the phone compiles all of it, used or not. Name the kinds that the scene never uses in `createEngine`'s `leaveOut` option ([left-out.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/left-out.ts)):
@@ -423,6 +443,8 @@ The engine's first-visit test scene has 10 custom materials in its first view. W
 | iPhone 17 Pro Max, Safari, first visit | 8.7 s | 7.0 s |
 | Pixel 9, Chrome, first visit | 2.1 s | 1.5 s |
 | Pixel 9, Chrome, repeat visit | 1.4 s | 0.7 s |
+| Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
+| Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>

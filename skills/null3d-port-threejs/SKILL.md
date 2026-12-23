@@ -101,6 +101,8 @@ This phase is where most of the speed comes from. Measure before and after it.
 
 Compare parity images for every camera view on WebGPU and on WebGL2 (`?gpu=webgl2`). Compare performance with the baseline on the same device and browser. Compare the start with its baseline on the same phones, first and repeat visits apart. Test on phones if the original targets them. Details: `references/verification.md`.
 
+When the port is slow, run the checks of `guides/performance#an-optimization-pass`. They cover the load, the frames and the content that came over from the original: its meshes, materials, textures and instances. Read the development build's console first.
+
 If phones open the port, name the kinds of lighting that the original never uses in `createEngine`'s `leaveOut`. WebGPU phones then compile less before the first frame (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`).
 
 ### Phase 7: Report

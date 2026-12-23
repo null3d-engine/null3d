@@ -18,6 +18,8 @@ import type { PipelineLists } from './renderer';
 
 /** How often a capture checks whether the pipelines it waits for are built. */
 const BUILD_POLL_MS = 4;
+
+const NO_WARNINGS: readonly string[] = [];
 /**
  * The longest that a capture waits for pipelines to build. A software rasteriser builds a
  * showcase's pipelines slower than a GPU: the island needed more than thirty seconds at every
@@ -70,6 +72,8 @@ interface SceneBackend {
 	buildEarly(list: Uint32Array): void;
 	/** In development builds, the shaders whose pipelines took longest to build, with their times. */
 	slowestBuilds?(): string[] | undefined;
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings?(): string[] | undefined;
 	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
 	takeListing(): ListedPipelines | undefined;
 }
@@ -226,8 +230,12 @@ export class FrameReplay {
 	 */
 	publishBuilds(started: number): void {
 		this.builds += started;
-		this.publishState(this.backend.building, this.builds);
+		const { building } = this.backend;
+		this.publishState(building, this.builds);
 		this.reportFailedJoins();
+		// Once the builds end, so that a warning counts them all.
+		if (DEV && !building)
+			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
 	}
 
 	private publishState(building: boolean, started: number): void {

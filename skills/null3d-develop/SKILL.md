@@ -91,17 +91,17 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 ### A first visit on a phone
 
-Do this for each scene that phones open. A computer hides these faults.
+For each scene that phones open. Computers hide these faults.
 
-1. On a site that a framework draws, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
+1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
-3. Create the first view's materials, with a mesh and small placeholder maps, before painting textures, terrain and placement. (`guides/loading-screens#pipelines-and-warm-up`)
-4. Keep custom materials few. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
+3. Create the first view's materials, with a mesh and placeholder maps, before textures, terrain and placement. (`guides/loading-screens#pipelines-and-warm-up`)
+4. Keep custom materials few, and heed the console's build warnings. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
 5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
 6. After deploying, check the core's compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
 7. Time first and repeat visits on a real iPhone and Android phone, or say you did not. (`guides/start-time#pipelines-on-phones`)
 
-For a review, answer the eight questions in `references/performance.md` section 13 in order.
+To optimize or review a scene, follow `references/performance.md` section 13: load, frames and content.
 
 Tests: push suites force no GPU path, read no pixels (`references/scene-testing.md`). Use builder and adversarial reviewer subagents, with a five-minute check-in (`references/agent-teams.md`).
 

@@ -3,6 +3,14 @@
 // pipelines in seconds where a computer takes milliseconds, and the wait comes after the setup's
 // last loading message, so without the names a developer sees only a page that stands still.
 
+import { SHADING_CUSTOM_FIRST } from '../generated/core';
+import {
+	PERMUTATION_CASTER,
+	PERMUTATION_MOTION,
+	PERMUTATION_PICK,
+	PERMUTATION_PREPASS,
+} from '../generated/gpu';
+
 /** The wait for the first frame's pipelines from which a development build warns, in ms. */
 export const LONG_WAIT_MS = 3000;
 
@@ -39,3 +47,92 @@ export function longWaitWarning(
 	const names = slowest.length > 0 ? ` The slowest: ${slowest.join(', ')}.` : '';
 	return `null3D: the first frame waited ${seconds(ms)} for its ${pipelines} pipelines.${names} A key such as src/sketch.ts#2 gives a file and the place of the WGSL in it, from 0. Keep a loading stage for this wait, and see "Pipelines on phones" in docs/guides/start-time.md for ways to shorten it.`;
 }
+
+/** The builds of one custom shader from which a development build warns. */
+export const MANY_VERSIONS = 12;
+
+/** The bits of a permutation that name the pass of a build, and not what the shader does. */
+const PASS_BITS = PERMUTATION_CASTER | PERMUTATION_MOTION | PERMUTATION_PICK | PERMUTATION_PREPASS;
+
+/** The builds of one custom shader, and what sets them apart. */
+interface Versions {
+	/** Each different build, by the operands that decide it. */
+	readonly builds: Set<string>;
+	/** Each pass that draws with the shader: its role, its formats and its sample count. */
+	readonly passes: Set<string>;
+	/** Each set of the material's and the object's features. */
+	readonly features: Set<number>;
+	/** Each blend, depth and culling state. */
+	readonly states: Set<string>;
+	/** Each vertex layout of the meshes. */
+	readonly layouts: Set<number>;
+	warned: boolean;
+}
+
+/**
+ * How many times each of the sketch's own shaders was built. A shader is built once for each mix of
+ * pass, features, state and vertex layout that the scene draws it with. Each build takes a phone a
+ * good part of a second, and a computer hides it, so a development build counts them.
+ */
+export class BuildVersions {
+	private readonly shaders = new Map<number, Versions>();
+	/** True when a shader passed the limit and has no warning yet. */
+	private due = false;
+
+	/** With `programs`, a build is a WebGL2 program, which every state and vertex layout shares. */
+	constructor(private readonly programs = false) {}
+
+	/** Notes the create command whose operands start with the pipeline's id at `a`. */
+	note(words: Uint32Array, a: number): void {
+		const template = words[a + 1] as number;
+		if (template < SHADING_CUSTOM_FIRST) return;
+		let of = this.shaders.get(template);
+		if (!of) {
+			of = {
+				builds: new Set(),
+				passes: new Set(),
+				features: new Set(),
+				states: new Set(),
+				layouts: new Set(),
+				warned: false,
+			};
+			this.shaders.set(template, of);
+		}
+		const permutation = words[a + 2] as number;
+		of.features.add(permutation & ~PASS_BITS);
+		if (this.programs) {
+			of.passes.add(`${permutation & PASS_BITS}`);
+			of.builds.add(`${permutation}`);
+		} else {
+			of.passes.add(`${permutation & PASS_BITS} ${words.slice(a + 3, a + 6).join()}`);
+			of.states.add(`${words[a + 6]} ${words.slice(a + 8, a + 10).join()}`);
+			of.layouts.add(words[a + 7] as number);
+			of.builds.add(words.slice(a + 1, a + 10).join());
+		}
+		if (of.builds.size >= MANY_VERSIONS && !of.warned) this.due = true;
+	}
+
+	/** A warning for each shader that passed the limit since the last call. */
+	warnings(nameOf: (template: number) => string): string[] | undefined {
+		if (!this.due) return undefined;
+		this.due = false;
+		const found: string[] = [];
+		for (const [template, of] of this.shaders) {
+			if (of.warned || of.builds.size < MANY_VERSIONS) continue;
+			of.warned = true;
+			const parts = [
+				count(of.features.size, 'set of features', 'sets of features'),
+				count(of.layouts.size, 'vertex layout', 'vertex layouts'),
+				count(of.states.size, 'blend or depth state', 'blend or depth states'),
+				count(of.passes.size, 'pass', 'passes'),
+			].filter((part) => part !== undefined);
+			found.push(
+				`null3D: the scene builds the shader ${nameOf(template)} ${of.builds.size} times, for ${parts.join(', ')}. A phone can take half a second for each build, and Safari draws nothing meanwhile. See "One shader, many builds" in docs/guides/start-time.md for ways to need fewer.`,
+			);
+		}
+		return found;
+	}
+}
+
+const count = (n: number, one: string, many: string) =>
+	n === 0 ? undefined : `${n} ${n === 1 ? one : many}`;
