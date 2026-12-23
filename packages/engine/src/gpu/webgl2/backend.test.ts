@@ -876,8 +876,9 @@ describe('WebGL2Backend', () => {
 			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
 			expect(backend.counts.skippedDraws).toBe(0);
 			expect(backend.counts.drawCalls).toBe(1);
-			// The program that no frame draws with compiles after it.
+			// The program that no frame draws with compiles in the step before the next frame.
 			now += 100;
+			backend.compileStep();
 			expect(backend.building).toBe(false);
 			expect(links()).toBe(before + 2);
 			expect(backend.pendingBuilds).toBe(0);
@@ -936,6 +937,7 @@ describe('WebGL2Backend', () => {
 			expect(backend.counts.skippedDraws).toBe(1);
 			expect(backend.counts.drawCalls).toBe(1);
 			now += 100;
+			backend.compileStep();
 			expect(backend.building).toBe(false);
 			backend.resetCounts();
 			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
@@ -1152,9 +1154,8 @@ describe('WebGL2Backend', () => {
 			// The step's own frame has not drawn yet, so an ask at once compiles nothing more.
 			expect(backend.building).toBe(true);
 			expect(links()).toBe(before + 1);
-			// A held frame draws nothing, so once it has held for a while, the next step waits for
-			// no frame's time and compiles the rest at once.
-			backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64), false);
+			// A held frame replays nothing, so once it has held for a while, the next step compiles
+			// the rest at once.
 			now += 100;
 			expect(backend.building).toBe(false);
 			expect(links()).toBe(before + 3);

@@ -127,8 +127,8 @@ const QUEUED_COMPILE_BUDGET_MS = 4;
  */
 const HELD_COMPILE_BUDGET_MS = 100;
 /**
- * How long in ms after the queue's last step and the last replay the frames count as held. It is
- * longer than the time from a step to the replay of the frame that follows it.
+ * How long in ms after the queue's last step, with no list replayed since, the frames count as
+ * held. It is longer than the time from a step to the replay of the frame that follows it.
  */
 const HELD_AFTER_MS = 100;
 /** The color that a cleared texture's layer takes: black, fully transparent. */
@@ -588,10 +588,10 @@ export class WebGL2Backend {
 	private readonly wanted: Program[] = [];
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
 	private queuedAt = -Infinity;
-	/** When the last list replayed, from `performance.now()`. */
-	private replayedAt = -Infinity;
 	/** True once a frame drew since the queue's last step. */
 	private drewSinceStep = false;
+	/** True once a list replayed since the queue's last step, with its draws or without. */
+	private replayedSinceStep = false;
 	/** True once a list has replayed with its draws. */
 	private drawn = false;
 	/**
@@ -1032,9 +1032,10 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Takes one step of the queue before a frame: once a frame has replayed since the last step, or
+	 * Takes one step of the queue before a frame: once a frame has drawn since the last step, or
 	 * while the frames are held. The frame loop calls it once before each frame, and `building`
-	 * takes held steps alone, so a slow compile holds at most one frame.
+	 * takes held steps alone, so a slow compile holds at most one frame, however slowly the frames
+	 * come.
 	 */
 	compileStep(): void {
 		if (this.wanted.length === 0 && this.queued.length === 0) return;
@@ -1042,9 +1043,13 @@ export class WebGL2Backend {
 		if (held || this.drewSinceStep) this.compileQueued(held);
 	}
 
-	/** True while no step of the queue ran and no list replayed for a while, as in a hold. */
+	/**
+	 * True while the frames are held, as in a hold or a warm-up: no list replayed since the queue's
+	 * last step, which ran a while ago. Time alone does not hold them: a phone that draws a frame
+	 * every few hundred ms still draws.
+	 */
 	private held(): boolean {
-		return performance.now() - Math.max(this.queuedAt, this.replayedAt) >= HELD_AFTER_MS;
+		return !this.replayedSinceStep && performance.now() - this.queuedAt >= HELD_AFTER_MS;
 	}
 
 	/**
@@ -1074,6 +1079,7 @@ export class WebGL2Backend {
 		if (!compiled) return;
 		this.queuedAt = performance.now();
 		this.drewSinceStep = false;
+		this.replayedSinceStep = false;
 	}
 
 	/** Takes a program out of the queue and compiles it now. */
@@ -1111,6 +1117,7 @@ export class WebGL2Backend {
 		}
 		this.queuedAt = performance.now();
 		this.drewSinceStep = false;
+		this.replayedSinceStep = false;
 	}
 
 	/**
@@ -1476,7 +1483,7 @@ export class WebGL2Backend {
 		this.refusedTarget = '';
 		this.flushReads();
 		this.replayed = true;
-		this.replayedAt = performance.now();
+		this.replayedSinceStep = true;
 		if (draws) {
 			this.drawn = true;
 			this.drewSinceStep = true;

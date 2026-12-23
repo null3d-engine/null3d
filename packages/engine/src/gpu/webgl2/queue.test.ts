@@ -279,7 +279,49 @@ describe('the WebGL2 compile queue', () => {
 			clock.mockRestore();
 		}
 	});
-	it('publishes a built frame before a frame of the real backend skips a draw', async () => {
+	it('takes one slow compile per frame in play on a phone that draws fewer than ten frames a second', async () => {
+		let now = 1000;
+		// Each compile takes 400 ms, as on a Mali phone.
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const first = G.TEMPLATE_CUSTOM_FIRST;
+		for (let k = 0; k < 6; k++)
+			backend.defineTemplate(first + k, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const start = new Uint32Array(frameList([[4, first]], [4]));
+			const from = backend.prepare(start, 0, start.length);
+			while (backend.building && backend.holding) now += 200;
+			backend.replay(
+				start,
+				new Float32Array(start.buffer),
+				from,
+				start.length,
+				new ArrayBuffer(64),
+			);
+			// The start's wait has ended. New content shows five new programs at once.
+			backend.waitForPrograms = false;
+			const created: [number, number][] = [];
+			for (let k = 1; k < 6; k++) created.push([4 + k, first + k]);
+			const shown = new Uint32Array(frameList(created, [4, 5, 6, 7, 8, 9]));
+			const at = backend.prepare(shown, 0, shown.length);
+			backend.replay(shown, new Float32Array(shown.buffer), at, shown.length, new ArrayBuffer(64));
+			// The phone draws a frame every 300 ms, as Creek does at Low on a Pixel 7.
+			now += 300;
+			const before = links();
+			backend.compileStep();
+			expect(links() - before).toBe(1);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('publishes a built frame before the first frame that skips a draw, with the real backend', async () => {
 		let now = 1000;
 		const { gl } = fakeContext((name) => {
 			if (name === 'getProgramParameter') now += 5;
@@ -294,19 +336,20 @@ describe('the WebGL2 compile queue', () => {
 		];
 		for (const template of [a, hidden, b])
 			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
-		const memory = new ArrayBuffer(8192);
+		const memory = new ArrayBuffer(16384);
 		const control = createControlBuffer(false);
 		const { slots } = controlViews(control);
 		Atomics.store(slots, Slot.Running, 1);
 		const replay = new FrameReplay(backend, { buffer: memory } as WebAssembly.Memory, control);
 		const heap = new Uint32Array(memory);
-		const place = (frame: number, words: number[], at: number) => {
+		const place = (frame: number, words: number[]) => {
+			const at = (frame & 1) * 8192;
 			heap.set(words, at / 4);
 			Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), at);
 			Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), words.length);
 			Atomics.store(slots, Slot.DrawListFrame0 + (frame & 1), frame);
 		};
-		// The renderer as the WebGL2 scene renderer makes it: replay, then publish the builds.
+		let skipped = 0;
 		const renderer = {
 			prepare: (frame: number) => replay.prepare(frame),
 			get building() {
@@ -316,9 +359,11 @@ describe('the WebGL2 compile queue', () => {
 				return backend.holding;
 			},
 			drawFrame: (input: { frame: number }, record: FrameRecorder) => {
-				// The replay of a frame on a phone takes longer than a step's gap.
 				now += 30;
 				replay.replay(input.frame);
+				skipped += backend.counts.skippedDraws;
+				if (backend.counts.skippedDraws > 0)
+					skippedWith.push(Atomics.load(slots, Slot.PipelinesBuilt));
 				recordCounts(record, backend, replay);
 			},
 			firstFramePipelines: 0,
@@ -326,11 +371,17 @@ describe('the WebGL2 compile queue', () => {
 			confirmLoss: () => Promise.resolve(undefined),
 			resize() {},
 		} as unknown as Renderer;
+		const skippedWith: number[] = [];
 		const presenter = new Presenter(slots, renderer, createMetricsBuffer(false, 0), {});
 		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 1));
+		const drawFrame = (frame: number, words: number[]) => {
+			place(frame, words);
+			for (let k = 0; k < 50 && !presenter.ready(frame); k++) now += 200;
+			presenter.draw(frame, now);
+			now += 16;
+		};
 		try {
-			// The first frame draws with pipeline 4; pipeline 5 belongs to a hidden object.
-			place(
+			drawFrame(
 				1,
 				frameList(
 					[
@@ -339,30 +390,82 @@ describe('the WebGL2 compile queue', () => {
 					],
 					[4],
 				),
-				0,
 			);
-			for (let k = 0; k < 20 && !presenter.ready(1); k++) now += 200;
-			presenter.draw(1, now);
-			// The next frame shows new content, pipeline 6.
-			place(2, frameList([[6, b]], [4, 6]), 4096);
-			backend.resetCounts();
-			let skipped = 0;
-			const counting = backend.replay.bind(backend);
-			backend.replay = (...args: Parameters<typeof backend.replay>) => {
-				counting(...args);
-				skipped += backend.counts.skippedDraws;
-			};
-			// The hidden object's program still waits, so the frames still wait for what they draw.
-			let ready = false;
-			for (let k = 0; k < 20 && !ready; k++) {
-				ready = presenter.ready(2);
-				if (!ready) now += 200;
-			}
-			expect(ready).toBe(true);
-			presenter.draw(2, now);
-			// Either no draw skipped, or the frame builder reads a built frame other than 0, which it
-			// takes for "no frame drawn yet", when every pipeline counts as built.
-			if (skipped > 0) expect(Atomics.load(slots, Slot.PipelinesBuilt)).not.toBe(0);
+			// Frames go on until the hidden program has compiled and the frames stop waiting.
+			for (let f = 2; f < 6; f++) drawFrame(f, frameList([], [4]));
+			expect(backend.waitForPrograms).toBe(false);
+			// New content then waits its turn, and its draw skips.
+			drawFrame(6, frameList([[6, b]], [4, 6]));
+			expect(skipped).toBeGreaterThan(0);
+			// Every frame that skipped a draw was preceded by a published built frame.
+			expect(skippedWith.every((built) => built !== 0)).toBe(true);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('compiles every program that a waiting frame draws with in one step, and one a frame in play', async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const first = G.TEMPLATE_CUSTOM_FIRST;
+		for (let k = 0; k < 6; k++)
+			backend.defineTemplate(first + k, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// The first frame waits for its three programs: one step before it compiles them all.
+			const start = new Uint32Array(
+				frameList(
+					[
+						[4, first],
+						[5, first + 1],
+						[6, first + 2],
+					],
+					[4, 5, 6],
+				),
+			);
+			const from = backend.prepare(start, 0, start.length);
+			let before = links();
+			backend.compileStep();
+			expect(links() - before).toBe(3);
+			expect(backend.holding).toBe(false);
+			backend.replay(
+				start,
+				new Float32Array(start.buffer),
+				from,
+				start.length,
+				new ArrayBuffer(64),
+			);
+			backend.waitForPrograms = false;
+			// In play, three new programs show at once: the step before each frame compiles one.
+			const shown = new Uint32Array(
+				frameList(
+					[
+						[7, first + 3],
+						[8, first + 4],
+						[9, first + 5],
+					],
+					[7, 8, 9],
+				),
+			);
+			const at = backend.prepare(shown, 0, shown.length);
+			backend.replay(shown, new Float32Array(shown.buffer), at, shown.length, new ArrayBuffer(64));
+			now += 300;
+			before = links();
+			backend.compileStep();
+			expect(links() - before).toBe(1);
+			// No frame replays after that step for a while, as in a hold: the next step compiles the
+			// rest together.
+			now += 200;
+			before = links();
+			backend.compileStep();
+			expect(links() - before).toBe(2);
+			expect(backend.building).toBe(false);
 		} finally {
 			clock.mockRestore();
 		}

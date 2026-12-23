@@ -363,6 +363,8 @@ export class FrameReplay {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
+			// While the view rests, no frame takes the steps of a queue of builds, so the wait does.
+			this.backend.compileStep?.();
 			if (!this.backend.building) {
 				const list = this.captureRange(frame);
 				// Finding the list prepares it when no frame prepared it yet, and its pipelines then
