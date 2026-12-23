@@ -41,11 +41,11 @@ const MAX_LEVELS: u32 = 15;
 /// The deepest level whose height boxes a caller may keep, as the add-on keeps them.
 const MAX_BOUND_LEVEL: u32 = 8;
 
-/// How far the skirt's lower edge stands in from the block's own edge, as a share of the block's
-/// size. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one
-/// of them in front of the other, whichever draws first. The corners stay on the block's own, so
-/// walls that meet at one leave no slit.
-const SKIRT_LEAN: f64 = 1.0 / 2048.0;
+/// How far the skirt's lower edge stands in from the block's own edge, as a share of the skirt's
+/// depth. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one of
+/// them in front of the other, whichever draws first. The corners stay on the block's own, so walls
+/// that meet at one leave no slit.
+const SKIRT_LEAN: f64 = 1.0 / 512.0;
 
 /// The number of leaves a level holds along each side: `2 ** level`.
 #[inline]
@@ -444,7 +444,7 @@ impl Build {
         }
         // The skirt: a copy of each ring vertex, dropped by the skirt's depth, a little inward.
         let ring_len = quads * 4;
-        let lean = block_size * SKIRT_LEAN;
+        let lean = skirt * SKIRT_LEAN;
         for k in 0..ring_len {
             let source = unsafe { *self.ring.add(k) } as usize;
             let target = grid + k;
