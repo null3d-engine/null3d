@@ -163,6 +163,7 @@ export function splatMaterial(
 		},
 		roughness: 1,
 		doubleSided: true,
+		shadowSide: 'both',
 	});
 	return { material, white };
 }

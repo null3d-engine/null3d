@@ -52,10 +52,14 @@ function fakeContext() {
 	const tints: (readonly [number, number, number])[] = [];
 	/** The uniforms that each material was made with. */
 	const uniforms: Record<string, unknown>[] = [];
+	/** The objects that only cast shadows: the wall under the border. */
+	const walls: { visible: boolean; destroyed: boolean; casts: boolean }[] = [];
+	const wallMaterial = { destroy: () => {} };
 	const texture = () => ({ destroy: () => {} }) as unknown as Texture;
 	const context = {
 		textures: { fromData: texture },
 		materials: {
+			unlit: () => wallMaterial,
 			shader: (options: { uniforms: Record<string, unknown> }) => {
 				uniforms.push(options.uniforms);
 				return {
@@ -96,7 +100,27 @@ function fakeContext() {
 			},
 		},
 		scene: {
-			createMesh: ({ mesh }: { mesh: FakeMesh & { positions?: Float32Array } }) => {
+			createMesh: ({
+				mesh,
+				material,
+				castShadows,
+			}: {
+				mesh: FakeMesh & { positions?: Float32Array };
+				material: unknown;
+				castShadows?: boolean;
+			}) => {
+				if (material === wallMaterial) {
+					const wall = { visible: true, destroyed: false, casts: castShadows === true };
+					walls.push(wall);
+					return {
+						setVisible: (visible: boolean) => {
+							wall.visible = visible;
+						},
+						destroy: () => {
+							wall.destroyed = true;
+						},
+					};
+				}
 				const block: FakeBlock = {
 					mesh,
 					visible: true,
@@ -126,7 +150,7 @@ function fakeContext() {
 	} as unknown as SketchContext;
 	const visible = () => blocks.filter((b) => b.visible && !b.destroyed);
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
-	return { context, blocks, selections, tints, uniforms, visible, area };
+	return { context, blocks, walls, selections, tints, uniforms, visible, area };
 }
 
 const SIZE = 1024;
@@ -760,5 +784,37 @@ describe('a builder answer that it cannot take', () => {
 		answer.takeBuild(tooManyPositions);
 		expect(built).toBe(0);
 		expect(failure).toBeInstanceOf(RangeError);
+	});
+});
+
+describe('the wall under the border', () => {
+	/** A ground whose border climbs along x. */
+	const slope: TerrainOptions = {
+		size: 64,
+		height: (x) => x,
+		layers: [{ map: {} as Texture }],
+	};
+	const make = (options: Partial<TerrainOptions>) => {
+		const { context, walls } = fakeContext();
+		const ground = new Terrain(
+			context,
+			{ ...slope, ...options },
+			(built, listener) => new ReferenceTerrainBuilder(built, listener),
+		);
+		return { ground, walls };
+	};
+
+	test('casts shadows, and hides and ends with the ground', () => {
+		const { ground, walls } = make({});
+		expect(walls).toEqual([{ visible: true, destroyed: false, casts: true }]);
+		ground.setVisible(false);
+		expect(walls[0]?.visible).toBe(false);
+		ground.destroy();
+		expect(walls[0]?.destroyed).toBe(true);
+	});
+
+	test('is left out of a flat ground, and of one that casts no shadows', () => {
+		expect(make({ height: () => 3 }).walls).toEqual([]);
+		expect(make({ castShadows: false }).walls).toEqual([]);
 	});
 });
