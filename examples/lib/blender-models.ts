@@ -116,7 +116,8 @@ export interface Stand {
 
 /**
  * One instance batch of a part over the copies that stand it, each copy at its own place, turn and
- * size, so every copy picks its own level of detail.
+ * size, so every copy picks its own level of detail. `colorOf` gives each copy a linear color of its
+ * own, which multiplies the part's.
  */
 export function standPart(
 	{ scene }: SketchContext,
@@ -124,9 +125,11 @@ export function standPart(
 	stands: readonly Stand[],
 	material: Material,
 	shadows = true,
+	colorOf?: (stand: Stand) => readonly [number, number, number],
 ): InstanceBatch {
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material,
+		...(colorOf && { colors: true }),
 		castShadows: shadows,
 		receiveShadows: true,
 	});
@@ -141,6 +144,7 @@ export function standPart(
 		batch.positions.set(position, row * 3);
 		batch.rotations.set(rotation, row * 4);
 		batch.scales.set(scale, row * 3);
+		if (colorOf) batch.colors?.set(colorOf(stand), row * 4);
 	});
 	batch.markDirty();
 	return batch;
