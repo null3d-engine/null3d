@@ -151,7 +151,8 @@ describe('the WebGL2 completion tracker', () => {
 		now = 10;
 		completions.afterSubmit(2);
 		const ran: number[] = [];
-		while (timers.length > 0) {
+		// A fixed bound, well past six, so checks that never stop fail the test rather than hang it.
+		for (let k = 0; k < 20 && timers.length > 0; k++) {
 			const timer = timers.shift() as { run: () => void; at: number };
 			now = timer.at;
 			ran.push(now);

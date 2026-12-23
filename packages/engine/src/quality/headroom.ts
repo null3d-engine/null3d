@@ -3,8 +3,8 @@
 // is off, as it is on desktops by default. A stretch counts when every setting of the preset
 // applies, the GPU finishes each frame well inside the frame's budget, and the frames hold the
 // target on average, as for a step up of the governor. Any other window, a pause, a load or a
-// window in which a frame started a pipeline build starts the stretch again. The watch tells once,
-// and then watches no more.
+// window in which a frame started a pipeline build or ran while one built starts the stretch again.
+// The watch tells once, and then watches no more.
 //
 // On WebGL2 the delay is the time to the first check of the frame's fence that found it signaled.
 // After each submit the checks come in steps of a tenth of the time between submits, up to six of

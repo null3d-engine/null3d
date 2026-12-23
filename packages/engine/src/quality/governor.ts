@@ -1296,6 +1296,11 @@ export interface GovernorScene {
 	loading(): boolean;
 	/** The pipelines that the thread that draws has started to build, counting up. */
 	pipelinesStarted(): number;
+	/**
+	 * True while a pipeline build runs. The watch for lasting headroom starts its stretch again
+	 * then, since frames whose draws wait on the build can be light; the governor still judges.
+	 */
+	pipelinesBuilding(): boolean;
 }
 
 /**
@@ -1330,7 +1335,10 @@ export class GovernorLoop {
 	 * loop's clock, or -1 with no run.
 	 */
 	private readonly builds = new Float64Array([-1, -1, -1]);
-	/** True when a frame of the window started a pipeline build, and when the governor paused for one. */
+	/**
+	 * True when a frame of the window started a pipeline build or ran while one built, and when the
+	 * governor paused for one.
+	 */
 	private builtInWindow = false;
 	private pausedInWindow = false;
 	/**
@@ -1416,7 +1424,7 @@ export class GovernorLoop {
 			this.completionsSeen = true;
 		const built = this.startedBuild(now);
 		const paused = built && this.buildPause(now);
-		if (built) this.builtInWindow = true;
+		if (built || this.scene.pipelinesBuilding()) this.builtInWindow = true;
 		if (paused) this.pausedInWindow = true;
 		const loading = this.scene.loading() || paused;
 		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;

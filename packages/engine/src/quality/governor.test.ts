@@ -929,12 +929,13 @@ describe('the governor in the frame loop', () => {
 		const render = new FrameRecorder(metrics, Role.Render);
 		const done = new FrameRecorder(metrics, Role.Completion);
 		render.setRefreshHz(refreshHz);
-		const scene = { casters: 0, levels: false, loading: false, started: 0 };
+		const scene = { casters: 0, levels: false, loading: false, started: 0, building: false };
 		const reads: GovernorScene = {
 			shadowCasters: () => scene.casters,
 			hasLevels: () => scene.levels,
 			loading: () => scene.loading,
 			pipelinesStarted: () => scene.started,
+			pipelinesBuilding: () => scene.building,
 		};
 		const resolution = new GovernorLoop(new Governor(), metrics, reads, maxTargetHz);
 		resolution.governor.setRange(500, FULL_SCALE);
@@ -1185,6 +1186,32 @@ describe('the governor in the frame loop', () => {
 		expect(told).toEqual([]);
 		run(BUDGET, BUDGET / 2, 1500);
 		expect(told).toEqual([1]);
+	});
+
+	it('starts the stretch of headroom again while one long build runs, and still steps', () => {
+		// A program that compiles for seconds in the background skips the draws that wait on it, so
+		// its frames are light the whole time, though only the first frame starts the build.
+		const told: number[] = [];
+		const { run, resolution, scene } = loop();
+		resolution.governor.setOn(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		run(BUDGET, BUDGET / 2, 3000);
+		scene.started += 1;
+		scene.building = true;
+		run(BUDGET, BUDGET / 2, 6000);
+		expect(told).toEqual([]);
+		scene.building = false;
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 1500);
+		expect(told).toEqual([1]);
+		// The governor does not wait on a build that runs on: a heavy load steps down.
+		const heavy = loop();
+		heavy.run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		heavy.scene.building = true;
+		expect(heavy.run(2 * BUDGET, BUDGET, DROP_AFTER_MS + 3 * WINDOW_MS)).toBe(
+			FULL_SCALE - SCALE_STEP,
+		);
 	});
 
 	it('ends the trial of a step at its bound while the scene loads', () => {
