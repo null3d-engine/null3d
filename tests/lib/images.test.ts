@@ -16,6 +16,7 @@ import {
 	ciRunOf,
 	clearCandidate,
 	clearCandidates,
+	closeReferenceProblems,
 	compareWithReference,
 	DEVICE_TOLERANCE,
 	digestProblems,
@@ -361,6 +362,19 @@ describe('the runs of a test', () => {
 		expect(path).not.toContain('preset=high');
 		expect(path.endsWith('&far&cloudSteps=0')).toBe(true);
 		expect(path).toContain('sketch=/sketches/s.ts%3Fx%3D1');
+	});
+
+	it("adds a path's own sketch switches to the sketch's query on that path alone", () => {
+		const runs = imageRuns([
+			{ name: 'a', sketch: 's.ts', hold: 0, sketchSwitchesOn: { compat: ['bounce=off'] } },
+			{ name: 'b', sketch: 's.ts?x=1', hold: 0, sketchSwitchesOn: { compat: ['bounce=off'] } },
+		]);
+		const path = (test: string, tier: string) =>
+			(runs.find((r) => r.test === test && r.tier === tier) as ImageRun).path;
+		expect(path('a', 'compat').endsWith('sketch=/s.ts%3Fbounce%3Doff')).toBe(true);
+		expect(path('b', 'compat').endsWith('sketch=/s.ts%3Fx%3D1%26bounce%3Doff')).toBe(true);
+		expect(path('a', 'webgpu').endsWith('sketch=/s.ts')).toBe(true);
+		expect(path('b', 'webgl2').endsWith('sketch=/s.ts%3Fx%3D1')).toBe(true);
 	});
 
 	it('names the first mode, which every later mode on the tier must match', () => {
@@ -763,6 +777,71 @@ describe('the pictures that two tests of one scene keep', () => {
 		]);
 		const pictures = { 'lights-rect': 'black', 'lights-tube': 'black' };
 		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
+	});
+});
+
+describe('the pictures of one scene that would pass as each other', () => {
+	const runs = imageRuns([
+		{
+			name: 'floor',
+			sketch: 'sketches/ssr.ts?ssr',
+			hold: 0,
+			size: [4, 2],
+			tiers: ['webgpu', 'webgl2'],
+		},
+		{
+			name: 'quarter',
+			sketch: 'sketches/ssr.ts?ssr&quarter',
+			hold: 0,
+			size: [4, 2],
+			tiers: ['webgpu', 'webgl2'],
+		},
+	]);
+	/** Every reference of the made-up tests, from `pictures` by test name. */
+	const picturesOf =
+		(pictures: Readonly<Record<string, ReturnType<typeof image>>>) => (file: string) =>
+			pictures[file.split('/').at(-1)?.replace('.png', '') as string];
+	// A grid setting that the engine ignored moved one pixel by a few levels: the fault the check
+	// exists for.
+	const close = {
+		floor: image([40, 40, 40]),
+		quarter: image([40, 40, 40], { at: 3, rgb: [44, 40, 40] }),
+	};
+
+	it('pass while the two pictures differ past the tolerance', () => {
+		const pictures = { floor: image([40, 40, 40]), quarter: image([90, 40, 40]) };
+		expect(closeReferenceProblems(runs, picturesOf(pictures), [])).toEqual([]);
+	});
+
+	it('name each place whose two pictures would pass as each other', () => {
+		const problems = closeReferenceProblems(runs, picturesOf(close), []);
+		expect(problems).toHaveLength(4);
+		expect(problems[0]).toStartWith(
+			'chrome-real-gpu/webgl2/floor.png and chrome-real-gpu/webgl2/quarter.png would pass as each other',
+		);
+	});
+
+	it('leave a pair whose reason holds on its tiers, and name the tiers it leaves out', () => {
+		const reason = 'the quarter grid changes one pixel of this scene';
+		expect(
+			closeReferenceProblems(runs, picturesOf(close), [{ tests: ['quarter', 'floor'], reason }]),
+		).toEqual([]);
+		const problems = closeReferenceProblems(runs, picturesOf(close), [
+			{ tests: ['floor', 'quarter'], tiers: ['webgpu'], reason },
+		]);
+		expect(problems).toHaveLength(2);
+		expect(problems.every((problem) => problem.includes('/webgl2/'))).toBe(true);
+	});
+
+	it('name a recorded pair whose pictures no longer pass as each other', () => {
+		const pictures = { floor: image([40, 40, 40]), quarter: image([90, 40, 40]) };
+		expect(
+			closeReferenceProblems(runs, picturesOf(pictures), [
+				{ tests: ['floor', 'quarter'], reason: 'once close' },
+			]),
+		).toEqual([
+			'tests/image/close-pictures.ts records floor and quarter, whose pictures no longer pass as each other there. Remove the entry',
+		]);
 	});
 });
 

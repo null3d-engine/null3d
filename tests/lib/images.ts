@@ -232,6 +232,13 @@ export interface OtherDrawing {
 export interface SketchTest extends ImageTestSettings {
 	/** The sketch module, from the repository root. A query after its path reaches the sketch. */
 	sketch: string;
+	/**
+	 * Switches that the sketch's query takes on some GPU paths only, after its own: the same scene
+	 * with a setting that keeps the test's subject on a path that would otherwise draw it another
+	 * way, such as `bounce=off` where the preset's bounce light would move compatibility mode from
+	 * MSAA to FXAA.
+	 */
+	sketchSwitchesOn?: Partial<Record<Tier, readonly string[]>>;
 	/** The sketch time to hold at, in seconds. */
 	hold: number;
 	/** The image's size in pixels, [width, height]; 320 x 180 unless the entry gives another. */
@@ -339,6 +346,13 @@ export const DIGEST_SWITCH = 'digest=on';
 /** A switch value with the characters that would end it escaped. Slashes stay, for easy reading. */
 const switchValue = (value: string) => encodeURIComponent(value).replaceAll('%2F', '/');
 
+/** A sketch test's sketch module on `tier`, with the switches that its query takes there. */
+function sketchOf(test: SketchTest, tier: Tier): string {
+	const extra = test.sketchSwitchesOn?.[tier] ?? [];
+	if (extra.length === 0) return test.sketch;
+	return `${test.sketch}${test.sketch.includes('?') ? '&' : '?'}${extra.join('&')}`;
+}
+
 /**
  * The page of one run, with its switches, at the references' preset unless the test names its own. A
  * sketch test's sketch comes last, as the longest switch.
@@ -355,7 +369,7 @@ function pathOf(test: ImageTest, tier: Tier, mode: EngineMode | undefined): stri
 		test.wordList === undefined ? undefined : 'permutations=record',
 		DIGEST_SWITCH,
 		...('sketch' in test
-			? [`size=${width}x${height}`, `sketch=${switchValue(`/${test.sketch}`)}`]
+			? [`size=${width}x${height}`, `sketch=${switchValue(`/${sketchOf(test, tier)}`)}`]
 			: []),
 	].filter(Boolean);
 	return `${'sketch' in test ? IMAGE_PAGE : `/${test.page}`}?${switches.join('&')}`;
@@ -698,11 +712,15 @@ function* neededReferences(run: ImageRun): Generator<{ place: Place; file: strin
 
 /**
  * What is wrong with the references on disk, without a browser: the missing and the unused files
- * and the pictures that two tests of one scene share, with the count of files that it read. The
+ * and the pictures that two tests of one scene share or that would pass as each other, with the
+ * count of files that it read. The
  * unit check (`bun run check`) and the report of every fixed limit (`bun run limits`) both call it,
  * so the two can never disagree about the reference set.
  */
-export function referenceProblemsOnDisk(runs: readonly ImageRun[]): {
+export function referenceProblemsOnDisk(
+	runs: readonly ImageRun[],
+	closes: readonly ClosePictures[],
+): {
 	files: number;
 	problems: string[];
 } {
@@ -715,6 +733,7 @@ export function referenceProblemsOnDisk(runs: readonly ImageRun[]): {
 			...referenceFileProblems(runs, files),
 			...otherDrawingProblems(runs),
 			...sharedReferenceProblems(runs, referenceDigest),
+			...closeReferenceProblems(runs, referencePicture, closes),
 		],
 	};
 }
@@ -963,6 +982,119 @@ export function sharedReferenceProblems(
 	}
 	// The runs of one test on many tiers and modes report one pair once.
 	return [...new Set(problems)].sort();
+}
+
+/**
+ * Two tests of one scene whose references may pass as each other, with the measured reason: a
+ * feature whose effect on its test's scene stays within the tests' tolerance. `tiers` limits the
+ * entry to some GPU paths; without it, it holds on every path that draws both tests.
+ */
+export interface ClosePictures {
+	tests: readonly [string, string];
+	tiers?: readonly Tier[];
+	reason: string;
+}
+
+/**
+ * What is wrong with the references of tests that draw one scene, beyond pictures that are byte for
+ * byte the same (`sharedReferenceProblems`): two of the scene's tests whose pictures from one place
+ * would pass as each other under the looser of the two tests' tolerances. Such a pair cannot tell
+ * whether the feature that tells the tests apart draws at all: a reflection grid setting that the
+ * engine ignored drew a picture within a fraction of a level of its partner's on WebGPU. A pair
+ * whose feature changes little in its scene says why in `closes`. An entry of `closes` for a pair
+ * whose pictures no longer pass as each other on any of its tiers is a problem too, so the list
+ * holds only what the references show.
+ *
+ * `picture` gives a reference's pixels, or undefined while the file is missing.
+ */
+export function closeReferenceProblems(
+	runs: readonly ImageRun[],
+	picture: (file: string) => RgbaImage | undefined,
+	closes: readonly ClosePictures[],
+): string[] {
+	const pairKey = (a: string, b: string) => (a < b ? `${a}\n${b}` : `${b}\n${a}`);
+	const entries = new Map(closes.map((close) => [pairKey(...close.tests), close]));
+	const used = new Set<ClosePictures>();
+	const scenes = new Map<string, ImageRun[]>();
+	for (const run of runs) {
+		if (run.reference.test !== run.test) continue;
+		const found = scenes.get(run.scene);
+		if (found) found.push(run);
+		else scenes.set(run.scene, [run]);
+	}
+	const problems: string[] = [];
+	for (const scene of [...scenes.keys()].sort()) {
+		// The references of one folder, each once, with the run that keeps it.
+		const folders = new Map<string, Map<string, ImageRun>>();
+		for (const run of scenes.get(scene) as ImageRun[])
+			for (const { file } of neededReferences(run)) {
+				const folder = file.slice(0, file.lastIndexOf('/'));
+				const kept = folders.get(folder) ?? new Map<string, ImageRun>();
+				if (!kept.has(file)) kept.set(file, run);
+				folders.set(folder, kept);
+			}
+		for (const kept of folders.values()) {
+			const list = [...kept];
+			for (let i = 0; i < list.length; i++)
+				for (let j = i + 1; j < list.length; j++) {
+					const [fileA, a] = list[i] as [string, ImageRun];
+					const [fileB, b] = list[j] as [string, ImageRun];
+					if (a.test === b.test || a.samePicture === b.test || b.samePicture === a.test) continue;
+					const imageA = picture(fileA);
+					const imageB = picture(fileB);
+					if (!imageA || !imageB) continue;
+					if (!passesAsEachOther(imageA, imageB, looserTolerance(a.tolerance, b.tolerance)))
+						continue;
+					const entry = entries.get(pairKey(a.test, b.test));
+					if (entry && (entry.tiers === undefined || entry.tiers.includes(a.tier))) {
+						used.add(entry);
+						continue;
+					}
+					problems.push(
+						`${fileA} and ${fileB} would pass as each other: ${a.test} and ${b.test} draw one scene, and a picture that passes for both cannot show that the feature which tells them apart draws. Make the feature show in the scene, or record the measured reason in tests/image/close-pictures.ts`,
+					);
+				}
+		}
+	}
+	for (const close of closes)
+		if (!used.has(close))
+			problems.push(
+				`tests/image/close-pictures.ts records ${close.tests[0]} and ${close.tests[1]}${close.tiers ? ` on ${close.tiers.join(', ')}` : ''}, whose pictures no longer pass as each other there. Remove the entry`,
+			);
+	return [...new Set(problems)].sort();
+}
+
+/** The looser of two tolerances, figure by figure. */
+const looserTolerance = (a: Tolerance, b: Tolerance): Tolerance => ({
+	threshold: Math.max(a.threshold, b.threshold),
+	maxDiffRatio: Math.max(a.maxDiffRatio, b.maxDiffRatio),
+	maxMeanDifference: Math.max(a.maxMeanDifference, b.maxMeanDifference),
+});
+
+/**
+ * True when two images of one size pass as each other under `tolerance`. Most pairs of a scene
+ * differ by far more than its mean bound, which a scan of the channels finds before the pixel
+ * comparison, so the check of every pair stays quick.
+ */
+function passesAsEachOther(a: RgbaImage, b: RgbaImage, tolerance: Tolerance): boolean {
+	if (a.width !== b.width || a.height !== b.height) return false;
+	const limit = tolerance.maxMeanDifference * a.width * a.height;
+	const sums = [0, 0, 0];
+	for (let i = 0; i < a.data.length; i += 4)
+		for (let channel = 0; channel < 3; channel++) {
+			const sum =
+				(sums[channel] as number) +
+				Math.abs((a.data[i + channel] as number) - (b.data[i + channel] as number));
+			if (sum > limit) return false;
+			sums[channel] = sum;
+		}
+	return withinTolerance(compareImages(a, b, tolerance.threshold), tolerance);
+}
+
+/** A reference's pixels, or undefined while the file is missing. */
+export function referencePicture(file: string): RgbaImage | undefined {
+	const path = join(HARNESS_DIRS.references, file);
+	return existsSync(path) ? readPng(path) : undefined;
 }
 
 /** A reference file's contents, as a digest, or undefined while the file is missing. */

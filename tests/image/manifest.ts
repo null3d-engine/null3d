@@ -53,6 +53,7 @@ import {
 	type ImageRun,
 	type ImageTest,
 	imageRuns,
+	type SketchTest,
 	type Tier,
 	tiersOf,
 } from '../lib/images.ts';
@@ -993,6 +994,15 @@ const CAR_PAINT_SKETCH = 'tests/pages/sketches/car-paint-sketch.ts';
 /** The sketch of decals on a stone yard. */
 const DECALS_SKETCH = 'tests/pages/sketches/decals-sketch.ts';
 
+/**
+ * The sketch switches that keep MSAA in compatibility mode, for a test whose subject needs MSAA and
+ * for the tests it is told apart from. At High the preset's bounce light needs HDR color, which
+ * compatibility mode cannot multisample, so it would move the frame to FXAA (D-499) and draw
+ * every test of the group alike. Each test of the group takes it, so they still differ by their
+ * subject alone.
+ */
+const COMPAT_KEEPS_MSAA: SketchTest['sketchSwitchesOn'] = { compat: ['bounce=off'] };
+
 /** The sketch of the anti-aliasing tests: thin bars and a bright box on a black background. */
 const EDGES_SKETCH = 'tests/pages/sketches/edges-sketch.ts';
 
@@ -1013,6 +1023,7 @@ function antialiasTests(): ImageTest[] {
 				sketch: EDGES_SKETCH,
 				hold: 0,
 				switches: [`antialias=${mode}`],
+				sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 			}),
 		),
 		...(['fxaa', 'none'] as const).map(
@@ -1900,6 +1911,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [ROOM_IMAGE.width, ROOM_IMAGE.height],
 		switches: ['occlusion=off'],
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	{
 		name: 'room-fxaa',
@@ -1907,6 +1919,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [ROOM_IMAGE.width, ROOM_IMAGE.height],
 		switches: ['occlusion=off', 'antialias=fxaa'],
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// A scene that spans grid cells, with a turned tree and a camera on a turned rig.
 	{
@@ -3168,6 +3181,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// The same cards with alpha to coverage, whose cut edges MSAA smooths as it smooths their outer
 	// edges: in the pipeline where the scene color has alpha, and in the shader's own sample mask on
@@ -3177,6 +3191,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?mode=coverage',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// Alpha to coverage without MSAA, as the Low preset draws: a plain alpha test.
 	{
@@ -3194,6 +3209,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/alpha-mask-sketch.ts?shadows',
 		hold: 0,
 		size: [MASK_IMAGE.width, MASK_IMAGE.height],
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// The same with alpha to coverage, whose shadows cut at the cutoff too, and with the alpha hash,
 	// whose shadows take the hash's pattern in the light's pixels. three.js casts a hashed
@@ -3204,6 +3220,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			sketch: `tests/pages/sketches/alpha-mask-sketch.ts?mode=${mode}&shadows`,
 			hold: 0,
 			size: [MASK_IMAGE.width, MASK_IMAGE.height],
+			...(mode === 'coverage' && { sketchSwitchesOn: COMPAT_KEEPS_MSAA }),
 		}),
 	),
 	// The same cards with the alpha hash: each ring draws the share of its points that its alpha

@@ -4,11 +4,13 @@
 // the box a little, once, for the still-camera test: the scene changes for one frame. Its 'scale'
 // message fixes the render scale at the value it carries.
 import { defineSketch, type Quat } from '@null3d/engine';
+import { applySketchSwitches } from '../lib/sketch-switches';
 
 /** A turn of `angle` radians about the view axis. */
 const turn = (angle: number): Quat => [0, 0, Math.sin(angle / 2), Math.cos(angle / 2)];
 
 export default defineSketch(({ scene, materials, geometry, page, quality }) => {
+	applySketchSwitches(import.meta.url, quality);
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,

@@ -22,6 +22,7 @@ import {
 	stripeTexels,
 	turnAboutX,
 } from '../../../bench/scenes/alpha-mask';
+import { applySketchSwitches } from '../lib/sketch-switches';
 
 const asked = new URL(import.meta.url).searchParams.get('mode') ?? 'mask';
 if (!(MASK_MODES as readonly string[]).includes(asked)) throw new Error(`unknown mode ${asked}`);
@@ -47,7 +48,8 @@ function alphaOptions(cutoff: number) {
 	} as const;
 }
 
-export default defineSketch(({ scene, materials, geometry, post, textures }) => {
+export default defineSketch(({ scene, materials, geometry, post, textures, quality }) => {
+	applySketchSwitches(import.meta.url, quality);
 	// The three.js twin draws with no tone mapping, three.js's default.
 	post.set({ toneMapping: 'none' });
 	scene.setBackground(BACKGROUND);
