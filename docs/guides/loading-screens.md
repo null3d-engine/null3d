@@ -137,7 +137,7 @@ On a phone's first visit, the longest wait can come after the setup's last messa
 | --- | --- | --- | --- |
 | iPhone 17 Pro Max, a production site | WebGPU | 0.3.5 | 12 s |
 | iPhone 13, the same site | WebGL2 | 0.3.5 | 23 to 24 s |
-| iPhone 13, a test scene with 12 custom materials | WebGL2 | 0.3.5 | 20 to 21 s |
+| iPhone 13, a test scene with 10 custom materials | WebGL2 | 0.3.5 | 20 to 21 s |
 | iPhone 13, the same test scene | WebGL2 | after 0.3.5 | 8 to 9 s |
 
 So give the bar one stage more than the setup has, and never fill it before `engine.firstFrame`. When the setup's last message arrives, name that stage, such as "Preparing the graphics". Then move it from the `pipelines` reports, whose `done` and `total` count the pipelines:

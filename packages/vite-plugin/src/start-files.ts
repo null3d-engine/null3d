@@ -3,6 +3,7 @@
 // and shader files together as soon as the GPU probe picks the path, while the core downloads. The
 // lists also name the files of each feature that a page may preload, and of each sketch's custom
 // materials. A file that only another file's code names would otherwise wait a round trip for it.
+import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { featuresOf, type ListedFile } from './offline.ts';
 
@@ -314,10 +315,20 @@ interface PathScriptFiles extends Omit<PathStartFiles, 'features' | 'materials'>
 export type ScriptManifest = Partial<Record<GpuPath, PathScriptFiles>> & {
 	/** The files of features and custom materials, which many lists share, each named once. */
 	names?: string[];
+	/** A name for each sketch that stays the same from build to build, by the sketch's built file. */
+	sketches?: Record<string, string>;
 };
 
-/** The manifest with each file named relative to the folder of the built file at `fileName`. */
-export function manifestRelativeTo(manifest: StartManifest, fileName: string): ScriptManifest {
+/**
+ * The manifest with each file named relative to the folder of the built file at `fileName`.
+ * `sources` gives the source file of each sketch, from the project's root, by its built file. The
+ * manifest names a sketch by the hash of that path, so a page does not show the project's folders.
+ */
+export function manifestRelativeTo(
+	manifest: StartManifest,
+	fileName: string,
+	sources: ReadonlyMap<string, string> = new Map(),
+): ScriptManifest {
 	const from = posix.dirname(fileName);
 	const relative = (name: string) => {
 		const path = posix.relative(from, name);
@@ -350,5 +361,12 @@ export function manifestRelativeTo(manifest: StartManifest, fileName: string): S
 		out[path] = converted;
 	}
 	if (numbers.size > 0) out.names = [...numbers.keys()];
+	if (sources.size > 0)
+		out.sketches = Object.fromEntries(
+			[...sources].map(([file, source]) => [
+				relative(file),
+				createHash('sha256').update(source).digest('hex').slice(0, 8),
+			]),
+		);
 	return out;
 }

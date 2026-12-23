@@ -1761,8 +1761,15 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						listed,
 						listedWords() && quotedNames(projectScripts(this)),
 					);
-					if (early && Object.keys(manifest).length > 0) {
-						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
+					const sources = new Map<string, string>();
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'chunk' || !file.isEntry || !file.facadeModuleId) continue;
+						if (!workerModules.has(file.facadeModuleId)) continue;
+						const source = (file.facadeModuleId.split('?')[0] as string).replaceAll('\\', '/');
+						sources.set(file.fileName, posix.relative(root.replaceAll('\\', '/'), source));
+					}
+					if (early && Object.keys(manifest).length + sources.size > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName, sources);
 						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
 						// The list changes the script after the bundler named it, so the script takes the
 						// name of its code with the list before the list of files for offline play names it.

@@ -419,6 +419,39 @@ describe('the early core script', () => {
 		},
 	);
 
+	it('names two sketches of one file name apart, and each the same after its code changed', async () => {
+		const names = async (first: string) => {
+			const root = realpathSync(
+				earlyProject({
+					'a/sketch.ts': first,
+					'b/sketch.ts': 'export default 3;\n',
+					'main.js': `import { core } from '@null3d/engine';
+const start = (sketch) => console.log(core, sketch.href);
+start(new URL('./a/sketch.ts', import.meta.url));
+start(new URL('./b/sketch.ts?level=2', import.meta.url));
+`,
+				}),
+			);
+			await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+			const out = join(root, 'dist');
+			const early = filesIn(out).find((path) => /early-core-[\w-]+\.js$/.test(path)) as string;
+			const text = readFileSync(early, 'utf8');
+			expect(text).not.toContain('a/sketch');
+			const found = /"sketches":(\{[^}]*\})/.exec(text)?.[1] ?? '{}';
+			const sketches = JSON.parse(found) as Record<string, string>;
+			for (const file of Object.keys(sketches))
+				expect(existsSync(join(dirname(early), file))).toBe(true);
+			return sketches;
+		};
+		const [before, after] = [
+			await names('export default 1;\n'),
+			await names('export default 2;\n'),
+		];
+		expect(new Set(Object.values(before)).size).toBe(2);
+		expect(Object.values(after).sort()).toEqual(Object.values(before).sort());
+		expect(Object.keys(after).sort()).not.toEqual(Object.keys(before).sort());
+	});
+
 	it("lists a start shader file's tables beside it, which the file imports at once", async () => {
 		const root = realpathSync(
 			earlyProject({

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { materialFilesFor, START_FILES_SLOT, startFilesFor } from './start-files';
+import { materialFilesFor, START_FILES_SLOT, sketchKey, startFilesFor } from './start-files';
 
 const slots = globalThis as Record<symbol, unknown>;
 
@@ -89,5 +89,31 @@ describe('startFilesFor', () => {
 			short(materialFilesFor('webgl2', 1, `https://example.test/assets/${sketch}`));
 		expect(materials('sketch-a1.js?level=2')).toEqual(['material-1.js']);
 		expect(materials('plain.js')).toEqual([]);
+	});
+});
+
+describe('sketchKey', () => {
+	const at = (file: string) => `https://example.test/assets/${file}`;
+	const built = (sketches: Record<string, string>) => {
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), sketches };
+	};
+
+	it('stays the same when a new build of the site renames the sketch, with its own query', () => {
+		built({ './sketch-a1.js': '0123abcd' });
+		const before = sketchKey(at('sketch-a1.js?level=2'));
+		built({ './sketch-b2.js': '0123abcd' });
+		expect(sketchKey(at('sketch-b2.js?level=2'))).toBe(before);
+		expect(sketchKey(at('sketch-b2.js?level=3'))).not.toBe(before);
+	});
+
+	it('tells two sketches apart whose files share a name', () => {
+		built({ './sketch-a1.js': '0123abcd', './sketch-c3.js': '4567cdef' });
+		expect(sketchKey(at('sketch-a1.js'))).not.toBe(sketchKey(at('sketch-c3.js')));
+	});
+
+	it('is the address of a sketch that no build named', () => {
+		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
+		built({});
+		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
 	});
 });

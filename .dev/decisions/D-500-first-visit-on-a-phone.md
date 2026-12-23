@@ -16,7 +16,7 @@ A site's first visit on a phone shows its first frame long after its setup has e
 
 ## Data
 
-The scene is `bench/research/first-visit`: a procedural scene with 12 custom materials, several standard ones, instances, `preload: ["bump", "row_values", "sprites"]`, MSAA, and no shadows, ambient occlusion or bloom. It is a production build with a shader list. BrowserStack Automate ran the phones, each session a new device: one cold visit, then two repeats. The files came through a tunnel at about 36 KB/s, so the total start times depend on the tunnel. The tables give the time from the setup's end until the GPU finished the first frame, which needs no download.
+The scene is `bench/research/first-visit`: a procedural scene with 10 custom materials, several standard ones, instances, `preload: ["bump", "row_values", "sprites"]`, MSAA, and no shadows, ambient occlusion or bloom. It is a production build with a shader list. BrowserStack Automate ran the phones, each session a new device: one cold visit, then two repeats. The files came through a tunnel at about 36 KB/s, so the total start times depend on the tunnel. The tables give the time from the setup's end until the GPU finished the first frame, which needs no download.
 
 ### iPhone 13, iOS 18, WebGL2, one thread
 
@@ -117,7 +117,7 @@ The meshopt files are not needed before the first frame. They load when a mesh o
 
 ### The stored list after a release
 
-The stored pipeline list ([D-391](D-391-early-pipeline-builds.md)) held the engine's version and the sketch's hashed file name, so each release of the site or the engine threw it away. It now survives both.
+The stored pipeline list ([D-391](D-391-early-pipeline-builds.md)) held the engine's version and the sketch's hashed file name, so each release of the site or the engine threw it away. It now survives both. The build gives each sketch a name from its source file's path, which the early script holds as a short hash, and the list is stored under that name. Two sketches with files of one name so keep a list each. Taking the hash out of the file's name could not tell them apart. A sketch that the null3D Vite plugin did not build has no such name, so its list is kept under its address, and a renamed file starts a new one.
 
 The wait from the setup's end to the first frame, three runs each:
 

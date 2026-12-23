@@ -235,7 +235,7 @@ export default defineConfig({
 
 - The copies cover scripts, styles, WebAssembly, JSON, SVG, glTF and text files of 1 KB or more that Brotli shrinks by at least 5%. Pages have no copy, since a host may change them.
 - Give the build a [shader list](../guides/shader-builds.md) too. Without one, a build holds every shader file of the engine, which takes very long to compress. The copies then leave the engine's shader files out, and the build says so.
-- The build of a scene with 12 custom materials wrote 630 copies in about a minute, 6.2 MB in place of 66 MB.
+- The build of a scene with 10 custom materials wrote 630 copies in about a minute, 6.2 MB in place of 66 MB.
 
 The copies change nothing until the host sends them. A host must send a copy with the type of the original file and `Content-Encoding: br`, and only to a browser whose `Accept-Encoding` holds `br`.
 
@@ -275,7 +275,7 @@ Then limit the function to the build's files, with a `_routes.json` at the root 
 
 - `encodeBody: 'manual'` tells Cloudflare that the bytes are compressed already.
 - Each request for a file under `/assets/` counts as one call of a function, against your plan's limit. A browser that keeps the files asks for each one once.
-- In Cloudflare's local emulator, `wrangler pages dev`, a browser that accepts Brotli got the 640,621 bytes of the build's own copy of the core, as `application/wasm`, with the headers of `_headers` kept. A client that accepts gzip alone got gzip, and one that accepts neither got the file as it is. A missing file still gave status 404. Check your own site with `bench start --url` after you deploy.
+- In Cloudflare's local emulator, `wrangler pages dev`, a browser that accepts Brotli got the build's own copy of the core, 640,621 bytes on 0.3.5, as `application/wasm`, with the headers of `_headers` kept. A client that accepts gzip alone got gzip, and one that accepts neither got the file as it is. A missing file still gave status 404. Check your own site with `bench start --url` after you deploy.
 
 #### nginx
 

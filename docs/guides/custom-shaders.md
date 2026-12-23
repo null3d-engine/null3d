@@ -237,7 +237,7 @@ The length of your WGSL matters little. The same lit programs with twice the tex
 - Put small textures in one atlas or a texture array, so that one material serves them all.
 - Leave materials out of the first view when they show later, and warm them up behind the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)).
 
-A test scene with 12 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
+A test scene with 10 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
 
 ## Share functions between shaders
 

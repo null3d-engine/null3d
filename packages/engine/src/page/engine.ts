@@ -185,7 +185,7 @@ import {
 	takeParkedWorker,
 	takeWhenFree,
 } from './ownership';
-import { PathStore, pathConditions, refusedInPage } from './path-store';
+import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
@@ -197,6 +197,7 @@ import {
 	materialFilesFor,
 	prefetchStartFiles,
 	type StartFileRole,
+	sketchKey,
 	startFilesFor,
 } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
@@ -2669,7 +2670,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	};
 	try {
 		checkPreload(options.preload);
-		if (DEV) checkLeaveOut(options.leaveOut);
+		checkLeaveOut(options.leaveOut);
 		const sketchData = sketchDataText(options.sketchData);
 		const hold = holdSeconds(options.hold, switches.hold);
 		// A test tool may set a timed script before the page loads. Only hold mode performs it, so a
@@ -2961,7 +2962,9 @@ async function startEngine(
 		wanted: requested,
 		webgl2First:
 			refusedInPage() ||
-			(requested === 'auto' && crashTier(history.crashed, history.lastTier) === 'webgl2'),
+			(requested === 'auto' &&
+				(crashTier(history.crashed, history.lastTier) === 'webgl2' ||
+					(!DEV && hold === undefined && replay === undefined && refusedBefore()))),
 		ships: shipsPath,
 		powerPreference,
 	});
@@ -4212,7 +4215,7 @@ async function startEngine(
 		// recording of permutation words draw what they hold, so they neither read nor keep one.
 		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
 			pipelineStore = new PipelineStore(
-				sketchUrl,
+				sketchKey(sketchUrl),
 				pipelineConditions(
 					tier,
 					device.shaderBits,

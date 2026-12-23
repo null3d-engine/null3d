@@ -287,10 +287,11 @@ export interface Program {
 	 */
 	joined?: { readonly template: number; readonly start: number; failed: boolean };
 	/**
-	 * True for a program that a start compiles ahead of its pipeline, from the list of the last
-	 * start's first frame: no frame waits for it until a pipeline takes it.
+	 * Set for a program that a start compiles ahead of its pipeline, by what named it: the list of
+	 * the last start's first frame, or the page's `preload`. No frame waits for it until a pipeline
+	 * takes it.
 	 */
-	early?: boolean;
+	early?: 'listed' | 'preloaded';
 	/**
 	 * True until the compile starts, for a program that waits its turn behind the compiles that run
 	 * (see `ProgramQueue`).
@@ -628,16 +629,16 @@ export class ProgramQueue {
 
 	/** Adds a program made with `waits`, and starts it when there is room. */
 	add(p: Program): void {
-		this.waiting.push(p);
+		this.wait(p);
 		this.fill();
 	}
 
-	/** Puts a program that a frame now waits for ahead of the others that wait. */
+	/** Puts a program that a frame now waits for ahead of the early ones that wait. */
 	hurry(p: Program): void {
 		if (!p.waiting) return;
 		const at = this.waiting.indexOf(p);
 		if (at >= 0) this.waiting.splice(at, 1);
-		this.waiting.unshift(p);
+		this.wait(p);
 		this.fill();
 	}
 
@@ -682,8 +683,19 @@ export class ProgramQueue {
 		this.waiting.length = 0;
 	}
 
+	/** Puts a program behind those that wait, or ahead of the early ones when a frame needs it. */
+	private wait(p: Program): void {
+		const at = p.early ? -1 : this.waiting.findIndex((other) => other.early);
+		if (at < 0) this.waiting.push(p);
+		else this.waiting.splice(at, 0, p);
+	}
+
+	/**
+	 * Starts as many waiting programs as there is room for. A lost context makes no shader, and the
+	 * engine's recovery then replaces the queue with its backend, so the rest stay where they are.
+	 */
 	private fill(): void {
-		while (this.running.length < COMPILES_AT_ONCE) {
+		while (this.running.length < COMPILES_AT_ONCE && !this.gl.isContextLost()) {
 			const next = this.waiting.shift();
 			if (!next) break;
 			// A program that a draw needed at once started then, and may be done.
@@ -691,7 +703,7 @@ export class ProgramQueue {
 			startProgram(this.gl, next);
 			this.running.push(next);
 		}
-		if (this.waiting.length === 0 || this.timer !== undefined) return;
+		if (this.waiting.length === 0 || this.timer !== undefined || this.gl.isContextLost()) return;
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
 			this.look();

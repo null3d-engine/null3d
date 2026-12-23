@@ -412,6 +412,20 @@ describe("the page's early core download", () => {
 		}
 	});
 
+	it("stops the early script's download when the start turns to the other core", async () => {
+		const start = new AbortController();
+		const download = early(coreUrls('single').wasm.webgpu);
+		const response = new Promise<Response>((_, reject) => {
+			download.stop.signal.addEventListener('abort', () => reject(new Error('stopped')));
+		});
+		slots[EARLY_CORE_SLOT] = { ...download, response };
+		const load = loadCore('single', 'webgpu', undefined, undefined, undefined, start.signal);
+		await Bun.sleep(0);
+		expect(download.stop.signal.aborted).toBe(false);
+		start.abort();
+		await expect(load).rejects.toThrow('stopped');
+	});
+
 	it('makes no shared memory for a load that the start stopped', async () => {
 		slots[EARLY_CORE_SLOT] = {
 			...early(coreUrls('threaded').wasm.webgpu),

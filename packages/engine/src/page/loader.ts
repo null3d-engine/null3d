@@ -62,19 +62,26 @@ interface EarlyCore {
 /**
  * The core's response that the page's early script started, when it is for `url`. The loader takes
  * it once, so a later start downloads afresh, as its response is already read. A download of another
- * core stops, so that it takes no bandwidth from the one that the start needs.
+ * core stops, so that it takes no bandwidth from the one that the start needs. `stopped` stops the
+ * download later, when the start turns to the other core.
  */
 export async function takeEarlyCore(
 	url: URL,
+	stopped?: AbortSignal,
 ): Promise<{ response: Promise<Response> } | undefined> {
 	const slots = globalThis as Record<symbol, EarlyCore | null | undefined>;
 	const early = slots[EARLY_CORE_SLOT];
 	// The empty slot tells an early script that runs only now to download nothing.
 	slots[EARLY_CORE_SLOT] = null;
 	if (!early) return undefined;
-	if ((await early.url) === url.href) return early;
-	early.stop.abort();
-	return undefined;
+	const stop = () => early.stop.abort();
+	if ((await early.url) !== url.href) {
+		stop();
+		return undefined;
+	}
+	if (stopped?.aborted) stop();
+	else stopped?.addEventListener('abort', stop, { once: true });
+	return early;
 }
 
 /**
@@ -193,7 +200,7 @@ export async function loadCore(
 	const threaded = build === 'threaded';
 	const { glue, wasm } = coreUrls(build);
 	const url = wasm[path];
-	const early = await takeEarlyCore(url);
+	const early = await takeEarlyCore(url, stopped);
 	const { module, head: limits } = await compileWasm(
 		url,
 		`the ${build} engine core`,

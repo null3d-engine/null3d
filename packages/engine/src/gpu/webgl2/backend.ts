@@ -1062,21 +1062,21 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			this.compileEarly(template, permutation);
+			this.compileEarly(template, permutation, true);
 			return null;
 		});
 	}
 
 	/**
 	 * Starts to compile a program ahead of the pipelines that may take it. No frame waits for it
-	 * until one does.
+	 * until one does. `listed` marks one of the last start's list, whose use ends with the first frame.
 	 */
-	private compileEarly(template: number, permutation: number): void {
+	private compileEarly(template: number, permutation: number, listed = false): void {
 		const key = `${template} ${permutation}`;
 		if (this.programs.has(key)) return;
 		const glsl = this.need(this.templates, template, 'render pipeline template');
 		const program = createProgram(this.gl, glsl, permutation, false, this.queue !== undefined);
-		program.early = true;
+		program.early = listed ? 'listed' : 'preloaded';
 		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 		this.queue?.add(program);
 		this.programs.set(key, program);
@@ -1090,6 +1090,8 @@ export class WebGL2Backend {
 	takeListing(): ListedPipelines | undefined {
 		this.early?.stop();
 		this.early = undefined;
+		for (const program of this.programs.values())
+			if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
 		return this.listing.take();
 	}
 

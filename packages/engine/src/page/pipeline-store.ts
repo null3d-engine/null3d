@@ -40,17 +40,6 @@ export function pipelineConditions(
 	return JSON.stringify([tier, shaderBits, preset, canvasFormat ?? null]);
 }
 
-/**
- * The hash that a bundler puts at the end of a file's name: hexadecimal digits, or the length that
- * Vite writes with a digit or a capital in it, which a plain word lacks.
- */
-const FILE_HASH = /[-.](?:(?=[\w-]*[A-Z\d])[\w-]{8}|[\da-f]{8,})(?=\.m?js(?:$|[?#]))/;
-
-/** The address of a sketch without its file's hash, which each build of the site may change. */
-export function stableSketchUrl(url: string): string {
-	return url.replace(FILE_HASH, '');
-}
-
 /** True when `list` holds whole create commands only, as a thread that draws lists them. */
 export function isPipelineList(list: readonly number[]): boolean {
 	let commands = 0;
@@ -73,15 +62,15 @@ export class PipelineStore {
 	private readonly key: string;
 
 	/**
-	 * `conditions` are the start's, as `pipelineConditions` gives them. `storage` stands in for the
-	 * page's localStorage in tests.
+	 * `sketch` names the sketch, as `sketchKey` gives it. `conditions` are the start's, as
+	 * `pipelineConditions` gives them. `storage` stands in for the page's localStorage in tests.
 	 */
 	constructor(
-		sketchUrl: string,
+		sketch: string,
 		private readonly conditions: string,
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
-		this.key = KEY_PREFIX + stableSketchUrl(sketchUrl);
+		this.key = KEY_PREFIX + sketch;
 	}
 
 	/** The stored list that applies to this start, or undefined. */

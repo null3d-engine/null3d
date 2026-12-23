@@ -182,6 +182,19 @@ describe('the files of features and custom materials', () => {
 		});
 	});
 
+	it('name each sketch by its source, which no new build of the site changes', () => {
+		const names = (file: string, source: string) =>
+			manifestRelativeTo({}, 'assets/early.js', new Map([[file, source]])).sketches ?? {};
+		const [before, after, other] = [
+			names('assets/sketch-a1.js', 'a/sketch.ts'),
+			names('assets/sketch-b2.js', 'a/sketch.ts'),
+			names('assets/sketch-c3.js', 'b/sketch.ts'),
+		];
+		expect(Object.keys(after)).toEqual(['./sketch-b2.js']);
+		expect(Object.values(after)).toEqual(Object.values(before));
+		expect(Object.values(other)).not.toEqual(Object.values(before));
+	});
+
 	it('store each file name once in the script', () => {
 		const { names, webgl2: relative } = manifestRelativeTo({ webgl2 }, 'assets/early.js');
 		const named = (list: readonly number[] | undefined) => list?.map((k) => names?.[k]);

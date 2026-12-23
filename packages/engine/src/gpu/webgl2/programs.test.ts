@@ -496,21 +496,25 @@ describe('WebGL2 programs that wait their turn to compile', () => {
 	function queueOf(count: number) {
 		const linked: WebGLProgram[] = [];
 		const done = new Set<WebGLProgram>();
+		const lost = { now: false };
+		let made = 0;
 		const gl = {
-			createProgram: () => ({}),
-			createShader: () => ({}),
+			// Each program is a value of its own, so a comparison sees their order.
+			createProgram: () => ({ made: made++ }),
+			createShader: () => (lost.now ? null : {}),
 			shaderSource() {},
 			compileShader() {},
 			attachShader() {},
 			linkProgram: (program: WebGLProgram) => linked.push(program),
-			getProgramParameter: (program: WebGLProgram) => done.has(program),
+			getProgramParameter: (program: WebGLProgram) => lost.now || done.has(program),
+			isContextLost: () => lost.now,
 		} as unknown as WebGL2RenderingContext;
 		const queue = new ProgramQueue(gl, COMPLETED);
 		const programs = Array.from({ length: count }, () =>
 			createProgram(gl, template, 0, false, true),
 		);
 		for (const program of programs) queue.add(program);
-		return { queue, programs, linked, done };
+		return { queue, programs, linked, done, lost, gl };
 	}
 
 	it('compile a few at a time, each once an earlier one is done', () => {
@@ -538,13 +542,32 @@ describe('WebGL2 programs that wait their turn to compile', () => {
 		queue.clear();
 	});
 
-	it('compile first when a frame waits for them', () => {
-		const { queue, programs, linked, done } = queueOf(COMPILES_AT_ONCE + 3);
-		const wanted = programs.at(-1) as Program;
-		queue.hurry(wanted);
-		done.add((programs[0] as Program).program);
+	it('compile in the order that frames asked for them, ahead of the early ones', () => {
+		const { queue, programs, linked, done, gl } = queueOf(COMPILES_AT_ONCE);
+		const early = Array.from({ length: 4 }, () => createProgram(gl, template, 0, false, true));
+		for (const program of early) {
+			program.early = 'listed';
+			queue.add(program);
+		}
+		const [fresh, taken, next] = [createProgram(gl, template, 0, false, true), early[2], early[3]];
+		queue.add(fresh);
+		for (const program of [taken, next] as Program[]) {
+			program.early = undefined;
+			queue.hurry(program);
+		}
+		for (const program of programs) done.add(program.program);
 		queue.look();
-		expect(linked.at(-1)).toBe(wanted.program);
+		expect(linked.slice(COMPILES_AT_ONCE)).toEqual(
+			[fresh, taken, next, early[0], early[1]].map((p) => (p as Program).program),
+		);
+		queue.clear();
+	});
+
+	it('start no more once the context is lost', () => {
+		const { queue, linked, lost } = queueOf(COMPILES_AT_ONCE + 2);
+		lost.now = true;
+		expect(() => queue.look()).not.toThrow();
+		expect(linked.length).toBe(COMPILES_AT_ONCE);
 		queue.clear();
 	});
 });
