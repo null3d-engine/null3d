@@ -362,8 +362,11 @@ pub(crate) struct StillMarks<'a> {
 impl<'a> StillMarks<'a> {
     /// What a builder knows of the frame it recorded from `input` with `settings`, `graph` and
     /// `pipelines`. The frame settles only where the page lets a view accumulate, nothing outside
-    /// the list and the arena changed, the graph lets this frame accumulate, and no pipeline reads
-    /// the frame's clock, which the comparison leaves out.
+    /// the list and the arena changed, the graph lets this frame accumulate, no pipeline reads the
+    /// frame's clock, which the comparison leaves out, and every pipeline is built. A frame drawn
+    /// while a pipeline builds may skip its draws, and blended into the history, it would leave an
+    /// object faint until the view moved: so it starts the accumulation again, and the view
+    /// blends only frames that drew every object.
     pub(crate) fn of(
         input: &FrameInput<'_>,
         settings: &SceneSettings,
@@ -373,7 +376,8 @@ impl<'a> StillMarks<'a> {
         Self {
             settled: settled(input, settings.still_enabled())
                 && graph.still_eligible()
-                && !pipelines.reads_clock(),
+                && !pipelines.reads_clock()
+                && pipelines.every_built(input.pipelines_built),
             words: graph.word_marks(),
             weight_at: graph.weight_at(),
         }

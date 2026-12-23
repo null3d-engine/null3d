@@ -486,6 +486,7 @@ The engine finds a still view by comparing each frame's draw commands and upload
 
 - While the view blends, the final pass skips FXAA: the blended frames smooth the edges instead. With MSAA, each blended frame keeps its 4 samples.
 - Meshes and sprites move by the sub-pixel offset. Lines, points and particles draw without it.
+- A view starts to blend only once every pipeline is built. An object shown without a warm-up can skip its draws while its pipeline builds, and the blend would leave it faint until the view moved.
 - Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.

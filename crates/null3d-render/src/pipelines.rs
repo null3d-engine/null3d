@@ -500,6 +500,8 @@ pub struct PipelineCache {
     created_in: Vec<u32>,
     /// The ids of created pipelines that the cache released, which the next list destroys.
     released: Vec<u32>,
+    /// The frame whose list created the newest pipeline that the GPU has, or none before the first.
+    newest: Option<u32>,
 }
 
 /// The template of a released key, which no pipeline has, so no key asks for it again.
@@ -530,6 +532,7 @@ impl PipelineCache {
                     &key.operands(self.created as u32 + 1),
                 )?;
                 count += 1;
+                self.newest = Some(frame);
             }
             match self.created_in.get_mut(self.created) {
                 Some(created_in) => *created_in = frame,
@@ -704,6 +707,17 @@ impl PipelineCache {
         self.keys
             .iter()
             .any(|key| key.template != RELEASED && reads_frame_clock(key.template))
+    }
+
+    /// True when every pipeline that the GPU has draws, by [`Self::built`]: the list that created
+    /// the newest of them came in frame `pipelines_built` or before. A frame drawn while one still
+    /// builds, or waits for its shader file, may skip that pipeline's draws, so a still view counts
+    /// no such frame (see [`crate::still`]).
+    pub fn every_built(&self, pipelines_built: u32) -> bool {
+        pipelines_built == 0
+            || self
+                .newest
+                .is_none_or(|frame| built_by(frame, pipelines_built))
     }
 
     /// True when every pipeline of `ids` draws, by [`Self::built`].
@@ -1098,6 +1112,35 @@ mod tests {
             "a new device builds each pipeline again"
         );
         assert!(cache.built(first, 9));
+    }
+
+    #[test]
+    fn every_pipeline_is_built_once_a_frame_drew_after_the_newest_one_came() {
+        let mut cache = PipelineCache::default();
+        let mut list = DrawList::with_capacity(256);
+        assert!(
+            cache.every_built(3),
+            "a cache without pipelines has none to build"
+        );
+        cache.id(lit(0).in_pass(TARGETS));
+        cache.create_new(&mut list, 5).unwrap();
+        assert!(cache.every_built(0), "before the first frame, frames wait");
+        assert!(!cache.every_built(4));
+        assert!(cache.every_built(5));
+        cache.id(lit(vertex::UV0).in_pass(TARGETS));
+        cache.create_new(&mut list, 8).unwrap();
+        assert!(
+            !cache.every_built(7),
+            "a frame built before the newest pipeline came may skip its draws"
+        );
+        assert!(cache.every_built(8));
+        cache.forget();
+        cache.create_new(&mut list, 11).unwrap();
+        assert!(
+            !cache.every_built(10),
+            "a new device builds each pipeline again"
+        );
+        assert!(cache.every_built(11));
     }
 
     #[test]

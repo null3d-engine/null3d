@@ -18,6 +18,14 @@
 //    while the frames wait for builds; no pass draw ever skips; and a capture skips no draw.
 // 4. No program of the scene's objects compiles unless a list created a pipeline that draws with
 //    it, as a mask pipeline's program or a plain one.
+// 5. An accumulated still view never mixes frames with and without an object: a frame that the
+//    frame builder counts toward a still view, recorded once the built frame it read came at or
+//    after the newest pipeline's list (`PipelineCache::every_built`), skips no draw.
+// 6. A warm-up keeps its promise: once it ends, no frame skips a draw of a pipeline that existed
+//    when it began, until the context is lost. A warm-up that began before the first frame on
+//    screen promises the pipelines shown then, and a later one every pipeline, hidden ones that
+//    show later included. A warm-up never ends in a lost context while programs wait in the queue,
+//    since none of them built.
 //
 // A failure names its seed and the events up to it. NULL3D_QUEUE_SEEDS sets how many seeds run,
 // NULL3D_QUEUE_SEED runs one, and NULL3D_QUEUE_PROBLEMS sets how many failures it lists.
@@ -294,6 +302,11 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		if (Atomics.load(slots, Slot.PipelinesBuilt) === 0)
 			fail(`${where} skipped ${skipped.length} draws while the built frame read 0`);
 		if (waits) fail(`${where} skipped ${skipped.length} draws while the frames waited`);
+		if (stillFrames.has(Atomics.load(slots, Slot.FramesTaken)))
+			fail(`${where} counted toward a still view and skipped ${skipped.length} draws`);
+		const warmed = skipped.filter((id) => promised.has(id));
+		if (warmed.length > 0)
+			fail(`${where} skipped the draws of ${warmed.join(', ')}, which a finished warm-up built`);
 	};
 
 	const start = () => {
@@ -336,14 +349,22 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 	};
 
 	let created = new Set<number>();
+	/** The frame whose list created the newest pipeline, and the frames that a still view counts. */
+	let newestCreated = 0;
+	const stillFrames = new Set<number>();
 	let nextId = 1;
 	let frame = 0;
 	/** The gap between frames, in ms: a desktop, a phone, or a phone below ten frames a second. */
 	let gap = pick([16, 50, 300]);
 	/** True while frames come one after another with no stop, hold, loss or waiting capture. */
 	let flowing = false;
-	/** The warm-ups that wait, with the frame each waits for and the frames it has waited. */
-	let warmUps: { target: number; frames: number }[] = [];
+	/**
+	 * The warm-ups that wait, with the frame each waits for, the frames it has waited and the
+	 * pipelines it promises: those shown as it began before the first frame on screen, else all.
+	 */
+	let warmUps: { target: number; frames: number; pipes: number[] }[] = [];
+	/** The pipelines that finished warm-ups promise, until the context is lost. */
+	let promised = new Set<number>();
 	/** The context of the frame taken last, or -1 before the first. */
 	let takenEpoch = -1;
 	/** The asks after which the next frame that waits loses its context, or 0. */
@@ -362,6 +383,7 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 				push(G.OP_CREATE_RENDER_PIPELINE, createOperands(id, pipe.template, mask));
 				listed.add(`${pipe.template}${mask ? ' mask' : ''}`);
 				created.add(id);
+				newestCreated = frame;
 			}
 		};
 		create(false);
@@ -390,6 +412,8 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		Atomics.store(slots, Slot.LoadFrame0 + parity, loadOnly ? frame : 0);
 		Atomics.store(slots, Slot.FrameRest0 + parity, rests && !loadOnly ? 1 : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + parity, Atomics.load(slots, Slot.GpuEpoch));
+		const built = Atomics.load(slots, Slot.PipelinesBuilt);
+		if (!loadOnly && (built === 0 || built >= newestCreated)) stillFrames.add(frame);
 	};
 
 	/** A new context after a loss, as the recovery makes it: the next list creates every pipeline. */
@@ -405,13 +429,45 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		start();
 	};
 
+	/**
+	 * A warm-up, which waits for the next frame's pipelines. Until the first frame is on screen it
+	 * waits only for those that the frames wait for, and so promises the shown ones.
+	 */
+	const warmUp = () => {
+		const early =
+			((presenter as unknown as { lastPresented: Float64Array }).lastPresented[0] ?? -1) < 0;
+		const promises = [...pipes].filter(([, pipe]) => !early || pipe.shown).map(([id]) => id);
+		warmUps.push({ target: frame + 1, frames: 0, pipes: promises });
+		log.push('warm-up');
+	};
+
+	/** Ends each warm-up whose frame the loop reports built, and takes on its promise. */
+	const endWarmUps = () => {
+		const built = Atomics.load(slots, Slot.FramePipelinesBuilt);
+		const queued = (backend as unknown as { queued: unknown[] }).queued.length;
+		warmUps = warmUps.filter((warm) => {
+			if (built < warm.target) return true;
+			if (lost && queued > 0)
+				fail(
+					`a warm-up for frame ${warm.target} ended in a lost context, ${queued} programs queued`,
+				);
+			for (const id of warm.pipes) promised.add(id);
+			return false;
+		});
+	};
+
+	/** Ends warm-ups that ended before a loss, then forgets the promises that the loss breaks. */
+	const loseWarmUps = () => {
+		endWarmUps();
+		promised = new Set();
+	};
+
 	/** Ends a frame that the loop handled: checks the compiles since the last one, and the warm-ups. */
 	const endFrame = (inPlay: boolean) => {
 		if (inPlay && slowCompiles > 1)
 			fail(`frame ${frame} in play met ${slowCompiles} slow compiles of the queue`);
 		slowCompiles = 0;
-		const built = Atomics.load(slots, Slot.FramePipelinesBuilt);
-		warmUps = warmUps.filter((warm) => built < warm.target);
+		endWarmUps();
 		for (const warm of warmUps)
 			if (++warm.frames > WARM_LIMIT)
 				fail(`a warm-up for frame ${warm.target} still waited after ${WARM_LIMIT} frames`);
@@ -439,15 +495,20 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 			if (loseAfter > 0 && asks >= loseAfter) {
 				// The context is lost while the frame waits: the loop asks on until the recovery.
 				loseAfter = 0;
+				loseWarmUps();
 				lost = true;
 				log.push(`lost after ${asks} asks`);
-				for (let k = 0; k < 2; k++)
+				// The loss event comes in a task of its own, after the loop has asked again.
+				for (let k = pick([1, 3, 10]); k > 0; k--) {
 					try {
 						presenter.ready(frame);
 					} catch (error) {
 						fail(`frame ${frame} threw after its context was lost: ${error}`);
 						return;
 					}
+					advance(16);
+				}
+				endWarmUps();
 				recover();
 				drawFrame(loadOnly, rests);
 				return;
@@ -543,6 +604,16 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 	);
 	try {
 		start();
+		// A setup that warms its scene up before the first frame, as a sketch's setup does, and
+		// sometimes loses the context while that frame waits.
+		if (next() < 0.3) {
+			log.push(`setup ${addPipes(2 + Math.floor(next() * 4))}`);
+			warmUp();
+			if (next() < 0.3) {
+				loseAfter = 1 + Math.floor(next() * 5);
+				log.push('lose in the next wait');
+			}
+		}
 		for (let event = 0; event < EVENTS && !problem; event++) {
 			const roll = next();
 			if (roll < 0.24) {
@@ -585,11 +656,10 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 				drawFrame(false);
 				for (let k = 0; k < count && !problem; k++) drawFrame(false, true);
 			} else if (roll < 0.86) {
-				// A warm-up waits for the next frame's pipelines.
-				warmUps.push({ target: frame + 1, frames: 0 });
-				log.push('warm-up');
+				warmUp();
 			} else if (roll < 0.9) {
 				log.push('lost context');
+				loseWarmUps();
 				recover();
 			} else if (roll < 0.93) {
 				loseAfter = 1 + Math.floor(next() * 5);

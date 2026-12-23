@@ -6,12 +6,13 @@ import {
 	loadGlslShaders,
 	type ShaderVariants,
 } from '../../generated/shaders';
+import { Presenter } from '../../render/loop';
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
-import type { FrameRecorder } from '../../shared/metrics';
+import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
@@ -1068,8 +1069,11 @@ describe('WebGL2Backend', () => {
 		// The pipeline comes after other commands, and its shader has not arrived: the frame waits.
 		expect(backend.building).toBe(true);
 		expect(backend.holding).toBe(true);
+		// Once the shader arrives, its program waits in the queue, and the frame no longer waits:
+		// while the frames wait for builds, its draw compiles it.
 		arrived = true;
-		expect(backend.building).toBe(false);
+		expect(backend.building).toBe(true);
+		expect(backend.holding).toBe(false);
 		backend.resetCounts();
 		backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
 		expect(backend.counts.skippedDraws).toBe(0);
@@ -1613,5 +1617,56 @@ describe('the WebGL2 scene renderer', () => {
 		} finally {
 			replay.mockRestore();
 		}
+	});
+
+	it('counts a lost context as holding, so a warm-up before the first frame waits through it', async () => {
+		let lost = false;
+		const { gl } = fakeContext(false, (name) => (name === 'isContextLost' ? lost : undefined));
+		const canvas = {
+			width: 4,
+			height: 4,
+			addEventListener() {},
+			removeEventListener() {},
+		} as unknown as OffscreenCanvas;
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const shaders = {
+			shaders: await loadGlslShaders(0),
+			onPreloaded() {},
+		} as unknown as DeviceShaderSet;
+		const renderer = webgl2Renderer(
+			canvas,
+			gl,
+			{
+				tier: 'webgl2',
+				scene: { memory, control },
+				device: {
+					sharedUploads: true,
+					depth: 'reversed',
+					parallelCompile: false,
+					transparent: false,
+					multiDraw: true,
+				},
+				imageTable: undefined,
+			} as never,
+			shaders,
+			undefined,
+		);
+		// A hidden object's program waits in the queue: the frames build, and wait for no program.
+		// A lost context reads its compiling programs as done, which leaves the same answers.
+		const backend = (renderer as unknown as { backend: WebGL2Backend }).backend;
+		Object.defineProperty(backend, 'building', { get: () => true });
+		Object.defineProperty(backend, 'holding', { get: () => false });
+		const presenter = new Presenter(slots, renderer, createMetricsBuffer(false, 0), {});
+		lost = true;
+		expect(renderer.holding).toBe(true);
+		presenter.ready(1);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(0);
+		// On a live context the warm-up before the first frame waits only for the frames' programs.
+		lost = false;
+		expect(renderer.holding).toBe(false);
+		presenter.ready(1);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
 	});
 });

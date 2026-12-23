@@ -7,7 +7,10 @@
 // while the view holds still, since a trial or a copy records other commands, and a view that
 // changes never rests. Below the whole canvas's render scale the resting view still shows the
 // scene: the still build draws the first of the two steps, which the second scales up, so the
-// bars and the box light a share of the frame as they do at the whole scale.
+// bars and the box light a share of the frame as they do at the whole scale. An object whose
+// pipeline builds while the view accumulates ends at full strength in the resting view, as bright
+// as after a later change, when its pipeline had long been built: a frame drawn while a pipeline
+// builds may skip its draws, and the view starts its accumulation again instead of blending it.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -21,6 +24,8 @@ interface StillResult {
 	drewAfterChange: boolean;
 	restedAgain: boolean;
 	restAgainFrames?: number;
+	lateObject?: number;
+	builtObject?: number;
 }
 
 /**
@@ -30,6 +35,12 @@ interface StillResult {
 const REST_FRAMES = 64 + 2 + 30;
 /** The least share of the resting frame that the bars and the box light. */
 const LIT_SHARE = 0.01;
+/**
+ * The largest gap between the added object's brightness in the two resting views, as a share. The
+ * two views blend the same samples, so they match but for rounding. One frame of the 64 without the
+ * object would leave it about 1.6 per cent fainter.
+ */
+const LATE_OBJECT_GAP = 0.002;
 
 const CASES = [
 	{ gpu: 'webgpu', switches: '' },
@@ -40,6 +51,10 @@ const CASES = [
 	{ gpu: 'webgpu', switches: '&scale=0.95' },
 	{ gpu: 'compat', switches: '&scale=0.95' },
 	{ gpu: 'webgl2', switches: '&scale=0.95' },
+	{ gpu: 'webgpu', switches: '&late-object' },
+	{ gpu: 'compat', switches: '&late-object' },
+	{ gpu: 'webgl2', switches: '&late-object' },
+	{ gpu: 'webgl2', switches: '&late-object&compile=wait' },
 ] as const;
 
 for (const { gpu, switches } of CASES) {
@@ -59,5 +74,10 @@ for (const { gpu, switches } of CASES) {
 		expect(result.drewAfterChange).toBe(true);
 		expect(result.restedAgain).toBe(true);
 		expect(result.restAgainFrames).toBeLessThanOrEqual(REST_FRAMES);
+		if (switches.includes('late-object')) {
+			expect(result.builtObject).toBeGreaterThan(0);
+			const gap = Math.abs((result.lateObject ?? 0) / (result.builtObject ?? 1) - 1);
+			expect(gap).toBeLessThanOrEqual(LATE_OBJECT_GAP);
+		}
 	});
 }

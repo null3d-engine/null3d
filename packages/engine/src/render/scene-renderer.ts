@@ -44,6 +44,11 @@ interface SceneBackend {
 	 */
 	waitForPrograms?: boolean;
 	/**
+	 * Set during a capture's replay, which draws no frame: a backend whose queue steps by the
+	 * frames' replays leaves its state as it was.
+	 */
+	capturing?: boolean;
+	/**
 	 * Takes one step of a queue of builds that the backend runs between frames, if it has one. The
 	 * frame loop calls it once before each frame.
 	 */
@@ -273,6 +278,10 @@ export class FrameReplay {
 		// skips a draw whose result a cache keeps, as a shadow map's that nothing redraws.
 		this.backend.waitForPrograms = !this.complete;
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
+		// A load-only frame drew nothing, so it does not count toward the end of the wait. Without
+		// this, the next frame could end the wait only when no build ran before it, and such a
+		// frame draws every pipeline anyway. The rule stays as a safeguard: the wait ends only after
+		// a frame that drew, whatever a later change lets build between the two frames.
 		if (draws && !this.complete) this.drewWaiting = true;
 		if (this.listing && draws) this.endListing();
 	}
@@ -295,8 +304,13 @@ export class FrameReplay {
 		const floats = this.views.heap(Float32Array);
 		// A capture skips no draw: a program that still waits in a queue compiles at its draw.
 		this.backend.waitForPrograms = true;
-		this.backend.replay(words, floats, list.from, list.end, words.buffer);
-		this.backend.waitForPrograms = !this.complete;
+		this.backend.capturing = true;
+		try {
+			this.backend.replay(words, floats, list.from, list.end, words.buffer);
+		} finally {
+			this.backend.capturing = false;
+			this.backend.waitForPrograms = !this.complete;
+		}
 	}
 
 	/**

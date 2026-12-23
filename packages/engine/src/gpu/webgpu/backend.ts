@@ -1071,13 +1071,40 @@ export class WebGPUBackend {
 			i += header >>> 8;
 		}
 		if (this.waitForPrograms) this.buildAhead(words, i, end);
-		else if (this.ahead.size > 0 || this.aheadByKey.size > 0) {
-			// The frames no longer wait, and the frame that did has taken its builds: those that no
-			// command took go, so a later hold builds from the shaders that it finds then.
-			this.ahead.clear();
-			this.aheadByKey.clear();
+		else {
+			if (this.ahead.size > 0 || this.aheadByKey.size > 0) {
+				// The frames no longer wait, and the frame that did has taken its builds: those that
+				// no command took go, so a later hold builds from the shaders that it finds then.
+				this.ahead.clear();
+				this.aheadByKey.clear();
+			}
+			this.awaitAmong(words, i, end);
 		}
 		return i;
+	}
+
+	/**
+	 * Notes the missing shaders of the pipelines that the list in `words[start, end)` creates after
+	 * other commands, in play, where the frame draws on and those pipelines build at their commands.
+	 * The frame loop names a frame as drawn with every pipeline built before the frame's replay
+	 * reaches them, so `building` must count them by then: a pipeline whose shader is missing draws
+	 * nothing, and a frame that a still view counts or a cache keeps would lose its draws.
+	 */
+	private awaitAmong(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return;
+			const op = header & 0xff;
+			if (op === G.OP_CREATE_RENDER_PIPELINE || op === G.OP_CREATE_COMPUTE_PIPELINE) {
+				try {
+					this.awaitShader(op, words, i + 1);
+				} catch {
+					// The pipeline's own command meets the error.
+				}
+			}
+			i += length;
+		}
 	}
 
 	/**

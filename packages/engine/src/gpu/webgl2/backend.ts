@@ -612,10 +612,11 @@ export class WebGL2Backend {
 	 */
 	waitForPrograms = true;
 	/**
-	 * The shaders, by template and permutation, that pipelines which a prepared list creates after
-	 * other commands wait for while the frames wait for builds. The frames wait for them too.
+	 * The shaders that pipelines which a prepared list creates after other commands wait for, with
+	 * each pipeline's template, permutation, vertex format and whether it draws a mask. The frames
+	 * wait for them too, and once one arrives, its program starts as `compileAhead` starts it.
 	 */
-	private readonly awaited = new Map<string, readonly [number, number]>();
+	private readonly awaited = new Map<string, readonly [number, number, number, boolean]>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -703,6 +704,11 @@ export class WebGL2Backend {
 	readonly gpuMemory = new GpuMemory();
 	/** Where drawing into the canvas goes during a capture; the canvas itself otherwise. */
 	canvasTarget: CanvasTarget | undefined;
+	/**
+	 * True during a capture's replay, which the frame replay sets (`replayForCapture`). That replay
+	 * draws no frame, so it leaves the queue's step state as it was.
+	 */
+	capturing = false;
 	/**
 	 * What the replays since the last reset uploaded, drew and built, the other objects they made,
 	 * and the draw commands they skipped because the program was still compiling. The triangles and
@@ -912,7 +918,7 @@ export class WebGL2Backend {
 			this.createPipeline(words, i + 1, true);
 			i += (words[i] as number) >>> 8;
 		}
-		if (this.waitForPrograms) this.compileAhead(words, i, end);
+		if (this.waitForPrograms || !this.parallel) this.compileAhead(words, i, end);
 		if (this.queued.length > 0) this.wantDrawn(words, i, end);
 		return i;
 	}
@@ -945,7 +951,10 @@ export class WebGL2Backend {
 	 * after other commands. Where the context compiles in the background, the frame then waits for
 	 * them, as for the programs of the pipelines at the list's front. Otherwise they wait in the
 	 * queue, and a draw while the frames wait compiles its program at once. The frame waits for the
-	 * shaders that they still need, rather than skip their draws.
+	 * shaders that they still need, rather than skip their draws. Without background compiles it
+	 * runs in play too: the frame loop names a frame as drawn with every pipeline built before the
+	 * frame's replay creates these, so their programs must be building by then, or a frame that a
+	 * still view counts would skip their draws.
 	 */
 	private compileAhead(words: Uint32Array, start: number, end: number): void {
 		for (let i = start; i < end; ) {
@@ -958,11 +967,19 @@ export class WebGL2Backend {
 				try {
 					if (this.joins.joined(template)) {
 						// A joined shader's program compiles when its pipeline comes.
-					} else if (this.templateReady(template, permutation)) {
-						const drawn = this.drawnPermutation(template, permutation, words[i + 8] as number);
+					} else {
+						const format = words[i + 8] as number;
 						const mask = (words[i + 4] as number) === G.FORMAT_R8_UNORM;
-						this.programOf(template, drawn, true, mask, permutation);
-					} else this.awaited.set(`${template} ${permutation}`, [template, permutation]);
+						if (this.templateReady(template, permutation))
+							this.startAhead(template, permutation, format, mask);
+						else
+							this.awaited.set(`${template} ${permutation} ${format} ${mask}`, [
+								template,
+								permutation,
+								format,
+								mask,
+							]);
+					}
 				} catch {
 					// The pipeline's own command meets the error.
 				}
@@ -1300,17 +1317,34 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Forgets each awaited shader that has arrived, or whose file failed to load: the pipeline's
-	 * own command meets that error.
+	 * Starts the program of a pipeline that a list creates after other commands, of `template` and
+	 * `permutation`, whose vertex format is `format` and which draws a mask with `mask`.
+	 */
+	private startAhead(template: number, permutation: number, format: number, mask: boolean): void {
+		const drawn = this.drawnPermutation(template, permutation, format);
+		this.programOf(template, drawn, true, mask, permutation);
+	}
+
+	/**
+	 * Starts the program of each awaited shader that has arrived, so a build runs for it before the
+	 * frame loop names a frame as drawn with every pipeline built, and forgets each whose file
+	 * failed to load: the pipeline's own command meets that error.
 	 */
 	private checkAwaited(): void {
-		for (const [key, [template, permutation]] of this.awaited) {
+		for (const [key, [template, permutation, format, mask]] of this.awaited) {
 			try {
 				if (!this.templateReady(template, permutation)) continue;
 			} catch (error) {
 				if (!(error instanceof ShaderLoadError)) throw error;
+				this.awaited.delete(key);
+				continue;
 			}
 			this.awaited.delete(key);
+			try {
+				this.startAhead(template, permutation, format, mask);
+			} catch {
+				// The pipeline's own command meets the error.
+			}
 		}
 	}
 
@@ -1469,7 +1503,7 @@ export class WebGL2Backend {
 		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
 		this.unpackUsed = 0;
 		this.programTimes?.replayStarted();
-		if (!this.canvasTarget) this.stepState = 'replayed';
+		if (!this.capturing) this.stepState = 'replayed';
 		try {
 			this.replayOps(words, floats, start, end, draws);
 			this.programTimes?.replayEnded();

@@ -577,6 +577,37 @@ describe('WebGPUBackend', () => {
 		expect(log.filter((entry) => entry.startsWith('dispatch'))).toEqual(['dispatch 2 x 1 x 1']);
 	});
 
+	it('counts a missing shader of a pipeline that a list in play creates after other commands as building', async () => {
+		const { device } = fakeDevice();
+		const images = new ImageTable();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		await settle();
+		backend.waitForPrograms = false;
+		const words = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, SHADING_CUSTOM_FIRST, 0],
+			[G.OP_SET_COMPUTE_PIPELINE, 1],
+			[G.OP_DISPATCH, 2, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		backend.prepare(words, 0, words.length);
+		// The frame draws on, and the frame loop must not name it as drawn with every pipeline built.
+		expect(backend.building).toBe(true);
+		images.setShader(SHADING_CUSTOM_FIRST, {
+			kind: 'compute',
+			variants: {
+				compute: {
+					permutation: 0,
+					wgsl: { source: '@compute @workgroup_size(1) fn main() {}', pipelines: {} },
+					glsl: null,
+				},
+			},
+			locations: [],
+			textures: 0,
+		});
+		expect(backend.building).toBe(false);
+	});
+
 	it('builds equal pipelines that a list creates after other commands once, for every id', async () => {
 		const { device, log } = fakeDevice();
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
