@@ -2,21 +2,15 @@
 // draw whose mesh lacks a vertex list that the shader reads, so without this report the mesh would
 // be missing from the picture with no word of why. Production builds leave it out.
 import { EngineErrorWithFix } from '../errors/engine-error-core';
-import {
-	VERTEX_COLOR,
-	VERTEX_MORPH,
-	VERTEX_TANGENT,
-	VERTEX_UV0,
-	VERTEX_UV1,
-} from '../generated/gpu';
+import { holdsAttribute } from './level-words';
 
-/** The option of `geometry.fromArrays` that gives each list, by its bit of the vertex format. */
+/** The option of `geometry.fromArrays` that gives each list, by its place among the vertex attributes. */
 const LISTS = [
-	[VERTEX_UV0, 'uvs'],
-	[VERTEX_UV1, 'uvs1'],
-	[VERTEX_TANGENT, 'tangents'],
-	[VERTEX_COLOR, 'colors'],
-	[VERTEX_MORPH, 'targets'],
+	[2, 'uvs'],
+	[3, 'uvs1'],
+	[4, 'tangents'],
+	[5, 'colors'],
+	[8, 'targets'],
 ] as const;
 
 /** The lists that each custom material's shader reads, and the meshes that a message named. */
@@ -41,7 +35,9 @@ export function checkListsRead(
 	const reader = readers.get(material);
 	if (!reader || reader.told.has(mesh)) return;
 	const { count, format } = layout();
-	const missing = LISTS.filter(([bit]) => reader.reads & ~format & bit).map(([, name]) => name);
+	const missing = LISTS.filter(
+		([place]) => holdsAttribute(reader.reads, place) && !holdsAttribute(format, place),
+	).map(([, name]) => name);
 	if (missing.length === 0) return;
 	reader.told.add(mesh);
 	const lists = missing.length === 1 ? 'list' : 'lists';

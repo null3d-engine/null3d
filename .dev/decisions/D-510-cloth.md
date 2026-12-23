@@ -29,8 +29,8 @@ All figures come from an M5 Max and were measured on a busy machine, with load a
 
 The solver runs 30 steps a second, so the last row is 0.8 to 0.9 ms for each frame at 60 fps, on a worker. The sketch's thread took about 0.2 ms. The sum is at the limit of the rule, and the quiet machine decides.
 
-One change holds most of that cost. It solves each thread whole, in two passes for each small step, so that the thread keeps its length.
-The set took 1.10 ms before it and 1.45 ms after it, measured in turns. One pass saves 0.17 ms, but a flag then stretches by 17% in a steady wind and by 55% in a weak one.
+One change holds most of that cost. It solves each thread whole, in two passes for each small step, to keep the thread's length.
+The set took 1.10 ms before it and 1.45 ms after it, measured in turns. One pass saves 0.17 ms. A flag then stretches by 17% in a steady wind and by 55% in a weak one, so the second pass stays.
 
 The switch was measured on a live page. The camera moved at 1.5 m/s past the distance where a piece changes from one way to the other. The figure is the mean change of the picture between two frames, from 0 to 255. The second number is the largest of the twelve frames around the switch.
 
