@@ -106,6 +106,7 @@ import {
 	type CargoRun,
 	cacheDir,
 	cacheOff,
+	cargoTargetBase,
 	hashFiles,
 	hashOf,
 	type LineSink,
@@ -677,18 +678,6 @@ export function parseOptions(args: readonly string[]): BuildOptions {
 	if (options.part && options.base !== undefined)
 		throw new Error('--part judges nothing, so it takes no --base: give --base to --judge-parts');
 	return options;
-}
-
-/**
- * Where cargo builds: this checkout's own `target` unless `override` names another folder. Two
- * checkouts never share one Rust build folder. Cargo finds the engine's crates at the same
- * workspace paths in both and judges them fresh by file times, so a shared folder lets one
- * checkout's build link the other's crates, and the content-keyed caches would then store that
- * output under this checkout's key. sccache, when installed, still compiles the dependency crates
- * once for every checkout (see cargoEnv). The value `local` names this checkout's folder too.
- */
-export function cargoTargetBase(checkout: string, override?: string): string {
-	return override && override !== 'local' ? override : join(checkout, 'target');
 }
 
 const CARGO_TARGET_BASE = cargoTargetBase(root, process.env.NULL3D_CARGO_TARGET);
