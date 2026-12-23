@@ -65,7 +65,9 @@ cloth.rope({
 });
 ```
 
-A sheet hangs from pegs along its top, and falls in folds from peg to peg. The add-on draws the pegs and the line between them. `pegs` sets their color, or `false` leaves them to the page. `pins` holds it another way: `'topEdge'` for a curtain, `'corners'` for a sail, and `'topBottom'` for a blind.
+A sheet hangs from pegs along its top, and falls in folds from peg to peg. The add-on draws the pegs and the line between them. `pegs` sets their color, or `false` leaves them to the page.
+
+`pins` holds a sheet another way. Use `'topEdge'` for a curtain, `'corners'` for a sail and `'topBottom'` for a blind.
 
 ## The look
 
@@ -139,6 +141,8 @@ The solver takes the pieces nearest the camera for their size, inside the view. 
 
 Where the frame-budget governor runs, it lowers the count of solved pieces when frames take too long.
 
+Low solves few pieces, so more of the cloth on screen is the shader's bend. The bend has the same size and speed as the solved cloth, with simpler folds. A page without shared memory still solves its near pieces on a worker.
+
 <details>
 <summary>Technical details: how a frame moves the cloth</summary>
 
@@ -157,6 +161,18 @@ Where the frame-budget governor runs, it lowers the count of solved pieces when 
 
 - A frame of cloth costs time in one job worker, and an upload of the solved meshes.
 - Each solved piece draws alone. The far pieces of one call draw together.
+- A far piece costs its vertices and no solver time. A sheet keeps as many columns far away as it has near, so that its folds do not change at the switch.
+
+| Piece | Vertices near | Vertices far |
+| --- | --- | --- |
+| Flag, 1.8 by 1.1 m | 1,215 | 187 |
+| Awning, 3 by 1.4 m | 1,241 | 511 |
+| Sheet, 1.3 by 1.2 m | 1,221 | 518 |
+| Bunting, 8 m with 22 pennants | 476 | 476 |
+
+- Five awnings, six flags and three sheets together have 17,158 vertices when the solver moves them all, and 5,231 when none of them is near.
+- The solver keeps a thread's length closely, not exactly. A light flag in a weak wind can stretch by a few percent near its top corner.
+- One piece takes at most 16 colliders.
 - A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
 - Cloth does not touch other pieces of cloth.
 - Cloth does not tear, and a page cannot drop a piece from its pins.
@@ -173,6 +189,7 @@ Where the frame-budget governor runs, it lowers the count of solved pieces when 
 - [Wind](wind.md): the field that the cloth can share.
 - [Material layers](material-layers.md): light through thin surfaces.
 - [Testing](../guides/testing.md): held frames.
+- [Washing on a rooftop](https://github.com/null3d-engine/null3d/tree/main/examples/rooftop): a demo with every kind of piece, in low sun.
 
 ## API reference
 
