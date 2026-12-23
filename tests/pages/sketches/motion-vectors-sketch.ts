@@ -24,6 +24,7 @@
 //   which the target leaves alone, stays still.
 // - tasks: a box moves 24 m/s to the right by the answers of tasks that each frame queues on the
 //   job workers, so a task still waits after the last step.
+// - one-task: the same box, whose next task waits for the answer to the last one.
 import { defineSketch, runTask, type Task } from '@null3d/engine';
 import { animateObject, createAnimationRig, skinObject } from '@null3d/engine/internal';
 import { morphMesh } from '../../../bench/scenes/morph';
@@ -186,15 +187,19 @@ export default defineSketch(({ scene, materials, geometry, textures, debug, time
 			const animator = animateObject(tube, bendRig(scene));
 			skinObject(tube, animator);
 			animator.play('bend');
-		} else if (CASE === 'tasks') {
+		} else if (CASE === 'tasks' || CASE === 'one-task') {
 			const moved = scene.createMesh({ mesh: box, material: plain, dynamic: true });
 			// The newest answer so far, which the next frame draws.
 			let shown = { now: -1, x: 0 };
+			let waits = false;
 			return {
 				onUpdate() {
 					moved.setPosition(shown.x, 0, 0);
+					if (waits) return;
+					waits = CASE === 'one-task';
 					void runTask<typeof shown>(PLACE, { now: time.now, speed: FAST }, []).then((answer) => {
 						if (answer.now > shown.now) shown = answer;
+						waits = false;
 					});
 				},
 			};

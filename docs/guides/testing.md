@@ -54,14 +54,15 @@ Motion vectors need the frame before the last one, so with them the engine draws
 
 Some effects show their result one frame late: screen-space reflections, screen-space bounce light and light probes. Tasks on the job workers can also answer after the last step. In these cases the engine draws one more frame at the held time. That frame runs none of the sketch's code, so the hold still reports the last step's frame number.
 
-With motion vectors, the engine draws no such extra frame, because it would show no motion. The frame before the held one already gives the effects what they read. Hold mode waits for the tasks before each of the two frames. Each frame then draws the answers of the tasks that the earlier frames queued, as a frame in a live page does. The tasks that the held frame queues are not in its picture.
+With motion vectors, the engine draws no such extra frame, because it would show no motion. The frame before the held one already gives the effects what they read. Hold mode waits for the tasks before each of the two frames, and before the frame ahead of them. Each of the two then draws the answers of the frame before it, one step apart. This works for a sketch that queues a task in every frame, and for one that queues its next task only when the last one has answered. The tasks that the held frame queues are not in its picture.
 
 Hold mode waits for the sketch's tasks on the job workers, and for the levels of detail that meshes made in code plan. Each of its waits for the tasks lasts up to 10 seconds, and then it warns and draws anyway. It waits up to five minutes for the plans, then stops with [E1408](../errors/E1408.md). Give a mesh `levels: false` when a test should draw it without levels.
 
 <details>
 <summary>Technical details: what hold mode waits for</summary>
 
-- Hold mode waits after the setup, before the first step. It waits again after the last step, before the extra frame. A task that never answers delays the hold twice. With motion vectors, it waits after the setup and before each of the two drawn frames, so such a task delays the hold three times.
+- Hold mode waits after the setup, before the first step. It waits again after the last step, before the extra frame. A task that never answers delays the hold twice. With motion vectors, it waits after the setup, before each of the two drawn frames and before the frame ahead of them. Such a task then delays the hold up to four times.
+- With motion vectors, a mesh made in code that first draws in the held frame draws without its levels, because no frame follows that could show them.
 - While plans are still running, the console says every 10 seconds which meshes still plan.
 - The plans hand over their levels one at a time, in the order they started, whatever order the job workers answer in. So the steps find the same scene on every run, and the levels' meshes take the same places in engine memory.
 - The extra frame draws the debug lines of the last `onUpdate` again, so the picture shows the same lines as the frame before it.

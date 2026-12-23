@@ -5977,41 +5977,51 @@ describe('the held frames that draw', () => {
 		expect([slot(Slot.HeldFrom), slot(Slot.FramesPublished)]).toEqual([3, 4]);
 	});
 
-	it('gives both frames that show the motion the answers of the tasks queued before them', async () => {
-		// Each update queues a task that answers later, so one still waits after the last step. Both
-		// drawn frames read the answer to the frame before them, as frames in a live page do.
-		const queueing = (seen: string[]) => (context: SketchContext) => {
-			let answered = 0;
-			return {
-				onUpdate: () => {
-					const { frame, drawn } = context.time;
-					seen.push(`${frame} ${drawn} ${answered}`);
-					taskStarted();
-					setTimeout(() => {
-						answered = frame;
-						taskEnded();
-					}, 0);
-				},
+	it.each([
+		['a task in every frame', false],
+		['one task at a time', true],
+	])(
+		'gives both frames that show the motion the answers of the frame before, with %s',
+		async (_, single) => {
+			// One task still waits after the last step. Both drawn frames read the answer to the frame
+			// before them, so the motion between them is one step, as in a live page.
+			const queueing = (seen: string[]) => (context: SketchContext) => {
+				let answered = 0;
+				let queued = 0;
+				return {
+					onUpdate: () => {
+						const { frame, drawn } = context.time;
+						seen.push(`${frame} ${drawn} ${answered}`);
+						if (single && queued !== answered) return;
+						queued = frame;
+						taskStarted();
+						setTimeout(() => {
+							answered = frame;
+							taskEnded();
+						}, 0);
+					},
+				};
 			};
-		};
-		const motion = { answers: { holdsFrameBefore: () => 1 } };
-		const drawnOf = ({ control: { slots } }: { control: { slots: Int32Array } }) => [
-			Atomics.load(slots, Slot.HeldFrom),
-			Atomics.load(slots, Slot.FramesPublished),
-		];
-		const held: string[] = [];
-		const hold = await start(queueing(held), undefined, { holdSeconds: 0.05, ...motion });
-		expect(held).toEqual(['1 false 0', '2 false 0', '3 true 2', '4 true 3']);
-		expect(drawnOf(hold)).toEqual([3, 4]);
+			const motion = { answers: { holdsFrameBefore: () => 1 } };
+			const drawnOf = ({ control: { slots } }: { control: { slots: Int32Array } }) => [
+				Atomics.load(slots, Slot.HeldFrom),
+				Atomics.load(slots, Slot.FramesPublished),
+			];
+			const held: string[] = [];
+			const hold = await start(queueing(held), undefined, { holdSeconds: 0.1, ...motion });
+			expect(held.slice(0, 4)).toEqual(['1 false 0', '2 false 0', '3 false 0', '4 false 0']);
+			expect(held.slice(5)).toEqual(['6 true 5', '7 true 6']);
+			expect(drawnOf(hold)).toEqual([6, 7]);
 
-		const session = await start(() => ({}), undefined, { record: true });
-		for (const at of [0, 16, 32, 48]) session.runner.step(at);
-		const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
-		const replayed: string[] = [];
-		const run = await start(queueing(replayed), undefined, { replay, ...motion });
-		expect(replayed).toEqual(held);
-		expect(drawnOf(run)).toEqual([3, 4]);
-	});
+			const session = await start(() => ({}), undefined, { record: true });
+			for (const at of [0, 16, 32, 48, 64, 80, 96]) session.runner.step(at);
+			const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
+			const replayed: string[] = [];
+			const run = await start(queueing(replayed), undefined, { replay, ...motion });
+			expect(replayed).toEqual(held);
+			expect(drawnOf(run)).toEqual([6, 7]);
+		},
+	);
 
 	it('runs no update in the settle frame after the held one, so the held update is the one drawn', async () => {
 		// The thread that draws draws a settle frame when a pass reads the frame before, but the
