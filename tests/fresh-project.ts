@@ -459,9 +459,16 @@ async function playsOffline(dist: string): Promise<void> {
 			);
 		server.stop(true);
 		const failed: string[] = [];
+		/** True once the page asks for a GPU path of its own. */
+		let forced = false;
 		// The worker's check for a newer build fails offline, as it should, and changes nothing.
 		page.context().on('requestfailed', (request) => {
-			if (!request.url().endsWith(`/${FILES_LIST}`)) failed.push(request.url());
+			if (request.url().endsWith(`/${FILES_LIST}`)) return;
+			// The early script cannot read the path that the page asks for, so it starts the other
+			// path's core from the cache, and the engine stops that download.
+			const stopped = request.failure()?.errorText === 'net::ERR_ABORTED';
+			if (forced && stopped && /\/null3d_bg-webgpu-[\w-]+\.wasm$/.test(request.url())) return;
+			failed.push(request.url());
 		});
 		await page.reload();
 		const offline = await startOf(page, 'offline', errors);
@@ -478,6 +485,7 @@ async function playsOffline(dist: string): Promise<void> {
 			console.log('  this browser has no WebGPU, so the offline start on WebGPU is not checked');
 			return;
 		}
+		forced = true;
 		await page.goto(`${server.url.href}?path=webgl2`);
 		const other = await startOf(page, 'offline on webgl2', errors);
 		if (other.start !== 'threaded' || other.tier !== 'webgl2' || failed.length > 0)

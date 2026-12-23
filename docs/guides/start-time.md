@@ -44,7 +44,7 @@ The engine's demos were timed as a production build over a simulated phone conne
 | Step | Cost when skipped | What shortens it |
 | --- | --- | --- |
 | The HTML page | 0.5 s | Three round trips on a new connection: TCP, TLS and the request. [Serve over HTTP/2](#serve-over-http2) |
-| The engine core | 2.3 s | 2.0 MB of WebAssembly with no compression. [Compress every file](#compress-every-file) makes it about 0.5 MB |
+| The engine core | 2.3 s | 2.0 MB of WebAssembly on 0.3.5 with no compression, and 1.6 MB in the next release. [Compress every file](#compress-every-file) makes that about 0.5 MB |
 | The sketch module's imports | 0.6 to 1.0 s | Three or four rounds of imports, one after another. [The import chain, asked for at once](#what-the-engine-does-while-the-core-downloads) |
 | The sketch module's top-level code | 1.2 s in one scene | Terrain built as the module loaded. [Start the first view's downloads early](#start-the-first-views-downloads-at-the-top-of-the-setup) |
 | The scene's own files | 22 s in one scene | 18 MB of models in two batches. [Draw the first frame before the large models](#draw-the-first-frame-before-the-large-models) |

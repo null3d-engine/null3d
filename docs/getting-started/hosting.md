@@ -209,7 +209,7 @@ The figures are for a pipelined page on WebGL2, the largest start. They come fro
 
 </details>
 
-The core's WebAssembly file is the start's largest file. Many servers compress only text, and send `.wasm` files as they are. Hosts that send Brotli often compress at a quicker level, so a core that arrives with `br` can still be too large. Compare the size that arrives with the size that Brotli's best level gives:
+The core's WebAssembly file is the start's largest file. A build holds four cores: one for WebGPU and one for WebGL2, each with threads and without. Each visitor downloads the one that their browser needs. Many servers compress only text, and send `.wasm` files as they are. Hosts that send Brotli often compress at a quicker level, so a core that arrives with `br` can still be too large. Compare the size that arrives with the size that Brotli's best level gives:
 
 ```sh
 bunx @null3d/cli bench start --url https://example.com/ --profile desktop
@@ -341,7 +341,7 @@ Send no `Vary: Origin` header with the build's files when they come from the pag
 
 ### Let Chrome keep the compiled core
 
-The engine core is about 2 MB of WebAssembly, and the browser compiles it as it downloads. Chrome then keeps the machine code that it compiled, beside the file in the HTTP cache. A repeat visit that takes the core from the HTTP cache reads that code and skips most of the compile. The engine loads its other `.wasm` files, such as the KTX2 transcoder, the same way. Chrome keeps the code only when the host does both of these:
+The engine core is about 1.6 MB of WebAssembly, and the browser compiles it as it downloads. Chrome then keeps the machine code that it compiled, beside the file in the HTTP cache. A repeat visit that takes the core from the HTTP cache reads that code and skips most of the compile. The engine loads its other `.wasm` files, such as the KTX2 transcoder, the same way. Chrome keeps the code only when the host does both of these:
 
 - Send each `.wasm` file with `Content-Type: application/wasm`, with nothing after it. Chrome refuses a parameter such as `; charset=utf-8`. Most hosts send this type already. To check, read the headers with `curl -I` and the address of a `.wasm` file in your build's `assets/` folder.
 - Let the HTTP cache keep the file, as the headers above do. A file served with `no-cache` keeps its code too, when the server answers the browser's check with `304 Not Modified`. A file served with `no-store` keeps nothing.
