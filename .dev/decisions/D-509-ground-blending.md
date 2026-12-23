@@ -55,11 +55,17 @@ A lamp's shadow starts a few centimeters behind its object, so a lamp's light al
 
 A shadow map holds the faces that look away from the light. With a lamp behind an object, those faces end exactly where the object meets the ground, and the bias lets a thin line of light in there. So `groundedMaterial` casts both faces by default, and the caller's own `shadowSide` wins. The faces toward the lamp then shade that line. The price is that each shadow map also fills the pixels of those faces, with the same draws and vertices. Sinking the object deeper did not remove the line.
 
+Both faces matter for the sun too. On wide ground the shadow maps turn coarse, and one texel covers much of the foot. With one face cast, the whole foot then glowed inside the object's own shadow. The sun's lookup keeps the object's face, not the shading normal that the lamps take. With the shading normal, the lit patch at the outer edge of a round foot grew several times wider, and the foot still glowed with one face cast.
+
 These limits stay:
 
 - A thin dark line can stay under a high sun. It is the last strip of the object's real shadow on the ground.
+- With `shadowSide: 'auto'`, the foot of an object with the sun behind it glows on wide ground.
 - On a coarse mesh in a low sun, a triangle that leans away from the sun can shade itself, though its smooth normals face the sun. The test page's stone shows two such triangles. A finer mesh avoids them, and so does `shadowSide: 'auto'`.
-- With a lamp behind a round object, a small bright spot can stay on the foot at the object's outer edge.
+- With a light behind a round object, a small bright spot can stay on the foot at the object's outer edge.
+- In compatibility mode, the sun can light small slivers of the shaded foot. On wide ground they cover 3.0% of the test stone's foot, and the test holds that share under 3.5%. The two other paths show none.
+- With a lamp behind the test stone, the foot is 1.27 to 1.38 times as bright as the ground beside it.
+- The place on the ground's maps comes from a 32-bit world position. At 1,000 km from the origin, the grass on the foot breaks into blocks, also in large-world mode. At 100 km it does not.
 - Contact shading darkens the ground at the foot on WebGPU and WebGL2, with and without the blend.
 - An object that casts a shadow and does not receive one keeps a bright foot on its dark side.
 
@@ -88,6 +94,7 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 | Brightness of the foot against the ground in front of it, low sun | 1.72 to 1.74 | 1.13 to 1.14 | Apple M5 Max, Chrome for Testing, all three paths |
 | Brightness of the foot against the ground beside it, from three sides, in a low sun, a high sun and under a lamp | | 0.90 to 1.38 | The same |
 | The line under a stone with a lamp behind it, against the ground beside it | | 3.23 to 3.31 with one face cast, 2.14 to 2.19 with both | The same |
+| Brightness of the foot against the ground beside it, on ground 1,024 m wide with the sun behind the stone | | 1.87 to 2.18 with one face cast, 0.51 to 0.70 with both | The same |
 | Pixels that change in the rows above every foot | | 0 | The same |
 | GPU time of the close view, WebGPU | 1.69 ms | 1.80 ms, 0.14 ms more in paired turns | The same, load 41 to 44 |
 | GPU time of the close view, WebGL2 | 3.95 ms | 4.19 ms, 0.18 ms more in paired turns | The same |
@@ -95,11 +102,11 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 
 The GPU times compare the blend with the standard material on the same shapes, at 1600 x 900 and the High preset. WebGL2 was asked for High and ran at Medium, which the engine chose. The turns were half a second each, eight for each side.
 
-How the data was produced: the first four rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
+How the data was produced: the first five rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
 
 ## Consequences
 
-- `terrain.ground()` gives a terrain's exact heights, layers and tint in the shape that `groundPicture` takes.
+- `terrain.ground()` gives a terrain's heights, layers and tint in the shape that `groundPicture` takes.
 - The picture is made once in the sketch's worker. Ground that changes needs a new picture.
 - A wide terrain takes one picture for each place that the camera visits.
 - The ground's hidden repeats and its far tile do not show on the object.

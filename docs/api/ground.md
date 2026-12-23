@@ -63,7 +63,7 @@ flowchart LR
 - Near the ground, the object reads the maps that the ground draws with. A steep side reads them from the side, so they do not stretch.
 - Along the edge, the higher texel wins. Grass blades stand out over the stone, and moss fills its cracks first.
 - At the contact, the band takes the light of the ground beside it. A steep face would otherwise catch a low sun that the ground does not, and the band would show as a bright edge. The band also takes the shade of that ground, from the sun and from lamps. So the foot lies in the object's shadow on the side that looks away from a light. The object must receive shadows for this (`receiveShadows: true`).
-- The material casts the shadow of both faces of the object. So a lamp behind the object leaves no bright line at its foot. `shadowSide: 'auto'` turns this off ([A bright line under an object](../concepts/shadows.md#a-bright-line-under-an-object)). Toward the top of the band, the light turns back to the object's own.
+- The material casts the shadow of both faces of the object. So a lamp behind the object leaves no bright line at its foot, and the sun behind it leaves the foot dark. `shadowSide: 'auto'` turns this off ([A bright line under an object](../concepts/shadows.md#a-bright-line-under-an-object)). Toward the top of the band, the light turns back to the object's own.
 - Only a narrow rim of the ground shows under a deep overhang.
 
 The picture holds no detail of its own. A blend from a baked color picture alone looks like a flat band of paint, so `groundPicture` needs the ground's tiled `maps` and throws without them.
@@ -140,7 +140,7 @@ The ground must hold still. If it changes, destroy the picture and its materials
 
 ## A material of your own
 
-The calls behind `groundedMaterial` are in the [`null3d::ground`](../shaders/library.md) module of the shader library. They take values and texels, never textures. A mossy rock may already read the ground's arrays for its own surface. Such a material adds only the picture's two textures. It then keeps two free textures and every option of its own, which gives the best result.
+The calls behind `groundedMaterial` are in the [`null3d::ground`](../shaders/library.md) module of the shader library. They take values and texels, never textures. A mossy rock may already read the ground's arrays for its own surface. Such a material adds only the picture's two textures. It then keeps two free textures and every option of its own, which gives the best result. Give it `shadowSide: 'both'` when its light turns to the ground, as `groundedMaterial` does.
 
 ```ts
 const rock = materials.shader({
@@ -193,8 +193,10 @@ The cost depends on where a pixel lies:
 - The object does not copy the terrain's hidden repeats or its `farTile`. The pattern of the grass on the stone is then not the exact continuation of the pattern on the ground. In grass, moss, soil and gravel the eye does not see this. In paving stones it would.
 - The picture holds the terrain's `variation` and `wetness` at its samples. The object's foot is as dark as the wet ground around it, but it does not shine in quite the same places.
 - Under a high sun, a thin dark line can stay where the object meets the ground.
-- With a lamp behind an object, a small bright spot can stay on a round foot's outer edge.
+- With a light behind an object, a small bright spot can stay on a round foot's outer edge.
 - On a coarse smooth-shaded mesh in a low sun, single triangles can shade themselves. Use a finer mesh, or give the material `shadowSide: 'auto'`.
+- With `shadowSide: 'auto'` on wide ground, the foot glows in the object's own shadow when the sun stands behind it. Keep the default there, or give the sun a shorter shadow `distance`.
+- The ground's maps on the object break into blocks 1,000 km from the origin, also in large-world mode. At 100 km they are clean.
 
 ## Related pages
 

@@ -6,6 +6,7 @@
 // `sun=low` rakes the ground, and `sun=45` puts the high sun at that many degrees;
 // `sun=lamp` lights the stone by a lamp alone, which `view=back` sees from the shaded side; `view=far` steps back; `view=stone` and `view=root` come close,
 // and `view=back` and `view=side` see the stone away from the sun and across its light;
+// `ground=wide` stretches the ground far past the view, so the sun's shadow maps turn coarse;
 // `edge` and `height` change the band.
 import { defineSketch, type SketchContext, type Texture } from '@null3d/engine';
 import { groundedMaterial, groundPicture } from '@null3d/engine/ground';
@@ -18,6 +19,8 @@ const LOW = switches.get('sun') === 'low';
 const LAMP = switches.get('sun') === 'lamp';
 /** The high sun's angle above the ground in degrees, where the address gives one. */
 const RISE = (Number.parseFloat(switches.get('sun') ?? '') * Math.PI) / 180;
+/** The meters of the ground each way. A wide one stretches the sun's shadow distance with it. */
+const SIZE = switches.get('ground') === 'wide' ? 1024 : 48;
 const TEXELS = 256;
 
 const hill = (x: number, z: number) =>
@@ -217,9 +220,9 @@ export default defineSketch(async (ctx) => {
 	scene.setActiveCamera(camera);
 	const maps = terrainMaps(ctx.textures, { size: 512, seed: 3, layers: ['grass', 'soil', 'rock'] });
 	const terrain = createTerrain(ctx, {
-		size: 48,
+		size: SIZE,
 		height: hill,
-		resolution: 193,
+		resolution: SIZE === 48 ? 193 : 1025,
 		layers: [{ tile: 1.6 }, { tile: 1.4 }, { tile: 3 }],
 		maps,
 		variation: { scale: 9 },
