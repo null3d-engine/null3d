@@ -3050,6 +3050,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 		modes: ALL_MODES,
+		reports: 'lacks the vertex list colors, which the shader of',
 	},
 	{
 		name: 'custom-builtins',
