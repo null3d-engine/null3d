@@ -33,4 +33,28 @@ public final class DebugAssetsTest {
     public void aMissingFilesFolderGivesNoDirectory() {
         assertNull(DebugAssets.directory(ApplicationInfo.FLAG_DEBUGGABLE, null));
     }
+
+    /** A release app saves no scene picture, whatever extra starts it. */
+    @Test
+    public void aNonDebuggableAppGetsNoCaptureFile() {
+        assertNull(DebugAssets.captureFile(0, FILES, "scene.png"));
+        assertNull(DebugAssets.captureFile(ApplicationInfo.FLAG_SYSTEM, FILES, "scene.png"));
+    }
+
+    @Test
+    public void aDebuggableAppGetsAFileInItsFolder() {
+        assertEquals(
+                "/data/data/dev.null3d.app/files/scene.png",
+                DebugAssets.captureFile(ApplicationInfo.FLAG_DEBUGGABLE, FILES, " scene.png ")
+                        .getAbsolutePath());
+    }
+
+    @Test
+    public void aCaptureNameThatLeavesTheFolderIsRefused() {
+        for (String name :
+                new String[] {null, "", "  ", ".", "..", "../scene.png", "a/b.png", "a\\b.png"}) {
+            assertNull(name, DebugAssets.captureFile(ApplicationInfo.FLAG_DEBUGGABLE, FILES, name));
+        }
+        assertNull(DebugAssets.captureFile(ApplicationInfo.FLAG_DEBUGGABLE, null, "scene.png"));
+    }
 }

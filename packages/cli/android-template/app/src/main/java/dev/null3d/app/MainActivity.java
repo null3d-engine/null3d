@@ -2,12 +2,14 @@ package dev.null3d.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
+import android.view.PixelCopy;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,6 +24,8 @@ import dev.null3d.nativehost.SceneSurfaceView;
 
 import org.json.JSONTokener;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,6 +57,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private Thread starting;
     private TextView scoreView;
     private Runnable removeMessageListener;
+    private File captureFile;
+    private boolean captureDone;
     private final Runnable startApp = this::startPending;
 
     @Override
@@ -61,6 +67,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         sceneView = new Null3dSceneView(this);
         view = sceneView.surfaceView();
+        final File external = getExternalFilesDir(null);
+        captureFile =
+                DebugAssets.captureFile(
+                        getApplicationInfo().flags,
+                        external != null ? external : getFilesDir(),
+                        getIntent().getStringExtra("null3d_capture"));
         setupNativeUi();
         view.getHolder().addCallback(this);
         setContentView(sceneView);
@@ -269,7 +281,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         try {
             final String assetDirectory =
                     DebugAssets.directory(getApplicationInfo().flags, getFilesDir());
-            created = new NativeHost(this, 0f, assetDirectory);
+            created = new NativeHost(this, captureFile != null ? 1.5f : 0f, assetDirectory);
             int width;
             int height;
             synchronized (hostLock) {
@@ -366,6 +378,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                             sketchReady = true;
                             reloading = false;
                             Log.i(TAG, "NULL3D_APP_READY");
+                            if (captureFile != null && !captureDone) {
+                                captureDone = true;
+                                captureScene();
+                            }
                             if (reloadPending) {
                                 reloadPending = false;
                                 reloadSketch();
@@ -384,6 +400,71 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                         }
                     });
         });
+    }
+
+    /** Saves the scene surface's own picture to the debug capture file, without overlays. */
+    private void captureScene() {
+        handler.postDelayed(
+                () -> {
+                    final SceneSurfaceView frame = view;
+                    final File file = captureFile;
+                    final int width = surfaceWidth;
+                    final int height = surfaceHeight;
+                    if (destroyed || frame == null || file == null || width <= 0 || height <= 0) {
+                        return;
+                    }
+                    try {
+                        final Bitmap bitmap =
+                                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                        PixelCopy.request(
+                                frame,
+                                bitmap,
+                                result -> {
+                                    if (result != PixelCopy.SUCCESS) {
+                                        bitmap.recycle();
+                                        Log.w(TAG, "NULL3D_APP_CAPTURE_FAIL PixelCopy " + result);
+                                        return;
+                                    }
+                                    final Thread writer =
+                                            new Thread(
+                                                    () -> {
+                                                        try (FileOutputStream out =
+                                                                new FileOutputStream(file)) {
+                                                            bitmap.compress(
+                                                                    Bitmap.CompressFormat.PNG,
+                                                                    100,
+                                                                    out);
+                                                            out.flush();
+                                                            Log.i(
+                                                                    TAG,
+                                                                    "NULL3D_APP_CAPTURE "
+                                                                            + file
+                                                                                    .getAbsolutePath()
+                                                                            + " "
+                                                                            + bitmap.getWidth()
+                                                                            + "x"
+                                                                            + bitmap.getHeight());
+                                                        } catch (Throwable failure) {
+                                                            Log.w(
+                                                                    TAG,
+                                                                    "NULL3D_APP_CAPTURE_FAIL "
+                                                                            + Log.getStackTraceString(
+                                                                                    failure));
+                                                        } finally {
+                                                            bitmap.recycle();
+                                                        }
+                                                    },
+                                                    "null3d-capture");
+                                    writer.start();
+                                },
+                                handler);
+                    } catch (Throwable failure) {
+                        Log.w(
+                                TAG,
+                                "NULL3D_APP_CAPTURE_FAIL " + Log.getStackTraceString(failure));
+                    }
+                },
+                1000);
     }
 
     private void reloadSketch() {

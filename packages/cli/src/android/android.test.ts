@@ -97,6 +97,11 @@ describe('add android', () => {
 		expect(activity).toContain('sceneView.addOverlayView(');
 		expect(activity).toContain('"score".equals(name)');
 		expect(activity).toContain('DebugAssets.directory(getApplicationInfo().flags, getFilesDir())');
+		expect(activity).toContain('DebugAssets.captureFile(');
+		expect(activity).toContain('"null3d_capture"');
+		expect(activity).toContain(
+			'new NativeHost(this, captureFile != null ? 1.5f : 0f, assetDirectory)',
+		);
 	});
 
 	it('writes once and leaves the developer’s edits alone', () => {

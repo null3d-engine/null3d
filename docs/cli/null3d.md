@@ -104,7 +104,7 @@ bunx @null3d/cli run android --serial emulator-5554
 | `--sketch <path>` | The sketch module, from the project folder | `src/sketch.ts` |
 | `--shader-list <file>` | The permutation word list to ship | `shader-permutations.txt`, when present |
 
-The app must be debuggable for the reload, which the debug build is. A release build reads the app's packaged assets alone. The watcher skips `android/`; after you edit the app's Gradle files, manifest or Java code, run `run android` again to rebuild and install it. Debug builds read engine switches and start options from the `null3d_options` intent extra.
+The app must be debuggable for the reload, which the debug build is. A release build reads the app's packaged assets alone. The watcher skips `android/`; after you edit the app's Gradle files, manifest or Java code, run `run android` again to rebuild and install it. Debug builds read engine switches and start options from the `null3d_options` intent extra, and a debug app accepts a `null3d_capture` extra that names a PNG file: after the sketch is ready, it saves the scene surface's own picture into its files folder and logs `NULL3D_APP_CAPTURE` with the path and size. A release app ignores both extras.
 
 ## upgrade
 

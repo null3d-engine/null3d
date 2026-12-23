@@ -67,7 +67,10 @@ developer keeps their own files outside it. The app template carries a recorded 
 only the shader builds that the scene draws with. Until A5 publishes the Android library, `build
 android` takes an AAR from `NULL3D_ANDROID_AAR`, or from the null3D checkout above the project, and
 writes it into the app's local Maven repository under the version in `app/build.gradle`. A5 replaces
-that local copy with the published library.
+that local copy with the published library. A debug app accepts a `null3d_capture` intent extra that
+names a file in its files folder: after the sketch is ready, it renders at a pixel ratio of 1.5 so
+the held frame fills the scene surface, copies the scene surface alone with PixelCopy to a PNG and
+logs `NULL3D_APP_CAPTURE`. A release app ignores the extra (`DebugAssets.captureFile`).
 
 ### 2.2 What the build does
 
@@ -84,7 +87,8 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 - merges the app's start options into the native page's search text. A debug app passes its
   `null3d_options` intent extra as the engine's URL switches (`?preset=low&hold=3`), and the native
   URL host service adds them to the page address's own search, so a held frame on the device uses
-  the same switches as a browser page;
+  the same switches as a browser page. The page address's own value stays first, so `URLSearchParams`
+  reads it ahead of a repeated start option;
 - picks each package's native module in place of its WebAssembly file;
 - stops with the name of the package or the browser API when the project uses something that the
   platform lacks.

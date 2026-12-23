@@ -155,8 +155,19 @@ describe('url host service', () => {
 				expect(nativeLocationSearch()).toBe('?preset=low&hold=3');
 				facts.locationHref = 'https://appassets.androidplatform.net/app/index.html?gpu=webgl2';
 				expect(nativeLocationSearch()).toBe('?gpu=webgl2&preset=low&hold=3');
+				// The page address's own value comes first, so its switches win over a start option.
+				facts.locationHref = 'https://appassets.androidplatform.net/app/index.html?hold=1';
+				globals.__null3dStartOptions = 'hold=3&preset=low';
+				expect(nativeLocationSearch()).toBe('?hold=1&hold=3&preset=low');
+				expect(nativeSearchParams(nativeLocationSearch()).get('hold')).toBe('1');
+				expect(nativeSearchParams(nativeLocationSearch()).get('preset')).toBe('low');
 				delete globals.__null3dStartOptions;
-				expect(nativeLocationSearch()).toBe('?gpu=webgl2');
+				expect(nativeLocationSearch()).toBe('?hold=1');
+				facts.locationHref = 'https://appassets.androidplatform.net/app/index.html';
+				globals.__null3dStartOptions = '?';
+				expect(nativeLocationSearch()).toBe('');
+				delete globals.__null3dStartOptions;
+				expect(nativeLocationSearch()).toBe('');
 			},
 		);
 		Reflect.deleteProperty(GLOBALS, '__null3dHost');
