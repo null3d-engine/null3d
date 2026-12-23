@@ -145,7 +145,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // Seen from the side, the ropes stand one behind another with no gap between them, so the
     // column's sides show white froth rather than the shade between the ropes.
     let frontal = smoothstep(0.1, 0.7, abs(facing));
-    let rope = mix(0.65, mix(0.8, mix(0.9, lumpy, frontal), white), banded);
+    let rope = mix(0.65, mix(0.8, mix(0.9, mix(0.72, 1.0, lumpy), frontal), white), banded);
 
     // Uneven white streak lines ride over the brink into the glassy tongue.
     let streaks = streak_layer(lip + warp * 2.0, crossed, vec2f(3.7, 0.6), 1.9);
@@ -161,14 +161,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
     // white reads as streaked rather than mottled.
     let streaked = streak_layer(lip * 1.6, crossed, vec2f(5.0, 1.4), 3.3);
-    // Thin strands of water run down the whole sheet. Each is a few centimeters wide and a meter or
-    // more long, and the clumps of froth break them into drops.
-    let drift = (tuft - 0.5) * 0.1;
-    let thick = streak_layer(lip + drift, crossed, vec2f(9.0, 1.6), 4.1);
-    let thin = streak_layer(lip + drift, crossed, vec2f(23.0, 3.4), 5.3);
-    let hair = streak_layer(lip + drift, crossed, vec2f(52.0, 6.0), 6.7);
-    let strands = clamp(0.5 + 1.5 * (0.42 * thick + 0.36 * thin + 0.22 * hair - 0.5) + 0.35 * (fine - 0.5), 0.0, 1.0);
-    let body = clamp(rope * mix(0.9, 1.1, froth) * mix(0.86, 1.12, streaked) * mix(0.5, 1.3, strands), 0.0, 1.0);
+    // Broken sheets of water run down the fall, a hand or two wide and a meter or more long, with a
+    // few finer strands between them. The clumps of froth tear them and wander across them, so they
+    // read as falling water rather than as combed threads.
+    let drift = (tuft - 0.5) * 0.16 + (grain - 0.5) * 0.08;
+    let thick = streak_layer(lip + drift, crossed, vec2f(7.0, 1.8), 4.1);
+    let thin = streak_layer(lip + drift, crossed, vec2f(17.0, 3.6), 5.3);
+    let hair = streak_layer(lip + drift, crossed, vec2f(43.0, 7.0), 6.7);
+    let strands = clamp(0.5 + 1.4 * (0.42 * thick + 0.34 * thin + 0.24 * hair - 0.5) + 0.5 * (froth - 0.5) + 0.3 * (fine - 0.5), 0.0, 1.0);
+    let body = clamp(rope * mix(0.7, 1.16, froth) * mix(0.92, 1.08, streaked) * mix(0.76, 1.14, strands), 0.0, 1.0);
     s.baseColor = mix(material.glass, white_color * mix(0.25, 1.15, body), foam);
     s.roughness = mix(0.06, s.roughness, foam);
     s.diffuseTransmission = s.diffuseTransmission * white;
@@ -191,13 +192,13 @@ fn surface(input: SurfaceInput) -> Surface {
     // The glassy water before the turn is a thin film over the river, so only its froth shows there;
     // it gains body as it bends down.
     let glassy = max(mix(0.12, 0.72, smoothstep(0.02, 0.35, fallen)), foam);
-    var alpha = mix(glassy, mix(0.45, 1.0, smoothstep(0.18, 0.5, strands)), white);
+    var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
-    let breakup = smoothstep(0.4, 0.9, share);
+    let breakup = smoothstep(0.55, 1.0, share);
     let long = streak_layer(lip, crossed, vec2f(2.5, 1.2), 3.7);
     let solid = core + (long - 0.5) * 0.5 + (froth - 0.5) * 0.25;
-    let threshold = mix(-0.4, 0.95, breakup);
+    let threshold = mix(-0.6, 0.8, breakup);
     alpha *= smoothstep(threshold - 0.15, threshold + 0.15, solid);
     // The outline: where the view grazes the column, the water thins to nothing, torn by the froth
     // and by lobes that ride with the water, so no edge is clean, whichever way the column is seen.
@@ -215,7 +216,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let sides = smoothstep(0.32, 0.66, across_place + (side_lobes - 0.5) * 0.35) * frontal_view;
     let breaking = sides * smoothstep(0.1, 1.2, fallen);
     let strand = value2(vec2f(input.uv.x * 2.4 + 3.0, crossed * 0.7));
-    alpha *= mix(1.0, smoothstep(0.45, 0.62, strand + (froth - 0.5) * 0.3), breaking);
+    alpha *= mix(1.0, smoothstep(0.3, 0.62, strand + (froth - 0.5) * 0.7), breaking);
     // Its outermost water thins away as it falls, so the fall draws in from the rock on both sides.
     // Lower down the water spreads into a veil, so the edge widens again.
     let edge = mix(1.05, 0.3, smoothstep(0.0, 1.4, fallen)) + 1.2 * smoothstep(1.0, 6.0, fallen)
