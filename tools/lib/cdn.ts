@@ -92,6 +92,7 @@ const CONSTANT_MARK = Buffer.from('__NULL3D_');
  * package of the workspace is missing here.
  */
 export const CDN_ADDONS: readonly string[] = [
+	'cloth',
 	'controls',
 	'geometry',
 	'grass',
