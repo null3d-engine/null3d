@@ -27,8 +27,8 @@ const SKIN_FADE = 16;
 /** The bed's colours where the fade starts, and the deep's, as linear values. */
 const BED_COLOR = [0.13, 0.12, 0.1] as const;
 const SAND_COLOR = [0.62, 0.48, 0.28] as const;
-const DEEP_COLOR = [0.03, 0.115, 0.235] as const;
-const DEEP_COLOR_HEX = '#305e85';
+const DEEP_COLOR = [0.1, 0.3, 0.46] as const;
+const DEEP_COLOR_HEX = '#5995b5';
 /** The far floor's colour on Low, whose shorter reach shows it under the horizon's haze. */
 const LOW_FLOOR_HEX = '#748c93';
 /** How far out over the water the shore's foam reaches at most, and how far back on the sand it starts, in meters. */
@@ -39,9 +39,9 @@ const FOAM_TILE = 11;
 /** How far past the camera the ocean's own surface reaches, and the segments it spends, per preset. */
 const OCEAN_DETAIL: Record<QualityPreset, { reach: number; segments: number }> = {
 	low: { reach: 6000, segments: 192 },
-	medium: { reach: 9000, segments: 256 },
-	high: { reach: 12000, segments: 384 },
-	ultra: { reach: 12000, segments: 384 },
+	medium: { reach: SEA_REACH, segments: 256 },
+	high: { reach: SEA_REACH, segments: 384 },
+	ultra: { reach: SEA_REACH, segments: 384 },
 };
 /**
  * The bay's waves: a gentle swell from the open water, heading in toward the sand, with the wind sea
@@ -486,8 +486,8 @@ export function createSea(
 			// The clear water lets the bed through; the attenuation gives the sea its own colour.
 			color: '#ffffff',
 			// Clear Mediterranean water: the shelf's bed shows through as teal, and the deep lifts to navy.
-			attenuationColor: '#175a78',
-			attenuationDistance: 10,
+			attenuationColor: '#3fa3c0',
+			attenuationDistance: 12,
 		},
 	});
 	const foam = shoreFoam(ocean);

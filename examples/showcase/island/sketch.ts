@@ -14,7 +14,7 @@
 // test that compares live frames sees the whole scene from its first frame on. A live page loads
 // the trees, the town's models and the people in a later residency group, with progressive first
 // maps: the first frame does not wait for them, and their textures upload behind the first view's.
-import { defineSketch } from '@null3d/engine';
+import { type CloudLayers, defineSketch } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import {
 	type CameraBounds,
@@ -291,6 +291,17 @@ const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.06 } as 
  */
 const SHAFTS = { intensity: 12, anisotropy: 0.6, distance: 2200 } as const;
 
+/**
+ * A fair summer sky: heaps of cumulus over the sea, with blue between them.
+ */
+const SUMMER_CLOUDS: CloudLayers = {
+	layers: [{ kind: 'cumulus', base: 1000, thickness: 500, coverage: 0.45, towers: 0.5, top: 2600 }],
+	wind: 6,
+	windDirection: 60,
+	definition: 0.65,
+	seed: 7,
+};
+
 /** The effects that the island's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts'],
@@ -324,6 +335,9 @@ function hexOf(hex: string): [number, number, number] {
 	const value = Number.parseInt(hex.slice(1), 16);
 	return [((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255];
 }
+
+/** The glow around the sun's glints on the sea, the white walls in full sun and the lamps at night. */
+const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
 
 const params = new URL(import.meta.url).searchParams;
 
@@ -385,9 +399,12 @@ export default defineSketch(
 			groundColor: AMBIENT_DAY.ground,
 			intensity: 0,
 		});
-		// Bloom, auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-		// occlusion starts on, so the scene's shadows read.
-		post.set({ ao: { radius: 0.7 } });
+		// Auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
+		// occlusion and a light bloom start on, so the shade and the bright glints both read.
+		post.set({
+			ao: { radius: 0.7 },
+			bloom: BLOOM,
+		});
 		const camera = scene.createPerspectiveCamera({
 			fov: FOV,
 			near: 0.3,
@@ -426,13 +443,21 @@ export default defineSketch(
 		// visitor gets the controls while the island is still rising.
 		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
 			heading: HEADING,
-			fogDensity: 0.000018,
+			fogDensity: 0.000045,
+			// The haze lies low over the sea and thins above the hills, so the far water fades into the
+			// sky that it meets and the crowns stay clear.
+			fogHeight: { height: 0, falloff: 0.004 },
 			// The studio's own haze would hide the island from an opening view hundreds of meters out.
 			studioFog: 0.00006,
-			backgroundFog: Number(params.get('background-fog')) || 0,
-			exposureScale: 3,
-			environmentScale: 1,
-			cloudCoverage: 0,
+			backgroundFog: Number(params.get('background-fog') ?? 1),
+			exposureScale: 5,
+			environmentScale: 1.4,
+			cloudCoverage: 0.3,
+			clouds: SUMMER_CLOUDS,
+			exposureAt: {
+				Golden: 1.8,
+				Night: 1.7,
+			},
 			haze: { Golden: 0.7 },
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
@@ -454,15 +479,15 @@ export default defineSketch(
 			start: {
 				lod: true,
 				sky: true,
-				// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
-				// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-				fog: params.get('fog') === 'on',
+				// The haze is part of the summer light, so it starts on. The HUD's Fog switch clears the air,
+				// and `?fog=off` starts the scene without it.
+				fog: params.get('fog') !== 'off',
 				shafts: shaftsOn,
 				shadows: true,
 				contact: true,
 				ao: true,
 				environment: true,
-				bloom: false,
+				bloom: true,
 				dof: false,
 				exposure: false,
 				vignette: false,
@@ -477,7 +502,7 @@ export default defineSketch(
 						post.set({ ao: on ? { radius: 0.7 } : false });
 						break;
 					case 'bloom':
-						post.set({ bloom: on ? { blend: 'add', intensity: 0.7, threshold: 1 } : false });
+						post.set({ bloom: on ? BLOOM : false });
 						break;
 				}
 			},
