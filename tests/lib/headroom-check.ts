@@ -31,6 +31,8 @@ export interface HeadroomResult {
 	ok?: boolean;
 	/** True once play marked lasting headroom in the page's stored result. */
 	headroom?: boolean;
+	/** The stored result that the page found before the engine started, or null for none. */
+	storedBefore?: { preset?: string | null; headroom?: boolean } | null;
 	stats?: { presentedFps?: number; completedFps?: number; gpuLatencyMs?: Spread };
 	mode?: {
 		calibrates?: boolean;
@@ -67,6 +69,13 @@ export function headroomProblems(
 			? []
 			: [`play at Low with clear headroom set no headroom mark: ${headroomFigures(result)}`];
 	if (check.kind === 'recalibrates') {
+		// A start with no stored result calibrates from the device's preset too, so the check needs
+		// the result at Low with the mark that the run before it kept.
+		const stored = result.storedBefore;
+		if (stored?.preset !== 'low' || stored.headroom !== true)
+			return [
+				`the start found ${stored ? `a stored result at ${stored.preset ?? 'no preset'} ${stored.headroom === true ? 'with' : 'without'} the headroom mark` : 'no stored result'}, where it needs one at Low with the mark`,
+			];
 		const { calibrates, presetCheck } = result.mode ?? {};
 		return calibrates === true && presetCheck?.from === 'low' && presetCheck.reused === false
 			? []

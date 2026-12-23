@@ -17,8 +17,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		const result = await pageResult<BuildAheadResult & { error?: string }>(page, 90_000);
 		expect(result.error).toBeUndefined();
 		test.skip(result.tier !== gpu, `this browser has no ${gpu}`);
-		// The feature took the settings of the preset that runs, and of at least one other: the
-		// calibration's lighter or heavier presets.
-		expect(result.followed).toContain(result.preset);
-		expect(result.followed.filter((preset) => preset !== result.preset)).not.toEqual([]);
+		test.skip(!result.buildsAhead, 'this WebGL2 context compiles nothing in the background');
+		// The feature took the settings of at least one preset built ahead: the calibration's
+		// lighter or heavier presets. A switch of the running preset counts for nothing here, so a
+		// calibration that switches cannot pass the test for the builds ahead.
+		expect(result.followed).not.toEqual([]);
 	});

@@ -1,6 +1,7 @@
 // Hosts one add-on feature whose setting differs on each preset, and posts the preset of each set of
-// values that the feature is given: the preset that runs, and each one whose shaders the engine
-// builds ahead.
+// values that the feature is given for a frame built ahead: a preset other than the one that runs.
+// A switch of the running preset gives the feature that preset's values through the usual change,
+// with the running preset already the new one, so it posts nothing.
 import { declareAddonNamespace, defineFeature, defineSketch, FeatureHost } from '@null3d/engine';
 import { FOLLOWED_MESSAGE } from '../../lib/build-ahead-checks';
 
@@ -25,7 +26,9 @@ export default defineSketch(({ scene, geometry, materials, page, quality, engine
 			name: 'ahead-level',
 			// A value of its own on each preset, so the feature hears each preset's settings.
 			settings: { level: { presets: [1, 2, 3, 4], values: [1, 2, 3, 4] } },
-			quality: (preset) => page.post(FOLLOWED_MESSAGE, preset),
+			quality: (preset) => {
+				if (preset !== quality.preset) page.post(FOLLOWED_MESSAGE, preset);
+			},
 		}),
 	);
 });

@@ -10,7 +10,8 @@
 // quality preset. `?governor=on` and `?governor=off` set the quality governor in a scene that leaves
 // it to the engine. `?stored-preset=low` starts from a stored calibration result at Low, under a key
 // of the page's own, and the published figures then say whether play marked lasting headroom.
-// `?stored-preset=kept` starts from the result that an earlier page stored under that key.
+// `?stored-preset=kept` starts from the result that an earlier page stored under that key. The
+// figures then also give the stored result that the page found before the engine started.
 import { createEngine, type Engine, type EngineOptions, type SecondRates } from '@null3d/engine';
 import { timedRun } from '../../../packages/cli/src/protocol.js';
 import {
@@ -241,6 +242,7 @@ export function runNull3dPage(
 		const storageKey = storedPreset === null ? undefined : `bench-stored-${sceneName}`;
 		if (storageKey !== undefined && storedPreset !== null && storedPreset !== 'kept')
 			storeResult(storageKey, storedPreset);
+		const storedBefore = storageKey === undefined ? undefined : storedResult(storageKey);
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,
@@ -333,7 +335,7 @@ export function runNull3dPage(
 				...(trace && { trace }),
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
-				...(storageKey !== undefined && { headroom: headroomMarked(storageKey) }),
+				...(storageKey !== undefined && { headroom: headroomMarked(storageKey), storedBefore }),
 				userAgent: navigator.userAgent,
 			};
 		} finally {
@@ -354,6 +356,20 @@ function storeResult(gameKey: string, preset: string): void {
 	const check = { from: preset, endedAt: preset, targetFps: 60, rounds: [round] };
 	const stored = { check, ended: true, loads: 0, since: Date.now(), starts: 0 };
 	localStorage.setItem(calibrationKey(gameKey), JSON.stringify(stored));
+}
+
+/**
+ * The stored calibration of the game `gameKey`: the preset that it ended at, and whether play marked
+ * lasting headroom in it, or null when none is stored.
+ */
+function storedResult(gameKey: string): { preset: string | null; headroom: boolean } | null {
+	try {
+		const stored = JSON.parse(localStorage.getItem(calibrationKey(gameKey)) ?? 'null');
+		if (stored === null || typeof stored !== 'object') return null;
+		return { preset: stored.check?.endedAt ?? null, headroom: stored.room === true };
+	} catch {
+		return null;
+	}
 }
 
 /** True once play marked lasting headroom in the stored calibration of the game `gameKey`. */

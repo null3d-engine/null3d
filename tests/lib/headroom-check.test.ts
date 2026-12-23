@@ -53,15 +53,35 @@ describe('the checks of runs from a stored calibration result', () => {
 		]);
 	});
 
-	it('passes only a next start that calibrates again from Low', () => {
-		const next = (calibrates: boolean, from: string, reused: boolean): HeadroomResult => ({
+	it('passes only a next start that found the marked result at Low and calibrates again from it', () => {
+		const marked = { preset: 'low', headroom: true };
+		const next = (
+			calibrates: boolean,
+			from: string,
+			reused: boolean,
+			storedBefore: HeadroomResult['storedBefore'] = marked,
+		): HeadroomResult => ({
 			ok: true,
+			storedBefore,
 			mode: { calibrates, presetCheck: { from, reused } },
 		});
 		const recalibrates = { kind: 'recalibrates' } as const;
 		expect(headroomProblems(recalibrates, next(true, 'low', false), () => undefined)).toEqual([]);
 		expect(headroomProblems(recalibrates, next(false, 'low', true), () => undefined)).toEqual([
 			'the start after a headroom mark did not calibrate again from Low: it ran the stored result, from low',
+		]);
+		// A first visit with nothing stored calibrates from Low as well, and must not pass.
+		expect(headroomProblems(recalibrates, next(true, 'low', false, null), () => undefined)).toEqual(
+			['the start found no stored result, where it needs one at Low with the mark'],
+		);
+		expect(
+			headroomProblems(
+				recalibrates,
+				next(true, 'low', false, { preset: 'low', headroom: false }),
+				() => undefined,
+			),
+		).toEqual([
+			'the start found a stored result at low without the headroom mark, where it needs one at Low with the mark',
 		]);
 	});
 });

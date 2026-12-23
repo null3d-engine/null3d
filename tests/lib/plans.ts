@@ -2790,8 +2790,8 @@ const LIGHT_SWITCHES = 'maxPixelRatio=0.5';
  * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 40 s of play,
  * and then at Medium with the governor off: the run fails when the mark and Medium's rate disagree.
  * The town at a quarter of its pixels, where Low leaves clear headroom, must set the mark, and the
- * start after it must calibrate again from Low. The capabilities page comes first, so a device
- * without core WebGPU skips that path.
+ * start after it must find that marked result stored and calibrate again from Low. The capabilities
+ * page comes first, so a device without core WebGPU skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
