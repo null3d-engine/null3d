@@ -26,7 +26,7 @@ export const SPRAY = {
  * hour's are a cool grey that leaves the land some green under the warm sun and sky.
  */
 export const MOOD_SKIES = {
-	Dusk: { sky: [0.5, 0.56, 1], ground: [0.42, 0.34, 0.46], gain: 0.52 },
+	Dusk: { sky: [0.42, 0.52, 1], ground: [0.12, 0.1, 0.14], gain: 0.46 },
 	Dawn: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
 	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 1.1 },
 } as const;
@@ -86,7 +86,7 @@ export const LANTERN_FIRE = {
 	range: 8,
 	flame: 14,
 	radius: 0.09,
-	burns: { Night: 1, Dusk: 0.22, Dawn: 0.2 },
+	burns: { Night: 1, Dusk: 1, Dawn: 0.2 },
 } as const;
 
 /** Lights a flame in each lantern, dark until a look calls for them. */

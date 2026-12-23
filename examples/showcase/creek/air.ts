@@ -43,8 +43,8 @@ const LOOK: Record<Mood, { leaves: Rgb; mist: Rgb; mistOpacity: number }> = {
 	},
 	Dawn: {
 		leaves: [0.8, 0.82, 0.9],
-		mist: [0.7, 0.72, 0.85],
-		mistOpacity: 0.2,
+		mist: [0.42, 0.36, 0.36],
+		mistOpacity: 0.12,
 	},
 	Morning: {
 		leaves: [0.95, 1, 0.9],
@@ -168,7 +168,7 @@ export async function createAir(
 				rotation: [0, Math.PI * 2],
 				size: [3, 6],
 				aspect: 0.4,
-				softness: 0.4,
+				softness: 1,
 				alphaOverLife: [0, 1, 1, 0],
 				blending: 'normal',
 			});

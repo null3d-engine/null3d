@@ -34,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -140,6 +140,13 @@ fn surface(input: SurfaceInput) -> Surface {
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - 0.45 * wet);
+    // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
+    // damp up, so it turns dark and cool and gains no shine.
+    if (material.damp > 0.0) {
+        let height = p.y + 5.0 * (value3(vec3f(p.x * 0.45, p.y * 0.1, p.z * 0.45) + 17.0) - 0.5) + 1.2 * (fine - 0.5);
+        let soaked = material.damp * (1.0 - smoothstep(material.dampTo, material.dampFrom, height));
+        s.baseColor *= mix(vec3f(1.0), vec3f(0.3, 0.34, 0.38), soaked);
+    }
     // Wet rock shines above the water alone.
     s.roughness = mix(roughness, 0.3, wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
@@ -162,6 +169,11 @@ export interface MossyRock {
 	readonly wet?: number;
 	/** How wet the streaks are where water seeps down a steep face, from 0, for none, to 1. */
 	readonly seeps?: number;
+	/**
+	 * How dark the rock turns toward its damp foot, from 0, for none, to 1, and the heights at which
+	 * it starts to and is as dark as it gets.
+	 */
+	readonly damp?: { readonly share: number; readonly from: number; readonly to: number };
 	/** How much of the moss that the colors paint grows, from 0 to 1. */
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
@@ -182,6 +194,7 @@ export const mossyRock = (
 		cracks = 0,
 		wet = 0,
 		seeps = 0,
+		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
 		tone,
@@ -201,6 +214,9 @@ export const mossyRock = (
 			ledges,
 			water: WATER,
 			seeps,
+			damp: damp.share,
+			dampFrom: damp.from,
+			dampTo: damp.to,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});

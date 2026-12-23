@@ -132,6 +132,15 @@ const UNDER_WATER = {
 } as const;
 /** The blue light that stays in the water when the air is dark, a linear color. */
 const DEEP_LIGHT = [0.02, 0.05, 0.1] as const;
+/**
+ * The stream with the sun low or just gone, when its banks shade it: the light that the water
+ * scatters, a linear color, the light that the ripples lay on the bed, and the light that the bed
+ * takes from the sky through the surface, as a factor of the scene's.
+ */
+const SHADED_WATER = {
+	Dawn: { scatter: [0, 0.05, 0.1], ripples: 0.8, bedLight: 2.6 },
+	Dusk: { scatter: [0, 0.02, 0.05], ripples: 0.5, bedLight: 2.4 },
+} as const;
 /** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
 const rippleLight = (sun: readonly number[]): number => {
 	const total = (color: readonly number[]) => color.reduce((sum, part) => sum + part, 0);
@@ -629,6 +638,8 @@ export default defineSketch(async (ctx) => {
 	const caustics: [number, number, number] = [0, 0, 0];
 	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
 	const underAir: [number, number, number] = [0, 0, 0];
+	/** The part of that light that the look sets, whatever the air's color. */
+	const deepLight: [number, number, number] = [...DEEP_LIGHT];
 	quality.onChange(() => {
 		fit();
 	});
@@ -654,9 +665,21 @@ export default defineSketch(async (ctx) => {
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
 		for (let c = 0; c < 3; c++) caustics[c] = math.lerp(a[c] as number, b[c] as number, look.share);
+		const dawn = moodShare(look, 'Dawn');
+		const dusk = moodShare(look, 'Dusk');
+		const open = 1 - dawn - dusk;
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
-		land.setRipples(rippleLight(caustics));
+		const { Dawn, Dusk } = SHADED_WATER;
+		land.setBed(
+			rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk,
+			open + Dawn.bedLight * dawn + Dusk.bedLight * dusk,
+		);
+		for (let c = 0; c < 3; c++)
+			deepLight[c] =
+				(DEEP_LIGHT[c] as number) +
+				(Dawn.scatter[c] as number) * dawn +
+				(Dusk.scatter[c] as number) * dusk;
 	};
 	const choose = (mood: Mood) => {
 		stage.set(mood);
@@ -808,7 +831,7 @@ export default defineSketch(async (ctx) => {
 			}
 			// After the camera moves, so the view under the water turns the frame the camera dips.
 			for (let c = 0; c < 3; c++)
-				underAir[c] = (stage.airColor[c] as number) + (DEEP_LIGHT[c] as number);
+				underAir[c] = (stage.airColor[c] as number) + (deepLight[c] as number);
 			underwater?.update(underAir, caustics);
 			const lens = controls.lens();
 			camera.getPosition(here);

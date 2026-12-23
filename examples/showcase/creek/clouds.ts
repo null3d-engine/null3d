@@ -342,8 +342,8 @@ fn unlit(input: SurfaceInput) -> vec4f {
         sum += select(0.0, e, close);
         count += select(0.0, 1.0, close);
     }
-    let limit = select(end, sum / count, behind > 0.0);
     let limitHit = behind > 0.0;
+    let limit = select(end, sum / count, limitHit);
     // Where the ray can first meet cloud: under the heaps' highest tops inside the disc round the
     // cliff, and under the towers' highest tops past it.
     let low = material.top + material.heap + 1.0;
