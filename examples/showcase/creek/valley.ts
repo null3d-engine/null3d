@@ -9,6 +9,7 @@
 import { type LevelView, levelAt, levelDistances } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
+import { LEAFY_ERRORS } from './fronds';
 import { gardenPlaces, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
@@ -190,22 +191,23 @@ export const GROUND_LEVELS: Record<
 			radius: 1.0241,
 		},
 	],
+	// The two that are built in code, whose shapes share a level's mean triangles.
 	fern: [
 		{
-			triangles: [416, 208, 104],
-			errors: [174.0882540411963, 518.5409492029215],
-			nodeScale: 0.00010741678180984472,
-			offset: [-0.0224, 0.3935, 0.0063],
-			radius: 1.2136,
+			triangles: [616, 352, 220],
+			errors: LEAFY_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.35, 0],
+			radius: 0.95,
 		},
 	],
 	hosta: [
 		{
-			triangles: [560, 200, 120],
-			errors: [220.7641918859763, 978.0692045581228],
-			nodeScale: 0.00007156957776993395,
-			offset: [0.0036, 0.2583, -0.0482],
-			radius: 0.8637,
+			triangles: [949, 405, 136],
+			errors: LEAFY_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.2, 0],
+			radius: 0.6,
 		},
 	],
 };
@@ -460,9 +462,9 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'fern',
-		spacing: 3.2,
-		scale: [0.5, 1.4],
-		clump: [3, 1.3],
+		spacing: 4,
+		scale: [0.45, 1.4],
+		clump: [5, 1.1],
 		tolerances: [
 			['height', 0.5, 1, 8, 9],
 			['patch', 0.3, 0.4, 0.75, 0.85],
@@ -764,7 +766,22 @@ export function placeValley(): Valley {
 				}
 			}
 	}
-	return { trees, plants };
+	return { trees, plants: plants.filter((plant) => sheltered(plant, plants, trees)) };
+}
+
+/** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
+const SHELTER = 1.2;
+
+/** True for a plant that may stand here: a fern or a hosta grows beside others, never alone. */
+function sheltered(plant: Spot, plants: readonly Spot[], trees: readonly Spot[]): boolean {
+	if (plant.kind !== 'fern' && plant.kind !== 'hosta') return true;
+	const near = ({ x, z }: { x: number; z: number }, reach: number) =>
+		Math.hypot(plant.x - x, plant.z - z) < reach + SHELTER;
+	return (
+		plants.some((other) => other !== plant && near(other, 0)) ||
+		trees.some((tree) => near(tree, SIZES[tree.kind as TreeKind].reach * tree.size * 0.5)) ||
+		rockPlaces().some((stone) => near(stone, stone.size * ROCK_REACH))
+	);
 }
 
 /**

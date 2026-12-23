@@ -778,7 +778,9 @@ const SOIL_MEAN: vec3f = vec3f(0.138, 0.1, 0.072);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
 const GRAVEL_MEAN: vec3f = vec3f(0.27, 0.25, 0.185);
 /// The dry leaves and soil between the moss.
-const SOIL_TONE: vec3f = vec3f(0.115, 0.07, 0.036);
+const SOIL_TONE: vec3f = vec3f(0.088, 0.062, 0.034);
+/// Older litter, which has turned to dark humus.
+const HUMUS_TONE: vec3f = vec3f(0.05, 0.041, 0.026);
 
 /// How many of the light net's cells cross a meter of the bed.
 const NET_CELLS: f32 = 5.0;
@@ -848,10 +850,12 @@ fn surface(input: SurfaceInput) -> Surface {
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
     // hollows between them.
     let drift = value3(p * 1.2 + 11.0) + 0.45 * fine;
-    let creep = open * smoothstep(0.5, 0.6, drift);
-    let earth = open * smoothstep(0.46, 0.36, drift);
-    // Small stones lie in patches on the rock that stays bare.
-    let pebbled = (open - creep - earth) * smoothstep(0.5, 0.62, value3(p * 1.9 + 5.0));
+    let creep = open * smoothstep(0.4, 0.56, drift);
+    // The rock shows through the earth in a few broad places, and small stones lie in patches on it.
+    let shown = (open - creep) * smoothstep(0.6, 0.74, value3(p * 0.7 + 23.0) + 0.3 * fine);
+    let gritty = (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
+    let earth = open - creep - shown - gritty;
+    let pebbled = gritty + 0.4 * shown;
     let bed = shore + pebbled;
     let stony = open - creep - earth - pebbled;
     let bare = thin + earth;
@@ -918,13 +922,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * vec3f(0.62, 0.47, 0.32);
     let stone = mix(tone * 0.5, weathered, 0.55 + 0.45 * smoothstep(0.35, 0.7, value3(p * 0.8 + 3.0)));
     let laid = mix(mix(stone, tone, shore), material.gravel * groove, raked);
+    let litter = mix(HUMUS_TONE, SOIL_TONE, smoothstep(0.3, 0.68, value3(p * 0.9 + 31.0) + 0.35 * fine));
     s.baseColor = weights.x * olive * muted
-        + weights.y * SOIL_TONE * soil.rgb / SOIL_MEAN
+        + weights.y * litter * soil.rgb / SOIL_MEAN
         + weights.z * stone * rock.rgb / ROCK_MEAN * mix(0.4, 1.0, smoothstep(0.25, 0.75, rock.a))
         + weights.w * laid * mix(vec3f(1.0), gravel.rgb / GRAVEL_MEAN, 0.7);
     s.baseColor *= 0.8 + 0.4 * value3(p * 0.45);
     // The open ground holds the damp under its litter, so it lies darker than the lawns, in patches.
-    s.baseColor *= mix(vec3f(1.0), vec3f(0.6, 0.52, 0.44) * (0.7 + 0.7 * value3(p * 1.4 + 21.0)), open);
+    s.baseColor *= mix(vec3f(1.0), vec3f(0.62, 0.6, 0.5) * (0.75 + 0.7 * value3(p * 1.4 + 21.0)), open);
 
     let d = weights.x * vec4f((mossDetail.xy - 0.5) * 1.6 + 0.5, mossDetail.z, 0.5 + 0.5 * mossDetail.w) + weights.y * vec4f(soilDetail.yx, soilDetail.zw)
         + weights.z * rockDetail + weights.w * gravelDetail;

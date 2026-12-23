@@ -1,7 +1,15 @@
 // The garden's finest cover: the sedge keeps to the banks, and the fallen leaves to the ground near
 // their maple.
 import { expect, test } from 'bun:test';
-import { laidOn, leafFall, scatterTexels, sedgeGrows } from './cover';
+import {
+	groundStones,
+	laidOn,
+	leafFall,
+	needleFall,
+	needleTexels,
+	scatterTexels,
+	sedgeGrows,
+} from './cover';
 import { onTop, streamHalf, streamZ } from './land';
 import { bare, placeValley } from './valley';
 
@@ -62,4 +70,20 @@ test('a scatter of leaves is clear at its edge, so its box never shows', () => {
 		}
 	expect(covered / (n * n)).toBeGreaterThan(0.12);
 	expect(covered / (n * n)).toBeLessThan(0.6);
+});
+
+test('every pine lies in its own dry needles, and small stones lie where plants could grow', () => {
+	const { trees } = placeValley();
+	const fallen = needleFall(trees);
+	for (const pine of trees.filter(({ kind }) => kind !== 'maple'))
+		expect(fallen.some(({ x, z }) => Math.hypot(x - pine.x, z - pine.z) < 6)).toBe(true);
+	expect(fallen.length).toBeLessThan(200);
+	const texels = needleTexels();
+	let covered = 0;
+	for (let k = 3; k < texels.length; k += 4) if ((texels[k] as number) > 0) covered++;
+	expect(covered / (texels.length / 4)).toBeGreaterThan(0.15);
+	expect(covered / (texels.length / 4)).toBeLessThan(0.7);
+	const stones = groundStones();
+	expect(stones.length).toBeGreaterThan(150);
+	for (const { x, z } of stones) expect(bare(x, z)).toBe(false);
 });

@@ -12,6 +12,7 @@ import { Noise, random, rock } from '../../lib/procedural';
 import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans } from './surfaces';
+import { createTurf } from './turf';
 
 /** How far the walls run down below the water's height, in meters: well into the cloud. */
 export const WALL_FOOT = -44;
@@ -398,7 +399,7 @@ function ringNormals(positions: Float32Array, columns: number, rows: number): Fl
  * The rocks of the rim's fringe: how far apart they stand, their size, and how far inside the rim
  * their feet stand, so each one's outer side juts out over the wall and breaks the land's clean edge.
  */
-const RIM_FRINGE = { spacing: 1.4, size: [0.18, 0.7], inset: 0.55 } as const;
+const RIM_FRINGE = { spacing: 1.4, size: [0.14, 0.5], inset: 0.75 } as const;
 /** How far past the creek's half width the rim's fringe stays, as the planting's bank keep does. */
 export const STREAM_KEEP = 1.3;
 
@@ -439,7 +440,7 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 		const size = RIM_FRINGE.size[0] + (RIM_FRINGE.size[1] - RIM_FRINGE.size[0]) * next();
 		places.push({
 			x: x * (1 - inset / reach),
-			y: y + 0.05 + (next() - 0.5) * 0.16,
+			y: y + 0.02 + (next() - 0.5) * 0.16,
 			z: z * (1 - inset / reach),
 			turn: next() * Math.PI * 2,
 			size,
@@ -457,7 +458,7 @@ function rimFringe(
 	const places = rimFringePlaces(rim);
 	if (places.length === 0) return;
 	const stone = geometry.fromArrays(
-		mossy(rock(89, 1, [1, 0.5, 0.85], 0.22), 90, 0.6, {
+		mossy(rock(89, 2, [1, 0.62, 0.85], 0.1), 90, 0.42, {
 			stone: [0.075, 0.08, 0.07],
 			moss: TEXTURED_MOSS,
 		}),
@@ -498,5 +499,6 @@ export function createCliff(
 		receiveShadows: true,
 		castShadows: true,
 	});
+	createTurf({ scene, geometry, materials }, rim, scans);
 	rimFringe({ scene, geometry, materials }, rim, scans);
 }

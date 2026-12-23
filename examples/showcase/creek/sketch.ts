@@ -34,6 +34,7 @@ import {
 	type WaterShape,
 } from '@null3d/water';
 import { createWind, type WindField } from '@null3d/wind';
+import { bounceGrid } from '../../lib/bounce-grid';
 import {
 	type CameraBounds,
 	createCinematic,
@@ -43,7 +44,7 @@ import {
 } from '../../lib/cinematic';
 import { collectCreations, withScene } from '../../lib/collected';
 import { watchCrawl } from '../../lib/crawl';
-import { EFFECT_LAYER, SUN_LAYERS } from '../../lib/layers';
+import { EFFECT_LAYER, PLANT_LAYER, SUN_LAYERS } from '../../lib/layers';
 import { reportLoading } from '../../lib/progress';
 import type { ShadowReach } from '../../lib/shadow-range';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
@@ -78,7 +79,7 @@ import {
 	SPRAY,
 	sprayLight as sprayLightOf,
 } from './lights';
-import { createCreekStage } from './look';
+import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
@@ -180,6 +181,21 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 	clearance: 0.15,
 };
 
+/**
+ * The garden's bounce light: the box of its probes, from under the rim to the statue's head, their
+ * spacing in meters, and the linear colors that a surface sends back, by how far it faces up.
+ */
+const BOUNCE = {
+	min: [-28, -8, -28],
+	max: [28, 8, 28],
+	spacing: 2,
+	samples: 128,
+	ground: [0.1, 0.085, 0.045],
+	rock: [0.12, 0.11, 0.095],
+} as const;
+/** The share of the sky that clouds cover at Midday, whose sun stands in open sky. */
+const MIDDAY_CLOUDS = 0.12;
+
 const { smoothstep } = math;
 /** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
 const SHARPEN = 0.3;
@@ -196,8 +212,8 @@ const ALWAYS_REFLECT = params.get('reflect') === 'always';
 /** The reflection target's share of the render size that the address names, for the same bisect. */
 const REFLECT_SCALE = Number(params.get('reflection-scale')) || undefined;
 /**
- * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog` and
- * `clouds`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
+ * The parts of the scene that the address leaves out, any of `plants`, `water`, `fog`, `clouds` and
+ * `bounce`, for a bisect or a measure by difference. Without fog, the mist over the water goes too,
  * as the HUD's fog switch takes it. Without clouds, their dome stays.
  */
 const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean));
@@ -318,8 +334,8 @@ const FOAM_BOX = { origin: [LIPS.west - 1, 9], size: [LIPS.east - LIPS.west + 2,
  * are its own, and its ends lie square across the creek, on the lips' straight edges, so the water
  * ends where the rim does. The shape gives the bed and the current at each point, so every part of
  * the water carries the creek's own flow, out of the pool both ways. The stones that break the
- * surface give it the foam. The reflection draws layer 0 alone, which leaves out what lies on or
- * under the water.
+ * surface give it the foam. The reflection draws layer 0 and the plants, which leaves out what lies
+ * on or under the water.
  */
 function createCreekWater(
 	ctx: SketchContext,
@@ -354,7 +370,7 @@ function createCreekWater(
 		shapes: [sheet],
 		level: WATER,
 		camera,
-		layers: 1,
+		layers: 1 | PLANT_LAYER,
 		// The creek runs smooth between its foam: the swell is a tenth of a lake's, and the fine
 		// ripples are faint, so a low view along the water shows no even lines of them.
 		waveAmplitude: 0.1,
@@ -475,7 +491,7 @@ export default defineSketch(async (ctx) => {
 		near: 0.05,
 		// Past the cloud's dome, which carries the sea of cloud to the horizon.
 		far: 2000,
-		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER,
+		layers: 1 | UNREFLECTED_LAYER | EFFECT_LAYER | PLANT_LAYER,
 		// The camera takes the route's opening pose at once, so even a frame drawn before the
 		// route's first step shows the opening view, never the origin inside the far bank.
 		position: WIDE,
@@ -665,11 +681,16 @@ export default defineSketch(async (ctx) => {
 	/** Lights the fireflies that the hour calls for. */
 	const showFireflies = () =>
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
+	/** The share of the sky that clouds cover now. */
+	let cover = STAGE.cloudCoverage;
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
 		look.share = mix.share;
+		const clouded = math.lerp(STAGE.cloudCoverage, MIDDAY_CLOUDS, moodShare(look, 'Midday'));
+		if (clouded !== cover) stage.setWeather({ cloud: clouded });
+		cover = clouded;
 		moodSkies.setLook(look);
 		clouds.setEvening(moodShare(look, 'Dusk'));
 		lanternFire.setLook(look);
@@ -803,6 +824,23 @@ export default defineSketch(async (ctx) => {
 	const closeLens = createCloseLens(ctx, target, WATER);
 	/** True once the address's gust has been sent, so one send reaches the field. */
 	let gustSent = false;
+	// The shade takes the light that the sunlit ground and rock beside it send back. The plants stay
+	// out of the bake, since a ray would meet their leaf cards as solid walls.
+	const bounce = WITHOUT.has('bounce')
+		? undefined
+		: bounceGrid(ctx, params, {
+				file: new URL('./bounce-light.json', import.meta.url),
+				box: { min: BOUNCE.min, max: BOUNCE.max },
+				spacing: BOUNCE.spacing,
+				samples: BOUNCE.samples,
+				layers: 1,
+				albedo: (_object, _instance, normal) =>
+					(normal[1] as number) > 0.55 ? BOUNCE.ground : BOUNCE.rock,
+			});
+	if (grownFirst) {
+		await bounce?.ready;
+		bounce?.update();
+	}
 	const crawl = watchCrawl(ctx, () => page.post('too-heavy', {}));
 
 	return {
@@ -824,6 +862,7 @@ export default defineSketch(async (ctx) => {
 			// The field's box follows the camera, so it steps before anything reads it.
 			wind.update();
 			plants?.update();
+			bounce?.update();
 			stage.update(dt);
 			clouds.update(stage.airColor, stage.light);
 			lightFalls();
