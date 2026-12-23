@@ -40,6 +40,7 @@ const RETRY_SECONDS = Math.round(MEMORY_RETRY_MS.reduce((sum, ms) => sum + ms, 0
 
 export interface LoadedCore {
 	build: Build;
+	path: GpuPath;
 	module: WebAssembly.Module;
 	memory?: WebAssembly.Memory;
 	/** What the shared memory is for, so that a stop can keep it for the next engine. */
@@ -211,7 +212,7 @@ export async function loadCore(
 		stopped,
 	);
 	stopped?.throwIfAborted();
-	if (!threaded) return { build, module };
+	if (!threaded) return { build, path, module };
 	if (!limits)
 		throw new EngineError(
 			'E1402',
@@ -221,6 +222,7 @@ export async function loadCore(
 	const memoryKey = { core: glue.href, maximum: maximumPages(limits, maximumMiB) };
 	return {
 		build,
+		path,
 		module,
 		memoryKey,
 		memory:

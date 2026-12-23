@@ -84,16 +84,14 @@ export interface CoreGlue extends CoreErrors {
 	/** Drops the engine, so this instance can create another; the page's own instance needs it. */
 	destroyEngine(): void;
 	/**
-	 * Drops the instance that the threaded build's glue keeps for this thread, so the browser can
-	 * free its memory, and the next start makes a new instance. The single-threaded build lacks it:
-	 * the page keeps that instance for the next engine.
+	 * Drops the instance that the glue keeps for this thread, so the browser can free its memory,
+	 * and the next start makes a new instance.
 	 */
-	releaseInstance?(): void;
+	releaseInstance(): void;
 	/**
-	 * Forgets the views of the shared memory that the threaded build's glue keeps for passing
-	 * strings and arrays, which it makes again at its next use. Without it, a view made before the
-	 * memory grew keeps the old buffer object. The single-threaded build lacks it: its memory is
-	 * not shared, and a growth empties the old views.
+	 * Forgets the views of the memory that the glue keeps for passing strings and arrays, which it
+	 * makes again at its next use. Without it, a view made before a shared memory grew keeps the
+	 * old buffer object.
 	 */
 	dropMemoryViews?(): void;
 	sceneCapacity(): number;
@@ -1944,18 +1942,28 @@ export interface StartedCore {
 	memory: WebAssembly.Memory | undefined;
 }
 
+/** The GPU path of the single-threaded instance that the glue keeps in this thread. */
+let keptPath: GpuPath | undefined;
+
 /**
  * Instantiates the core in this thread with an already compiled module. `step` hears each step as
- * it finishes: the glue loaded, then the core started.
+ * it finishes: the glue loaded, then the core started. `path` is the GPU path of a single-threaded
+ * core. The glue gives such an instance to each later engine of the page, so its memory serves
+ * them all. An engine on the other path needs the other core, so the kept instance goes first.
  */
 export async function startCore(
 	build: Build,
 	module: WebAssembly.Module,
 	memory?: WebAssembly.Memory,
 	step?: (name: string) => void,
+	path?: GpuPath,
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
+	if (build === 'single') {
+		if (keptPath !== path) glue.releaseInstance();
+		keptPath = path;
+	}
 	const exports = glue.initSync(
 		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
 	);

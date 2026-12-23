@@ -3841,7 +3841,7 @@ async function startEngine(
 			// and the browser can free the engine's memory once the page lets go of the core and of the
 			// loader's call into it.
 			clearJobTasks(jobTaskHost);
-			localCore?.releaseInstance?.();
+			if (threaded) localCore?.releaseInstance();
 			release();
 			keepCoreMemory();
 		})();
@@ -4466,7 +4466,7 @@ async function startEngine(
 			// The page starts its core before the workers get theirs. The first core in a new shared
 			// memory fills it with the core's data, and a core that starts while another fills it
 			// waits, which the page's thread must never do.
-			const coreStart = startCore(build, core.module, core.memory);
+			const coreStart = startCore(build, core.module, core.memory, undefined, core.path);
 			pageCoreStarting = true;
 			void coreStart
 				.catch(() => undefined)
@@ -4477,7 +4477,7 @@ async function startEngine(
 				// A start that ends while the page's core starts lets go of that core once it has
 				// started, or the core would keep the engine's memory.
 				void coreStart.then(
-					({ glue }) => glue.releaseInstance?.(),
+					({ glue }) => threaded && glue.releaseInstance(),
 					() => undefined,
 				);
 				throw error;

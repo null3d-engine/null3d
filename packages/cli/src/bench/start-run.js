@@ -170,8 +170,8 @@ export function readStoredLists(storage, prefix) {
 }
 
 /**
- * The GPU path and preset of a stored list's conditions, as the engine writes them: its version,
- * GPU path, fixed shader bits, preset and canvas format. Null for conditions of another shape.
+ * The GPU path and preset of a stored list's conditions, as the engine writes them: the GPU path,
+ * fixed shader bits, preset and canvas format. Null for conditions of another shape.
  *
  * @param {string | null} conditions
  * @returns {{ tier: string, preset: string } | null}

@@ -279,8 +279,6 @@ interface Variant {
 	name: (typeof CORE_BUILDS)[number];
 	rustflags: string;
 	wasmOptFeatures: string[];
-	/** True when the glue needs `releaseInstance` (`addReleaseInstance`). */
-	releasesInstance: boolean;
 	/**
 	 * True when the core's heap takes back the pages of a reused memory, from one page past the
 	 * linker's memory (`crates/null3d-wasm/src/heap.rs`), which `checkHeapStart` checks.
@@ -320,14 +318,12 @@ export const VARIANTS: Variant[] = [
 			...SHARED_MEMORY_LINK_ARGS.map((arg) => `-Clink-arg=${arg}`),
 		].join(' '),
 		wasmOptFeatures: [...COMMON_WASM_FEATURES, '--enable-threads'],
-		releasesInstance: true,
 		reclaimsHeap: true,
 	},
 	{
 		name: 'single',
 		rustflags: '-Ctarget-feature=+simd128',
 		wasmOptFeatures: COMMON_WASM_FEATURES,
-		releasesInstance: false,
 		reclaimsHeap: false,
 	},
 ];
@@ -340,7 +336,9 @@ const INSTANCE_VARIABLES = 'let wasmModule, wasmInstance, wasm;';
  * that its thread started, with views of the instance's memory, and initSync returns that instance
  * on each later call. Each threaded engine has a shared memory of its own, so a page that runs the
  * sketch calls `releaseInstance` once the engine has stopped. The browser can then free the
- * engine's memory, and the next initSync starts a new instance in the memory of the next engine.
+ * engine's memory, and the next initSync starts a new instance in the memory of the next engine. The
+ * single-threaded build keeps its instance for the next engine, and lets it go only for the core of
+ * another GPU path.
  * The glue makes its views again only when it next passes a string or an array, so a view made
  * before the shared memory grew would keep the old buffer object. `dropMemoryViews` forgets them,
  * and the thread's memory views call it at each growth.
@@ -1081,10 +1079,7 @@ async function buildVariant(
 	}
 	await Promise.all(optimized);
 	const text = sharedGlue(glues);
-	writeFileSync(
-		join(staged, 'null3d.js'),
-		stampGlue(variant.releasesInstance ? addReleaseInstance(text) : text, stamp),
-	);
+	writeFileSync(join(staged, 'null3d.js'), stampGlue(addReleaseInstance(text), stamp));
 	copyFileSync(
 		join(staged, `${CORE_PATHS[0]}.partial`, 'null3d.d.ts'),
 		join(staged, 'null3d.d.ts'),
