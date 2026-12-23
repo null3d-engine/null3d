@@ -45,6 +45,7 @@ const SWAY = {
 		stiffness: 1.7,
 		rustle: 0.0025,
 		roughness: 0.7,
+		thicken: 0.6,
 		spring: 0.4,
 		perSize: true,
 	},
@@ -63,6 +64,15 @@ const SWAY = {
 		roughness: 0.7,
 		spring: 1.1,
 		perSize: true,
+	},
+	shrubNeedles: {
+		sway: 0.018,
+		stiffness: 1.4,
+		rustle: 0.0015,
+		roughness: 0.7,
+		spring: 1.1,
+		perSize: true,
+		thicken: 0.6,
 	},
 } as const;
 
@@ -331,7 +341,13 @@ export function createPlants(
 				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0, k > 0 && 'depth'),
+					swayingPart(
+						sway,
+						part,
+						kind === 'rim-conifer' ? SWAY.shrubNeedles : SWAY.plant,
+						k > 0,
+						k > 0 && 'depth',
+					),
 				);
 			});
 			continue;

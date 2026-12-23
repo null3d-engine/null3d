@@ -5638,8 +5638,8 @@
 				"CC-BY-NC-4.0"
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek.py",
-			"fetched": "2026-11-21",
-			"changes": "Built in Blender 5.3, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunks showcase/creek-raw-pine-tall and showcase/creek-raw-pine-low (Tripo3D H3.1), whose SHA-256 the script checks; the wide and the narrow pine share the tall trunk. The script trains each tier of limbs level into a layer of needle clumps under a low dome, cuts each limb back to its last pad, drops wood that the cuts part from the trunk, keeps the trunks' own bark maps, and adds needle cards that it paints. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
+			"fetched": "2026-12-23",
+			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunks showcase/creek-raw-pine-tall and showcase/creek-raw-pine-low (Tripo3D H3.1), whose SHA-256 the script checks; the wide and the narrow pine share the tall trunk. The script trains each tier of limbs level into a layer of needle clumps under a low dome, cuts each limb back to its last pad, drops wood that the cuts part from the trunk, lays plates and cracks over the trunks' own bark maps, and adds cards that it paints with fans of separate needles, most of them upright. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
 			"dir": "sources/showcase/creek-pines",
 			"origin": {
 				"kind": "blender",
@@ -5649,8 +5649,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-pines/pines.glb",
-					"bytes": 3181224,
-					"sha256": "133e6b31f8022492cdfec831dad275270b304f10f01d94fa06b216d923bc4483"
+					"bytes": 3493172,
+					"sha256": "cdf83b315f6cb55e45bbe98a5ab6b65851f716db2d3a6a708ed82c4be79cb211"
 				}
 			]
 		},
@@ -5667,8 +5667,8 @@
 				"CC0-1.0"
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek.py",
-			"fetched": "2026-11-21",
-			"changes": "Built in Blender 5.3, with four threads, by tools/samples/blender/creek.py in the engine repository, with every texture made by the script. Each shrub is a mound of pads, each an opaque body that wears a leaf mat in windows of its own, with cut-out tufts of tiny leaves; the autumn clump is several small mounds on pale leaves, each in two tones that run into its neighbours'; the rim conifer is four drooping layers of needle sprays with golden tips, reaching further and lower on one side; the clipped shrub's leaf tips paint a yellower olive than its mat, and its cut-out tufts paint darker than the mat, so the ball does not speckle pale at a distance; the moss cushion is one low matt mound. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
+			"fetched": "2026-12-23",
+			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/creek.py in the engine repository, with every texture made by the script. Each shrub is a mound of pads, each an opaque body that wears a leaf mat in windows of its own, with cut-out tufts of tiny leaves; the autumn clump is several small mounds on pale leaves, each in two tones that run into its neighbours'; the azalea's and the clipped shrub's tufts stand out from the body at every angle, so leaves make their outline; the rim conifer is four layers of upright fans of separate olive needles; the moss cushion is one low matt mound. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
 			"dir": "sources/showcase/creek-garden-plants",
 			"origin": {
 				"kind": "blender",
@@ -5677,8 +5677,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden-plants/garden.glb",
-					"bytes": 1105116,
-					"sha256": "22f20f09f13c84f13a4f235b546311d230071133b89ac99aa2f687133e2ed98d"
+					"bytes": 1028808,
+					"sha256": "98f5eecb5964d1265c4aa5903e5eabd53ee3ea0329207c2cfc8b0904e8c0cdcd"
 				}
 			]
 		},
@@ -5695,8 +5695,8 @@
 				"CC-BY-NC-4.0"
 			],
 			"source": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/blender/creek.py",
-			"fetched": "2026-11-21",
-			"changes": "Built in Blender 5.3, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunk showcase/creek-raw-maple-trunk (Tripo3D H3.1), whose SHA-256 the script checks. The script cuts back the broken hanging limb and the low limbs that would stand bare, rounds off the limbs' blunt ends, keeps the trunk's own bark maps under a brown tint, and grows a crown of small pale palmate leaf sprays painted along every twig, in drooping tiers on small pads along the limbs, with pads set nearer the trunk and along every limb: a spray runs finer and yellower toward its outer end, so the crown fills between its layers while its inside reads darker and its rim golden. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
+			"fetched": "2026-12-23",
+			"changes": "Built in Blender 5.2, with four threads, by tools/samples/blender/creek.py in the engine repository from the raw trunk showcase/creek-raw-maple-trunk (Tripo3D H3.1), whose SHA-256 the script checks. The script cuts back the broken hanging limb and the low limbs that would stand bare, draws the limbs' blunt ends out to a point, keeps the trunk's own bark maps under a brown tint, and grows a crown of small pale palmate leaf sprays painted along every twig, in drooping tiers on small pads along the limbs, with pads set nearer the trunk and along every limb: a spray runs finer and yellower toward its outer end, so the crown fills between its layers while its inside reads darker and its rim golden. Each part carries its sway in its second texture coordinates, and each lower level its measured surface error. Optimized by the engine's asset tool (meshopt, KTX2), with the textures packed into the file, by tools/samples/blender/creek.ts.",
 			"dir": "sources/showcase/creek-maples",
 			"origin": {
 				"kind": "blender",
@@ -5706,8 +5706,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-maples/maples.glb",
-					"bytes": 2064144,
-					"sha256": "13063824fc7430445eb4fc12620c454c4188ea9be9d2eec0f4a70b3bbc4e5433"
+					"bytes": 2191220,
+					"sha256": "eed33b992dd73b0a6e19588d09d4ffe8caef7581f8065554c6dc39d26c28edf5"
 				}
 			]
 		},
