@@ -92,6 +92,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/shadows.md#filtering',
 		print: (value) => `${value} x ${value} texels`,
 	},
+	softShadowSamples: {
+		label: 'Soft shadow samples',
+		page: 'concepts/shadows.md#soft-edges-that-follow-the-distance',
+		print: (value) => (value === 0 ? 'off' : String(value)),
+	},
 	farCascadeInterval: {
 		label: 'Far cascade updates',
 		page: 'concepts/shadows.md#update-rates',

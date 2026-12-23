@@ -60,7 +60,7 @@ import {
 } from '../page/limits';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
-import { Governor, GovernorLoop } from '../quality/governor';
+import { FEWEST_SOFT_SAMPLES, Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
 	lowestTierSettings,
@@ -1017,6 +1017,9 @@ export class SketchRunner {
 	private followMovers = true;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
+	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
+	private softShadows = 0;
+	private shadowFilter = 0;
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
 	private lodShadowThreshold = 1;
@@ -1368,6 +1371,7 @@ export class SketchRunner {
 		);
 		this.scene = scene;
 		geometry.users = scene;
+		scene.needSoftSun = () => this.preloads.needSoftSun();
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -2959,6 +2963,9 @@ export class SketchRunner {
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
+		this.softShadows = settings.softShadowSamples;
+		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
+		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
 		this.cardThinning = settings.cardThinning;
@@ -3041,7 +3048,8 @@ export class SketchRunner {
 	 * settings return.
 	 */
 	private applyQualityGates(settings: QualitySettings): void {
-		this.scene.setQualityShadows(settings.castShadows);
+		// Standard depth stores the shadow maps the other way round from the shaders' depths.
+		this.scene.setQualityShadows(settings.castShadows && this.sketch.device.depth !== 'standard');
 		this.post.setQualityBloom(settings.bloom);
 	}
 
@@ -3115,7 +3123,8 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
-	 * whether far cascades follow moving casters, and the blend between cascades. Returns the
+	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
+	 * filter step holds at the fewest, and the blend between cascades. Returns the
 	 * core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
@@ -3125,6 +3134,9 @@ export class SketchRunner {
 			governor.filter,
 			governor.farInterval,
 			this.followMovers,
+			governor.filter < this.shadowFilter
+				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
+				: this.softShadows,
 		);
 	}
 

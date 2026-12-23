@@ -24,8 +24,8 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
-import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
+import { type DeviceShaderSet, NEW_WGSL_REFUSED, ShaderLoadError } from '../device-shaders';
+import { EarlyBuilds, type ListedPipelines, listsSoftSun, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
 import {
 	CLOUD_FIELD_WORD,
@@ -37,6 +37,7 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
+import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingVariantError,
 	reportMissingVariant,
@@ -549,6 +550,10 @@ export class WebGL2Backend {
 	private readonly compiling: Program[] = [];
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
+	/** The soft edges of the sun's shadow, which the shaders of lit programs take when a light asks. */
+	private readonly sunJoin: SunJoin;
+	/** True once a frame has drawn: a new program then waits for no code of the soft edges. */
+	private firstDrawn = false;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
 	private replayed = false;
 	/**
@@ -576,7 +581,10 @@ export class WebGL2Backend {
 	 * each under the key of the program it replaces once it has compiled. `relinked` is set once the
 	 * program has linked a second time after Safari's random Metal fault.
 	 */
-	private readonly swapping = new Map<string, { program: Program; relinked: boolean }>();
+	private readonly swapping = new Map<
+		string,
+		{ program: Program; relinked: boolean; refusal: string }
+	>();
 	/**
 	 * The device shaders that load another module when a pipeline needs builds with other fixed
 	 * bits. Without it, every pipeline's build must be in the shaders that the backend got.
@@ -753,6 +761,9 @@ export class WebGL2Backend {
 		this.copyTemplate = mipmapTemplate(shaders, 'copy');
 		this.scaleTemplate = mipmapTemplate(shaders, 'scale');
 		this.images = images ?? new ImageTable();
+		this.sunJoin = new SunJoin('glsl', this.images.preloads, () =>
+			Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-glsl')]),
+		);
 		this.ownsImages = !images;
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
@@ -890,7 +901,9 @@ export class WebGL2Backend {
 	 * material's shader. Pipelines whose shaders arrived are created first.
 	 */
 	get building(): boolean {
-		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
+		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
+		if (this.sunJoin.arrived()) this.swapHardEdged();
+		if (this.swapping.size > 0) this.finishSwaps();
 		if (this.parked.size > 0) this.unpark();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
@@ -918,7 +931,6 @@ export class WebGL2Backend {
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
-		const gl = this.gl;
 		for (const template of this.images.replaced.splice(0)) {
 			const shader = this.images.shaders.get(template);
 			// A template that no pipeline has used takes the new shader at its first use.
@@ -928,14 +940,44 @@ export class WebGL2Backend {
 			for (const key of this.programs.keys()) {
 				const [owner, permutation, role] = key.split(' ');
 				if (Number(owner) !== template) continue;
-				const earlier = this.swapping.get(key);
-				if (earlier) this.deleteProgram(earlier.program);
-				const program = createProgram(gl, defined, Number(permutation), role === 'mask');
-				program.background = true;
-				this.swapping.set(key, { program, relinked: false });
-				this.counts.pipelines++;
+				this.linkBehind(key, defined, Number(permutation), role === 'mask', NEW_WGSL_REFUSED);
 			}
 		}
+	}
+
+	/**
+	 * Compiles each program with hard shadow edges again once the code of the soft edges has arrived,
+	 * as `swapReplaced` does for a new shader.
+	 */
+	private swapHardEdged(): void {
+		for (const [key, held] of this.programs) {
+			const [owner, permutation, role] = key.split(' ');
+			const template = this.templates[Number(owner)];
+			if (!template || !readsSun(Number(permutation)) || !held.source) continue;
+			if (this.sunJoin.glsl(held.source) === held.source) continue;
+			this.linkBehind(key, template, Number(permutation), role === 'mask', SOFT_REFUSED);
+		}
+	}
+
+	/** Starts to compile the program that takes the place of the one at `key` once it has linked. */
+	private linkBehind(
+		key: string,
+		template: GlslTemplate,
+		permutation: number,
+		mask: boolean,
+		refusal: string,
+	): void {
+		const earlier = this.swapping.get(key);
+		if (earlier) this.deleteProgram(earlier.program);
+		const program = createProgram(this.gl, template, permutation, mask, this.sunJoin);
+		program.background = true;
+		this.swapping.set(key, { program, relinked: false, refusal });
+		this.counts.pipelines++;
+	}
+
+	/** Swaps in each program of `linkBehind` that has linked. */
+	private finishSwaps(): void {
+		const gl = this.gl;
 		for (const [key, swap] of this.swapping) {
 			const program = swap.program;
 			if (!this.compiled(program)) continue;
@@ -948,10 +990,7 @@ export class WebGL2Backend {
 			}
 			this.swapping.delete(key);
 			if (!old || !linked) {
-				if (old)
-					console.error(
-						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${linkLogs(gl, program)}`,
-					);
+				if (old) console.error(`${swap.refusal}: ${linkLogs(gl, program)}`);
 				this.deleteProgram(program);
 				continue;
 			}
@@ -967,9 +1006,11 @@ export class WebGL2Backend {
 	 * True when a render pipeline template can create a program of `permutation` now: an engine
 	 * template whose build for it is loaded, or a custom material's whose shader arrived, which it
 	 * defines at its first use, once the set of its builds that holds the build has arrived too. A
-	 * group's or a fold's shader is joined then too, once its host's file has arrived.
+	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
+	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
 	 */
 	private templateReady(template: number, permutation: number): boolean {
+		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
 		let defined = this.templates[template];
 		if (!defined) {
 			const shader = this.images.shaders.get(template);
@@ -1012,6 +1053,7 @@ export class WebGL2Backend {
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
+		if (listsSoftSun(list)) this.sunJoin.want();
 		this.early = new EarlyBuilds<never>(list, (op, operands) => {
 			const template = operands[1] as number;
 			const permutation = operands[2] as number;
@@ -1020,7 +1062,7 @@ export class WebGL2Backend {
 			const key = `${template} ${permutation}`;
 			if (this.programs.has(key)) return null;
 			const glsl = this.need(this.templates, template, 'render pipeline template');
-			const program = createProgram(this.gl, glsl, permutation);
+			const program = createProgram(this.gl, glsl, permutation, false, this.sunJoin);
 			program.early = true;
 			this.programs.set(key, program);
 			return null;
@@ -1035,7 +1077,8 @@ export class WebGL2Backend {
 	takeListing(): ListedPipelines | undefined {
 		this.early?.stop();
 		this.early = undefined;
-		return this.listing.take();
+		this.firstDrawn = true;
+		return this.listing.take(this.sunJoin.asked);
 	}
 
 	/**
@@ -1589,7 +1632,7 @@ export class WebGL2Backend {
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask);
+				program = createProgram(this.gl, glsl, permutation, mask, this.sunJoin);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.

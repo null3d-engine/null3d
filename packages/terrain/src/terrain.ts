@@ -7,9 +7,17 @@
 // The terrain has no collision: a game reads `heightAt` and `normalAt` to place what stands on it.
 // The selection that picks the blocks and the build that writes their vertices run in the add-on's
 // WebAssembly module on the engine's job workers, so a frame only asks for the work.
-import type { Mesh, MeshGeometry, SketchContext, Texture, Vec3Like } from '@null3d/engine';
+import type {
+	Material,
+	Mesh,
+	MeshGeometry,
+	SketchContext,
+	Texture,
+	Vec3Like,
+} from '@null3d/engine';
 import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
+import { edgeWall } from './edge-wall';
 import { createHeightfield, type Heightfield } from './heightfield';
 import type { TerrainMaps } from './layer-maps';
 import {
@@ -149,6 +157,16 @@ interface Block {
 	shown: boolean;
 }
 
+/** The wall under the ground's border: its object, and the mesh and material that it draws with. */
+interface Wall {
+	readonly object: Mesh;
+	readonly mesh: MeshGeometry;
+	readonly material: Material;
+}
+
+/** How far a block's skirt hangs where the caller sets no depth, in meters: four of its cells. */
+const skirtDepth = (blockSize: number, quads: number): number => (blockSize / quads) * 4;
+
 /** The ground's material: the plain splat material, or the one with full maps. */
 type GroundMaterial = SplatMaterial['material'] | MapsGround['material'];
 
@@ -286,6 +304,8 @@ export class Terrain {
 	/** The size of a leaf of the finest level, and half of the ground's width. */
 	private readonly cellSize: number;
 	private readonly halfSize: number;
+	/** The wall under the ground's border, where the ground casts shadows and needs one. */
+	private readonly wall: Wall | undefined;
 	private stamp = 0;
 	private lastCellX = Number.NaN;
 	private lastCellZ = Number.NaN;
@@ -386,6 +406,7 @@ export class Terrain {
 			this.free();
 			throw error;
 		}
+		if (this.cast) this.wall = this.hangWall(chunkQuads);
 	}
 
 	/**
@@ -479,6 +500,26 @@ export class Terrain {
 			mipmaps: true,
 			anisotropy: 8,
 		});
+	}
+
+	/**
+	 * Hangs the wall that keeps a low sun from shining in under the ground's border. It writes no
+	 * color and no depth, so only the shadow maps show it.
+	 */
+	private hangWall(quads: number): Wall | undefined {
+		const { geometry, materials, scene } = this.context;
+		// The wall starts halfway down the skirt of the finest blocks, which closes the rest.
+		const arrays = edgeWall(this.field, (this.fixedSkirt ?? skirtDepth(this.cellSize, quads)) / 2);
+		if (!arrays) return undefined;
+		// A coarser wall would part from the border that it closes, so it takes no levels. Its material
+		// draws nothing in any view, and raycasts pass through it.
+		const mesh = geometry.fromArrays({ ...arrays, computeNormals: true, levels: false });
+		const material = materials.unlit({
+			colorWrite: false,
+			depthWrite: false,
+			shadowSide: 'both',
+		});
+		return { mesh, material, object: scene.createMesh({ mesh, material, castShadows: true }) };
 	}
 
 	/** The width and depth of the ground, in meters. */
@@ -795,6 +836,7 @@ export class Terrain {
 	setVisible(visible: boolean): void {
 		this.visible = visible;
 		this.blocks.forEach(this.setBlockVisible);
+		this.wall?.object.setVisible(visible);
 	}
 
 	/** Destroys the ground: every block's object and mesh, and the material's own textures. */
@@ -804,6 +846,9 @@ export class Terrain {
 		for (let i = 0; i < this.spareCount; i++) this.endBlock(this.spares[i] as Block);
 		this.spares.length = 0;
 		this.spareCount = 0;
+		this.wall?.object.destroy();
+		this.wall?.mesh.destroy();
+		this.wall?.material.destroy();
 		this.material.destroy();
 		this.free();
 		this.drawnBlocks = 0;
@@ -867,7 +912,7 @@ export class Terrain {
 		const blockSize = tree.blockSize(level);
 		const originX = tree.blockX(level, column);
 		const originZ = tree.blockZ(level, row);
-		const skirt = this.fixedSkirt ?? (blockSize / shape.quads) * 4;
+		const skirt = this.fixedSkirt ?? skirtDepth(blockSize, shape.quads);
 		let block = this.takeBlock(level);
 		if (block) {
 			// The mesh is the level's own, so it already carries that level's sphere: a crossing

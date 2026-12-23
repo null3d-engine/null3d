@@ -54,9 +54,12 @@ function fakeContext() {
 	const tints: (readonly [number, number, number])[] = [];
 	/** The uniforms that each material was made with. */
 	const uniforms: Record<string, unknown>[] = [];
+	/** The objects that only cast shadows: the wall under the border. */
+	const walls: { visible: boolean; destroyed: boolean; casts: boolean }[] = [];
+	const wallMaterial = { destroy: () => {} };
 	/** Each write of a mapped ground's own values, which a change of preset makes. */
 	const grounds: number[][] = [];
-	/** Whether each material draws both sides of its faces. */
+	/** Whether each material draws and casts both sides of its faces. */
 	const bothSides: (boolean | undefined)[] = [];
 	/** Every texture that the ground made, with its texels, and whether it still lives. */
 	const textures: { data: Uint8Array; width: number; destroyed: boolean }[] = [];
@@ -75,9 +78,14 @@ function fakeContext() {
 	const context = {
 		textures: { fromData: texture },
 		materials: {
-			shader: (options: { uniforms: Record<string, unknown>; doubleSided?: boolean }) => {
+			unlit: () => wallMaterial,
+			shader: (options: {
+				uniforms: Record<string, unknown>;
+				doubleSided?: boolean;
+				shadowSide?: string;
+			}) => {
 				uniforms.push(options.uniforms);
-				bothSides.push(options.doubleSided);
+				bothSides.push(options.doubleSided && options.shadowSide === 'both');
 				return {
 					destroy: () => {},
 					set: (values: {
@@ -99,7 +107,14 @@ function fakeContext() {
 		geometry: {
 			// The ground writes a block's vertices into whichever mesh it holds, so the mesh's side
 			// follows the ground it now carries.
-			fromArrays: (arrays: { positions: Float32Array; targets?: Float32Array }) => {
+			fromArrays: (arrays: {
+				positions: Float32Array;
+				normals?: Float32Array;
+				computeNormals?: boolean;
+				targets?: Float32Array;
+			}) => {
+				// The engine refuses a mesh without normals.
+				if (!arrays.normals && !arrays.computeNormals) throw new Error('no normals');
 				const kept = arrays.positions.slice();
 				const mesh: FakeMesh = {
 					side: sideOf(arrays.positions),
@@ -118,7 +133,27 @@ function fakeContext() {
 			},
 		},
 		scene: {
-			createMesh: ({ mesh }: { mesh: FakeMesh & { positions?: Float32Array } }) => {
+			createMesh: ({
+				mesh,
+				material,
+				castShadows,
+			}: {
+				mesh: FakeMesh & { positions?: Float32Array };
+				material: unknown;
+				castShadows?: boolean;
+			}) => {
+				if (material === wallMaterial) {
+					const wall = { visible: true, destroyed: false, casts: castShadows === true };
+					walls.push(wall);
+					return {
+						setVisible: (visible: boolean) => {
+							wall.visible = visible;
+						},
+						destroy: () => {
+							wall.destroyed = true;
+						},
+					};
+				}
 				const block: FakeBlock = {
 					mesh,
 					visible: true,
@@ -151,6 +186,7 @@ function fakeContext() {
 	return {
 		context,
 		blocks,
+		walls,
 		selections,
 		tints,
 		uniforms,
@@ -484,10 +520,10 @@ describe('terrain block spheres', () => {
 	});
 });
 
-test('the ground draws its upper side alone, so a face that the sun lights casts no shadow on itself', () => {
+test('the ground draws and casts both of its sides, so no sun shines through it', () => {
 	const maps = { color: { depth: 4 } as Texture };
-	expect(terrain().bothSides).toEqual([false]);
-	expect(terrain({ maps }).bothSides).toEqual([false]);
+	expect(terrain().bothSides).toEqual([true]);
+	expect(terrain({ maps }).bothSides).toEqual([true]);
 });
 
 describe('the rock on steep faces', () => {
@@ -799,6 +835,38 @@ describe('a builder answer that it cannot take', () => {
 		answer.takeBuild(tooManyPositions);
 		expect(built).toBe(0);
 		expect(failure).toBeInstanceOf(RangeError);
+	});
+});
+
+describe('the wall under the border', () => {
+	/** A ground whose border climbs along x. */
+	const slope: TerrainOptions = {
+		size: 64,
+		height: (x) => x,
+		layers: [{ map: {} as Texture }],
+	};
+	const make = (options: Partial<TerrainOptions>) => {
+		const { context, walls } = fakeContext();
+		const ground = new Terrain(
+			context,
+			{ ...slope, ...options },
+			(built, listener) => new ReferenceTerrainBuilder(built, listener),
+		);
+		return { ground, walls };
+	};
+
+	test('casts shadows, and hides and ends with the ground', () => {
+		const { ground, walls } = make({});
+		expect(walls).toEqual([{ visible: true, destroyed: false, casts: true }]);
+		ground.setVisible(false);
+		expect(walls[0]?.visible).toBe(false);
+		ground.destroy();
+		expect(walls[0]?.destroyed).toBe(true);
+	});
+
+	test('is left out of a flat ground, and of one that casts no shadows', () => {
+		expect(make({ height: () => 3 }).walls).toEqual([]);
+		expect(make({ castShadows: false }).walls).toEqual([]);
 	});
 });
 

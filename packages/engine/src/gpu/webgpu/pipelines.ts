@@ -249,6 +249,7 @@ import type { CustomShader } from '../../shared/images';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
+import type { SunJoin } from '../sun-join';
 import {
 	listedWord,
 	MissingVariantError,
@@ -769,6 +770,7 @@ export class Pipelines {
 	constructor(
 		private readonly device: GPUDevice,
 		shaders: DeviceShaders,
+		private readonly sunJoin?: SunJoin,
 	) {
 		const fragment = GPUShaderStage.FRAGMENT;
 		// The frame's constants and the material table, which depth-only pipelines read too, then
@@ -2330,12 +2332,13 @@ export class Pipelines {
 			ownPrepass && t.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
 		const build =
 			ownPrepass && !cutoutPrepass ? (permutation & ~PERMUTATION_PREPASS) >>> 0 : permutation;
-		const shader = variantFor(t.shader, build, 'wgsl')?.wgsl;
-		if (!shader)
+		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
+		if (!picked)
 			throw new MissingVariantError(
 				listedWord(build),
 				`render template ${template}: ${missingVariant(build)}`,
 			);
+		const shader = this.sunJoin?.wgsl(picked) ?? picked;
 		const module = this.module(t.label, shader);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
