@@ -177,13 +177,14 @@ struct ProbeGrid {
     /// The grid's corner of least x, y and z, and 0 while the scene sets no grid,
     /// 1 for a grid of baked light and 2 for a grid with a live bounce.
     origin: vec4f,
-    /// One over the spacing between probes along each axis, 0 for an axis one probe deep, and a
-    /// spare. A shader scales the grid's coordinates by it, and divides by 1 in place of the 0.
+    /// One over the spacing between probes along each axis, 0 for an axis one probe deep. A shader
+    /// scales the grid's coordinates by it, and divides by 1 in place of the 0. The last number is
+    /// 1 for a grid whose light ends beyond its box, and 0 for one whose edge probes light on.
     inverse_spacing: vec4f,
     /// The probes along each axis, and the depth of one sub-volume along z, `nz + 2`.
     counts: vec4f,
     /// The factor of the probes' bounce, exposed, in `xyz`, and the share of the environment's
-    /// diffuse light that the grid takes over.
+    /// diffuse light that the grid takes over inside its box.
     bounce: vec4f,
     /// What each unit of a surface normal's x adds to the bounce's factor, in `xyz`, and the factor
     /// of the sky's light.
