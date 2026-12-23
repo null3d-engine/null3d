@@ -361,6 +361,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 
 - The `calibration` plan loads Creek three times on each GPU path: core WebGPU, compatibility mode and WebGL2. Each load is a cold load of the calibration page's production build, with fresh shaders and a fresh calibration, as a first visit is ([D-489](decisions/D-489-calibration-at-first-run.md)).
 - Each load reports the first-frame time, when the calibration began and ended after the first frame, and its length on its own clock. It also reports each measured preset with its rates, each switch's time and the pipelines that the switch built, the preset that it chose, and the display's rate.
+- Each load then reads the chosen preset for 5 seconds once the scene settled, with the engine's own measure. Four more loads fix Low and Medium by the address on core WebGPU and WebGL2, with the governor off and the render scale at 1. Their plain rates are what the calibration's rounds at those presets should match.
 - Run it with `bun run devices:cloud --plan calibration --only <runners>`. A device without core WebGPU needs `--allow-no-webgpu`, and its WebGPU loads skip.
 
 ## The Showroom frame-time split

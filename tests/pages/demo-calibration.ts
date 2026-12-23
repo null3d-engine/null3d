@@ -3,7 +3,10 @@
 // calibration began and ended, when it came to each preset, what each round measured, and the preset
 // that it chose. A round after a switch also gives the switch's time and the pipelines that the switch
 // built, where the engine reports them. ?demo= names the demo, and the engine's own switches, such as
-// ?gpu=, ?preset-check=first-run and ?check=fresh, reach the engine from the page's address.
+// ?gpu=, ?preset-check=first-run, ?check=fresh and ?preset=, reach the engine from the page's address.
+// ?measure= adds a plain reading of that many seconds of the preset that runs, once the scene settled
+// and any calibration ended, with the measure that the frames page takes, to set beside the rates of
+// the calibration's rounds.
 import { createEngine, type Engine, type QualityPreset } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { expectEnd, progress, run } from './lib/result';
@@ -16,6 +19,12 @@ const params = new URLSearchParams(location.search);
  * calibration waits for them.
  */
 const LIMIT_MS = 480_000;
+
+/** The seconds of the plain reading after the calibration, or 0 for none. */
+const MEASURE_SECONDS = Number(params.get('measure') ?? 0);
+
+/** How long the plain reading waits for the scene to settle before it measures anyway. */
+const SETTLE_WAIT_MS = 120_000;
 
 /** A report of the calibration's progress, with the page's time when it came. */
 interface Step {
@@ -106,6 +115,7 @@ run('demo-calibration', async () => {
 	progress(ended ? 'the calibration ended' : 'the calibration did not end in time');
 	const metrics = await engine.measure(0.1);
 	const check = engine.mode.presetCheck;
+	const plain = MEASURE_SECONDS > 0 ? await plainReading(engine, firstFrameAt) : null;
 	// Where the reports came to each preset: the calibration's switches, on its own clock.
 	const presets = steps
 		.filter((step, k) => k === 0 || step.preset !== steps[k - 1]?.preset)
@@ -137,8 +147,50 @@ run('demo-calibration', async () => {
 		gpuBytesAtStart: gpuBytesAtStart ?? null,
 		gpuBytesAtEnd: metrics.textures?.gpuBytes ?? null,
 		storage: Object.keys(localStorage),
+		plain,
 	};
 	progress(JSON.stringify(result));
 	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
 	return result;
 });
+
+/**
+ * Measures the preset that runs for the page's plain reading, once the scene settled: the same
+ * engine measure as the frames page, after a very short one that loads the figures' code.
+ */
+async function plainReading(engine: Engine, firstFrameAt: number) {
+	const settled = await Promise.race([
+		engine.settled.then(
+			() => true,
+			() => false,
+		),
+		new Promise<false>((resolve) => setTimeout(() => resolve(false), SETTLE_WAIT_MS)),
+	]);
+	const settledAtMs = Math.round(performance.now()) - firstFrameAt;
+	await engine.measure(0.05).catch(() => undefined);
+	const metrics = await engine.measure(MEASURE_SECONDS);
+	const { preset, renderScale, pixelRatio, antialias } = engine.quality;
+	return {
+		settled,
+		settledAtMs,
+		preset,
+		renderScale,
+		pixelRatio,
+		antialias,
+		seconds: metrics.seconds,
+		presentedFps: metrics.presentedFps,
+		completedFps: metrics.completedFps,
+		refreshHz: metrics.refreshHz,
+		intervalMs: metrics.intervalMs.median,
+		gpuMs: metrics.gpuMs?.median ?? null,
+		// The GPU's split of the frame where the device times passes, heaviest first.
+		gpuPassMs: (metrics.gpuPassMs ?? [])
+			.map(({ name, ms }) => ({ name, ms: ms.median }))
+			.sort((a, b) => b.ms - a.ms)
+			.slice(0, 8),
+		triangles: metrics.triangles,
+		// The budgeted textures beside every texture and target that the GPU holds.
+		textureBytes: metrics.textures?.usedBytes ?? null,
+		gpuBytes: metrics.textures?.gpuBytes ?? null,
+	};
+}

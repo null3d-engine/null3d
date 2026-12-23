@@ -2744,12 +2744,17 @@ const CALIBRATION_RUNS = 3;
 /** How long a load of the calibration plan may take: Creek's load on a weak phone included. */
 const CALIBRATION_TIMEOUT_SECONDS = 540;
 
+/** The seconds of the plain reading that each calibration page takes of the preset that runs. */
+const PLAIN_SECONDS = 5;
+
 /**
  * The calibration of Creek's first run on each GPU path, for D-489: each load is a cold load of the
  * page's production build, with fresh shaders and a fresh calibration, as a first visit is. It reports
  * the first frame, when the calibration began and ended, each switch and the preset that it chose, on
- * core WebGPU, in compatibility mode and on WebGL2. The capabilities page comes first, so a device
- * without core WebGPU skips that path.
+ * core WebGPU, in compatibility mode and on WebGL2. Each load then reads the chosen preset plainly once
+ * the scene settled. Low and Medium fixed by the address, with the governor off, give the plain rates
+ * that the calibration's rounds should match. The capabilities page comes first, so a device without
+ * core WebGPU skips that path.
  */
 export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}): PlanItem<Check>[] {
 	return [
@@ -2767,9 +2772,31 @@ export function calibrationPlan({ runs = CALIBRATION_RUNS }: PlanSettings = {}):
 							'preset-check=first-run',
 							'check=fresh',
 							'shaders=fresh',
+							`measure=${PLAIN_SECONDS}`,
 						],
 						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
 						load: { kind: 'cold', key: runnerKey(`calibration-${path}-${k + 1}`) },
+					},
+				),
+			),
+		),
+		...(['webgpu', 'webgl2'] as const).flatMap((path) =>
+			(['low', 'medium'] as const).map((preset) =>
+				pageItem(
+					`calibration-creek-fixed-${preset}-${path}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: path },
+					{
+						switches: [
+							`gpu=${path}`,
+							'demo=creek',
+							`preset=${preset}`,
+							'governor=off',
+							'render-scale=1',
+							`measure=${PLAIN_SECONDS}`,
+						],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key: runnerKey(`calibration-fixed-${preset}-${path}`) },
 					},
 				),
 			),
