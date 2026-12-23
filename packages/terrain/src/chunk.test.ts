@@ -43,8 +43,16 @@ describe('chunk shape', () => {
 		}
 		// The grid sits on the ground, and the skirt hangs below it.
 		for (let i = 0; i < side * side; i++) expect(positions[i * 3 + 1]).toBeCloseTo(2, 6);
-		for (let k = 0; k < ring; k++)
-			expect(positions[(side * side + k) * 3 + 1]).toBeCloseTo(2 - skirt, 6);
+		for (let k = 0; k < ring; k++) {
+			const [x = 0, y, z = 0] = positions.subarray((side * side + k) * 3);
+			expect(y).toBeCloseTo(2 - skirt, 6);
+			// Its lower edge stands clear of the block's own edges, where a neighbour's skirt hangs. The
+			// corners stay in place, so the walls of two blocks along one line leave no slit.
+			const fromEdge = (across: number) => Math.min(across, 16 - across);
+			const near = [fromEdge(x), fromEdge(z)].sort((a, b) => a - b);
+			if (near[1] === 0) expect(near[0]).toBe(0);
+			else expect(near[0]).toBeGreaterThan(0.005);
+		}
 	});
 
 	test('turns the grid up and the skirt out of the block, the sides that a camera can see', () => {
