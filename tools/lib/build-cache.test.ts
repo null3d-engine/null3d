@@ -23,6 +23,7 @@ import {
 	cacheOff,
 	cacheRoot,
 	cargoEnv,
+	cargoTargetBase,
 	cpuSeconds,
 	HEAVY_SLOT_ENV,
 	type HolderWatch,
@@ -183,6 +184,21 @@ describe('cargoEnv', () => {
 				CARGO_TARGET_DIR: join('/work/one', 'target'),
 			});
 		});
+	});
+});
+
+describe('cargoTargetBase', () => {
+	it('gives two checkouts two Rust build folders by default, each inside its checkout', () => {
+		// Cargo finds the engine's crates at the same workspace paths in every checkout and judges
+		// them fresh by file times, so a shared folder lets one checkout link another's crates.
+		for (const override of [undefined, '', 'local']) {
+			const one = cargoTargetBase('/work/one', override);
+			const two = cargoTargetBase('/work/two', override);
+			expect(one).toBe('/work/one/target');
+			expect(two).toBe('/work/two/target');
+		}
+		expect(cargoTargetBase(process.cwd()).startsWith(CACHE_ROOT)).toBe(false);
+		expect(cargoTargetBase('/work/one', '/elsewhere')).toBe('/elsewhere');
 	});
 });
 
