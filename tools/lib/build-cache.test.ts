@@ -592,7 +592,7 @@ describe('runCargo', () => {
 		const cargo = join(bin, 'cargo');
 		writeFileSync(
 			cargo,
-			`#!/bin/sh\nprintf '%s\\n' "$PWD" "$CARGO_TARGET_DIR" "$RUSTC_WRAPPER" "$@" > ${said}\n`,
+			`#!/bin/sh\nprintf '%s\\n' "$PWD" "$CARGO_TARGET_DIR" "$RUSTC_WRAPPER" "$@" > "${said}"\n`,
 		);
 		chmodSync(cargo, 0o755);
 		const checkout = join(folder, 'checkout');
