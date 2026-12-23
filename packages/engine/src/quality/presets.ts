@@ -204,6 +204,15 @@ export const QUALITY_SETTINGS = {
 		changes: 'live',
 		values: [0, 16, 22, 43, 71],
 	},
+	// The taps of motion blur's gather at the render size, half of them on each side of the pixel
+	// along its streak. More taps draw a long streak more smoothly. 0 draws no motion blur even when
+	// the sketch turns it on. The count lives in a uniform block, so a change makes no GPU object; a
+	// change to or from 0 adds or removes motion blur's passes (D-502).
+	motionBlurSamples: {
+		presets: [6, 10, 16, 24],
+		changes: 'live',
+		values: [0, 6, 10, 16, 24],
+	},
 	// The taps of each step of the subsurface blur, which spreads skin's light under its surface:
 	// across, then down, each over a line of taps around the pixel. High and Ultra blur; Low and
 	// Medium, where phones, tablets, WebGL2 and compatibility mode draw, are 0, which draws no skin
@@ -613,6 +622,12 @@ export interface QualitySettings {
 	 * changes during play.
 	 */
 	dofSamples: 0 | 16 | 22 | 43 | 71;
+	/**
+	 * The taps of motion blur's gather: 6, 10, 16 or 24, or 0, which draws no motion blur even when
+	 * `post.set` turns it on. More taps draw a long streak more smoothly and cost more. It changes
+	 * during play.
+	 */
+	motionBlurSamples: 0 | 6 | 10 | 16 | 24;
 	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
 	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.

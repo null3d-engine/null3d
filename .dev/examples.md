@@ -507,6 +507,7 @@ These five demos show public features that need a demo of their own: a day that 
 | time-of-day: Lighthouse point | A day passes over a lighthouse on a headland in 40 seconds. `timeOfDay(hour)` gives the sky, the sun or the moon, the fog's color and glow, the sky's intensity and the exposure. The clock runs slowly through dawn and dusk. At dusk the windows and the lamp light up, and two beams sweep the sea |
 | walk-and-fly: Temple ruins | A walk through ruined columns at golden hour, with braziers that flicker. First-person controls walk and look, a click locks the pointer, and Space switches to fly controls |
 | camera-lens: Chess endgame | A low shot across a chess board at its real size. The focus racks from a near pawn to the far king with `focusPoint`, and a dolly zoom takes the lens from 35 to 85 mm, so string lights behind the board swell into wide discs |
+| motion-blur: Chair swing at a fair | A chair swing turns at dusk. `post.set({ motionBlur })` streaks its bulbs and riders, and the lamp post and the booth in front stay sharp. A choice sets the shutter time. The blur starts off for a visitor who asks for less motion |
 | galaxy: Spiral galaxy | 120,000 stars in one points batch, 30,000 on Low, in additive light with bloom. Each ring of stars turns by its own angle, so the arms swirl |
 | morph-flowers: Tulip bed | Tulips made with `geometry.fromArrays`. One morph target opens the petals, turns their normals and changes their color from a green bud to the full color. Each tulip has a weight of its own |
 
@@ -1205,7 +1206,7 @@ The demos' groups are the owner's ruling. In the sidebar's order, they are Showc
 | --- | --- |
 | Showcase | creek, island, skyway |
 | Building scenes | generators, mesh-arrays, extra-shapes, vertex-updates, objects, layers, vegetation-wind |
-| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
+| Light, materials and effects | showroom, environment, aurora, canvas-screen, coat-and-sheen, iridescence-and-anisotropy, property-animation, translucency, subsurface, reflection-probes, shader-inputs, water, ocean, weighted-transparency, relief, multiple-views, time-of-day, decals, atmosphere, sea-of-cloud, contact-shadows, hero-shadow, camera-lens, motion-blur, wet-street, bounce-light, auto-exposure, depth-only, tone-mapped, light-shafts, gltf-model, post-effects, sprites-lines, rain, particles, security-camera, area-lights, spot-cookies |
 | Motion and interaction | character, look-at, input, walk-and-fly, morph-flowers, css3d-labels, picking, gizmos, sound, math, replay |
 | Scale | terrain, splats, galaxy, instances, forest, impostors, far-from-origin, large-world |
 | Testing and tools | hold-mode |

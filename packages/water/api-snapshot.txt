@@ -34,6 +34,7 @@ export interface FoamMapOptions {
 export interface FoamObstacle {
 	readonly r: number;
 	readonly reach?: number;
+	readonly strength?: number;
 	readonly x: number;
 	readonly z: number;
 }
@@ -118,8 +119,11 @@ export interface Underwater {
 }
 
 export interface UnderwaterOptions {
+	readonly absorption?: readonly [red: number, green: number, blue: number];
+	readonly bedCaustics?: number;
 	readonly color?: readonly [red: number, green: number, blue: number];
 	readonly density?: number;
+	readonly mirror?: number;
 	readonly ready?: number;
 	readonly release?: number;
 }
@@ -156,6 +160,7 @@ export interface WaterOptions {
 	readonly camera?: Camera;
 	readonly colorAlongView?: number;
 	readonly foam?: FoamMap;
+	readonly foamOpacity?: number;
 	readonly layers?: number;
 	readonly level?: number;
 	readonly material?: WaterMaterialOptions;
@@ -257,6 +262,7 @@ declare const shader: CompiledMaterial<{
 declare const shader: CompiledMaterial<{
 	readonly bedFromShape: 'f32';
 	readonly caustics: 'vec3f';
+	readonly foamOpacity: 'f32';
 	readonly foamOrigin: 'vec2f';
 	readonly foamSize: 'vec2f';
 	readonly junctionOrigin: 'vec2f';

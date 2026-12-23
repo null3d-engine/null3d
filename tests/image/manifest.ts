@@ -327,6 +327,52 @@ function dofTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the motion blur tests: a ball, a lamp and a turning bar behind a still post. */
+const MOTION_BLUR_SKETCH = 'tests/pages/sketches/motion-blur-sketch.ts';
+
+/**
+ * Motion blur on every tier: things that move past a still camera, a camera that turns, and long
+ * streaks of a ball that comes out from behind the still post, whose edge stays sharp. A camera cut
+ * and a small jump that `post.cut()` tells of draw the scene where nothing moves. That scene is the
+ * one without blur, except in compatibility mode, where blur moves the engine to HDR color with
+ * another edge smoothing. A device with no HDR target draws no blur: the page's switch that turns
+ * HDR off stands in for one. At half the render scale the steps draw into the corners of the same
+ * targets.
+ */
+function motionBlurTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `motion-blur-${name}`,
+		sketch: `${MOTION_BLUR_SKETCH}${query}`,
+		hold: 1,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('objects', '?blur'),
+		test('pan', '?blur&pan'),
+		test('follow', '?blur&chase=50'),
+		test('rotor', '?blur&spin=80'),
+		test('jump', '?blur&jump'),
+		test('weapon', '?blur&weapon&shutter=2&max=0.2'),
+		test('inset', '?blur&pan&inset&shutter=2&max=0.2'),
+		{ ...test('behind', '?blur&shutter=2&max=0.2'), hold: 0.97 },
+		{ ...test('cut', '?blur&cut'), reference: 'motion-blur-still' },
+		{ ...test('told-cut', '?blur&nudge'), reference: 'motion-blur-still' },
+		{ ...test('swap', '?blur&swap'), reference: 'motion-blur-still' },
+		{ ...test('still', '?blur&still'), samePicture: 'motion-blur-off' },
+		test('scale-50', '?scale=0.5&blur'),
+		{
+			...test('8-bit', '?blur'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'motion-blur-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
 /** The sketch of the automatic exposure tests: boxes and a lamp under a sun. */
 const EXPOSURE_SKETCH = 'tests/pages/sketches/exposure-sketch.ts';
 
@@ -1681,6 +1727,70 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 	},
+	// A lake and the open sea among dark hills, seen from just above the water. The waves bend the
+	// mirror by more rows than the far water covers, so a lookup that passes the horizon finds the sky
+	// past the shore and draws it as a pale band along the water's edge. Every tier must keep it dark.
+	...['', '?sea'].map(
+		(search): ImageTest => ({
+			name: search === '' ? 'water-edge' : 'water-edge-sea',
+			sketch: `tests/pages/sketches/water-edge-sketch.ts${search}`,
+			hold: 0,
+		}),
+	),
+	// Thin foam round a ball. Close up, a correct picture shows lace with clear water in its holes, and
+	// from further off an even, faint white in its place.
+	{
+		name: 'water-foam-lace',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=lace',
+		hold: 1,
+	},
+	{
+		name: 'water-foam-thin',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=thin',
+		hold: 1,
+	},
+	// Three balls whose foam has three strengths: scattered flecks, broken foam and a full ring.
+	{
+		name: 'water-foam-strength',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=strength',
+		hold: 1,
+	},
+	// Far balls seen from just above the water, each with its own color in the water under it.
+	{
+		name: 'water-ball',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=ball',
+		hold: 1,
+	},
+	// The bed and the balls in the underside of the surface, and the same without the mirror, where the
+	// surface over the water shows none of the light that lies on the bed.
+	{
+		name: 'water-mirror',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-off',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror&plain',
+		hold: 1,
+	},
+	// The mirror with the camera half in the water, and with the camera above the still level but under
+	// the crest of a wave: the bed shows in both, and never one flat color.
+	{
+		name: 'water-mirror-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-crest',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=crest',
+		hold: 4,
+	},
+	// Water that swallows red first over a bed that keeps its own light.
+	{
+		name: 'water-absorption',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=absorption',
+		hold: 1,
+	},
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy
 	// at the lip, then white ropes of streaks with ragged edges that thin into mist, with spray at the
 	// lip, mist down the fall and a plume at its foot. The sheet's material moves its streaks from
@@ -1838,6 +1948,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	...bloomTests(),
 	...dofTests(),
+	...motionBlurTests(),
 	...exposureTests(),
 	...fogVolumeTests(),
 	...effectsTests(),

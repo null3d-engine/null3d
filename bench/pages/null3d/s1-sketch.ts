@@ -33,7 +33,8 @@
 // an OffscreenCanvas with a texture and refreshes a rectangle of it every frame, for the allocation
 // sample of the browser's image data and the upload. The `dof` switch turns depth
 // of field on, focused on a point that sweeps through the swarm every frame, for the allocation
-// sample of post.set's focus point and depth of field's steps. The `exposure` switch turns automatic
+// sample of post.set's focus point and depth of field's steps. The `motionBlur` switch turns motion
+// blur on, and changes its shutter every frame. The `exposure` switch turns automatic
 // exposure on, and changes its compensation every frame, for the allocation sample of post.set's
 // automatic exposure and the meter's steps. The `fog` switch gives the scene height fog with the
 // volumetric fog on, and changes the volumetric fog's intensity every frame, for the allocation
@@ -199,6 +200,8 @@ export default defineSketch(async (context) => {
 	const focus: [number, number, number] = [0, 0, 0];
 	const lens = { dof: { aperture: 2, focusPoint: focus } };
 	const dof = switches.has('dof');
+	const streaks = { motionBlur: { shutter: 0.5 } };
+	const motionBlur = switches.has('motionBlur');
 	const eye = { autoExposure: { compensation: 0 } };
 	const exposure = switches.has('exposure');
 	const fogged = switches.has('fog');
@@ -312,6 +315,10 @@ export default defineSketch(async (context) => {
 			focus[0] = 20 * Math.sin(0.7 * t);
 			focus[2] = 20 * Math.cos(0.5 * t);
 			context.post.set(lens);
+		}
+		if (motionBlur) {
+			streaks.motionBlur.shutter = 0.5 + 0.25 * Math.sin(t);
+			context.post.set(streaks);
 		}
 		if (exposure) {
 			eye.autoExposure.compensation = 0.5 * Math.sin(t);
