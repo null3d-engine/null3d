@@ -1130,14 +1130,14 @@ export class SketchRunner {
 	/** True while the calibration's frames only build pipelines or read the display's rate. */
 	private drawsNothing = false;
 	/**
-	 * The heavier presets whose pipelines the next frames build ahead of the calibration, one frame
+	 * The other presets whose pipelines the next frames build ahead of the calibration, one frame
 	 * for each. A sketch with add-on features takes two: the first gives them the preset's settings,
 	 * so they make its passes as the frame ends, and the second records those passes.
 	 */
 	private readonly probes: { preset: QualityPreset; settings: QualitySettings }[] = [];
 	/** True when the sketch starts the calibration itself, with `calibrateOnCall`. */
 	private calibratesOnCall = false;
-	/** True once this start queued the heavier presets' builds, or found that it builds none. */
+	/** True once this start queued the other presets' builds, or found that it builds none. */
 	private prebuildQueued = false;
 	/**
 	 * True from the queue of those builds until every frame up to the last of them has its pipelines
@@ -1145,17 +1145,17 @@ export class SketchRunner {
 	 */
 	private prebuilding = false;
 	/**
-	 * True while the heavier presets get a second pass of builds ahead once the work that the sketch
+	 * True while the other presets get a second pass of builds ahead once the work that the sketch
 	 * named and the full textures have arrived: they can add materials, and so pipelines, that the
 	 * first pass did not see.
 	 */
 	private prebuildAgain = false;
 	/**
-	 * True while the core keeps the GPU objects of the sky tiers that only heavier presets draw, from
+	 * True while the core keeps the GPU objects of the sky tiers that only other presets draw, from
 	 * the builds ahead until the calibration ends, so its switch finds them made.
 	 */
 	private keepsSkyTiers = false;
-	/** The last frame that built a heavier preset's pipelines ahead. */
+	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
 	/** The calibration of this start, once the start or the sketch asked for it. */
 	private calibration: Promise<boolean> | undefined;
@@ -1922,7 +1922,7 @@ export class SketchRunner {
 		this.calibrating = true;
 		this.calibratesSettled = false;
 		// The content that the game loaded before its call can need pipelines that no build ahead saw,
-		// so a call during play builds the heavier presets ahead again, and the calibration waits.
+		// so a call during play builds the other presets ahead again, and the calibration waits.
 		if (asked && this.setUp && this.prebuildQueued && this.buildsAhead()) {
 			this.prebuildAgain = false;
 			this.queueProbes(this.sketch.quality.calibrateTo);
@@ -2123,11 +2123,12 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Queues the builds of the pipelines of the presets above the one that runs, up to the
-	 * calibration's ceiling, on a start that calibrates, once the pipelines of the preset that runs
-	 * are built. One frame for each preset records with that preset's settings, and draws nothing,
-	 * so its targets and pipelines are created. The core keeps every pipeline that it created, so
-	 * the calibration's switch to such a preset then finds its pipelines built. A scene whose
+	 * Queues the builds of the pipelines of the other presets that the calibration can try, those
+	 * below the one that runs and those above it up to the calibration's ceiling, on a start that
+	 * calibrates, once the pipelines of the preset that runs are built. One frame for each preset
+	 * records with that preset's settings, and draws nothing, so its targets and pipelines are
+	 * created. The core keeps every pipeline that it created, so the calibration's switch to such a
+	 * preset then finds its pipelines built. A scene whose
 	 * calibration waits for later work gets a second pass once that work has arrived, and a game's
 	 * own call to calibrate one more. Pipelines must build in the background: on WebGPU always, on
 	 * WebGL2 only with parallel compiles, since a program that compiles in the frame would stop the
@@ -2142,7 +2143,7 @@ export class SketchRunner {
 	}
 
 	/**
-	 * True when this start builds the heavier presets ahead: it calibrates and has found no preset,
+	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
 	 * and its pipelines build in the background.
 	 */
 	private buildsAhead(): boolean {
@@ -2160,12 +2161,17 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Queues one frame for each preset above the one that runs, up to `calibrateTo`. The core keeps
-	 * the sky tiers that those presets draw until the calibration ends.
+	 * Queues one frame for each other preset that the calibration can try: the lighter ones that a
+	 * step down tries, nearest first, then the heavier ones up to `calibrateTo`. The core keeps the
+	 * sky tiers that those presets draw until the calibration ends.
 	 */
 	private queueProbes(calibrateTo: QualityPreset | undefined): void {
 		if (calibrateTo === undefined) return;
-		for (let k = presetIndex(this.quality.preset) + 1; k <= presetIndex(calibrateTo); k++) {
+		const from = presetIndex(this.quality.preset);
+		const order: number[] = [];
+		for (let k = from - 1; k >= 0; k--) order.push(k);
+		for (let k = from + 1; k <= presetIndex(calibrateTo); k++) order.push(k);
+		for (const k of order) {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
 			const probe = { preset, settings: this.quality.stepSettings(preset) };
 			this.probes.push(probe);
@@ -2234,7 +2240,7 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Gives the core, for one frame, the settings of a heavier preset that decide which targets and
+	 * Gives the core, for one frame, the settings of another preset that decide which targets and
 	 * pipelines a frame makes, as a calibration's switch with the governor off applies them. The
 	 * render scale, the levels' thresholds and the texture settings stay as they run, so the frame
 	 * loads nothing that the scene does not load already.

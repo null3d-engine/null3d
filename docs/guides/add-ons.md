@@ -155,7 +155,7 @@ host.add(
 );
 ```
 
-A setting that adds, removes or resizes a pass makes that pass from the `quality` callback, between frames, and not only in the add-on's update. On a start that calibrates, the engine builds the heavier presets' shaders during the load. It gives each feature those presets' values, in frames that run no update.
+A setting that adds, removes or resizes a pass makes that pass from the `quality` callback, between frames, and not only in the add-on's update. On a start that calibrates, the engine builds the shaders of the presets that the calibration can try during the load, lighter and heavier. It gives each feature those presets' values, in frames that run no update.
 
 The overlay gives the feature a row of its own, such as `water  gpu not measured  reflectionEvery 2  budget 1.7 of 1.7 ms`. The row shows the feature's settings, its budget and the memory that it reports. The water add-on ([packages/water](https://github.com/null3d-engine/null3d/tree/main/packages/water)) draws its reflection every other frame on Low and Medium, so that pass costs half as much on average there. Call `host.destroy()` when the add-on stops.
 

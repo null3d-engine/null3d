@@ -167,8 +167,8 @@ export interface PresetCheckRound {
 	switchMs?: number;
 	/**
 	 * For the same round: the pipelines that the switch started to build. The engine builds the
-	 * heavier presets' pipelines while the scene loads, so it is 0 when those builds covered the
-	 * preset.
+	 * pipelines of the presets that the calibration can try while the scene loads, so it is 0 when
+	 * those builds covered the preset.
 	 */
 	pipelines?: number;
 	/**

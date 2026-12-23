@@ -453,7 +453,7 @@ export class GameBudgets {
 
 /** No change since the frame that last asked. */
 /**
- * The key of the preset that add-on features follow while the engine builds a heavier preset's
+ * The key of the preset that add-on features follow while the engine builds another preset's
  * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
  * it, and nothing draws with it: the frames that build ahead draw nothing.
  */
@@ -464,7 +464,7 @@ export const BUILD_AHEAD = Symbol('build ahead');
  * step of the calibration.
  */
 export interface BuildAhead {
-	/** The heavier preset, or undefined while the features follow the preset that runs. */
+	/** The other preset, or undefined while the features follow the preset that runs. */
 	preset: QualityPreset | undefined;
 	readonly hosts: Set<() => void>;
 }

@@ -4779,6 +4779,43 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'builds the lighter presets ahead on a start above Low, so a step down builds no shader',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			const drawing: FakeDrawing = { presentedMs: 40, completedMs: 40 };
+			// High misses, as on a desktop whose GPU cannot hold it.
+			drawing.onPreset = (preset) => {
+				const ms = preset === 'high' ? 40 : 16;
+				drawing.presentedMs = ms;
+				drawing.completedMs = ms;
+			};
+			const { context, updates, calls, stopDrawing } = await start(() => ({}), undefined, {
+				quality: { ...FIRST_RUN, preset: 'high', settings: presetSettings('high') },
+				drawing,
+				control,
+			});
+			stopDrawing();
+			expect(context.quality.preset).toBe('medium');
+			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
+				'high',
+				'high',
+				'medium',
+			]);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = calls
+				.filter((call) => call[0] === 'setMorphTargets')
+				.map((call) => call[1])
+				.filter((size, at, all) => size !== all[at - 1]);
+			// One frame for Medium and one for Low, nearest first, each back to High, then the step down.
+			expect(sizes.slice(0, 5)).toEqual(
+				(['high', 'medium', 'high', 'low', 'high'] as const).map(morph),
+			);
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
 		'builds the heavier presets ahead again once the named work arrived, before the calibration',
 		async () => {
 			const control = controlViews(createControlBuffer(false));

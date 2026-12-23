@@ -187,7 +187,7 @@ class WebGL2SceneRenderer implements Renderer {
 			device.multiDraw,
 		);
 		this.slots = new Int32Array(control);
-		// The calibration builds the heavier presets' programs ahead only where they compile in the
+		// The calibration builds the other presets' programs ahead only where they compile in the
 		// background.
 		Atomics.store(this.slots, Slot.WebglParallel, this.backend.parallelCompile ? 1 : 0);
 		this.backend.moreShaders = shaders;

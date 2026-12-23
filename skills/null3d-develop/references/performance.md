@@ -443,7 +443,7 @@ The sketch's `engine.firstFrame` resolves once the GPU has finished the first fr
 
 Both GPU paths take the pipelines that a frame after the first adds. On a device without `KHR_parallel_shader_compile`, such as Chrome on some Android phones, each new WebGL2 program holds the frame of its first draw.
 
-A check that the viewer leaves early is not lost. The check stores its rounds at each step down, and the next start begins at the lowered preset and goes on from there (`concepts/quality-presets`, "Repeat visits").
+A calibration that the player leaves gives no result, and the next start calibrates again. A page that vanished during the calibration costs one lighter start first (`concepts/quality-presets`, "After the calibration").
 
 A repeat visit builds the last visit's first-frame pipelines from the engine's stored list as soon as each shader arrives. On a Galaxy S25 that brought the island's repeat visit from 3.81 s to 1.56 s, from the setup's end to the first frame. Add `?builds=fresh` to time a first visit's builds (`guides/loading-screens`, "Repeat visits").
 
