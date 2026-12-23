@@ -131,7 +131,15 @@ The cluster pass also writes one indirect draw for each tree, in the order of th
 
 ## A frame on a full heap
 
-A frame copies its uploads into `UploadArena`, in blocks that never move. A copy larger than the ordinary 256 KiB takes the smallest free large block that holds it. When none does, the arena gives the free large blocks that are too small back to the heap, and makes a new block an eighth larger than the copy, so the same copy a little larger next frame still fits. A heap that refuses a block makes the frame stop with E1109. An arena holds only what its frames copy, and it gives large blocks back after 30 frames with no large copy. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo, and the engine's memory then failed after about 20 seconds; with the reuse it holds 113 to 153 MiB ([D-298](decisions/D-298-real-scan-splats.md)). So a first frame's copy of every mesh needs no long free stretch of the heap, and leaves no room standing afterwards.
+A frame copies its uploads into `UploadArena`, in blocks that never move. A buffer write longer than the ordinary 256 KiB block goes up in pieces, each in one ordinary block. So a mesh page or the world matrices need no long free stretch of the heap, however large they grow.
+
+After 30 frames with no long write, the arena gives back the ordinary blocks past what its quiet frames fill. A steady frame thus never touches the allocator, and a first frame's copy of every mesh leaves no room standing afterwards.
+
+A copy that is not a buffer write, such as a data texture's rows, still takes one block. A large one takes the smallest free large block that holds it. When none does, the arena frees the large blocks that are too small. Its new block is an eighth larger than the copy, so the same copy a little larger next frame still fits.
+
+A heap that refuses a block makes the frame stop with E1109. The arena gives large blocks back after 30 frames with no large copy. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo.
+
+The engine's memory then failed after about 20 seconds; with the reuse it holds 113 to 153 MiB ([D-298](decisions/D-298-real-scan-splats.md)).
 
 Most of a frame's other requests are plain pushes, which cannot report a refusal: a refusal would trap, with `unreachable` and no message. So the heap keeps room for them (`crates/null3d-wasm/src/heap.rs`):
 
