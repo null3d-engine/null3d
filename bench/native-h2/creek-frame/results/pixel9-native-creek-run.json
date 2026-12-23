@@ -1,32 +1,32 @@
 {
-	"generatedAt": "2026-12-18T10:38:48.161Z",
+	"generatedAt": "2026-12-22T16:00:24.281Z",
 	"build": "creek-pixel9-live",
 	"demo": "creek",
-	"commit": "025a479bd743561cf9fc65c66e0ba88563d258d8",
-	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+	"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
 	"apk": {
-		"path": "target/ws2/apk/creek.apk",
+		"path": "target/ws10/wide-apps/creek.apk",
 		"fileName": "creek.apk",
-		"sizeBytes": 153058556,
-		"sha256": "b28250b52f24d8135e96df34912c665275b319b5917d9a9045572e2f8f0f10ce",
-		"appUrl": "bs://cccf02d050fa751f1616c681f9b334d48fd53ae4",
-		"customId": "creek-pixel9-live-b28250b5",
-		"uploadedAt": "2026-12-18T10:37:33.322Z"
+		"sizeBytes": 121407605,
+		"sha256": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+		"appUrl": "bs://866f413a4ecd79e6d4c914db25031779a1417cba",
+		"customId": "creek-pixel9-live-e65495ae",
+		"uploadedAt": "2026-12-22T15:59:24.726Z"
 	},
 	"device": {
 		"key": "pixel9",
 		"device": "Google Pixel 9",
 		"os": "Android 17.0"
 	},
-	"sessionId": "bf7ec28e0f78bf7b52c8c3394bde6424b83dbf1c",
-	"session": "https://app-automate.browserstack.com/builds/3f29728b29b3ad7a55f787193906686bc8a89643/sessions/bf7ec28e0f78bf7b52c8c3394bde6424b83dbf1c",
+	"sessionId": "9357c5fb748f78e12585f5ec03930323714b42c6",
+	"session": "https://app-automate.browserstack.com/builds/3f29728b29b3ad7a55f787193906686bc8a89643/sessions/9357c5fb748f78e12585f5ec03930323714b42c6",
 	"intentArguments": "--ez capture true",
 	"method": "PixelCopy SurfaceView latest queued 960x540 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
 	"native": {
-		"picture": "bench/native-h2/creek-frame/results/pixel9-native-creek.png",
-		"pngSha256": "1a9a5029823c88fef3f36138163c75abe8c446d88896277f68934e64ea85c5c9",
-		"rgbaSha256": "89850bac281c6cb9f2ed68a631e6a35021ab60d115ce91abd6bf409613684e58",
-		"colors": 81250,
+		"picture": "bench/native-h2/creek-frame/results/pixel9-native-creek-34c4e1d92.png",
+		"pngSha256": "f36853f4a7b6d3854399144752aad56e8d4977b7b711fe57c731bd3449fd153d",
+		"rgbaSha256": "c20d440e6a4af5425072e10b2b586431ee7640c70f72d46ef252d52dd71a8845",
+		"colors": 80289,
 		"holdFrame": 61,
 		"holdTime": 1,
 		"tier": "webgpu",
@@ -63,6 +63,7 @@
 			"preset": "low",
 			"presetCheck": null,
 			"crashedStarts": 0,
+			"webgpuRefusal": null,
 			"memoryMaximumMiB": null,
 			"renderFallback": null,
 			"keepTextureCopies": true
@@ -145,14 +146,14 @@
 		"method": "PixelCopy SurfaceView",
 		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
 		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/creek-live.png",
-		"log": "bench/native-h2/creek-frame/results/pixel9-native-creek-log.txt"
+		"log": "target/ws10/refs/pixel9-native-creek-log.txt"
 	},
 	"reference": {
-		"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png",
-		"pngSha256": "4e2d08690ea294347b1b4c5e7b21884ce4e759617d01f78d573bb213882c2149",
-		"json": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-live.png.json",
-		"commit": "40773d9605212af7fe8d66d03e8d11624965f137",
-		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"picture": "target/ws10/refs/reference-chrome-pixel9-live.png",
+		"pngSha256": "e32706733c85e01c603251b3a30806ce5b29d6f214c3bcce18afe3519fa60024",
+		"json": "target/ws10/refs/reference-chrome-pixel9-live.png.json",
+		"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+		"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
 		"query": "demo=creek&ui=off&preset=low&hold=1&gpu=webgpu&threads=off&render=main&stats=off&bench&display-check=off&preset-check=off",
 		"hold": 1,
 		"held": {
@@ -175,33 +176,39 @@
 				"mean": 0,
 				"max": 0
 			},
+			"basis": "saved evidence",
 			"savedEvidence": {
 				"method": "saved evidence: cross-GPU read-back delta check on the record pair",
 				"pair": {
 					"screen": {
-						"path": "target/native-h2/creek-frame/low/reference.png",
-						"sha256": "de1a620cfeee3625f058b4409b49ec497b2d39285c2b8ad26e8d5deef06699d5",
-						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+						"path": "../../ws10/refs/creek-record/reference.png",
+						"sha256": "ea3782e0fe53e06dfc89b9a1de5e27393b56548f0082f60fbb626cc0b00f3a06",
+						"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca"
 					},
 					"readBack": {
-						"path": "target/native-h2/creek-frame/low/read-back.png",
-						"sha256": "050d4ba240bf3a0ee7cfaed8647c5842213f50d801113535e92e04b35948bec6",
-						"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a"
+						"path": "../../ws10/refs/creek-record/read-back.png",
+						"sha256": "f10937f63848c75f16e0bceb159db03b46d9dbc828a3fedb6fa44039a9c597a5",
+						"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca"
 					}
+				},
+				"screenVsReadBack": {
+					"differPercent": 7.38695987654321,
+					"mean": 0.08149112654320988,
+					"max": 35
 				},
 				"passed": true,
 				"matched": false,
 				"classification": "not read-back",
-				"correlation": 0.029325058849250477,
+				"correlation": 0.027689330900941465,
 				"candidateToScreen": {
-					"differPercent": 31.62307098765432,
-					"mean": 0.3447653034979424,
-					"max": 184
+					"differPercent": 30.74633487654321,
+					"mean": 0.32324331275720164,
+					"max": 178
 				},
 				"candidateToReadBack": {
-					"differPercent": 33.66358024691358,
-					"mean": 0.39295524691358025,
-					"max": 184
+					"differPercent": 32.83757716049383,
+					"mean": 0.3732709619341564,
+					"max": 178
 				}
 			}
 		},

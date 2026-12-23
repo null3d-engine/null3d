@@ -1,0 +1,280 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 30,
+		"key": "huawei-nova-11-se",
+		"device": "Huawei Nova 11 SE",
+		"osVersion": "12.0",
+		"brand": "Huawei",
+		"firstSold": "2023-11-03",
+		"firstSoldSource": "https://www.lowyat.net/2023/310165/huawei-nova-11-se-launches-china/",
+		"service": "browserstack",
+		"gpu": "Adreno 610",
+		"gpuSource": "https://gadgets.beebom.com/mobile/huawei-nova-11-se",
+		"listed": "api",
+		"class": "cheap-adreno"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T16:19:05.296Z",
+			"minutes": 1.5,
+			"session": "66d3f8cb3bec4b5a35f39034a01f7c761fd3e3aa",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {
+				"picture": "18a5acf3501eb810ef01b4760ecc5ca15f63dbca09337b1e7c2f93b0990ea01e"
+			},
+			"lines": {
+				"start": {
+					"passed": false,
+					"text": "the first picture took 10247 ms, and at most 10000 may pass",
+					"figures": {
+						"firstPictureMs": 10247,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-6xx",
+							"device": "Adreno (TM) 610",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: 4d63f36f51, I3088302919, 1654670671\nDate: 06/07/22\nCompiler Version: EV031.32.02.17\nDriver Branch: \n 512.502.0"
+						},
+						"reported": {
+							"manufacturer": "HUAWEI",
+							"model": "BON-AL00",
+							"device": "HWBNE-Q",
+							"hardware": "qcom",
+							"release": "12",
+							"apiLevel": 31
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.003% of pixels past the threshold, mean 0.288, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.003% of pixels past the threshold, mean 0.288, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T16:20:34.019Z",
+			"minutes": 3.4,
+			"session": "1c0989b08989d772b30e9ea89c38227c8243aabb",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:23:12.959 E/Null3DSceneView(26206): NULL3D_START_FAILED on BON-AL00: EngineError: E1305: the page's GPU rejected a command: [Device] is lost.; no game picture came from the phone",
+					"figures": {}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T16:23:57.020Z",
+			"minutes": 10.4,
+			"session": "ce2e03c611343cd0020b2bf0eba7f9dd867d356d",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; not passed: touch-drag, pinch, multitouch-split, panel-drag, finger; 12-23 03:24:50.441 I/null3d  (14607): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"rotation": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; not passed: rotation-landscape, rotation-portrait; 12-23 03:24:50.441 I/null3d  (14607): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"pause": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; not passed: home-resume, held-touch-pause, focus-loss; 12-23 03:24:50.441 I/null3d  (14607): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T17:03:20.160Z",
+			"minutes": 2.3,
+			"session": "92f06c5644088b727b90ef9c2eca7975682cd9c9",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": false,
+					"text": "second 12 is silent; second 26 is silent; second 40 is silent",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			},
+			"earlier": [
+				{
+					"at": "2026-12-22T16:34:20.297Z",
+					"minutes": 0.1,
+					"session": null,
+					"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+					"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+					"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+					"closed": "upload",
+					"fault": "the service did not take the app file: the app upload did not answer: getaddrinfo ENOTFOUND api-cloud.browserstack.com",
+					"lines": {
+						"sound": {
+							"passed": false,
+							"text": "the service did not take the app file: the app upload did not answer: getaddrinfo ENOTFOUND api-cloud.browserstack.com",
+							"figures": {}
+						}
+					}
+				}
+			]
+		},
+		"long": {
+			"at": "2026-12-22T16:34:26.974Z",
+			"minutes": 13.6,
+			"session": "317745e3bbde23f91f4e7b864e082dc6555e31e7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {
+				"long-screen-1": "487351ebb2c991e453b61a5c11b029763bcbbfbd9c100db2bc1d83b837cd2f5c",
+				"long-screen-2": "78d3a71afc135659e6ac3f75ee44c7a68e81f83be0b36c1536642231773d49c0"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:35:21.365 I/null3d  (25122): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 12-23 03:35:21.365 I/null3d  (25122): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 605.6,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:35:21.365 I/null3d  (25122): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 652 MiB at most, of 3584 MiB; growth 19 MiB",
+					"figures": {
+						"growthKb": 19344,
+						"mostKb": 668140,
+						"phoneTotalKb": 7796924,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:35:21.365 I/null3d  (25122): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 0.6 frames a second in the first minute, and 27 are needed; 100% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0.6 frames a second in the last minute, and 27 are needed; 94.4% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 60,
+						"first": 0.6,
+						"last": 0.6,
+						"slowShare": [1, 0.944],
+						"canvas": [540, 1086]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T16:48:01.788Z",
+			"minutes": 14.1,
+			"session": "1b6c734b465ae670437b3e75aeddeb86615c6cf7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "HUAWEI",
+				"model": "BON-AL00",
+				"platformVersion": "12"
+			},
+			"pictures": {
+				"long-again-screen-1": "bf71c12bf7e918328d54952c4c246f700b60b44e7e7adcfdc11a8a95c7176d65",
+				"long-again-screen-2": "cf24520df01165adf44db5e456ce2d677b1d38e784a68a1357a0ed03ee4d1a9d"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:48:56.671 I/null3d  (14258): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 12-23 03:48:56.671 I/null3d  (14258): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 605.8,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:48:56.671 I/null3d  (14258): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 640 MiB at most, of 3584 MiB; growth 23 MiB",
+					"figures": {
+						"growthKb": 23608,
+						"mostKb": 654860,
+						"phoneTotalKb": 7796928,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 03:48:56.671 I/null3d  (14258): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 0.6 frames a second in the first minute, and 27 are needed; 100% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0.6 frames a second in the last minute, and 27 are needed; 100% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 60,
+						"first": 0.6,
+						"last": 0.6,
+						"slowShare": [1, 1],
+						"canvas": [540, 1086]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Picture is the small CI sketch (dark ground, patterned platform, coloured sphere,\n  glowing orb, posts), correct; the four long-run screens show the Creek game on its camera route\n  at 03:40 and 03:43 and at 03:54 and 03:57 (river with tree, island slope with autumn trees and\n  torii, river close view, island with Buddha and torii), moved between the two times of each\n  run, drawn correctly with no blank or wrong colour; no scene picture exists in this row.",
+		"pictures": {
+			"picture": "18a5acf3501eb810ef01b4760ecc5ca15f63dbca09337b1e7c2f93b0990ea01e",
+			"long-screen-1": "487351ebb2c991e453b61a5c11b029763bcbbfbd9c100db2bc1d83b837cd2f5c",
+			"long-screen-2": "78d3a71afc135659e6ac3f75ee44c7a68e81f83be0b36c1536642231773d49c0",
+			"long-again-screen-1": "bf71c12bf7e918328d54952c4c246f700b60b44e7e7adcfdc11a8a95c7176d65",
+			"long-again-screen-2": "cf24520df01165adf44db5e456ce2d677b1d38e784a68a1357a0ed03ee4d1a9d"
+		}
+	}
+}

@@ -1,0 +1,270 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "galaxy-s24-ultra",
+		"device": "Samsung Galaxy S24 Ultra",
+		"osVersion": "14.0",
+		"brand": "Samsung",
+		"firstSold": "2024-01-31",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Samsung_Galaxy_S24",
+		"service": "browserstack",
+		"gpu": "Adreno 750",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53683",
+		"listed": "api",
+		"class": "fast-adreno"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T19:43:59.122Z",
+			"minutes": 1,
+			"session": "1270ca788f206ecca4667d744fa195beb531ce8b",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {
+				"picture": "61184e557d1c3b127715102d34210c5ad7e86a76284bbe660708581578eba5b1"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 3327 ms",
+					"figures": {
+						"firstPictureMs": 3327,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-7xx",
+							"device": "Adreno (TM) 750",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: fe416575ab, Id0077aad60, 1699963712\nDate: 11/14/23\nCompiler Version: E031.42.23.07\nDriver Branch: \n 512.744.10"
+						},
+						"reported": {
+							"manufacturer": "samsung",
+							"model": "SM-S928B",
+							"device": "e3q",
+							"hardware": "qcom",
+							"release": "14",
+							"apiLevel": 34
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T19:45:00.960Z",
+			"minutes": 12.2,
+			"session": "7e01c8839d89908f514f4723e826126dad240247",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {
+				"scene": "8c7790924bdb294375a04fa018a5c4d4284da3262f1fc9f64d8b6fa9333841de",
+				"scene-later": "d408c8f5b4be7def2cb0653a93d9eb8567cd6cde643f617c7020c03a85859c12"
+			},
+			"lines": {
+				"scene": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits; compared with this phone's own Chrome; the later picture has a reference too",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.002, no tile past its limits",
+						"against": "compared with this phone's own Chrome",
+						"beside": "the later picture has a reference too"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T19:57:14.828Z",
+			"minutes": 3,
+			"session": "196f6f3161cccc00b084de8a65dd7c25a6e6ea2e",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T20:00:14.212Z",
+			"minutes": 2.5,
+			"session": "7f77125169bdd048379bdb7405c182885699be1b",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-22T20:02:45.541Z",
+			"minutes": 11.8,
+			"session": "a97e8ecd1c42f69a1069a5606ba4f86ea4486cd0",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {
+				"long-screen-1": "9c905b04eddd52614f313a01221c141057694f8f3c469865f61a87ce6b1fee5f",
+				"long-screen-2": "c187dd11feb12f817dbcfd480cd73adc79fb630398a86e505278c45363ecbc1d"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.1 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.1,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 205 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 209620,
+						"mostKb": 1086888,
+						"phoneTotalKb": 11337660,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "28.7 frames a second in the first minute, and 54 are needed; 29.9 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 30,
+						"first": 28.7,
+						"last": 29.9,
+						"slowShare": [0.045, 0.005],
+						"canvas": [576, 1135]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T20:14:35.844Z",
+			"minutes": 11.3,
+			"session": "e58f5b91624361a6a2ed9dc5aab05bfd03a7cf73",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "samsung",
+				"model": "SM-S928B",
+				"platformVersion": "14"
+			},
+			"pictures": {
+				"long-again-screen-1": "08623af045811cb1bd558cf88de114239425f23071eeb16e10233afac9676363",
+				"long-again-screen-2": "a51039544163544ec9e7ec8be2c2cda600c07e5482d6565dc394eb3618210002"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.1 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.1,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 41 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 41640,
+						"mostKb": 912516,
+						"phoneTotalKb": 11337660,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "26 frames a second in the first minute, and 54 are needed; 29.2 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 30,
+						"first": 26,
+						"last": 29.2,
+						"slowShare": [0.151, 0.028],
+						"canvas": [576, 1135]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws8-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha,\n  torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame;\n  the four long screens show the full-screen game on the camera route, two positions, moved,\n  drawn correctly; same as the references and the expected game pictures, no blank, wrong colour\n  or missing content.",
+		"pictures": {
+			"picture": "61184e557d1c3b127715102d34210c5ad7e86a76284bbe660708581578eba5b1",
+			"scene": "8c7790924bdb294375a04fa018a5c4d4284da3262f1fc9f64d8b6fa9333841de",
+			"scene-later": "d408c8f5b4be7def2cb0653a93d9eb8567cd6cde643f617c7020c03a85859c12",
+			"long-screen-1": "9c905b04eddd52614f313a01221c141057694f8f3c469865f61a87ce6b1fee5f",
+			"long-screen-2": "c187dd11feb12f817dbcfd480cd73adc79fb630398a86e505278c45363ecbc1d",
+			"long-again-screen-1": "08623af045811cb1bd558cf88de114239425f23071eeb16e10233afac9676363",
+			"long-again-screen-2": "a51039544163544ec9e7ec8be2c2cda600c07e5482d6565dc394eb3618210002"
+		}
+	}
+}

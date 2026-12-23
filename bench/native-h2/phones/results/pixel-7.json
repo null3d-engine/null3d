@@ -1,0 +1,262 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "pixel-7",
+		"device": "Google Pixel 7",
+		"osVersion": "13.0",
+		"brand": "Google",
+		"firstSold": "2022-10-13",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_7",
+		"service": "browserstack",
+		"gpu": "Mali-G710",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46266",
+		"listed": "api",
+		"class": "fast-mali"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T17:18:52.664Z",
+			"minutes": 1,
+			"session": "c7a7abac7054ef61133a03986b4dd77fca5604df",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"picture": "6b291f998280b7e9922bf66b26ba9a19a84ab2d978171373eabd4495808e964e"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 3916 ms",
+					"figures": {
+						"firstPictureMs": 3916,
+						"gpu": {
+							"vendor": "arm",
+							"architecture": "valhall",
+							"device": "Mali-G710",
+							"description": "Mali-G710: v1.r36p0-01eac0.1f36dec337e44918d811de9a8a2acf4d 36.0.0"
+						},
+						"reported": {
+							"manufacturer": "Google",
+							"model": "Pixel 7",
+							"device": "panther",
+							"hardware": "panther",
+							"release": "13",
+							"apiLevel": 33
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.000, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T17:19:50.491Z",
+			"minutes": 2.5,
+			"session": "67f563f93f3a2abcb412ed07f4cd1d08a900f0ce",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"scene": "f40c2a0b8f3df690b947246f577fcebf655648f5f6fa2e2aec6c8acf23a29509",
+				"scene-later": "b0b767fbba1f36d015758f30090e2d3bdf1a4a7453b560f7432e738ed87ba4bc"
+			},
+			"lines": {
+				"scene": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits; compared with this phone's own Chrome; the later picture has a reference too",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.001, no tile past its limits",
+						"against": "compared with this phone's own Chrome",
+						"beside": "the later picture has a reference too"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T17:22:17.822Z",
+			"minutes": 4.8,
+			"session": "8994d0c3297b467d5119b3545566f7f8afcaf607",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T17:27:07.635Z",
+			"minutes": 1.8,
+			"session": "3a18e96846b554c626cf1145341b656e7a0b9617",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-22T17:28:56.403Z",
+			"minutes": 21,
+			"session": "1c6f2054257b18bc605a8add7af94a0a575bf4bb",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"long-screen-1": "e4e6cb8366283a0234e6667775661438d372ca8d0ccabd8b57ed226f0ddd6fd0",
+				"long-screen-2": "b600a91d12442ca98a980c2bc858729c3bd945e97c3cd3e2905290ce1e7a079b"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the run did not reach its end; the run lasted 0 s, and 600 are needed",
+					"figures": {
+						"seconds": 0,
+						"gpuLosses": null
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 136 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 139720,
+						"mostKb": 868124,
+						"phoneTotalKb": 7609328,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the run did not measure its start and its end",
+					"figures": {}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T17:49:54.156Z",
+			"minutes": 11.2,
+			"session": "108308d0e8ac60958e445f29b5a5e87e96b07b3a",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 7",
+				"platformVersion": "13"
+			},
+			"pictures": {
+				"long-again-screen-1": "5fe86411bb344a4fa24b26bbda6b7c408285ab9f8397a267c24b0a668ecd2f81",
+				"long-again-screen-2": "8cef89b6e1d2b0915b3829f6bc7c199e23f8d4090909fcbaf9e6eae8d74dce05"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.5 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.5,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 158 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 161968,
+						"mostKb": 931156,
+						"phoneTotalKb": 7609328,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "10 frames a second in the first minute, and 54 are needed; 71.4% of the frames of the first minute took longer than 50 ms, and at most 25% may; 16.2 frames a second in the last minute, and 54 are needed; 65.6% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 90,
+						"first": 10,
+						"last": 16.2,
+						"slowShare": [0.714, 0.656],
+						"canvas": [617, 1268]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws8-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha,\n  torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame;\n  the four long screens show the full-screen game on its camera route, two different positions,\n  moved, drawn correctly (the first two before the ~586 s stop); same as the references and the\n  expected game pictures.",
+		"pictures": {
+			"picture": "6b291f998280b7e9922bf66b26ba9a19a84ab2d978171373eabd4495808e964e",
+			"scene": "f40c2a0b8f3df690b947246f577fcebf655648f5f6fa2e2aec6c8acf23a29509",
+			"scene-later": "b0b767fbba1f36d015758f30090e2d3bdf1a4a7453b560f7432e738ed87ba4bc",
+			"long-screen-1": "e4e6cb8366283a0234e6667775661438d372ca8d0ccabd8b57ed226f0ddd6fd0",
+			"long-screen-2": "b600a91d12442ca98a980c2bc858729c3bd945e97c3cd3e2905290ce1e7a079b",
+			"long-again-screen-1": "5fe86411bb344a4fa24b26bbda6b7c408285ab9f8397a267c24b0a668ecd2f81",
+			"long-again-screen-2": "8cef89b6e1d2b0915b3829f6bc7c199e23f8d4090909fcbaf9e6eae8d74dce05"
+		}
+	}
+}

@@ -1,26 +1,24 @@
 {
-	"generatedAt": "2026-12-19T11:05:28.634Z",
+	"generatedAt": "2026-12-22T15:58:44.569Z",
 	"kind": "ci-app-capture",
 	"build": "creek-ci-live",
-	"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
-	"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+	"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+	"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
 	"tool": {
-		"commit": "46104cc7bb0b337255909de6cd72f753cc4a2eca"
+		"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b"
 	},
 	"apk": {
-		"path": "target/ws5/ci-arm64-clean.apk",
-		"fileName": "ci-arm64-clean.apk",
-		"sizeBytes": 75278633,
-		"commit": "ee56af0a066c5f1f52acddb308309f918606e90b",
+		"path": "target/ws10/wide-apps/picture.apk",
+		"fileName": "picture.apk",
+		"sizeBytes": 73150578,
+		"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
 		"dirty": false,
-		"sha256": "d3ca94995f07c7cb05309e44f8619cf3748b28faefee4e23187ff825583b0ba4",
-		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
-		"nativeLibrarySha256": "99dd4758f157706f3485123a607b4da18e1eefbf0411602507e8c083ee469550",
-		"sketchSha256": "d8f2fb6186fb4ffd4f78abbbf689c70c72f1f7a6fc02b690d71be85138ce3df3",
-		"ciBootSha256": "a05ff05cee04eb406f15edbbce54040d7d142729c03280f500ca2e08bf8978dc",
-		"appUrl": "bs://48850e8537521ac6bcdf976908d851e14c2707c4",
-		"customId": "creek-ci-d3ca9499",
-		"uploadedAt": "2026-12-19T11:04:36.283Z"
+		"sha256": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+		"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
+		"nativeLibrarySha256": "c13a11730488bc9073e0a7e056792b3842690f4e678390dbde1189f494674d1d",
+		"appUrl": "bs://8d206f4ddda06c20902096122e5ee1d3efd5d33a",
+		"customId": "creek-ci-77a003ce",
+		"uploadedAt": "2026-12-22T15:58:17.678Z"
 	},
 	"device": {
 		"key": "googlepixel9",
@@ -42,8 +40,8 @@
 			"description": "Mali-G715: v1.r54p3-00eac0.03d8d836cbf5c9f29d765e58a6bdfb98 54.3.0"
 		}
 	},
-	"sessionId": "a62b06f0dddfb8a713ead90326be9e3913786c24",
-	"session": "https://app-automate.browserstack.com/builds/8b69a3d231083f2255acf4a45b59281fb6af18ee/sessions/a62b06f0dddfb8a713ead90326be9e3913786c24",
+	"sessionId": "21f1f85ef9c81910889ed9bd5fd18f2744d0c225",
+	"session": "https://app-automate.browserstack.com/builds/8b69a3d231083f2255acf4a45b59281fb6af18ee/sessions/21f1f85ef9c81910889ed9bd5fd18f2744d0c225",
 	"intentArguments": "--ez capture true",
 	"method": "PixelCopy SurfaceView latest queued 320x180 canvas buffer; opaque RGBA hashed and encoded as RGB PNG from one buffer",
 	"native": {
@@ -87,6 +85,7 @@
 			"preset": "low",
 			"presetCheck": null,
 			"crashedStarts": 0,
+			"webgpuRefusal": null,
 			"memoryMaximumMiB": null,
 			"renderFallback": null,
 			"keepTextureCopies": true
@@ -169,22 +168,22 @@
 		"method": "PixelCopy SurfaceView",
 		"devicePath": "/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
 		"pullPath": "/sdcard/Android/data/dev.null3d.nativehost.live/files/ci-live.png",
-		"log": "bench/native-h2/creek-frame/results/pixel9-ci-log.txt",
-		"drawMs": 3594,
+		"log": "target/ws10/refs/pixel9-ci-log.txt",
+		"drawMs": 3490,
 		"firstFrame": {
 			"width": 320,
 			"height": 180,
 			"tier": "webgpu",
-			"line": "12-19 11:05:26.717 I/null3d  (12214): [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu"
+			"line": "12-22 15:58:44.064 I/null3d  (21578): [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu"
 		},
-		"frameOk": "12-19 11:05:26.724 I/Null3DCi(12214): NULL3D_CI_FRAME_OK ms=3594"
+		"frameOk": "12-22 15:58:44.123 I/Null3DCi(21578): NULL3D_CI_FRAME_OK ms=3490"
 	},
 	"reference": {
-		"picture": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-ci.png",
+		"picture": "target/ws10/refs/reference-chrome-pixel9-ci.png",
 		"pngSha256": "4dc1863c264544068b0a5681bcf4662b13599510a7c5d2adcd9bb90df637715b",
-		"json": "bench/native-h2/creek-frame/results/reference-chrome-pixel9-ci.png.json",
-		"commit": "63adaf9a3172b0cfe07bcd9ae4b3a5e8e01a77d7",
-		"coreSha256": "0ebc8cd5c8cd4f9f8a85863146133aa17a3fa42c2562b4a250d6237bb3b66e3a",
+		"json": "target/ws10/refs/reference-chrome-pixel9-ci.png.json",
+		"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+		"coreSha256": "f6361ea2571af1eae5d3c2c7b1af34bf087fb004ce676c2206e9a1ade8d201ca",
 		"query": "hold=1&preset=low&gpu=webgpu&threads=off&render=main&stats=off&display-check=off&preset-check=off&narrow=on",
 		"hold": 1,
 		"held": {
@@ -213,6 +212,7 @@
 				"preset": "low",
 				"presetCheck": null,
 				"crashedStarts": 0,
+				"webgpuRefusal": null,
 				"memoryMaximumMiB": null,
 				"renderFallback": null,
 				"keepTextureCopies": true

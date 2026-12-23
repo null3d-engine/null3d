@@ -1,0 +1,269 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 60,
+		"key": "pixel-11",
+		"device": "Google Pixel 11",
+		"osVersion": "17.0",
+		"brand": "Google",
+		"firstSold": "2026-08-20",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Pixel_11",
+		"service": "browserstack",
+		"gpu": "PowerVR CXTP-48-1536",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=53788",
+		"listed": "api",
+		"class": "new-powervr"
+	},
+	"service": "BrowserStack App Automate",
+	"runs": {
+		"picture": {
+			"at": "2026-12-22T22:46:28.701Z",
+			"minutes": 0.9,
+			"session": "4084e72f44b919ab63091b1664da4f0d44c1d791",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {
+				"picture": "b000b0c605204265f725eb6454c68bfabca87d4f8b3181c7ed5298d6a0989326"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 3336 ms",
+					"figures": {
+						"firstPictureMs": 3336,
+						"gpu": {
+							"vendor": "img-tec",
+							"architecture": "",
+							"device": "PowerVR C-Series CXTP-48-1536 MC1",
+							"description": "PowerVR C-Series Vulkan Driver: 25.3@6908880 1.662.3024"
+						},
+						"reported": {
+							"manufacturer": "Google",
+							"model": "Pixel 11",
+							"device": "cubs",
+							"hardware": "cubs",
+							"release": "17",
+							"apiLevel": 37
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.042, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.042, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-22T22:47:21.549Z",
+			"minutes": 2,
+			"session": "df56ff0d7f7aa34024c2091cc7aa908ea3470588",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {
+				"scene": "98353af69b919c73e32eb06c32b3ee2b2c642416e1dc5f6b2ec0f30a43df5667",
+				"scene-later": "7ace115e3d44f705880a8228432d3a8c92dc73977b8bfdd8c1a5682f15a5b787"
+			},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "nobody asked this phone's Chrome for its picture; the same time gave two different pictures",
+					"figures": {
+						"result": "",
+						"beside": "the later picture has no reference, so only a look judges it"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-22T22:49:23.758Z",
+			"minutes": 1.9,
+			"session": "8e91c224fe9a964c2cd1b0a0534c0eb7579c58eb",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-22T22:51:15.675Z",
+			"minutes": 1.8,
+			"session": "ba709fbe709610258ea5856684519955a6916e6d",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-22T22:53:05.142Z",
+			"minutes": 10.9,
+			"session": "cd8c8ca2cda65c79facb615ed74fdb87b6ed6a71",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {
+				"long-screen-1": "9183958ccbd22fe05e0de149679c906ece814a4e5bfe2ad61b155b356a3dc534",
+				"long-screen-2": "db7aa14189456e584c83fe11fecdc078aef2f62706754954403c4d793c45024b"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.2 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.2,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 302 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 308808,
+						"mostKb": 995500,
+						"phoneTotalKb": 11926616,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "26.7 frames a second in the first minute, and 54 are needed; 30.1% of the frames of the first minute took longer than 50 ms, and at most 25% may; 41.1 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 60,
+						"first": 26.7,
+						"last": 41.1,
+						"slowShare": [0.301, 0.005],
+						"canvas": [617, 1385]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-22T23:03:58.692Z",
+			"minutes": 10.9,
+			"session": "1faffe3f4ba41f10adcebccf0795f68b53f49e59",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "03aedd7364dc8620fc99ab27ae4a1e68534d6664eb179577e0b5ff5c01e2d035",
+			"facts": {
+				"manufacturer": "Google",
+				"model": "Pixel 11",
+				"platformVersion": "17"
+			},
+			"pictures": {
+				"long-again-screen-1": "3015c7d374a64fa02befa5d258060750578bdfde333aa3114e3d5a6a4cbca96d",
+				"long-again-screen-2": "7cdbe6fbeae20a8c96260ebc6b608dfb0a8e5ad6abf7e50a42d45241282b1374"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.2 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.2,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 125 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 128468,
+						"mostKb": 890260,
+						"phoneTotalKb": 11926616,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "24.2 frames a second in the first minute, and 54 are needed; 36.2% of the frames of the first minute took longer than 50 ms, and at most 25% may; 40.9 frames a second in the last minute, and 54 are needed",
+					"figures": {
+						"preset": "low",
+						"target": 60,
+						"refreshHz": 60,
+						"first": 24.2,
+						"last": 40.9,
+						"slowShare": [0.362, 0.002],
+						"canvas": [617, 1385]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha,\n  torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame;\n  the four long screens show the full-screen game on the camera route at 22:56 and 22:59 and at\n  23:07 and 23:10 (Buddha, slope, pond and autumn trees, then the rock ledge, bushes and stream),\n  moved, drawn correctly; same as the references and the expected game pictures, no blank, wrong\n  colour or missing content.",
+		"pictures": {
+			"picture": "b000b0c605204265f725eb6454c68bfabca87d4f8b3181c7ed5298d6a0989326",
+			"scene": "98353af69b919c73e32eb06c32b3ee2b2c642416e1dc5f6b2ec0f30a43df5667",
+			"scene-later": "7ace115e3d44f705880a8228432d3a8c92dc73977b8bfdd8c1a5682f15a5b787",
+			"long-screen-1": "9183958ccbd22fe05e0de149679c906ece814a4e5bfe2ad61b155b356a3dc534",
+			"long-screen-2": "db7aa14189456e584c83fe11fecdc078aef2f62706754954403c4d793c45024b",
+			"long-again-screen-1": "3015c7d374a64fa02befa5d258060750578bdfde333aa3114e3d5a6a4cbca96d",
+			"long-again-screen-2": "7cdbe6fbeae20a8c96260ebc6b608dfb0a8e5ad6abf7e50a42d45241282b1374"
+		}
+	}
+}

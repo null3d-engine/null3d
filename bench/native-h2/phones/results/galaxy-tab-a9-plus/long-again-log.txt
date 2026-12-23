@@ -1,0 +1,138 @@
+12-22 20:02:32.291 I/Null3DCreek( 8975): NULL3D_CREEK_OPEN
+12-22 20:02:32.320 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":0,"anonymousAndSwapKb":55024,"rssKb":54328,"nativeHeapKb":6837,"phoneTotalKb":3486196,"phoneFreeKb":920864}
+12-22 20:02:32.364 I/Null3DCreek( 8975): NULL3D_CREEK_START
+12-22 20:02:32.421 W/libc    ( 8975): Access denied finding property "persist.dm.passive.display_brightness"
+12-22 20:02:32.422 W/libc    ( 8975): Access denied finding property "persist.dm.passive.ambient_brightness"
+12-22 20:02:33.029 I/null3d  ( 8975): shader store: off, as the app asks
+12-22 20:02:33.043 I/Null3DCreek( 8975): NULL3D_CREEK_REPLAY native
+12-22 20:02:33.303 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":1,"anonymousAndSwapKb":102056,"rssKb":146704,"nativeHeapKb":20428,"phoneTotalKb":3486196,"phoneFreeKb":894540}
+12-22 20:02:33.331 I/null3d  ( 8975): [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-22 20:02:33.498 I/null3d  ( 8975): [info] NULL3D_CREEK_PROGRESS core
+12-22 20:02:33.683 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-22 20:02:34.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":2,"anonymousAndSwapKb":158388,"rssKb":218628,"nativeHeapKb":34518,"phoneTotalKb":3486196,"phoneFreeKb":883176}
+12-22 20:02:35.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":3,"anonymousAndSwapKb":176224,"rssKb":236776,"nativeHeapKb":31610,"phoneTotalKb":3486196,"phoneFreeKb":873788}
+12-22 20:02:36.311 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":4,"anonymousAndSwapKb":211324,"rssKb":276632,"nativeHeapKb":39128,"phoneTotalKb":3486196,"phoneFreeKb":850156}
+12-22 20:02:37.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":5,"anonymousAndSwapKb":268788,"rssKb":330712,"nativeHeapKb":45616,"phoneTotalKb":3486196,"phoneFreeKb":812712}
+12-22 20:02:38.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":6,"anonymousAndSwapKb":266484,"rssKb":328556,"nativeHeapKb":42100,"phoneTotalKb":3486196,"phoneFreeKb":805248}
+12-22 20:02:38.593 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-22 20:02:38.883 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE loading "Setting the stones"
+12-22 20:02:38.885 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE growing {"done":0,"total":2}
+12-22 20:02:39.301 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":7,"anonymousAndSwapKb":338936,"rssKb":401448,"nativeHeapKb":45645,"phoneTotalKb":3486196,"phoneFreeKb":754240}
+12-22 20:02:40.270 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-22 20:02:40.306 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":8,"anonymousAndSwapKb":406352,"rssKb":468700,"nativeHeapKb":54196,"phoneTotalKb":3486196,"phoneFreeKb":690084}
+12-22 20:02:41.290 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-22 20:02:41.301 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":9,"anonymousAndSwapKb":410708,"rssKb":475088,"nativeHeapKb":58888,"phoneTotalKb":3486196,"phoneFreeKb":688196}
+12-22 20:02:41.313 I/null3d  ( 8975): [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","fraction":1,"group":"first-view"}
+12-22 20:02:41.321 I/null3d  ( 8975): [info] NULL3D_CREEK_PROGRESS sketch
+12-22 20:02:41.333 I/null3d  ( 8975): [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"medium","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":800,"deviceMemoryGB":4,"coarsePointer":true}}
+12-22 20:02:41.409 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-22 20:02:42.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":10,"anonymousAndSwapKb":494492,"rssKb":562096,"nativeHeapKb":151087,"phoneTotalKb":3486196,"phoneFreeKb":639676}
+12-22 20:02:43.314 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":11,"anonymousAndSwapKb":545644,"rssKb":622652,"nativeHeapKb":182640,"phoneTotalKb":3486196,"phoneFreeKb":617768}
+12-22 20:02:44.329 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":12,"anonymousAndSwapKb":546880,"rssKb":612976,"nativeHeapKb":182873,"phoneTotalKb":3486196,"phoneFreeKb":612720}
+12-22 20:02:45.313 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":13,"anonymousAndSwapKb":556432,"rssKb":624644,"nativeHeapKb":162564,"phoneTotalKb":3486196,"phoneFreeKb":601124}
+12-22 20:02:46.313 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":14,"anonymousAndSwapKb":537484,"rssKb":606620,"nativeHeapKb":157985,"phoneTotalKb":3486196,"phoneFreeKb":626188}
+12-22 20:02:47.303 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":15,"anonymousAndSwapKb":528896,"rssKb":597544,"nativeHeapKb":151933,"phoneTotalKb":3486196,"phoneFreeKb":647952}
+12-22 20:02:48.305 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":16,"anonymousAndSwapKb":527208,"rssKb":596292,"nativeHeapKb":180406,"phoneTotalKb":3486196,"phoneFreeKb":645100}
+12-22 20:02:49.309 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":17,"anonymousAndSwapKb":523700,"rssKb":593372,"nativeHeapKb":163451,"phoneTotalKb":3486196,"phoneFreeKb":643380}
+12-22 20:02:50.306 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":18,"anonymousAndSwapKb":561528,"rssKb":630564,"nativeHeapKb":187369,"phoneTotalKb":3486196,"phoneFreeKb":606820}
+12-22 20:02:51.305 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":19,"anonymousAndSwapKb":571692,"rssKb":641300,"nativeHeapKb":197714,"phoneTotalKb":3486196,"phoneFreeKb":595968}
+12-22 20:02:52.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":20,"anonymousAndSwapKb":584020,"rssKb":653708,"nativeHeapKb":191133,"phoneTotalKb":3486196,"phoneFreeKb":580828}
+12-22 20:02:53.303 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":21,"anonymousAndSwapKb":598628,"rssKb":668464,"nativeHeapKb":225536,"phoneTotalKb":3486196,"phoneFreeKb":569192}
+12-22 20:02:54.304 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":22,"anonymousAndSwapKb":557892,"rssKb":627888,"nativeHeapKb":175371,"phoneTotalKb":3486196,"phoneFreeKb":607072}
+12-22 20:02:55.314 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":23,"anonymousAndSwapKb":553008,"rssKb":625580,"nativeHeapKb":177948,"phoneTotalKb":3486196,"phoneFreeKb":613004}
+12-22 20:02:56.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":24,"anonymousAndSwapKb":575976,"rssKb":646192,"nativeHeapKb":163910,"phoneTotalKb":3486196,"phoneFreeKb":584476}
+12-22 20:02:57.295 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":25,"anonymousAndSwapKb":560148,"rssKb":638784,"nativeHeapKb":159267,"phoneTotalKb":3486196,"phoneFreeKb":358244}
+12-22 20:02:57.386 I/null3d  ( 8975): [info] NULL3D_CREEK_PROGRESS pipelines {"done":24,"total":24,"unit":"pipelines"}
+12-22 20:02:57.392 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-22 20:02:58.297 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":26,"anonymousAndSwapKb":566512,"rssKb":649124,"nativeHeapKb":98370,"phoneTotalKb":3486196,"phoneFreeKb":378464}
+12-22 20:02:59.299 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":27,"anonymousAndSwapKb":559988,"rssKb":642816,"nativeHeapKb":95973,"phoneTotalKb":3486196,"phoneFreeKb":382948}
+12-22 20:03:00.167 I/null3d  ( 8975): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.
+12-22 20:03:00.167 I/null3d  ( 8975):     at ValidateIsAlive (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/Device.cpp:888)
+12-22 20:03:00.167 I/null3d  ( 8975): . See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-22 20:03:00.167 I/null3d  ( 8975): gpuFailure@sketch.js:73972:43
+12-22 20:03:00.167 I/null3d  ( 8975): gpuError@sketch.js:73979:27
+12-22 20:03:00.167 I/null3d  ( 8975): gpuError@sketch.js:75786:43
+12-22 20:03:00.167 I/null3d  ( 8975): hear@packages/engine/src/render/loss.ts:193:9
+12-22 20:03:00.167 I/null3d  ( 8975): @packages/engine/src/render/loss.ts:219:9
+12-22 20:03:00.168 I/null3d  ( 8975): [info] NULL3D_CREEK_PROGRESS pipelines {"done":24,"total":34,"unit":"pipelines"}
+12-22 20:03:00.174 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-22 20:03:00.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":28,"anonymousAndSwapKb":525232,"rssKb":594708,"nativeHeapKb":75959,"phoneTotalKb":3486196,"phoneFreeKb":390160}
+12-22 20:03:00.465 I/null3d  ( 8975): [warn] null3D: the system took the GPU away (vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-22 20:03:00.465 I/null3d  ( 8975):  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-22 20:03:00.465 I/null3d  ( 8975):     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-22 20:03:00.465 I/null3d  ( 8975): ); the engine started a new device for the lowest quality level.
+12-22 20:03:00.469 I/null3d  ( 8975): [warn] null3D: the GPU was lost, so the engine draws at its lowest quality level for now.
+12-22 20:03:00.474 I/null3d  ( 8975): [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-22 20:03:01.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":29,"anonymousAndSwapKb":604392,"rssKb":673648,"nativeHeapKb":176458,"phoneTotalKb":3486196,"phoneFreeKb":388440}
+12-22 20:03:02.304 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":30,"anonymousAndSwapKb":642048,"rssKb":711328,"nativeHeapKb":184671,"phoneTotalKb":3486196,"phoneFreeKb":376596}
+12-22 20:03:03.304 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":31,"anonymousAndSwapKb":650396,"rssKb":720240,"nativeHeapKb":190481,"phoneTotalKb":3486196,"phoneFreeKb":381580}
+12-22 20:03:04.304 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":32,"anonymousAndSwapKb":632444,"rssKb":701820,"nativeHeapKb":178613,"phoneTotalKb":3486196,"phoneFreeKb":417520}
+12-22 20:03:05.298 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":33,"anonymousAndSwapKb":650388,"rssKb":719868,"nativeHeapKb":192946,"phoneTotalKb":3486196,"phoneFreeKb":398188}
+12-22 20:03:06.307 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":34,"anonymousAndSwapKb":630520,"rssKb":699704,"nativeHeapKb":184575,"phoneTotalKb":3486196,"phoneFreeKb":416164}
+12-22 20:03:07.304 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":35,"anonymousAndSwapKb":627252,"rssKb":696528,"nativeHeapKb":187662,"phoneTotalKb":3486196,"phoneFreeKb":413968}
+12-22 20:03:08.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":36,"anonymousAndSwapKb":652032,"rssKb":722004,"nativeHeapKb":191885,"phoneTotalKb":3486196,"phoneFreeKb":392792}
+12-22 20:03:09.302 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":37,"anonymousAndSwapKb":674016,"rssKb":743828,"nativeHeapKb":221845,"phoneTotalKb":3486196,"phoneFreeKb":379208}
+12-22 20:03:10.330 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":38,"anonymousAndSwapKb":681044,"rssKb":748312,"nativeHeapKb":223451,"phoneTotalKb":3486196,"phoneFreeKb":372204}
+12-22 20:03:11.308 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":39,"anonymousAndSwapKb":660372,"rssKb":730384,"nativeHeapKb":183793,"phoneTotalKb":3486196,"phoneFreeKb":391848}
+12-22 20:03:11.317 I/null3d  ( 8975): [warn] The texture load reported nothing for 30 seconds. The thread that loads may be blocked: check the console of the sketch's worker.
+12-22 20:03:12.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":40,"anonymousAndSwapKb":650052,"rssKb":720280,"nativeHeapKb":169000,"phoneTotalKb":3486196,"phoneFreeKb":404444}
+12-22 20:03:13.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":41,"anonymousAndSwapKb":629952,"rssKb":700372,"nativeHeapKb":166787,"phoneTotalKb":3486196,"phoneFreeKb":420444}
+12-22 20:03:14.298 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":42,"anonymousAndSwapKb":622836,"rssKb":705180,"nativeHeapKb":187479,"phoneTotalKb":3486196,"phoneFreeKb":363060}
+12-22 20:03:15.296 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":43,"anonymousAndSwapKb":622836,"rssKb":705180,"nativeHeapKb":187483,"phoneTotalKb":3486196,"phoneFreeKb":362400}
+12-22 20:03:15.839 I/null3d  ( 8975): [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.
+12-22 20:03:15.839 I/null3d  ( 8975):  - While calling [Buffer (unlabeled)].MapAsync(MapMode::Read, 0, 4, ...).
+12-22 20:03:15.839 I/null3d  ( 8975): . Read the message: it quotes the GPU path. A buffer or texture past the device's limits names the limit: make the scene smaller there. Otherwise this is an engine bug: report it with the message and the browser. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-22 20:03:15.839 I/null3d  ( 8975): gpuFailure@sketch.js:73972:43
+12-22 20:03:15.839 I/null3d  ( 8975): gpuError@sketch.js:73979:27
+12-22 20:03:15.839 I/null3d  ( 8975): gpuError@sketch.js:75786:43
+12-22 20:03:15.839 I/null3d  ( 8975): hear@packages/engine/src/render/loss.ts:193:9
+12-22 20:03:15.839 I/null3d  ( 8975): @packages/engine/src/render/loss.ts:219:9
+12-22 20:03:15.872 I/null3d  ( 8975): [error] NULL3D_CREEK_CONSOLE E1302: E1302: the page lost its GPU: vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-22 20:03:15.872 I/null3d  ( 8975):  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-22 20:03:15.872 I/null3d  ( 8975):     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-22 20:03:15.872 I/null3d  ( 8975): , and the GPU was lost 2 times in a row before a picture held for a minute, also after a start for the lowest quality level. The scene is too heavy for this GPU, which had worked on one frame for 2177 ms. Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1302.md
+12-22 20:03:15.872 I/null3d  ( 8975): gpuLost@sketch.js:75013:29
+12-22 20:03:15.872 I/null3d  ( 8975): fail@sketch.js:75783:38
+12-22 20:03:15.872 I/null3d  ( 8975): recover@packages/engine/src/render/recovery.ts:214:9
+12-22 20:03:15.872 I/null3d  ( 8975): @packages/engine/src/render/recovery.ts:156:28
+12-22 20:03:15.885 I/null3d  ( 8975): [error] NULL3D_CREEK_BOOT_FAIL EngineError: E1302: the page lost its GPU: vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-22 20:03:15.885 I/null3d  ( 8975):  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-22 20:03:15.885 I/null3d  ( 8975):     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-22 20:03:15.885 I/null3d  ( 8975): , and the GPU was lost 2 times in a row before a picture held for a minute, also after a start for the lowest quality level. The scene is too heavy for this GPU, which had worked on one frame for 2177 ms. Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1302.md
+12-22 20:03:15.885 I/null3d  ( 8975): gpuLost@sketch.js:75013:29
+12-22 20:03:15.885 I/null3d  ( 8975): fail@sketch.js:75783:38
+12-22 20:03:15.885 I/null3d  ( 8975): recover@packages/engine/src/render/recovery.ts:214:9
+12-22 20:03:15.885 I/null3d  ( 8975): @packages/engine/src/render/recovery.ts:156:28
+12-22 20:03:15.886 E/Null3DSceneView( 8975): NULL3D_START_FAILED on SM-X216B: EngineError: E1302: the page lost its GPU: vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-22 20:03:15.886 E/Null3DSceneView( 8975):  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-22 20:03:15.886 E/Null3DSceneView( 8975):     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-22 20:03:15.886 E/Null3DSceneView( 8975): , and the GPU was lost 2 times in a row before a picture held for a minute, also after a start for the lowest quality level. The scene is too heavy for this GPU, which had worked on one frame for 2177 ms. Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1302.md
+12-22 20:03:15.886 E/Null3DSceneView( 8975): gpuLost@sketch.js:75013:29
+12-22 20:03:15.886 E/Null3DSceneView( 8975): fail@sketch.js:75783:38
+12-22 20:03:15.886 E/Null3DSceneView( 8975): recover@sketch.js:53647:14
+12-22 20:03:15.886 E/Null3DSceneView( 8975): @sketch.js:53597:36
+12-22 20:03:15.962 E/Null3DCreek( 8975): NULL3D_CREEK_FAIL: java.lang.IllegalStateException: EngineError: E1302: the page lost its GPU: vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-22 20:03:15.962 E/Null3DCreek( 8975):  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-22 20:03:15.962 E/Null3DCreek( 8975):     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-22 20:03:15.962 E/Null3DCreek( 8975): , and the GPU was lost 2 times in a row before a picture held for a minute, also after a start for the lowest quality level. The scene is too heavy for this GPU, which had worked on one frame for 2177 ms. Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1302.md
+12-22 20:03:15.962 E/Null3DCreek( 8975): gpuLost@sketch.js:75013:29
+12-22 20:03:15.962 E/Null3DCreek( 8975): fail@sketch.js:75783:38
+12-22 20:03:15.962 E/Null3DCreek( 8975): recover@sketch.js:53647:14
+12-22 20:03:15.962 E/Null3DCreek( 8975): @sketch.js:53597:36
+12-22 20:03:15.962 E/Null3DCreek( 8975): 	at dev.null3d.nativehost.live.CreekActivity.runLive(CreekActivity.java:556)
+12-22 20:03:15.962 E/Null3DCreek( 8975): 	at dev.null3d.nativehost.live.CreekActivity.$r8$lambda$3JRKeujB_SO03y2e7qCz6lgwZhg(Unknown Source:0)
+12-22 20:03:15.962 E/Null3DCreek( 8975): 	at dev.null3d.nativehost.live.CreekActivity$$ExternalSyntheticLambda9.run(D8$$SyntheticClass:0)
+12-22 20:03:15.962 E/Null3DCreek( 8975): 	at java.lang.Thread.run(Thread.java:1012)
+12-22 20:03:15.974 I/null3d  ( 8975): close: the script heard of its end after 2 ms, and its save had ended after 12 ms
+12-22 20:03:15.974 I/null3d  ( 8975): close: 11 ms for the script to save, work 6 ms, at 11 ms
+12-22 20:03:15.974 I/null3d  ( 8975): close: 0 ms for the script that runs, work 0 ms, at 11 ms
+12-22 20:03:15.984 I/null3d  ( 8975): close: 10 ms for the worker scripts, work 11 ms, at 22 ms
+12-22 20:03:15.985 I/null3d  ( 8975): close: 0 ms for the GPU to give the window back, work 0 ms, at 22 ms
+12-22 20:03:15.985 I/null3d  ( 8975): close: 0 ms for the GPU device, work 0 ms, at 22 ms
+12-22 20:03:15.985 I/null3d  ( 8975): close: 0 ms for the job threads of the engine, work 0 ms, at 22 ms
+12-22 20:03:15.985 I/null3d  ( 8975): close: 0 ms for the memory of the engine, work 1 ms, at 22 ms
+12-22 20:03:16.042 I/null3d  ( 8975): close: 56 ms for the script context and its GPU objects, work 99 ms, at 78 ms
+12-22 20:03:16.154 I/null3d  ( 8975): close: 113 ms for the sound, work 26 ms, at 191 ms
+12-22 20:03:16.161 I/null3d  ( 8975): close: 6 ms for the threads of the platform, work 1 ms, at 198 ms
+12-22 20:03:16.161 I/null3d  ( 8975): close: ended after 198 ms, work 146 ms
+12-22 20:03:16.305 I/Null3DCreek( 8975): NULL3D_CREEK_LOAD_MEMORY {"second":44,"anonymousAndSwapKb":483624,"rssKb":554132,"nativeHeapKb":18713,"phoneTotalKb":3486196,"phoneFreeKb":490272}
