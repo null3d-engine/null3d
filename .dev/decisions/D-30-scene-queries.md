@@ -109,7 +109,11 @@ Each active row of a batch, as its last update wrote it, is one item. Rows of st
 
 The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. Loaded models bring stored trees for large meshes, as D-27 says, and a sync puts each one in its place.
 
-A sync does not build the other meshes' trees. It takes each new mesh's box in one pass over its triangles, on the job workers, and the scene's trees use that box. The box is the box that the mesh's tree will have, to the bit, so the trees find the same items with the tree built or not. A query that reaches a mesh with no tree notes the mesh. When the walk ends, the query builds the noted trees on the job workers and walks again. The second walk visits the same items in the same order, and now every item it reaches has its tree, so the query gives the hits that it would give with every tree built. A query that stops at its first hit walks again only when it found no hit. A sketch that never queries builds no tree, and a query builds only the trees of the meshes it reaches.
+A sync does not build the other meshes' trees. It takes each new mesh's box in one pass over its triangles, on the job workers, and the scene's trees use that box. The box matches the box of the mesh's tree to the bit. So the trees find the same items whether the mesh's tree is built or not.
+
+A query that reaches a mesh with no tree notes the mesh. When the walk ends, the query builds the noted trees on the job workers and walks again. The second walk visits the same items in the same order, and now every item it reaches has its tree. So the query gives the hits that it would give with every tree built.
+
+A query that stops at its first hit walks again only when it found no hit. A sketch that never queries builds no tree, and a query builds only the trees of the meshes it reaches.
 
 The island showcase shows why. Its 668 meshes hold 1.3 million triangles, and its camera's clearance check casts one short ray per frame. Built at the first sync, every tree took 27 MB, and the island then passed its 320 MB memory test's cap at frame 44. The first query at that frame now builds the trees of a few meshes near the camera, about 50 KB.
 
@@ -117,9 +121,27 @@ A build that memory refuses throws E1109 with the size refused and the memory's 
 
 ### The static tree holds its own nodes
 
-The static tree's SAH build splits the upper levels on one thread and hands the smaller parts to the job workers. A part's node count is known only after its splits. Room for any split takes one node per item, 112 bytes each, which for the island's 155,000 static objects was 17 MB, most of it empty. The workers therefore split each part twice: once on a copy of its boxes and ids to count its nodes, and once more into exactly that many slots after the parts before it. Each split depends only on its input, so the second split makes the nodes that the first counted, and the tree is the same for any number of threads. Indexing past a part's slots fails in every build, never only in debug builds. Leaves hold up to four items, and a query that enters a leaf tests each item's own box before it reaches the item, so it finds exactly the items that leaves of one would give. The tree then holds about a tenth of a node per item, 6 MB less than leaves of one for the island, and the island's queries take no longer.
+The static tree's SAH build splits the upper levels on one thread and hands the smaller parts to the job workers. A part's node count is known only after its splits. Room for any split takes one node per item, 112 bytes each. For the island's 155,000 static objects that was 17 MB, most of it empty.
 
-A list that must grow drops its old buffer first when its old entries do not matter, so a sync that lists one more object does not hold two copies of the tree's lists at once. Before, one more static object at 61 seconds into the island's camera route moved the whole node room and passed the cap.
+The workers therefore split each part twice. The first split works on a copy of the part's boxes and ids, and counts its nodes. The second split fills exactly that many slots, after the parts before it.
+
+Each split depends only on its input, so the second split makes the nodes that the first counted. The tree is the same for any number of threads. Indexing past a part's slots fails in every build, never only in debug builds.
+
+Leaves hold up to four items, and a query tests each item's own box before it reaches the item. So it finds exactly the items that leaves of one would give. The tree then holds about a tenth of a node per item. For the island that is 6 MB less than leaves of one, and its queries are no slower.
+
+A list that must grow drops its old buffer first when its old entries do not matter. So a sync that lists one more object does not hold two copies of the tree's lists at once. Before, one more static object at 61 seconds into the island's camera route moved the whole node room and passed the cap.
+
+### The views of a direct-draw frame share one visible list
+
+The island's memory test also failed in the frame, late in its camera route. On WebGPU with direct draws, the job workers cull each view on the CPU into a list of visible rows. Each of the five views, the camera and the shadow views, held its own list and its scratch space. That was 25.7 MB, held from the first frame on.
+
+At frame 14,761 the scene's row count rose a little past that room, so each view's list doubled. The first doubling asked for 5.15 MB while the heap end stood at 322.4 MB, and the heap refused it.
+
+A view's record copies every row that it draws into the frame's upload arena before the next view culls. After that, the frame reads only each view's count per bucket. So the views now share one list, sized for the largest, and each keeps its own counts. One view always culls at a time, because the record step holds the renderer alone.
+
+The island then passed its whole route at 320 MB: at most 281.4 MB in use, and a heap end of at most 286.0 MB. The list grew once, by 2.57 MB, where six growths had asked for 15.4 MB. The mean record time over the route was 6.79 ms.
+
+Two other fixes were measured first. Lists that keep their old buffer grew by a quarter, not double. The heap end then reached 333.9 MB, and the same frame failed. Freeing the old list before a growth would still move five lists, and it leaves 20 MB of lists that no frame needs.
 
 ### Positions of the last update
 

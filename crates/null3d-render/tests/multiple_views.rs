@@ -247,6 +247,72 @@ fn a_view_draws_where_the_device_draws_directly() {
     assert!(areas.contains(&Some([320, 0, 320, 360])), "{areas:?}");
 }
 
+/// The instance count of each direct draw, per render pass and with the pass's viewport.
+fn pass_counts(commands: &[(Op, Vec<u32>)]) -> Vec<(Option<[u32; 4]>, Vec<u32>)> {
+    let mut passes = Vec::new();
+    let (mut area, mut counts) = (None, Vec::new());
+    for (op, operands) in commands {
+        match op {
+            Op::BeginRenderPass => (area, counts) = (None, Vec::new()),
+            Op::SetViewport => area = Some([operands[0], operands[1], operands[2], operands[3]]),
+            Op::DrawIndexed => counts.push(operands[1]),
+            Op::EndRenderPass if !counts.is_empty() => {
+                passes.push((area.take(), std::mem::take(&mut counts)));
+            }
+            _ => {}
+        }
+    }
+    passes
+}
+
+#[test]
+fn views_that_draw_directly_keep_their_own_counts() {
+    // The direct path culls each view in turn into one shared output. A view that looks away from
+    // the scene leaves the camera's draws as they are without it, frame after frame, and a view
+    // that sees the scene draws its own counts.
+    let config = RendererConfig {
+        direct_draws: true,
+        ..RendererConfig::default()
+    };
+    let mut alone = World::with_config(config);
+    let mut away = World::with_config(config);
+    let mut near = World::with_config(config);
+    add_view(&mut away, [100_000.0, 0.0, 8.0], RIGHT);
+    add_view(&mut near, [0.0, 0.0, 8.0], RIGHT);
+    let (mut a, mut b, mut c) = (
+        MockBackend::default(),
+        MockBackend::default(),
+        MockBackend::default(),
+    );
+    for frame in 0..3 {
+        let changed = frame == 0;
+        let camera = pass_counts(&alone.step(&mut a, changed));
+        assert!(!camera.is_empty(), "the camera draws");
+        let with_away = pass_counts(&away.step(&mut b, changed));
+        let view_area = Some([320, 0, 320, 360]);
+        let camera_passes: Vec<_> = with_away
+            .iter()
+            .filter(|(area, _)| *area != view_area)
+            .cloned()
+            .collect();
+        assert_eq!(camera_passes, camera, "frame {frame}");
+        assert!(
+            with_away
+                .iter()
+                .filter(|(area, _)| *area == view_area)
+                .all(|(_, counts)| counts.iter().all(|&n| n == 0)),
+            "the view that looks away draws nothing: {with_away:?}"
+        );
+        let with_near = pass_counts(&near.step(&mut c, changed));
+        assert!(
+            with_near
+                .iter()
+                .any(|(area, counts)| *area == view_area && counts.iter().any(|&n| n > 0)),
+            "the view that sees the scene draws: {with_near:?}"
+        );
+    }
+}
+
 #[test]
 fn a_changed_rectangle_draws_at_once() {
     let mut world = World::new();
