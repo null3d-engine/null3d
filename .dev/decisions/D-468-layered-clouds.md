@@ -145,7 +145,8 @@ How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-gr
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
 band of open sky, so the grain test compares its whole frame after a drift: it differs from the
-settled view by 0.401 levels on WebGPU and 0.369 on WebGL2.
+settled view by 2.04 levels on WebGPU and 1.99 on WebGL2, against a limit of 2. The deck itself
+differs by under 0.6 levels, and the rest lies in the cirrus sheet near the horizon.
 
 ## Look
 
