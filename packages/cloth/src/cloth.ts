@@ -283,9 +283,8 @@ export interface Cloth {
 }
 
 const RATE = 30;
-/** The GPU bytes of a vertex of a still mesh, and those that the solver's shapes add. */
-const VERTEX_BYTES = 38;
-const SOLVED_BYTES = 24;
+/** The GPU bytes of a vertex. */
+const VERTEX_BYTES = 62;
 /** The steps that the cloth runs before the sketch's first frame, so nothing starts at rest. */
 const WARM_STEPS = 45;
 /** The most steps that a live frame catches up, and a held one. */
@@ -470,8 +469,11 @@ function makeMaterial(
 	});
 }
 
-/** The numbers of a mesh that draws a shape at rest, with room for the solver's where asked. */
-function meshOf(ctx: SketchContext, shape: Shape, solved: boolean): MeshGeometry {
+/**
+ * The numbers of a mesh that draws a shape at rest, with room for the solver's. The two kinds of mesh
+ * share one shader, which reads that room, and a mesh without it draws nothing.
+ */
+function meshOf(ctx: SketchContext, shape: Shape): MeshGeometry {
 	const count = vertexCount(shape);
 	const positions = new Float32Array(count * 3);
 	const uvs1 = new Float32Array(count * 2);
@@ -530,7 +532,8 @@ function meshOf(ctx: SketchContext, shape: Shape, solved: boolean): MeshGeometry
 		uvs1,
 		colors,
 		indices,
-		...(solved && { targets: new Float32Array(count * 4), tangents: new Int16Array(count * 4) }),
+		targets: new Float32Array(count * 4),
+		tangents: new Int16Array(count * 4),
 		levels: false,
 	} as Parameters<SketchContext['geometry']['fromArrays']>[0]);
 }
@@ -970,7 +973,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		} as const;
 		// The bend moves a point no farther than the piece's own size from its place at rest.
 		const reach = near.radius * 2 + Math.hypot(...near.center);
-		const batch = scene.createInstances(meshOf(ctx, far, false), places.length, draws);
+		const batch = scene.createInstances(meshOf(ctx, far), places.length, draws);
 		batch.setBoundingRadius(reach);
 		const group: Group = {
 			shape: near,
@@ -980,7 +983,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			places,
 			first: -1,
 			slots: Array.from({ length: Math.min(places.length, MOST_SOLVED) }, () => {
-				const mesh = meshOf(ctx, near, true);
+				const mesh = meshOf(ctx, near);
 				const own = scene.createInstances(mesh, 1, draws);
 				own.setBoundingRadius(reach);
 				(own.values as Float32Array)[3] = L.ROW_HIDDEN;
@@ -1017,8 +1020,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		});
 		groups.push(group);
 		stale = true;
-		meshBytes += vertexCount(far) * VERTEX_BYTES;
-		meshBytes += group.slots.length * vertexCount(near) * (VERTEX_BYTES + SOLVED_BYTES);
+		meshBytes += (vertexCount(far) + group.slots.length * vertexCount(near)) * VERTEX_BYTES;
 		feature.refresh();
 		return {
 			move(anchors, k = 0) {

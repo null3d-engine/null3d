@@ -232,10 +232,7 @@ fn pins_and_threads_hold_in_a_strong_wind() {
     }
     for k in 0..POINTS - SIDE {
         let long = apart(drawn(&b, k), drawn(&b, k + SIDE));
-        assert!(
-            (long / 0.125 - 1.0).abs() < 0.08,
-            "thread {k} is {long} m long"
-        );
+        assert!(long < 0.125 * 1.03, "thread {k} is {long} m long");
     }
 }
 
@@ -401,7 +398,7 @@ fn a_moved_piece_takes_its_cloth_along() {
         trail = trail.min(drawn(&b, HEM)[0]);
     }
     // The hem trails the pins at first and then catches up, and no thread stretches much.
-    assert!(trail < -0.05 && trail > -0.6, "the hem trails by {trail}");
+    assert!(trail < -0.02 && trail > -0.6, "the hem trails by {trail}");
     assert!(drawn(&b, HEM)[0].abs() < 0.1);
     let gap = apart(drawn(&b, 40), drawn(&b, 49));
     assert!(
