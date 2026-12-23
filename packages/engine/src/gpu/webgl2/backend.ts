@@ -67,6 +67,7 @@ import {
 	type Pipeline,
 	type Program,
 	type ProgramHost,
+	ProgramQueue,
 	prepareProgram,
 	programHost,
 	refusedProgram,
@@ -552,6 +553,8 @@ export class WebGL2Backend {
 	private readonly parallel: KHR_parallel_shader_compile | null;
 	/** Programs that may still be compiling in the background. */
 	private readonly compiling: Program[] = [];
+	/** Runs the background compiles a few at a time, where the context compiles in the background. */
+	private readonly queue: ProgramQueue | undefined;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -762,6 +765,7 @@ export class WebGL2Backend {
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
 		this.parallel = parallelCompile ? gl.getExtension('KHR_parallel_shader_compile') : null;
+		if (this.parallel) this.queue = new ProgramQueue(gl, this.parallel.COMPLETION_STATUS_KHR);
 		// Float render targets, for HDR color, where the device draws them: WebGL turns them on only
 		// when the extensions are asked for by name.
 		gl.getExtension('EXT_color_buffer_float');
@@ -897,6 +901,7 @@ export class WebGL2Backend {
 	get building(): boolean {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
 		if (this.parked.size > 0) this.unpark();
+		this.queue?.look();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
 			const program = compiling[k] as Program;
@@ -935,8 +940,10 @@ export class WebGL2Backend {
 				if (Number(owner) !== template) continue;
 				const earlier = this.swapping.get(key);
 				if (earlier) this.deleteProgram(earlier.program);
-				const program = createProgram(gl, defined, Number(permutation), role === 'mask');
+				const waits = this.queue !== undefined;
+				const program = createProgram(gl, defined, Number(permutation), role === 'mask', waits);
 				program.background = true;
+				this.queue?.add(program);
 				this.swapping.set(key, { program, relinked: false });
 				this.counts.pipelines++;
 			}
@@ -948,6 +955,7 @@ export class WebGL2Backend {
 			const linked = gl.getProgramParameter(program.program, gl.LINK_STATUS);
 			if (old && !linked && !swap.relinked && metalFault(gl, program)) {
 				relink(gl, program);
+				this.queue?.follow(program);
 				swap.relinked = true;
 				continue;
 			}
@@ -990,12 +998,13 @@ export class WebGL2Backend {
 	/**
 	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
 	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
-	 * They compile in the background where the browser can, and the first frame waits for them.
+	 * They compile in the background where the browser can. No frame waits for a program until a
+	 * pipeline takes it.
 	 *
 	 * A shader of the scene's objects that has a build for each mix of a material's features stays
-	 * uncompiled: a scene draws with a few of its builds, and the first frame would wait for all of
-	 * them. The frame that first draws one starts it, or `scene.warmUp()` before that, as for any
-	 * material. Skinning's and morph targets' files hold such builds for the most part.
+	 * uncompiled, as a scene draws with a few of its builds. The frame that first draws one starts
+	 * it, or `scene.warmUp()` before that, as for any material. Skinning's and morph targets' files
+	 * hold such builds for the most part.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -1008,7 +1017,7 @@ export class WebGL2Backend {
 				if (template?.shader !== variants) return;
 				if (template.meshPrepass && list.length > PRECOMPILED_BUILDS) return;
 				for (const build of list)
-					if (build.glsl?.[template.pipeline]) this.programOf(id, build.permutation, true);
+					if (build.glsl?.[template.pipeline]) this.compileEarly(id, build.permutation);
 			});
 		}
 	}
@@ -1027,14 +1036,24 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			const key = `${template} ${permutation}`;
-			if (this.programs.has(key)) return null;
-			const glsl = this.need(this.templates, template, 'render pipeline template');
-			const program = createProgram(this.gl, glsl, permutation);
-			program.early = true;
-			this.programs.set(key, program);
+			this.compileEarly(template, permutation);
 			return null;
 		});
+	}
+
+	/**
+	 * Starts to compile a program ahead of the pipelines that may take it. No frame waits for it
+	 * until one does.
+	 */
+	private compileEarly(template: number, permutation: number): void {
+		const key = `${template} ${permutation}`;
+		if (this.programs.has(key)) return;
+		const glsl = this.need(this.templates, template, 'render pipeline template');
+		const program = createProgram(this.gl, glsl, permutation, false, this.queue !== undefined);
+		program.early = true;
+		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+		this.queue?.add(program);
+		this.programs.set(key, program);
 	}
 
 	/**
@@ -1079,13 +1098,7 @@ export class WebGL2Backend {
 	 * its first draw waits for its compile.
 	 */
 	private compiled(p: Program): boolean {
-		const parallel = this.parallel;
-		return (
-			p.ready ||
-			!p.background ||
-			!parallel ||
-			this.gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR) === true
-		);
+		return p.ready || !p.background || !this.queue?.has(p);
 	}
 
 	/**
@@ -1579,6 +1592,7 @@ export class WebGL2Backend {
 		for (const [key, held] of this.programs) if (held === program) this.programs.delete(key);
 		const compiling = this.compiling.indexOf(program);
 		if (compiling >= 0) this.compiling.splice(compiling, 1);
+		this.queue?.remove(program);
 		for (const shader of program.shaders) this.gl.deleteShader(shader);
 		this.gl.deleteProgram(program.program);
 	}
@@ -1598,8 +1612,9 @@ export class WebGL2Backend {
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
+			const waits = this.queue !== undefined && (background || this.joins.joined(template));
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask);
+				program = createProgram(this.gl, glsl, permutation, mask, waits);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.
@@ -1620,9 +1635,10 @@ export class WebGL2Backend {
 				: undefined;
 			if (joined) program.joined = joined;
 			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
-			if ((background || joined) && this.parallel) {
+			if (waits) {
 				program.background = true;
 				this.compiling.push(program);
+				this.queue?.add(program);
 			} else if (joined && this.replayed) {
 				// Without background compiles, the first draw would wait for the compile, so the
 				// effects stay one pass each after the first frame, which waits for every program.
@@ -1632,9 +1648,10 @@ export class WebGL2Backend {
 		} else if (program.early) {
 			// A program that compiled ahead of its pipeline: the frames wait for it from now on.
 			program.early = undefined;
-			if (background && this.parallel) {
+			if (background && this.queue) {
 				program.background = true;
 				this.compiling.push(program);
+				this.queue.hurry(program);
 			}
 		}
 		return program;
@@ -3494,6 +3511,7 @@ export class WebGL2Backend {
 	destroy(): void {
 		this.early?.stop();
 		this.early = undefined;
+		this.queue?.clear();
 		const gl = this.gl;
 		for (let id = 0; id < this.buffers.length; id++) this.destroyBuffer(id);
 		for (let id = 0; id < this.textures.length; id++) this.destroyTexture(id);

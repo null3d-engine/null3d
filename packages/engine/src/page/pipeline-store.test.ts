@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
-import { isPipelineList, PipelineStore, pipelineConditions } from './pipeline-store';
+import {
+	isPipelineList,
+	PipelineStore,
+	pipelineConditions,
+	stableSketchUrl,
+} from './pipeline-store';
 
 const SKETCH = 'https://example.com/sketch.js';
 const LIST = Uint32Array.of(
@@ -47,6 +52,20 @@ describe('the stored pipeline list', () => {
 		const { storage } = memoryStorage();
 		new PipelineStore(SKETCH, CONDITIONS, storage).save(LIST);
 		expect(new PipelineStore(`${SKETCH}?other`, CONDITIONS, storage).read()).toBeUndefined();
+	});
+
+	it('survives a new build of the site, which changes only the hash in the file name', () => {
+		const { storage } = memoryStorage();
+		const built = (name: string) => `https://example.com/assets/${name}`;
+		new PipelineStore(built('sketch-NjmsV3bD.js'), CONDITIONS, storage).save(LIST);
+		expect(
+			Array.from(new PipelineStore(built('sketch-B_x9-w2Q.js'), CONDITIONS, storage).read() ?? []),
+		).toEqual(Array.from(LIST));
+		expect(stableSketchUrl(built('sketch.4f1c09ab77de.js?v=2'))).toBe(built('sketch.js?v=2'));
+		expect(stableSketchUrl(built('demo-showcase-NjmsV3bD.js'))).toBe(built('demo-showcase.js'));
+		// A name with no hash stays whole, so two sketches of one folder keep lists of their own.
+		for (const name of ['demo-showcase.js', 'demo-showroom.js', 'sketch.js', 'sketch-2.js'])
+			expect(stableSketchUrl(built(name))).toBe(built(name));
 	});
 
 	it('applies to a start on the same path, shader bits, preset and canvas format only', () => {

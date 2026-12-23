@@ -210,14 +210,20 @@ export class FrameReplay {
 	 */
 	publishBuilds(started: number): void {
 		this.builds += started;
-		const building = this.backend.building;
-		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
-		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
-		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
+		this.publishState(this.backend.building, this.builds);
 		this.reportFailedJoins();
 	}
 
-	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */
+	private publishState(building: boolean, started: number): void {
+		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
+		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
+		Atomics.store(this.slots, Slot.PipelinesStarted, started);
+	}
+
+	/**
+	 * Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. While
+	 * the frame waits, each call publishes how many builds are left, so a loading screen can move.
+	 */
 	prepare(frame: number): boolean {
 		this.restOf(frame);
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
@@ -225,7 +231,10 @@ export class FrameReplay {
 			this.held = hold;
 			this.complete = false;
 		}
-		return this.complete || !this.backend.building;
+		if (this.complete) return true;
+		const building = this.backend.building;
+		this.publishState(building, this.builds + this.backend.counts.pipelines);
+		return !building;
 	}
 
 	/**

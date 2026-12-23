@@ -174,7 +174,7 @@ export function readStoredLists(storage, prefix) {
  */
 export function listConditions(conditions) {
 	try {
-		const [, tier, , preset] = JSON.parse(conditions ?? 'null') ?? [];
+		const [tier, , preset] = JSON.parse(conditions ?? 'null') ?? [];
 		return typeof tier === 'string' && typeof preset === 'string' ? { tier, preset } : null;
 	} catch {
 		return null;

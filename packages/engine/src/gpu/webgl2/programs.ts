@@ -291,6 +291,11 @@ export interface Program {
 	 */
 	early?: boolean;
 	/**
+	 * True until the compile starts, for a program that waits its turn behind the compiles that run
+	 * (see `ProgramQueue`).
+	 */
+	waiting?: boolean;
+	/**
 	 * For a program of a template that draws the scene's meshes: its template and permutation, which
 	 * name it, and whether the driver refused to link it twice, which leaves its draws drawing
 	 * nothing while the frames go on.
@@ -517,17 +522,22 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
 	return shader;
 }
 
+function created(gl: WebGL2RenderingContext): WebGLProgram {
+	const program = gl.createProgram();
+	if (!program) throw new Error('WebGL2 could not create a program');
+	return program;
+}
+
 /**
- * Starts compiling a program's two shaders, each source with `tail` added, and linking them into a
- * new GL program.
+ * Starts compiling a program's two shaders, each source with `tail` added, and linking them into
+ * `program`.
  */
 function link(
 	gl: WebGL2RenderingContext,
 	source: GlslProgram,
 	tail: string,
+	program = created(gl),
 ): { program: WebGLProgram; shaders: WebGLShader[] } {
-	const program = gl.createProgram();
-	if (!program) throw new Error('WebGL2 could not create a program');
 	const shaders = [
 		compile(gl, gl.VERTEX_SHADER, source.vertex.source + tail),
 		compile(gl, gl.FRAGMENT_SHADER, source.fragment.source + tail),
@@ -542,13 +552,15 @@ function link(
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
  * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
  * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one.
+ * has one, else the prepass fragment that writes one. With `waits`, the program compiles once
+ * `startProgram` runs.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
 	mask = false,
+	waits = false,
 ): Program {
 	const build = buildPermutation(template, permutation);
 	const variant = variantFor(template.shader, build, 'glsl');
@@ -563,17 +575,122 @@ export function createProgram(
 			listedWord(build),
 			`a render pipeline template: ${missingVariant(build)}`,
 		);
-	const { program, shaders } = link(gl, source, '');
+	const { program, shaders } = waits ? { program: created(gl), shaders: [] } : link(gl, source, '');
 	return {
 		program,
 		source,
 		shaders,
+		...(waits && { waiting: true }),
 		firstInstance: null,
 		firstInstanceValue: 0,
 		textureUnits: [],
 		ready: false,
 		background: false,
 	};
+}
+
+/** Starts the compile of a program that waits for its turn. A program that does not wait keeps on. */
+export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
+	if (!p.waiting) return;
+	p.waiting = undefined;
+	p.shaders = link(gl, p.source, '', p.program).shaders;
+}
+
+/**
+ * The most programs that compile at the same time in the background. Safari on iOS compiles them
+ * one after another in its GPU process. With tens under way, the next command that asks for an
+ * answer waits until most are done, and holds the page's thread for seconds. With this many, each
+ * answer comes at once.
+ */
+export const COMPILES_AT_ONCE = 6;
+
+/** How often the queue looks for finished compiles while no frame does, in ms. */
+const QUEUE_LOOK_MS = 16;
+
+/**
+ * The programs that compile in the background, a few at a time and in the order they came. It looks
+ * for finished ones by itself, so the compiles go on while a setup runs and no frame draws.
+ */
+export class ProgramQueue {
+	private readonly running: Program[] = [];
+	private readonly waiting: Program[] = [];
+	private timer: ReturnType<typeof setTimeout> | undefined;
+
+	constructor(
+		private readonly gl: WebGL2RenderingContext,
+		private readonly completed: number,
+	) {}
+
+	/** Adds a program made with `waits`, and starts it when there is room. */
+	add(p: Program): void {
+		this.waiting.push(p);
+		this.fill();
+	}
+
+	/** Puts a program that a frame now waits for ahead of the others that wait. */
+	hurry(p: Program): void {
+		if (!p.waiting) return;
+		const at = this.waiting.indexOf(p);
+		if (at >= 0) this.waiting.splice(at, 1);
+		this.waiting.unshift(p);
+		this.fill();
+	}
+
+	/** Follows a program whose compile started again outside the queue. */
+	follow(p: Program): void {
+		this.running.push(p);
+	}
+
+	/** True while a program of the queue waits or compiles. */
+	has(p: Program): boolean {
+		return p.waiting === true || this.running.includes(p);
+	}
+
+	/** Drops the finished programs and starts as many of the waiting ones. */
+	look(): void {
+		const { gl, running } = this;
+		if (running.length === 0) return;
+		let kept = 0;
+		for (const p of running)
+			if (!p.ready && gl.getProgramParameter(p.program, this.completed) !== true)
+				running[kept++] = p;
+		if (kept === running.length) return;
+		running.length = kept;
+		this.fill();
+	}
+
+	/** Forgets a program that is deleted. */
+	remove(p: Program): void {
+		for (const list of [this.running, this.waiting]) {
+			const at = list.indexOf(p);
+			if (at >= 0) list.splice(at, 1);
+		}
+	}
+
+	/** Forgets every program, and starts no more. */
+	clear(): void {
+		if (this.timer !== undefined) clearTimeout(this.timer);
+		this.timer = undefined;
+		this.running.length = 0;
+		this.waiting.length = 0;
+	}
+
+	private fill(): void {
+		while (this.running.length < COMPILES_AT_ONCE) {
+			const next = this.waiting.shift();
+			if (!next) break;
+			// A program that a draw needed at once started then, and may be done.
+			if (!next.waiting) continue;
+			startProgram(this.gl, next);
+			this.running.push(next);
+		}
+		if (this.waiting.length === 0 || this.timer !== undefined) return;
+		this.timer = setTimeout(() => {
+			this.timer = undefined;
+			this.look();
+			this.fill();
+		}, QUEUE_LOOK_MS);
+	}
 }
 
 /**
@@ -737,6 +854,7 @@ export function prepareProgram(gl: WebGL2RenderingContext, p: Program, depth: De
 	const [vertexUnits, fragmentUnits] = stageTextureUnits(gl);
 	checkStageUnits(p.source.vertex, 'vertex', vertexUnits);
 	checkStageUnits(p.source.fragment, 'fragment', fragmentUnits);
+	startProgram(gl, p);
 	if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) {
 		if (!metalFault(gl, p)) throw linkError(gl, p, '');
 		relink(gl, p);

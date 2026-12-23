@@ -86,6 +86,53 @@ for (const text of lit.map(unique)) {
 	}
 	paced.push({ longest, asks });
 }
-window.__firstVisit = { result: { parallel: !!parallel, rows, paced, pacedTotal: now() - from } };
+const pacedTotal = now() - from;
+// What makes a question about a compiling program wait. Each case sends the lit programs, then one
+// kind of call, and times the first question after it.
+const small3d = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D_ARRAY, small3d);
+gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 9, gl.RGBA8, 256, 256, 2);
+const target = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, target);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 64, 64);
+const frame = gl.createFramebuffer();
+const known = start(FORMS.trivial[0]);
+gl.getProgramParameter(known, gl.LINK_STATUS);
+const pixels = new Uint8Array(256 * 256 * 4);
+const draw = (program) => {
+	gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+	gl.useProgram(program);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+};
+const CASES = {
+	nothing: () => {},
+	upload: () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 256, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels),
+	'generateMipmap': () => gl.generateMipmap(gl.TEXTURE_2D_ARRAY),
+	'new program, unasked': () => start(unique(FORMS.trivial[0])),
+	'draw with a linked program': () => draw(known),
+	'draw with a new trivial program': () => draw(start(unique(FORMS.trivial[0]))),
+	'useProgram of a new trivial program': () => gl.useProgram(start(unique(FORMS.trivial[0]))),
+	'getUniformLocation of a linked program': () => gl.getUniformLocation(known, 'x'),
+	flush: () => gl.flush(),
+	'fence and its status': () => gl.getSyncParameter(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), gl.SYNC_STATUS),
+	'clear of a new framebuffer': () => { gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); },
+	'30 more programs': () => { for (let k = 0; k < 5; k++) for (const p of lit) start(unique(p)); },
+};
+const waits = [];
+for (const [name, act] of Object.entries(CASES)) {
+	await rest();
+	const made = lit.map(unique).map(start);
+	const from = now();
+	act();
+	const acted = now();
+	const done = gl.getProgramParameter(made[5], parallel ? parallel.COMPLETION_STATUS_KHR : gl.LINK_STATUS);
+	const asked = now();
+	for (const p of made) gl.getProgramParameter(p, gl.LINK_STATUS);
+	waits.push({ name, act: Math.round(acted - from), ask: Math.round(asked - acted), done, rest: Math.round(now() - asked) });
+	gl.finish();
+}
+window.__firstVisit = { result: { parallel: !!parallel, rows, paced, pacedTotal, waits } };
 document.body.textContent = 'done';
 </script>

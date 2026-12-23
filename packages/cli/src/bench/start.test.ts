@@ -87,7 +87,7 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 		pipelineLists: [
 			{
 				key: 'null3d.pipelines:https://x.test/sketch.js',
-				conditions: '["0.1.8","webgpu",3,"low","bgra8unorm"]',
+				conditions: '["webgpu",3,"low","bgra8unorm"]',
 				words: 236,
 				render: 23,
 				compute: 2,

@@ -11,6 +11,7 @@ import {
 } from '../../generated/shaders';
 import { DEPTH_SETUPS } from './depth';
 import {
+	COMPILES_AT_ONCE,
 	checkStageUnits,
 	createProgram,
 	declaredUniforms,
@@ -22,6 +23,7 @@ import {
 	MIN_UNIFORM_BLOCK_SLOTS,
 	metalFault,
 	type Program,
+	ProgramQueue,
 	prepareProgram,
 	RELINK_TAIL,
 	relink,
@@ -477,5 +479,72 @@ describe("WebGL2 links that Safari's Metal translator broke", () => {
 		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, true);
 		expect(program.source.fragment.source).toContain('precision highp float;');
 		expect(program.source.fragment.source).toContain('surface_mask = vec4(1.0);');
+	});
+});
+
+describe('WebGL2 programs that wait their turn to compile', () => {
+	const COMPLETED = 0x91b1;
+	const stage = { source: '', uniformBlocks: [], textures: [] };
+	const template: GlslTemplate = {
+		shader: {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		},
+		pipeline: 'main',
+	};
+
+	/** A queue on a context that records the order of the links and answers from `done`. */
+	function queueOf(count: number) {
+		const linked: WebGLProgram[] = [];
+		const done = new Set<WebGLProgram>();
+		const gl = {
+			createProgram: () => ({}),
+			createShader: () => ({}),
+			shaderSource() {},
+			compileShader() {},
+			attachShader() {},
+			linkProgram: (program: WebGLProgram) => linked.push(program),
+			getProgramParameter: (program: WebGLProgram) => done.has(program),
+		} as unknown as WebGL2RenderingContext;
+		const queue = new ProgramQueue(gl, COMPLETED);
+		const programs = Array.from({ length: count }, () =>
+			createProgram(gl, template, 0, false, true),
+		);
+		for (const program of programs) queue.add(program);
+		return { queue, programs, linked, done };
+	}
+
+	it('compile a few at a time, each once an earlier one is done', () => {
+		const { queue, programs, linked, done } = queueOf(COMPILES_AT_ONCE + 2);
+		const order = programs.map((p) => p.program);
+		expect(linked).toEqual(order.slice(0, COMPILES_AT_ONCE));
+		queue.look();
+		expect(linked.length).toBe(COMPILES_AT_ONCE);
+		done.add(order[0] as WebGLProgram);
+		queue.look();
+		expect(linked).toEqual(order.slice(0, COMPILES_AT_ONCE + 1));
+		expect(queue.has(programs[0] as Program)).toBe(false);
+		expect(queue.has(programs[1] as Program)).toBe(true);
+		expect(queue.has(programs.at(-1) as Program)).toBe(true);
+		queue.clear();
+	});
+
+	it('go on compiling while no frame draws', async () => {
+		const { queue, programs, linked, done } = queueOf(COMPILES_AT_ONCE + 1);
+		for (const program of programs) done.add(program.program);
+		const end = performance.now() + scaledBudget(2000);
+		while (linked.length < programs.length && performance.now() < end)
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(linked.length).toBe(programs.length);
+		queue.clear();
+	});
+
+	it('compile first when a frame waits for them', () => {
+		const { queue, programs, linked, done } = queueOf(COMPILES_AT_ONCE + 3);
+		const wanted = programs.at(-1) as Program;
+		queue.hurry(wanted);
+		done.add((programs[0] as Program).program);
+		queue.look();
+		expect(linked.at(-1)).toBe(wanted.program);
+		queue.clear();
 	});
 });

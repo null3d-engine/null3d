@@ -95,6 +95,28 @@ describe('FrameReplay', () => {
 		expect(Array.from(places())).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
 	});
 
+	it('says how many builds are left while the first frame waits for them', () => {
+		const { slots, backend, replay } = setup();
+		const published = () => [
+			Atomics.load(slots, Slot.PipelinesStarted),
+			Atomics.load(slots, Slot.PipelinesPending),
+			Atomics.load(slots, Slot.PipelinesBuilding),
+		];
+		backend.counts.pipelines = 5;
+		Object.assign(backend, { building: true, pendingBuilds: 5 });
+		expect(replay.prepare(1)).toBe(false);
+		expect(published()).toEqual([5, 5, 1]);
+		Object.assign(backend, { pendingBuilds: 2 });
+		expect(replay.prepare(1)).toBe(false);
+		expect(published()).toEqual([5, 2, 1]);
+		Object.assign(backend, { building: false, pendingBuilds: 0 });
+		expect(replay.prepare(1)).toBe(true);
+		expect(published()).toEqual([5, 0, 0]);
+		// The frame that draws adds its builds to the total once.
+		replay.publishBuilds(5);
+		expect(published()).toEqual([5, 0, 0]);
+	});
+
 	it("builds the last start's list at once, and gives the list of the first frame once it has drawn", () => {
 		const control = createControlBuffer(false);
 		const backend = fakeBackend();
