@@ -2405,7 +2405,7 @@ function createGolf(ctx: SketchContext): void {
 	const { scene, geometry, materials } = ctx;
 	const b = build();
 	const flags = build();
-	const rough: Color = [0.1, 0.22, 0.05];
+	const rough: Color = [0.095, 0.125, 0.05];
 	patch(
 		b,
 		GOLF.x,
@@ -2497,8 +2497,8 @@ function createGolf(ctx: SketchContext): void {
 			const band = Math.floor(off / MOW_STRIPE) % 2 === 0 ? 1 + swing : 1 - swing;
 			return [base[0] * band, base[1] * band, base[2] * band];
 		};
-		const turf: Color = [0.2, 0.365, 0.115];
-		const collar: Color = [0.145, 0.28, 0.085];
+		const turf: Color = [0.13, 0.19, 0.065];
+		const collar: Color = [0.105, 0.16, 0.055];
 		ribbon(
 			b,
 			line,
