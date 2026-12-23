@@ -452,3 +452,29 @@ test('open ground darkens from its day colour to a cool night colour as the lamp
 	expect(nightAlbedo(1, held)).toBe(held);
 	expect(held).toEqual(night);
 });
+
+test('a mood’s own exposure factor opens that mood alone', () => {
+	const plain = staged();
+	const opened = staged({ exposureAt: { Golden: 2 } });
+	for (const [mood, factor] of [
+		['Midday', 1],
+		['Golden', 2],
+	] as const) {
+		for (const { stage, frames } of [plain, opened]) {
+			stage.set(mood);
+			frames(240);
+		}
+		expect(opened.last.exposure as number).toBeCloseTo((plain.last.exposure as number) * factor, 3);
+	}
+});
+
+test('layered clouds and the air’s haze reach the sky only when a scene asks for them', () => {
+	const sky = (last: { background?: unknown }) =>
+		(last.background as { atmosphere: Record<string, unknown> }).atmosphere;
+	const plain = sky(staged().last);
+	expect('clouds' in plain || 'aerialPerspective' in plain).toBe(false);
+	const clouds = { layers: [{ kind: 'cumulus' }] } as const;
+	const asked = sky(staged({ clouds, aerialPerspective: 2 }).last);
+	expect(asked.clouds).toBe(clouds);
+	expect(asked.aerialPerspective).toBe(2);
+});
