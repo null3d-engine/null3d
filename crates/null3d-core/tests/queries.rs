@@ -659,6 +659,10 @@ fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
         .unwrap();
     assert!(missed.is_none());
     assert!(queries.mesh_bvh(1).is_none(), "no ray met the sphere");
+    // The first look ahead sees the sphere, and the second, which sees the same triangles,
+    // builds its tree.
+    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    assert!(!queries.looking_ahead());
     queries.look_ahead(&view, jobs, &away, u32::MAX);
     assert!(queries.looking_ahead());
     settle_ahead(&mut queries, &view, jobs);
@@ -674,6 +678,35 @@ fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
         .unwrap();
     assert!(hit.is_some());
     assert_eq!(runs, 1, "the ray found the tree built");
+}
+
+/// A mesh whose triangles change before each ray never starts a look ahead, so a frame never
+/// copies and builds a tree that the next change would drop.
+#[test]
+fn a_mesh_that_changes_each_frame_starts_no_look_ahead() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
+    for frame in 0..6 {
+        queries.mesh_changed(1);
+        queries.sync(&view, jobs, u32::MAX).unwrap();
+        queries.look_ahead(&view, jobs, &away, u32::MAX);
+        assert!(!queries.looking_ahead(), "frame {frame}");
+    }
+    // Once it holds still, the second look ahead builds it.
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    assert!(queries.looking_ahead());
 }
 
 /// A mesh that loses its tree while a look ahead builds it does not get the tree of the old
@@ -695,7 +728,9 @@ fn a_look_ahead_tree_of_a_mesh_that_changed_is_not_taken() {
     queries.sync(&view, jobs, u32::MAX).unwrap();
     let gate = Gate::hold(jobs);
     let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
-    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    for _ in 0..2 {
+        queries.look_ahead(&view, jobs, &away, u32::MAX);
+    }
     assert!(queries.looking_ahead());
     queries.mesh_changed(1);
     gate.open();

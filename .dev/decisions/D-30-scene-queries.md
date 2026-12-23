@@ -132,9 +132,13 @@ A large mesh's tree takes longer than a frame to build. On the island route, the
 
 So after each single ray, a job worker builds the trees of the meshes near the ray's origin, between frames (`SceneQueries::look_ahead`). It takes the meshes of the items on the ray's layers whose boxes come within four ray lengths of the origin, at least 2 m and at most 16 m, and that have no tree yet. One look ahead builds at most 8 meshes and 262,144 triangles. A ray that moves with the camera then finds the trees of the meshes that it comes to built.
 
-The renderer may change or free a mesh's pages while the worker runs, so the worker builds from a copy of the triangles' boxes, about 24 bytes per triangle. A build from the boxes gives the tree that a query builds, to the bit, because both builds share one function. The next sync takes the trees without a lock, as it takes the static tree's job. Each mesh counts the times that it lost its tree, and the sync takes no tree built from an older copy.
+The renderer may change or free a mesh's pages while the worker runs, so the worker builds from a copy of the triangles' boxes, about 24 bytes per triangle. The copy goes into lists that every look ahead fills again, so the frame allocates only when a copy is larger than every copy before it. The lists then hold at most 6 MB, for the most triangles that one look ahead copies. A build from the boxes gives the tree that a query builds, to the bit, because both builds share one function. The next sync takes the trees without a lock, as it takes the static tree's job. Each mesh counts the times that it lost its tree, and the sync takes no tree built from an older copy.
 
-A query that meets a mesh first still builds its tree in the frame, so every answer stays exact. A copy that memory refuses starts nothing. A test checks that the worker's tree equals a query's tree and that the next ray near the mesh builds none. Another changes the mesh while the worker builds, and checks that the sync does not take the tree.
+A mesh waits for a second look ahead that sees the same triangles, and each version of its triangles is built once. So a mesh that changes each frame is never copied, and a build that memory refused is not tried again until the mesh changes.
+
+A query that meets a mesh first still builds its tree in the frame, so every answer stays exact. A mesh of more triangles than one look ahead copies is never built ahead. The island's largest mesh, of 294,912 triangles, is one, and the route's clearance ray never meets it. Lists that memory cannot grow start nothing.
+
+Three tests cover the look ahead. The first checks that the worker's tree equals a query's tree, and that the next ray near the mesh builds none. The second changes the mesh while the worker builds, and checks that the sync does not take the tree. The third changes the mesh before each ray, and checks that no look ahead starts.
 
 Rejected: building one large tree on all the job workers in the frame. The parallel build splits its upper levels on one thread, so a tree of 80,000 triangles would still take about half as long, past a frame.
 
