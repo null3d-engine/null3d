@@ -73,18 +73,189 @@ fn distance_of(depth: f32) -> f32 {
     return far - depth * (far - near);
 }
 
+/// The share of the way from a pixel to the horizon that a lookup of the mirror may move.
+const MIRROR_RISE: f32 = 0.25;
+
+/// The mirror's texels that a lookup at the horizon moves away from it, and the texels from the
+/// horizon over which that move fades to nothing.
+const MIRROR_LIFT: f32 = 3.0;
+const MIRROR_LIFT_SPAN: f32 = 64.0;
+
+/// The least fall from the camera to a point that the mirror is read for, for each meter away.
+const MIRROR_FALL: f32 = 0.0005;
+
+/// The place at which to read the mirror for a surface point at `relative` to the camera. A crest
+/// that stands above the camera would lie past the horizon in the mirror, so it reads the place as far
+/// below the horizon as the crest stands above it, and never the horizon itself.
+fn below_eye(relative: vec3f) -> vec3f {
+    let fall = MIRROR_FALL * length(relative.xz);
+    return vec3f(relative.x, -max(abs(relative.y), fall), relative.z);
+}
+
+/// The offset from a pixel to the horizon straight ahead of it, in the mirror's texture coordinates,
+/// for a surface point at `relative` to the camera whose own place in the mirror is `uv`. It is zero
+/// where the camera looks so steeply down that the horizon lies beside or behind it.
+fn to_horizon(relative: vec3f, uv: vec2f) -> vec2f {
+    let ahead = camera.viewProjection * vec4f(relative.x, 0.0, relative.z, 0.0);
+    if ahead.w <= 0.001 * length(relative.xz) {
+        return vec2f(0.0);
+    }
+    return reflection_uv(ahead, vec2f(0.0)) - uv;
+}
+
+/// An offset of the mirror's lookup, shortened where it nears the horizon. A wave that tilts away from
+/// a low camera hides behind the wave before it, so the water shows no tilt that sends the view below
+/// the horizon. The mirror holds no scene there either: past the far shore it shows bare sky, which
+/// would draw a pale band along the shore. The whole offset shrinks, so a reflection keeps its place
+/// and its shape. Turning back the upward part alone would smear it to the sides. `rise` is the offset
+/// to the horizon (`to_horizon`).
+fn hold_below(offset: vec2f, rise: vec2f) -> vec2f {
+    let reach = dot(rise, rise);
+    if reach <= 0.0 {
+        return offset;
+    }
+    // The offset's own share of the way to the horizon.
+    let toward = dot(offset, rise) / reach;
+    return offset * (MIRROR_RISE / max(toward, MIRROR_RISE));
+}
+
+/// The small move that keeps the last rows of far water off the bare sky that the mirror holds past
+/// the shore, whose texels a filtered read of the shore's own row would blend in. `rise` is the
+/// offset to the horizon (`to_horizon`).
+fn off_the_shore(rise: vec2f) -> vec2f {
+    let size = vec2f(textureDimensions(mirror));
+    let texels = length(rise * size);
+    if texels <= 0.0 {
+        return vec2f(0.0);
+    }
+    return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
+}
+
+/// How much nearer than the water a thing must stand, as a share of the water's distance, before it
+/// counts as standing in front of it. Waves lift the water off its level by less.
+const MIRROR_FRONT: f32 = 0.01;
+/// The most places at which `in_view` looks for a thing, and for the water beside it, and the times
+/// that it halves the way between the two.
+const MIRROR_LOOKS: i32 = 8;
+const MIRROR_STEPS: i32 = 8;
+const MIRROR_HALVES: i32 = 4;
+/// The first step of the search beside a thing, as a share of the picture's height.
+const MIRROR_STEP: f32 = 0.0045;
+/// The texels of the mirror by which a lookup beside a thing stays clear of its soft rim.
+const MIRROR_RIM: f32 = 2.0;
+
+/// Whether a thing hides the water at `spot`, a place in the picture in pixels, where the water lies at
+/// the distance `water`.
+fn hides_water(spot: vec2f, water: f32) -> bool {
+    return sceneDistance(spot / frame.resolution) < water * (1.0 - MIRROR_FRONT);
+}
+
+/// An offset of the mirror's lookup that finds nothing nearer than the pixel's own water, which cannot
+/// reflect it. A lookup toward the horizon lands on water further away, so it is safe. One toward the
+/// camera lands on nearer water, and may find a thing that stands between the two. That thing stands
+/// straight above its image, and hides as much water as its image covers. So the places over the
+/// lookup's end, each twice as far from it as the last, meet the thing at any height, and the scene's
+/// depth shows it in front of the water there. Such a lookup steps to the side, past the nearer
+/// outline of the thing, where the water mirrors nearly the same direction. The further it has to
+/// step, the less it counts, and where no clear water lies in reach it counts for nothing: `z` holds
+/// that share, from 0 to 1, and the environment's light fills the rest. A lookup of less than a pixel
+/// looks nowhere, so calm water pays nothing. `place` is the pixel in the picture, `distance` the
+/// water's distance there, and `rise` the offset to the horizon.
+fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
+    let toward = dot(offset, rise);
+    if toward >= 0.0 {
+        return vec3f(offset, 1.0);
+    }
+    // The lookup's part toward the camera, as a share of the way to the horizon.
+    let nearer = -toward / dot(rise, rise);
+    let down = -rise * nearer;
+    // The mirror's columns run against the picture's, and its rows do so on some GPU paths.
+    let turn = vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+    let pixels = frame.resolution * turn;
+    let long = length(down * pixels);
+    if long < 1.0 {
+        return vec3f(offset, 1.0);
+    }
+    let up = down * pixels / -long;
+    let aside = vec2f(-up.y, up.x);
+    var end = place * frame.resolution + offset * pixels;
+    let first = MIRROR_STEP * frame.resolution.y;
+    let rim = MIRROR_RIM * frame.resolution.y / f32(textureDimensions(mirror).y);
+    var side = 0.0;
+    var moved = 0.0;
+    var back = max(1.0, long * exp2(f32(1 - MIRROR_LOOKS)));
+    for (var look = 0; look < MIRROR_LOOKS; look++) {
+        back = min(back, long);
+        // Over a flat surface, one over the distance falls evenly to nothing at the horizon.
+        let water = distance / (1.0 + nearer * (1.0 - back / long));
+        let spot = end + up * back;
+        if hides_water(spot, water) {
+            // The nearest clear place beside this one, in steps that double. A thing that is wider
+            // further up moves the lookup further to the side that it already took.
+            var hidden = 0.0;
+            var clear = first;
+            var found = false;
+            for (var step = 0; step < MIRROR_STEPS; step++) {
+                if side >= 0.0 && !hides_water(spot + aside * clear, water) {
+                    side = 1.0;
+                    found = true;
+                    break;
+                }
+                if side <= 0.0 && !hides_water(spot - aside * clear, water) {
+                    side = -1.0;
+                    found = true;
+                    break;
+                }
+                hidden = clear;
+                clear *= 2.0;
+            }
+            if !found {
+                return vec3f(offset, 0.0);
+            }
+            for (var half = 0; half < MIRROR_HALVES; half++) {
+                let middle = 0.5 * (hidden + clear);
+                if hides_water(spot + aside * (side * middle), water) {
+                    hidden = middle;
+                } else {
+                    clear = middle;
+                }
+            }
+            end += aside * (side * (clear + rim));
+            moved += clear;
+        }
+        if back >= long {
+            break;
+        }
+        back *= 2.0;
+    }
+    if side == 0.0 {
+        return vec3f(offset, 1.0);
+    }
+    let reach = first * exp2(f32(MIRROR_STEPS - 1));
+    return vec3f(
+        (end / frame.resolution - place) * turn,
+        1.0 - smoothstep(0.4 * reach, reach, moved),
+    );
+}
+
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
     let wave = sea(p);
     s.normal = normalize(vec3f(-wave.y, 1.0, -wave.z));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let mirrorUv = reflection_uv(clip, vec2f(wave.y, wave.z) * 0.06);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, mirrorUv, 0.0).rgb, 1.0);
+    let seen = below_eye(input.relativePosition);
+    let clip = camera.viewProjection * vec4f(seen, 1.0);
+    let still = reflection_uv(clip, vec2f(0.0));
+    let rise = to_horizon(seen, still);
+    let place = input.fragCoord.xy / frame.resolution;
+    let distance = distance_of(input.fragCoord.z);
+    let seen_at = in_view(hold_below(vec2f(wave.y, wave.z) * 0.06, rise), rise, place, distance);
+    let mirrorUv = still + off_the_shore(rise) + seen_at.xy;
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, mirrorUv, 0.0).rgb, seen_at.z);
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth.
-    let place = input.fragCoord.xy / frame.resolution;
-    let gap = max(sceneDistance(place) - distance_of(input.fragCoord.z), 0.0);
+    let gap = max(sceneDistance(place) - distance, 0.0);
     let depth = gap * abs(input.viewDirection.y);
     s.thickness = max(depth, 0.02);
     // Foam breaks on the crests, in patches that the noise tears apart so the line is not even.
