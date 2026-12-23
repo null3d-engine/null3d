@@ -34,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -94,7 +94,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
     let ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
-    let share = max(max(painted, ledge), material.moss) + 0.22 * fine;
+    var share = max(max(painted, ledge), material.moss) + 0.22 * fine;
     var color = tone * rock.rgb / ROCK_MEAN;
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
@@ -102,6 +102,12 @@ fn surface(input: SurfaceInput) -> Surface {
     // Thin shaded cracks run down the face, and break its broad planes.
     let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
     color *= 1.0 - material.cracks * seam;
+    // Moss holds on in the wider cracks, in stretches where the water keeps them damp.
+    if (material.crevices > 0.0) {
+        let crevice = 1.0 - smoothstep(0.03, 0.12, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
+        let damp = smoothstep(0.42, 0.62, value3(vec3f(p.x * 0.7, p.y * 0.3, p.z * 0.7) + 29.0));
+        share = max(share, material.crevices * crevice * damp + 0.22 * fine);
+    }
     if (share > 0.05) {
         // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
         let m = 1.0 / material.mossTile;
@@ -133,13 +139,15 @@ fn surface(input: SurfaceInput) -> Surface {
         let run = value3(vec3f(p.x * 0.5, p.y * 0.035, p.z * 0.5) + 3.0);
         let ragged = value3(vec3f(p.x * 3.3, p.y * 0.14, p.z * 3.3));
         let steep = 1.0 - smoothstep(0.35, 0.7, n.y);
-        wet = max(wet, material.seeps * steep * smoothstep(0.6, 0.74, run + 0.22 * (ragged - 0.5)));
+        // More of them start at the turf, whose soil lets its water go, and dry out on the way down.
+        let fed = material.weeps * smoothstep(-7.0, 0.5, p.y + 4.0 * (ragged - 0.5));
+        wet = max(wet, material.seeps * steep * smoothstep(0.6, 0.74, run + 0.12 * fed + 0.22 * (ragged - 0.5)));
     }
     let bent = normalize(n + bump - n * dot(bump, n));
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
-    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - 0.45 * wet);
+    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(0.45, 0.62, material.weeps) * wet);
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
@@ -169,6 +177,10 @@ export interface MossyRock {
 	readonly wet?: number;
 	/** How wet the streaks are where water seeps down a steep face, from 0, for none, to 1. */
 	readonly seeps?: number;
+	/** How many more of the streaks start under the turf at the cliff's rim, from 0 to 1. */
+	readonly weeps?: number;
+	/** How much moss grows in the cracks that run down the face, from 0 to 1. */
+	readonly crevices?: number;
 	/**
 	 * How dark the rock turns toward its damp foot, from 0, for none, to 1, and the heights at which
 	 * it starts to and is as dark as it gets.
@@ -194,6 +206,8 @@ export const mossyRock = (
 		cracks = 0,
 		wet = 0,
 		seeps = 0,
+		weeps = 0,
+		crevices = 0,
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
@@ -217,10 +231,12 @@ export const mossyRock = (
 			damp: damp.share,
 			dampFrom: damp.from,
 			dampTo: damp.to,
+			weeps,
+			crevices,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
 
-/** The pale, weathered stone of the finished rock models, with moss on what faces up. */
+/** The dark, weathered stone of the finished rock models, with moss on what faces up. */
 export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
-	mossyRock(materials, scans, { rockTile: 1.2, tone: '#7a7468', ledges: 0.9 });
+	mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3 });

@@ -22,13 +22,15 @@ export const SPRAY = {
  * The moods' own sky lights on the land: with the sun low or gone, the garden takes most of its
  * light from the sky map, warm at dawn and golden hour and dim at dusk. Each of these moods adds a
  * light from above in its own color and from the ground in its shade, at its strength in that mood
- * and none in any other. Dusk's afterglow is a cool violet blue that lifts the dark land; dawn's and golden
- * hour's are a cool grey that leaves the land some green under the warm sun and sky.
+ * and none in any other. Dusk's afterglow is a cool violet blue that lifts the dark land; dawn's and
+ * golden hour's are a cool grey that leaves the land some green under the warm sun and sky; the
+ * night's is the faint blue of a moonlit sky, which shows the shape of the rock and the ground.
  */
 export const MOOD_SKIES = {
-	Dusk: { sky: [0.42, 0.52, 1], ground: [0.12, 0.1, 0.14], gain: 0.46 },
+	Dusk: { sky: [0.46, 0.5, 1], ground: [0.16, 0.13, 0.24], gain: 0.8 },
 	Dawn: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
 	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 1.1 },
+	Night: { sky: [0.5, 0.68, 1], ground: [0.14, 0.18, 0.26], gain: 0.25 },
 } as const;
 
 /**

@@ -898,10 +898,10 @@ PINES = {
         TALL_TRUNK, wood=(14000, 6500, 4500),
         fan=(0.3, (3.6, 3.0, 2.4), (0.65, 1.65, 2.0, 1.75, 1.5)), wire=0.6, span=(0.42, 0.86), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.12, snug=1.0, tubes=True,
         keep=0.45, girth=0.08, drop=0.5, sag=0.2, prune=True, gap=0.14, pad=(1.0, 1.35, 1.1), vary=0.45, crest=(0.32, 0.0, 0.33),
-        taper=0.5, spacing=2.0, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=3.0, rise=0.1, droop=0.1, stagger=0.3,
+        taper=0.5, spacing=2.0, slope=1.5, flatten=0.9, hold=0.9, level=50, floor=0.3, deep=(1.4,), flat=4.4, rise=0.1, droop=0.1, stagger=0.1,
         inner=0.1,
         body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
-        cards=2100, up=0.5, depth=0.45, card=0.5, lift=0.45, scatter=0.35, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        cards=2100, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.585, 0.823, 0.518), shade=0.5,
     ),
     'pine-low': dict(
@@ -909,9 +909,9 @@ PINES = {
         turn=-90, height=3.4, sink=0.15, wood=(8000, 3000, 1000), limit=0.03, bark=(0.38, 0.26, 0.19), plate=0.09,
         fan=(0.3, (0.8,), (0.50,)), rigid=0.25, climb=(0.3, 0.3, 1.5, 0.35), bare=0.3, stub=0.12, twig=0.25, keep=0.3, girth=0.12, drop=0.08, sag=0.3, prune=True,
         gap=0.055, pad=(0.6, 0.46), taper=0.6, spacing=2.2, slope=2.0, flatten=0.8, hold=1.0, level=70,
-        floor=0.3, spread=2.0, deep=(0.5,), flat=2.2, rise=0.1, droop=0.35, stagger=0.15, inner=0.0,
+        floor=0.3, spread=2.0, deep=(0.5,), flat=3.2, rise=0.1, droop=0.3, stagger=0.06, inner=0.0,
         body=0.5, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
-        cards=2000, up=0.5, depth=0.45, card=0.4, lift=0.45, scatter=0.35, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        cards=2000, up=0.5, depth=0.45, card=0.4, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.08, bend=0.55, tint=(0.652, 0.861, 0.283), shade=0.5,
     ),
     # The concept's top pine: the tall trunk with its limbs kept short, broad from its rounded top
@@ -920,10 +920,10 @@ PINES = {
         TALL_TRUNK, height=7.1, wood=(12000, 4500, 1500),
         fan=(0.3, (1.4, 1.2, 1.0), (0.55, 1.0, 1.55, 1.55, 1.55)), wire=0.5, span=(0.4, 0.82), rigid=0.3, climb=(0.25, 0.6, 0.4, 0.0), bare=0.38, stub=0.12, twig=0.16, snug=1.0,
         keep=0.45, girth=0.1, drop=0.4, sag=0.3, prune=True, cap=False, gap=0.1, pad=(0.5, 1.0, 0.9), vary=0.45, crest=(0.6, 0.0, 0.45),
-        taper=0.2, spacing=2.9, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=2.8, rise=0.1, droop=0.12, stagger=0.25,
+        taper=0.2, spacing=2.9, slope=2.5, flatten=0.5, hold=0.9, level=50, floor=0.37, deep=(0.8,), flat=4.2, rise=0.1, droop=0.12, stagger=0.1,
         inner=0.1,
         body=0.55, thin=0.45, core=0.28, bodies=((10, 5), (6, 3), (5, 2)), underside=0.3,
-        cards=1600, up=0.5, depth=0.45, card=0.5, lift=0.45, scatter=0.35, centered=0.25, upright=0.7, cells=(0, 1, 2),
+        cards=1600, up=0.5, depth=0.45, card=0.5, lift=0.3, scatter=0.25, centered=0.25, upright=0.7, cells=(0, 1, 2),
         fold=0.06, bend=0.55, tint=(0.657, 0.740, 0.622), shade=0.5,
     ),
 }
@@ -2432,9 +2432,9 @@ def build_ground_plant(name, spec, tuft_mat, mat_mat, rng, ident):
 MAPLE = dict(
     raw='maple-trunk/model.glb', sha256='76d0d36f36251f12098c2a9b72234224318ae7911e360eef70109c5d6c11dd63',
     turn=-90, height=5.2, sink=0.1, wood=(14000, 5000, 1600), limit=0.04, bark=(0.52, 0.39, 0.27),
-    hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.32, clear=0.35, spacing=0.5, past=0.9, pad=(0.66, 0.17),
-    layers=7, settle=0.6, droop=0.4,
-    cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.55, scatter=0.25, centered=0.4, cells=(0, 1, 2, 3),
+    hang=0.3, low=0.3, stub=0.3, taper=1.1, base=0.36, clear=0.35, spacing=0.55, past=1.1, pad=(0.8, 0.09),
+    layers=4, settle=0.95, droop=0.35,
+    cards=7000, up=0.55, depth=0.06, card=0.26, lift=0.2, scatter=0.18, centered=0.4, cells=(0, 1, 2, 3),
     fold=0.1, bend=0.6, tint=(1.0, 1.0, 1.0), shade=0.3, warm=0.9,
 )
 # The leaves' pale tones, a little warmer or cooler leaf by leaf, so the color that the scene gives

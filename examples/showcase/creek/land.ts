@@ -19,7 +19,7 @@ export const UNREFLECTED_LAYER = 2;
 /** The mean radius of the cliff's top, in meters. */
 export const RIM = 26;
 /** The height of the cloud sea's highest tops, in meters: about twelve meters under the rim. */
-export const CLOUD_TOP = -10.5;
+export const CLOUD_TOP = -12;
 /**
  * How far past the rim the walls' crags and ledges can stand at the heights the camera reaches past
  * the rim, in meters, with a margin.
@@ -45,7 +45,7 @@ export const LIPS = { west: -20.3, east: 20 } as const;
  * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
  * do.
  */
-export const FALL = { drop: 17, spread: 0.12, width: 0.9, apron: 2.5, speed: 0.3 } as const;
+export const FALL = { drop: 21, spread: 0.08, width: 1.05, apron: 2.5, speed: 0.3 } as const;
 /**
  * A bay in the rim beside the west lip, on the side toward the opening view: its bearing, its depth
  * and its half width in radians. It keeps the near wall from hiding the west fall from the concept's
@@ -168,7 +168,7 @@ const poolShare = (x: number) => Math.exp(-(((x - POOL.x) / POOL.length) ** 2));
 
 /** The half width of the water at x, at its surface: wider in the pool, and toward the east. */
 export const streamHalf = (x: number) =>
-	(2.72 +
+	(3.2 +
 		0.22 * Math.sin(x * 0.27 + 1.3) +
 		0.3 * smoothstep(x, -4, 16) +
 		POOL.widening * poolShare(x)) *
@@ -180,7 +180,7 @@ export const streamHalf = (x: number) =>
  * over how many meters. The west fall, seen in profile from the opening view, keeps more of its
  * width than the east one, which faces the camera.
  */
-const LIP_NARROW = { west: 0.5, east: 0.58, from: 0.6, to: 4.5 } as const;
+const LIP_NARROW = { west: 0.14, east: 0.18, from: 0.6, to: 4.5 } as const;
 
 /** The share of the creek's width that it has lost at x, by its nearness to either lip. */
 function lipNarrowing(x: number): number {
@@ -368,7 +368,7 @@ let landingHeight: number | undefined;
  * into the slope, in meters.
  */
 export const STAIRS = {
-	foot: [9.4, 10.6],
+	foot: [9.4, 10.15],
 	half: 1,
 	gate: 3.24,
 	reach: 13.4,
@@ -533,6 +533,72 @@ function landHeight(x: number, z: number): number {
 }
 
 /** The height of the land, apart from the creek's channel and the landing. */
+/**
+ * The knolls: outcrops of dark rock that break the lawns and the hill, with moss on their tops and
+ * flat moss between them. A cell of a grid may hold one, off its middle; `share` is how many cells do,
+ * `size` a knoll's half width from least to most, `height` its rise, `flank` the shares of its half
+ * width that its steep and its gentle side take, `clear` how far they keep from the creek's middle,
+ * as shares of its half width, and `rim` how low they stay beside the cliff's edge and how far in.
+ * The statue's terrace stays level.
+ */
+const KNOLLS = {
+	cell: 4.6,
+	share: 0.62,
+	size: [0.8, 2.3],
+	height: [0.35, 1.25],
+	flank: [0.3, 1],
+	clear: [1.5, 2.3],
+	rim: { low: 0.15, from: 0.6, to: 3 },
+} as const;
+
+/** How high the knolls lift the ground at a point, over the slope that they stand on. */
+function knollHeight(x: number, z: number): number {
+	const edge = rimRadius(bearingOf(x, z)) - Math.hypot(x, z);
+	const share =
+		smoothstep(fromStream(x, z), KNOLLS.clear[0], KNOLLS.clear[1]) *
+		smoothstep(Math.hypot(x - TERRACE.x, z - TERRACE.z), TERRACE.top + 1, TERRACE.top + 2.5) *
+		math.lerp(KNOLLS.rim.low, 1, smoothstep(edge, KNOLLS.rim.from, KNOLLS.rim.to));
+	if (share <= 0) return 0;
+	const [ci, ck] = [Math.floor(x / KNOLLS.cell), Math.floor(z / KNOLLS.cell)];
+	// A broken outline, so no knoll reads as a round button.
+	const ragged = 0.3 * noise.fbm2(x * 0.9 + 51, z * 0.9 + 87, 3);
+	let lift = 0;
+	for (let i = ci - 1; i <= ci + 1; i++)
+		for (let k = ck - 1; k <= ck + 1; k++) {
+			if (knollShare(i, k, 5) > KNOLLS.share) continue;
+			const [dx, dz] = [
+				x - (i + 0.15 + 0.7 * knollShare(i, k, 0)) * KNOLLS.cell,
+				z - (k + 0.15 + 0.7 * knollShare(i, k, 1)) * KNOLLS.cell,
+			];
+			const half = math.lerp(KNOLLS.size[0], KNOLLS.size[1], knollShare(i, k, 2) ** 1.4);
+			if (Math.abs(dx) > 1.5 * half || Math.abs(dz) > 1.5 * half) continue;
+			const angle = knollShare(i, k, 3) * Math.PI * 2;
+			const [c, s] = [Math.cos(angle), Math.sin(angle)];
+			const [along, across] = [dx * c + dz * s, 1.5 * (dz * c - dx * s)];
+			const reach = Math.hypot(along, across) / half + ragged;
+			if (reach >= 1) continue;
+			// One side breaks off steeply and shows its rock; the other runs out into the moss.
+			const facing = 0.5 + (0.5 * along) / Math.max(1e-3, Math.hypot(along, across));
+			const flank = math.lerp(KNOLLS.flank[1], KNOLLS.flank[0], facing);
+			const rise = math.lerp(KNOLLS.height[0], KNOLLS.height[1], knollShare(i, k, 4) ** 1.5);
+			lift = Math.max(
+				lift,
+				rise * (half / KNOLLS.size[1]) ** 0.5 * smoothstep(1 - reach, 0, flank),
+			);
+		}
+	if (lift <= 0) return 0;
+	// The tops are uneven and the sides broken, so the rock reads as crags.
+	return lift * share * (1 + 0.3 * noise.fbm2(x * 0.9 + 5, z * 0.9, 3));
+}
+
+/** A share from 0 to 1 for one of a knoll's properties, the same on every device. */
+function knollShare(i: number, k: number, property: number): number {
+	let hash = Math.imul(i + 512, 0x27d4eb2d) ^ Math.imul(k + 512, 0x165667b1);
+	hash = Math.imul(hash ^ ((property + 1) * 0x9e3779b1), 0x85ebca6b);
+	hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+	return ((hash ^ (hash >>> 16)) >>> 0) / 0x100000000;
+}
+
 function slopeHeight(x: number, z: number): number {
 	const d = fromStream(x, z);
 	const across = Math.abs(z - streamZ(x));
@@ -540,8 +606,10 @@ function slopeHeight(x: number, z: number): number {
 	const mounds =
 		0.75 * Math.max(0, noise.fbm2(x * 0.09 + 7, z * 0.09, 3)) * smoothstep(across, 4, 8);
 	const back = 0.7 * smoothstep(-z, -8, 16);
-	let top = 0.48 + 0.42 * smoothstep(d, 1.1, 2.6) + rolling + mounds + back;
-	top = smoothMax(top, hill(x, z), 1.2);
+	// The near bank lies lower, so the opening view sees over it to the creek.
+	const bank = z > streamZ(x) ? 0.3 : 0.42;
+	let top = 0.48 + bank * smoothstep(d, 1.1, 2.6) + rolling + mounds + back;
+	top = smoothMax(top, hill(x, z), 1.2) + knollHeight(x, z);
 	// The gravel lies level, with the moss islands rising out of it as smooth mounds.
 	const { edge } = gravelPlace(x, z);
 	const gravel = 1 - smoothstep(edge, -0.2, 1.2);
@@ -673,7 +741,10 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	const edge =
 		(1 - smoothstep(rimRadius(bearingOf(x, z)) - Math.hypot(x, z), 0.1, 0.75)) *
 		(0.55 + 0.45 * noise.value2(x * 2.7, z * 2.7));
-	const rocky = Math.max(smoothstep(slope, 0.7, 1.15), edge);
+	const rocky = Math.max(
+		smoothstep(slope + 0.18 * noise.fbm2(x * 1.4 + 31, z * 1.4, 2), 0.42, 0.72),
+		edge,
+	);
 	const shade = 0.8 + 0.4 * noise.value2(x * 1.7, z * 1.7);
 	const light = smoothstep(noise.fbm2(x * 0.15 + 21, z * 0.15 + 4, 3), 0.08, 0.4);
 	const band = stairBand(x, z);
@@ -816,6 +887,23 @@ fn light_net(at: vec2f, t: f32) -> f32 {
     return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
 }
 
+/// How high the moss swells at a point, from 0 in a dip to 1 on a cushion: broad ones with small ones on
+/// their backs.
+fn swelling(at: vec2f) -> f32 {
+    let broad = value2(at * 1.25 + 3.0);
+    let small = value2(at * 3.4 + 19.0);
+    return smoothstep(0.15, 0.85, 0.62 * broad + 0.38 * small);
+}
+
+/// The moss's soft cushions: the slope of their backs along x and z, and how deep the point lies in a
+/// dip between them.
+fn cushions(p: vec3f) -> vec3f {
+    let reach = 0.07;
+    let here = swelling(p.xz);
+    let along = vec2f(swelling(p.xz + vec2f(reach, 0.0)), swelling(p.xz + vec2f(0.0, reach)));
+    return vec3f((along - here) * (0.17 / reach), 1.0 - smoothstep(0.1, 0.5, here));
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition;
@@ -846,11 +934,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
     let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
     let open = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - shore);
-    let thin = smoothstep(0.1, 0.42, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
+    let thin = 0.8 * smoothstep(0.34, 0.62, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
     // hollows between them.
     let drift = value3(p * 1.2 + 11.0) + 0.45 * fine;
-    let creep = open * smoothstep(0.4, 0.56, drift);
+    let creep = open * smoothstep(0.3, 0.46, drift) * smoothstep(0.6, 0.85, n.y);
     // The rock shows through the earth in a few broad places, and small stones lie in patches on it.
     let shown = (open - creep) * smoothstep(0.6, 0.74, value3(p * 0.7 + 23.0) + 0.3 * fine);
     let gritty = (open - creep - shown) * smoothstep(0.66, 0.78, value3(p * 1.9 + 5.0) + 0.3 * fine);
@@ -862,11 +950,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let grown = max(1.0 - shore - open - thin, 0.0) + creep;
 
     // The scans lie on the ground from above, and on a steep bank from the side it faces, so none
-    // stretches down the slope. The noise frays the border between the two.
-    let steep = n.y + 0.25 * fine < 0.62;
-    let sideways = abs(n.x) > abs(n.z);
+    // stretches down the slope. The face itself can be steeper than its smoothed normal, so the
+    // steeper of the two decides, and the noise frays the border.
     let bankX = dpdx(p);
     let bankY = dpdy(p);
+    let facing = cross(bankX, bankY);
+    let face = abs(facing) / max(length(facing), 1e-12);
+    let steep = min(n.y, face.y) + 0.25 * fine < 0.62;
+    let sideways = face.x > face.z;
     let laidOn = select(p.xz, select(p.xy, p.zy, sideways), steep);
     let alongX = select(dx, select(bankX.xy, bankX.zy, sideways), steep);
     let alongY = select(dy, select(bankY.xy, bankY.zy, sideways), steep);
@@ -912,7 +1003,12 @@ fn surface(input: SurfaceInput) -> Surface {
     // The moss's green is held back, so it keeps the garden's olive.
     let green = moss.rgb / MOSS_MEAN;
     var muted = mix(vec3f(dot(green, vec3f(0.3, 0.6, 0.1))), green, 0.35);
-    muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+    // Several mosses share the ground: fresh green, deep green and gold, each in cushions of its own,
+    // and a little of it has turned brown.
+    let kinds = value3(p * 0.8 + 41.0) + 0.5 * (value3(p * 2.9 + 13.0) - 0.5);
+    muted *= mix(vec3f(0.62, 0.98, 0.62), vec3f(0.95, 1.32, 0.72), smoothstep(0.3, 0.48, kinds));
+    muted *= mix(vec3f(1.0), vec3f(1.38, 1.05, 0.7), smoothstep(0.58, 0.74, kinds));
+    muted *= mix(vec3f(1.0), vec3f(0.95, 0.62, 0.66), 0.7 * smoothstep(0.66, 0.84, value3(p * 1.3 + 7.0)));
     // The hollows between the cushions of moss lie in shade.
     muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));
     // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
@@ -935,7 +1031,10 @@ fn surface(input: SurfaceInput) -> Surface {
         + weights.z * rockDetail + weights.w * gravelDetail;
     let t = d.xy * 2.0 - 1.0;
     let ridge = 0.02 * seen * raked * slope;
-    let bent = normalize(n + vec3f(t.x, 0.0, t.y) - vec3f(grad.x, 0.0, grad.y) * ridge);
+    let swell = weights.x * cushions(p);
+    let bent = normalize(n + vec3f(t.x, 0.0, t.y) - vec3f(grad.x, 0.0, grad.y) * ridge - vec3f(swell.x, 0.0, swell.y));
+    // The dips between the cushions see less light.
+    s.baseColor *= 1.0 - 0.45 * swell.z;
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;

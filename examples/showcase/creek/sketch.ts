@@ -193,8 +193,11 @@ const BOUNCE = {
 	ground: [0.1, 0.085, 0.045],
 	rock: [0.12, 0.11, 0.095],
 } as const;
-/** The share of the sky that clouds cover at Midday, whose sun stands in open sky. */
-const MIDDAY_CLOUDS = 0.12;
+/**
+ * Midday's sky, whose sun stands in the open: the share of it that clouds cover, and its brightness as
+ * a factor, below one so its blue stays deep beside the sunlit ground.
+ */
+const MIDDAY_SKY = { cloud: 0.12, sky: 0.72 } as const;
 
 const { smoothstep } = math;
 /** The strength of the sharpening, which brings out the leaves, the tiles and the raked sand. */
@@ -383,14 +386,14 @@ function createCreekWater(
 		// depth that the pale bed shows through everywhere, as the concept's shallow creek does.
 		material: {
 			alphaMode: 'opaque',
-			attenuationColor: '#5b97a2',
-			attenuationDistance: 4,
+			attenuationColor: '#3f9aa8',
+			attenuationDistance: 2.8,
 		},
 		// The stones' own trails carry the foam downstream both ways from the pool, so the map draws
 		// round marks with no stretch of its own: a trail as long as the reach adds none. On High its
 		// texels are 2 cm, so no step shows in the foam's outline close up.
 		// A slow stream carries thin foam, which its bed shows through.
-		foamOpacity: 0.5,
+		foamOpacity: 0.85,
 		foam: foamMap(
 			ctx,
 			obstacles.map((stone) => ({
@@ -509,7 +512,7 @@ export default defineSketch(async (ctx) => {
 
 	const scans = await loadScans(ctx);
 	const land = createLand(ctx, detail.land, scans);
-	createCliff(ctx, land.rim, scans);
+	const wallShrubs = createCliff(ctx, land.rim, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
@@ -553,12 +556,17 @@ export default defineSketch(async (ctx) => {
 		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
+	/** The garden's plants, with the shrubs that root in the wall. */
+	const planted = () => {
+		const valley = placeValley();
+		return { ...valley, plants: [...valley.plants, ...wallShrubs] };
+	};
 	let plants: Plants | undefined;
 	let sedge: Sedge | undefined;
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
-			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx), scans);
+			plants = createPlants(ctx, wind, planted(), await loadPlants(ctx), scans);
 			sedge = await createSedge(ctx, wind, camera);
 		} else
 			engine.settleAfter(
@@ -571,7 +579,7 @@ export default defineSketch(async (ctx) => {
 						const made = createPlants(
 							withScene(ctx, collected.scene),
 							wind,
-							placeValley(),
+							planted(),
 							models,
 							scans,
 						);
@@ -624,7 +632,7 @@ export default defineSketch(async (ctx) => {
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
 						// White water in open shade is a pale grey blue, so its ropes and its froth show.
-						material: { color: '#c2ced4' },
+						material: { color: '#dde6ea' },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});
@@ -681,16 +689,21 @@ export default defineSketch(async (ctx) => {
 	/** Lights the fireflies that the hour calls for. */
 	const showFireflies = () =>
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
-	/** The share of the sky that clouds cover now. */
-	let cover = STAGE.cloudCoverage;
+	/** How far the sky has opened toward Midday's now, from 0 to 1. */
+	let openSky = 0;
 	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
 		look.share = mix.share;
-		const clouded = math.lerp(STAGE.cloudCoverage, MIDDAY_CLOUDS, moodShare(look, 'Midday'));
-		if (clouded !== cover) stage.setWeather({ cloud: clouded });
-		cover = clouded;
+		const midday = moodShare(look, 'Midday');
+		clouds.setClear(midday);
+		if (midday !== openSky)
+			stage.setWeather({
+				cloud: math.lerp(STAGE.cloudCoverage, MIDDAY_SKY.cloud, midday),
+				sky: math.lerp(1, MIDDAY_SKY.sky, midday),
+			});
+		openSky = midday;
 		moodSkies.setLook(look);
 		clouds.setEvening(moodShare(look, 'Dusk'));
 		lanternFire.setLook(look);

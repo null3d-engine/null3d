@@ -498,7 +498,7 @@ export function terraceStones(): TerraceStone[] {
 				if (underRock(x, z, reach)) continue;
 				const ground = lowestGround(x, z, reach);
 				// The top course rests on the rows under it; the rows stand on the lowest ground under them.
-				const y = row === 'top' ? groundHeight(x, z) + size * 0.55 : ground + size * 0.02;
+				const y = row === 'top' ? groundHeight(x, z) + size * 0.48 : ground + size * 0.02;
 				stones.push({
 					x,
 					y,

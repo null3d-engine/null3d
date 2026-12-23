@@ -15,7 +15,14 @@ const noise = new Noise(97);
  * ground, how far its lip stands out past the rim and how deep it hangs, each from its least to its
  * most, and how far past the creek's half width it stays.
  */
-const SOD = { step: 0.14, back: 0.55, out: [0.1, 0.42], hang: [0.16, 0.85], keep: 1.5 } as const;
+const SOD = { step: 0.14, back: 0.55, out: [0.08, 0.24], hang: [0.1, 0.42], keep: 1.5 } as const;
+/**
+ * Where the turf has broken away and the rock's own edge shows: the size of the noise that places the
+ * gaps, in cells to a meter, and the levels between which the sod thins from whole to gone.
+ */
+const BREAKS = { scale: 0.42, gone: -0.27, whole: 0 } as const;
+/** Where the turf has slumped and hangs in long tufts: the noise's cells to a meter, and how much longer. */
+const SLUMPS = { scale: 0.6, longer: 0.8 } as const;
 /** Linear color of the soil under the sod. */
 const SOIL = [0.05, 0.039, 0.035] as const;
 
@@ -42,8 +49,10 @@ interface Lip {
 	/** How far it stands out past the rim and how deep it hangs, in meters. */
 	readonly out: number;
 	readonly hang: number;
-	/** How much of the sod grows here: 0 where the creek crosses the rim. */
+	/** How much of the sod grows here: 0 where the creek crosses the rim and where it has broken away. */
 	readonly grown: number;
+	/** How much longer than elsewhere the grass and the sod hang here, as a factor. */
+	readonly long: number;
 }
 
 /** The sod's lip, at even steps round the rim. The last place stands one step before the first. */
@@ -62,11 +71,22 @@ export function sodLip(rim: Float32Array): Lip[] {
 				(c) => (rim[a + c] as number) + ((side[c] as number) * part) / parts,
 			) as [number, number, number];
 			const reach = Math.hypot(x, z) || 1;
-			const grown = smoothstep(
-				Math.abs(z - streamZ(x)),
-				streamHalf(x) * SOD.keep,
-				streamHalf(x) * SOD.keep + 0.7,
-			);
+			const grown =
+				smoothstep(
+					Math.abs(z - streamZ(x)),
+					streamHalf(x) * SOD.keep,
+					streamHalf(x) * SOD.keep + 0.7,
+				) *
+				smoothstep(
+					noise.value2(x * BREAKS.scale + 41, z * BREAKS.scale + 17) +
+						0.18 * noise.value2(x * 2.6, z * 2.6 + 9),
+					BREAKS.gone,
+					BREAKS.whole,
+				);
+			const long =
+				1 +
+				SLUMPS.longer *
+					smoothstep(noise.value2(x * SLUMPS.scale + 71, z * SLUMPS.scale + 29), 0.1, 0.55);
 			// Broad lobes hang between places where the sod has broken away, with a ragged foot.
 			const lobe = smoothstep(noise.value2(x * 0.75 + 3, z * 0.75 + 5), -0.35, 0.75);
 			const ragged = 0.5 + 0.5 * noise.value2(x * 3.6 + 7, z * 3.6);
@@ -77,9 +97,10 @@ export function sodLip(rim: Float32Array): Lip[] {
 				z,
 				outX: x / reach,
 				outZ: z / reach,
-				out: SOD.out[0] + (SOD.out[1] - SOD.out[0]) * (0.7 * lobe + 0.3 * ragged),
-				hang: SOD.hang[0] + (SOD.hang[1] - SOD.hang[0]) * share ** 1.5,
+				out: (SOD.out[0] + (SOD.out[1] - SOD.out[0]) * (0.7 * lobe + 0.3 * ragged)) * grown,
+				hang: (SOD.hang[0] + (SOD.hang[1] - SOD.hang[0]) * share ** 1.5) * grown * long ** 0.6,
 				grown,
+				long,
 			});
 		}
 	}
@@ -105,22 +126,30 @@ const SECTION = [
 	{ back: 2, out: 0, lift: 0, drop: 0.7, soil: 1 },
 ] as const;
 
-/** The sod's mesh round the whole rim, open where the creek crosses it. */
+/** The least growth that the sod's mesh still covers: thin enough that its end lies in the ground. */
+const SOD_ENDS = 0.08;
+
+/** The sod's mesh round the rim, open where the creek crosses it and where the turf has broken away. */
 export function sodArrays(lips: readonly Lip[]): MeshArrays {
 	const rows = SECTION.length;
 	const positions = new Float32Array(lips.length * rows * 3);
 	const colors = new Float32Array(positions.length);
 	const indices: number[] = [];
-	lips.forEach(({ x, y, z, outX, outZ, out, hang }, k) => {
+	lips.forEach(({ x, y, z, outX, outZ, out, hang, grown }, k) => {
 		SECTION.forEach((point, row) => {
 			const at = (k * rows + row) * 3;
 			const reach = point.out * out - point.back * SOD.back;
 			const [px, pz] = [x + outX * reach, z + outZ * reach];
 			// Small humps, so no smooth roll runs round the rim.
-			const hump = 0.05 * noise.value3(px * 4.2, y * 4.2 - point.drop * 3, pz * 4.2);
+			const hump = 0.05 * grown * noise.value3(px * 4.2, y * 4.2 - point.drop * 3, pz * 4.2);
 			const over = point.back > 0 && point.drop === 0 ? groundHeight(px, pz) : y;
 			positions[at] = px + outX * hump * (point.back > 0 ? 0 : 1);
-			positions[at + 1] = over + point.lift - point.drop * hang + hump * (row === 0 ? 0 : 1);
+			positions[at + 1] =
+				over +
+				point.lift * grown -
+				0.05 * (1 - grown) -
+				point.drop * hang +
+				hump * (row === 0 ? 0 : 1);
 			positions[at + 2] = pz + outZ * hump * (point.back > 0 ? 0 : 1);
 			const shade = 0.82 + 0.36 * (0.5 + 0.5 * noise.value2(px * 2.3, pz * 2.3 + point.drop));
 			for (let c = 0; c < 3; c++)
@@ -128,7 +157,7 @@ export function sodArrays(lips: readonly Lip[]): MeshArrays {
 					shade * math.lerp(TEXTURED_MOSS[c as 0 | 1 | 2], SOIL[c as 0 | 1 | 2], point.soil);
 		});
 		const next = (k + 1) % lips.length;
-		if ((lips[k] as Lip).grown < 0.5 || (lips[next] as Lip).grown < 0.5) return;
+		if ((lips[k] as Lip).grown < SOD_ENDS || (lips[next] as Lip).grown < SOD_ENDS) return;
 		for (let row = 0; row < rows - 1; row++) {
 			const [a, b] = [k * rows + row, next * rows + row];
 			indices.push(a, b, a + 1, b, b + 1, a + 1);
@@ -182,7 +211,7 @@ export function fringeArrays(lips: readonly Lip[]): MeshArrays {
 				lip.outX * Math.cos(turn) - lip.outZ * Math.sin(turn),
 				lip.outZ * Math.cos(turn) + lip.outX * Math.sin(turn),
 			];
-			const length = lengthOf(HANGING.length);
+			const length = lengthOf(HANGING.length) * lip.long;
 			const out = lip.out * (0.35 + 0.6 * next());
 			const [x, z] = [
 				lip.x + lip.outX * out - lip.outZ * along,

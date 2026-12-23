@@ -22,12 +22,11 @@ test('every rock and every pebble stands inside the rim', () => {
 		);
 });
 
-test('the foam marks thin on the east arm and thicken on the west', () => {
-	// The water helper's trace: the east arm's bright share follows its marks' radius, so its
-	// marks take a fraction of the map's width; the west's take more.
+test('the foam breaks white on both arms, a little thinner on the east', () => {
 	expect(foamArmFactor(POOL.x + 1)).toBeCloseTo(FOAM_ARM.east, 6);
 	expect(foamArmFactor(POOL.x - 1)).toBeCloseTo(FOAM_ARM.west, 6);
-	expect(FOAM_ARM.east).toBeLessThanOrEqual(0.5);
+	expect(FOAM_ARM.east).toBeGreaterThan(0.8);
+	expect(FOAM_ARM.east).toBeLessThan(FOAM_ARM.west);
 	expect(FOAM_ARM.west).toBeGreaterThan(1.2);
 	expect(FOAM_ARM.west).toBeLessThanOrEqual(1.25);
 });
