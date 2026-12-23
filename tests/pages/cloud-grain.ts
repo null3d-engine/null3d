@@ -5,8 +5,7 @@
 // engine, draws the reference march. `?width=` and `?height=` set the canvas's size in pixels.
 // `?turn=` sweeps the settled camera for that many frames and holds it where the sweep stops: the
 // page then captures the frame just after the turn, and the settled frame at the same view after
-// it. `?demo` draws the Sea of Cloud demo in place of the scene, with its clouds stopped at the start.
-// `?drift=` then drifts the settled clouds forward and back for that many frames, at the rate
+// it. `?drift=` then drifts the settled clouds forward and back for that many frames, at the rate
 // that `?drift-rate=` passes to the sketch, and stops them where they started: the page captures
 // the frame just after the drift, and the settled frame after it.
 import { createEngine } from '@null3d/engine';
@@ -48,11 +47,7 @@ run('cloud-grain', async () => {
 	canvas.style.width = `${width}px`;
 	canvas.style.height = `${height}px`;
 	const stopWatch = watchEngine();
-	const demo = params.has('demo');
-	const sketch = new URL(
-		demo ? '../../examples/sea-of-cloud/sketch.ts' : './sketches/cloud-grain-sketch.ts',
-		import.meta.url,
-	);
+	const sketch = new URL('./sketches/cloud-grain-sketch.ts', import.meta.url);
 	if (params.get('clouds') === 'off') sketch.searchParams.set('clouds', 'off');
 	if (params.has('layered')) sketch.searchParams.set('layered', '');
 	const scale = params.get('scale');
@@ -60,8 +55,6 @@ run('cloud-grain', async () => {
 	const rate = params.get('drift-rate');
 	if (rate) sketch.searchParams.set('drift-rate', rate);
 	const engine = await createEngine({ canvas, sketch, maxPixelRatio: 1 });
-	// The demo opens with its clouds in motion, and its play message stops them.
-	if (demo) engine.postToSketch('play', true);
 	await engine.firstFrame;
 	await engine.presetChecked;
 	const slots = engineSlots();
