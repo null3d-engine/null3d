@@ -1,7 +1,9 @@
-// The soft edges of the sun's shadow, joined into the built shaders: they fit every shader that the
-// build writes, no shader ships them, and a shader that they do not fit is refused with a reason.
+// The soft edges of the sun's shadow, joined into the built shaders: they fit the smallest module of
+// each kind that reads the sun, which ships none of them, and a shader that they do not fit is refused
+// with a reason. The shader build checks every module that it writes (`tools/lib/sun-join-check.ts`).
 
 import { describe, expect, spyOn, test } from 'bun:test';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { builtModules, checkSunJoin, joinersOf } from '../../../../tools/lib/sun-join-check';
 import {
@@ -18,27 +20,35 @@ import { sunJoiner } from './sun-joiner';
 const FOLDER = join(import.meta.dirname, '../generated');
 const joiners = await joinersOf(FOLDER);
 
-/** The first built WGSL that reads the sun's shadow. */
+/** The smallest built module of a kind that reads the sun's shadow, found from the files' text. */
+function sampleOf(kind: 'wgsl' | 'glsl'): string {
+	const sizeOf = (name: string) => statSync(join(FOLDER, name)).size;
+	const sample = builtModules(FOLDER)
+		.filter((name) => name.includes(kind))
+		.sort((a, b) => sizeOf(a) - sizeOf(b))
+		.find((name) => readFileSync(join(FOLDER, name), 'utf8').includes(' sun_shadow_unmixed('));
+	if (!sample) throw new Error(`no built ${kind} module receives shadows`);
+	return sample;
+}
+const SAMPLES = [sampleOf('wgsl'), sampleOf('glsl')] as const;
+
+/** A built WGSL that reads the sun's shadow. */
 async function litShader(): Promise<WgslShader> {
-	for (const name of builtModules(FOLDER)) {
-		if (!name.includes('wgsl')) continue;
-		const { SHADERS } = (await import(join(FOLDER, name))) as {
-			SHADERS?: Record<string, ShaderVariants>;
-		};
-		for (const builds of Object.values(SHADERS ?? {}))
-			for (const build of Object.values(builds))
-				if (build.wgsl?.source.includes('fn sun_shadow_unmixed(')) return build.wgsl;
-	}
-	throw new Error('no built shader receives shadows');
+	const { SHADERS } = (await import(join(FOLDER, SAMPLES[0]))) as {
+		SHADERS: Record<string, ShaderVariants>;
+	};
+	const lit = Object.values(SHADERS)
+		.flatMap((builds) => Object.values(builds))
+		.find((build) => build.wgsl?.source.includes('fn sun_shadow_unmixed('));
+	return lit?.wgsl as WgslShader;
 }
 const LIT = await litShader();
 
 describe('the soft edges in the built shaders', () => {
-	test('fit every shader that reads the sun, and ship in none', async () => {
-		let joined = 0;
-		for (const name of builtModules(FOLDER)) joined += await checkSunJoin(FOLDER, name, joiners);
-		expect(joined).toBeGreaterThan(0);
-	}, 120_000);
+	test('fit a module of each kind that reads the sun, and ship in neither', async () => {
+		for (const name of SAMPLES)
+			expect(await checkSunJoin(FOLDER, name, joiners)).toBeGreaterThan(0);
+	});
 
 	test('replace the lookup once and keep the rest of the shader', () => {
 		const joined = joiners.wgsl.join(LIT.source);

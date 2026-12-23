@@ -334,6 +334,11 @@ export class WebGPUBackend {
 		string,
 		EarlyBuild<GPURenderPipeline | GPUComputePipeline>
 	>();
+	/**
+	 * The builds of `early` and `ahead` that started with hard shadow edges, before the code of the
+	 * soft edges arrived. A command that comes after it builds its pipeline anew instead.
+	 */
+	private readonly hardBuilds = new WeakSet<Promise<unknown>>();
 	/** True once a frame has drawn, which lets go of the shader modules that no pipeline took. */
 	private firstDrawn = false;
 	/** Why a pipeline failed to build, which the next replay reports. */
@@ -1094,9 +1099,9 @@ export class WebGPUBackend {
 				!this.ahead.has(id)
 			) {
 				const key = keyOf(op, words, i + 1);
-				let build = this.aheadByKey.get(key);
+				let build = this.current(this.aheadByKey.get(key));
 				if (!build) {
-					build = this.early?.take(op, words, i + 1) ?? this.startAhead(op, words, i + 1);
+					build = this.takeEarly(op, words, i + 1) ?? this.startAhead(op, words, i + 1);
 					if (build) {
 						this.aheadByKey.set(key, build);
 						this.builds++;
@@ -1138,10 +1143,7 @@ export class WebGPUBackend {
 			} else {
 				if (this.joins.joined(template) || !this.templateReady(template, permutation))
 					return undefined;
-				const descriptor = this.renderDescriptor(words, a);
-				done = this.device
-					.createRenderPipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
+				done = this.buildRender(words, a);
 			}
 		} catch {
 			return undefined;
@@ -1163,6 +1165,33 @@ export class WebGPUBackend {
 	}
 
 	/**
+	 * Starts the background build of the render pipeline whose create command's operands start at
+	 * `a`, and notes one that takes hard shadow edges.
+	 */
+	private buildRender(words: Uint32Array, a: number): Promise<GPURenderPipeline> {
+		const descriptor = this.renderDescriptor(words, a);
+		const done = this.device
+			.createRenderPipelineAsync(descriptor)
+			.finally(() => this.pipelines.release(descriptor));
+		if (!this.sunJoin.ready && readsSun(words[a + 2] as number)) this.hardBuilds.add(done);
+		return done;
+	}
+
+	/** `build`, or undefined when its shadow edges are hard and the soft edges have arrived since. */
+	private current<P>(build: EarlyBuild<P> | undefined): EarlyBuild<P> | undefined {
+		return build && this.sunJoin.ready && this.hardBuilds.has(build.done) ? undefined : build;
+	}
+
+	/** The build of the last start's list that the command at `a` takes, if one fits. */
+	private takeEarly(
+		op: number,
+		words: Uint32Array,
+		a: number,
+	): EarlyBuild<GPURenderPipeline | GPUComputePipeline> | undefined {
+		return this.current(this.early?.take(op, words, a));
+	}
+
+	/**
 	 * The built pipeline of a create command that the list creates after other commands, whose build
 	 * started when the list was prepared, or undefined when there is none, as after the first frame.
 	 */
@@ -1176,7 +1205,7 @@ export class WebGPUBackend {
 		const ahead = this.ahead.get(id);
 		if (!ahead) return undefined;
 		this.ahead.delete(id);
-		return ahead.key === keyOf(op, words, a) ? ahead.build.pipeline : undefined;
+		return ahead.key === keyOf(op, words, a) ? this.current(ahead.build)?.pipeline : undefined;
 	}
 
 	/**
@@ -1252,12 +1281,7 @@ export class WebGPUBackend {
 		this.running++;
 		this.counts.pipelines++;
 		Promise.resolve()
-			.then(() => {
-				const descriptor = this.renderDescriptor(operands, 0);
-				return this.device
-					.createRenderPipelineAsync(descriptor)
-					.finally(() => this.pipelines.release(descriptor));
-			})
+			.then(() => this.buildRender(operands, 0))
 			.then(
 				(pipeline) => {
 					// A pipeline destroyed meanwhile stays gone, and a later swap wins.
@@ -1349,10 +1373,7 @@ export class WebGPUBackend {
 			}
 			if (this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			const descriptor = this.renderDescriptor(operands, 0);
-			return this.device
-				.createRenderPipelineAsync(descriptor)
-				.finally(() => this.pipelines.release(descriptor));
+			return this.buildRender(operands, 0);
 		});
 	}
 
@@ -1504,7 +1525,7 @@ export class WebGPUBackend {
 				if (!this.unavailable(error, op, words.subarray(a))) throw error;
 				return;
 			}
-			const early = background ? this.early?.take(op, words, a) : undefined;
+			const early = background ? this.takeEarly(op, words, a) : undefined;
 			if (early) {
 				this.pipelines.release(descriptor);
 				this.adopt(this.computePipelines, id, early, op, words, a);
@@ -1562,7 +1583,7 @@ export class WebGPUBackend {
 		const joined = this.joins.joined(template);
 		if (DEV && !joined && this.images.shaders.has(template))
 			this.customOperands.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
-		const early = background && !joined ? this.early?.take(op, words, a) : undefined;
+		const early = background && !joined ? this.takeEarly(op, words, a) : undefined;
 		if (early) {
 			this.adopt(this.renderPipelines, id, early, op, words, a);
 			return;

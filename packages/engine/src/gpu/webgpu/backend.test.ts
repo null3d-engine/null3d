@@ -3,7 +3,7 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
-import { ImageTable } from '../../shared/images';
+import { ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
@@ -466,6 +466,29 @@ describe('WebGPUBackend', () => {
 		finish({ getBindGroupLayout: () => ({}) });
 		await settle();
 		expect(backend.building).toBe(false);
+	});
+
+	it('builds a listed pipeline with hard shadow edges anew when a light has asked for soft ones since', async () => {
+		const { device, log } = fakeDevice();
+		const images = new ImageTable();
+		const shader = { main: { ...SHADER.main, permutation: G.PERMUTATION_RECEIVE_SHADOWS } };
+		const shaders = new Proxy({}, { get: () => shader }) as unknown as DeviceShaders;
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders, undefined, images);
+		await settle();
+		log.length = 0;
+		const operands = [
+			...[G.TEMPLATE_INSTANCED_LIT, G.PERMUTATION_RECEIVE_SHADOWS, G.FORMAT_RGBA8_UNORM],
+			...[G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+		];
+		// The last start drew hard edges, so the listed build does not wait for the soft ones.
+		backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
+		expect(log).toEqual(['background build rgba8unorm']);
+		images.preloads.add(SUN_JOIN_PRELOAD);
+		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...operands]);
+		backend.prepare(words, 0, words.length);
+		for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
+		expect(backend.building).toBe(false);
+		expect(log).toEqual(['background build rgba8unorm', 'background build rgba8unorm']);
 	});
 
 	it('builds a stored list of a custom shader once the shader arrives, and drops what no command took', async () => {

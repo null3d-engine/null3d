@@ -1,7 +1,8 @@
 // The skinning scene (bench/scenes/skinning.ts), which the parity test also draws with three.js's
 // SkinnedMesh. Each character is a mesh whose own animator plays the clip of poses at its own
 // speed, and whose vertices its joints skin. ?shadows puts the characters on a ground under a sun
-// that casts their shadows, which must follow each pose. ?quantized stores the mesh as quantized
+// that casts their shadows, which must follow each pose, and &soft softens
+// the shadows' edges with the distance to the caster. ?quantized stores the mesh as quantized
 // glTF files do: positions in whole millimeters, which the inverse bind matrices scale back to
 // meters as glTF asks of skinned meshes, normals and weights in normalized 8-bit integers, and
 // joints in 8 bits. The skinning pass must read each type. ?blend makes the middle character see
@@ -44,6 +45,7 @@ import {
 
 const params = new URL(import.meta.url).searchParams;
 const SHADOWS = params.has('shadows');
+const SOFT = params.has('soft');
 const QUANTIZED = params.has('quantized');
 const BLEND = params.has('blend');
 const OUTLINE = params.has('outline');
@@ -141,7 +143,7 @@ export default defineSketch(({ scene, materials, geometry, post, textures, page,
 		color: SUN.color,
 		intensity: SUN.intensity,
 		castShadows: SHADOWS,
-		shadow: { cascades: 2, mapSize: 2048, distance: 15 },
+		shadow: { cascades: 2, mapSize: 2048, distance: 15, angularSize: SOFT ? 0.02 : 0 },
 	});
 	scene.createAmbientLight({ color: AMBIENT.color, intensity: AMBIENT.intensity });
 	if (SHADOWS)
