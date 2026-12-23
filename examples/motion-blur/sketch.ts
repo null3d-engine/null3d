@@ -28,9 +28,11 @@ export default defineSketch(async (ctx) => {
 	});
 	const follow = () => shutter(preferences.reducedMotion ? 0 : 1);
 	follow();
-	preferences.onChange(follow);
+	const stopFollowing = preferences.onChange(follow);
 	page.onMessage((name, value) => {
-		if (name === 'shutter') shutter(SHUTTERS[String(value)] ?? 1);
+		if (name !== 'shutter') return;
+		stopFollowing();
+		shutter(SHUTTERS[String(value)] ?? 1);
 	});
 	const camera = scene.createPerspectiveCamera({ fov: 42, position: [0, 1.7, 11.5] });
 	scene.setActiveCamera(camera);

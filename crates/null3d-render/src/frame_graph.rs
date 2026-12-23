@@ -7144,6 +7144,7 @@ impl FrameGraph {
                             Role::OutlineMask
                                 | Role::SkinLight
                                 | Role::Motion
+                                | Role::MotionBlur(_)
                                 | Role::Weighted
                                 | Role::Single
                                 | Role::Moment
@@ -7245,7 +7246,12 @@ impl FrameGraph {
                                 .motion_blur_pass
                                 .as_ref()
                                 .expect("motion blur's steps run once they are declared")
-                                .record(list, usize::from(step))?,
+                                .record(
+                                    list,
+                                    usize::from(step),
+                                    Size::Full.viewport(self.canvas, self.scale),
+                                    self.canvas_areas(),
+                                )?,
                             Role::Subsurface(step) => self
                                 .subsurface_pass
                                 .as_ref()
@@ -7530,6 +7536,17 @@ impl FrameGraph {
             .iter()
             .find_map(|&pass| role_view(self.roles[pass.index()]))
             .and_then(|view| self.declared_views.get(view.index())?.canvas_rect())
+    }
+
+    /// The texels of the camera's image that each other view covers, for the views that draw into
+    /// rectangles of the canvas.
+    fn canvas_areas(&self) -> impl Iterator<Item = [u32; 4]> + '_ {
+        self.declared_views
+            .iter()
+            .zip(&self.view_on)
+            .filter(|(_, on)| **on)
+            .filter_map(|(view, _)| view.canvas_rect())
+            .map(|rect| rect.area(self.canvas, self.scale).into())
     }
 
     /// Limits the render pass to the rectangle of the canvas that a view draws into, or to the

@@ -666,8 +666,8 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 shaders = ["dof", "dof_ms"]
 
 # Motion blur's steps (see motion_blur.wgsl): `setup` writes each pixel's streak at the render size
-# from the motion target and the depth, `longest` keeps the longest streak of each block of texels,
-# `spread` the longest of each tile and its neighbors, and `gather` blurs the scene's color along the
+# from the motion target and the depth, `longest` keeps two streaks of each block of texels,
+# `spread` two of each tile and its neighbors, and `gather` blurs the scene's color along the
 # streaks. The WebGL2 variant reads a copy of one depth sample that its backend keeps.
 [shaders.motion_blur]
 file = "motion_blur.wgsl"

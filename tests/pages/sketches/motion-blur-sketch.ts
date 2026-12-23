@@ -8,7 +8,7 @@
 // ?cut the camera, each from far away, so neither may leave a streak; ?nudge moves the camera by a
 // step too small to tell from a move, and calls post.cut(). ?swap draws the held frame with another
 // camera a short step from the first. ?taa turns temporal anti-aliasing on.
-// ?scale= draws at that render scale, with a range that reaches down to 0.5. With ?fixed the range
+// ?inset draws a second, still camera into a corner of the canvas. ?scale= draws at that render scale, with a range that reaches down to 0.5. With ?fixed the range
 // holds that scale alone, the governor is off and the motion repeats for ever, for timing.
 //
 // On the page's 'blur' message it turns motion blur on, waits until its pipelines are built and posts
@@ -46,6 +46,7 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 		far: 80,
 	});
 	if (on('swap')) scene.setActiveCamera(beside);
+	if (on('inset')) scene.createView({ camera: beside, rect: [0.55, 0.05, 0.4, 0.4] });
 	scene.setBackground('#26324a');
 	scene.createDirectionalLight({ direction: [-0.5, -1, -0.6], color: '#fff2dd', intensity: 2.6 });
 	scene.createAmbientLight({ color: '#a8bbdd', intensity: 0.7 });
@@ -91,7 +92,7 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 	const bar = scene.createMesh({
 		mesh: box,
 		material: paint('#48c77a'),
-		scale: [on('spin') ? 4.4 : 2.2, 0.24, 0.24],
+		scale: on('spin') ? [4.4, 0.4, 0.24] : [2.2, 0.24, 0.24],
 	});
 	if (on('spin')) bar.setPosition(1.5, 2, 0);
 	else bar.setPosition(2.9, 1.7, 0);

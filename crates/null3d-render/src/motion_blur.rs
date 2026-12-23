@@ -37,6 +37,7 @@ use crate::graph::{RenderScale, Size};
 use crate::motion::{IDENTITY, JumpTest};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::taa::{self, LastView};
+use crate::view::MAX_VIEWS;
 
 /// The steps: the setup, the two that keep the longest streaks, the spread and the gather.
 pub(crate) const STEPS: usize = 5;
@@ -209,10 +210,12 @@ impl BlurHistory {
         };
         let rates = [moved / step, turned / step];
         let before = std::mem::replace(&mut self.rates, rates);
-        let jumped = [CUT_SPEED, CUT_TURN]
-            .into_iter()
-            .zip(rates.into_iter().zip(before))
-            .any(|(floor, (rate, before))| rate > floor.max(before * CUT_GROWTH));
+        let floors = [CUT_SPEED, CUT_TURN];
+        let jumped = (0..2).any(|k| rates[k] > floors[k].max(before[k] * CUT_GROWTH));
+        if jumped {
+            // A jump's own speed would hide a second jump in the next frame.
+            self.rates = [0, 1].map(|k| rates[k].min(floors[k]));
+        }
         let zoom = lens[1] / last.lens[1];
         let widened = lens[0] / last.lens[0] / zoom;
         let reshaped = (widened - 1.0).abs() > CUT_ASPECT;
@@ -479,15 +482,38 @@ impl MotionBlurPass {
     }
 
     /// Records step `step` inside the render pass that the render graph began into its target,
-    /// which also limits it to the drawn corner.
-    pub(crate) fn record(&self, list: &mut DrawList, step: usize) -> Result<(), RecordError> {
+    /// which also limits it to the drawn corner of `size` texels. The setup leaves out `covered`, the
+    /// areas where other views lie over the camera's image: its target clears to zeros, a still
+    /// surface in front of everything. So those views stay as they are, and no streak reaches them.
+    pub(crate) fn record(
+        &self,
+        list: &mut DrawList,
+        step: usize,
+        size: (u32, u32),
+        covered: impl Iterator<Item = [u32; 4]>,
+    ) -> Result<(), RecordError> {
         let pipeline = self.pipelines[step].expect("the steps ask for their pipelines first");
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(
             Op::SetBindGroup,
             &[0, self.ids.first_group + step as u32, 0],
         )?;
-        list.push(Op::Draw, &[3, 1, 0, 0])?;
+        let mut areas = [[0; 4]; MAX_VIEWS];
+        let mut count = 0;
+        if step == 0 {
+            for (area, covers) in areas.iter_mut().zip(covered) {
+                *area = covers;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            list.push(Op::Draw, &[3, 1, 0, 0])?;
+            return Ok(());
+        }
+        for_each_uncovered(size, &mut areas[..count], |area| {
+            list.push(Op::SetScissor, &area)?;
+            list.push(Op::Draw, &[3, 1, 0, 0])
+        })?;
         Ok(())
     }
 
@@ -499,7 +525,43 @@ impl MotionBlurPass {
     }
 }
 
-/// The block of step `step` for a canvas at a render scale. `averaged` says that a texel of the motion target averages several samples.
+/// Calls `draw` for rectangles that together cover the image of `size` texels once, apart from the
+/// areas `covered`. Each is its left and top texel, then its width and height. It sorts `covered`.
+fn for_each_uncovered<E>(
+    (width, height): (u32, u32),
+    covered: &mut [[u32; 4]],
+    mut draw: impl FnMut([u32; 4]) -> Result<(), E>,
+) -> Result<(), E> {
+    covered.sort_unstable();
+    let mut top = 0;
+    while top < height {
+        // The band of rows down to the next row where an area starts or ends, so each area covers
+        // all of the band's rows or none.
+        let bottom = covered
+            .iter()
+            .flat_map(|&[_, y, _, rows]| [y, y + rows])
+            .filter(|&edge| edge > top)
+            .fold(height, u32::min);
+        let mut left = 0;
+        for &[x, y, columns, rows] in covered.iter() {
+            if y > top || y + rows <= top {
+                continue;
+            }
+            if x > left {
+                draw([left, top, x - left, bottom - top])?;
+            }
+            left = left.max(x + columns);
+        }
+        if left < width {
+            draw([left, top, width - left, bottom - top])?;
+        }
+        top = bottom;
+    }
+    Ok(())
+}
+
+/// The block of step `step` for a canvas at a render scale. `averaged` says that a texel
+/// of the motion target averages several samples.
 fn block(
     step: usize,
     (canvas, scale): ((u32, u32), RenderScale),
@@ -628,6 +690,51 @@ mod tests {
         assert!(see(&mut history, x + 40.7, turn + 1.5, STEP).is_some());
         history.forget();
         assert_eq!(see(&mut history, x + 40.8, turn + 1.5, STEP), None);
+    }
+
+    #[test]
+    fn two_cuts_in_a_row_both_draw_no_streak() {
+        let mut history = BlurHistory::default();
+        see(&mut history, 0.0, 0.0, STEP);
+        assert!(see(&mut history, 0.0, 0.0, STEP).is_some());
+        assert_eq!(see(&mut history, 40.0, 0.0, STEP), None);
+        assert_eq!(see(&mut history, 0.0, 0.0, STEP), None, "a cut back");
+        // A camera that keeps the speed that it took in one frame streaks from the next frame on.
+        assert!(see(&mut history, 0.0, 0.0, STEP).is_some());
+        assert_eq!(see(&mut history, 5.0, 0.0, STEP), None);
+        assert!(see(&mut history, 10.0, 0.0, STEP).is_some());
+    }
+
+    #[test]
+    fn the_setup_draws_each_texel_that_no_other_view_covers_once() {
+        let size = (20, 12);
+        for areas in [
+            vec![[12, 1, 7, 4]],
+            vec![[0, 0, 10, 12], [10, 0, 10, 12]],
+            vec![[0, 0, 10, 12]],
+            // Views that overlap, touch an edge and lie inside another.
+            vec![[8, 3, 6, 6], [2, 5, 9, 7], [9, 4, 2, 2], [15, 0, 5, 3]],
+        ] {
+            let mut drawn = [[0; 20]; 12];
+            let mut sorted = areas.clone();
+            for_each_uncovered(size, &mut sorted, |[x, y, width, height]| {
+                for row in &mut drawn[y as usize..(y + height) as usize] {
+                    for texel in &mut row[x as usize..(x + width) as usize] {
+                        *texel += 1;
+                    }
+                }
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            for (y, row) in (0..).zip(&drawn) {
+                for (x, &times) in (0..).zip(row) {
+                    let covered = areas.iter().any(|&[left, top, width, height]| {
+                        (left..left + width).contains(&x) && (top..top + height).contains(&y)
+                    });
+                    assert_eq!(times, i32::from(!covered), "{x}, {y} of {areas:?}");
+                }
+            }
+        }
     }
 
     #[test]

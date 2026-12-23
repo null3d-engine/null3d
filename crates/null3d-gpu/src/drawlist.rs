@@ -2436,10 +2436,10 @@ pub mod template {
     /// [`MOTION_BLUR_SETUP`] from a multisampled depth target, whose nearest sample it takes.
     /// WebGPU only.
     pub const MOTION_BLUR_SETUP_MS: u32 = 118;
-    /// A step that keeps the longest of motion blur's streaks in each block of texels. It binds as
-    /// a step of bloom does.
+    /// A step that keeps two of motion blur's streaks for each block of texels. It binds as a step
+    /// of bloom does.
     pub const MOTION_BLUR_LONGEST: u32 = 119;
-    /// The step that keeps the longest streak of each tile and its neighbors. It binds as a step of
+    /// The step that keeps two streaks for each tile and its neighbors. It binds as a step of
     /// bloom does.
     pub const MOTION_BLUR_SPREAD: u32 = 120;
     /// Motion blur's gather: one triangle over a target of the render size, which blurs the

@@ -57,6 +57,7 @@ The color behind a moving object is not in the picture. Its soft edge fills in w
 
 - **Cuts.** A frame draws no streaks after a new active camera, a new shape of the canvas, or a jump, a turn or a zoom that is much faster than the frame before. `post.cut()` tells the engine of a smaller jump, and also starts the history of temporal anti-aliasing again.
 - **Objects that jump.** An object whose origin crosses a quarter of the image's height in 1/60 of a second drops its own streak. The motion pass's vertex shader judges it, from the origin in this frame's view and in the last. It writes a mark into the motion target in place of a motion, and only while motion blur draws. A test of each pixel's motion cannot do this: it takes the tips of a fast rotor for a jump, and the motion of an object that the camera follows. While both run, temporal anti-aliasing reads the mark as a history off the screen, so an object that jumped starts its history again.
+- **Other views.** A split screen and a picture in picture draw over the camera's image and leave no depth or motion of their own. The setup leaves out their rectangles, whose texels then count as a still surface in front of everything. So those views stay sharp, and no streak crosses their edges.
 - **Pause.** A frame in which no time passes has a closed shutter. A stopped engine keeps its last picture on the screen.
 - **Without the motion target.** Some WebGL2 devices cannot draw it. The setup then reads a blank texture, so the camera's motion blurs and an object's own motion does not.
 - **Presets.** The samples scale, and the length of the streaks does not, so each preset shows the same picture with a different grain. Low draws 6 samples.
@@ -82,7 +83,7 @@ The test scene `tests/pages/sketches/motion-blur-sketch.ts` holds a flying ball,
 
 - The post stays sharp beside and in front of the streaks. A scene with nothing in motion draws the same pixels with the blur on and off.
 - A turning, a driving and a following camera streak the scene along their own directions. The ball that the camera follows stays sharp.
-- A camera cut, `post.cut()` and an object that jumps leave no streak.
+- A new active camera, a resize, a camera cut, `post.cut()` and an object that jumps leave no streak.
 - The ball and the lamp streak alike at 30, 60, 120 and 240 frames per second. The turning bar differs a little. The motion of one frame is a straight line, so its direction lags the bar by half of the frame's turn: 15 degrees at 30 frames per second, and 2 at 240. Its length changes by about 1%.
 - In front of a wall of one color, the bar and the ball fade smoothly at up to four times the default shutter. No tile shows, and no outline.
 

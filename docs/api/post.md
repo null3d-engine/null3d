@@ -344,6 +344,8 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - `maxBlur` caps the streaks of things that rush past the camera.
 - A paused engine and a frame in which no time passes draw no streaks.
 - The engine draws no streaks in a frame that jumps. It finds a new active camera, a large jump or turn of the camera, a sudden zoom, a resized canvas, and an object whose origin crosses a quarter of the image in 1/60 of a second. An object that the camera follows keeps still in the image, so it stays sharp at any speed. A wheel or a rotor turns around its origin, so it blurs at any speed. For a smaller jump, such as the same camera put a short step away, call `post.cut()` in the update that makes it. The call also starts the history of temporal anti-aliasing again.
+- It blurs the active camera's view only. Views that [draw into a part of the canvas](../guides/multiple-views.md), as in a split screen, stay sharp.
+- Strong [sharpening](#sharpening) also sharpens the fine grain of the streaks, so keep `sharpen` low with it.
 - It draws on every preset. The quality setting `motionBlurSamples` sets its samples: 6 on Low, 10 on Medium, 16 on High and 24 on Ultra. At 0, it draws nothing.
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
 - Some WebGL2 devices cannot draw the motion target. There, only the camera's motion blurs, and a moving object stays sharp in a still view.
