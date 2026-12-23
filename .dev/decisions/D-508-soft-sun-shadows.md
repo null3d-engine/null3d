@@ -1,4 +1,4 @@
-# D-499: Soft sun shadow edges, and ground that casts from both sides
+# D-508: Soft sun shadow edges, and ground that casts from both sides
 
 Status: decided and built. The GPU cost is still to be measured on a quiet computer. Task: AAA technique 6.
 

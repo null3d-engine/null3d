@@ -33,8 +33,16 @@
 // comments and without the white space between tokens, so an edit that leaves every token in place
 // reuses the entry.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { copyInPlace, linkInPlace } from './atomic-files';
 import {
 	acquireLock,
@@ -939,12 +947,21 @@ function runShaderBuild(root: string, extra: readonly string[] = [], cache?: Com
 	if (status !== 0) throw new Error('the shader build failed; its output is above');
 }
 
+/** The files that decide whether the soft edges of the sun's shadow fit a set of shaders. */
+const SUN_JOIN_SOURCES = ['packages/engine/src/gpu/sun-joiner.ts', 'tools/lib/sun-join-check.ts'];
+
 /**
- * Stops the build when the soft edges of the sun's shadow do not fit a shader that it wrote
- * (`sun-join-check.ts`). It runs apart, because what it
- * reads of the modules stays in memory until its process ends.
+ * Stops the build when the soft edges of the sun's shadow do not fit the shaders in place
+ * (`sun-join-check.ts`), which must match their sources. A check that passed leaves a note in the
+ * shared cache, so it runs again only after a change of the shaders or of the code that joins the
+ * edges. A run that takes the modules from the build job leaves the check to that job. The check
+ * runs apart, because what it reads of the modules stays in memory until its process ends.
  */
-function checkSunJoin(root: string): void {
+export function checkSunJoin(root: string): void {
+	if (freshShadersRequired()) return;
+	const sources = SUN_JOIN_SOURCES.map((file) => readFileSync(join(root, file)));
+	const passed = join(cacheRoot(), 'sun-join-checks', hashOf(inputHash(root), ...sources));
+	if (existsSync(passed)) return;
 	const check = join(import.meta.dirname, 'sun-join-check.ts');
 	const { status, error } = spawnSync(process.execPath, [check, join(root, MODULE_DIR)], {
 		cwd: root,
@@ -955,6 +972,8 @@ function checkSunJoin(root: string): void {
 		throw new Error(
 			"the soft edges of the sun's shadow do not fit the shaders; the output is above",
 		);
+	mkdirSync(dirname(passed), { recursive: true });
+	writeFileSync(passed, '');
 }
 
 /** The entry files in a folder of the per-entry cache, in order: none when it does not exist. */
@@ -1149,7 +1168,6 @@ export function ensureShaderModules(root: string): boolean {
 		if (isFresh(root, inputs)) return;
 		if (restoreFromCache(root, inputs)) return;
 		runShaderBuild(root);
-		checkSunJoin(root);
 		const modules = moduleHash(root);
 		if (modules === null)
 			throw new Error(
