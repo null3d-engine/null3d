@@ -689,6 +689,53 @@ fn cloud_slab(
     *transmittance *= absorbed;
 }
 
+/// How much finer than the marks a stretch asks to be, as a base 2 logarithm, before a finer set of
+/// marks opens. A new set reads all its marks from the start, so opening it this late holds a
+/// march to a fifth more steps than its stretch asks for.
+const FINER_FROM: f32 = 0.75;
+
+/// The distances at which a march reads the clouds: marks on a scale that every ray shares, whose
+/// gaps grow with the distance.
+struct MarchGrid {
+    /// The share of the scale between two marks.
+    gap: f32,
+    /// How far each second mark has moved from the mark before it to its own place, from 0 to 1.
+    opened: f32,
+    /// The first mark past the start of the ray's stretch, and the last one, past its end.
+    first: u32,
+    last: u32,
+}
+
+/// The marks for a ray that crosses the layers from `near` to `far` kilometres, in about `count`
+/// steps where `most` steps cross the march's whole reach.
+///
+/// Neighbouring rays read the clouds at the same distances, so a thin cloud that lies between two
+/// marks looks the same to all of them. Steps set by each ray's own stretch would fall at another
+/// distance in each row of pixels, and would tear a far cloud's edge into streaks along the horizon.
+/// A shorter stretch takes finer marks: each finer set adds a mark between every two, and the new
+/// marks slide out of the old ones as the stretch shortens, so no line shows where a set begins.
+fn march_grid(near: f32, far: f32, count: u32, most: u32) -> MarchGrid {
+    let start = sqrt(near / MARCH_FARTHEST);
+    let end = sqrt(far / MARCH_FARTHEST);
+    let finer = f32(count) / max((end - start) * f32(most), 1e-4);
+    let level = clamp(log2(finer) - FINER_FROM, 0.0, 8.0);
+    let rank = ceil(level);
+    let marks = f32(most) * exp2(rank);
+    return MarchGrid(
+        1.0 / marks,
+        level - rank + 1.0,
+        u32(floor(start * marks)) + 1u,
+        u32(ceil(end * marks)),
+    );
+}
+
+/// The distance in kilometres of mark `k` of `grid`, up to `far`.
+fn march_mark(grid: MarchGrid, k: u32, far: f32) -> f32 {
+    let place = f32(k) - select(0.0, 1.0 - grid.opened, (k & 1u) == 1u);
+    let share = place * grid.gap;
+    return min(MARCH_FARTHEST * share * share, far);
+}
+
 /// The clouds of every volumetric layer along the unit ray `d`, as light premultiplied by their
 /// opacity in `rgb` and their opacity in `w`, before the air's haze, for a march of `steps` through
 /// a pixel `pixel` radians wide. The march reads the field at both ends of each step and enters a
@@ -738,10 +785,9 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         return vec4f(0.0);
     }
     let span = far - near;
-    // Long stretches take more steps, up to twice the setting, and their steps lengthen with
-    // distance as a pixel's footprint grows.
+    // Long stretches take more steps, up to twice the setting.
     let count_steps = steps + u32(f32(steps) * clamp((span - 5.0) / 35.0, 0.0, 1.0));
-    let bend = clamp((span - 10.0) / 40.0, 0.0, 1.0);
+    let grid = march_grid(near, far, count_steps, 2u * steps);
     let sun = values.sun.xyz;
     let moon = values.moon.xyz;
     let sun_phase = cloud_phase(dot(d, sun));
@@ -773,9 +819,8 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
     if (values.cloud_layers[0].shape.w > 0.0) {
         var p0 = near;
         var s0 = density_at((d * p0).xz, length(camera + d * p0) - bottom, pixel * p0, p0, true);
-        for (var k = 1u; k <= count_steps; k++) {
-            let u = f32(k) / f32(count_steps);
-            let p1 = near + span * mix(u, u * u, bend);
+        for (var k = grid.first; k <= grid.last; k++) {
+            let p1 = max(march_mark(grid, k, far), p0);
             let s1 = density_at((d * p1).xz, length(camera + d * p1) - bottom, pixel * p1, p1, true);
             if (s0.smooth_ramp < edge_start && s1.smooth_ramp >= edge_start) {
                 var lo = p0;
@@ -907,19 +952,14 @@ fn march_layers(d: vec3f, steps: u32, pixel: f32, distance: ptr<function, f32>) 
         }
     }
     // Start the coarse march at the first step that ends past the surface.
-    var start_k = 1u;
+    var start_k = grid.first;
     if (refined) {
-        while (start_k < count_steps) {
-            let uu = f32(start_k) / f32(count_steps);
-            if (near + span * mix(uu, uu * uu, bend) > t0 + 1e-4) {
-                break;
-            }
+        while (start_k < grid.last && march_mark(grid, start_k, far) <= t0 + 1e-4) {
             start_k++;
         }
     }
-    for (var k = start_k; k <= count_steps; k++) {
-        let u = f32(k) / f32(count_steps);
-        let t1 = near + span * mix(u, u * u, bend);
+    for (var k = start_k; k <= grid.last; k++) {
+        let t1 = max(march_mark(grid, k, far), t0);
         let next = density_at((d * t1).xz, length(camera + d * t1) - bottom, pixel * t1, t1, true);
         let vol = select(1.0, 1.0 - surface_solid, refined);
         var sigma1 = next.density * vol * (1.0 - handover_at(t1));

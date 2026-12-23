@@ -132,10 +132,41 @@ per setting, up to a cap of the finest reference's count, because a fixed grid m
 sheets and the gaps between lobes that a per-frame start used to average in. The history keeps as
 few frames while the clouds evolve as a turn keeps, since a long average trails a changing lobe.
 Against the reference's several times finer march the layered sky differs by up to three levels,
-which its edge detail matches, where the flat keys keep their two. The small residual that remains
-runs along the horizon, along the march's step boundaries, because the deterministic march's error
-is axial; the grain test allows the layered kind that direction, up to a measured bound, where the
-flat keys' dithered error stays directionless.
+which its edge detail matches, where the flat keys keep their two.
+
+Every ray reads the clouds at the same distances, on one scale of marks whose gaps grow with the
+distance. Steps that divide each ray's own stretch fall at another distance in each row of pixels.
+One row then finds a thin far cloud and the next one misses it, which tears the cloud's edge into
+streaks along the horizon. The [cloud blend](D-506-cloud-light-over-the-sky.md) shows thin edges at
+their full light, so such streaks would stand out.
+
+A shorter stretch takes finer marks, and new marks slide out of the old ones as the stretch
+shortens, so no line shows where a finer set begins. A finer set opens only when a stretch asks for
+1.7 times as many marks, which keeps a march within a fifth of the steps of its stretch divided
+evenly. Where the marks still miss a thin cloud, neighbouring rays miss it together, so a far edge
+can end in one clean cut.
+
+`tests/image/cloud-rows.spec.ts` counts the pixels that stand out from both neighbours, in the sky
+of the Sea of Cloud demo at 960 x 540 with its clouds stopped:
+
+| March | WebGPU, along the rows and the columns | WebGL2, along the rows and the columns |
+| --- | --- | --- |
+| Steps from each ray's own stretch | 575 and 376 | 1,240 and 436 |
+| Marks that every ray shares | 380 and 397 | 503 and 460 |
+
+The steps of one ray, by calculation, for a camera on the ground under cumulus from 0.8 to 3 km on
+High, and for one inside the demo's sea:
+
+| View above the horizon | Ground, own steps | Ground, shared marks | Demo, own steps | Demo, shared marks |
+| --- | --- | --- | --- | --- |
+| Level, 1 degree on the ground | 139 | 149 | 384 | 384 |
+| 5 degrees | 148 | 138 | 359 | 296 |
+| 20 degrees | 99 | 72 | 215 | 152 |
+| 60 degrees | 96 | 90 | 192 | 191 |
+| Straight up | 96 | 84 | 192 | 178 |
+
+A slow flight and a slow turn, looked at frame by frame, show no slices and no rings, so the march
+takes no offset per pixel.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
@@ -151,7 +182,7 @@ last with a new tower, the tower's surface breaks into lobes that pulse over a f
 old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
 and the air hazes each cloud toward the sky's own color. The edge's style follows `definition`:
 the soft end sprays as its detail moves, and the crisp end holds a firm, solid edge. Neither end
-dithers, and neither shows its march's steps.
+dithers, and neither tears along the march's steps.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
