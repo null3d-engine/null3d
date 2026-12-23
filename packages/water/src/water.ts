@@ -80,6 +80,11 @@ export interface FoamMap {
 	 * from 1 at the thing's edge to 0 a little way off.
 	 */
 	texture: Texture;
+	/**
+	 * Whether the map's green channel holds how far the foam turns into white water, from 0 to 1. The water reads only the red channel without it, so a gray picture works as a map.
+	 * `foamMap` sets it when an obstacle has a `solid` share.
+	 */
+	solid?: boolean;
 	/** The world point that the map's first texel covers, as [x, z] in meters. */
 	origin: readonly [x: number, z: number];
 	/** The world size that the map covers, as [x, z] in meters. */
@@ -579,6 +584,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			foamOrigin: [foamOrigin[0], foamOrigin[1]],
 			foamSize: [foamSize[0], foamSize[1]],
 			foamOpacity,
+			foamSolid: foam?.solid ? 1 : 0,
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
 			bedFromShape: bedFromShape ? 1 : 0,

@@ -114,6 +114,15 @@ describe('the water’s waves', () => {
 		expect(two).toBeCloseTo(one * 2, 10);
 	});
 
+	it('reads the foam map’s second channel only where the map says that it holds solid foam', () => {
+		// A gray picture carries the same value in each channel, so its green must not close the foam.
+		const surface = wgslFunction(read('water.wgsl'), 'surface');
+		const [before, after] = surface.split('if material.foamSolid > 0.0 && ');
+		expect(before).not.toContain('marks.g');
+		expect(after).toContain('marks.g');
+		expect(read('water.ts')).toContain('foamSolid: foam?.solid ? 1 : 0,');
+	});
+
 	it('hands the mirror the slope that a pixel cannot resolve, so the image scatters by it', () => {
 		// A wave that a pixel's footprint drops cannot bend the mirror from pixel to pixel, but its
 		// tilt still spreads the light that the pixel sees, so the gather widens by that spread.

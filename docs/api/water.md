@@ -174,6 +174,15 @@ A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flec
 water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
 between them. Give the marks of a wake less strength the further they lie from the stone.
 
+A mark can also be `solid`, from 0 to 1, and 0 is the default. It turns the foam there into white
+water, as where a stream breaks over a step in its bed: strands that lie along the current, with gray
+blue troughs and torn edges, and clear water between them. Give the marks where the water breaks a
+high value and the marks downstream of them less, so the white water thins into flecks.
+
+You can also draw a map yourself or load one from a picture. The water reads the red channel of your
+texture and ignores the rest, so a gray picture works. To use solid foam in your own map, put its
+share in the green channel and set `solid: true` on the `FoamMap`.
+
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
 
@@ -333,7 +342,7 @@ The sheet's material moves each streak with the water from the sketch's time alo
 
 The water rolls over the lip as a smooth glassy tongue and arcs out. It then drops almost straight, as falling water does while the air slows it.
 
-Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over its lower half it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
+Below the tongue it turns white: a solid column of rough round ropes, with soft gray shade between them and clumps of froth that ride down with the water. Broken sheets a hand or two wide run down the column, with a few finer strands between them, and the froth tears their edges. Its outline tears into lobes and wisps, and its sides wander and break into separate ropes as it falls. Over the last part of its drop it breaks up into clumps and dissolves into a broad mist, about four times its width, that draws over its foot, so it never lands and never ends in a line.
 
 A streak rides down at the water's own speed, and it stretches as the water speeds up. The fall is one closed column with an oval section. It is thin under the brink and deepens out from the cliff over its first few meters as it falls, so the fall has a solid body from the side as well as from the front. Its outline thins and tears wherever the view grazes it, so no side shows a clean edge. Small drops fly off the column.
 
