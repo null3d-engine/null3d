@@ -1,6 +1,7 @@
 // Starts the first-visit scene as a content page does: a small pixel ratio, MSAA, the features that
 // the first frame needs in `preload`, and each stage of the start marked on the page's clock.
-// Switches: ?gpu=webgl2|webgpu, ?materials=<n> custom materials, ?warm calls `scene.warmUp()`.
+// Switches: ?gpu=webgl2|webgpu, ?materials=<n> custom materials, ?warm calls `scene.warmUp()`,
+// ?order=none|last|first places the painting of a texture and the warm-up.
 import { createEngine } from '@null3d/engine';
 
 interface Probe {
@@ -18,7 +19,7 @@ async function start(): Promise<void> {
 	probe.mark('createEngine');
 	const sketch = new URL('./sketch.ts', import.meta.url);
 	sketch.searchParams.set('module', 'ts');
-	for (const name of ['materials', 'warm'])
+	for (const name of ['materials', 'warm', 'order'])
 		if (params.has(name)) sketch.searchParams.set(name, params.get(name) as string);
 	const engine = await createEngine({
 		canvas,

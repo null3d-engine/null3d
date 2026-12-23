@@ -453,7 +453,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 
 The GPU draws each object with a pipeline: compiled shaders and the drawing state that goes with them. One pipeline serves every object with the same shading model, vertex format and set of material features, so a scene needs few. [Materials](../concepts/materials.md) explains what a pipeline is and what sets them apart.
 
-Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once it shows, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
+Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once the GPU has finished that frame, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
 
 ### Repeat visits
 

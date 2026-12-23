@@ -37,6 +37,9 @@ function brotli(raw: Buffer): Uint8Array<ArrayBuffer> {
 
 const answer = {
 	port,
+	// A slow tunnel leaves connections unused while the core downloads. Closing one then fails the
+	// next file that the phone asks for on it.
+	idleTimeout: 255,
 	tls: {
 		cert: Bun.file(join(root, 'target/dev-cert/cert.pem')),
 		key: Bun.file(join(root, 'target/dev-cert/key.pem')),

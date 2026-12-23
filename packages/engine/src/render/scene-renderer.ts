@@ -33,6 +33,8 @@ interface SceneBackend {
 	readonly building: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** While true, a pipeline that a list asks for in the background waits to start its build. */
+	holdBuilds: boolean;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -163,13 +165,15 @@ export class FrameReplay {
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
-	 * to build at once, and the listener of this start's list.
+	 * to build at once, and the listener of this start's list. `finished` resolves once the GPU has
+	 * finished the work that it holds: the builds of later frames wait for the first frame's.
 	 */
 	constructor(
 		private readonly backend: SceneBackend,
 		memory: WebAssembly.Memory,
 		control: ArrayBufferLike,
 		lists: PipelineLists = {},
+		private readonly finished?: () => Promise<boolean>,
 	) {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
@@ -258,7 +262,8 @@ export class FrameReplay {
 
 	/**
 	 * Ends the backend's list of the pipelines built up to the first frame that draws, once that
-	 * frame has drawn, counts them, and gives the list to its listener.
+	 * frame has drawn, counts them, and gives the list to its listener. The builds of later frames
+	 * wait until the GPU has finished that frame, so that they do not hold it off the screen.
 	 */
 	private endListing(): void {
 		this.listing = false;
@@ -266,6 +271,12 @@ export class FrameReplay {
 		this.builtFirst = listed?.pipelines ?? 0;
 		if (this.listBuilds && listed?.list) this.listBuilds(listed.list);
 		this.listBuilds = undefined;
+		if (!this.finished) return;
+		this.backend.holdBuilds = true;
+		const release = () => {
+			this.backend.holdBuilds = false;
+		};
+		this.finished().then(release, release);
 	}
 
 	/** Replays the list that a capture draws. */

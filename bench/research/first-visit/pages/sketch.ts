@@ -1,7 +1,10 @@
 // A procedural hillside with no model files, for timing a phone's first visit: custom materials,
 // standard materials with maps made in code, instanced trees and rocks, sprites and glass. The far
 // hills build after the first frame. `?materials=` limits how many custom materials it draws with,
-// and `?warm` compiles the scene in the setup.
+// and `?warm` compiles the scene in the setup. `?order=` adds the work of a procedural scene, a large
+// texture painted in code, and picks where the setup does it: `none` paints first and leaves the
+// compiles to the first frame, `last` paints first and awaits a warm-up at the end, and `first`
+// makes the scene with a small texture, starts a warm-up, then paints while the shaders compile.
 import { defineSketch, type Material, type MeshGeometry } from '@null3d/engine';
 
 const ground = /* wgsl */ `
@@ -135,6 +138,7 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 const SIZE = 128;
+const PAINTED = 1024;
 
 /** A repeatable random number from 0 to 1 for each call. */
 function randomNumbers(seed: number): () => number {
@@ -169,7 +173,32 @@ export default defineSketch(
 				wrap: 'repeat',
 				mipmaps: true,
 			});
-		const plaster = texture(200, 60, 'srgb');
+		/** Paints a large texture in bands, and lets the thread do other work between them. */
+		const paint = async () => {
+			const data = new Uint8Array(PAINTED * PAINTED * 4);
+			for (let y = 0; y < PAINTED; y++) {
+				for (let x = 0; x < PAINTED; x++) {
+					let value = 0;
+					for (let octave = 1; octave <= 32; octave *= 2)
+						value += Math.sin(x * 0.02 * octave + Math.cos(y * 0.03 * octave) * 2) / octave;
+					const tone = 170 + value * 30;
+					data.set([tone, tone, tone, 255], (y * PAINTED + x) * 4);
+				}
+				if (y % 32 === 31) await new Promise((done) => setTimeout(done, 0));
+			}
+			return textures.fromData({
+				width: PAINTED,
+				height: PAINTED,
+				data,
+				colorSpace: 'srgb',
+				wrap: 'repeat',
+				mipmaps: true,
+			});
+		};
+		const order = switches.get('order');
+		const painted = order === 'none' || order === 'last' ? await paint() : undefined;
+		if (painted) page.post('painted', null);
+		const plaster = painted ?? texture(200, 60, 'srgb');
 		const grain = texture(128, 160, 'linear');
 		page.post('textures', null);
 
@@ -341,7 +370,16 @@ export default defineSketch(
 			page.post('distance built', null);
 		};
 		engine.settleAfter(engine.firstFrame.then(buildDistance));
-		if (switches.has('warm')) await scene.warmUp();
+		if (order === 'first') {
+			const warm = scene.warmUp();
+			// The setup awaits this promise only after the painting, so a failure before then waits too.
+			warm.catch(() => undefined);
+			plain.setMaps({ map: await paint() });
+			page.post('painted', null);
+			await warm;
+			page.post('warm', null);
+		}
+		if (switches.has('warm') || order === 'last' || order === 'first') await scene.warmUp();
 		page.post('setup done', null);
 		return {
 			onUpdate() {

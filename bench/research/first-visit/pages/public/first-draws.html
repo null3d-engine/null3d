@@ -6,7 +6,9 @@
 // Times the step that a browser leaves for the first draw with each WebGL2 program. It compiles the
 // scene's lit programs, then draws once with each, in two orders: every draw after the last compile,
 // as a frame that waits for its programs does, and each draw as soon as its own program is done.
-// Each program of each round holds a constant of its own, so no cache can answer for it.
+// Each program of each round holds a constant of its own, so no cache can answer for it. The first
+// round of a new browser session can cost more than the later ones, so `?first=early`, `late` or
+// `timed` picks its order; `timed` draws last and waits for each draw.
 const gl = document.createElement('canvas').getContext('webgl2');
 const parallel = gl.getExtension('KHR_parallel_shader_compile');
 for (const name of ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'WEBGL_multi_draw']) gl.getExtension(name);
@@ -65,7 +67,8 @@ const draw = (program) => {
 const tick = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const pixel = new Uint8Array(4);
 const drawn = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-async function run(drawEarly) {
+async function run(order) {
+	const drawEarly = order === 'early';
 	const waiting = lit.map(unique);
 	const running = [];
 	const done = [];
@@ -86,18 +89,25 @@ async function run(drawEarly) {
 		}
 	}
 	const compiled = performance.now() - from;
-	for (const program of done) draw(program);
+	const each = [];
+	for (const program of done) {
+		const at = performance.now();
+		draw(program);
+		if (order === 'timed') drawn();
+		each.push(Math.round(performance.now() - at));
+	}
 	drawn();
 	const total = performance.now() - from;
 	const error = gl.getError();
 	for (const program of done) gl.deleteProgram(program);
-	return { drawEarly, programs: done.length, compiled: Math.round(compiled), draws: Math.round(total - compiled), total: Math.round(total), longestQuestion: Math.round(longest), error };
+	return { order, each, programs: done.length, compiled: Math.round(compiled), draws: Math.round(total - compiled), total: Math.round(total), longestQuestion: Math.round(longest), error };
 }
 const rows = [];
 try {
-	for (const early of [false, true, true, false, false, true]) {
+	const first = new URLSearchParams(location.search).get('first') ?? 'late';
+	for (const order of [first, 'early', 'late', 'timed']) {
 		await new Promise((resolve) => setTimeout(resolve, 200));
-		rows.push(await run(early));
+		rows.push(await run(order));
 	}
 	window.__firstVisit = { result: { rows } };
 } catch (error) {

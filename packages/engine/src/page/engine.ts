@@ -191,7 +191,12 @@ import type { PlayNote } from './play-note';
 import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
-import { prefetchStartFiles, type StartFileRole, startFilesFor } from './start-files';
+import {
+	materialFilesFor,
+	prefetchStartFiles,
+	type StartFileRole,
+	startFilesFor,
+} from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -4189,7 +4194,12 @@ async function startEngine(
 				: renderThread === 'sketch-worker'
 					? 'sketch'
 					: 'page') satisfies StartFileRole,
+			options.preload,
 		);
+		// The setup asks for its custom materials' shaders only once it runs, after the core.
+		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
+		if (sketchOnPage) prefetchStartFiles(materialFiles);
+		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
 		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
 		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);

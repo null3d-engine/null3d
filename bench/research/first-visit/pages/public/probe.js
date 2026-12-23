@@ -254,3 +254,13 @@
 			);
 	}
 })();
+
+// `?seed=<name>` stores the pipeline lists of `seed-<name>.json` before the engine starts, so a
+// first visit runs as if its site had shipped the list. The file holds pairs of a key and a value.
+const seed = new URLSearchParams(location.search).get('seed');
+if (seed) {
+	const request = new XMLHttpRequest();
+	request.open('GET', `./seed-${seed}.json`, false);
+	request.send();
+	for (const [key, value] of JSON.parse(request.responseText)) localStorage.setItem(key, value);
+}

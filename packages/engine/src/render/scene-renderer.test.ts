@@ -23,6 +23,7 @@ function fakeBackend() {
 	return {
 		building: false,
 		pendingBuilds: 0,
+		holdBuilds: false,
 		replayed: 0,
 		prepared: [] as number[],
 		replayedFrom: [] as number[],
@@ -115,6 +116,27 @@ describe('FrameReplay', () => {
 		// The frame that draws adds its builds to the total once.
 		replay.publishBuilds(5);
 		expect(published()).toEqual([5, 0, 0]);
+	});
+
+	it('holds the builds of later frames until the GPU has finished the first one', async () => {
+		const control = createControlBuffer(false);
+		const backend = fakeBackend();
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		for (const end of ['finished', 'lost', 'failed']) {
+			const wait = Promise.withResolvers<boolean>();
+			const replay = new FrameReplay(backend, memory, control, {}, () => wait.promise);
+			replay.prepare(1);
+			// A frame that only loads draws nothing, so nothing of it waits for the screen.
+			replay.replay(1, false);
+			expect(backend.holdBuilds).toBe(false);
+			replay.replay(2);
+			expect(backend.holdBuilds).toBe(true);
+			if (end === 'failed') wait.reject(new Error('no answer'));
+			else wait.resolve(end === 'finished');
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(backend.holdBuilds).toBe(false);
+		}
 	});
 
 	it("builds the last start's list at once, and gives the list of the first frame once it has drawn", () => {

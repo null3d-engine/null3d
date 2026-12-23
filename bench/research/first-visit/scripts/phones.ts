@@ -59,7 +59,8 @@ return JSON.stringify({ page: location.href, title: document.title, text: docume
 const READ = `const p = window.__firstVisit;
 if (!p || !p.result) return null;
 const files = performance.getEntriesByType('resource').map((r) => ({ name: r.name.split('/').pop().split('?')[0], from: r.startTime, to: r.responseEnd, bytes: r.encodedBodySize }));
-return JSON.stringify({ ...p, files });`;
+const lists = Object.entries(localStorage).filter(([key]) => key.startsWith('null3d.pipelines:'));
+return JSON.stringify({ ...p, files, lists });`;
 
 for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 	const names = {

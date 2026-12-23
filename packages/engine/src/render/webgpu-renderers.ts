@@ -244,7 +244,7 @@ class WebGPUSceneRenderer implements Renderer {
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
 		this.backend.timer = metrics && GpuTimer.create(device, metrics, this.backend.gpuMemory);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
-		this.frames = new FrameReplay(this.backend, memory, control, lists);
+		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
 
 	/** The frame's draw list resizes the canvas, in the frame built for the new size. */

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { ListedFile } from './offline.ts';
-import { deviceShaderOf, manifestRelativeTo, startFilesManifest } from './start-files.ts';
+import {
+	deviceShaderOf,
+	manifestRelativeTo,
+	quotedNames,
+	startFilesManifest,
+} from './start-files.ts';
 
 function file(fileName: string, fields: Partial<ListedFile> = {}): ListedFile {
 	return {
@@ -109,5 +114,85 @@ describe('startFilesManifest', () => {
 				page: ['../assets/shared.js', '../assets/webgpu-page.js'],
 			},
 		});
+	});
+});
+
+describe('the files of features and custom materials', () => {
+	const shaders = (name: string, imports: string[] = []) =>
+		file(`assets/shaders-${name}.js`, { modules: [`generated/shaders-${name}`], imports });
+	const files = [
+		file('assets/page.js', { entry: true, loads: ['assets/webgl2.js'] }),
+		file('assets/webgl2.js', {
+			modules: ['render/webgl2-renderers'],
+			loads: ['assets/finder.js'],
+		}),
+		file('assets/finder.js', { modules: ['generated/shaders-glsl-combos-bump-and-row-values'] }),
+		shaders('glsl'),
+		shaders('glsl-draw-index'),
+		shaders('bump-glsl', ['assets/table.js']),
+		shaders('bump-glsl-draw-index', ['assets/table.js']),
+		shaders('bump-and-row-values-glsl-draw-index'),
+		shaders('ao-glsl'),
+		shaders('decals-glsl'),
+		file('assets/table.js'),
+		file('assets/material-glsl-0-0a1b.js'),
+		file('assets/material-glsl-1-2c3d.js'),
+		file('assets/sketch.js', { entry: true, imports: ['assets/materials.js'] }),
+		file('assets/materials.js', { text: 'material-glsl-0-0a1b.js material-glsl-1-2c3d.js' }),
+		file('assets/plain-sketch.js', { entry: true, text: 'no material' }),
+	];
+	const webgl2 = startFilesManifest(files, new Set(['bump', 'row_values', 'ao'])).webgl2;
+
+	it('stay out of a build that ships the whole shader set', () => {
+		expect(startFilesManifest(files).webgl2?.features).toBeUndefined();
+		expect(startFilesManifest(files).webgl2?.materials).toBeUndefined();
+	});
+
+	it('name each feature with the tables that its file imports, by the bits of a device', () => {
+		expect(webgl2?.features?.bump).toEqual({
+			'0': ['assets/shaders-bump-glsl.js', 'assets/table.js'],
+			'1': ['assets/shaders-bump-glsl-draw-index.js', 'assets/table.js'],
+		});
+	});
+
+	it('leave out a feature that the project never names', () => {
+		expect(Object.keys(webgl2?.features ?? {}).sort()).toEqual(['ao', 'bump', 'bump row_values']);
+		expect(quotedNames(['preload: [\'bump\', "row_values"]', 'decals()'])).toEqual(
+			new Set(['bump', 'row_values']),
+		);
+	});
+
+	it('give a device the file without a bit that the shader does not change with', () => {
+		expect(webgl2?.features?.ao?.['1']).toEqual(['assets/shaders-ao-glsl.js']);
+	});
+
+	it('name a group of features with the script that finds its files', () => {
+		expect(webgl2?.features?.['bump row_values']).toEqual({
+			'1': ['assets/shaders-bump-and-row-values-glsl-draw-index.js'],
+			page: ['assets/finder.js'],
+		});
+	});
+
+	it("name a sketch's custom materials by its built file, and none for a sketch without one", () => {
+		expect(webgl2?.materials).toEqual({
+			'assets/sketch.js': {
+				'0': ['assets/material-glsl-0-0a1b.js'],
+				'1': ['assets/material-glsl-1-2c3d.js'],
+			},
+		});
+	});
+
+	it('store each file name once in the script', () => {
+		const { names, webgl2: relative } = manifestRelativeTo({ webgl2 }, 'assets/early.js');
+		const named = (list: readonly number[] | undefined) => list?.map((k) => names?.[k]);
+		expect(new Set(names).size).toBe(names?.length ?? 0);
+		expect(named(relative?.materials?.['./sketch.js']?.['1'])).toEqual([
+			'./material-glsl-1-2c3d.js',
+		]);
+		expect(named(relative?.features?.['bump row_values']?.page)).toEqual(['./finder.js']);
+		expect(named(relative?.features?.bump?.['0'])).toEqual([
+			'./shaders-bump-glsl.js',
+			'./table.js',
+		]);
 	});
 });

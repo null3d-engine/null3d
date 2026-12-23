@@ -575,6 +575,13 @@ export class WebGL2Backend {
 	 * draws draw nothing.
 	 */
 	private readonly parked = new Map<number, Uint32Array>();
+	/**
+	 * While true, a pipeline that a list asks for in the background waits instead of starting to
+	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
+	 * A browser that builds pipelines one after another on its GPU thread, as Safari does, would
+	 * otherwise build a later frame's before it shows the first one.
+	 */
+	holdBuilds = false;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
@@ -900,7 +907,7 @@ export class WebGL2Backend {
 	 */
 	get building(): boolean {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
-		if (this.parked.size > 0) this.unpark();
+		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
 		this.queue?.look();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
@@ -1113,7 +1120,7 @@ export class WebGL2Backend {
 		// draws: its program writes the material's diffuse share rather than shading the surface.
 		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
 		try {
-			if (!this.templateReady(template, permutation)) {
+			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,

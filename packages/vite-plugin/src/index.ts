@@ -120,7 +120,7 @@ import {
 	stableFileReferences,
 	syncMapFiles,
 } from './source-map-edits.ts';
-import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
+import { manifestRelativeTo, quotedNames, startFilesManifest } from './start-files.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -733,6 +733,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
+	/** The code of each of the project's own modules, without its dependencies'. */
+	const projectScripts = (context: Rollup.PluginContext): string[] =>
+		[...context.getModuleIds()]
+			.filter(
+				(id) =>
+					!id.startsWith('\0') &&
+					!id.includes('/node_modules/') &&
+					!packageOf(id.split('?')[0] ?? id),
+			)
+			.map((id) => context.getModuleInfo(id)?.code ?? '');
 	/**
 	 * The files for the head of a page that Vite does not build, by entry script: each entry chunk
 	 * that loads the core. A page that Vite builds gets its tags from Vite, so its entry has no list.
@@ -1734,7 +1744,10 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 								digest: table.name,
 							});
 					const early = earlyCoreChunk(bundle);
-					const manifest = startFilesManifest(listed);
+					const manifest = startFilesManifest(
+						listed,
+						listedWords() && quotedNames(projectScripts(this)),
+					);
 					if (early && Object.keys(manifest).length > 0) {
 						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
 						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;

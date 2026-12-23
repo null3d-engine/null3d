@@ -248,7 +248,7 @@ A production build with the null3D Vite plugin adds a small script to the head o
 
 - It starts the sketch worker and the render worker, and the sketch worker imports the sketch module with all its imports.
 - It tests the GPU, then asks for the WebGPU device and downloads the chosen GPU path's renderer files, their static dependencies and its device shader file together. The Vite plugin writes their list into the early core script. The list is grouped by GPU path, drawing role and device settings, so no extra request is needed to find them.
-- It downloads the files of the features that `createEngine`'s `preload` lists.
+- It downloads the files of the features that `createEngine`'s `preload` lists. A build with a [shader list](shader-builds.md#build-only-the-shader-permutations-you-draw-with) also names those files in the early core script, with the files of the sketch's custom materials. The engine then asks for them in the same round as the renderer's files. Without a list, it finds them one after another, and a material's file only once the setup makes the material.
 - It downloads the job workers' script, so a job worker that starts later takes it from the cache.
 
 So when the core arrives, the setup starts almost at once.
@@ -383,7 +383,7 @@ The engine's own passes add pipelines too, and the first frame builds only those
 - On WebGPU, the pass that lists each cluster's point, spot and area lights takes 4 compute pipelines. Where the GPU fits the clusters to the measured depth (`lightFit`), it takes 4 more. A first frame whose scene holds none of these lights leaves them out.
 - The final pass's second step scales a lower render scale up to the canvas, and takes 1 pipeline on both paths. A first frame at the whole render scale that does not sharpen leaves it out.
 
-The pipelines that the first frame leaves out build in the background once it shows. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 9 on WebGPU and 5 on WebGL2.
+The pipelines that the first frame leaves out build in the background once the GPU has finished that frame. A browser that builds pipelines one after another, as Safari does, would otherwise build them before it shows the frame. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 9 on WebGPU and 5 on WebGL2.
 
 A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
 

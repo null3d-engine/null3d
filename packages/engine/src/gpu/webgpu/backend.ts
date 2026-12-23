@@ -302,6 +302,13 @@ export class WebGPUBackend {
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
 	 */
 	private readonly parkedCompute: Uint32Array[] = [];
+	/**
+	 * While true, a pipeline that a list asks for in the background waits instead of starting to
+	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
+	 * A browser that builds pipelines one after another on its GPU thread, as Safari does, would
+	 * otherwise build a later frame's before it shows the first one.
+	 */
+	holdBuilds = false;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
@@ -1188,7 +1195,8 @@ export class WebGPUBackend {
 	 */
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
-		if (this.parked.length > 0 || this.parkedCompute.length > 0) this.unpark();
+		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
+			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
 		return this.builds > 0;
 	}
@@ -1455,10 +1463,11 @@ export class WebGPUBackend {
 		const device = this.device;
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
+		const held = background && this.holdBuilds;
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 			let descriptor: GPUComputePipelineDescriptor;
 			try {
-				if (!this.computeReady(template, permutation)) {
+				if (held || !this.computeReady(template, permutation)) {
 					// Its dispatches do nothing until its shader file arrives and the pipeline builds.
 					this.computePipelines[id] = null;
 					this.builds++;
@@ -1509,7 +1518,7 @@ export class WebGPUBackend {
 		}
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
 		try {
-			if (!this.templateReady(template, permutation)) {
+			if (held || !this.templateReady(template, permutation)) {
 				// Its draws draw nothing until the shader arrives and the pipeline builds.
 				this.renderPipelines[id] = null;
 				this.builds++;
