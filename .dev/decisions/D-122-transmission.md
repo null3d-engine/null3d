@@ -34,12 +34,19 @@ The render graph declares one fullscreen pass, `Transmission`, after the camera'
 
 - The camera's opaque and transparent passes then draw in two render passes. A multisampled scene color resolves at the end of each. The graph's compiler resolves a target in the middle of a frame when a pass samples it there.
 - On the 8-bit path, the resolve pass resolves the scene color into the canvas and nothing else. So while the copy draws there, the final pass takes the scene color to the canvas, as it does when the render scale can drop.
-- The copy has the canvas's size, and at a render scale below 1 the frame draws into its corner, as the other targets do. The shader clamps its samples to that corner.
+- The copy has the canvas's size, and at a render scale below 1 the frame draws into its corner, as the other targets do. The shader keeps its samples in that corner.
 - Views other than the camera's have no copy. Scene passes and reflection passes draw such surfaces with the environment's light along the refracted ray. The frame's values say which, in the spare float of `camera_world`.
 
 ### How a surface samples it
 
 The shader follows three.js's `getIBLVolumeRefraction` (`lib/refraction.wgsl`). The view ray refracts at the surface by `1 / ior`. It travels the thickness, in the mesh's own units times the object's scale on each axis, and the exit point projects onto the screen. The copy is sampled there at the level `log2(width) × roughness × clamp(2 ior - 2, 0, 1)`, with three.js's bicubic B-spline filter across the two nearest levels. Beer's law absorbs the volume's color over the ray's length. The result, times the diffuse color and less the specular share, replaces that share of the surface's diffuse light. The reflections stay.
+
+**At the screen's edge the bend gets shorter.** The copy holds nothing past the picture, and the bent ray of a pixel close to the edge often ends there, as under water seen from close above. On each axis the surface keeps its bend while the bend takes up a third or less of the room from its own pixel to the edge ahead. A longer bend levels off, and never takes more than two thirds of the room. With `room` in pixels, a bend of `b` pixels becomes `2 room / 3 - (room / 3)² / b`. The curve has no kink at the start. For an even bend, each row of pixels nearer to the edge reads a place nearer to the edge too, at a third of the usual step or more.
+
+- **A clamp to the edge,** as three.js does it, repeats the last row or column, which draws streaks.
+- **The mirror image across the edge,** the engine's earlier rule, draws no streaks, but the bed folds along a line. In Creek at 56 s, pebbles stood on their heads under the line, about 100 pixels above the picture's foot.
+
+The price is that the bed near the edge shows less bend than the material asks for, and none at the edge itself. A bend of 100 pixels is shortened within 300 pixels of the edge ahead of it.
 
 On the 8-bit path the copy holds display color. Its target is an sRGB texture, so the copy writes the decoded color and the levels average linear color. The `TONE_MAP` builds add the light from behind after the tone curve, as far as the fog lets it.
 
