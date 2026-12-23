@@ -69,7 +69,8 @@ def teak_texture(size, rng):
     u = (xx % width) / width
     seam = smoothstep(0.0, 0.035, u) * smoothstep(1.0, 0.965, u)
     tone = rng.uniform(0.85, 1.12, planks)[(xx // width).astype(int) % planks]
-    grain = 0.5 + 0.5 * np.sin(yy * 0.21 + fbm(size, size, 24, 4, rng, 2) * 7.0)
+    # The grain's lines run along the boards and drift a little to the side on their way.
+    grain = 0.5 + 0.5 * np.sin(xx * 0.62 + np.sin(yy * TAU / size + fbm(size, size, 6, 3, rng, 2) * 5.0) * 1.6)
     bleach = smoothstep(0.6, 0.95, fbm(size, size, 6, 6, rng, 3))
     colour = np.array([0.47, 0.29, 0.13])[None, None, :] * tone[..., None]
     colour = colour * (0.78 + 0.22 * grain[..., None])

@@ -579,7 +579,7 @@ TREES = {
         cells=(0, 1, 2, 3), fold=0.06, bend=0.55, flare=0.8, sides=(13, 8, 4), tint=(1.0, 1.0, 1.0), up=0.85,
     ),
     'olive': dict(
-        grow=olive, bark='olive', cards=520, card=0.85, lift=0.15, scatter=0.45, centered=0.3,
+        grow=olive, bark='olive', cards=900, card=0.95, lift=0.15, scatter=0.45, centered=0.3,
         cells=(0, 1, 2, 3), fold=0.12, bend=0.6, flare=0.5, sides=(10, 7, 4), tint=(1.0, 1.0, 1.0), up=0.5,
     ),
     'holm-oak': dict(
@@ -661,7 +661,7 @@ def main():
         # enough that the crown reads green against turf in the engine instead of black.
         'cypress': lambda rng: clump_atlas(1024, rng, 760, 0.045, 0.55, ([0.18, 0.33, 0.14], [0.21, 0.37, 0.17], [0.15, 0.3, 0.13]), [0.2, 0.17, 0.12], 0.45),
         'stone-pine': lambda rng: needle_atlas(1024, rng),
-        'olive': lambda rng: sprig_atlas(1024, rng, 90, 0.13, 0.15, ([0.36, 0.4, 0.28], [0.32, 0.37, 0.25]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
+        'olive': lambda rng: sprig_atlas(1024, rng, 170, 0.13, 0.17, ([0.35, 0.41, 0.27], [0.3, 0.37, 0.23]), 0.3, [0.36, 0.33, 0.28], 0.6, (0.35, 0.9), 4),
         # Small oval leaves, 2 to 4 cm on a card, dark and waxy, many to a spray.
         'holm-oak': lambda rng: clump_atlas(1024, rng, 620, 0.05, 0.55, ([0.19, 0.29, 0.14], [0.21, 0.31, 0.15], [0.17, 0.26, 0.12]), [0.22, 0.18, 0.14], 0.5),
         'oleander': lambda rng: oleander_atlas(1024, rng),

@@ -2,7 +2,7 @@
 # and chair, a painted chair and bench, potted plants, a clay pot, a planter box, two iron lamps, the
 # church's door, a wine barrel, a crate and two kinds of flowers. Each starts as a CC0 model from Poly
 # Haven, whose detail suits a still picture. The script joins each model's pieces, cuts its triangles
-# to what a view from two meters shows, gives it two lower levels and sizes its textures.
+# to what a view from two meters shows, gives it three lower levels and sizes its textures.
 #
 #   blender --background --factory-startup \
 #     --python tools/samples/blender/island-objects.py -- <output folder> --raw <folder>
@@ -20,7 +20,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
@@ -30,27 +30,27 @@ from common import arguments, export, level_error, rounded  # noqa: E402
 # Each model: the scan it comes from, its pieces by a pattern over their names, and its parts. A part
 # is a material by a pattern over its name, with its triangles at each level and its texture's side.
 MODELS = {
-    'cafe-table': ('outdoor_table_chair_set_01', '_table$', {'wood': ('', (2300, 900, 260), 512)}),
-    'cafe-chair': ('outdoor_table_chair_set_01', 'chair_01$', {'wood': ('', (3000, 1000, 260), 512)}),
-    'door-chair': ('painted_wooden_chair_02', '', {'wood': ('', (1246, 620, 240), 512)}),
-    'bench': ('painted_wooden_bench', '', {'wood': ('', (630, 360, 140), 512)}),
+    'cafe-table': ('outdoor_table_chair_set_01', '_table$', {'wood': ('', (2300, 900, 260, 90), 512)}),
+    'cafe-chair': ('outdoor_table_chair_set_01', 'chair_01$', {'wood': ('', (3000, 1000, 260, 90), 512)}),
+    'door-chair': ('painted_wooden_chair_02', '', {'wood': ('', (1246, 620, 240, 80), 512)}),
+    'bench': ('painted_wooden_bench', '', {'wood': ('', (630, 360, 140, 50), 512)}),
     'fig': ('potted_plant_01', '', {
-        'pot': ('pot$', (5200, 1700, 420), 512), 'leaves': ('leaves', (11000, 4200, 1200), 512)}),
+        'pot': ('pot$', (5200, 1700, 420, 110), 512), 'leaves': ('leaves', (11000, 4200, 1200, 260), 512)}),
     'broadleaf': ('potted_plant_02', '', {
-        'pot': ('pot$', (4200, 1500, 420), 512), 'leaves': ('leaves', (6000, 2400, 800), 512)}),
-    'pot': ('planter_pot_clay', '', {'clay': ('', (1900, 700, 200), 512)}),
-    'box': ('planter_box_01', '', {'wood': ('', (2200, 800, 140), 512)}),
+        'pot': ('pot$', (4200, 1500, 420, 110), 512), 'leaves': ('leaves', (6000, 2400, 800, 200), 512)}),
+    'pot': ('planter_pot_clay', '', {'clay': ('', (1900, 700, 200, 60), 512)}),
+    'box': ('planter_box_01', '', {'wood': ('', (2200, 800, 140, 44), 512)}),
     'lamp': ('street_lamp_01', '', {
-        'body': ('^street_lamp_01$', (7600, 2600, 600), 512), 'glass': ('glass', (400, 200, 60), 256)}),
+        'body': ('^street_lamp_01$', (7600, 2600, 600, 150), 512), 'glass': ('glass', (400, 200, 60, 24), 256)}),
     'wall-lamp': ('street_lamp_02', '', {
-        'body': ('^street_lamp_02$', (6000, 2200, 500), 512), 'glass': ('glass', (400, 200, 60), 256)}),
+        'body': ('^street_lamp_02$', (6000, 2200, 500, 130), 512), 'glass': ('glass', (400, 200, 60, 24), 256)}),
     'church-door': ('large_castle_door', '', {'wood': ('', (5000, 1800, 360), 1024)}),
-    'barrel': ('wine_barrel_01', '', {'wood': ('', (3400, 1200, 280), 512)}),
-    'crate': ('wooden_crate_01', '', {'wood': ('', (2200, 800, 120), 512)}),
+    'barrel': ('wine_barrel_01', '', {'wood': ('', (3400, 1200, 280, 80), 512)}),
+    'crate': ('wooden_crate_01', '', {'wood': ('', (2200, 800, 120, 44), 512)}),
     'car-cloth': ('covered_car', '^covered_car$', {'cloth': ('', (8000, 2800, 600), 1024)}),
     'car-wheels': ('covered_car', '_wheel_', {'rubber': ('', (3000, 900, 200), 256)}),
-    'flowers-a': ('flower_gazania', '_[fgh]_', {'leaves': ('', (5200, 2000, 700), 512)}),
-    'flowers-b': ('periwinkle_plant', '_0[12]_', {'leaves': ('', (6500, 2600, 800), 512)}),
+    'flowers-a': ('flower_gazania', '_[fgh]_', {'leaves': ('', (5200, 2000, 700, 160), 512)}),
+    'flowers-b': ('periwinkle_plant', '_0[12]_', {'leaves': ('', (6500, 2600, 800, 180), 512)}),
 }
 # The materials whose texture cuts their leaves out.
 CUTOUT = {'potted_plant_01_leaves', 'potted_plant_02_leaves', 'periwinkle_plant'}
@@ -66,6 +66,8 @@ WEATHERED = ('cafe-table', 'cafe-chair')
 BLEACHED = ('car-cloth',)
 # The largest side of a normal map, in texels.
 NORMAL_SIDE = 512
+# The most that a leaf grows when it stands for the leaves that a lower level drops.
+WIDEST_LEAF = 3.0
 
 
 def raw_folder():
@@ -216,7 +218,52 @@ def reduced(obj, triangles, name):
         mod.ratio = triangles / count
         bpy.context.view_layer.objects.active = copy
         bpy.ops.object.modifier_apply(modifier=mod.name)
+    if triangles_of(copy) > triangles * 1.1:
+        thinned(copy, triangles)
     return copy
+
+
+def thinned(obj, triangles):
+    """Keeps an even share of the loose pieces, such as leaves, and widens them to cover the rest.
+
+    A decimation joins no loose pieces, so a crown of small leaves stops far above its count. The
+    kept leaves grow about their own middle, so that the crown keeps the cover that it has from
+    afar.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    seen, pieces = set(), []
+    for face in bm.faces:
+        if face in seen:
+            continue
+        piece, edge = [], [face]
+        seen.add(face)
+        while edge:
+            f = edge.pop()
+            piece.append(f)
+            for v in f.verts:
+                for g in v.link_faces:
+                    if g not in seen:
+                        seen.add(g)
+                        edge.append(g)
+        pieces.append(piece)
+    keep = triangles / sum(len(f.verts) - 2 for f in bm.faces)
+    grow = min(WIDEST_LEAF, keep ** -0.5)
+    order = np.random.default_rng(3).permutation(len(pieces))
+    drop, left = [], triangles
+    for k in order:
+        size = sum(len(f.verts) - 2 for f in pieces[k])
+        if size > left:
+            drop += pieces[k]
+            continue
+        left -= size
+        verts = {v for f in pieces[k] for v in f.verts}
+        middle = sum((v.co for v in verts), Vector()) / len(verts)
+        for v in verts:
+            v.co = middle + (v.co - middle) * grow
+    bmesh.ops.delete(bm, geom=drop, context='FACES')
+    bm.to_mesh(obj.data)
+    bm.free()
 
 
 def sized(mat, side):
@@ -269,8 +316,10 @@ def main():
             name = f'{model}-{part}'
             made = [reduced(whole, count, name if k == 0 else f'{name}-{k}')
                     for k, count in enumerate(counts)]
-            levels[name] = tuple(max(0.0005, level_error(low, made[0])) for low in made[1:])
-            levels[name] = (levels[name][0], max(levels[name][1], levels[name][0] + 0.0005))
+            errors = []
+            for low in made[1:]:
+                errors.append(max(errors[-1] + 0.0005 if errors else 0.0005, level_error(low, made[0])))
+            levels[name] = tuple(errors)
             print(f'ISLAND-OBJECTS {name}: {triangles_of(whole)} to '
                   f'{[triangles_of(o) for o in made]}, errors {levels[name]}')
             everything += made

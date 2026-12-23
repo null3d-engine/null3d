@@ -102,13 +102,13 @@ export interface TerraceWall {
 	bz: number;
 }
 
-/** A shrub or a climbing flower: its place and size, and whether it is in flower. */
+/** A shrub: its place and size, and whether it is wild scrub, away from the gardens and the roads. */
 export interface ShrubSpot {
 	x: number;
 	y: number;
 	z: number;
 	scale: number;
-	flower: boolean;
+	wild: boolean;
 }
 
 /**
@@ -907,6 +907,16 @@ function nearestTerraceWall(x: number, z: number): { d: number; nx: number; nz: 
 	return { d: bestD, nx: bestX, nz: bestZ };
 }
 
+/** How far from a terrace wall the soil and the old leaves that gather at it reach, in meters. */
+const WALL_FOOT = 1.8;
+
+/** How much dark soil lies at the foot of a terrace's wall, from 0 away from it to 1 beside it. */
+export function terraceFoot(x: number, z: number): number {
+	growPlan();
+	if (!terracedAt(x, z)) return 0;
+	return Math.max(0, 1 - nearestTerraceWall(x, z).d / WALL_FOOT);
+}
+
 /** A place moved just clear of the terrace wall it stands on, so a tree's trunk does not rise through it. */
 function offTerraceWall(x: number, z: number): readonly [number, number] {
 	const { d, nx, nz } = nearestTerraceWall(x, z);
@@ -1266,14 +1276,17 @@ export function canopyAt(x: number, z: number): number {
 	return top * (1 - t) + bottom * t;
 }
 
-/** Places the shrubs and climbing flowers of the plots and the roadsides. */
+/** How far from a road the bushes that people planted reach, in meters. */
+const ROADSIDE = 5;
+
+/** Places the shrubs of the plots and the roadsides, and the wild scrub of the open ground. */
 function placeShrubs(): ShrubSpot[] {
 	const next = random(211);
 	const spots: ShrubSpot[] = [];
-	const add = (x: number, z: number, scale: number, flower: boolean) => {
+	const add = (x: number, z: number, scale: number, wild: boolean) => {
 		if (read(edgeGrid, x, z) < 0.8 || inland(x, z) < 5) return;
 		if (inWater(x, z)) return;
-		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, flower });
+		spots.push({ x, y: groundHeight(x, z) - 0.1, z, scale, wild });
 	};
 	for (const lot of LOTS) {
 		const [w, back, front] = lot.plot;
@@ -1298,7 +1311,7 @@ function placeShrubs(): ShrubSpot[] {
 				GOLF.z - 200 + j * 5 + (next() - 0.5) * 4,
 			];
 			const scale = 0.9 + next() * 1.1;
-			if (golfShare(x, z) > 0.02 && slopeAt(x, z) > BANK_SCRUB) add(x, z, scale, false);
+			if (golfShare(x, z) > 0.02 && slopeAt(x, z) > BANK_SCRUB) add(x, z, scale, true);
 		}
 	// The town's yards fill with shrubs between the houses.
 	for (let i = -70; i <= 40; i++)
@@ -1337,7 +1350,7 @@ function placeShrubs(): ShrubSpot[] {
 				: clumps.fbm2(x * 0.022 + 13, z * 0.022 + 5, 2) > 0.02
 					? 0.75
 					: 0.1;
-			if (next() < drift) add(x, z, 0.8 + next() * 1.4, false);
+			if (next() < drift) add(x, z, 0.8 + next() * 1.4, read(edgeGrid, x, z) > ROADSIDE);
 		}
 	return spots;
 }

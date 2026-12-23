@@ -219,6 +219,26 @@ export function dressDoorstep(
 /** Copies of these forms are too small or too low for their shadows to show, so they cast none. */
 const NO_SHADOW: ReadonlySet<ObjectForm> = new Set(['flowers-a', 'flowers-b']);
 
+/**
+ * How far off each small form still draws, in meters. Past it a copy is at most two pixels tall in a
+ * picture of common size. The lamps and the church's door draw at every distance.
+ */
+const REACH: Partial<Record<ObjectForm, number>> = {
+	'flowers-a': 160,
+	'flowers-b': 160,
+	pot: 220,
+	crate: 220,
+	box: 220,
+	bench: 380,
+	'cafe-table': 380,
+	'cafe-chair': 380,
+	'door-chair': 380,
+	barrel: 380,
+	'wall-lamp': 380,
+	broadleaf: 380,
+	fig: 480,
+};
+
 /** Stands every form over its places, and returns the batches. */
 export function standObjects(
 	ctx: SketchContext,
@@ -228,15 +248,17 @@ export function standObjects(
 	const made: InstanceBatch[] = [];
 	for (const [form, stands] of Object.entries(places) as [ObjectForm, Stand[]][]) {
 		if (stands.length === 0) continue;
-		for (const part of objects[form])
-			made.push(
-				standPart(ctx, part, stands, part.material, !NO_SHADOW.has(form), (stand) => {
-					// Sun and use fade each copy by its own amount, and warm some of them.
-					const fade = 0.8 + placeShare(stand.x, stand.z, 21) * 0.2;
-					const warm = placeShare(stand.x, stand.z, 22) * 0.08;
-					return [fade, fade * (1 - warm * 0.5), fade * (1 - warm)];
-				}),
-			);
+		const reach = REACH[form];
+		for (const part of objects[form]) {
+			const batch = standPart(ctx, part, stands, part.material, !NO_SHADOW.has(form), (stand) => {
+				// Sun and use fade each copy by its own amount, and warm some of them.
+				const fade = 0.8 + placeShare(stand.x, stand.z, 21) * 0.2;
+				const warm = placeShare(stand.x, stand.z, 22) * 0.08;
+				return [fade, fade * (1 - warm * 0.5), fade * (1 - warm)];
+			});
+			if (reach !== undefined) batch.setDrawRange(0, reach);
+			made.push(batch);
+		}
 	}
 	return made;
 }
