@@ -51,6 +51,7 @@ import { isMood, type Mood, type MoodMix, moodMix, moodShare } from '../../lib/s
 import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
+import { createSedge, type Sedge } from './cover';
 import { createFlora } from './flora';
 import { createGarden, GARDEN_FILES, lanternFlames, loadGarden } from './garden';
 import {
@@ -516,10 +517,12 @@ export default defineSketch(async (ctx) => {
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
 	let plants: Plants | undefined;
+	let sedge: Sedge | undefined;
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
 			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx), scans);
+			sedge = await createSedge(ctx, wind, camera);
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -536,6 +539,7 @@ export default defineSketch(async (ctx) => {
 							scans,
 						);
 						collected.hide();
+						sedge = await createSedge(ctx, wind, camera);
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
 						plants = made;
@@ -598,6 +602,7 @@ export default defineSketch(async (ctx) => {
 	const fit = () => {
 		stones.fit(quality.preset);
 		clouds.fit(quality.preset);
+		sedge?.fit();
 	};
 	fit();
 
@@ -810,6 +815,8 @@ export default defineSketch(async (ctx) => {
 			closeLens(here, lens === null && film.mode === 'auto');
 			if (lens) post.set(lens);
 			water?.update();
+			// The sedge's blades are culled by the frame's own view.
+			sedge?.update();
 		},
 		onLateUpdate(dt) {
 			// The particles start where the frame's objects stand, after the wind's field has stepped.
