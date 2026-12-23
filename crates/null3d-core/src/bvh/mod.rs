@@ -625,8 +625,9 @@ pub fn sphere_touches_box(center: [f32; 3], radius: f32, b: &Aabb) -> bool {
 }
 
 /// True when a hit on item `id` at distance `t` comes before `best`: it is nearer, or as near
-/// with a lower id. Every closest-hit query takes this order, so the hit that it reports never
-/// depends on the order in which a tree's shape makes it reach hits at the same distance.
+/// with a lower id. Every closest-hit query of the scene's trees takes this order, so the hit that
+/// it reports never depends on the order in which a tree's shape makes it reach hits at the same
+/// distance.
 #[inline(always)]
 pub fn comes_first(id: u32, t: f32, best: Option<(u32, f32)>) -> bool {
     best.is_none_or(|(best_id, best_t)| t < best_t || (t == best_t && id < best_id))
