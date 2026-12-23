@@ -293,7 +293,10 @@ export class FrameReplay {
 	replayForCapture(list: CaptureList): void {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
+		// A capture skips no draw: a program that still waits in a queue compiles at its draw.
+		this.backend.waitForPrograms = true;
 		this.backend.replay(words, floats, list.from, list.end, words.buffer);
+		this.backend.waitForPrograms = !this.complete;
 	}
 
 	/**
@@ -365,12 +368,12 @@ export class FrameReplay {
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
 			// While the view rests, no frame takes the steps of a queue of builds, so the wait does.
 			this.backend.compileStep?.();
-			if (!this.backend.building) {
-				const list = this.captureRange(frame);
-				// Finding the list prepares it when no frame prepared it yet, and its pipelines then
-				// start to build: the capture waits for those too, or their draws would draw nothing.
-				if (list && !this.backend.building) return list;
-			}
+			// Finding the list prepares it when no frame prepared it yet, and its pipelines then
+			// start to build. The capture waits for the builds that the list draws with, as a frame
+			// that waits does, and not for programs of hidden objects that a queue holds: before a
+			// frame has drawn, those wait for it, and the capture would wait for good.
+			const list = this.captureRange(frame);
+			if (list && !(this.backend.building && this.backend.holding)) return list;
 			if (performance.now() >= deadline)
 				throw new Error(
 					`the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`,

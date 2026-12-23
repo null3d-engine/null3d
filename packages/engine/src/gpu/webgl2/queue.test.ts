@@ -222,10 +222,16 @@ describe('the WebGL2 compile queue', () => {
 			replay.replay(1, false);
 			// Frame 2 is the first frame that draws. Its list brings pipeline 5.
 			place(2, frameList([[5, b]], [4, 5]), 4096);
-			const ready = replay.prepare(2);
+			// The frame waits for its new program, and its wait ends once the program compiles.
+			let ready = false;
+			for (let k = 0; k < 50 && !ready; k++) {
+				ready = replay.prepare(2);
+				if (!ready) now += 200;
+			}
+			expect(ready).toBe(true);
 			backend.resetCounts();
-			if (ready) replay.replay(2, true);
-			// No frame has drawn yet, so the first drawn frame waits or compiles at its draw.
+			replay.replay(2, true);
+			// No frame has drawn yet, so the first drawn frame skips no draw.
 			expect(backend.counts.skippedDraws).toBe(0);
 		} finally {
 			clock.mockRestore();

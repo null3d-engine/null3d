@@ -588,10 +588,19 @@ export class WebGL2Backend {
 	private readonly wanted: Program[] = [];
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
 	private queuedAt = -Infinity;
-	/** True once a frame drew since the queue's last step. */
-	private drewSinceStep = false;
-	/** True once a list replayed since the queue's last step, with its draws or without. */
-	private replayedSinceStep = false;
+	/**
+	 * The state of the queue's steps, one of two:
+	 *
+	 * - `replayed`: a list replayed since the last step that compiled, with its draws or without. The
+	 *   next step, before a frame or in a capture's wait, is a frame's step: it compiles one slow
+	 *   program at most.
+	 * - `stepped`: no list replayed since that step. Once a while has passed, the frames are held,
+	 *   and a step compiles every program that they wait for. Reads of `building` take only these.
+	 *
+	 * A replay moves to `replayed`, and a step that compiles moves to `stepped`. The start is
+	 * `stepped`, long ago, so the first frame's programs compile together.
+	 */
+	private stepState: 'replayed' | 'stepped' = 'stepped';
 	/** True once a list has replayed with its draws. */
 	private drawn = false;
 	/**
@@ -1032,15 +1041,15 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Takes one step of the queue before a frame: once a frame has drawn since the last step, or
-	 * while the frames are held. The frame loop calls it once before each frame, and `building`
-	 * takes held steps alone, so a slow compile holds at most one frame, however slowly the frames
-	 * come.
+	 * Takes one step of the queue, as its state allows (`stepState`). The frame loop calls it once
+	 * before each frame, and a capture while it waits. So a slow compile holds at most one frame,
+	 * however slowly the frames come, and every wait goes on: a frame that waits replays nothing,
+	 * and its steps turn held.
 	 */
 	compileStep(): void {
 		if (this.wanted.length === 0 && this.queued.length === 0) return;
 		const held = this.held();
-		if (held || this.drewSinceStep) this.compileQueued(held);
+		if (held || this.stepState === 'replayed') this.compileQueued(held);
 	}
 
 	/**
@@ -1049,7 +1058,7 @@ export class WebGL2Backend {
 	 * every few hundred ms still draws.
 	 */
 	private held(): boolean {
-		return !this.replayedSinceStep && performance.now() - this.queuedAt >= HELD_AFTER_MS;
+		return this.stepState === 'stepped' && performance.now() - this.queuedAt >= HELD_AFTER_MS;
 	}
 
 	/**
@@ -1078,8 +1087,7 @@ export class WebGL2Backend {
 		} while (performance.now() - start < budget);
 		if (!compiled) return;
 		this.queuedAt = performance.now();
-		this.drewSinceStep = false;
-		this.replayedSinceStep = false;
+		this.stepState = 'stepped';
 	}
 
 	/** Takes a program out of the queue and compiles it now. */
@@ -1116,8 +1124,7 @@ export class WebGL2Backend {
 			this.programTimes?.started(program, linkMs, performance.now() - waiting);
 		}
 		this.queuedAt = performance.now();
-		this.drewSinceStep = false;
-		this.replayedSinceStep = false;
+		this.stepState = 'stepped';
 	}
 
 	/**
@@ -1455,6 +1462,7 @@ export class WebGL2Backend {
 		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
 		this.unpackUsed = 0;
 		this.programTimes?.replayStarted();
+		this.stepState = 'replayed';
 		try {
 			this.replayOps(words, floats, start, end, draws);
 			this.programTimes?.replayEnded();
@@ -1483,11 +1491,7 @@ export class WebGL2Backend {
 		this.refusedTarget = '';
 		this.flushReads();
 		this.replayed = true;
-		this.replayedSinceStep = true;
-		if (draws) {
-			this.drawn = true;
-			this.drewSinceStep = true;
-		}
+		if (draws) this.drawn = true;
 	}
 
 	/**

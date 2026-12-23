@@ -390,7 +390,7 @@ describe('FrameReplay', () => {
 		expect(backend.replayedFrom).toEqual([103]);
 	});
 
-	it('waits for every build before a capture, also those that hold no frame', async () => {
+	it('waits for the builds that the frames wait for before a capture, and has its draws compile the rest', async () => {
 		const { slots, backend, replay, words } = setup();
 		Atomics.store(slots, Slot.DrawListAddress0, 400);
 		Atomics.store(slots, Slot.DrawListWords0, 10);
@@ -398,9 +398,8 @@ describe('FrameReplay', () => {
 		words[100] = 0x0104;
 		words[103] = 5;
 		Atomics.store(slots, Slot.FramesTaken, 4);
-		// A queued build that no prepared frame draws with holds no frame, but a captured list may
-		// draw with it, so the capture waits for it.
-		Object.defineProperty(backend, 'holding', { get: () => false });
+		let holding = true;
+		Object.defineProperty(backend, 'holding', { get: () => holding });
 		backend.building = true;
 		let resolved = false;
 		const taken = replay.builtTaken().then((list) => {
@@ -409,8 +408,20 @@ describe('FrameReplay', () => {
 		});
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(resolved).toBe(false);
-		backend.building = false;
-		expect((await taken).frame).toBe(4);
+		// Only builds that hold no frame are left, as a hidden object's program in a queue: before
+		// the first drawn frame those wait for that frame, so the capture goes on without them.
+		holding = false;
+		const list = await taken;
+		expect(list.frame).toBe(4);
+		// Its replay has each draw whose program still waits compile that program at once.
+		const waits: (boolean | undefined)[] = [];
+		const replayList = backend.replay.bind(backend);
+		backend.replay = (...args: Parameters<typeof backend.replay>) => {
+			waits.push((backend as { waitForPrograms?: boolean }).waitForPrograms);
+			replayList(...args);
+		};
+		replay.replayForCapture(list);
+		expect(waits).toEqual([true]);
 	});
 
 	it('stops a capture that waits for builds when the renderer is destroyed', async () => {
