@@ -148,6 +148,7 @@ describe('the water’s waves', () => {
 		expect(gather.match(/textureSampleLevel\(/g)).toHaveLength(5);
 		expect(gather).toContain('let middle = hold_below(offset, rise);');
 		expect(gather.match(/uv \+ fold_below\(middle [+-] [ab], rise\)/g)).toHaveLength(4);
+		expect(gather).toContain('min(toward, far * MIRROR_REACH)');
 		const sea = read('ocean.wgsl');
 		expect(wgslFunction(sea, 'surface')).toContain('hold_below(');
 		for (const name of ['below_eye', 'to_horizon', 'hold_below', 'off_the_shore'])

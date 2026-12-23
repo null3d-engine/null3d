@@ -1690,7 +1690,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			sketch: `tests/pages/sketches/water-edge-sketch.ts${search}`,
 			hold: 0,
 		}),
-	), // Thin foam round a ball. Close up, a correct picture shows lace with clear water in its holes, and
+	),
+	// Thin foam round a ball. Close up, a correct picture shows lace with clear water in its holes, and
 	// from further off an even, faint white in its place.
 	{
 		name: 'water-foam-lace',
@@ -1744,7 +1745,6 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=absorption',
 		hold: 1,
 	},
-
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy
 	// at the lip, then white ropes of streaks with ragged edges that thin into mist, with spray at the
 	// lip, mist down the fall and a plume at its foot. The sheet's material moves its streaks from
