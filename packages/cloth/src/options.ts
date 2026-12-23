@@ -8,9 +8,17 @@ type Rule =
 	| 'boolean'
 	| 'number'
 	| 'numbers'
+	| 'finite'
 	| 'positive'
+	| 'count'
 	| 'share'
-	| 'list'
+	| 'color'
+	| 'colorOrNone'
+	| 'colors'
+	| 'texture'
+	| 'camera'
+	| 'wind'
+	| 'object'
 	| 'place'
 	| 'places'
 	| 'size'
@@ -23,6 +31,15 @@ export type Rules = Readonly<Record<string, Rule>>;
 const isNumber = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const isPlace = (x: unknown): boolean => Array.isArray(x) && x.length === 3 && x.every(isNumber);
 
+const isColor = (x: unknown): boolean =>
+	typeof x === 'string'
+		? /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(x)
+		: typeof x === 'number'
+			? Number.isInteger(x) && x >= 0 && x <= 0xffffff
+			: Array.isArray(x) && isPlace(x) && x.every((c) => c >= 0 && c <= 1);
+const COLOR = "a color, such as '#4a8cff', 0x4a8cff or three numbers from 0 to 1";
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+
 /** Each rule's check, and the words that say what it takes. */
 const CHECKS: Record<Rule, readonly [(x: unknown) => boolean, string]> = {
 	any: [() => true, 'a value'],
@@ -32,9 +49,26 @@ const CHECKS: Record<Rule, readonly [(x: unknown) => boolean, string]> = {
 		(x) => isNumber(x) || (Array.isArray(x) && x.every(isNumber)),
 		'a number or a list of numbers',
 	],
+	finite: [isNumber, 'a number'],
+	count: [(x) => Number.isInteger(x) && (x as number) > 0, 'a whole number above 0'],
 	positive: [(x) => isNumber(x) && x > 0, 'a number above 0'],
 	share: [(x) => isNumber(x) && x >= 0 && x <= 1, 'a number from 0 to 1'],
-	list: [(x) => Array.isArray(x) && x.length > 0, 'a list with one entry or more'],
+	color: [isColor, COLOR],
+	colorOrNone: [(x) => x === false || isColor(x), `${COLOR}, or false`],
+	colors: [
+		(x) => Array.isArray(x) && x.length > 0 && x.every(isColor),
+		`a list of one color or more, each ${COLOR}`,
+	],
+	texture: [isObject, 'a texture'],
+	camera: [
+		(x) => isObject(x) && typeof x.getWorldMatrix === 'function',
+		'a camera, as scene.createPerspectiveCamera makes it',
+	],
+	wind: [
+		(x) => isObject(x) && isObject(x.field) && isObject(x.field.air),
+		"the wind add-on's wind, as createWind makes it",
+	],
+	object: [isObject, 'an object'],
 	place: [isPlace, 'a place of three numbers'],
 	places: [
 		(x) => isPlace(x) || (Array.isArray(x) && x.length > 0 && x.every(isPlace)),
@@ -60,6 +94,33 @@ const shown = (x: unknown): string => {
 	const text = typeof x === 'string' ? `"${x}"` : (JSON.stringify(x) ?? String(x));
 	return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 };
+
+/** True where a value of a `move` is one that its rule takes. It makes no garbage. */
+function fits(value: unknown, rule: Rule | undefined): boolean {
+	if (rule === 'finite') return value === undefined || isNumber(value);
+	const list = value as readonly unknown[];
+	if (!Array.isArray(value)) return false;
+	if (rule === 'place')
+		return list.length === 3 && isNumber(list[0]) && isNumber(list[1]) && isNumber(list[2]);
+	if (rule !== 'corners' || list.length !== 4) return false;
+	for (let k = 0; k < 4; k++) if (!fits(list[k], 'place')) return false;
+	return true;
+}
+
+/** Checks the anchors of a `move`, which a page calls in every frame. */
+export function checkMove(call: string, to: object, rules: Rules): void {
+	let good = typeof to === 'object' && to !== null;
+	for (const name in rules)
+		if (good) good = fits((to as Record<string, unknown>)[name], rules[name]);
+	for (const name in to) if (good) good = name in rules;
+	if (!good)
+		checkOptions(
+			call,
+			to,
+			rules,
+			Object.keys(rules).filter((name) => rules[name] !== 'finite'),
+		);
+}
 
 /** Throws when `options` holds a name that `rules` lacks, a value that a rule refuses, or lacks one
  * of the `needed` names. */

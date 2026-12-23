@@ -11,16 +11,18 @@ import {
 	pointCount,
 	type Shape,
 	shapeFloats,
+	sheetPegs,
 	vertexCount,
 	writeShape,
 } from './shapes';
 
-const CORNERS = [
-	[-0.65, 0.6, 0],
-	[0.65, 0.6, 0],
-	[0.65, -0.6, 0],
-	[-0.65, -0.6, 0],
-] as const;
+/** The corners of a sheet that hangs around the middle of the world. */
+const square = (width: number, height: number): readonly [V3, V3, V3, V3] => [
+	[-width / 2, height / 2, 0],
+	[width / 2, height / 2, 0],
+	[width / 2, -height / 2, 0],
+	[-width / 2, -height / 2, 0],
+];
 const SHAPES: Record<string, Shape> = {
 	flag: cutFlag([1.8, 1.1], { mass: 0.12, stiffness: 0.3, ripple: 0.11 }, true),
 	awning: cutAwning(
@@ -29,13 +31,34 @@ const SHAPES: Record<string, Shape> = {
 		true,
 	),
 	sheet: cutSheet(
-		{ corners: CORNERS, pins: 'top' },
+		{ corners: square(1.3, 1.2), pins: 'top' },
 		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
 		true,
 	),
 	bunting: cutBunting(
 		{ length: 8, rise: 0, sag: 0.4, radius: 0.006, pennants: 22, drop: 0.3 },
 		{ mass: 0.12, stiffness: 0.5, ripple: 0.12 },
+	),
+	sail: cutSheet(
+		{ corners: square(5, 4), pins: 'corners' },
+		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
+		true,
+	),
+	curtain: cutSheet(
+		{ corners: square(2, 3), pins: 'topEdge' },
+		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
+		true,
+	),
+	blind: cutSheet(
+		{ corners: square(2, 3), pins: 'topBottom' },
+		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
+		true,
+	),
+	'small flag': cutFlag([0.15, 0.1], { mass: 0.12, stiffness: 0.3, ripple: 0.11 }, true),
+	handkerchief: cutSheet(
+		{ corners: square(0.2, 0.2), pins: 'top' },
+		{ mass: 0.36, stiffness: 0.3, ripple: 0.05 },
+		true,
 	),
 	rope: cutRope(
 		{ length: 7, rise: 0, sag: 0.1, radius: 0.012, hangs: 0 },
@@ -58,6 +81,34 @@ beforeAll(async () => {
 });
 
 type V3 = [number, number, number];
+type Quad = [number, number, number, number];
+interface Vector {
+	x: number;
+	y: number;
+	z: number;
+	w: number;
+}
+
+const WGSL = await Bun.file(new URL('./cloth.wgsl', import.meta.url)).text();
+
+/** The shader's own bend, made into a function that runs here. */
+function shader(material: object): {
+	sway_at(row: Vector, ahead: number): Vector;
+	bend(sway: Vector, ahead: number, ...at: Quad): Vector;
+} {
+	const text = WGSL.slice(WGSL.indexOf('const RATE'), WGSL.indexOf('fn vertexOffset'))
+		.replace(/\/\/.*$/gm, '')
+		.replace(/\blet\b/g, 'const')
+		.replace(/^fn (\w+)\((.*)\) -> \w+ \{$/gm, (_, name: string, args: string) => {
+			return `function ${name}(${args.replace(/: \w+/g, '')}) {`;
+		})
+		.replace(/^const (\w+): f32/gm, 'const $1');
+	const math = 'const { min, max, sqrt, sin, floor } = Math;';
+	const vectors =
+		'const vec2f = (x, y, z, w) => ({ x, y, z, w }); const vec3f = vec2f; const vec4f = vec2f;';
+	return new Function('material', `${math}${vectors}${text} return { sway_at, bend };`)(material);
+}
+
 const v3 = (f: ArrayLike<number>, at: number): V3 => [
 	f[at] as number,
 	f[at + 1] as number,
@@ -69,12 +120,18 @@ const apart = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]
 class Piece {
 	private readonly block: Float32Array;
 	private readonly shorts: Int16Array;
-	private readonly at: Record<'live' | 'piece' | 'slot' | 'row' | 'points' | 'offsets', number>;
+	private readonly at: Record<
+		'live' | 'piece' | 'slot' | 'row' | 'move' | 'points' | 'offsets' | 'hang',
+		number
+	>;
+
+	private readonly shader: ReturnType<typeof shader>;
 
 	constructor(
 		private readonly shape: Shape,
 		speed: number,
 	) {
+		this.shader = shader({ ...shape, flies: shape.flies ? 1 : 0 });
 		let size = L.HEADER;
 		const take = (floats: number) => {
 			size += floats;
@@ -83,20 +140,27 @@ class Piece {
 		const vertices = vertexCount(shape);
 		const pattern = take(L.PATTERN);
 		const lists = take(shapeFloats(shape));
+		const all = take(pointCount(shape));
 		this.at = {
 			live: size,
 			piece: take(L.PIECE),
 			slot: take(L.SLOT),
 			row: take(4),
+			move: take(L.MOVE),
 			points: take(pointCount(shape) * L.POINT),
 			offsets: take(vertices * 4),
+			hang: take(pointCount(shape) * L.HANG),
 		};
 		const shorts = take(Math.ceil((vertices * 7) / 2));
 		const h = new Float32Array(size);
 		this.block = h;
 		this.shorts = new Int16Array(h.buffer, shorts * 4, vertices * 4);
 		writeShape(h, pattern, lists, shape, 1);
-		const { live, piece, slot, row, points, offsets } = this.at;
+		// Something hangs from every point, so the solver tells where its bend puts each.
+		h[pattern + L.P_HANGS] = pointCount(shape);
+		h[pattern + L.P_HANG_AT] = all;
+		for (let k = 0; k < pointCount(shape); k++) h[all + k] = k;
+		const { live, piece, slot, row, move, points, offsets, hang } = this.at;
 		h[L.H_PIECES] = 1;
 		h[L.H_SLOTS] = 1;
 		h[L.H_SUBSTEPS] = 5;
@@ -106,7 +170,7 @@ class Piece {
 		h[L.H_PIECE_AT] = piece;
 		h[L.H_SLOT_AT] = slot;
 		h[L.H_COLLIDER_AT] = live;
-		h[L.H_MOVE_AT] = live;
+		h[L.H_MOVE_AT] = move;
 		h[L.H_LIVE_AT] = live;
 		h[L.H_ROW_AT] = row;
 		h[L.H_FORWARD + 2] = -1;
@@ -121,14 +185,46 @@ class Piece {
 		h[piece + L.C_SLOT] = -1;
 		h[piece + L.C_SLOTS] = 1;
 		h[piece + L.C_ALIVE] = 1;
+		h[piece + L.C_HANG_AT] = hang;
 		h[slot + L.S_PIECE] = -1;
 		h[slot + L.S_POINT_AT] = points;
 		h[slot + L.S_OFFSET_AT] = offsets;
 		h[slot + L.S_SHORT_AT] = shorts;
 	}
 
-	run(from: number, steps: number, away: number): void {
+	/** Asks for the piece at `place` at the next run's last step, or for no move. */
+	move(place?: readonly number[]): void {
+		this.block[L.H_MOVES] = place ? 1 : 0;
+		if (place) this.block.set([L.MOVE_PIECE, 0, ...place], this.at.move);
+	}
+
+	/** Puts a number that is none into a point of the solver's own. */
+	poison(point: number): void {
+		this.block[this.at.points + point * L.POINT + 1] = Number.NaN;
+	}
+
+	/** The speed of the fastest point, in meters a second. */
+	fastest(): number {
+		const speeds = Array.from({ length: pointCount(this.shape) }, (_, k) =>
+			Math.hypot(...v3(this.block, this.at.points + k * L.POINT + 3)),
+		);
+		return Math.max(...speeds);
+	}
+
+	/** The most that a thread is too long by, as a share of its length, and NaN for a broken one. */
+	stretch(): number {
+		return Math.max(
+			...this.threads().map(([i, j, length]) => {
+				const over = apart(this.point(i), this.point(j)) - length;
+				return Math.max(0, over - 0.01) / length;
+			}),
+		);
+	}
+
+	/** Runs some steps. `lost` counts the steps that the page left out before them. */
+	run(from: number, steps: number, away: number, lost = 0): void {
 		const h = this.block;
+		h[L.H_LOST] = lost;
 		h[L.H_STEP] = from;
 		h[L.H_STEPS] = steps;
 		h[L.H_CAMERA + 2] = away;
@@ -170,43 +266,31 @@ class Piece {
 				(p, c) => p + (move[c] as number) / 32767 + 0.5 * L.CURVE_SCALE * (curve[c] as number),
 			) as V3;
 		}
-		const s = this.shape;
-		const [a, d, g, r] = Array.from(s.looks.subarray(v * L.BEND, (v + 1) * L.BEND)) as [
-			number,
-			number,
-			number,
-			number,
-		];
-		const [lean, side] = [x, z].map((packed) => {
-			const [now, change] = unpair(packed);
-			return now - 0.5 * change * L.LEAN_SCALE;
-		}) as [number, number];
-		const height = (r * s.span * s.ripple * speed) / (speed + 6);
-		const phase = turned - (((2 * Math.PI * 0.45 * speed) / s.span) * 0.5) / 30;
-		if (s.flies) {
-			const e2 = Math.min(lean * lean + side * side, 1);
-			const e = Math.max(Math.sqrt(e2), 0.05);
-			const turn = phase - a * s.along;
-			const wave =
-				height *
-				(0.7 * Math.sin(turn + d * s.across) + 0.3 * Math.sin(1.7 * turn - d * 1.6 * s.across));
-			return [
-				a * (lean - 1) - (side / e) * wave,
-				-a * Math.sqrt(1 - e2),
-				a * side + (lean / e) * wave,
-			];
+		const [a, d, g, r] = Array.from(this.shape.looks.subarray(v * L.BEND, (v + 1) * L.BEND));
+		return this.bent([x, z, turned, speed], 1, [a, d, g, r] as Quad);
+	}
+
+	/** Where the shader's bend moves a point at a share of the step. */
+	private bent(row: Quad, ahead: number, at: Quad): V3 {
+		const { sway_at, bend } = this.shader;
+		const sway = sway_at({ x: row[0], y: row[1], z: row[2], w: row[3] }, ahead);
+		const { x, y, z } = bend(sway, ahead - 1.5, ...at);
+		return [x, y, z];
+	}
+
+	/** How far the solver's bend and the shader's lie apart, at most, over the piece's points. */
+	apartInBend(): number {
+		const h = this.block;
+		const row = Array.from(h.subarray(this.at.row, this.at.row + 4)) as Quad;
+		let most = 0;
+		for (let k = 0; k < pointCount(this.shape); k++) {
+			const at = Array.from(this.shape.bends.subarray(k * L.BEND, (k + 1) * L.BEND)) as Quad;
+			const moved = this.bent(row, 1.5, at);
+			const rest = v3(this.shape.rest, k * L.REST);
+			const own = v3(h, this.at.hang + k * L.HANG + 6);
+			most = Math.max(most, apart(own, rest.map((x, c) => x + (moved[c] as number)) as V3));
 		}
-		const hang = (x: number, z: number, r: number): V3 => [
-			x * r,
-			(1 - Math.sqrt(1 - Math.min(1, x * x + z * z))) * r,
-			z * r,
-		];
-		const turn = phase - d * s.along;
-		const wave =
-			height *
-			(0.65 * Math.sin(turn + a * s.across) + 0.35 * Math.sin(1.7 * turn - a * 1.9 * s.across));
-		const [cloth, rope] = [hang(lean, side, d), hang(0.8 * lean, 0.8 * side, g)];
-		return [cloth[0] + rope[0], cloth[1] + rope[1], cloth[2] + rope[2] + wave];
+		return most;
 	}
 
 	/** The links that keep the cloth's length: two points and the length between them. */
@@ -225,7 +309,77 @@ class Piece {
 	}
 }
 
+/** How far the pole rides in a step, in meters. */
+const RIDE_STEP = 2.5 / 30;
+
+test('ends that move apart take their line along with no shake', () => {
+	for (const name of ['rope', 'bunting']) {
+		/** The fastest that a point moves while the ends go apart by a share of the line's length. */
+		const fastest = (apartBy: number) => {
+			const piece = new Piece(SHAPES[name] as Shape, 4);
+			piece.run(0, 45, 5);
+			let most = 0;
+			for (let step = 45; step < 180; step++) {
+				const long = 1 + apartBy * Math.min(1, (step - 44) / 60);
+				piece.move([0, 0, 0, 0, 0, 0, 1, long, long, long]);
+				piece.run(step, 1, 5);
+				most = Math.max(most, piece.fastest());
+			}
+			return most;
+		};
+		expect(fastest(0.05), name).toBeLessThan(fastest(0) + 1);
+	}
+});
+
+test('a flag on a moving pole takes no blow from a frame that takes long', () => {
+	/** The fastest point after a long frame of the page, for a pole at an even speed. */
+	const after = (left: number) => {
+		const piece = new Piece(SHAPES.flag as Shape, 1);
+		const ride = (step: number) => piece.move([step * RIDE_STEP, 0, 0, 0, 0, 0, 1, 1, 1, 1]);
+		piece.run(0, 45, 5);
+		for (let step = 45; step < 105; step += 3) {
+			ride(step + 3 - 45);
+			piece.run(step, 3, 5);
+		}
+		let most = 0;
+		for (let step = 105 + left; step < 135 + left; step += 6) {
+			ride(step + 6 - 45);
+			piece.run(step, 6, 5, step === 105 + left ? left : 0);
+			most = Math.max(most, piece.fastest());
+		}
+		return most;
+	};
+	const even = after(0);
+	for (const left of [3, 9, 24]) {
+		const speed = after(left);
+		expect([left, speed < even + 1]).toEqual([left, true]);
+	}
+});
+
+test('folds and pegs keep their proportion on small cloth', () => {
+	const depth = (shape: Shape) => {
+		let most = 0;
+		for (let k = 2; k < shape.rest.length; k += L.REST)
+			most = Math.max(most, Math.abs(shape.rest[k] as number));
+		return most;
+	};
+	for (const side of [0.1, 0.2]) {
+		const size = { corners: square(side, side), pins: 'top' } as const;
+		const small = cutSheet(size, { mass: 0.36, stiffness: 0.3, ripple: 0.05 }, true);
+		expect(depth(small)).toBeLessThan(0.3 * side);
+		const pegs = sheetPegs(size.corners).positions;
+		const heights = Array.from(pegs).filter((_, k) => k % 3 === 1);
+		expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.25 * side);
+	}
+});
+
 for (const [name, shape] of Object.entries(SHAPES)) {
+	// The solver's reach grows with a piece's size.
+	const size = Math.min(1, shape.radius);
+	const near = 5 * size;
+	// Cloth that is held on two sides carries more, and gives more at its corners.
+	const taut = shape.rounds > 3;
+	const most = taut ? 0.2 : 0.05;
 	test(`a ${name} keeps its threads' length, also after a long gap`, () => {
 		const piece = new Piece(shape, 4);
 		const threads = piece.threads();
@@ -234,17 +388,63 @@ for (const [name, shape] of Object.entries(SHAPES)) {
 			for (const [i, j, length] of threads) {
 				const stretch = apart(piece.point(i), piece.point(j)) - length;
 				// A short thread may be a little long: the eye sees the millimeters.
-				expect(stretch).toBeLessThan(Math.max(0.04 * length, 0.01));
+				expect(stretch).toBeLessThan(Math.max((taut ? 0.2 : 0.04) * length, 0.01));
 			}
 		};
-		piece.run(0, 45, 5);
+		piece.run(0, 45, near);
 		for (let step = 45; step < 300; step += 5) {
-			piece.run(step, 5, 5);
+			piece.run(step, 5, near);
 			check();
 		}
 		// A page that was hidden for ten minutes asks for the last steps alone.
-		piece.run(18_000, 6, 5);
+		piece.run(18_000, 6, near);
 		check();
+	});
+
+	test(`a far ${name} bends in the shader as it does in the solver`, () => {
+		const piece = new Piece(shape, 4);
+		piece.run(0, 45, 1000);
+		expect(piece.solved).toBe(false);
+		// The row holds the lean to a two-thousandth, which moves a long flag's end by some millimeters.
+		expect(piece.apartInBend()).toBeLessThan(0.004);
+	});
+
+	for (const speed of [8, 12, 25])
+		test(`a ${name} holds its threads in a wind of ${speed} m/s`, () => {
+			const piece = new Piece(shape, speed);
+			piece.run(0, 45, near);
+			let worst = 0;
+			for (let step = 45; step < 345; step += 5) {
+				piece.run(step, 5, near);
+				worst = Math.max(worst, piece.stretch());
+			}
+			expect(worst).toBeLessThan(0.2);
+		});
+
+	test(`a ${name} that jumps keeps its shape`, () => {
+		for (const far of [0.4, 1, 2, 5, 20, 300]) {
+			for (const turn of [0, Math.PI]) {
+				const piece = new Piece(shape, 4);
+				piece.run(0, 45, near);
+				piece.move([far, 0, 0, 0, Math.sin(turn / 2), 0, Math.cos(turn / 2), 1, 1, 1]);
+				piece.run(45, 1, near);
+				piece.move();
+				const during = piece.stretch();
+				piece.run(46, 30, near);
+				const after = piece.stretch();
+				const what = `${far} m, turn ${turn}: ${during.toFixed(2)} then ${after.toFixed(3)}`;
+				expect([what, after < most]).toEqual([what, true]);
+				if (far > 1.5) expect([what, during < most]).toEqual([what, true]);
+			}
+		}
+	});
+
+	test(`a ${name} starts again from the bend when a number breaks`, () => {
+		const piece = new Piece(shape, 4);
+		piece.run(0, 45, near);
+		piece.poison(Math.floor(pointCount(shape) / 2));
+		piece.run(45, 1, near);
+		expect(piece.stretch()).toBeLessThan(most);
 	});
 
 	test(`a ${name} passes between the bend and the solver with no jump`, () => {
@@ -256,7 +456,7 @@ for (const [name, shape] of Object.entries(SHAPES)) {
 		let switches = 0;
 		for (let step = 0; step < 900; step++) {
 			// The camera goes out past the solver's reach and comes back.
-			const away = 10 + 60 * Math.sin((Math.PI * step) / 900);
+			const away = (10 + 60 * Math.sin((Math.PI * step) / 900)) * size;
 			piece.run(step, 1, away);
 			const now = Array.from({ length: vertices }, (_, v) => piece.drawn(v));
 			if (step > 60) {
@@ -269,8 +469,8 @@ for (const [name, shape] of Object.entries(SHAPES)) {
 			was = piece.solved;
 		}
 		expect(switches).toBe(2);
-		// The limit is the piece's own ripple in the bend, the smaller of its two motions, and a quarter
-		// more: the solver's share of the last blended step. A rope has no ripple, so it gets a millimeter.
-		expect(own.switched).toBeLessThan(Math.max(own.bend * 1.0, 0.001));
+		// The limit is the piece's own ripple in the bend, the smaller of its two motions. A rope has no
+		// ripple, so it gets a millimeter, and taut cloth, which the solver fills like a sail, gets ten.
+		expect(own.switched).toBeLessThan(Math.max(own.bend, taut ? 0.01 : 0.001));
 	});
 }

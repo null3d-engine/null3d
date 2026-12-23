@@ -44,9 +44,11 @@ const WEAVE: f32 = 0.04;
 const CLEAR: f32 = 0.022;
 const CLEAR_AWAY: f32 = 0.0012;
 
-fn hang(lean: vec2f, r: f32) -> vec3f {
-    let up = 1.0 - sqrt(1.0 - min(dot(lean, lean), 1.0));
-    return vec3f(lean.x, up, lean.y) * r;
+// The functions from here to `sway_at` name each number apart: the add-on's unit test runs this text
+// against the solver's own bend.
+fn hang(x: f32, z: f32, r: f32) -> vec3f {
+    let up = 1.0 - sqrt(1.0 - min(x * x + z * z, 1.0));
+    return vec3f(x * r, up * r, z * r);
 }
 
 /// The bend's offset at a point of the cloth: how far across it lies, how far below its hinge, how
@@ -55,7 +57,7 @@ fn bend(sway: vec4f, ahead: f32, a: f32, d: f32, g: f32, r: f32) -> vec3f {
     let height = r * material.span * material.ripple * sway.w / (sway.w + RIPPLE_HALF);
     let phase = sway.z + 6.2831853 * RIPPLE_TURNS * sway.w / material.span * ahead / RATE;
     if (material.flies > 0.5) {
-        let e2 = min(dot(sway.xy, sway.xy), 1.0);
+        let e2 = min(sway.x * sway.x + sway.y * sway.y, 1.0);
         let e = max(sqrt(e2), 0.05);
         let turn = phase - a * material.along;
         let wave = height * (0.7 * sin(turn + d * material.across)
@@ -69,13 +71,15 @@ fn bend(sway: vec4f, ahead: f32, a: f32, d: f32, g: f32, r: f32) -> vec3f {
     let turn = phase - d * material.along;
     let wave = height * (0.65 * sin(turn + a * material.across)
         + 0.35 * sin(1.7 * turn - a * 1.9 * material.across));
-    return hang(sway.xy, d) + hang(0.8 * sway.xy, g) + vec3f(0.0, 0.0, wave);
+    let cloth_at = hang(sway.x, sway.y, d);
+    let rope_at = hang(0.8 * sway.x, 0.8 * sway.y, g);
+    return vec3f(cloth_at.x + rope_at.x, cloth_at.y + rope_at.y, cloth_at.z + rope_at.z + wave);
 }
 
 /// The two shares from -1 to 1 that one number holds.
 fn unpair(x: f32) -> vec2f {
     let first = floor(x / 4096.0);
-    return (vec2f(first, x - first * 4096.0) - 2048.0) / 2047.0;
+    return vec2f((first - 2048.0) / 2047.0, (x - first * 4096.0 - 2048.0) / 2047.0);
 }
 
 /// A far piece's lean, phase and air speed at a share of the step. The solved shapes lie half a step
@@ -83,8 +87,8 @@ fn unpair(x: f32) -> vec2f {
 fn sway_at(row: vec4f, ahead: f32) -> vec4f {
     let x = unpair(row.x);
     let z = unpair(row.y);
-    let lean = vec2f(x.x, z.x) + vec2f(x.y, z.y) * LEAN_SCALE * (ahead - 1.5);
-    return vec4f(lean, row.zw);
+    let on = LEAN_SCALE * (ahead - 1.5);
+    return vec4f(x.x + x.y * on, z.x + z.y * on, row.z, row.w);
 }
 
 fn vertexOffset(input: VertexInput) -> vec3f {

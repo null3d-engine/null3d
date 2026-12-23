@@ -37,6 +37,10 @@ export interface Shape extends Stuff {
 	/** The drawn row where an edge cut in scallops starts, and the scallops along it, or 0. */
 	edgeRow: number;
 	scallops: number;
+	/** The air's speed past the cloth from which its push grows no more, in meters a second. */
+	mostAir: number;
+	/** The rounds in which the threads settle in each of the solver's small steps. */
+	rounds: number;
 	/** The give of a woven piece across its weave, and against a fold along a row and down the rows. */
 	skew: number;
 	folds: readonly [number, number];
@@ -100,6 +104,8 @@ export class Cutter {
 	doubles = 0;
 	edgeRow = 0;
 	scallops = 0;
+	mostAir = 10;
+	rounds = 2;
 	folds: readonly [number, number];
 	gap = 0;
 	rope = 0;
@@ -285,7 +291,7 @@ export class Cutter {
 				low[c] = Math.min(low[c] as number, x);
 				high[c] = Math.max(high[c] as number, x);
 			}
-			rest[k * REST + 3] = this.pinned.has(k) ? 0 : 1 / Math.max(mass[k] as number, 1e-5);
+			rest[k * REST + 3] = this.pinned.has(k) ? 0 : 1 / Math.max(mass[k] as number, 1e-9);
 		}
 		const center = low.map((x, c) => (x + (high[c] as number)) / 2) as [number, number, number];
 		let radius = 0;
@@ -307,6 +313,8 @@ export class Cutter {
 			doubles: this.doubles,
 			edgeRow: this.edgeRow,
 			scallops: this.scallops,
+			mostAir: this.mostAir,
+			rounds: this.rounds,
 			skew: give(SKEWS, this.stuff),
 			folds: this.folds,
 			gap: this.gap,
@@ -429,7 +437,13 @@ export function writeShape(
 	h[p + L.P_DOUBLES] = s.doubles;
 	h[p + L.P_EDGE_ROW] = s.edgeRow;
 	h[p + L.P_SCALLOPS] = s.scallops;
+	h[p + L.P_MOST_AIR] = s.mostAir;
+	h[p + L.P_ROUNDS] = s.rounds;
 }
+
+/** The least side of a solved cell, in meters. The solver's small steps are too long for smaller ones,
+ * whose threads would stretch, and small cloth has no small folds. */
+const LEAST_CELL = 0.035;
 
 /** Steps across a length that hold a side of about `size` meters, within the solver's room. */
 const cells = (length: number, size: number, most: number): number =>
@@ -440,7 +454,7 @@ const cells = (length: number, size: number, most: number): number =>
 export function cutFlag(size: readonly [number, number], stuff: Stuff, fine: boolean): Shape {
 	const [width, height] = size;
 	const cutter = new Cutter(stuff);
-	const cell = Math.max(width, height) / (fine ? 22 : 16);
+	const cell = Math.max(LEAST_CELL, Math.max(width, height) / (fine ? 22 : 16));
 	cutter.grid({
 		columns: cells(height, cell, 20),
 		rows: cells(width, cell, 28),
@@ -451,6 +465,7 @@ export function cutFlag(size: readonly [number, number], stuff: Stuff, fine: boo
 		doubles: fine ? 1 : undefined,
 	});
 	cutter.gap = cell * 0.45;
+	cutter.mostAir = 13;
 	const wave = (2 * Math.PI) / width;
 	return cutter.finish({ flies: true, span: width, across: 0.35 * wave, along: 1.6 * wave, size });
 }
@@ -463,6 +478,8 @@ export function cutAwning(
 ): Shape {
 	const { width, depth, drop, valance, scallops } = size;
 	const cutter = new Cutter(stuff);
+	// The wall and the front bar hold the canvas between them, and one round settles it.
+	cutter.rounds = 1;
 	const slope = Math.hypot(depth, drop);
 	// A scallop takes a whole number of the mesh's columns, so every one has the same curve.
 	const round = scallops > 0 && valance > 0;
@@ -625,7 +642,8 @@ export function sheetPegs(corners: readonly [Point, Point, Point, Point]) {
 	const [a, b] = corners;
 	const bars = new Bars();
 	const count = pegCount(corners);
-	bars.add(a, b, 0.004, 0.75);
+	const size = pegGap(corners) / PEG_GAP;
+	bars.add(a, b, 0.004 * size, 0.75);
 	for (let k = 0; k < count; k++) {
 		// The outer pegs stand a little in from the sheet's corners.
 		const u = Math.min(1 - 0.012, Math.max(0.012, k / (count - 1)));
@@ -633,7 +651,11 @@ export function sheetPegs(corners: readonly [Point, Point, Point, Point]) {
 			(c) => (a[c] as number) + ((b[c] as number) - (a[c] as number)) * u,
 		) as [number, number, number];
 		for (const side of [-1, 1])
-			bars.add([x, y - 0.045, z + side * 0.009], [x, y + 0.03, z + side * 0.006], 0.0055);
+			bars.add(
+				[x, y - 0.045 * size, z + side * 0.009 * size],
+				[x, y + 0.03 * size, z + side * 0.006 * size],
+				0.0055 * size,
+			);
 	}
 	return bars.finish();
 }
@@ -643,8 +665,15 @@ const apart = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] 
 const pegCount = ([a, b, c, d]: readonly [Point, Point, Point, Point]) =>
 	Math.max(2, Math.round(Math.max(apart(a, b), apart(c, d)) / PEG_GAP) + 1);
 
-/** The gap between two pegs on a line, in meters. */
+/** The most that two pegs on a line stand apart, in meters. */
 const PEG_GAP = 0.42;
+
+/** The size of a sheet's folds and pegs: the gap between two pegs, or less on small cloth. */
+const pegGap = (corners: readonly [Point, Point, Point, Point]) => {
+	const [a, b, c, d] = corners;
+	const width = Math.max(apart(a, b), apart(c, d)) / (pegCount(corners) - 1);
+	return Math.min(PEG_GAP, width, apart(a, d), apart(b, c));
+};
 /** How far the cloth between two pegs swells out of the line, as a share of the gap. The cloth is
  * then about an eighth wider than the line that it hangs on. */
 const SLACK = 0.22;
@@ -664,7 +693,12 @@ export function cutSheet(
 	const height = Math.max(apart(a, d), apart(b, c));
 	const pegs = pegCount(size.corners);
 	const both = size.pins === 'corners' || size.pins === 'topBottom';
-	const cell = Math.max(width, height) / (fine ? 18 : 14);
+	// Cloth that is held on two sides carries the whole push in its threads, as a drum's skin does.
+	// Its threads take more rounds to settle, and so do those of a whole edge that hangs.
+	if (both) cutter.mostAir = size.pins === 'corners' ? 4 : 7;
+	if (size.pins !== 'top') cutter.rounds = both ? 4 : 3;
+	const cell = Math.max(LEAST_CELL, Math.max(width, height) / (fine ? 18 : 14));
+	const gap = pegGap(size.corners);
 	// Whole cells between two pegs put a point of the cloth at each peg.
 	const columns = both
 		? cells(width, cell, 18)
@@ -694,19 +728,17 @@ export function cutSheet(
 	const area = Math.hypot(...out) || 1;
 	/** How far the cloth sags between two pegs, which fades toward the hem. */
 	const dip = (u: number, v: number) =>
-		size.pins === 'top'
-			? PEG_GAP * 0.13 * Math.sin(Math.PI * u * (pegs - 1)) ** 2 * (1 - v) ** 2
-			: 0;
+		size.pins === 'top' ? gap * 0.13 * Math.sin(Math.PI * u * (pegs - 1)) ** 2 * (1 - v) ** 2 : 0;
 	const fold = (u: number, v: number): Point => {
 		const p = at(u, v);
 		if (both) return p;
 		// No two folds are alike, and each wanders a little on its way down to the hem.
 		const turn = Math.PI * u * (pegs - 1);
-		const gap = Math.min(pegs - 2, Math.floor(u * (pegs - 1)));
-		const own = 0.85 + 0.3 * Math.abs(Math.sin(gap * 2.4 + 1));
+		const between = Math.min(pegs - 2, Math.floor(u * (pegs - 1)));
+		const own = 0.85 + 0.3 * Math.abs(Math.sin(between * 2.4 + 1));
 		const wander = 0.5 * v * Math.sin(1.7 * turn + 0.6);
 		const swell =
-			PEG_GAP * SLACK * own * (Math.sin(turn + wander) + 0.25 * v * Math.sin(2.3 * turn + 1.1));
+			gap * SLACK * own * (Math.sin(turn + wander) + 0.25 * v * Math.sin(2.3 * turn + 1.1));
 		return [0, 1, 2].map(
 			(k) =>
 				(p[k] as number) +

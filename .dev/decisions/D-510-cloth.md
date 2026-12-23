@@ -21,16 +21,15 @@ All figures come from an M5 Max and were measured on a busy machine, with load a
 
 | Solver time for one step | Least, ms | Median, ms |
 | --- | --- | --- |
-| Flag | 0.127 | 0.143 |
-| Awning | 0.068 | 0.069 |
-| Sheet | 0.120 | 0.128 |
-| Bunting | 0.064 | 0.069 |
-| Five awnings, six flags and three sheets | 1.45 | 1.6 to 1.8 |
+| Flag | 0.095 | 0.102 |
+| Awning | 0.057 | 0.059 |
+| Sheet | 0.076 | 0.088 |
+| Bunting | 0.117 | 0.120 |
+| Five awnings, six flags and three sheets | 1.11 | 1.22 |
 
-The solver runs 30 steps a second, so the last row is 0.8 to 0.9 ms for each frame at 60 fps, on a worker. The sketch's thread took about 0.2 ms. The sum is at the limit of the rule, and the quiet machine decides.
+The solver runs 30 steps a second, so the last row is about 0.6 ms for each frame at 60 fps, on a worker. The sketch's thread took about 0.2 ms. The sum is below the limit of the rule, and the quiet machine decides.
 
-One change holds most of that cost. It solves each thread whole, in two passes for each small step, to keep the thread's length.
-The set took 1.10 ms before it and 1.45 ms after it, measured in turns. One pass saves 0.17 ms. A flag then stretches by 17% in a steady wind and by 55% in a weak one, so the second pass stays.
+The solver solves each thread whole, in two passes for each small step, to keep the thread's length. With one pass, a flag stretches by 17% in a steady wind and by 55% in a weak one, so the second pass stays.
 
 The switch was measured on a live page. The camera moved at 1.5 m/s past the distance where a piece changes from one way to the other. The figure is the mean change of the picture between two frames, from 0 to 255. The second number is the largest of the twelve frames around the switch.
 
@@ -43,9 +42,19 @@ The switch was measured on a live page. The camera moved at 1.5 m/s past the dis
 
 Two of these sixteen switches pass their neighbors, by 0.007 and 0.012. Awnings and pennants stay under their neighbors in 7 of 16 switches. The rest pass them by at most 0.013, except one of 0.06 in a frame that took 35 ms. The eye does not see a change of that size, so it stays.
 
-A thread's length was followed for 60 seconds at several wind speeds. Awnings and sheets stretch by less than 1%, and a flag by at most 1.4% in a steady wind. A limp flag at 1.5 m/s stretches by up to 11% at its top corner for a moment. 99% of its threads stay under 0.8%.
+A thread's length was followed for 30 seconds in a wind of 12 m/s with gusts. The table holds the most that any thread was too long by.
 
-A bunting's cord reaches 10.6% in the strongest gust of the test, with 99% under 3.2%.
+| Piece | Too long by, at most |
+| --- | --- |
+| Awning | 1.5% |
+| Sheet | 2.3% |
+| Flag | 3.2% |
+| Bunting | 4.7% |
+| Blind | 5.2% |
+| Curtain | 6.3% |
+| Sail | 19.7% |
+
+At 25 m/s a flag reaches 27.8% in one step of 900. Cloth of 20 cm or less stays under 3%.
 
 ## Look
 
@@ -57,10 +66,21 @@ Solved cloth looks better than the bend: it folds, drapes over its pins and swin
 - The solver takes many small steps, and solves each thread whole in them. A few large steps with many passes made the cloth stretch and depend on the step's length.
 - It runs at a fixed 30 steps a second, and the shader draws a smooth curve through the last three. The drawn cloth is therefore a little behind the solver, and the same at every frame rate.
 - The nearest pieces for their size take the solver, up to a count that the preset sets. The shader bends every other piece, so distance costs vertices only.
-- The bend's formula is written once in Rust and once in the shader. The solver starts each piece from the bend, at the bend's own speed.
+- The solver's answer holds a piece's cloth in the piece's own space. The page places the mesh in every frame, so cloth never leaves the pole or the bar that moves it. A request says where each piece will be at its last step, and the steps between lie on the way there.
+- A piece that moves farther in a step than a point may travel takes its points along whole. A piece whose numbers break starts again from the bend.
+- The air's push on a solved piece stops growing at a set speed past the cloth. The section below gives the speeds and the reason.
+- The bend's formula is written once in Rust and once in the shader. A unit test runs the shader's text against the solver's bend. The solver starts each piece from the bend, at the bend's own speed.
 - The engine core gets no cloth code. A change of the wind add-on splits its field's mathematics into a crate that both modules use, with the same results bit for bit.
 
 Rejected: a baked animation for each kind of piece, which repeats and cannot follow the page's wind. A solver for every piece is rejected too, because it costs time for cloth that covers a few pixels.
+
+## The limit on the air's push
+
+A flag's push grows up to 13 m/s. Awnings, ropes, pennants and hanging sheets stop at 10 m/s, a blind at 7 m/s and a sail at 4 m/s.
+
+The reason is the solver. A stronger push stretches the threads by more than one small step can bring back, and the cloth looks like rubber.
+
+Above its limit a flag flies no harder, and only its ripples go faster. A real flag has no such limit. The limit belongs to the kind of piece, and is the same for every size and mass. More small steps would raise it, at a higher cost.
 
 ## Consequences
 

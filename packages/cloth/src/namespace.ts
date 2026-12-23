@@ -16,6 +16,8 @@ export const NAMESPACE = declareAddonNamespace({
 export const BAD_OPTION = 2600;
 /** A call on something that the page destroyed. */
 export const DESTROYED = 2601;
+/** A second cloth in one sketch. */
+export const SECOND = 2602;
 
 /** An error that the add-on raises, with its own code and a message that says how to fix it. */
 export function clothError(code: number, detail: string): Error {

@@ -21,8 +21,8 @@ import clothShader from './cloth.wgsl';
 import { CLOTH_TASK } from './cloth-task';
 import { clothFeature, MOST_SOLVED } from './feature';
 import * as L from './layout';
-import { clothError, DESTROYED, NAMESPACE } from './namespace';
-import { checkOptions, type Rules } from './options';
+import { BAD_OPTION, clothError, DESTROYED, NAMESPACE, SECOND } from './namespace';
+import { checkMove, checkOptions, type Rules } from './options';
 import {
 	awningFrame,
 	cutAwning,
@@ -86,7 +86,7 @@ export interface ClothLook {
 	through?: number;
 	/** How rough the cloth is, from 0 to 1. The default is 0.9. */
 	roughness?: number;
-	/** The mass of a square meter, in kilograms. The default is 0.18, a cotton sheet's. */
+	/** The mass of a square meter, in kilograms. The default is the maker's own. */
 	mass?: number;
 	/** How stiff the cloth is, from 0 for silk to 1 for canvas. */
 	stiffness?: number;
@@ -97,7 +97,10 @@ export interface ClothLook {
 	 * houses. The default is 1.
 	 */
 	exposure?: number;
-	/** The distance from the camera past which the piece's shadow keeps still, in meters. */
+	/**
+	 * The distance from the camera past which the piece's shadow keeps still, in meters. The default
+	 * is the preset's at the time that the piece is made, and a later preset leaves it as it is.
+	 */
 	swayDistance?: number;
 	/** False for a piece that casts no shadow. */
 	castShadows?: boolean;
@@ -163,7 +166,7 @@ export interface AwningOptions extends ClothLook {
 	depth: number;
 	/** How far its front bar lies below the wall's edge, in meters. The default is 0.4 of the depth. */
 	drop?: number;
-	/** The height of the cloth that hangs from the front bar, in meters. The default is 0.2. */
+	/** The height of the cloth that hangs from the front bar, in meters. The default is 0.24. */
 	valance?: number;
 	/** The shape of the valance's lower edge: a scallop for each stripe, or straight. */
 	edge?: 'scalloped' | 'straight';
@@ -228,7 +231,9 @@ type Moves = {
 export interface ClothPiece<Anchors = Moves> {
 	/**
 	 * Moves what holds the piece, as a boat's mast moves its flag. The cloth follows with its own
-	 * weight. `index` picks the piece of a list. Call it in `onUpdate`, before `cloth.update()`.
+	 * weight, and a piece that jumps takes its cloth along whole. A sheet takes its middle and its turn
+	 * from the new corners, and keeps its shape. `index` picks the piece of a list. Call it in
+	 * `onUpdate`, before `cloth.update()`.
 	 */
 	move(anchors: Anchors, index?: number): void;
 	/** Removes the piece and what the add-on made for it. */
@@ -251,7 +256,7 @@ export type ColliderShape =
  * @category api/cloth
  */
 export interface ColliderHandle {
-	/** Moves the collider. The shape keeps its kind. Call it in `onUpdate`, before `cloth.update()`. */
+	/** Moves the collider, which keeps its kind of shape. Call it in `onUpdate`, before `cloth.update()`. */
 	move(shape: ColliderShape): void;
 	/** Removes the collider. */
 	destroy(): void;
@@ -291,6 +296,10 @@ const LIVE_STEPS = 6;
 const HELD_STEPS = 300;
 /** The most frames ahead that a request aims, when the workers answer late. */
 const MOST_AHEAD = 3;
+/** The fastest that a piece moves, in meters a second, and the least that two frames' turns share. A
+ * piece that goes past either one jumped, and does not go on that way. */
+const FASTEST = 40;
+const LEAST_TURNED = 0.9;
 
 /** Where a piece stands: its place, turn and scale, as the block holds them. */
 type Place = Float32Array;
@@ -398,19 +407,50 @@ interface SolvedSlot {
 	mesh: MeshGeometry;
 	batch: InstanceBatch;
 	index: number;
-	/** The piece in the slot, or -1, as the last answer gave it. */
+	/** The piece of the call in the slot, or -1, as the last answer gave it. */
 	piece: number;
 	offsets: Float32Array;
 	changes: Int16Array;
 	turns: Int16Array;
+	/** Where the block holds the offsets, and the changes with the turns after them. */
+	offsetAt: number;
+	shortAt: number;
 }
 
 type ClothMaterial = ReturnType<typeof makeMaterial>;
 
-/** The places and the turns in the block of what hangs from one piece. */
+/** Where a piece or a collider was at its last two moves, and when. */
+interface Track {
+	now: Float32Array;
+	was: Float32Array;
+	time: number;
+	wasTime: number;
+	/** True until a request has told the solver that it stands still. */
+	moving: boolean;
+}
+
+const track = (now: Float32Array): Track => ({
+	now,
+	was: now.slice(),
+	time: Number.NEGATIVE_INFINITY,
+	wasTime: Number.NEGATIVE_INFINITY,
+	moving: false,
+});
+
+/** What hangs from one piece. */
 interface Hung {
+	batch: InstanceBatch;
+	/** The places at the last answer's three steps, in the piece's own space. */
 	places: Float32Array;
-	turns: Float32Array;
+	/** Where the block holds the next answer's. */
+	next: Float32Array;
+	at: number;
+}
+
+/** The rigid mesh that carries a call's pieces, and what it is made of, its batch first. */
+interface Carrier {
+	batch: InstanceBatch;
+	own: { destroy(): void }[];
 }
 
 /** The pieces of one maker's call. */
@@ -419,14 +459,15 @@ interface Group {
 	exposure: number;
 	material: ClothMaterial;
 	far: InstanceBatch;
-	places: Place[];
+	places: Track[];
 	first: number;
 	slots: SolvedSlot[];
 	rows: Float32Array;
-	/** What carries the pieces: an awning's bars, or a sheet's line and pegs. */
-	frame: InstanceBatch | undefined;
-	hung: InstanceBatch[];
-	hungAt: Hung[];
+	rowAt: number;
+	hung: Hung[];
+	/** What the call made, the batches first. */
+	own: { destroy(): void }[];
+	meshBytes: number;
 	move: (anchors: Moves, k: number) => Place;
 	dead: boolean;
 }
@@ -434,7 +475,7 @@ interface Group {
 interface Collider {
 	kind: number;
 	/** Two vectors and a radius. */
-	values: Float32Array;
+	place: Track;
 	index: number;
 	dead: boolean;
 }
@@ -548,9 +589,9 @@ function meshOf(ctx: SketchContext, shape: Shape): MeshGeometry {
 }
 
 const LOOK: Rules = {
-	color: 'any',
-	map: 'any',
-	colors: 'list',
+	color: 'color',
+	map: 'texture',
+	colors: 'colors',
 	through: 'share',
 	roughness: 'share',
 	mass: 'positive',
@@ -561,6 +602,23 @@ const LOOK: Rules = {
 	castShadows: 'boolean',
 };
 
+const COLLIDERS = {
+	sphere: { at: 'place', radius: 'positive' },
+	capsule: { from: 'place', to: 'place', radius: 'positive' },
+	plane: { at: 'place', normal: 'place' },
+} as const satisfies Record<string, Rules>;
+
+/** What each maker's `move` takes. */
+const PLACED: Rules = { at: 'place', heading: 'finite' };
+const LINE: Rules = { from: 'place', to: 'place' };
+const CORNERS: Rules = { corners: 'corners' };
+
+/** The most vertices that the numbers of a mesh's triangles can name. */
+const MOST_VERTICES = 65_535;
+
+/** The scenes that have a cloth. */
+const clothed = new WeakSet<object>();
+
 /**
  * Makes the cloth of a sketch. Make it once in the setup, then the pieces, and call its `update`
  * in every frame.
@@ -568,8 +626,17 @@ const LOOK: Rules = {
  * @category api/cloth
  */
 export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
-	checkOptions('createCloth', options, { camera: 'any', wind: 'any', air: 'any' }, ['camera']);
+	const needs = { camera: 'camera', wind: 'wind', air: 'object' } as const;
+	checkOptions('createCloth', options, needs, ['camera']);
+	const airs = { speed: 'number', heading: 'finite', gust: 'number' } as const;
+	checkOptions('createCloth air', options.air ?? {}, airs, []);
 	const { scene, time } = ctx;
+	if (clothed.has(scene))
+		throw clothError(
+			SECOND,
+			'this sketch has a cloth already. Make every piece with the one that createCloth gave, or destroy it first.',
+		);
+	clothed.add(scene);
 	const host = new FeatureHost({
 		quality: ctx.quality,
 		tier: ctx.engine.capabilities.tier,
@@ -583,16 +650,13 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		feature.settings[name] as number;
 	const groups: Group[] = [];
 	const colliders: Collider[] = [];
-	/** The moves since the last request, in the block's own form. */
-	let moves = new Float32Array(L.MOVE * 32);
-	let moveCount = 0;
 	let block: Float32Array = new Float32Array(0);
-	/** The room that the block holds for moves. */
-	let moveRoom = 32;
 	/** True when a piece or a collider came or went since the block was laid out. */
 	let stale = true;
 	let inFlight = false;
+	/** True once the solver failed or the page destroyed the cloth, so no answer comes. */
 	let stopped = false;
+	let destroyed = false;
 	/** The step that the block stands at, and the one that the newest frame wants. */
 	let step = Number.NaN;
 	let wanted = 0;
@@ -610,44 +674,44 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 
 	const weave = ctx.textures.fromData(weaveOf());
 
-	const guard = (group: Group) => {
-		if (group.dead || stopped)
-			throw clothError(DESTROYED, 'this piece was destroyed. Make a new one with its maker.');
+	const guard = (call: string) => {
+		if (destroyed)
+			throw clothError(DESTROYED, `${call}() was called after cloth.destroy(). Make a new cloth.`);
 	};
 
 	/** Lays the block out again for the pieces that live now, and keeps the state of the old ones. */
 	const layOut = () => {
 		stale = false;
 		const old = block;
-		const live = groups.filter((g) => !g.dead);
-		const pieces = live.reduce((n, g) => n + g.places.length, 0);
-		const slots = live.reduce((n, g) => n + g.slots.length, 0);
-		const solids = colliders.filter((c) => !c.dead);
+		keepLive(groups);
+		keepLive(colliders);
+		const pieces = groups.reduce((n, g) => n + g.places.length, 0);
+		const slots = groups.reduce((n, g) => n + g.slots.length, 0);
 		let at = L.HEADER;
 		const take = (floats: number) => {
 			const from = at;
 			at += floats;
 			return from;
 		};
-		const patternAt = take(live.length * L.PATTERN);
-		const shapes = live.map((g) => take(shapeFloats(g.shape)));
+		const patternAt = take(groups.length * L.PATTERN);
+		const shapes = groups.map((g) => take(shapeFloats(g.shape)));
 		const liveAt = at;
 		const pieceAt = take(pieces * L.PIECE);
 		const slotAt = take(slots * L.SLOT);
-		const colliderAt = take(solids.length * L.COLLIDER);
-		const moveAt = take(moveRoom * L.MOVE);
+		const colliderAt = take(colliders.length * L.COLLIDER);
+		const moveAt = take((pieces + colliders.length) * L.MOVE);
 		const rowAt = take(pieces * 4);
-		const hangAt = live.map((g) => take(g.places.length * g.shape.hangs.length * 7));
-		const states = live.flatMap((g) => g.slots.map(() => take(pointCount(g.shape) * L.POINT)));
-		const offsets = live.flatMap((g) => g.slots.map(() => take(vertexCount(g.shape) * 4)));
-		const shorts = live.flatMap((g) =>
+		const hangAt = groups.map((g) => take(g.places.length * g.shape.hangs.length * L.HANG));
+		const states = groups.flatMap((g) => g.slots.map(() => take(pointCount(g.shape) * L.POINT)));
+		const offsets = groups.flatMap((g) => g.slots.map(() => take(vertexCount(g.shape) * 4)));
+		const shorts = groups.flatMap((g) =>
 			g.slots.map(() => take(Math.ceil((vertexCount(g.shape) * 7) / 2))),
 		);
 		block = shared ? new Float32Array(new SharedArrayBuffer(at * 4)) : new Float32Array(at);
 		const h = block;
 		h[L.H_PIECES] = pieces;
 		h[L.H_SLOTS] = slots;
-		h[L.H_COLLIDERS] = solids.length;
+		h[L.H_COLLIDERS] = colliders.length;
 		h[L.H_PATTERN_AT] = patternAt;
 		h[L.H_PIECE_AT] = pieceAt;
 		h[L.H_SLOT_AT] = slotAt;
@@ -655,34 +719,36 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		h[L.H_MOVE_AT] = moveAt;
 		h[L.H_LIVE_AT] = liveAt;
 		h[L.H_ROW_AT] = rowAt;
-		solids.forEach((c, k) => {
-			c.index = k;
+		colliders.forEach((c, k) => {
 			const to = colliderAt + k * L.COLLIDER;
-			h[to] = c.kind;
-			h.set(c.values, to + 1);
-			h.set(c.values, to + 8);
+			if (c.index >= 0) {
+				const from = (old[L.H_COLLIDER_AT] as number) + c.index * L.COLLIDER;
+				h.set(old.subarray(from, from + L.COLLIDER), to);
+			} else {
+				h[to] = c.kind;
+				h.set(c.place.now, to + 1);
+				h.set(c.place.now, to + 8);
+			}
+			c.index = k;
 		});
 		let piece = 0;
 		let slot = 0;
-		const numbers = new Map<number, number>();
-		live.forEach((g, n) => {
+		groups.forEach((g, n) => {
 			const s = g.shape;
 			const p = patternAt + n * L.PATTERN;
 			writeShape(h, p, shapes[n] as number, s, g.exposure);
 			const before = g.first;
 			g.first = piece;
-			g.hungAt = [];
 			g.places.forEach((place, k) => {
 				const to = pieceAt + piece * L.PIECE;
 				if (before >= 0) {
-					numbers.set(before + k, piece);
 					const from = (old[L.H_PIECE_AT] as number) + (before + k) * L.PIECE;
 					h.set(old.subarray(from, from + L.PIECE), to);
 					const held = h[to + L.C_SLOT] as number;
 					if (held >= 0) h[to + L.C_SLOT] = held - (g.slots[0] as SolvedSlot).index + slot;
 				} else {
-					h.set(place, to + L.C_PLACE);
-					h.set(place, to + L.C_PLACE_BEFORE);
+					h.set(place.now, to + L.C_PLACE);
+					h.set(place.now, to + L.C_PLACE_BEFORE);
 					h[to + L.C_SLOT] = -1;
 					// Pieces of one look start at their own point of the ripples.
 					h[to + L.C_SWAY + 4] = (piece * 7.3) % (20 * Math.PI);
@@ -691,18 +757,16 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				h[to + L.C_SLOT_FIRST] = slot;
 				h[to + L.C_SLOTS] = g.slots.length;
 				h[to + L.C_ALIVE] = 1;
-				const count = s.hangs.length;
-				if (count > 0) {
-					const from = (hangAt[n] as number) + k * count * 7;
+				const hung = g.hung[k];
+				if (hung) {
+					const from = (hangAt[n] as number) + k * hung.places.length;
 					h[to + L.C_HANG_AT] = from;
-					g.hungAt.push({
-						places: h.subarray(from, from + count * 3),
-						turns: h.subarray(from + count * 3, from + count * 7),
-					});
+					hung.at = from;
+					h.set(hung.places, from);
 				}
 				piece++;
 			});
-			g.rows = h.subarray(rowAt + g.first * 4, rowAt + piece * 4);
+			g.rowAt = rowAt + g.first * 4;
 			for (const own of g.slots) {
 				const to = slotAt + slot * L.SLOT;
 				const state = states[slot] as number;
@@ -722,21 +786,29 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				h[to + L.S_POINT_AT] = state;
 				h[to + L.S_OFFSET_AT] = offset;
 				h[to + L.S_SHORT_AT] = short;
-				const vertices = vertexCount(s);
-				own.offsets = h.subarray(offset, offset + vertices * 4);
-				own.changes = new Int16Array(h.buffer, h.byteOffset + short * 4, vertices * 4);
-				own.turns = new Int16Array(h.buffer, h.byteOffset + short * 4 + vertices * 8, vertices * 3);
+				own.offsetAt = offset;
+				own.shortAt = short;
 				own.index = slot++;
 			}
 		});
-		// The moves that wait name the pieces by their old numbers.
-		for (let at = 0; at < moveCount * L.MOVE; at += L.MOVE) {
-			// The block already holds each collider's newest place.
-			if (moves[at] === L.MOVE_COLLIDER) moves[at] = L.MOVE_NONE;
-			if (moves[at] !== L.MOVE_PIECE) continue;
-			const now = numbers.get(moves[at + 1] as number);
-			if (now === undefined) moves[at] = L.MOVE_NONE;
-			else moves[at + 1] = now;
+		view();
+	};
+
+	/** Makes each piece's views of the block, which lies in new memory after a layout and after each
+	 * answer on a page with no shared memory. */
+	const view = () => {
+		const { buffer } = block;
+		for (const g of groups) {
+			if (g.dead || g.first < 0) continue;
+			g.rows = new Float32Array(buffer, g.rowAt * 4, g.places.length * 4);
+			for (const hung of g.hung)
+				hung.next = new Float32Array(buffer, hung.at * 4, hung.places.length);
+			const vertices = vertexCount(g.shape);
+			for (const slot of g.slots) {
+				slot.offsets = new Float32Array(buffer, slot.offsetAt * 4, vertices * 4);
+				slot.changes = new Int16Array(buffer, slot.shortAt * 4, vertices * 4);
+				slot.turns = new Int16Array(buffer, slot.shortAt * 4 + vertices * 8, vertices * 3);
+			}
 		}
 	};
 
@@ -747,8 +819,55 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const setClock = () => {
 		alpha[0] = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
 		alpha[1] = Math.max(-1.5, alpha[0] - time.dt * RATE);
-		for (const g of groups) if (!g.dead) g.material.setUniform('alpha', alpha);
+		for (const g of groups) {
+			if (g.dead) continue;
+			g.material.setUniform('alpha', alpha);
+			for (let k = 0; k < g.hung.length; k++) pose(g, k);
+		}
 	};
+
+	/** Moves what hangs from a piece along the curve that the shader draws its rope on. */
+	const pose = (group: Group, k: number) => {
+		const { batch, places } = group.hung[k] as Hung;
+		const { positions, rotations } = batch;
+		const now = (group.places[k] as Track).now;
+		const rows = group.far.values as Float32Array;
+		const t = alpha[0];
+		// What hangs leans with the piece: the turn that takes straight down to the lean.
+		const x = leanAt(rows[k * 4] as number, t);
+		const z = leanAt(rows[k * 4 + 1] as number, t);
+		const lean = Math.min(1, x * x + z * z);
+		const half = Math.sqrt(0.5 * (1 - Math.sqrt(1 - 0.6 * lean)));
+		const side = half / Math.max(1e-6, Math.sqrt(lean));
+		const w = Math.sqrt(1 - half * half);
+		const qx = now[3] as number;
+		const qy = now[4] as number;
+		const qz = now[5] as number;
+		const qw = now[6] as number;
+		for (let h = 0; h < batch.count; h++) {
+			const at = h * L.HANG;
+			for (let c = 0; c < 3; c++) {
+				const a = places[at + c] as number;
+				const b = places[at + 3 + c] as number;
+				const turn = (places[at + 6 + c] as number) - b - (b - a);
+				spot[c] = ((a + b) / 2 + t * (b - a + 0.5 * t * turn)) * (now[7 + c] as number);
+			}
+			const [px, py, pz] = [spot[0] as number, spot[1] as number, spot[2] as number];
+			const ux = 2 * (qy * pz - qz * py);
+			const uy = 2 * (qz * px - qx * pz);
+			const uz = 2 * (qx * py - qy * px);
+			positions[h * 3] = (now[0] as number) + px + qw * ux + qy * uz - qz * uy;
+			positions[h * 3 + 1] = (now[1] as number) + py + qw * uy + qz * ux - qx * uz;
+			positions[h * 3 + 2] = (now[2] as number) + pz + qw * uz + qx * uy - qy * ux;
+			const tx = -side * z;
+			const tz = side * x;
+			rotations[h * 4] = qw * tx + qx * w + qy * tz;
+			rotations[h * 4 + 1] = qy * w + qz * tx - qx * tz;
+			rotations[h * 4 + 2] = qw * tz + qz * w - qy * tx;
+			rotations[h * 4 + 3] = qw * w - qx * tx - qz * tz;
+		}
+	};
+	const spot = new Float64Array(3);
 
 	/** Shows an answer: the solved shapes in their meshes and the rows in their batches. */
 	const show = () => {
@@ -756,25 +875,22 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		for (const g of groups) {
 			if (g.dead || g.first < 0) continue;
 			(g.far.values as Float32Array).set(g.rows);
-			for (let k = 0; k < g.hungAt.length; k++) {
-				const from = g.hungAt[k] as Hung;
-				const batch = g.hung[k] as InstanceBatch;
-				batch.positions.set(from.places);
-				batch.rotations.set(from.turns);
-			}
+			for (const hung of g.hung) hung.places.set(hung.next);
 			for (const slot of g.slots) {
-				const piece = block[
+				const held = block[
 					(block[L.H_SLOT_AT] as number) + slot.index * L.SLOT + L.S_PIECE
 				] as number;
+				const piece = held < 0 ? -1 : held - g.first;
 				if (piece >= 0) {
 					slot.mesh.updateVertices('targets', slot.offsets);
 					slot.mesh.updateVertices('tangents', slot.changes);
 					slot.mesh.updateVertices('normals', slot.turns);
-					stand(slot.batch, 0, g.places[piece - g.first] as Place);
+					stand(slot.batch, 0, (g.places[piece] as Track).now);
 				}
 				if (piece !== slot.piece) {
 					slot.piece = piece;
-					(slot.batch.values as Float32Array)[3] = piece >= 0 ? L.ROW_SOLVED : L.ROW_HIDDEN;
+					// A mesh that no piece uses draws no triangle.
+					slot.batch.setActiveCount(piece >= 0 ? 1 : 0);
 				}
 			}
 		}
@@ -822,24 +938,26 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 
 	/** Sends the steps up to the one that the newest frame wants. */
 	const send = () => {
-		if (moveCount > moveRoom) {
-			moveRoom = moveCount * 2;
-			stale = true;
-		}
 		if (stale) layOut();
 		const h = block;
 		const most = time.held ? HELD_STEPS : LIVE_STEPS;
-		if (Number.isNaN(step)) step = wanted - WARM_STEPS;
+		const first = Number.isNaN(step);
+		if (first) step = wanted - WARM_STEPS;
 		// A clock that jumped, as after a long stall, leaves the lost steps out.
-		else if (wanted - step > most) step = wanted - most;
+		const lost = first ? 0 : Math.max(0, wanted - step - most);
+		step += lost;
+		h[L.H_LOST] = lost;
 		h[L.H_STEP] = step;
 		h[L.H_STEPS] = wanted - step;
+		step = wanted;
 		h[L.H_SUBSTEPS] = setting('substeps');
 		h[L.H_BUDGET] = setting('solved');
 		h[L.H_REACH] = setting('reach');
-		h.set(moves.subarray(0, moveCount * L.MOVE), h[L.H_MOVE_AT] as number);
-		h[L.H_MOVES] = moveCount;
-		moveCount = 0;
+		h[L.H_MOVES] = 0;
+		for (const g of groups)
+			for (let k = 0; k < g.places.length; k++)
+				record(L.MOVE_PIECE, g.first + k, g.places[k] as Track);
+		for (const c of colliders) record(L.MOVE_COLLIDER, c.index, c.place);
 		options.camera.getWorldMatrix(world);
 		for (let c = 0; c < 3; c++) {
 			h[L.H_CAMERA + c] = world[12 + c] as number;
@@ -850,7 +968,6 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		const tall = fov === undefined ? 1 : Math.tan((fov * Math.PI) / 360);
 		h[L.H_CONE] = 1 / Math.sqrt(1 + tall * tall * (1 + (width / Math.max(1, height)) ** 2));
 		writeAir(L.H_AIR);
-		step = wanted;
 		inFlight = true;
 		waited = 0;
 		runTask<Float32Array | null>(
@@ -864,23 +981,8 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		inFlight = false;
 		if (stopped) return;
 		if (answer) {
-			// A block that a worker gave back lies in new memory, so every view of it is made again.
-			const { buffer } = answer;
 			block = answer;
-			for (const g of groups) {
-				if (g.dead || g.first < 0) continue;
-				const own = (view: Float32Array) => new Float32Array(buffer, view.byteOffset, view.length);
-				g.rows = own(g.rows);
-				for (const hung of g.hungAt) {
-					hung.places = own(hung.places);
-					hung.turns = own(hung.turns);
-				}
-				for (const slot of g.slots) {
-					slot.offsets = own(slot.offsets);
-					slot.changes = new Int16Array(buffer, slot.changes.byteOffset, slot.changes.length);
-					slot.turns = new Int16Array(buffer, slot.turns.byteOffset, slot.turns.length);
-				}
-			}
+			view();
 		}
 		show();
 		ahead = Math.min(MOST_AHEAD, Math.max(1, waited));
@@ -890,20 +992,66 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 	const failed = (error: unknown) => {
 		inFlight = false;
 		stopped = true;
-		console.error(`the cloth stopped: ${error instanceof Error ? error.message : String(error)}`);
+		console.error(
+			`the cloth stopped, and its pieces keep their last shape: ${error instanceof Error ? error.message : String(error)}`,
+		);
 	};
 
-	const record = (kind: number, index: number, values: ArrayLike<number>) => {
-		if ((moveCount + 1) * L.MOVE > moves.length) {
-			const wider = new Float32Array(moves.length * 2);
-			wider.set(moves);
-			moves = wider;
+	/** Keeps a new place of a piece or a collider, and the one of the frame before. */
+	const follow = (own: Track, to: Float32Array) => {
+		if (time.now !== own.time) {
+			own.was.set(own.now);
+			own.wasTime = own.time;
+			own.time = time.now;
 		}
-		const at = moveCount++ * L.MOVE;
-		moves[at] = kind;
-		moves[at + 1] = index;
-		moves[at + 2] = Math.ceil(time.now * RATE - 1e-6);
-		moves.set(values, at + 3);
+		own.now.set(to);
+		own.moving = true;
+	};
+
+	/**
+	 * Writes where a piece or a collider will be at the step that a request ends at. The step lies a
+	 * little after the newest frame, so a mover goes on at the speed of its last two frames. One that
+	 * jumps, or that the page moved in no frame since, stays where it is.
+	 */
+	const record = (kind: number, index: number, own: Track) => {
+		if (!own.moving) return;
+		const at = (block[L.H_MOVE_AT] as number) + (block[L.H_MOVES] as number) * L.MOVE;
+		(block[L.H_MOVES] as number)++;
+		block[at] = kind;
+		block[at + 1] = index;
+		const { now, was } = own;
+		copy(now, at + 2, now.length);
+		const gone = own.time - own.wasTime;
+		const place = kind === L.MOVE_PIECE;
+		let turned = 1;
+		if (place) {
+			turned = 0;
+			for (let c = 3; c < 7; c++) turned += (now[c] as number) * (was[c] as number);
+		}
+		const far = Math.hypot(
+			(now[0] as number) - (was[0] as number),
+			(now[1] as number) - (was[1] as number),
+			(now[2] as number) - (was[2] as number),
+		);
+		if (
+			!(gone > 0 && far <= FASTEST * gone && Math.abs(turned) > LEAST_TURNED) ||
+			time.now - own.time > 1.5 * time.dt
+		) {
+			own.moving = false;
+			return;
+		}
+		const on = (step / RATE - own.time) / gone;
+		// Two opposite quaternions are one turn.
+		const flip = turned < 0 ? -1 : 1;
+		let size = 0;
+		for (let c = 0; c < now.length; c++) {
+			const isTurn = place && c >= 3 && c < 7;
+			const from = (was[c] as number) * (isTurn ? flip : 1);
+			const to = (now[c] as number) + ((now[c] as number) - from) * on;
+			block[at + 2 + c] = to;
+			if (isTurn) size += to * to;
+		}
+		for (let c = 3; c < 7 && place; c++) (block[at + 2 + c] as number) /= Math.sqrt(size);
 	};
 
 	/** A texture of colors side by side, one texel each. */
@@ -913,14 +1061,30 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		return ctx.textures.fromData({ width: count, height: 1, data, filter: 'nearest' });
 	};
 
+	/** Takes a call's pieces out of the scene, and frees what the call made. */
+	const remove = (group: Group) => {
+		group.dead = true;
+		stale = true;
+		meshBytes -= group.meshBytes;
+		for (const own of group.own) own.destroy();
+	};
+
 	const add = (
+		call: string,
 		look: ClothLook & { stripes?: number },
 		shapes: { near: Shape; far: Shape },
 		places: Place[],
 		move: Group['move'],
-		{ hanging, frame }: { hanging?: Hanging | undefined; frame?: InstanceBatch | undefined } = {},
+		anchorsOf: Rules,
+		{ hanging, frame }: { hanging?: Hanging | undefined; frame?: Carrier | undefined } = {},
 	): ClothPiece => {
 		const { near, far } = shapes;
+		const most = Math.max(vertexCount(near), vertexCount(far));
+		if (most > MOST_VERTICES)
+			throw clothError(
+				BAD_OPTION,
+				`${call}() needs ${most} vertices for a piece of this size, and a mesh has at most ${MOST_VERTICES}. Cut it into smaller pieces, or give it fewer pennants.`,
+			);
 		const texture =
 			look.map ?? (look.colors ? stripes(look.colors, look.stripes ?? look.colors.length) : white);
 		const material = makeMaterial(ctx, look, near, setting('swayDistance'), texture, weave);
@@ -934,20 +1098,26 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		} as const;
 		// The bend moves a point no farther than the piece's own size from its place at rest.
 		const reach = near.radius * 2 + Math.hypot(...near.center);
-		const batch = scene.createInstances(meshOf(ctx, far), places.length, draws);
+		const farMesh = meshOf(ctx, far);
+		const batch = scene.createInstances(farMesh, places.length, draws);
 		batch.setBoundingRadius(reach);
+		const hangs = near.hangs.flatMap((point) => {
+			const rest = near.rest.subarray(point * L.REST, point * L.REST + 3);
+			return [...rest, ...rest, ...rest];
+		});
 		const group: Group = {
 			shape: near,
 			exposure: look.exposure ?? 1,
 			material,
 			far: batch,
-			places,
+			places: places.map(track),
 			first: -1,
 			slots: Array.from({ length: Math.min(places.length, MOST_SOLVED) }, () => {
 				const mesh = meshOf(ctx, near);
 				const own = scene.createInstances(mesh, 1, draws);
 				own.setBoundingRadius(reach);
-				(own.values as Float32Array)[3] = L.ROW_HIDDEN;
+				(own.values as Float32Array)[3] = L.ROW_SOLVED;
+				own.setActiveCount(0);
 				const empty = new Int16Array(0);
 				return {
 					mesh,
@@ -957,54 +1127,77 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					offsets: new Float32Array(0),
 					changes: empty,
 					turns: empty,
+					offsetAt: 0,
+					shortAt: 0,
 				};
 			}),
 			rows: new Float32Array(0),
-			frame,
+			rowAt: 0,
 			hung: hanging
-				? places.map(() =>
-						scene.createInstances(hanging.mesh, hanging.count, {
+				? places.map(() => ({
+						batch: scene.createInstances(hanging.mesh, hanging.count, {
 							material: hanging.material,
 							dynamic: true,
 							castShadows,
 							receiveShadows: true,
 						}),
-					)
+						places: new Float32Array(hangs),
+						next: new Float32Array(0),
+						at: 0,
+					}))
 				: [],
-			hungAt: [],
+			own: [],
+			meshBytes: 0,
 			move,
 			dead: false,
 		};
+		const rows = batch.values as Float32Array;
 		places.forEach((place, row) => {
+			// Until the first answer, a piece hangs with no lean.
+			rows[row * 4] = rows[row * 4 + 1] = NO_LEAN;
 			stand(batch, row, place);
-			if (frame) stand(frame, row, place);
+			if (frame) stand(frame.batch, row, place);
 		});
+		// The batches go first: a mesh or a material that a batch still draws cannot go.
+		group.own = [
+			batch,
+			...group.slots.map((slot) => slot.batch),
+			...group.hung.map((hung) => hung.batch),
+			...(frame?.own ?? []),
+			farMesh,
+			...group.slots.map((slot) => slot.mesh),
+			material,
+			...(look.map || texture === white ? [] : [texture]),
+		];
 		groups.push(group);
 		stale = true;
-		meshBytes += (vertexCount(far) + group.slots.length * vertexCount(near)) * VERTEX_BYTES;
+		group.meshBytes = (vertexCount(far) + group.slots.length * vertexCount(near)) * VERTEX_BYTES;
+		meshBytes += group.meshBytes;
 		feature.refresh();
 		return {
 			move(anchors, k = 0) {
-				guard(group);
+				guard(`${call} move`);
+				if (group.dead)
+					throw clothError(DESTROYED, 'this piece was destroyed. Make a new one with its maker.');
+				checkMove(`${call} move`, anchors, anchorsOf);
 				const to = group.places[k];
 				if (!to)
 					throw clothError(
 						DESTROYED,
 						`move() got the index ${k}; this call made ${places.length} piece(s).`,
 					);
-				to.set(group.move(anchors, k));
-				stand(batch, k, to);
-				if (frame) stand(frame, k, to);
-				if (group.first >= 0) record(L.MOVE_PIECE, group.first + k, to);
+				follow(to, group.move(anchors, k));
+				// The meshes follow their piece in this frame. The solver's answers hold the cloth in the
+				// piece's own space, and only bend it.
+				stand(batch, k, to.now);
+				if (frame) stand(frame.batch, k, to.now);
+				for (const slot of group.slots) if (slot.piece === k) stand(slot.batch, 0, to.now);
+				if (group.hung[k]) pose(group, k);
 			},
 			destroy() {
 				if (group.dead) return;
-				group.dead = true;
-				stale = true;
-				batch.destroy();
-				frame?.destroy();
-				for (const slot of group.slots) slot.batch.destroy();
-				for (const hung of group.hung) hung.destroy();
+				remove(group);
+				feature.refresh();
 			},
 		};
 	};
@@ -1016,15 +1209,18 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		finish: { roughness: number; metalness: number },
 		count: number,
 		look: ClothLook,
-	): InstanceBatch | undefined =>
-		color === false
-			? undefined
-			: scene.createInstances(ctx.geometry.fromArrays({ ...mesh, levels: false }), count, {
-					material: ctx.materials.standard({ color, ...finish, vertexColors: true }),
-					dynamic: true,
-					castShadows: look.castShadows ?? true,
-					receiveShadows: true,
-				});
+	): Carrier | undefined => {
+		if (color === false) return undefined;
+		const geometry = ctx.geometry.fromArrays({ ...mesh, levels: false });
+		const material = ctx.materials.standard({ color, ...finish, vertexColors: true });
+		const batch = scene.createInstances(geometry, count, {
+			material,
+			dynamic: true,
+			castShadows: look.castShadows ?? true,
+			receiveShadows: true,
+		});
+		return { batch, own: [batch, geometry, material] };
+	};
 
 	const list = (at: Point | readonly Point[]): readonly Point[] =>
 		typeof at[0] === 'number' ? [at as Point] : (at as readonly Point[]);
@@ -1036,17 +1232,21 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 
 	return {
 		flag(o) {
+			guard('flag');
 			checkOptions('flag', o, { ...LOOK, at: 'places', size: 'size' }, ['at']);
 			const size = o.size ?? [1.5, 1];
 			const own = stuff(o, { mass: 0.12, stiffness: 0.3, ripple: 0.11 });
 			return add(
+				'flag',
 				o,
 				{ near: cutFlag(size, own, true), far: cutFlag(size, own, false) },
 				list(o.at).map((at) => placeAt(at, 0)),
 				(to) => placeAt(to.at as Point, to.heading ?? 0),
+				PLACED,
 			);
 		},
 		awning(o) {
+			guard('awning');
 			checkOptions(
 				'awning',
 				o,
@@ -1059,8 +1259,8 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					drop: 'number',
 					valance: 'number',
 					edge: 'edge',
-					stripes: 'positive',
-					frame: 'any',
+					stripes: 'count',
+					frame: 'colorOrNone',
 				},
 				['at', 'width', 'depth'],
 			);
@@ -1083,18 +1283,21 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				o,
 			);
 			return add(
+				'awning',
 				{ stripes: 9, through: 0.45, ...o },
 				{ near: cutAwning(size, own, true), far: cutAwning(size, own, false) },
 				places,
 				(to, k) => placeAt(to.at as Point, to.heading ?? heading(k)),
+				PLACED,
 				{ frame },
 			);
 		},
 		sheet(o) {
+			guard('sheet');
 			checkOptions(
 				'sheet',
 				o,
-				{ ...LOOK, corners: 'corners', pins: 'pins', stripes: 'positive', pegs: 'any' },
+				{ ...LOOK, corners: 'corners', pins: 'pins', stripes: 'count', pegs: 'colorOrNone' },
 				['corners'],
 			);
 			const frame = sheetFrame(o.corners);
@@ -1107,14 +1310,17 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					? carrier(sheetPegs(corners), o.pegs ?? '#b08a5a', { roughness: 0.8, metalness: 0 }, 1, o)
 					: undefined;
 			return add(
+				'sheet',
 				o,
 				{ near: shape(true), far: shape(false) },
 				[frame],
 				(to) => sheetFrame(to.corners as SheetOptions['corners']),
+				CORNERS,
 				{ frame: pegs },
 			);
 		},
 		bunting(o) {
+			guard('bunting');
 			checkOptions(
 				'bunting',
 				o,
@@ -1123,13 +1329,13 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					from: 'place',
 					to: 'place',
 					sag: 'number',
-					pennants: 'positive',
+					pennants: 'count',
 					drop: 'positive',
 				},
 				['from', 'to'],
 			);
 			const { run, rise, length, turn } = toward(o.from, o.to);
-			const pennants = Math.round(o.pennants ?? Math.max(1, length / 0.3));
+			const pennants = o.pennants ?? Math.max(1, Math.round(length / 0.3));
 			const own = stuff(o, { mass: 0.12, stiffness: 0.5, ripple: 0.12 });
 			const shape = cutBunting(
 				{
@@ -1143,18 +1349,21 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				own,
 			);
 			return add(
+				'bunting',
 				{ stripes: pennants, ...o },
 				{ near: shape, far: shape },
 				[placeAt(middle(o.from, o.to), turn)],
 				strung(run, rise),
+				LINE,
 			);
 		},
 		rope(o) {
+			guard('rope');
 			checkOptions(
 				'rope',
 				o,
 				{
-					color: 'any',
+					color: 'color',
 					roughness: 'share',
 					exposure: 'share',
 					swayDistance: 'positive',
@@ -1163,10 +1372,16 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					to: 'place',
 					sag: 'number',
 					radius: 'positive',
-					hang: 'any',
+					hang: 'object',
 				},
 				['from', 'to'],
 			);
+			if (o.hang)
+				checkOptions('rope hang', o.hang, { mesh: 'object', material: 'object', count: 'count' }, [
+					'mesh',
+					'material',
+					'count',
+				]);
 			const { run, rise, length, turn } = toward(o.from, o.to);
 			const own = { mass: 0.2, stiffness: 0.3, ripple: 0 };
 			const size = {
@@ -1177,10 +1392,12 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 				hangs: o.hang?.count ?? 0,
 			};
 			return add(
+				'rope',
 				{ color: '#6b5a40', through: 0, ...o },
 				{ near: cutRope(size, own, true), far: cutRope(size, own, false) },
 				[placeAt(middle(o.from, o.to), turn)],
 				strung(run, rise),
+				LINE,
 				{ hanging: o.hang },
 			);
 		},
@@ -1208,15 +1425,33 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					values: Float32Array.of(...at, normal[0] / l, normal[1] / l, normal[2] / l, 0),
 				};
 			};
-			checkOptions('collider', shape, { sphere: 'any', capsule: 'any', plane: 'any' }, []);
-			const own: Collider = { ...read(shape), index: -1, dead: false };
+			guard('collider');
+			const check = (call: string, s: ColliderShape) => {
+				const kinds = { sphere: 'object', capsule: 'object', plane: 'object' } as const;
+				checkOptions(call, s, kinds, []);
+				const named = Object.entries(s);
+				const [name, own] = named[0] ?? [];
+				if (named.length !== 1 || !name)
+					throw clothError(BAD_OPTION, `${call}() takes one of sphere, capsule and plane.`);
+				const parts = COLLIDERS[name as keyof typeof COLLIDERS];
+				checkOptions(`${call} ${name}`, own, parts, Object.keys(parts));
+			};
+			check('collider', shape);
+			const { kind, values } = read(shape);
+			const own: Collider = { kind, place: track(values), index: -1, dead: false };
 			colliders.push(own);
 			stale = true;
 			return {
 				move(to) {
 					if (own.dead) throw clothError(DESTROYED, 'this collider was destroyed. Make a new one.');
-					own.values.set(read(to).values);
-					if (own.index >= 0) record(L.MOVE_COLLIDER, own.index, own.values);
+					check('collider move', to);
+					const next = read(to);
+					if (next.kind !== kind)
+						throw clothError(
+							BAD_OPTION,
+							'collider move() keeps the kind of shape that it was made as.',
+						);
+					follow(own.place, next.values);
 				},
 				destroy() {
 					own.dead = true;
@@ -1234,18 +1469,30 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			if (!inFlight && (wanted > step || stale || Number.isNaN(step))) send();
 		},
 		destroy() {
-			stopped = true;
+			if (destroyed) return;
+			destroyed = stopped = true;
+			clothed.delete(scene);
 			host.destroy();
-			for (const g of groups) {
-				if (g.dead) continue;
-				g.dead = true;
-				g.far.destroy();
-				g.frame?.destroy();
-				for (const slot of g.slots) slot.batch.destroy();
-				for (const hung of g.hung) hung.destroy();
-			}
+			for (const g of groups) if (!g.dead) remove(g);
+			white.destroy();
+			weave.destroy();
 		},
 	};
+}
+
+/** The number that a far piece's row holds for no lean and no change of it. */
+const NO_LEAN = 2048 * 4096 + 2048;
+
+/** Takes the destroyed ones out of a list. */
+function keepLive(list: { dead: boolean }[]): void {
+	for (let k = list.length - 1; k >= 0; k--) if (list[k]?.dead) list.splice(k, 1);
+}
+
+/** The lean in a far piece's row at a share of the step, as the shader reads it. */
+function leanAt(packed: number, t: number): number {
+	const first = Math.floor(packed / 4096);
+	const change = (packed - first * 4096 - 2048) / 2047;
+	return (first - 2048) / 2047 + change * L.LEAN_SCALE * (t - 1.5);
 }
 
 /** The texels on a side of the weave's texture, and the threads that cross them. */

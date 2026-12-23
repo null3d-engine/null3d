@@ -94,6 +94,8 @@ fn block(case: &Case) -> Vec<f32> {
         (P_RADIUS, 0.8),
         (P_EDGE_ON, 0.15),
         (P_EXPOSURE, 1.0),
+        (P_MOST_AIR, 20.0),
+        (P_ROUNDS, 2.0),
     ] {
         b[p + at] = value;
     }
@@ -331,9 +333,9 @@ fn stays_out_of_a_sphere_that_moves_into_it() {
     let moves = b[H_MOVE_AT] as usize;
     for step in 30..60 {
         let z = -0.6 + 0.5 * (step - 29) as f32 / 30.0;
-        let to = [0.0, 2.4, z, 0.0, 0.0, 0.0];
-        b[moves..moves + 3].copy_from_slice(&[MOVE_COLLIDER, 0.0, (step + 1) as f32]);
-        b[moves + 3..moves + 9].copy_from_slice(&to);
+        let to = [0.0, 2.4, z, 0.0, 0.0, 0.0, 0.25];
+        b[moves..moves + 2].copy_from_slice(&[MOVE_COLLIDER, 0.0]);
+        b[moves + 2..moves + 9].copy_from_slice(&to);
         b[H_MOVES] = 1.0;
         run(&mut b, step, 1);
     }
@@ -391,8 +393,8 @@ fn a_moved_piece_takes_its_cloth_along() {
     for step in 30..90 {
         let x = 0.04 * (step - 29) as f32;
         let place = [x, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-        b[moves..moves + 3].copy_from_slice(&[MOVE_PIECE, 0.0, (step + 1) as f32]);
-        b[moves + 3..moves + MOVE].copy_from_slice(&place);
+        b[moves..moves + 2].copy_from_slice(&[MOVE_PIECE, 0.0]);
+        b[moves + 2..moves + MOVE].copy_from_slice(&place);
         b[H_MOVES] = 1.0;
         run(&mut b, step, 1);
         trail = trail.min(drawn(&b, HEM)[0]);

@@ -280,7 +280,7 @@ impl Grid {
             if folded {
                 self.touch.part(&mut self.at, &self.weight, gap);
             }
-            self.hold(&gives);
+            self.hold(&gives, shape[P_ROUNDS] as usize);
             for solid in solids.iter().flatten() {
                 let solid = solid.at(t, origin);
                 for row in 0..self.rows {
@@ -348,6 +348,7 @@ impl Grid {
         let push = splat(0.125 * AIR * h);
         let slow = splat(0.5 * AIR * h / shape[P_MASS]);
         let one = splat(1.0);
+        let most = splat(shape[P_MOST_AIR]);
         for row in 0..self.rows - 1 {
             for column in (0..self.columns - 1).step_by(4) {
                 let at = row * self.stride + column;
@@ -359,6 +360,9 @@ impl Grid {
                 let speed = times(sum(sum(p, q), sum(r, s)), splat(0.25));
                 let flow = less(load3(&self.air, at), speed);
                 let l = dots(flow, flow).sqrt();
+                // A stronger wind pushes no harder than the threads can hold in one small step.
+                let flow = times(flow, most / l.simd_max(most));
+                let l = l.simd_min(most);
                 let across = dots(flow, n) / area;
                 // Cloth that hangs spills the air as it leans. A flag lies along the air, where the
                 // push grows with the angle alone. Light cloth takes no more speed than the air has.
@@ -401,7 +405,7 @@ impl Grid {
     }
 
     /// Brings the links back to their lengths, once each, from the pins' row on.
-    fn hold(&mut self, gives: &[F4; 6]) {
+    fn hold(&mut self, gives: &[F4; 6], rounds: usize) {
         for row in 0..self.rows {
             let from = row * self.stride;
             for first in [0, 2] {
@@ -430,9 +434,6 @@ impl Grid {
                 }
             }
         }
-        // Cloth that hangs from one edge turns its threads far near its pins, and a second round
-        // settles them. Cloth that is held on two sides needs one.
-        let rounds = if self.pins.len() > self.columns { 1 } else { 2 };
         for _ in 0..rounds {
             for row in (0..self.rows).step_by(4) {
                 self.hold_rows(row, gives[0]);
