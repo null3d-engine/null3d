@@ -32,6 +32,13 @@ export const CLOUD = {
 	reach: 1500,
 	dome: 1600,
 } as const;
+/**
+ * The hidden floor of the cloud sea, in meters: how far it lies under the highest tops, and its
+ * radius. The sun's shafts add their light down to the solid surface behind a pixel. Without a floor
+ * that is far off over the open sea and near over a sunken wall, so the wall showed through the cloud
+ * as a darker shape. The radius reaches past the shafts' own distance.
+ */
+const FLOOR = { under: 5, radius: 260 } as const;
 /** The steady speed that the air lets a fall's water reach, in meters a second, as the water add-on's. */
 const FALL_TERMINAL = 15;
 /** The seconds in which the air takes hold of falling water: the steady speed over gravity. */
@@ -184,6 +191,11 @@ fn cloud_clock() -> f32 {
 }
 /// The radius of the disc round the cliff where the sea's tops stand; the towers rise past it.
 const NEAR: f32 = 180.0;
+/// How far a ray runs on past a wall that lies deep in the cloud, in meters.
+const THROUGH: f32 = 60.0;
+/// How far under the highest tops a surface counts as the sea's hidden floor: a little over the floor
+/// itself, so a rounded depth still does.
+const FLOOR_UNDER: f32 = 4.8;
 /// The radius inside which mist can drift at the walls' foot: past the widest rim and the mist's reach.
 const MISTY: f32 = 46.0;
 
@@ -324,7 +336,10 @@ fn unlit(input: SurfaceInput) -> vec4f {
     // ray runs to its reach.
     let uv = input.fragCoord.xy / frame.resolution;
     let forward = max(-(camera.view * vec4f(dir, 0.0)).z, 1e-3);
-    let behind = sceneDistance(uv);
+    // The sea's hidden floor counts as open air, so the cloud runs on through it.
+    let solid = sceneDistance(uv);
+    let open = eye.y + dir.y * solid / forward < material.top - FLOOR_UNDER;
+    let behind = select(solid, 0.0, open);
     let end = select(material.reach, min(behind / forward, material.reach), behind > 0.0);
     // The ray ends at the scene's surface by its depth averaged over a small ring of pixels round
     // this one. Where one crag stands in front of another, the cloud before them then thickens
@@ -342,8 +357,20 @@ fn unlit(input: SurfaceInput) -> vec4f {
         sum += select(0.0, e, close);
         count += select(0.0, 1.0, close);
     }
-    let limit = select(end, sum / count, behind > 0.0);
     let limitHit = behind > 0.0;
+    // Where a wall sinks into the cloud, the ray runs on through the rock, the farther the deeper the
+    // rock lies. It then meets the same tops as the rays beside the wall, so the wall is lost in the
+    // sea and its outline leaves no cut shape there. A side wall fades from some meters over the tops.
+    // The front wall and the rock behind a fall stay dark down to the cloud's own level.
+    var past = 0.0;
+    if limitHit && end < NEAR * 3.0 {
+        let at = eye + dir * end;
+        let side = 1.0 - smoothstep(0.85, 1.0, wall_at(at.xz).w);
+        let early = side * (1.0 - near_falls(at.xz, vec2f(1.0), 8.0, 20.0));
+        let gone = mix(material.top - 5.0, material.top - 2.0, early);
+        past = THROUGH * (1.0 - smoothstep(gone, gone + mix(5.0, 7.0, early), at.y));
+    }
+    let limit = select(end, sum / count + past, limitHit);
     // Where the ray can first meet cloud: under the heaps' highest tops inside the disc round the
     // cliff, and under the towers' highest tops past it.
     let low = material.top + material.heap + 1.0;
@@ -410,7 +437,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
         var here = cloud_at(p, lod);
         // The billows thin over their last meters before the rock; the mist only over its last
         // meter, so it runs on up to the rock and veils it.
-        let touch = vec2f(contact, select(1.0, smoothstep(0.0, 1.0, limit - t), limitHit));
+        // No mist fills the rock that the ray runs through.
+        let rocky = select(0.0, smoothstep(end, end + 2.0, t), past > 0.0);
+        let touch = vec2f(contact, select(1.0, smoothstep(0.0, 1.0, limit - t), limitHit) * (1.0 - rocky));
         var parts = density_of(p, here, t) * touch;
         let mistEntry = probe(32768u) && wasClear && parts.x + parts.y > 0.002 && t > last;
         if mistEntry {
@@ -621,6 +650,55 @@ fn unlit(input: SurfaceInput) -> vec4f {
         return vec4f(0.0);
     }
     return vec4f(color / alpha, alpha);
+}
+`;
+
+/**
+ * The sea's hidden floor, in the cloud's own middle tone. The cloud covers it, and an edge pixel
+ * that takes a part of it shows cloud there.
+ */
+const floorWgsl = /* wgsl */ `
+struct Uniforms {
+    air: vec3f,
+    sun: vec3f,
+    tint: vec3f,
+}
+
+// light {
+/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
+/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
+/// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
+/// white light of the day leaves it lilac.
+fn cloud_air() -> vec3f {
+    let weights = vec3f(0.2126, 0.7152, 0.0722);
+    let grey = dot(material.air, weights);
+    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
+    let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
+    let hue = material.sun / max(peak, 1e-4);
+    // No main light, as in the studio, leaves the tone as it is.
+    let colored = (1.0 - min(min(hue.r, hue.g), hue.b)) * smoothstep(0.0, 0.05, peak);
+    return base * mix(vec3f(1.0), hue / max(dot(hue, weights), 1e-3), 0.3 * colored);
+}
+
+/// The cloud's color, from the lilac grey of a billow's shaded hollow at form 0 to its sky-lit top
+/// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
+/// the tops and leaves the hollows lilac.
+fn cloud_color(form: f32, lit: f32) -> vec3f {
+    let shade = mix(0.75, 2.5, form * form);
+    let warm = material.sun * material.tint * 0.3 * lit;
+    return cloud_air() * shade + warm;
+}
+
+/// The air between the camera and a point: the cloud keeps its light and shade over the first few
+/// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
+fn aerial(color: vec3f, distance: f32) -> vec3f {
+    let far = distance / 700.0;
+    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
+}
+// } light
+
+fn unlit(input: SurfaceInput) -> vec4f {
+    return vec4f(aerial(cloud_color(0.6, 0.0), length(input.relativePosition)), 1.0);
 }
 `;
 
@@ -973,6 +1051,16 @@ export async function createClouds(
 				receiveShadows: false,
 			})
 			.setRenderOrder(-19);
+	const seabed = materials.shader({ wgsl: floorWgsl, fog: false, uniforms: { air, sun, tint } });
+	const floor = scene.createMesh({
+		mesh: geometry.circle({ radius: FLOOR.radius, segments: 48 }),
+		material: seabed,
+		position: [0, CLOUD.top - FLOOR.under, 0],
+		layers: EFFECT_LAYER,
+		castShadows: false,
+		receiveShadows: false,
+	});
+	floor.setRotation(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
 	const dome = materials.shader({
 		wgsl: domeWgsl,
 		fog: false,
@@ -1003,11 +1091,14 @@ export async function createClouds(
 				material.setUniform('toward', toward);
 				material.setUniform('sun', sun);
 			}
+			seabed.setUniform('air', air);
+			seabed.setUniform('sun', sun);
 		},
 		setEvening(share) {
 			for (let c = 0; c < 3; c++)
 				tint[c] = math.lerp(TINT[c] as number, EVENING_TINT[c] as number, share);
 			cloud.setUniform('tint', tint);
+			seabed.setUniform('tint', tint);
 			dome.setUniform('tint', tint);
 			dome.setUniform('evening', share);
 		},

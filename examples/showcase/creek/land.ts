@@ -758,7 +758,7 @@ function rakeMap(textures: SketchContext['textures']) {
 const groundWgsl = /* wgsl */ `
 #import null3d::noise::{fbm3, value2, value3}
 
-struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32 }
+struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32, bedLight: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -842,42 +842,62 @@ fn surface(input: SurfaceInput) -> Surface {
     let fine = value3(p * 2.7) - 0.5;
     let patches = fbm3(p * vec3f(0.55, 0.2, 0.55), 3);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
-    let bed = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
-    let stony = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - bed);
-    let bare = smoothstep(0.1, 0.42, patches + 0.5 * fine) * (1.0 - bed) * (1.0 - stony);
-    let grown = max(1.0 - bed - stony - bare, 0.0);
+    let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
+    let open = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - shore);
+    let thin = smoothstep(0.1, 0.42, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
+    // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
+    // hollows between them.
+    let drift = value3(p * vec3f(1.2, 0.4, 1.2) + 11.0) + 0.45 * fine;
+    let creep = open * smoothstep(0.5, 0.6, drift);
+    let earth = open * smoothstep(0.46, 0.36, drift);
+    // Small stones lie in patches on the rock that stays bare.
+    let pebbled = (open - creep - earth) * smoothstep(0.5, 0.62, value3(p * 1.9 + 5.0));
+    let bed = shore + pebbled;
+    let stony = open - creep - earth - pebbled;
+    let bare = thin + earth;
+    let grown = max(1.0 - shore - open - thin, 0.0) + creep;
+
+    // The scans lie on the ground from above, and on a steep bank from the side it faces, so none
+    // stretches down the slope. The noise frays the border between the two.
+    let steep = n.y + 0.25 * fine < 0.62;
+    let sideways = abs(n.x) > abs(n.z);
+    let bankX = dpdx(p);
+    let bankY = dpdy(p);
+    let laidOn = select(p.xz, select(p.xy, p.zy, sideways), steep);
+    let alongX = select(dx, select(bankX.xy, bankX.zy, sideways), steep);
+    let alongY = select(dy, select(bankY.xy, bankY.zy, sideways), steep);
 
     var weights = vec4f(0.0);
     var moss = vec4f(0.0);
     var mossDetail = vec4f(0.5, 0.5, 1.0, 1.0);
     if (grown > 0.02) {
         let k = 1.0 / MOSS_TILE;
-        moss = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, MOSS, dx * k, dy * k);
-        mossDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, MOSS, dx * k, dy * k);
+        moss = textureSampleGrad(scanColor, scanColorSampler, laidOn * k, MOSS, alongX * k, alongY * k);
+        mossDetail = textureSampleGrad(scanDetail, scanDetailSampler, laidOn * k, MOSS, alongX * k, alongY * k);
         weights.x = grown * (0.35 + moss.a);
     }
     var soil = vec4f(0.0);
     var soilDetail = vec4f(0.5, 0.5, 1.0, 1.0);
     if (bare > 0.02) {
         let k = 1.0 / SOIL_TILE;
-        soil = textureSampleGrad(scanColor, scanColorSampler, p.zx * k, SOIL, dx.yx * k, dy.yx * k);
-        soilDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.zx * k, SOIL, dx.yx * k, dy.yx * k);
+        soil = textureSampleGrad(scanColor, scanColorSampler, laidOn.yx * k, SOIL, alongX.yx * k, alongY.yx * k);
+        soilDetail = textureSampleGrad(scanDetail, scanDetailSampler, laidOn.yx * k, SOIL, alongX.yx * k, alongY.yx * k);
         weights.y = bare * (0.5 + soil.a);
     }
     var rock = vec4f(0.0);
     var rockDetail = vec4f(0.5, 0.5, 1.0, 1.0);
     if (stony > 0.02) {
         let k = 1.0 / ROCK_TILE;
-        rock = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, ROCK, dx * k, dy * k);
-        rockDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, ROCK, dx * k, dy * k);
+        rock = textureSampleGrad(scanColor, scanColorSampler, laidOn * k, ROCK, alongX * k, alongY * k);
+        rockDetail = textureSampleGrad(scanDetail, scanDetailSampler, laidOn * k, ROCK, alongX * k, alongY * k);
         weights.z = stony * (0.25 + rock.a);
     }
     var gravel = vec4f(0.0);
     var gravelDetail = vec4f(0.5, 0.5, 1.0, 1.0);
     if (bed > 0.02) {
         let k = 1.0 / GRAVEL_TILE;
-        gravel = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, GRAVEL, dx * k, dy * k);
-        gravelDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, GRAVEL, dx * k, dy * k);
+        gravel = textureSampleGrad(scanColor, scanColorSampler, laidOn * k, GRAVEL, alongX * k, alongY * k);
+        gravelDetail = textureSampleGrad(scanDetail, scanDetailSampler, laidOn * k, GRAVEL, alongX * k, alongY * k);
         weights.w = bed * (0.45 + gravel.a);
     }
     // The covers that stand highest win, over a narrow band.
@@ -894,12 +914,17 @@ fn surface(input: SurfaceInput) -> Surface {
     // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
     let olive = mix(tone, vec3f(0.1, 0.092, 0.024), smoothstep(0.3, 0.6, hue));
     let groove = 1.0 - 0.2 * seen * (0.5 - 0.5 * wave);
-    let laid = mix(tone, material.gravel * groove, raked);
+    // The open rock is weathered: warmer and darker than its tone, with stains that vary over meters.
+    let weathered = dot(tone, vec3f(0.3, 0.6, 0.1)) * vec3f(0.62, 0.47, 0.32);
+    let stone = mix(tone * 0.5, weathered, 0.55 + 0.45 * smoothstep(0.35, 0.7, value3(p * 0.8 + 3.0)));
+    let laid = mix(mix(stone, tone, shore), material.gravel * groove, raked);
     s.baseColor = weights.x * olive * muted
         + weights.y * SOIL_TONE * soil.rgb / SOIL_MEAN
-        + weights.z * tone * rock.rgb / ROCK_MEAN
+        + weights.z * stone * rock.rgb / ROCK_MEAN * mix(0.4, 1.0, smoothstep(0.25, 0.75, rock.a))
         + weights.w * laid * mix(vec3f(1.0), gravel.rgb / GRAVEL_MEAN, 0.7);
     s.baseColor *= 0.8 + 0.4 * value3(p * 0.45);
+    // The open ground holds the damp under its litter, so it lies darker than the lawns, in patches.
+    s.baseColor *= mix(vec3f(1.0), vec3f(0.6, 0.52, 0.44) * (0.7 + 0.7 * value3(p * 1.4 + 21.0)), open);
 
     let d = weights.x * vec4f((mossDetail.xy - 0.5) * 1.6 + 0.5, mossDetail.z, 0.5 + 0.5 * mossDetail.w) + weights.y * vec4f(soilDetail.yx, soilDetail.zw)
         + weights.z * rockDetail + weights.w * gravelDetail;
@@ -921,8 +946,11 @@ fn surface(input: SurfaceInput) -> Surface {
         s.baseColor *= 1.0 + material.ripples * reach * (2.6 * net - 0.35);
     }
     // Seen through water the bed is darker, and it has next to no shine of its own.
-    s.baseColor *= mix(1.0, 0.68, smoothstep(0.0, 0.25, sunk));
-    s.roughness = mix(mix(d.z, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
+    s.baseColor *= mix(1.0, 0.68 * material.bedLight, smoothstep(0.0, 0.25, sunk));
+    // The ground is dry litter, moss and weathered rock, so a sun ahead lays no shine on it. Only the
+    // band at the water's edge stays wet.
+    let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
+    s.roughness = mix(mix(dry, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
     return s;
 }
@@ -932,8 +960,11 @@ fn surface(input: SurfaceInput) -> Surface {
 export interface Land {
 	/** The rim's vertices, x, y and z, in order up the bearings: where the walls hang from. */
 	readonly rim: Float32Array;
-	/** Sets how strongly the sun, through the water's ripples, lights the bed, from 0. */
-	setRipples(share: number): void;
+	/**
+	 * Sets the light on the bed under the water: how strongly the sun, through the water's ripples,
+	 * draws its moving net there, from 0, and how much of the scene's light the bed takes, as a factor.
+	 */
+	setBed(ripples: number, light: number): void;
 }
 
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
@@ -972,6 +1003,7 @@ export function createLand(
 			box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
 			water: WATER,
 			ripples: 0,
+			bedLight: 1,
 		},
 		textures: {
 			scanColor: scans.color,
@@ -985,13 +1017,15 @@ export function createLand(
 		receiveShadows: true,
 		castShadows: true,
 	});
-	let shown = 0;
+	// The bed's light, kept and written in place, so a change of hour allocates nothing.
+	const bed = { ripples: 0, bedLight: 1 };
 	return {
 		rim,
-		setRipples(share) {
-			if (share === shown) return;
-			shown = share;
-			material.set({ ripples: share });
+		setBed(ripples, light) {
+			if (ripples === bed.ripples && light === bed.bedLight) return;
+			bed.ripples = ripples;
+			bed.bedLight = light;
+			material.set(bed);
 		},
 	};
 }

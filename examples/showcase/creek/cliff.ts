@@ -9,7 +9,7 @@
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
-import { FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
+import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans } from './surfaces';
 
@@ -29,6 +29,8 @@ const CRACK_SPAN = 0.2;
 const BUTTRESS = { share: 0.26, out: [0.8, 1.7] as const } as const;
 /** The shortest and tallest block that a pillar steps by, in meters. */
 const BLOCK = [0.8, 2.8] as const;
+/** How far a block's foot wanders up and down across its pillar, in meters. */
+const BLOCK_WAVE = 1.8;
 /** How far a block stands out from or back into its pillar, and how far its face tilts across it. */
 const STEP = 1.2;
 const TILT = 0.55;
@@ -177,12 +179,17 @@ export function relief(
 	const t = (at - pillar.start) / pillar.width;
 	// A narrow notch at each side of the pillar: black cracks between angular faces.
 	const crack = smoothstep(Math.abs(t * 2 - 1), 1 - CRACK_SPAN, 1);
+	// The blocks end along uneven lines, so no foot cuts the cliff's outline off level.
+	const level = Math.max(
+		0,
+		depth + BLOCK_WAVE * aroundNoise(along, length, 0.7, depth * 0.1 + 29, 3),
+	);
 	let index = 0;
-	while (index < pillar.blocks.length - 1 && (pillar.blocks[index] as Block).foot < depth) index++;
+	while (index < pillar.blocks.length - 1 && (pillar.blocks[index] as Block).foot < level) index++;
 	const block = pillar.blocks[index] as Block;
 	const above = index === 0 ? undefined : (pillar.blocks[index - 1] as Block);
 	// A block's foot steps sharply into the next one, which leaves a ledge or an overhang there.
-	const into = smoothstep(depth - (above?.foot ?? 0), 0, 0.3);
+	const into = smoothstep(level - (above?.foot ?? 0), 0, 0.3);
 	// Each pillar breaks into a few flat vertical facets, each of its own depth, so the face shows
 	// sharp ridges instead of one rounded flute.
 	const slice = Math.min(3, Math.floor(t * 4));
@@ -476,6 +483,7 @@ const WALL_SURFACE = {
 	cracks: 0.5,
 	ledges: 1,
 	seeps: 0.8,
+	damp: { share: 1, from: -1.5, to: CLOUD_TOP + 1 },
 } as const;
 
 /** Makes the cliff's walls under the land's rim. */
