@@ -1630,6 +1630,11 @@ export interface LoadTextureOptions extends TextureOptions {
 	premultipliedAlpha?: boolean;
 }
 
+export interface LocalExposureSettings {
+	highlights?: number;
+	shadows?: number;
+}
+
 export interface LookAtOptions {
 	forward?: Vec3Like;
 	joints: readonly string[] | string;
@@ -2249,6 +2254,7 @@ export interface PostSettings {
 	ev100?: false | number;
 	exposure?: number;
 	grading?: GradingSettings | false;
+	localExposure?: LocalExposureSettings | false;
 	lut?: Lut | false;
 	lutIntensity?: number;
 	motionBlur?: MotionBlurSettings | false;
@@ -4541,6 +4547,7 @@ declare const SHADER_FEATURES: readonly [
 	"hash",
 	"instance_index",
 	"lines",
+	"local_exposure",
 	"lod_fade",
 	"moment",
 	"morph",

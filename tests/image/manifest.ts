@@ -425,6 +425,51 @@ function exposureTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the local exposure tests: a dark room that opens onto a bright street. */
+const LOCAL_EXPOSURE_SKETCH = 'tests/pages/sketches/local-exposure-sketch.ts';
+
+/**
+ * Local exposure on every tier: with its default shares and with strong ones, after automatic
+ * exposure, with bloom, after a custom effect, after depth of field, in a picture taller than it is
+ * wide, over two views, and at half the render scale, where the scene draws a corner of its target.
+ * Shares of 1 draw the picture without it. A device with no HDR target draws none: the page's switch
+ * that turns HDR off stands in for one.
+ */
+function localExposureTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `local-exposure-${name}`,
+		sketch: `${LOCAL_EXPOSURE_SKETCH}${query}`,
+		hold: 0,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('on', '?local'),
+		test('strong', '?local&shadows=0.4&highlights=0.5'),
+		{
+			...test('whole-shares', '?local&shadows=1&highlights=1'),
+			tiers: ['webgpu', 'webgl2'],
+			reference: 'local-exposure-off',
+		},
+		test('auto', '?local&auto'),
+		test('bloom', '?local&bloom'),
+		test('effect', '?local&effect'),
+		test('dof', '?local&dof'),
+		test('inset', '?local&inset'),
+		{ ...test('tall', '?local'), size: [DOF_SIZE[1], DOF_SIZE[0]] },
+		test('scale-50', '?local&scale=0.5'),
+		{
+			...test('8-bit', '?local'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'local-exposure-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
 /** The sketch of the custom effects' tests. */
 const EFFECTS_SKETCH = 'tests/pages/sketches/effects-sketch.ts';
 
@@ -1950,6 +1995,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	...dofTests(),
 	...motionBlurTests(),
 	...exposureTests(),
+	...localExposureTests(),
 	...fogVolumeTests(),
 	...effectsTests(),
 	...lensKitTests(),

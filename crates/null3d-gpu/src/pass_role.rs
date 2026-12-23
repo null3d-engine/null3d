@@ -145,6 +145,8 @@ pub enum PassRole {
     Clouds = 63,
     /// A step of motion blur.
     MotionBlur = 64,
+    /// A step of local exposure.
+    LocalExposure = 65,
 }
 
 impl PassRole {
@@ -221,6 +223,7 @@ impl PassRole {
             Self::SingleComposite => "one-sample composite",
             Self::Clouds => "clouds",
             Self::MotionBlur => "motion blur",
+            Self::LocalExposure => "local exposure",
         }
     }
 
@@ -251,7 +254,8 @@ impl PassRole {
             | Self::Sky
             | Self::Bounce
             | Self::Clouds
-            | Self::MotionBlur => Place::Always,
+            | Self::MotionBlur
+            | Self::LocalExposure => Place::Always,
             _ => Place::Never,
         }
     }
@@ -323,6 +327,7 @@ impl PassRole {
         Self::SingleComposite,
         Self::Clouds,
         Self::MotionBlur,
+        Self::LocalExposure,
     ];
 }
 
