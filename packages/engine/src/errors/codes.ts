@@ -427,7 +427,7 @@ const DOCS = {
 		cause:
 			'A file of the engine core did not download whole, or a file that a call loads the first time it runs. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off.',
 		example:
-			'E1406: the threaded engine core did not download from /assets/null3d_bg-3f9c1a2b.wasm: HTTP 404.',
+			'E1406: the threaded engine core did not download from /assets/null3d_bg-webgpu-3f9c1a2b.wasm: HTTP 404.',
 		details:
 			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a baked light file | its reader |\n| a light map load that checks its payloads | the light map checks |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |\n| `scene.lightingReport()`, or the lighting check where it runs | the lighting rules |',
 		detailsSummary: 'the files that load on first use',
@@ -669,6 +669,14 @@ const DOCS = {
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],
+	},
+	E1449: {
+		title: 'Left-out lighting used',
+		cause:
+			"The sketch uses a kind of lighting that `createEngine()`'s `leaveOut` option names, so the materials' shaders hold no code for it. The message names the call and the kind. Only development builds throw this error. Other builds draw the scene without that lighting.",
+		example:
+			"E1449: scene.setEnvironment() needs the lighting 'environment', which createEngine()'s leaveOut names.",
+		see: ['api/engine', 'guides/start-time'],
 	},
 	E1501: {
 		title: 'Render space full',

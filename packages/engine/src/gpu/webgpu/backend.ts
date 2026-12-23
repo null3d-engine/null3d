@@ -9,7 +9,9 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
+import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, NEW_WGSL_REFUSED, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
@@ -311,6 +313,16 @@ export class WebGPUBackend {
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
 	 */
 	private readonly parkedCompute: Uint32Array[] = [];
+	/**
+	 * While true, a pipeline that a list asks for in the background waits instead of starting to
+	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
+	 * A browser that builds pipelines one after another on its GPU thread, as Safari does, would
+	 * otherwise build a later frame's before it shows the first one.
+	 */
+	holdBuilds = false;
+	/** In development builds, how long each shader's render pipelines took to build. */
+	private readonly buildTimes = newBuildTimes();
+	private readonly buildVersions = newBuildVersions();
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
@@ -446,6 +458,7 @@ export class WebGPUBackend {
 		shaders: DeviceShaders,
 		private readonly routes = new UploadRoutes(),
 		images?: ImageTable,
+		leaveOut?: readonly LeftOutPart[],
 	) {
 		this.lossState = new DeviceLossState(device);
 		this.canvasFormat = canvasFormat;
@@ -453,7 +466,7 @@ export class WebGPUBackend {
 		this.sunJoin = new SunJoin('wgsl', this.images.preloads, () =>
 			Promise.all([import('../sun-joiner'), import('../../generated/shaders-sun-join-wgsl')]),
 		);
-		this.pipelines = new Pipelines(device, shaders, this.sunJoin);
+		this.pipelines = new Pipelines(device, shaders, this.sunJoin, leaveOut);
 		this.pipelines.prebuildMipmaps((error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);
@@ -1230,10 +1243,24 @@ export class WebGPUBackend {
 	 */
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
-		if (this.sunJoin.arrived()) this.swapHardEdged();
-		if (this.parked.length > 0 || this.parkedCompute.length > 0) this.unpark();
+		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
+		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
+			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
 		return this.builds > 0;
+	}
+
+	/** In development builds, the shaders whose pipelines took longest, with their times. */
+	slowestBuilds(): string[] | undefined {
+		return this.buildTimes?.slowest(
+			(template) =>
+				this.images.shaders.get(template)?.label ?? this.pipelines.describe(template, 0),
+		);
+	}
+
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings(): string[] | undefined {
+		return this.buildVersions?.warnings((template) => this.pipelines.describe(template, 0));
 	}
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
@@ -1510,10 +1537,11 @@ export class WebGPUBackend {
 		const device = this.device;
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
+		const held = background && this.holdBuilds;
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 			let descriptor: GPUComputePipelineDescriptor;
 			try {
-				if (!this.computeReady(template, permutation)) {
+				if (held || !this.computeReady(template, permutation)) {
 					// Its dispatches do nothing until its shader file arrives and the pipeline builds.
 					this.computePipelines[id] = null;
 					this.builds++;
@@ -1562,9 +1590,10 @@ export class WebGPUBackend {
 			);
 			return;
 		}
+		if (DEV) this.buildVersions?.note(words, a);
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
 		try {
-			if (!this.templateReady(template, permutation)) {
+			if (held || !this.templateReady(template, permutation)) {
 				// Its draws draw nothing until the shader arrives and the pipeline builds.
 				this.renderPipelines[id] = null;
 				this.builds++;
@@ -1614,6 +1643,7 @@ export class WebGPUBackend {
 				this.pipelines.release(descriptor);
 				this.running--;
 				if (joined) this.joins.built(template, performance.now() - start);
+				if (DEV) this.buildTimes?.note(template, performance.now() - start);
 				this.built(this.renderPipelines, id, pipeline);
 			},
 			(error: unknown) => {

@@ -79,7 +79,7 @@ export async function startCorePage(
 	jobWorkers: number,
 	progress: (text: string) => void,
 ): Promise<CorePage> {
-	const { module, memory } = await loadCore('threaded');
+	const { module, memory } = await loadCore('threaded', 'webgl2');
 	if (!memory)
 		throw new Error('the page is not cross-origin isolated, so it has no threaded build');
 	const { glue: core } = await startCore('threaded', module, memory);

@@ -172,11 +172,13 @@ export function createPlants(
 	models: PlantModels,
 ): Plants {
 	const sway = createSway(ctx, { wind });
-	/** One batch of a part over the spots that stand it. */
+	/**
+	 * One batch of a part over the spots that stand it. Its copies stay white, but they hold a color
+	 * as the tinted batches' do, so both draw with one build of the plants' shader.
+	 */
 	const stand = (part: Part, spots: readonly Spot[], material: Material, shadows = true) => {
 		if (spots.length === 0) return;
-		const batch = standPart(ctx, part, spots, material, shadows);
-		batch.markDirty();
+		standPart(ctx, part, spots, material, shadows, true);
 	};
 	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
 	const tinted = (

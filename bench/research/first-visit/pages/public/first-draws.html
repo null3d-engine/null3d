@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ready</title>
+<body>
+<script type="module">
+// Times the step that a browser leaves for the first draw with each WebGL2 program. It compiles the
+// scene's lit programs, then draws once with each, in two orders: every draw after the last compile,
+// as a frame that waits for its programs does, and each draw as soon as its own program is done.
+// Each program of each round holds a constant of its own, so no cache can answer for it. The first
+// round of a new browser session can cost more than the later ones, so `?first=early`, `late` or
+// `timed` picks its order; `timed` draws last and waits for each draw.
+const gl = document.createElement('canvas').getContext('webgl2');
+const parallel = gl.getExtension('KHR_parallel_shader_compile');
+for (const name of ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'WEBGL_multi_draw']) gl.getExtension(name);
+const programs = await (await fetch('programs.json')).json();
+const lit = programs.filter(([, f]) => f.length > 60000).slice(0, 12);
+const AT_ONCE = 6;
+let serial = Math.floor(Math.random() * 1e6);
+/** The program with a constant of its own that the compiler cannot drop. */
+const unique = ([v, f]) => {
+	serial++;
+	const at = v.lastIndexOf('}');
+	return [`${v.slice(0, at)}    gl_Position.x += gl_Position.w * ${(serial * 1e-12).toExponential(8)};\n}\n`, f.replace(/\n}\s*$/, `\n    if (gl_FragCoord.x < -${serial}.5) discard;\n}\n`)];
+};
+const start = ([v, f]) => {
+	const program = gl.createProgram();
+	for (const [type, text] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
+		const shader = gl.createShader(type);
+		gl.shaderSource(shader, text);
+		gl.compileShader(shader);
+		gl.attachShader(program, shader);
+	}
+	gl.linkProgram(program);
+	return program;
+};
+const blocks = gl.createBuffer();
+gl.bindBuffer(gl.UNIFORM_BUFFER, blocks);
+gl.bufferData(gl.UNIFORM_BUFFER, gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE), gl.STATIC_DRAW);
+for (let k = 0; k < gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS); k++) gl.bindBufferBase(gl.UNIFORM_BUFFER, k, blocks);
+const texture = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, texture);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 16, 16);
+gl.bindTexture(gl.TEXTURE_2D, null);
+const frame = gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+gl.viewport(0, 0, 16, 16);
+const SAMPLERS = new Set([gl.SAMPLER_2D, gl.SAMPLER_3D, gl.SAMPLER_CUBE, gl.SAMPLER_2D_SHADOW, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_ARRAY_SHADOW, gl.SAMPLER_CUBE_SHADOW, gl.INT_SAMPLER_2D, gl.INT_SAMPLER_2D_ARRAY, gl.UNSIGNED_INT_SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D_ARRAY]);
+/** Draws one triangle with a linked program, with a texture unit for each sampler. */
+const draw = (program) => {
+	gl.useProgram(program);
+	let unit = 0;
+	for (let k = 0; k < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); k++) {
+		const u = gl.getActiveUniform(program, k);
+		if (SAMPLERS.has(u.type)) gl.uniform1i(gl.getUniformLocation(program, u.name), unit++);
+	}
+	for (let k = 0; k < gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES); k++) {
+		const a = gl.getActiveAttrib(program, k);
+		const at = gl.getAttribLocation(program, a.name);
+		if (at < 0) continue;
+		if ([gl.UNSIGNED_INT, gl.UNSIGNED_INT_VEC2, gl.UNSIGNED_INT_VEC3, gl.UNSIGNED_INT_VEC4].includes(a.type)) gl.vertexAttribI4ui(at, 0, 0, 0, 0);
+		else if ([gl.INT, gl.INT_VEC2, gl.INT_VEC3, gl.INT_VEC4].includes(a.type)) gl.vertexAttribI4i(at, 0, 0, 0, 0);
+		else gl.vertexAttrib4f(at, 0, 0, 0, 0);
+	}
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+};
+const tick = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const pixel = new Uint8Array(4);
+const drawn = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+async function run(order) {
+	const drawEarly = order === 'early';
+	const waiting = lit.map(unique);
+	const running = [];
+	const done = [];
+	let longest = 0;
+	const from = performance.now();
+	while (waiting.length > 0 || running.length > 0) {
+		while (running.length < AT_ONCE && waiting.length > 0) running.push(start(waiting.shift()));
+		await tick();
+		for (let k = running.length - 1; k >= 0; k--) {
+			const at = performance.now();
+			const ready = gl.getProgramParameter(running[k], parallel ? parallel.COMPLETION_STATUS_KHR : gl.LINK_STATUS);
+			longest = Math.max(longest, performance.now() - at);
+			if (!ready) continue;
+			const [program] = running.splice(k, 1);
+			if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+			done.push(program);
+			if (drawEarly) draw(program);
+		}
+	}
+	const compiled = performance.now() - from;
+	const each = [];
+	for (const program of done) {
+		const at = performance.now();
+		draw(program);
+		if (order === 'timed') drawn();
+		each.push(Math.round(performance.now() - at));
+	}
+	drawn();
+	const total = performance.now() - from;
+	const error = gl.getError();
+	for (const program of done) gl.deleteProgram(program);
+	return { order, each, programs: done.length, compiled: Math.round(compiled), draws: Math.round(total - compiled), total: Math.round(total), longestQuestion: Math.round(longest), error };
+}
+const rows = [];
+try {
+	const first = new URLSearchParams(location.search).get('first') ?? 'late';
+	for (const order of [first, 'early', 'late', 'timed']) {
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		rows.push(await run(order));
+	}
+	window.__firstVisit = { result: { rows } };
+} catch (error) {
+	window.__firstVisit = { result: { rows, error: String(error) } };
+}
+document.body.textContent = 'done';
+</script>

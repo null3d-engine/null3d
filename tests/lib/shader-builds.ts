@@ -5,7 +5,7 @@
 // so a check reads the WGSL modules alone and holds a fraction of the whole set.
 // `shader-builds.test.ts` checks that each module of builds names its target ([Test
 // memory](../../.dev/tests.md)).
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	SHADERS,
@@ -52,4 +52,15 @@ export async function everyWgslShader(): Promise<Record<string, ShaderVariants>>
 			if (builds.length > 0) every[name] = { ...every[name], ...Object.fromEntries(builds) };
 		}
 	return every;
+}
+
+/**
+ * The text of each generated module that holds WGSL, one at a time: the main module, the modules of
+ * the WGSL target, and the paragraphs that they share. A check that looks for functions reads them
+ * here, since each whole shader text that it builds stays in memory with its module.
+ */
+export function* wgslModuleTexts(): Generator<string> {
+	for (const name of readdirSync(MODULE_DIR).sort())
+		if (name === 'shaders.ts' || isWgslModule(name) || /^shader-paragraphs-wgsl.*\.js$/.test(name))
+			yield readFileSync(join(MODULE_DIR, name), 'utf8');
 }

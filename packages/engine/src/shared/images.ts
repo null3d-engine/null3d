@@ -116,6 +116,8 @@ export interface CustomShader {
 	 * from its effects' pieces, at its first pipeline.
 	 */
 	readonly variants: ShaderVariants;
+	/** On the dev server, where the project wrote the WGSL, as its hot update key gives it. */
+	readonly label?: string;
 	readonly locations: readonly number[];
 	/**
 	 * True for a draw shader, whose vertex stage makes every vertex and every copy from its

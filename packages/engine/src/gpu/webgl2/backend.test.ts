@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
-import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import {
+	type DeviceShaders,
+	type FirstUseShaders,
+	loadGlslShaders,
+	type ShaderVariants,
+} from '../../generated/shaders';
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
@@ -12,6 +17,7 @@ import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
+import { COMPILES_AT_ONCE } from './programs';
 
 /**
  * A WebGL2 context that lists the calls made on it, with their arguments in `log`. Its constants
@@ -606,6 +612,74 @@ describe('WebGL2Backend', () => {
 			G.OP_CREATE_RENDER_PIPELINE,
 			...operands,
 		]);
+	});
+
+	it("drops the stored list's programs that no pipeline took and that wait at the first frame", async () => {
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl, calls } = fakeContext(false, (name, args) =>
+			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+				? parallel
+				: name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR
+					? false
+					: undefined,
+		);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const waiting = 3;
+		const list = Array.from({ length: COMPILES_AT_ONCE + waiting }, (_, k) => {
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+			const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
+			return [G.OP_CREATE_RENDER_PIPELINE, G.TEMPLATE_CUSTOM_FIRST + k, 0, ...target];
+		});
+		const count = (call: string) => calls.filter((name) => name === call).length;
+		const [links, deletes] = [count('linkProgram'), count('deleteProgram')];
+		backend.buildEarly(Uint32Array.from(list.flat()));
+		expect(count('linkProgram')).toBe(links + COMPILES_AT_ONCE);
+		backend.takeListing();
+		expect(count('deleteProgram')).toBe(deletes + waiting);
+		backend.destroy();
+	});
+
+	it('compiles a preloaded shader of the scene’s objects only when it has few builds, and every build of a pass', async () => {
+		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
+		const builds = (name: string, count: number): ShaderVariants =>
+			Object.fromEntries(
+				Array.from({ length: count }, (_, permutation) => [
+					`build${permutation}`,
+					{
+						permutation,
+						wgsl: null,
+						glsl: { main: { vertex: stage(name), fragment: stage(name) } },
+					},
+				]),
+			);
+		const module = {
+			standard_maps: builds('maps', 8),
+			sprite: builds('sprite', 2),
+			moment_smaa_edges: builds('pass', 3),
+		};
+		const loaded = await loadGlslShaders(0);
+		const { gl, log } = fakeContext(false, (name, args) =>
+			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+				? { COMPLETION_STATUS_KHR: 0x91b1 }
+				: undefined,
+		);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const shaders = { ...loaded, ...module } as unknown as DeviceShaders;
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed');
+		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
+		log.length = 0;
+		backend.precompile(['bump'], module as unknown as FirstUseShaders);
+		const compiled = (name: string) =>
+			log.filter(([call, , text]) => call === 'shaderSource' && String(text).startsWith(name))
+				.length;
+		expect(compiled('maps')).toBe(0);
+		expect(compiled('sprite')).toBe(4);
+		expect(compiled('pass')).toBe(6);
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {

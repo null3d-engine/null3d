@@ -78,7 +78,7 @@
 		],
 		"source": "manual",
 		"steps": "bun run build; bun run examples:build; bun run examples:preview (set the Vite plugin's http2: true to show h2). Open any demo in Chrome. DevTools Network: Disable cache, Big request rows, filter Wasm, add Protocol, Content-Encoding and Content-Type columns. Load, wait a few seconds (the preview recompresses at best quality while idle), reload. Capture the null3d_bg-<hash>.wasm row. Match the alt text to the captured numbers.",
-		"alt": "The network panel shows the engine core sent with Brotli over HTTP/2: about 0.6 MB transferred for a 2.0 MB file.",
+		"alt": "The network panel shows the engine core sent with Brotli over HTTP/2: about 0.5 MB transferred for a 1.6 MB file.",
 		"caption": "Compare the transferred size with the full size. Read the protocol column for h2.",
 		"files": ["packages/vite-plugin/src/index.ts", "packages/vite-plugin/src/compress.ts"],
 		"verdict": "shots-guides__deploying.md; shots-getting-started__hosting.md; shots-guides__start-time.md"

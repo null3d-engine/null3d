@@ -251,6 +251,7 @@ import {
 	type WgslShader,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
@@ -269,6 +270,7 @@ import {
 	vertexAttribute,
 	vertexStride,
 } from '../vertex-format';
+import { leaveOut } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -776,6 +778,7 @@ export class Pipelines {
 		private readonly device: GPUDevice,
 		shaders: DeviceShaders,
 		private readonly sunJoin?: SunJoin,
+		private readonly leftOut: readonly LeftOutPart[] = [],
 	) {
 		const fragment = GPUShaderStage.FRAGMENT;
 		// The frame's constants and the material table, which depth-only pipelines read too, then
@@ -2289,7 +2292,10 @@ export class Pipelines {
 		let entry = this.modules.get(shader);
 		if (!entry) {
 			entry = {
-				module: this.device.createShaderModule({ label, code: shader.source }),
+				module: this.device.createShaderModule({
+					label,
+					code: leaveOut(shader.source, this.leftOut),
+				}),
 				uses: 0,
 			};
 			this.modules.set(shader, entry);
