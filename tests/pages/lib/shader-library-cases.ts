@@ -2200,6 +2200,48 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => floats(cardPlace(xyz(i.f(0)), i.f(1), i.f(2)[0] as number)),
 		tolerance: 1e-3,
 	},
+	// null3d::fog, a cloud over the background: a half-opaque cloud of known light with no fog keeps
+	// that light, the same cloud in full fog takes the fog's color, a nearly clear pixel grows no
+	// speck, and a dense cloud covers the background whole.
+	{
+		name: 'fog::fogged_cloud',
+		cases: (random) => {
+			const cloudIn = (
+				share: number,
+				density: number,
+				light: V3,
+				opacity: number,
+				exposure: number,
+			) =>
+				new Inputs()
+					.setF(0, [0.6, 0.7, 0.8, density])
+					.setU(1, [FOG_CURVE_EXPONENTIAL])
+					.setF(2, [0, 100, 0, 1])
+					.setF(3, [0, 1, share, 0])
+					.setF(4, [0, 0, -1, opacity])
+					.setF(5, [1000, ...scale(light, opacity)])
+					.setF(6, [0, -1, 0, exposure])
+					.setF(7, [0, 0, 0]);
+			return [
+				cloudIn(0, 0, [2, 1.5, 1], 0.5, 1),
+				cloudIn(1, 1, [2, 1.5, 1], 0.5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 1e-5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0.95, 0.25),
+				...[0, 0.5, 1].flatMap((share) =>
+					samples((r) =>
+						sceneFog(r, FOG_CURVE_EXPONENTIAL, 0)
+							.setF(3, [between(r, 0, 2), between(r, 1, 32), share, 0])
+							.setF(4, [...unit(r), between(r, 0, 1)])
+							.setF(5, [between(r, 10, 500), ...values(r, 3, 0, 1)])
+							.setF(6, [...unit(r), between(r, 0.1, 4)])
+							.setF(7, values(r, 3, 0, 4)),
+					)(random),
+				),
+			];
+		},
+		expected: (i) => floats(foggedCloud(i)),
+	},
 ];
 
 /**
@@ -2302,6 +2344,26 @@ function foggedBackground(i: Inputs): V3 {
 	const toward = Math.max(dot(normalize(relative), scale(xyz(i.f(6)), -1)), 0);
 	const fogged = add(xyz(i.f(0)), scale(xyz(i.f(7)), glow * toward ** exponent));
 	return mix3([r, g, b], fogged, backgroundShare(i));
+}
+
+/** A premultiplied cloud's own light after the background's fog, and the opacity that it blends with. */
+function foggedCloud(i: Inputs): [number, number, number, number] {
+	const [far, r, g, b] = i.f(5);
+	const [, , , opacity] = i.f(4);
+	const [x, y, z, exposure] = i.f(6);
+	const own = exposure / Math.max(opacity, 1e-3);
+	const drawn = new Inputs()
+		.setF(0, i.f(0))
+		.setU(1, i.u(1))
+		.setF(2, i.f(2))
+		.setF(3, i.f(3))
+		.setF(4, i.f(4))
+		.setF(5, [far, r * own, g * own, b * own])
+		.setF(6, [x, y, z])
+		.setF(7, i.f(7));
+	const t = Math.min(Math.max((opacity - 0.8) / 0.14, 0), 1);
+	const cover = t * t * (3 - 2 * t);
+	return [...foggedBackground(drawn), opacity + (1 - opacity) * cover];
 }
 
 /** Cases of the background fog: each curve, shares from none to all, a direction and a far plane. */

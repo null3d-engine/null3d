@@ -414,6 +414,14 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         case 128u: { return quad(null3d::vertex::mesh_record(f[0])); }
         case 129u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
 #endif
+#ifdef FOG
+        case 130u: {
+            // The cloud's color, its opacity and the exposure take the spare values of the direction,
+            // the far texel and the light's direction.
+            return quad(null3d::fog::fogged_cloud(
+                test_fog(u, f), vec4f(f[5].yzw, f[4].w), f[6].w, f[4].xyz, f[5].x, f[6].xyz, f[7].xyz));
+        }
+#endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
         default: { return whole(u[0]); }

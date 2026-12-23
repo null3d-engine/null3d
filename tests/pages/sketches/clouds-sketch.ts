@@ -3,7 +3,7 @@
 // `?mode=physical` draws the physical sky and its map. `?mode=layers` draws the physical sky's
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
-// spheres. The step count comes from the page's
+// spheres. `?fog=full` adds fog that hides the background. The step count comes from the page's
 // `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
 // Medium draws the tier too.
 import { defineSketch, timeOfDay } from '@null3d/engine';
@@ -82,6 +82,9 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 		? { clouds: sea ? SEA : LAYERS, altitude: sea ? 3000 : 0, time: 1200 }
 		: PHYSICAL_CLOUDS;
 	scene.setBackground(day ? { atmosphere: { ...day.atmosphere, ...clouds } } : { sky: SKY });
+	// Fog that hides the whole background, whose color every cloud must then take.
+	if (params.get('fog') === 'full')
+		scene.setFog({ color: '#8fa3b8', density: 1, background: 1, sunGlow: 0 });
 	if (day) {
 		post.set({ exposure: day.exposure });
 		scene.createDirectionalLight({
