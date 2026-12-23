@@ -4,8 +4,7 @@ import type { CompiledMaterial } from '@null3d/vite-plugin/shader-types';
 
 declare const shader: CompiledMaterial<
 	{
-		readonly alpha: 'f32';
-		readonly lastAlpha: 'f32';
+		readonly alpha: 'vec2f';
 		readonly flies: 'f32';
 		readonly along: 'f32';
 		readonly across: 'f32';

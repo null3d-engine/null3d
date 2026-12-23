@@ -91,7 +91,7 @@ export default defineSketch((ctx) => {
 			through: 0.35,
 			at: [-3.37, 3.95, 0.6],
 			size: [1.8, 1.1],
-			colors: ['#1d4e89', '#f4f1e8', '#c8102e'],
+			colors: ['#4b2e5e', '#e6b23a', '#2f6f6a'],
 		});
 	if (!only || only === 'awning')
 		cloth.awning({

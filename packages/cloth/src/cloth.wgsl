@@ -9,8 +9,7 @@ var weave: texture_2d<f32>;
 
 struct Uniforms {
     // The fixed steps from the solved shape to this frame and to the frame before.
-    alpha: f32,
-    lastAlpha: f32,
+    alpha: vec2f,
     // 1 for a flag, which flies from its pole, and 0 for cloth that hangs.
     flies: f32,
     // The length that the ripples run along, their height for each meter of it, and their turns
@@ -94,7 +93,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         // Every vertex of a hidden piece meets in one point, so it covers no pixel.
         return -input.position;
     }
-    let ahead = select(material.alpha, material.lastAlpha, frame.lastFrame);
+    let ahead = select(material.alpha.x, material.alpha.y, frame.lastFrame);
     if (row.w < 0.0) {
         let curve = vec3f(unpair(input.vertexRecord.w), input.tangent.w) * CURVE_SCALE;
         return input.vertexRecord.xyz
@@ -107,8 +106,8 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 /// cloth's two directions at the pixel, and the normal stands on both.
 fn bent_normal(values: vec4f, at: vec2f, rest: vec3f) -> vec3f {
     let e = 0.01 * material.span;
-    let row = sway_at(values, material.alpha);
-    let ahead = material.alpha - 1.5;
+    let row = sway_at(values, material.alpha.x);
+    let ahead = material.alpha.x - 1.5;
     var here: vec3f;
     var across: vec3f;
     var down: vec3f;

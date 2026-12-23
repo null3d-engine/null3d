@@ -6,6 +6,7 @@
 import { createCloth } from '@null3d/cloth';
 import { defineSketch, timeOfDay } from '@null3d/engine';
 import { interact } from '../lib/interact';
+import { banner } from './build';
 import { DOOR, LINE_ENDS, LINE_MIDDLE, LINE_TOP, rooftop } from './town';
 
 /** The point that the camera looks at, among the washing. */
@@ -59,7 +60,7 @@ export default defineSketch(async (ctx) => {
 		});
 	};
 	wash(0.3, 1, 1.6, 1.45, { color: '#f1ece0', through: 0.45 });
-	wash(2.12, 1, 0.55, 0.9, { colors: ['#b8452f', '#efe6d2'] });
+	wash(2.12, 1, 0.55, 0.9, { colors: ['#7c5b86', '#efe6d2', '#c9a24b', '#efe6d2'] });
 	wash(3.35, 1, 1.35, 1.25, { color: '#4f7f96', through: 0.4 });
 	wash(0.35, -1, 1.2, 1.2, { color: '#f4f0e6', through: 0.45 });
 	wash(2.05, -1, 1.5, 1.4, { color: '#dd9a35', through: 0.45 });
@@ -78,7 +79,7 @@ export default defineSketch(async (ctx) => {
 		drop: 0.45,
 		colors: ['#efe6d2', '#2f6f6a'],
 	});
-	cloth.flag({ at: [-4.7, 4.7, -4], size: [1.5, 0.95], colors: ['#c8443c', '#f2ead8', '#2f5c8f'] });
+	cloth.flag({ at: [-4.7, 4.7, -4], size: [1.7, 1], map: banner(ctx.textures, 680, 400) });
 	cloth.bunting({
 		from: [-4.7, 3.55, -4],
 		to: [2, 3, DOOR.z - 0.1],

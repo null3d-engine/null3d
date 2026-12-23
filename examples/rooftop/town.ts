@@ -2,13 +2,12 @@
 // that falls away behind it into the evening haze.
 import type { SketchContext } from '@null3d/engine';
 import { Noise, random } from '../lib/procedural';
-import { Builder, PLASTER_REPEAT, ROOF_REPEAT, surfaces, TILE_REPEAT } from './build';
+import { Builder, CLAY_REPEAT, PLASTER_REPEAT, ROOF_REPEAT, surfaces, TILE_REPEAT } from './build';
 
 type Surfaces = ReturnType<typeof surfaces>;
 type Color = readonly [number, number, number];
 
 const WHITE: Color = [1, 1, 1];
-const WOOD: Color = [0.05, 0.13, 0.13];
 const IRON: Color = [0.03, 0.03, 0.035];
 
 /** The face of the stair house that holds the door, and the top of the parapet. */
@@ -18,9 +17,13 @@ export const PARAPET = 0.95;
 /** Builds the terrace: its floor, its parapet, the stair house, the posts, the pots and a basket. */
 function terrace(ctx: SketchContext, look: Surfaces): void {
 	const { scene, geometry } = ctx;
-	const add = (mesh: Builder, material: Surfaces['plaster'], repeat = 1) =>
+	const add = (
+		mesh: Builder,
+		material: Surfaces['plaster'],
+		...uv: Parameters<Builder['arrays']>
+	) =>
 		scene.createMesh({
-			mesh: geometry.fromArrays(mesh.arrays(repeat)),
+			mesh: geometry.fromArrays(mesh.arrays(...uv)),
 			material,
 			castShadows: true,
 			receiveShadows: true,
@@ -56,17 +59,20 @@ function terrace(ctx: SketchContext, look: Surfaces): void {
 	for (let z = -4.24; z < 6; z += 0.3) cope(-5.08, z, 'z');
 	add(coping, look.paint);
 
-	const wood = new Builder();
-	wood.shade = WOOD;
-	wood.box([l, 0, DOOR.z - 0.2], [r, 2.08, DOOR.z - 0.14]);
-	// Planks, a rail across them and a frame, so the door is not one flat board.
-	for (let k = 0; k < 6; k++)
-		wood.box(
+	const door = new Builder();
+	door.box([l, 0, DOOR.z - 0.2], [r, 2.08, DOOR.z - 0.14]);
+	// Planks, with a rail across them at two heights.
+	for (let k = 0; k < 6; k++) {
+		door.box(
 			[l + 0.03 + k * 0.152, 0.03, DOOR.z - 0.14],
 			[l + 0.17 + k * 0.152, 2.03, DOOR.z - 0.12],
 		);
-	wood.box([l, 0.55, DOOR.z - 0.12], [r, 0.67, DOOR.z - 0.1]);
-	wood.box([l, 1.5, DOOR.z - 0.12], [r, 1.62, DOOR.z - 0.1]);
+	}
+	door.box([l, 0.55, DOOR.z - 0.12], [r, 0.67, DOOR.z - 0.1]);
+	door.box([l, 1.5, DOOR.z - 0.12], [r, 1.62, DOOR.z - 0.1]);
+	add(door, look.door, [r - l, 2.08], [l, 0]);
+
+	const wood = new Builder();
 	wood.shade = IRON;
 	wood.turn(
 		[r - 0.12, 1.02, DOOR.z - 0.07],
@@ -109,11 +115,13 @@ function terrace(ctx: SketchContext, look: Surfaces): void {
 		);
 	}
 	// A basket of woven slats, for the washing.
+	const basket = new Builder();
 	for (let k = 0; k < 9; k++) {
-		const tone = 0.8 + next() * 0.3;
-		wood.shade = [0.62 * tone, 0.29 * tone, 0.11 * tone];
+		// The lowest slats took up the dirt of the floor.
+		const tone = (0.85 + next() * 0.4) * Math.min(0.7 + k * 0.1, 1.1);
+		basket.shade = [0.62 * tone, 0.29 * tone, 0.11 * tone];
 		const [wide, y] = [0.25 + k * 0.008, k * 0.034];
-		wood.turn(
+		basket.turn(
 			[BASKET[0], y, BASKET[1]],
 			[
 				[wide - 0.012, 0],
@@ -126,6 +134,7 @@ function terrace(ctx: SketchContext, look: Surfaces): void {
 			28,
 		);
 	}
+	add(basket, look.clay, CLAY_REPEAT);
 	add(wood, look.paint);
 	pots(ctx, look);
 }
@@ -139,7 +148,7 @@ const BASKET = [-0.9, -0.25] as const;
 /** Clay pots with geraniums along the walls, each plant with leaves and flowers of its own. */
 function pots({ scene, geometry }: SketchContext, look: Surfaces): void {
 	const next = random(8);
-	const [clay, plants] = [new Builder(), new Builder()];
+	const [clay, plants, petals] = [new Builder(), new Builder(), new Builder()];
 	const spots = [
 		[-4.55, 0, -2.6, 1.15],
 		[-4.6, 0, -1.75, 0.8],
@@ -170,38 +179,73 @@ function pots({ scene, geometry }: SketchContext, look: Surfaces): void {
 			24,
 		);
 		const soil = y + 1.6 * s;
-		for (let k = 0; k < 230 * size; k++) {
-			const angle = next() * Math.PI * 2;
-			const high = next();
+		for (let k = 0; k < 170 * size; k++) {
+			const [angle, high] = [next() * Math.PI * 2, next()];
 			const wide = s * (0.5 + 1.25 * Math.sin(Math.PI * (0.18 + 0.72 * high))) * Math.sqrt(next());
-			const at = [
+			const [c, i] = [Math.cos(angle), Math.sin(angle)];
+			const at = [x + c * wide, soil + high * 2.5 * s, z + i * wide] as const;
+			const green = 0.55 + next() * 0.8;
+			plants.shade = [0.1 * green, 0.24 * green, 0.045 * green];
+			// Each leaf looks up and out of the plant, more so at the plant's sides.
+			const lean = 0.35 + 0.9 * (1 - high) + next() * 0.4;
+			const l = Math.hypot(lean, 1);
+			const long = s * (0.36 + next() * 0.24);
+			plants.leaf(
+				at,
+				[at[0] + (c * long) / l, at[1] - (long * lean) / l, at[2] + (i * long) / l],
+				[(c * lean) / l, 1 / l, (i * lean) / l],
+				long * 1.12,
+				4,
+			);
+		}
+		// Heads of flowers on stems above the leaves, each a dome of small five-petal flowers.
+		for (let head = 0; head < 7 * size; head++) {
+			const [angle, wide] = [next() * Math.PI * 2, s * 1.35 * Math.sqrt(next())];
+			const top = [
 				x + Math.cos(angle) * wide,
-				soil + high * 2.6 * s + 0.02,
+				soil + s * (2.9 - next() * 0.7),
 				z + Math.sin(angle) * wide,
-			] as const;
-			const flower = high > 0.55 && next() > 0.72;
-			const green = 0.6 + next() * 0.7;
-			plants.shade = flower
-				? [0.9 * green, 0.035, 0.09]
-				: [0.07 * green, 0.16 * green, 0.035 * green];
-			const long = s * (flower ? 0.26 : 0.36);
-			for (let petal = 0; petal < (flower ? 5 : 1); petal++) {
-				const turn = flower ? petal * 1.257 : angle + next() - 0.5;
-				const tip = [
-					at[0] + Math.cos(turn) * long,
-					at[1] + (flower ? 0.4 : 0.15 + next() * 0.6) * long,
-					at[2] + Math.sin(turn) * long,
+			];
+			const [tx, ty, tz] = top as [number, number, number];
+			plants.shade = [0.09, 0.17, 0.04];
+			plants.turn(
+				[tx, ty - s * 1.4, tz],
+				[
+					[0.012 * s, 0],
+					[0.03 * s, 0.02 * s],
+					[0.03 * s, 1.4 * s],
+				],
+				5,
+			);
+			for (let k = 0; k < 14; k++) {
+				const up = 1 - (k / 14) * 1.15;
+				const [turn, out] = [k * 2.4, Math.sqrt(1 - up * up)];
+				const face = [Math.cos(turn) * out, up, Math.sin(turn) * out] as const;
+				const r = s * 0.27;
+				const at = [tx + face[0] * r, ty + face[1] * r, tz + face[2] * r] as const;
+				const tone = 0.75 + next() * 0.4;
+				petals.shade = [0.86 * tone, 0.035 * tone, 0.07 * tone];
+				const [side, over] = [
+					[-Math.sin(turn), 0, Math.cos(turn)],
+					[-Math.cos(turn) * up, out, -Math.sin(turn) * up],
 				] as const;
-				plants.leaf(at, tip, long * 0.8, next() * 0.8);
+				for (let petal = 0; petal < 5; petal++) {
+					const [a, b] = [Math.cos(petal * 1.257) * s * 0.17, Math.sin(petal * 1.257) * s * 0.17];
+					const tip = [0, 1, 2].map(
+						(n) => (at[n] as number) + (side[n] as number) * a + (over[n] as number) * b,
+					);
+					petals.leaf(at, tip as unknown as typeof at, face, s * 0.15, 1);
+				}
 			}
 		}
 	}
-	for (const [mesh, material] of [
-		[clay, look.paint],
-		[plants, look.leaf],
+	for (const [mesh, material, repeat] of [
+		[clay, look.clay, CLAY_REPEAT],
+		[plants, look.leaf, 1],
+		[petals, look.petal, 1],
 	] as const)
 		scene.createMesh({
-			mesh: geometry.fromArrays(mesh.arrays()),
+			mesh: geometry.fromArrays(mesh.arrays(repeat)),
 			material,
 			castShadows: true,
 			receiveShadows: true,
