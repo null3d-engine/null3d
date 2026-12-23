@@ -28,7 +28,7 @@ The scene is `bench/research/first-visit`: a procedural scene with 10 custom mat
 
 - **Unused programs.** `preload` compiled one program for each mix of a feature's bits. The scene drew with 31 of 91 programs. Now a preload compiles only the passes, sprites and lines ahead. The start makes 44 programs from 1.96 MB of GLSL on a Mac, where it made 91 from 7.05 MB, and 36 from 1.86 MB on the phone.
 - **The frozen page.** With tens of compiles queued, Safari answered `COMPLETION_STATUS_KHR` only once most were done: one question took 16.6 to 16.8 s. With at most 6 at a time, each answer came at once.
-- **The first draws.** In a page of 12 programs, the first round of draws took 2.3 s after every program had compiled. Every later round, with new programs, took 23 to 54 ms. So this cost comes once in a browser session, not with each program, and drawing each program ahead saves nothing per program.
+- **The first draws.** In a page of 12 programs, the first round of draws took 2.3 s after every program had compiled. Every later round, with new programs, took 23 to 54 ms. So this cost comes once in a browser session, not with each program, and drawing each program ahead saves nothing per program. Nor does it hide the first cost: on a new session, 12 programs took 5.69 s with a draw as soon as each was ready, and 5.78 s with every draw at the end.
 
 ### What a program costs
 
