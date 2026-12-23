@@ -204,12 +204,12 @@ fn a_large_scene_syncs_within_its_budget_and_one_more_object_holds_no_second_tre
             meshes: &grids,
             rows: Default::default(),
         };
-        queries.sync(&view, jobs).unwrap();
+        queries.sync(&view, jobs, u32::MAX).unwrap();
     }
     // A job worker builds the static tree's final form from a copy of its items, which the
     // syncs after the first take; the copy counts against the same budget.
     let mut syncs = 0;
-    while queries.scene_trees().refining() {
+    while queries.scene_bvh().refining() {
         assert!(syncs < 10_000_000, "the job worker's tree never came");
         std::thread::yield_now();
         let view = QueryScene {
@@ -218,7 +218,7 @@ fn a_large_scene_syncs_within_its_budget_and_one_more_object_holds_no_second_tre
             meshes: &grids,
             rows: Default::default(),
         };
-        queries.sync(&view, jobs).unwrap();
+        queries.sync(&view, jobs, u32::MAX).unwrap();
         syncs += 1;
     }
     let first = PEAK.load(Ordering::SeqCst) - before;
@@ -248,7 +248,7 @@ fn a_large_scene_syncs_within_its_budget_and_one_more_object_holds_no_second_tre
         meshes: &grids,
         rows: Default::default(),
     };
-    queries.sync(&view, jobs).unwrap();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
     let again = PEAK.load(Ordering::SeqCst) - before;
     let work = (objects + 1) * WORK_BYTES_PER_OBJECT + BYTES_FIXED;
     assert!(
@@ -260,7 +260,7 @@ fn a_large_scene_syncs_within_its_budget_and_one_more_object_holds_no_second_tre
     let down = WorldRay::toward([20.0, 10.0, 20.0], [0.0, -1.0, 0.0]).unwrap();
     assert!(
         queries
-            .raycast(&view, jobs, &down, u32::MAX)
+            .ask(&view, jobs, |q| q.raycast(&view, &down, u32::MAX))
             .unwrap()
             .is_some()
     );
@@ -298,18 +298,18 @@ fn a_refused_build_names_its_size_keeps_the_trees_it_has_and_succeeds_later() {
         meshes: &grids,
         rows: Default::default(),
     };
-    queries.sync(&view, jobs).unwrap();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
     let ray = |x: f64| WorldRay::toward([x, 10.0, 0.05], [0.0, -1.0, 0.0]).unwrap();
     assert!(
         queries
-            .raycast(&view, jobs, &ray(20.0), u32::MAX)
+            .ask(&view, jobs, |q| q.raycast(&view, &ray(20.0), u32::MAX))
             .unwrap()
             .is_some()
     );
     let built = queries.mesh_bvh(3).unwrap().to_bytes();
     // Memory now holds no more than it does: the first tree's build is refused.
     CAP.store(IN_USE.load(Ordering::SeqCst), Ordering::SeqCst);
-    let refused = queries.raycast(&view, jobs, &ray(0.0), u32::MAX);
+    let refused = queries.ask(&view, jobs, |q| q.raycast(&view, &ray(0.0), u32::MAX));
     CAP.store(usize::MAX, Ordering::SeqCst);
     let Err(CoreError::OutOfMemory { bytes }) = refused else {
         panic!("the build should be refused: {refused:?}");
@@ -322,14 +322,18 @@ fn a_refused_build_names_its_size_keeps_the_trees_it_has_and_succeeds_later() {
     assert_eq!(queries.mesh_bvh(2).unwrap().to_bytes(), stored_bytes);
     assert_eq!(queries.mesh_bvh(3).unwrap().to_bytes(), built);
     // Memory allows the build again, and the ray finds what a tree built at once finds.
-    let hit = queries.raycast(&view, jobs, &ray(0.0), u32::MAX).unwrap();
+    let hit = queries
+        .ask(&view, jobs, |q| q.raycast(&view, &ray(0.0), u32::MAX))
+        .unwrap();
     let mut eager = SceneQueries::new();
     let full = [1u32, 2, 3].map(|id| MeshBvh::build(&grids.mesh(id).unwrap()).unwrap());
     for (id, tree) in (1u32..).zip(full) {
         eager.store_mesh_bvh(id, tree).unwrap();
     }
-    eager.sync(&view, jobs).unwrap();
-    let want = eager.raycast(&view, jobs, &ray(0.0), u32::MAX).unwrap();
+    eager.sync(&view, jobs, u32::MAX).unwrap();
+    let want = eager
+        .ask(&view, jobs, |q| q.raycast(&view, &ray(0.0), u32::MAX))
+        .unwrap();
     assert_eq!(hit.map(|h| h.distance), want.map(|h| h.distance));
     assert!(hit.is_some());
     assert_eq!(

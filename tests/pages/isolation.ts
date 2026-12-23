@@ -16,7 +16,7 @@ run('isolation', async () => {
 			maximum: MAXIMUM_PAGES,
 			shared: true,
 		});
-		const module = await WebAssembly.compileStreaming(fetch(coreUrls('threaded').wasm));
+		const module = await WebAssembly.compileStreaming(fetch(coreUrls('threaded').wasm.webgpu));
 		const { glue } = await startCore('threaded', module, memory);
 		threaded = glue.isThreadedBuild();
 	}

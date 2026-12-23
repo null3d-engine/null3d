@@ -661,6 +661,7 @@ export interface EngineOptions {
 	keepTextureCopies?: boolean;
 	largeWorld?: boolean;
 	latency?: LatencyMode;
+	leaveOut?: readonly LeftOutPart[];
 	maxLabels?: number;
 	maxLabels3d?: number;
 	maxPixelRatio?: number;
@@ -1325,6 +1326,7 @@ export interface LabelOptions {
 
 export type LabelTransform = 'billboard' | 'screen' | 'world';
 export type LatencyMode = 'low' | 'pipelined';
+export type LeftOutPart = (typeof LEFT_OUT_PARTS)[number];
 
 export interface LevelBounds {
 	readonly centre: readonly [number, number, number];
@@ -4459,6 +4461,7 @@ declare const ERROR_FIXES: {
 	E1438: string;
 	E1439: string;
 	E1448: string;
+	E1449: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;
@@ -4477,6 +4480,13 @@ type FieldsText<Text extends string, Done extends string = ''> = Text extends `$
 type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
+
+declare const LEFT_OUT_PARTS: readonly [
+	"area_lights",
+	"environment",
+	"screen_light",
+	"shadow_catcher"
+];
 
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;

@@ -150,29 +150,27 @@ fn query_frame_allocations(jobs: &JobSystem) -> u64 {
             meshes: &BoxMesh,
             rows: Default::default(),
         };
-        queries.sync(&view, jobs).unwrap();
+        queries.sync(&view, jobs, u32::MAX).unwrap();
         if frame < 4 {
             let all = queries
-                .overlap_sphere(&view, jobs, [0.0; 3], 1.0e4, u32::MAX)
-                .unwrap()
-                .len();
+                .ask(&view, jobs, |q| {
+                    q.overlap_sphere(&view, [0.0; 3], 1.0e4, u32::MAX).len()
+                })
+                .unwrap();
             assert!(all > 10_000, "{all}");
         }
         for r in &mut rays {
             *r = ray(&mut rng);
         }
         for r in &rays[..100] {
-            hits += u32::from(queries.raycast(&view, jobs, r, u32::MAX).unwrap().is_some());
-            queries.raycast_any(&view, jobs, r, u32::MAX).unwrap();
-            queries.raycast_all(&view, jobs, r, u32::MAX).unwrap();
+            let hit = queries.ask(&view, jobs, |q| q.raycast(&view, r, u32::MAX));
+            hits += u32::from(hit.unwrap().is_some());
+            queries.raycast_any(&view, r, u32::MAX);
+            queries.raycast_all(&view, r, u32::MAX);
             let ground = [r.origin[0], 0.0, r.origin[2]];
-            queries
-                .overlap_sphere(&view, jobs, ground, 30.0, u32::MAX)
-                .unwrap();
+            queries.overlap_sphere(&view, ground, 30.0, u32::MAX);
             let low = ground.map(|v| v - 10.0);
-            queries
-                .overlap_box(&view, jobs, low, low.map(|v| v + 20.0), u32::MAX)
-                .unwrap();
+            queries.overlap_box(&view, low, low.map(|v| v + 20.0), u32::MAX);
         }
         let batch = queries
             .raycast_batch(

@@ -130,7 +130,7 @@ The page imports the production entry. While you work on the page, change both `
 The engine core is the start's largest file. A page built with Vite and the null3D plugin starts the core's download from a small script in its head. That script runs before the page's own scripts. A page with no build step adds that script itself, as the first tag in its head:
 
 ```html
-<script type="module" async src="https://cdn.example.com/null3d/lib/page/early-core.js"></script>
+<script type="module" src="https://cdn.example.com/null3d/lib/page/early-core.js"></script>
 ```
 
 The script picks the build that `createEngine` will pick, and starts its download ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)). The engine takes that download when it starts, so the core does not wait for the page's own scripts. Take the script from the page's entry: `lib-dev/page/early-core.js` with the development entry.

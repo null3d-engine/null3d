@@ -403,7 +403,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		controlSlots = undefined;
 		clearJobTasks(jobTaskHost);
 		jobTaskHost = undefined;
-		core?.releaseInstance?.();
+		core?.releaseInstance();
 		core = undefined;
 	}
 });

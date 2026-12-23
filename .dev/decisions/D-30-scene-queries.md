@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first reaches the mesh. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -108,21 +108,23 @@ The moved box grows by 2^-20 of its size and position and by 0.24 mm, four float
 
 Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch or a destroyed batch lists every item again. An active count no higher than at the last listing refits: the listing keeps a place for each of those rows, and a row past the active count holds an empty box. A higher count lists again.
 
-### Mesh trees build when a query reaches the mesh
+### A mesh's tree builds when a query first meets it
 
-The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. Loaded models bring stored trees for large meshes, as D-27 says, and a sync puts each one in its place.
+The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. The first sync after new meshes only measures the box around each one's triangles, on the job workers, one mesh per job.
 
-A sync does not build the other meshes' trees. It takes each new mesh's box in one pass over its triangles, on the job workers, and the scene's trees use that box. The box matches the box of the mesh's tree to the bit. So the trees find the same items whether the mesh's tree is built or not.
+Each frame's record step measures the boxes of the meshes made since the last frame. A load then spreads the passes over the frames that make the meshes, and the first query after the load measures none. A mesh that takes a removed mesh's id waits for the next sync, so a sketch that never queries pays only for its new meshes.
 
-Each frame's record step takes the boxes of the meshes made since the last frame. A load then spreads the passes over the frames that make the meshes, and the first query after the load takes none. The island's first query took 44.8 ms of mesh boxes before. A removed or changed mesh waits for the next sync, so a sketch that never queries pays only for its new meshes.
+A query that meets the box of an item on its layers, whose mesh has no tree, asks for the tree. `SceneQueries::ask` then builds the trees that were asked for, one mesh per job, and runs the query again. The first run treats those meshes as missed, so no hit on one shortens the ray, and it meets every item that the second run can meet. A sketch that never queries builds no tree, and a mesh that no query comes near costs none.
 
-A query that reaches a mesh with no tree notes the mesh. When the walk ends, the query builds the noted trees on the job workers and walks again. The second walk visits the same items in the same order, and now every item it reaches has its tree. So the query gives the hits that it would give with every tree built.
+Before, the first query built the tree of every mesh in the scene. On the Island demo the first ray came from the camera's clearance guard, which tests solid objects alone. It grew the core's memory from 285 to 361 MB, and stopped the demo with E1109 under the 320 MB limit of `tests/image/memory-limit.spec.ts`. With the trees of the met meshes alone it grew to 319 MB, which still did not fit. With the rule on layers below too, the first ray adds 2 MB and takes 19 ms in place of 148 ms, in Chrome on a Mac.
 
-A query that stops at its first hit walks again only when it found no hit. A sketch that never queries builds no tree, and a query builds only the trees of the meshes it reaches.
+### The scene's trees hold the layers that queries test
 
-The island showcase shows why. Its 668 meshes hold 1.3 million triangles, and its camera's clearance check casts one short ray per frame. Built at the first sync, every tree takes 27 MB, and the island passes its 320 MB memory test's cap at frame 44. Built on demand, the first query at that frame builds the trees of a few meshes near the camera, about 50 KB.
+An item takes over 130 bytes in the scene's trees. Most items of an outdoor scene are rows of plant batches, which a camera guard or a walking test never asks for. So each sync names its query's layers, and the trees leave out the rows of the batches on none of the layers named so far. The named layers only grow, so queries on two layers in turn list the scene once and not in each frame. Objects of the scene stay listed on every layer, because they are few beside the rows, and a query tests each one's layers.
 
-A build that memory refuses throws E1109 with the size refused and the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first.
+Rejected: a tree for each layer. An item on several layers would stand in several trees, and a query on all layers would walk them all.
+
+Each build works in room of its own, about 36 bytes per triangle. Builds that find no room beside the others run again one by one. An error then names the bytes that the one build asked for, with the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first. Loaded models bring stored trees for large meshes, as D-27 says.
 
 ### The static tree holds its own nodes
 

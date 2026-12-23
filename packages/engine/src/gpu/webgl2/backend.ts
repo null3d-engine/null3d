@@ -25,6 +25,7 @@ import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
+import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -68,6 +69,7 @@ import {
 	type Pipeline,
 	type Program,
 	type ProgramHost,
+	ProgramQueue,
 	prepareProgram,
 	programHost,
 	refusedProgram,
@@ -122,6 +124,11 @@ const UNPACK_ALIGNMENT = 16;
  * materials draw with a few of them, so a preload compiles none, and `scene.warmUp()` builds those.
  */
 const WARM_UP_FEATURES: ReadonlySet<string> = new Set(['skinning', 'morph']);
+/**
+ * The most builds of one shader of the scene's objects that a preload compiles. A shader with more
+ * has a build for each mix of a material's features, and a scene draws with a few of them.
+ */
+const PRECOMPILED_BUILDS = 2;
 
 /** Where drawing into the canvas goes during a capture: an offscreen stand-in of the same size. */
 export interface CanvasTarget {
@@ -548,6 +555,8 @@ export class WebGL2Backend implements ViewHolder {
 	private readonly parallel: KHR_parallel_shader_compile | null;
 	/** Programs that may still be compiling in the background. */
 	private readonly compiling: Program[] = [];
+	/** Runs the background compiles a few at a time, where the context compiles in the background. */
+	private readonly queue: ProgramQueue | undefined;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -568,6 +577,16 @@ export class WebGL2Backend implements ViewHolder {
 	 * draws draw nothing.
 	 */
 	private readonly parked = new Map<number, Uint32Array>();
+	/**
+	 * While true, a pipeline that a list asks for in the background waits instead of starting to
+	 * build. The renderer sets it from the first drawn frame until the GPU has finished that frame.
+	 * A browser that builds pipelines one after another on its GPU thread, as Safari does, would
+	 * otherwise build a later frame's before it shows the first one.
+	 */
+	holdBuilds = false;
+	/** In development builds, how long each shader's programs took to build. */
+	private readonly buildTimes = newBuildTimes();
+	private readonly buildVersions = newBuildVersions(true);
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
@@ -759,6 +778,8 @@ export class WebGL2Backend implements ViewHolder {
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
 		this.parallel = parallelCompile ? gl.getExtension('KHR_parallel_shader_compile') : null;
+		if (this.parallel)
+			this.queue = new ProgramQueue(gl, this.parallel.COMPLETION_STATUS_KHR, this.buildTimes);
 		// Float render targets, for HDR color, where the device draws them: WebGL turns them on only
 		// when the extensions are asked for by name.
 		gl.getExtension('EXT_color_buffer_float');
@@ -893,7 +914,8 @@ export class WebGL2Backend implements ViewHolder {
 	 */
 	get building(): boolean {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
-		if (this.parked.size > 0) this.unpark();
+		if (this.parked.size > 0 && !this.holdBuilds) this.unpark();
+		this.queue?.look();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
 			const program = compiling[k] as Program;
@@ -904,6 +926,20 @@ export class WebGL2Backend implements ViewHolder {
 			}
 		}
 		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
+	}
+
+	/** In development builds, the shaders whose programs took longest, with their times. */
+	slowestBuilds(): string[] | undefined {
+		return this.buildTimes?.slowest((template) =>
+			pipelineName(template, 0, this.images.shaders.get(template)?.label),
+		);
+	}
+
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings(): string[] | undefined {
+		return this.buildVersions?.warnings((template) =>
+			pipelineName(template, 0, this.images.shaders.get(template)?.label),
+		);
 	}
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
@@ -932,8 +968,10 @@ export class WebGL2Backend implements ViewHolder {
 				if (Number(owner) !== template) continue;
 				const earlier = this.swapping.get(key);
 				if (earlier) this.deleteProgram(earlier.program);
-				const program = createProgram(gl, defined, Number(permutation), role === 'mask');
+				const waits = this.queue !== undefined;
+				const program = createProgram(gl, defined, Number(permutation), role === 'mask', waits);
 				program.background = true;
+				this.queue?.add(program);
 				this.swapping.set(key, { program, relinked: false });
 				this.counts.pipelines++;
 			}
@@ -945,6 +983,7 @@ export class WebGL2Backend implements ViewHolder {
 			const linked = gl.getProgramParameter(program.program, gl.LINK_STATUS);
 			if (old && !linked && !swap.relinked && metalFault(gl, program)) {
 				relink(gl, program);
+				this.queue?.follow(program);
 				swap.relinked = true;
 				continue;
 			}
@@ -987,9 +1026,13 @@ export class WebGL2Backend implements ViewHolder {
 	/**
 	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
 	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
-	 * They compile in the background where the browser can, and the first frame waits for them.
-	 * Skinning's and morph targets' builds vary in every material bit, and a scene's materials draw
-	 * with a few of them, so `scene.warmUp()` builds those, as for any material.
+	 * They compile in the background where the browser can. No frame waits for a program until a
+	 * pipeline takes it.
+	 *
+	 * A shader of the scene's objects that has a build for each mix of a material's features stays
+	 * uncompiled, as a scene draws with a few of its builds. The frame that first draws one starts
+	 * it, or `scene.warmUp()` before that, as for any material. Skinning's and morph targets' files
+	 * hold such builds for the most part.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -997,10 +1040,12 @@ export class WebGL2Backend implements ViewHolder {
 		for (const [name, builds] of Object.entries(module)) {
 			const variants = held?.[name];
 			if (!variants) continue;
+			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
 				if (template?.shader !== variants) return;
-				for (const build of Object.values(builds as ShaderVariants))
-					if (build.glsl?.[template.pipeline]) this.programOf(id, build.permutation, true);
+				if (template.meshPrepass && list.length > PRECOMPILED_BUILDS) return;
+				for (const build of list)
+					if (build.glsl?.[template.pipeline]) this.compileEarly(id, build.permutation);
 			});
 		}
 	}
@@ -1019,14 +1064,24 @@ export class WebGL2Backend implements ViewHolder {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			const key = `${template} ${permutation}`;
-			if (this.programs.has(key)) return null;
-			const glsl = this.need(this.templates, template, 'render pipeline template');
-			const program = createProgram(this.gl, glsl, permutation);
-			program.early = true;
-			this.programs.set(key, program);
+			this.compileEarly(template, permutation, true);
 			return null;
 		});
+	}
+
+	/**
+	 * Starts to compile a program ahead of the pipelines that may take it. No frame waits for it
+	 * until one does. `listed` marks one of the last start's list, whose use ends with the first frame.
+	 */
+	private compileEarly(template: number, permutation: number, listed = false): void {
+		const key = `${template} ${permutation}`;
+		if (this.programs.has(key)) return;
+		const glsl = this.need(this.templates, template, 'render pipeline template');
+		const program = createProgram(this.gl, glsl, permutation, false, this.queue !== undefined);
+		program.early = listed ? 'listed' : 'preloaded';
+		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
+		this.queue?.add(program);
+		this.programs.set(key, program);
 	}
 
 	/**
@@ -1037,6 +1092,8 @@ export class WebGL2Backend implements ViewHolder {
 	takeListing(): ListedPipelines | undefined {
 		this.early?.stop();
 		this.early = undefined;
+		for (const program of this.programs.values())
+			if (program.early === 'listed' && program.waiting) this.deleteProgram(program);
 		return this.listing.take();
 	}
 
@@ -1071,13 +1128,7 @@ export class WebGL2Backend implements ViewHolder {
 	 * its first draw waits for its compile.
 	 */
 	private compiled(p: Program): boolean {
-		const parallel = this.parallel;
-		return (
-			p.ready ||
-			!p.background ||
-			!parallel ||
-			this.gl.getProgramParameter(p.program, parallel.COMPLETION_STATUS_KHR) === true
-		);
+		return p.ready || !p.background || !this.queue?.has(p);
 	}
 
 	/**
@@ -1091,8 +1142,9 @@ export class WebGL2Backend implements ViewHolder {
 		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
 		// draws: its program writes the material's diffuse share rather than shading the surface.
 		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
+		if (DEV) this.buildVersions?.note(words, a);
 		try {
-			if (!this.templateReady(template, permutation)) {
+			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
 				// The command's header, before its operands, gives its length in words.
 				this.parked.set(
 					words[a] as number,
@@ -1586,6 +1638,7 @@ export class WebGL2Backend implements ViewHolder {
 		for (const [key, held] of this.programs) if (held === program) this.programs.delete(key);
 		const compiling = this.compiling.indexOf(program);
 		if (compiling >= 0) this.compiling.splice(compiling, 1);
+		this.queue?.remove(program);
 		for (const shader of program.shaders) this.gl.deleteShader(shader);
 		this.gl.deleteProgram(program.program);
 	}
@@ -1605,8 +1658,9 @@ export class WebGL2Backend implements ViewHolder {
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
+			const waits = this.queue !== undefined && (background || this.joins.joined(template));
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask);
+				program = createProgram(this.gl, glsl, permutation, mask, waits);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.
@@ -1627,9 +1681,10 @@ export class WebGL2Backend implements ViewHolder {
 				: undefined;
 			if (joined) program.joined = joined;
 			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
-			if ((background || joined) && this.parallel) {
+			if (waits) {
 				program.background = true;
 				this.compiling.push(program);
+				this.queue?.add(program);
 			} else if (joined && this.replayed) {
 				// Without background compiles, the first draw would wait for the compile, so the
 				// effects stay one pass each after the first frame, which waits for every program.
@@ -1639,9 +1694,10 @@ export class WebGL2Backend implements ViewHolder {
 		} else if (program.early) {
 			// A program that compiled ahead of its pipeline: the frames wait for it from now on.
 			program.early = undefined;
-			if (background && this.parallel) {
+			if (background && this.queue) {
 				program.background = true;
 				this.compiling.push(program);
+				this.queue.hurry(program);
 			}
 		}
 		return program;
@@ -3501,6 +3557,7 @@ export class WebGL2Backend implements ViewHolder {
 	destroy(): void {
 		this.early?.stop();
 		this.early = undefined;
+		this.queue?.clear();
 		const gl = this.gl;
 		for (let id = 0; id < this.buffers.length; id++) this.destroyBuffer(id);
 		for (let id = 0; id < this.textures.length; id++) this.destroyTexture(id);

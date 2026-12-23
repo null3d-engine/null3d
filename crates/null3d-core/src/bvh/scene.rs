@@ -17,6 +17,16 @@
 //! sketch gives the object smaller bounds of its own. A hidden object has an empty box, which
 //! no query meets.
 //!
+//! # Layers
+//!
+//! A batch of plants can hold far more rows than the rest of the scene has items, on layers that
+//! no query tests. So a caller can name the layers that its queries test
+//! ([`SceneBvh::want_layers`]), and the trees then leave out the rows of the batches on other
+//! layers, with their memory and their builds. The named layers only grow. A layer that is named
+//! later, or a batch that moves to a named layer, lists the items again at the next sync.
+//!
+//! # Rows that are not meshes
+//!
 //! The rows of sprite, point and line batches pack their own values into their matrices (see
 //! [`super::rows`]), so their boxes come from those values: a sprite's sphere, as culling takes
 //! it, or a segment's box grown by half a width in world units. A sprite or a line sized in
@@ -40,7 +50,7 @@
 //! | A static row changed cell | rebuilt | rebuilt |
 //! | An object changed between static and dynamic, or more objects came than the trees carry beside the listing | rebuilt | rebuilt |
 //! | A batch's active rows fell, or rose to no more than the trees hold for it | refitted | rebuilt |
-//! | A batch was created or destroyed, or its active rows rose past what the trees hold for it | rebuilt | rebuilt |
+//! | A batch was created or destroyed, its active rows rose past what the trees hold for it, or its place on the wanted layers changed | rebuilt | rebuilt |
 //!
 //! The engine calls it only before a query, so a frame without queries costs nothing. After the
 //! first sync of a scene, a sync allocates nothing until the scene holds more items than it
@@ -170,10 +180,12 @@ struct BatchRows {
     screen_reach: f32,
 }
 
-/// The rows of `batch` that its last update wrote, or `None` before its first update.
-fn rows_of(batch: &InstanceBatch) -> Option<u32> {
+/// The rows of `batch` that its last update wrote, or `None` before its first update and for a batch
+/// on none of `layers`.
+fn rows_of(batch: &InstanceBatch, layers: Option<u32>) -> Option<u32> {
     let frame = batch.frame();
-    (frame != 0).then(|| batch.frame_active_count((frame & 1) as usize))
+    let wanted = layers.is_none_or(|layers| batch.layers() & layers != 0);
+    (frame != 0 && wanted).then(|| batch.frame_active_count((frame & 1) as usize))
 }
 
 /// How the trees bound the rows of one batch.
@@ -312,6 +324,8 @@ pub struct SceneBvh {
     coarse: bool,
     /// The SAH build of the static tree that a job worker runs.
     refining: Option<Arc<Refining>>,
+    /// The layers whose batches the trees hold, or `None` for every layer.
+    layers: Option<u32>,
 }
 
 /// True when a change stamp lies after frame `since` and at or before frame `now`, or there was
@@ -353,6 +367,12 @@ impl SceneBvh {
             batch: rows.batch,
             row: id - rows.first,
         }
+    }
+
+    /// Adds `layers` to the layers that queries test. From the first call on, the trees hold the
+    /// rows of batches on those layers alone. Without a call they hold every batch's rows.
+    pub fn want_layers(&mut self, layers: u32) {
+        self.layers = Some(self.layers.unwrap_or(0) | layers);
     }
 
     /// Makes the next sync list every item again, as after a structure change, so each item's box
@@ -447,7 +467,7 @@ impl SceneBvh {
     fn same_batches(&self, batches: &BatchTable) -> bool {
         let mut held = self.batches.iter();
         for (id, batch) in batches.iter() {
-            let Some(rows) = rows_of(batch) else {
+            let Some(rows) = rows_of(batch, self.layers) else {
                 continue;
             };
             match held.next() {
@@ -464,7 +484,7 @@ impl SceneBvh {
             batches.get(b.batch).is_ok_and(|batch| {
                 batch.frame() != b.frame
                     || batch.version() != b.version
-                    || rows_of(batch) != Some(b.active)
+                    || rows_of(batch, self.layers) != Some(b.active)
             })
         })
     }
@@ -642,6 +662,7 @@ impl SceneBvh {
         mut rebuild: bool,
     ) -> Result<(), CoreError> {
         let frame = scene.frame();
+        let layers = self.layers;
         let world = scene.world(scene.parity());
         let (meshes, cells, radii) = (scene.meshes(), scene.cells(), world.radii());
         let object_box = |slot: u32| {
@@ -690,7 +711,7 @@ impl SceneBvh {
                 // A batch whose size comes from its mesh follows a change of that mesh.
                 let from_mesh = batch.sprite_look().is_none() && batch.line_look().is_none();
                 let mesh_moved = rebox && from_mesh && self.mesh_changes.get(batch.mesh());
-                let active = rows_of(batch).unwrap_or(0);
+                let active = rows_of(batch, layers).unwrap_or(0);
                 if batch.version() == rows.version && active == rows.active && !mesh_moved {
                     continue;
                 }
@@ -753,7 +774,7 @@ impl SceneBvh {
             let bounds = RowBounds::of(batch, mesh_bounds);
             let world = batch.current_world();
             let (row_cells, row_radii) = (batch.cells(), world.radii());
-            let (item, active) = (rows.item, rows_of(batch).unwrap_or(0));
+            let (item, active) = (rows.item, rows_of(batch, layers).unwrap_or(0));
             self.dynamics
                 .update_parallel(jobs, item..item + rows.rows, &|i, _| {
                     let r = (i - item) as usize;
@@ -807,7 +828,7 @@ impl SceneBvh {
         }
         let mut next = self.row_base;
         for (id, batch) in batches.iter() {
-            let Some(rows) = rows_of(batch) else {
+            let Some(rows) = rows_of(batch, self.layers) else {
                 continue;
             };
             let dynamic = batch.is_dynamic();

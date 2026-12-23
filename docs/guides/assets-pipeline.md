@@ -194,11 +194,11 @@ Raycasts walk a tree over each mesh's triangles. The `--bvh` option stores the t
 <details>
 <summary>Technical details: what a stored tree costs</summary>
 
-The engine builds a mesh's tree on the job workers when a query first reaches the mesh, in about 0.2 to 0.3 µs per triangle. A stored tree takes about 20 bytes per triangle, as much as the mesh's positions and indices together. meshopt compresses it to about 12.
+The engine builds a mesh's tree on the job workers when a query first meets the mesh, in about 0.2 to 0.3 µs per triangle. A stored tree takes about 20 bytes per triangle, as much as the mesh's positions and indices together. meshopt compresses it to about 12.
 
 </details>
 
-So a stored tree pays only for large meshes, whose build would hold up the first raycast. The engine checks each stored tree against the mesh in about a tenth of the time of a build. It builds its own tree where a stored one does not fit.
+So a stored tree pays only for large meshes, whose build would hold up the first ray that meets them. The engine checks each stored tree against the mesh in about a tenth of the time of a build. It builds its own tree where a stored one does not fit.
 
 ## Textures
 

@@ -38,6 +38,11 @@ export interface AckRule {
 	missingMessage: (bearing: string[]) => string;
 	/** Rejection text for a trailer that is present but acknowledges nothing. */
 	emptyMessage: (value: string) => string;
+	/**
+	 * What the rule asks of a commit's kind, beside a trailer that says something: the rejection
+	 * text, or undefined when the values hold it. `since` works as in `added`.
+	 */
+	asks?: { since: string; problem: (message: string, values: string[]) => string | undefined };
 	/** Printed under a rejection: what the pass is, with example trailers. */
 	guidance: string[];
 }
@@ -275,6 +280,10 @@ export function checkAck(
 	const value = findAckValue(message, rule.trailer, authoredAt);
 	if (value === null) return { ok: false, error: rule.missingMessage(bearing) };
 	if (isBareAck(value)) return { ok: false, error: rule.emptyMessage(value) };
+	if (rule.asks && (!authoredAt || Date.parse(authoredAt) >= Date.parse(rule.asks.since))) {
+		const problem = rule.asks.problem(message, findAckValues(message, rule.trailer, authoredAt));
+		if (problem) return { ok: false, error: problem };
+	}
 	return { ok: true };
 }
 

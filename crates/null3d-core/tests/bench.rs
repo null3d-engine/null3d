@@ -808,19 +808,15 @@ fn bench_scene_queries() {
         meshes: &meshes,
         rows: Default::default(),
     };
-    queries.sync(&view, &serial).unwrap();
+    queries.sync(&view, &serial, u32::MAX).unwrap();
+    // A query that meets every item, so that both trees of meshes are built.
+    queries
+        .ask(&view, &serial, |q| {
+            q.overlap_sphere(&view, [0.0; 3], 1e5, u32::MAX).len()
+        })
+        .unwrap();
     println!(
-        "  first sync, mesh boxes and both scene trees, one thread: {:.2} ms",
-        micros(start.elapsed()) / 1000.0
-    );
-    // A query over every item reaches every mesh, and builds their trees.
-    let start = Instant::now();
-    let everything = queries
-        .overlap_sphere(&view, &serial, [0.0; 3], 1.0e4, u32::MAX)
-        .unwrap()
-        .len();
-    println!(
-        "  first query to reach every mesh, {everything} items, one thread: {:.2} ms",
+        "  first sync, mesh trees and both scene trees, one thread: {:.2} ms",
         micros(start.elapsed()) / 1000.0
     );
     // Rays from 30 m up toward points on the ground, as picks from a camera above.
@@ -836,22 +832,17 @@ fn bench_scene_queries() {
     let per = |d: Duration, n: usize| micros(d) / n as f64;
     let closest = fastest(20, || {
         for r in &rays {
-            black_box(queries.raycast(&view, &serial, r, u32::MAX).unwrap());
+            black_box(queries.raycast(&view, r, u32::MAX));
         }
     });
     let any = fastest(20, || {
         for r in &rays {
-            black_box(queries.raycast_any(&view, &serial, r, u32::MAX).unwrap());
+            black_box(queries.raycast_any(&view, r, u32::MAX));
         }
     });
     let hits = rays
         .iter()
-        .filter(|r| {
-            queries
-                .raycast(&view, &serial, r, u32::MAX)
-                .unwrap()
-                .is_some()
-        })
+        .filter(|r| queries.raycast(&view, r, u32::MAX).is_some())
         .count();
     println!(
         "  one thread: raycast {:.2} µs, raycastAny {:.2} µs a ray ({hits} of 10,000 rays hit)",
@@ -860,12 +851,7 @@ fn bench_scene_queries() {
     );
     let all = fastest(20, || {
         for r in &rays[..1000] {
-            black_box(
-                queries
-                    .raycast_all(&view, &serial, r, u32::MAX)
-                    .unwrap()
-                    .len(),
-            );
+            black_box(queries.raycast_all(&view, r, u32::MAX).len());
         }
     });
     let mut found = 0;
@@ -873,22 +859,14 @@ fn bench_scene_queries() {
         found = 0;
         for r in &rays[..1000] {
             let c = [r.origin[0], 5.0, r.origin[2]];
-            found += queries
-                .overlap_sphere(&view, &serial, c, 10.0, u32::MAX)
-                .unwrap()
-                .len();
+            found += queries.overlap_sphere(&view, c, 10.0, u32::MAX).len();
         }
     });
     let box_query = fastest(20, || {
         for r in &rays[..1000] {
             let lo = [r.origin[0] - 10.0, 0.0, r.origin[2] - 10.0];
             let hi = [r.origin[0] + 10.0, 20.0, r.origin[2] + 10.0];
-            black_box(
-                queries
-                    .overlap_box(&view, &serial, lo, hi, u32::MAX)
-                    .unwrap()
-                    .len(),
-            );
+            black_box(queries.overlap_box(&view, lo, hi, u32::MAX).len());
         }
     });
     println!(
@@ -927,7 +905,7 @@ fn bench_scene_queries() {
             meshes: &meshes,
             rows: Default::default(),
         };
-        queries.sync(&view, pool.jobs()).unwrap();
+        queries.sync(&view, pool.jobs(), u32::MAX).unwrap();
         if frame > 10 {
             times.push(start.elapsed());
         }
@@ -1160,7 +1138,13 @@ fn bench_row_queries() {
         rows,
     };
     let mut queries = SceneQueries::new();
-    queries.sync(&view, &serial).unwrap();
+    queries.sync(&view, &serial, u32::MAX).unwrap();
+    // A query that meets every item, so that both trees of meshes are built.
+    queries
+        .ask(&view, &serial, |q| {
+            q.overlap_sphere(&view, [0.0; 3], 1e5, u32::MAX).len()
+        })
+        .unwrap();
     // Rays from the camera toward points of the scene, as pointer events cast them.
     let rays: Vec<WorldRay> = (0..10_000)
         .map(|_| {
@@ -1176,16 +1160,11 @@ fn bench_row_queries() {
     ] {
         let hits = rays
             .iter()
-            .filter(|r| {
-                queries
-                    .raycast(&view, &serial, r, layers)
-                    .unwrap()
-                    .is_some()
-            })
+            .filter(|r| queries.raycast(&view, r, layers).is_some())
             .count();
         let closest = fastest(20, || {
             for r in &rays {
-                black_box(queries.raycast(&view, &serial, r, layers).unwrap());
+                black_box(queries.raycast(&view, r, layers));
             }
         });
         println!(
