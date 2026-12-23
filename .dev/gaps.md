@@ -44,6 +44,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Spot and point lights: no shadow edges that soften with distance. docs/concepts/shadows.md. No workaround.
 - No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
+- Water: a thing that hangs over the water, such as a bridge or a branch, can leave a little of its color on the water just behind it. On rough water, a thing leaves faint dashes and a few dark pixels far behind it. A near bank can draw a faint line to both sides of a thing. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
 - No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
 - No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.

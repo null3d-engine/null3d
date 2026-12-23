@@ -614,19 +614,47 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   its taps still reach up and down past the boulder, and it draws no copies. The ocean reads its
   mirror once, so it needs only the shrink. `tests/image/water-options.spec.ts` counts what lies
   beside the things, and it fails on the fold and on the shrink of all five.
-- The taps also reach at most half the way to the horizon. From the water behind a ball, a longer
-  reach finds the ball itself in the mirror. It then drew a patch of the ball's color on that water,
-  where no reflection can be. The gather grows with the ground that a pixel covers, so the patch
-  showed at the default waves on a small picture, and on rough water at 1600 x 900. The limit leaves
-  the boulder's count and the shore as they were. The same test counts what lies behind the ball.
+- No read of the mirror may find a thing that stands nearer than the water that reads it. Water behind
+  a ball cannot reflect the ball, but a read toward the camera can pass the ball and find its image in
+  the nearer water. It then drew a patch of the ball's color behind it. Reads toward the horizon only
+  find water further away, so they are safe. For the others, the shader looks at the scene's own depth
+  straight above the read's end, up to the pixel's row (`in_view`). A thing stands above its image and
+  hides as much water as its image covers. So places that double their distance from the end meet it
+  at any height.
+- A read that meets a thing steps to the side, past the nearer outline of the thing. The water there
+  mirrors nearly the same direction. The further it steps, the less it counts, and the pixel's other
+  reads take its share. The environment's light fills in only where they all miss. With more of that
+  light, a river below a near bank turned blue and the boulder's image paled.
+- The lake and the open sea share the rule, and it needs no new texture. A read of less than a pixel
+  looks nowhere. A longer one takes up to 8 depth reads on open water, and more only behind a thing.
+- Other cures drew faults of their own. Reads that reach at most half the way to the horizon cured one
+  ball, and left the patch behind lower ones. Reads that fell back to the pixel's own row tore dark
+  blocks into the bright sky behind each ball. The mirror's own depth would also find things that hang
+  over the water, but a reflection pass gives out its color alone.
+- Five faults stay. On rough water, faint dashes of a thing's color lie far behind it. There, a few
+  single dark pixels also change behind small things in water that mirrors a bright sky. Behind a wide
+  thing, the edge of a mirrored hill moves a little. A near bank can draw a faint line of a thing's
+  color to both sides of it. A bridge or a branch over the water can leave some of its color just
+  behind it.
+- The step runs at a right angle to the upright line, so it climbs a little toward the picture's edges.
+  A step level with the horizon drew no such line beside a bank. But it brought dark specks back
+  between two large balls (6,461 changed pixels, from 3,440), and the far boulder's image paled (516
+  strong pixels, from 925).
+- While the camera rises, the faults change 392 to 1,216 pixels from frame to frame at 1600 x 900. The
+  clean water itself changes 4,820 to 22,606.
+- `tests/image/water-options.spec.ts` draws seven balls from 0.2 to 1.5 m and two thin posts, and the
+  same water without them. It counts each pixel behind the things that differs. Another
+  view looks over a near bank, and compares the water beyond it with the view without the bank.
+- The far boulder's reflection in the water demo is a little shorter than before: 925 strong pixels at
+  1600 x 900, from 998. A flat mirror gives it about the same length.
 - These rules change scenes that use none of the new options, and that is wanted. The taps close in at
   every view but one straight down, so the edges of reflections move a little in rough water seen from
   high up too. From under the water, the bed's light no longer falls on the surface's underside, and it
   slants on steep sides.
-- In a view 2.4 m above a lake
-  among dark hills, at 1600 x 900, pale pixels at the shore fell from 83,165 to 29. The rest are the
-  sun's own glitter: they go when the sun is off. `water-edge` and `water-edge-sea` draw the two
-  cases. A margin around the mirror was not chosen: the sky lies past the horizon at any size.
+- In a view 2.4 m above a lake among dark hills, at 1600 x 900, pale pixels at the shore fell from
+  83,165 to 31. The count takes pixels brighter than 110 of 255 in rows 430 to 510. The rest are the
+  sun's own glitter. `water-edge` and `water-edge-sea` draw the two cases. A margin around the mirror
+  was not chosen: the sky lies past the horizon at any size.
 - The underside's mirror searches the picture's own depth, so it has a reach: 22 m along the mirrored
   line and 40 m from the camera. It fades into the water's color before both ends, since a search
   that stops short leaves speckle and torn patches. A second pass from under the surface was not

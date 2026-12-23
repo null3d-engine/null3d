@@ -122,7 +122,7 @@ describe('the water’s waves', () => {
 		expect(waves).toContain('sqrt(lost)');
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		expect(surface).toContain('let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;');
-		expect(surface).toContain('slope * MIRROR_SLOPE, cone, rise, abs(input.viewDirection.y))');
+		expect(surface).toContain('slope * MIRROR_SLOPE,\ncone,\nrise,\nabs(input.viewDirection.y),');
 	});
 
 	it('holds a tap that a compact source lights far above the gather’s level, so it draws once', () => {
@@ -138,23 +138,44 @@ describe('the water’s waves', () => {
 		for (const name of ['p', 'n', 'q', 'r'])
 			expect(gather).toContain(`mirror_tap(${name}, l${name}, level)`);
 		// The center still weighs twice, so a flat mirror stays flat.
-		expect(gather).toContain('var sum = center * 2.0;');
-		expect(gather).toContain('return sum / 6.0;');
+		expect(gather).toContain('var sum = center * (2.0 * middle.z);');
+		expect(gather).toContain('return vec4f(sum / max(kept, 1e-3), min(0.5 * kept, 1.0));');
 	});
 
 	it('holds each read of the mirror below the horizon, on the lake and on the open sea', () => {
 		const surface = read('water.wgsl');
 		const gather = wgslFunction(surface, 'mirror_at');
 		expect(gather.match(/textureSampleLevel\(/g)).toHaveLength(5);
-		expect(gather).toContain('let middle = hold_below(offset, rise);');
-		expect(gather.match(/uv \+ fold_below\(middle [+-] [ab], rise\)/g)).toHaveLength(4);
-		expect(gather).toContain('min(toward, far * MIRROR_REACH)');
+		expect(gather).toContain(
+			'let middle = in_view(hold_below(offset, rise), rise, place, distance);',
+		);
+		expect(
+			gather.match(/= in_view\(fold_below\(middle\.xy [+-] [ab], rise\), rise, place, distance\)/g),
+		).toHaveLength(4);
 		const sea = read('ocean.wgsl');
 		expect(wgslFunction(sea, 'surface')).toContain('hold_below(');
-		for (const name of ['below_eye', 'to_horizon', 'hold_below', 'off_the_shore'])
+		for (const name of [
+			'below_eye',
+			'to_horizon',
+			'hold_below',
+			'off_the_shore',
+			'hides_water',
+			'in_view',
+		])
 			expect(wgslFunction(sea, name)).toBe(wgslFunction(surface, name));
-		for (const name of ['MIRROR_RISE', 'MIRROR_LIFT', 'MIRROR_LIFT_SPAN', 'MIRROR_FALL']) {
-			const value = new RegExp(`const ${name}: f32 = [0-9.]+;`);
+		for (const name of [
+			'MIRROR_RISE',
+			'MIRROR_LIFT',
+			'MIRROR_LIFT_SPAN',
+			'MIRROR_FALL',
+			'MIRROR_FRONT',
+			'MIRROR_LOOKS',
+			'MIRROR_STEPS',
+			'MIRROR_HALVES',
+			'MIRROR_STEP',
+			'MIRROR_RIM',
+		]) {
+			const value = new RegExp(`const ${name}: [fi]32 = [0-9.]+;`);
 			expect(value.exec(sea)?.[0]).toBe(value.exec(surface)?.[0] ?? 'missing');
 		}
 	});

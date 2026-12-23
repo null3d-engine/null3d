@@ -681,8 +681,6 @@ fn mirror_tap(color: vec3f, brightness: f32, level: f32) -> vec3f {
 
 /// The share of the way from a pixel to the horizon that a lookup of the mirror may move.
 const MIRROR_RISE: f32 = 0.25;
-/// The share of the way from a pixel to the horizon that the mirror's gather may reach.
-const MIRROR_REACH: f32 = 0.5;
 
 /// The mirror's texels that a lookup at the horizon moves away from it, and the texels from the
 /// horizon over which that move fades to nothing.
@@ -739,6 +737,114 @@ fn off_the_shore(rise: vec2f) -> vec2f {
     return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
 }
 
+/// How much nearer than the water a thing must stand, as a share of the water's distance, before it
+/// counts as standing in front of it. Waves lift the water off its level by less.
+const MIRROR_FRONT: f32 = 0.01;
+/// The most places at which `in_view` looks for a thing, and for the water beside it, and the times
+/// that it halves the way between the two.
+const MIRROR_LOOKS: i32 = 8;
+const MIRROR_STEPS: i32 = 8;
+const MIRROR_HALVES: i32 = 4;
+/// The first step of the search beside a thing, as a share of the picture's height.
+const MIRROR_STEP: f32 = 0.0045;
+/// The texels of the mirror by which a lookup beside a thing stays clear of its soft rim.
+const MIRROR_RIM: f32 = 2.0;
+
+/// Whether a thing hides the water at `spot`, a place in the picture in pixels, where the water lies at
+/// the distance `water`.
+fn hides_water(spot: vec2f, water: f32) -> bool {
+    return sceneDistance(spot / frame.resolution) < water * (1.0 - MIRROR_FRONT);
+}
+
+/// An offset of the mirror's lookup that finds nothing nearer than the pixel's own water, which cannot
+/// reflect it. A lookup toward the horizon lands on water further away, so it is safe. One toward the
+/// camera lands on nearer water, and may find a thing that stands between the two. That thing stands
+/// straight above its image, and hides as much water as its image covers. So the places over the
+/// lookup's end, each twice as far from it as the last, meet the thing at any height, and the scene's
+/// depth shows it in front of the water there. Such a lookup steps to the side, past the nearer
+/// outline of the thing, where the water mirrors nearly the same direction. The further it has to
+/// step, the less it counts, and where no clear water lies in reach it counts for nothing: `z` holds
+/// that share, from 0 to 1, and the environment's light fills the rest. A lookup of less than a pixel
+/// looks nowhere, so calm water pays nothing. `place` is the pixel in the picture, `distance` the
+/// water's distance there, and `rise` the offset to the horizon.
+fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
+    let toward = dot(offset, rise);
+    if toward >= 0.0 {
+        return vec3f(offset, 1.0);
+    }
+    // The lookup's part toward the camera, as a share of the way to the horizon.
+    let nearer = -toward / dot(rise, rise);
+    let down = -rise * nearer;
+    // The mirror's columns run against the picture's, and its rows do so on some GPU paths.
+    let turn = vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+    let pixels = frame.resolution * turn;
+    let long = length(down * pixels);
+    if long < 1.0 {
+        return vec3f(offset, 1.0);
+    }
+    let up = down * pixels / -long;
+    let aside = vec2f(-up.y, up.x);
+    var end = place * frame.resolution + offset * pixels;
+    let first = MIRROR_STEP * frame.resolution.y;
+    let rim = MIRROR_RIM * frame.resolution.y / f32(textureDimensions(mirror).y);
+    var side = 0.0;
+    var moved = 0.0;
+    var back = max(1.0, long * exp2(f32(1 - MIRROR_LOOKS)));
+    for (var look = 0; look < MIRROR_LOOKS; look++) {
+        back = min(back, long);
+        // Over a flat surface, one over the distance falls evenly to nothing at the horizon.
+        let water = distance / (1.0 + nearer * (1.0 - back / long));
+        let spot = end + up * back;
+        if hides_water(spot, water) {
+            // The nearest clear place beside this one, in steps that double. A thing that is wider
+            // further up moves the lookup further to the side that it already took.
+            var hidden = 0.0;
+            var clear = first;
+            var found = false;
+            for (var step = 0; step < MIRROR_STEPS; step++) {
+                if side >= 0.0 && !hides_water(spot + aside * clear, water) {
+                    side = 1.0;
+                    found = true;
+                    break;
+                }
+                if side <= 0.0 && !hides_water(spot - aside * clear, water) {
+                    side = -1.0;
+                    found = true;
+                    break;
+                }
+                hidden = clear;
+                clear *= 2.0;
+            }
+            if !found {
+                return vec3f(offset, 0.0);
+            }
+            for (var half = 0; half < MIRROR_HALVES; half++) {
+                let middle = 0.5 * (hidden + clear);
+                if hides_water(spot + aside * (side * middle), water) {
+                    hidden = middle;
+                } else {
+                    clear = middle;
+                }
+            }
+            end += aside * (side * (clear + rim));
+            moved += clear;
+        }
+        if back >= long {
+            break;
+        }
+        back *= 2.0;
+    }
+    if side == 0.0 {
+        return vec3f(offset, 1.0);
+    }
+    let reach = first * exp2(f32(MIRROR_STEPS - 1));
+    return vec3f(
+        (end / frame.resolution - place) * turn,
+        1.0 - smoothstep(0.4 * reach, reach, moved),
+    );
+}
+
+
 /// The place of a gather's tap that would pass the horizon: as far on the near side of the line that
 /// a lookup may reach as the tap stands past it. The tap keeps its distance to the side. `rise` is the
 /// offset to the horizon.
@@ -761,24 +867,35 @@ fn fold_below(offset: vec2f, rise: vec2f) -> vec2f {
 ///
 /// At a low view, waves stretch a reflection toward the camera and hardly to the sides. So the taps
 /// close in on the line toward the horizon as `steepness`, the view's downward share, falls. Wide taps
-/// there would draw copies of a thing beside its own reflection. They also reach only part of the way
-/// to the horizon: a longer reach from the water behind a thing finds the thing itself in the mirror,
-/// and draws a patch of its color where it cannot reflect.
-fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f, steepness: f32) -> vec3f {
+/// there would draw copies of a thing beside its own reflection. None finds a thing that stands nearer
+/// than the pixel (`in_view`). `place` and `distance` are the pixel's own. Taps that count for
+/// less leave their share to the others. `a` falls below 1 only where nearly all of them do, as behind
+/// a wide thing.
+fn mirror_at(
+    uv: vec2f,
+    offset: vec2f,
+    radius: f32,
+    rise: vec2f,
+    steepness: f32,
+    place: vec2f,
+    distance: f32,
+) -> vec4f {
     // Without a horizon ahead the view is steep, and the gather is round.
     let far = length(rise);
-    let toward = 0.70710678 * radius;
-    let along = select(toward, min(toward, far * MIRROR_REACH), far > 0.0);
-    let ahead = select(vec2f(0.0, 1.0), rise / max(far, 1e-6), far > 0.0) * along;
+    let ahead = select(vec2f(0.0, 1.0), rise / max(far, 1e-6), far > 0.0) * (0.70710678 * radius);
     let aside = vec2f(-ahead.y, ahead.x) * select(1.0, steepness, far > 0.0);
     let a = ahead + aside;
     let b = ahead - aside;
-    let middle = hold_below(offset, rise);
-    let center = textureSampleLevel(mirror, mirrorSampler, uv + middle, 0.0).rgb;
-    let p = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle + a, rise), 0.0).rgb;
-    let n = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle - a, rise), 0.0).rgb;
-    let q = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle + b, rise), 0.0).rgb;
-    let r = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle - b, rise), 0.0).rgb;
+    let middle = in_view(hold_below(offset, rise), rise, place, distance);
+    let center = textureSampleLevel(mirror, mirrorSampler, uv + middle.xy, 0.0).rgb;
+    let at_p = in_view(fold_below(middle.xy + a, rise), rise, place, distance);
+    let p = textureSampleLevel(mirror, mirrorSampler, uv + at_p.xy, 0.0).rgb;
+    let at_n = in_view(fold_below(middle.xy - a, rise), rise, place, distance);
+    let n = textureSampleLevel(mirror, mirrorSampler, uv + at_n.xy, 0.0).rgb;
+    let at_q = in_view(fold_below(middle.xy + b, rise), rise, place, distance);
+    let q = textureSampleLevel(mirror, mirrorSampler, uv + at_q.xy, 0.0).rgb;
+    let at_r = in_view(fold_below(middle.xy - b, rise), rise, place, distance);
+    let r = textureSampleLevel(mirror, mirrorSampler, uv + at_r.xy, 0.0).rgb;
     let lp = luminance(p);
     let ln = luminance(n);
     let lq = luminance(q);
@@ -788,12 +905,13 @@ fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f, steepness: f32)
     let lower = max(min(lp, ln), min(lq, lr));
     let upper = min(max(lp, ln), max(lq, lr));
     let level = max(0.5 * (lower + upper), luminance(center));
-    var sum = center * 2.0;
-    sum += mirror_tap(p, lp, level);
-    sum += mirror_tap(n, ln, level);
-    sum += mirror_tap(q, lq, level);
-    sum += mirror_tap(r, lr, level);
-    return sum / 6.0;
+    var sum = center * (2.0 * middle.z);
+    sum += mirror_tap(p, lp, level) * at_p.z;
+    sum += mirror_tap(n, ln, level) * at_n.z;
+    sum += mirror_tap(q, lq, level) * at_q.z;
+    sum += mirror_tap(r, lr, level) * at_r.z;
+    let kept = 2.0 * middle.z + at_p.z + at_n.z + at_q.z + at_r.z;
+    return vec4f(sum / max(kept, 1e-3), min(0.5 * kept, 1.0));
 }
 
 /// The distance in front of the camera of a depth value, as sceneDistance converts the copy's.
@@ -867,15 +985,21 @@ fn surface(input: SurfaceInput) -> Surface {
     // further: their spread widens the gather, so a reflected bank seen through ripples meets the
     // sheet on a soft edge rather than on a cut one.
     let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
-    s.reflection = vec4f(
-        mirror_at(mirrorUv + off_the_shore(rise), slope * MIRROR_SLOPE, cone, rise, abs(input.viewDirection.y)),
-        1.0,
+    let place = input.fragCoord.xy / frame.resolution;
+    let distance = distance_of(input.fragCoord.z);
+    s.reflection = mirror_at(
+        mirrorUv + off_the_shore(rise),
+        slope * MIRROR_SLOPE,
+        cone,
+        rise,
+        abs(input.viewDirection.y),
+        place,
+        distance,
     );
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.
-    let place = input.fragCoord.xy / frame.resolution;
-    let gap = max(sceneDistance(place) - distance_of(input.fragCoord.z), 0.0);
+    let gap = max(sceneDistance(place) - distance, 0.0);
     // A bed that the shape describes rides in each vertex's color, and the water reads it in place
     // of the depth behind the pixel. Its alpha is 1 on a surface that takes no vertex colors.
     let depth = mix(

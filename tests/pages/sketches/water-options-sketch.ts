@@ -9,12 +9,14 @@
 // - `waterline` holds the camera half in the water, and `crest` just above the still level under a wave.
 // - `absorption` swallows red first and leaves the bed without caustics.
 // - `ball` sees far balls from just above the water, whose images lie close under the horizon.
-// - `behind` sees one ball from above the water, which goes on behind it to the far shore, and
-//   `rough` sees a nearer one in rough water.
+// - `row` sees a row of balls from low to tall and two thin posts, with the water going on behind them
+//   to the far shore, and `rough` sees them in rough water.
+// - `bank` looks over a near bank, wider than the view, whose edge hides the nearer water.
 // - `swell` holds the camera low over a tall open sea, whose waves stand above the eye.
 //
 // `plain` leaves the mirror out, `dim` the bed's caustics, and `gray` the colors of the balls and the
-// post, so a test can tell what each one adds.
+// post, so a test can tell what each one adds. `bare` leaves out the row's balls and posts and the
+// bank, and `eye` sets the camera's height in meters.
 import { defineSketch } from '@null3d/engine';
 import {
 	createOcean,
@@ -37,9 +39,30 @@ interface View {
 	readonly foam?: readonly [number, number, number];
 	readonly under?: UnderwaterOptions;
 	readonly sea?: boolean;
-	/** The one ball that stands in the water, with no post. All of them stand there by default. */
-	readonly only?: number;
+	/** Whether a row of balls and thin posts stands in the water, in place of the usual things. */
+	readonly row?: boolean;
+	/** The height in meters of a bank that runs across the view, close to the camera. */
+	readonly bank?: number;
 }
+
+/** A ball that stands in the water: x, z, radius and color. */
+type Ball = readonly [number, number, number, string];
+
+const ROW: readonly Ball[] = [0.2, 0.3, 0.4, 0.5, 0.8, 1.1, 1.5].map((radius, k) => [
+	k * 2.8 - 8.6,
+	6,
+	radius,
+	'#ff0000',
+]);
+
+/** The posts that stand in the water: x, z, width, height and color. */
+type Post = readonly [number, number, number, number, string];
+
+const THIN: readonly Post[] = [
+	[-7.2, 6, 0.05, 1.2, '#ff0000'],
+	[1.2, 6, 0.1, 1.6, '#ff0000'],
+];
+const POSTS: readonly Post[] = [[8, -12, 0.4, 8, '#ff00c8']];
 
 const VIEWS: Record<string, View> = {
 	lace: {
@@ -75,8 +98,9 @@ const VIEWS: Record<string, View> = {
 		under: { absorption: [2, 0.8, 0.7], bedCaustics: 0 },
 	},
 	ball: { eye: [0, 1.1, 46], target: [0, 0.6, 0] },
-	behind: { eye: [0, 2.4, 20], target: [0, 0.5, 0], only: 1 },
-	rough: { eye: [0, 2.4, 20], target: [0, 0.5, 0], only: 2, water: { ripple: 2 } },
+	row: { eye: [0, 2.4, 20], target: [0, 0.5, 0], row: true },
+	rough: { eye: [0, 2.4, 20], target: [0, 0.5, 0], row: true, water: { ripple: 2 } },
+	bank: { eye: [0, 2.4, 20], target: [0, 0.5, 0], bank: 1.65 },
 	swell: { eye: [0, 0.15, 20], target: [0, 0.15, 0], sea: true },
 };
 
@@ -92,26 +116,26 @@ const around = (index: number, radius: number): [number, number] => {
 	return [Math.cos(angle) * radius, Math.sin(angle) * radius];
 };
 
-/** The balls that stand in the water: x, z, radius and color. The first three wear the foam. */
-const BALLS = [
+/** The usual balls. The first three wear the foam. */
+const BALLS: readonly Ball[] = [
 	[-4, 0, 1.2, '#ff00c8'],
 	[3, -8, 1.5, '#ff7a00'],
 	[6, 6, 0.8, '#ff0000'],
 	[0, -40, 4, '#e8e000'],
 	[-30, -90, 8, '#ffffff'],
-] as const;
-type Ball = (typeof BALLS)[number];
+];
 
 export default defineSketch(async (ctx) => {
 	const { scene, geometry, materials } = ctx;
 	scene.setBackground({ sky: { sunPosition: [-0.3, 0.35, -0.9], cloudCoverage: 0 } });
 	scene.createDirectionalLight({ direction: [0.3, -0.5, 0.8], intensity: 3 });
 	scene.createAmbientLight({ intensity: 0.8 });
+	const [x, height, z] = view.eye;
 	const camera = scene.createPerspectiveCamera({
 		fov: view.fov ?? 50,
 		near: 0.05,
 		far: 1000,
-		position: view.eye,
+		position: [x, Number(switches.get('eye') ?? height), z],
 		target: view.target,
 	});
 	scene.setActiveCamera(camera);
@@ -145,7 +169,8 @@ export default defineSketch(async (ctx) => {
 			position: [0, -2, 0],
 		});
 	const paint = (color: string) => (switches.has('gray') ? '#808080' : color);
-	for (const [x, z, radius, color] of view.only === undefined ? BALLS : [BALLS[view.only] as Ball])
+	const bare = switches.has('bare');
+	for (const [x, z, radius, color] of view.row ? (bare ? [] : ROW) : BALLS)
 		scene.createMesh({
 			mesh: geometry.sphere({ radius, widthSegments: 24, heightSegments: 16 }),
 			material: materials.standard({
@@ -154,11 +179,18 @@ export default defineSketch(async (ctx) => {
 			}),
 			position: [x, 0, z],
 		});
-	if (view.only === undefined)
+	for (const [x, z, width, height, color] of view.row ? (bare ? [] : THIN) : POSTS)
 		scene.createMesh({
-			mesh: geometry.box({ width: 0.4, height: 8, depth: 0.4 }),
-			material: materials.standard({ color: paint('#ff00c8') }),
-			position: [8, 0, -12],
+			mesh: geometry.box({ width, height, depth: width }),
+			material: materials.standard({ color: paint(color) }),
+			position: [x, 0, z],
+		});
+
+	if (view.bank && !bare)
+		scene.createMesh({
+			mesh: geometry.box({ width: 60, height: 2 * view.bank, depth: 1 }),
+			material: materials.standard({ color: '#4a6b30' }),
+			position: [0, 0, 14],
 		});
 
 	if (view.sea) {
