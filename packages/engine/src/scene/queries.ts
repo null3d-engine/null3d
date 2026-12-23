@@ -1,6 +1,6 @@
 // Raycasts and overlap queries. A query writes its input into engine memory, makes one call into
 // the core, and reads the hit records that the core writes back into the caller's own objects
-// and arrays. A query before the runner's first frame, as a bake in a sketch's setup, first
+// and arrays. A query in a setup, as a bake makes, or before the runner's first frame, first
 // applies the queued changes and updates the transforms and batches, so it sees what the setup
 // has built; after that the runner's frame loop keeps the world current. A raycast's input also
 // holds three.js's thresholds and the camera that sprites, points and lines face: the active
