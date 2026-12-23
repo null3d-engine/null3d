@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import type { SketchContext } from '@null3d/engine';
 import { bounceGrid } from './bounce-grid';
 
@@ -45,4 +45,20 @@ test('a grid that arrives before the first frame is whole in it', async () => {
 	light.update();
 	light.update();
 	expect(weights).toEqual([1]);
+});
+
+test('a file that does not load leaves the demo running and prints why', async () => {
+	const error = spyOn(console, 'error').mockImplementation(() => {});
+	try {
+		const { context, weights } = sketch();
+		const lost = new Error('no such file');
+		context.assets.loadLightProbeGrid = () => Promise.reject(lost);
+		const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), OPTIONS);
+		await Bun.sleep(0);
+		light.update();
+		expect(weights).toEqual([]);
+		expect(error).toHaveBeenCalledWith(lost);
+	} finally {
+		error.mockRestore();
+	}
 });

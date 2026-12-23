@@ -883,7 +883,6 @@ export class Assets {
 				origin: grid.origin,
 				spacing: grid.spacing,
 				counts: grid.counts,
-				liveBounce: grid.liveBounce,
 			};
 		} catch (error) {
 			load.failedTexture(address.href);

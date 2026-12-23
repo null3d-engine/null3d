@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setErrorFixes } from '../errors/engine-error';
@@ -668,6 +668,81 @@ test('a live bounce bakes the same light whatever the step, and only when it is 
 	const plain = bakeProbes(openGround(true), options).finish();
 	expect(plain.liveBounce).toBe(false);
 	expect(plain.coefficients.every((value) => value === 0)).toBe(true);
+});
+
+test('the bake casts all its rays with the layers and the distance that it was given', () => {
+	const ground = openGround(true);
+	const cast: unknown[] = [];
+	const scene = {
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			cast.push(args[1]);
+			ground.raycastBatchFaces(...args);
+		},
+	} as unknown as Scene;
+	bakeProbes(scene, {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 16,
+		distance: 30,
+		layers: 6,
+		liveBounce: true,
+		albedo: () => [0.5, 0.5, 0.5],
+	}).finish();
+	// Each probe casts its own rays, and then the rays from the surfaces that those met.
+	expect(cast.length).toBeGreaterThan(1);
+	for (const options of cast) expect(options).toEqual({ maxDistance: 30, layers: 6 });
+});
+
+test('a bake whose rays all miss says that it is empty', () => {
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const box = { min: [1, 1, 1], max: [3, 3, 3] } as const;
+		bakeProbes(openGround(false), { box, spacing: 1, samples: 32 }).finish();
+		expect(warn).not.toHaveBeenCalled();
+		const nothing = {
+			raycastBatchFaces(
+				_rays: Float32Array,
+				_options: unknown,
+				hits: RaycastBatchHits,
+				backFacing: Uint8Array,
+			) {
+				hits.distances.fill(-1);
+				backFacing.fill(0);
+			},
+		} as unknown as Scene;
+		const bake = bakeProbes(nothing, { box, spacing: 1, samples: 32 });
+		bake.finish();
+		bake.finish();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(String(warn.mock.calls[0]?.[0])).toContain('W1449');
+	} finally {
+		warn.mockRestore();
+	}
+});
+
+test('the texture of a live grid tells the scene that its bounce is live', () => {
+	const block = new Float32Array(C.LIGHT_PROBE_VALUE_COUNT);
+	const core = {
+		generation: 0,
+		f32: () => block,
+		check: (status: number) => status,
+		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
+		holdViews: () => {},
+	} as unknown as CoreMemory;
+	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	for (const liveBounce of [true, false]) {
+		const grid = bakeProbes(openGround(true), {
+			box: { min: [1, 1, 1], max: [3, 3, 3] },
+			samples: 16,
+			liveBounce,
+		}).finish();
+		new SceneLightProbeGrid(core).set({
+			texture: grid.toTexture(textures),
+			origin: grid.origin,
+			spacing: grid.spacing,
+			counts: grid.counts,
+		});
+		expect(block[C.LIGHT_PROBE_VALUE_LIVE_BOUNCE]).toBe(liveBounce ? 1 : 0);
+	}
 });
 
 test('a probe inside a wall takes no validity, and the fill gives it its neighbours light', () => {

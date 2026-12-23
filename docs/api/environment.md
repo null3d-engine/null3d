@@ -407,7 +407,6 @@ scene.setLightProbeGrid({
 | `counts` | required | The probes along each axis, each 2 or more |
 | `intensity` | 1 | The factor of the grid's light, 0 or more. A factor of 0 gives none of it |
 | `environmentWeight` | 1 | The share of the environment's diffuse light that the grid takes over, 0 to 1 |
-| `liveBounce` | `false` | `true` for a grid that `bakeProbes` baked with `liveBounce`: the sun, the moon and the sky light its bounce in each frame. Pass the grid's own `liveBounce`. A grid from `assets.loadLightProbeGrid` sets it |
 
 `bakeProbes` bakes a grid in the browser. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
 
@@ -476,14 +475,17 @@ export default defineSketch(async ({ scene, textures }) => {
     origin: grid.origin,
     spacing: grid.spacing,
     counts: grid.counts,
-    liveBounce: grid.liveBounce,
   });
 });
 ```
 
+The grid's texture carries the mark of a live bounce, so `scene.setLightProbeGrid` needs no option for it.
+
 The bounce adds up the scene's main directional light and its fill lights. With two directional lights, such as a sun and a moon, both light it. A light below the horizon adds nothing. With no directional light, only the sky lights the bounce. With no environment, only the sun does. Ambient and hemisphere lights give the bounce nothing.
 
 Keep today's bake, without `liveBounce`, for a room that a fixed HDRI lights alone. That bake reads the HDRI's light from each direction. The live bake knows only how much light reaches level ground.
+
+A bake whose rays all miss prints `null3D W1449` in a development build. Its grid is empty. Create the objects before the bake, and check its `box`, `distance` and `layers`.
 
 Bake again when the scene's geometry or colors change. The sun, the sky and the hour need no new bake.
 

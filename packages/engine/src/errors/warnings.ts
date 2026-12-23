@@ -19,7 +19,8 @@ export type WarningCode =
 	| 'W1444'
 	| 'W1445'
 	| 'W1446'
-	| 'W1447';
+	| 'W1447'
+	| 'W1449';
 
 /**
  * A warning that a call raised: its code, and the message that the console shows after
@@ -108,5 +109,12 @@ export const WARNINGS: Readonly<Record<WarningCode, WarningEntry>> = {
 		fix: "Raise the light's `bias` and `normalBias`, or move the light further from the surface. `?view=shadows-local` and `debug.view('shadows-local')` show the surface's shadow coverage.",
 		raisedBy:
 			"The scene's lighting check, once for each shadow-casting spot or point light that stands within 1 world unit of a large mesh that receives shadows. It runs when the setup ends and before the next frame after a change. A development build warns by default, `lightingCheck: 'error'` throws E1439 in every build, and `lightingCheck: 'off'` turns it off. `scene.lightingReport()` lists the warning in every build.",
+	},
+	W1449: {
+		title: 'Empty probe bake',
+		cause:
+			'No ray of a light probe bake met a surface, so the grid holds no bounce light and every probe sees the whole sky. The box lies away from the scene, `distance` is too short, `layers` names no layer that holds an object, or the bake ran before the scene had its objects.',
+		fix: 'Create the objects before the bake. Check that `box` is in the world where they stand, that `distance` reaches them, and that `layers` holds their layers.',
+		raisedBy: '`bakeProbes`, when its last probe is baked, in development builds.',
 	},
 };

@@ -1474,7 +1474,6 @@ export interface LightProbeGridOptions {
 	counts: ArrayLike<number>;
 	environmentWeight?: number;
 	intensity?: number;
-	liveBounce?: boolean;
 	origin: ArrayLike<number>;
 	spacing: ArrayLike<number>;
 	texture: Texture;
@@ -3410,7 +3409,7 @@ export interface VignetteSettings {
 	size?: number;
 }
 
-export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446' | 'W1447';
+export type WarningCode = 'W1440' | 'W1441' | 'W1442' | 'W1443' | 'W1444' | 'W1445' | 'W1446' | 'W1447' | 'W1449';
 
 export interface WasmFile {
 	name: string;

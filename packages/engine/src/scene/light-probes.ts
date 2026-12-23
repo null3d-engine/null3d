@@ -1,5 +1,6 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
+import { raiseWarning } from '../errors/warn';
 import {
 	LIGHT_PROBE_VALUE_COUNT,
 	LIGHT_PROBE_VALUE_COUNTS,
@@ -301,13 +302,6 @@ export interface LightProbeGridOptions {
 	 * hour without a new bake.
 	 */
 	environmentWeight?: number;
-	/**
-	 * True for a grid that `bakeProbes` baked with `liveBounce`, as `LightProbeGridData.liveBounce`
-	 * says. The sky and the scene's directional lights then light its bounce in each frame, so it
-	 * follows the sun, the moon and the hour. The default is false: the probes hold the bounce as
-	 * the bake lit it.
-	 */
-	liveBounce?: boolean;
 }
 
 const CALL = 'setLightProbeGrid';
@@ -344,7 +338,7 @@ export class SceneLightProbeGrid implements ViewHolder {
 			}
 			values[LIGHT_PROBE_VALUE_INTENSITY] = intensity;
 			values[LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT] = environmentWeight;
-			values[LIGHT_PROBE_VALUE_LIVE_BOUNCE] = grid.liveBounce ? 1 : 0;
+			values[LIGHT_PROBE_VALUE_LIVE_BOUNCE] = grid.texture.liveBounce ? 1 : 0;
 		}
 		const status = this.core.glue.setLightProbeGrid(grid ? grid.texture.handle : 0);
 		this.core.check(status, CALL, 'a light probe grid', true);
@@ -463,9 +457,8 @@ export interface BakeProbesOptions {
 	/**
 	 * Bakes a bounce that follows the hour: the sun, the moon and the sky light it in each frame,
 	 * with no new bake. Turn it on for every outdoor scene with a sun. The bake then lights the
-	 * surroundings with a plain white sky and reads no `environment`, and pass the grid's own
-	 * `liveBounce` to `scene.setLightProbeGrid`. It casts more rays from each surface that a
-	 * ray hits, so the bake takes several times as long. The default is false, for a scene that
+	 * surroundings with a plain white sky and reads no `environment`. It casts more rays from each
+	 * surface that a ray hits, so the bake takes several times as long. The default is false, for a scene that
 	 * a fixed environment lights alone, such as a room.
 	 */
 	liveBounce?: boolean;
@@ -526,7 +519,7 @@ export class LightProbeGridData {
 		readonly skyVisibility: Float32Array,
 		/**
 		 * True where the coefficients hold the bounce of a plain white sky, which the live sky and
-		 * the scene's directional lights color. `scene.setLightProbeGrid` takes it by the same name.
+		 * the scene's directional lights color. The grid's texture carries it to the scene.
 		 */
 		readonly liveBounce = false,
 	) {}
@@ -544,7 +537,7 @@ export class LightProbeGridData {
 			toHalfFloat,
 			this.liveBounce,
 		);
-		return textures.fromVolumeData(
+		const texture = textures.fromVolumeData(
 			width,
 			height,
 			depth,
@@ -552,6 +545,8 @@ export class LightProbeGridData {
 			texels,
 			'LightProbeGridData.toTexture',
 		);
+		texture.liveBounce = this.liveBounce;
+		return texture;
 	}
 }
 
@@ -648,6 +643,8 @@ export class ProbeBake {
 	private readonly skyFaces: Uint8Array | undefined;
 	private next = 0;
 	private filled = false;
+	/** True once a ray met a surface. A bake whose rays all miss is empty, which is a mistake. */
+	private met = false;
 
 	/** @internal */
 	constructor(
@@ -720,6 +717,11 @@ export class ProbeBake {
 		if (this.next < this.total) return false;
 		if (!this.filled) {
 			this.filled = true;
+			if (DEV && !this.met)
+				raiseWarning(
+					'W1449',
+					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
+				);
 			this.fill();
 		}
 		return true;
@@ -767,7 +769,8 @@ export class ProbeBake {
 			const dx = directions[s * 3] as number;
 			const dy = directions[s * 3 + 1] as number;
 			const dz = directions[s * 3 + 2] as number;
-			if ((this.distances[s] as number) < 0) {
+			if ((this.distances[s] as number) >= 0) this.met = true;
+			else {
 				sky++;
 				skyX += dx;
 				skyY += dy;

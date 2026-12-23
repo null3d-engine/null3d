@@ -22,6 +22,12 @@ export interface BounceGrid {
 	readonly ready: Promise<void>;
 }
 
+/** Prints a failure that the demo may not wait for: it then draws on without its bounce light. */
+function told(ready: Promise<void>): Promise<void> {
+	ready.catch((error: unknown) => console.error(error));
+	return ready;
+}
+
 /**
  * Lights a demo with its baked grid. Call it once every object that the bake counts is in the
  * scene. A page that holds one picture waits for `ready` before its first frame, and the light is
@@ -44,7 +50,7 @@ export function bounceGrid(
 					console.info(BAKED_PART + text.slice(at, at + PART));
 				console.info(`${BAKED_END}${text.length}`);
 			});
-		return { update() {}, ready };
+		return { update() {}, ready: told(ready) };
 	}
 	let grid: Awaited<ReturnType<typeof assets.loadLightProbeGrid>> | undefined;
 	let from = 0;
@@ -58,5 +64,5 @@ export function bounceGrid(
 		scene.setLightProbeGrid(grid);
 		if (grid.environmentWeight === 1) grid = undefined;
 	};
-	return { update, ready };
+	return { update, ready: told(ready) };
 }

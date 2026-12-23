@@ -64,7 +64,7 @@ const API_NAMES = /** @type {Api[]} */ (Object.keys(APIS));
  * What makes a frame draw a depth prepass, in the engine's order (`depth_prepass` and
  * `screen_steps` of `FrameGraph` in `crates/null3d-render/src/frame_graph.rs`): the preset's own
  * prepass; ambient occlusion, which the page turns on; the sun's contact shadows; the bounce light,
- * which a probe grid turns off (`bounce` in `frame.rs`); and screen-space reflections, which the
+ * which a plain probe grid turns off (`bounce` in `frame.rs`); and screen-space reflections, which the
  * page turns on. Each draws where its row of the preset table is above 0 or true, and where the
  * scene's fact holds.
  */

@@ -158,7 +158,6 @@ export default defineSketch(async (context) => {
 		origin: grid.origin,
 		spacing: grid.spacing,
 		counts: grid.counts,
-		liveBounce: grid.liveBounce,
 	});
 	return {};
 });
