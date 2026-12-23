@@ -987,18 +987,23 @@ describe('a ground with full maps', () => {
 		plain.ground.setTint([0.5, 1, 2]);
 		expect(tint(plain, 1, 1)).toEqual([0.5, 1, 2, 1]);
 
-		// Water darkens the porous layer and leaves the dense one, and smooths both.
+		// Water smooths the ground, and it darkens the porous layer and leaves the dense one.
 		const wet = terrain({ maps, layers, splat, wetness: { at: () => 1, roughness: 0.2 } });
 		const soaked = tint(wet, -9, 0);
-		expect(soaked[0]).toBeLessThan(0.6);
+		expect(soaked.slice(0, 3)).toEqual([1, 1, 1]);
 		expect(soaked[3]).toBeCloseTo(0.2, 9);
-		expect(tint(wet, 9, 0)).toEqual([1, 1, 1, soaked[3] as number]);
+		const water = wet.ground.ground();
+		expect([water.wetness?.(-9, 0), water.wetness?.(9, 0)]).toEqual([1, 0]);
+		expect(ground.wetness).toBeUndefined();
 
 		// The patches spread about the ground's own color.
 		const varied = terrain({ maps, layers, splat, variation: { scale: 5 } });
-		const reds = Array.from({ length: 400 }, (_, k) =>
-			Math.log2(tint(varied, (k % 20) * 1.7, Math.floor(k / 20) * 1.7)[0] as number),
-		);
+		const patches = varied.ground.ground();
+		const reds = Array.from({ length: 400 }, (_, k) => {
+			const out = [1, 1, 1, 1];
+			patches.tint((k % 20) * 1.7, Math.floor(k / 20) * 1.7, out);
+			return Math.log2(out[0] as number);
+		});
 		expect(Math.min(...reds)).toBeLessThan(-0.15);
 		expect(Math.max(...reds)).toBeGreaterThan(0.15);
 		expect(Math.abs(reds.reduce((sum, value) => sum + value, 0) / reds.length)).toBeLessThan(0.15);

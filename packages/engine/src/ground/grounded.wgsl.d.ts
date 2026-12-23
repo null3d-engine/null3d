@@ -5,7 +5,7 @@ import type { CompiledMaterial } from '@null3d/vite-plugin/shader-types';
 declare const shader: CompiledMaterial<
 	{
 		readonly groundArea: 'vec4f';
-		readonly groundGrid: 'vec3f';
+		readonly groundBase: 'f32';
 		readonly climb: 'f32';
 		readonly tiles: 'vec4f';
 		readonly layerRoughness: 'vec4f';

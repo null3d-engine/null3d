@@ -58,6 +58,11 @@ export interface GroundSource {
 	 * is the default.
 	 */
 	readonly tint?: (x: number, z: number, out: number[]) => void;
+	/**
+	 * How wet the ground is at a point, from 0 to 1. Water darkens the maps, and it gathers in their
+	 * low texels first. The default is dry ground.
+	 */
+	readonly wetness?: (x: number, z: number) => number;
 }
 
 /**
@@ -90,7 +95,11 @@ export interface GroundPicture {
 	readonly layers: readonly GroundLayer[];
 	/** The picture's two textures, for the `textures` of a custom material. */
 	readonly textures: {
-		/** The height in red, and the weights of the second, third and fourth layers. */
+		/**
+		 * A texture array of two layers. The first holds the ground's height in red and green, which
+		 * add up, and its slope along x and z in blue and alpha. The second holds the weights of the
+		 * second, third and fourth layers of maps, and the wetness in alpha.
+		 */
 		readonly groundHeights: Texture;
 		/** Half of the tint in sRGB, with the factor of the roughness in alpha. */
 		readonly groundTints: Texture;
@@ -99,8 +108,8 @@ export interface GroundPicture {
 	readonly uniforms: {
 		/** The offset and the scale that turn a place's x and z into the picture's coordinates. */
 		readonly groundArea: readonly [number, number, number, number];
-		/** A texel's width in those coordinates, its width in meters, and the height of zero. */
-		readonly groundGrid: readonly [number, number, number];
+		/** The height that the picture's heights count from. */
+		readonly groundBase: number;
 	};
 	/** Frees the picture's two textures. Destroy the materials that read them first. */
 	destroy(): void;
@@ -108,6 +117,11 @@ export interface GroundPicture {
 
 /** The default samples along each side. */
 const DEFAULT_RESOLUTION = 256;
+/**
+ * The step of a height's coarse part, in meters. A half float holds its multiples exactly far past
+ * any ground's range, and the fine part that is left to it is exact to a millimeter.
+ */
+const COARSE = 4;
 /** The largest tint that a texel holds. */
 const TINT_RANGE = 2;
 
@@ -124,64 +138,94 @@ function srgbTable(): Uint8Array {
 
 /** The texels of a picture, and the height that they count from. */
 export interface PictureTexels {
+	/** The heights and the slopes of every place, and then the layers' weights and the wetness. */
 	readonly heights: Float32Array;
 	readonly tints: Uint8Array;
 	readonly base: number;
 }
 
-/**
- * Samples the ground into the picture's texels. Heights count from the middle of their range, where
- * a half float is finest.
- */
+/** Samples the ground into the picture's texels. Heights count from the middle of their range. */
 export function pictureTexels(
-	{ height, weights, tint }: Pick<GroundSource, 'height' | 'weights' | 'tint'>,
+	{ height, weights, tint, wetness }: Omit<GroundSource, 'maps' | 'layers'>,
 	size: number,
 	[middleX, middleZ]: readonly [number, number],
 	resolution: number,
 ): PictureTexels {
-	const heights = new Float32Array(resolution * resolution * 4);
-	const tints = new Uint8Array(resolution * resolution * 4);
+	const count = resolution * resolution;
+	const heights = new Float32Array(count * 8);
+	const tints = new Uint8Array(count * 4);
+	const lies = new Float64Array(count);
 	const step = size / (resolution - 1);
 	const srgb = srgbTable();
 	const shares = [1, 0, 0, 0];
 	const shade = [1, 1, 1, 1];
 	let low = Number.POSITIVE_INFINITY;
 	let high = Number.NEGATIVE_INFINITY;
+	let x = 0;
+	let z = 0;
+	const finite = (value: number, name: string): number => {
+		if (!Number.isFinite(value))
+			throw new Error(
+				`groundPicture() got the ${name} ${value} at x ${x} and z ${z}, which is not a finite number.`,
+			);
+		return value;
+	};
 	for (let row = 0; row < resolution; row++) {
-		const z = middleZ - size / 2 + row * step;
+		z = middleZ - size / 2 + row * step;
 		for (let column = 0; column < resolution; column++) {
-			const x = middleX - size / 2 + column * step;
-			const at = (row * resolution + column) * 4;
-			const y = height(x, z);
-			if (!Number.isFinite(y))
-				throw new Error(
-					`groundPicture() got the height ${y} at x ${x} and z ${z}, which is not a finite number.`,
-				);
+			x = middleX - size / 2 + column * step;
+			const place = row * resolution + column;
+			const at = place * 4;
+			const cover = count * 4 + at;
+			const y = finite(height(x, z), 'height');
 			low = Math.min(low, y);
 			high = Math.max(high, y);
-			heights[at] = y;
+			lies[place] = y;
 			if (weights) {
 				shares.fill(0);
 				weights(x, z, shares);
 				let total = 0;
-				for (let k = 0; k < 4; k++) total += Math.max(shares[k] as number, 0);
+				for (let k = 0; k < 4; k++) total += Math.max(finite(shares[k] as number, 'weight'), 0);
 				// A place with no weight at all wears the first layer.
 				const part = total > 0 ? 1 / total : 0;
-				for (let k = 1; k < 4; k++) heights[at + k] = Math.max(shares[k] as number, 0) * part;
+				for (let k = 1; k < 4; k++)
+					heights[cover + k - 1] = Math.max(shares[k] as number, 0) * part;
 			}
+			if (wetness) heights[cover + 3] = Math.min(Math.max(finite(wetness(x, z), 'wetness'), 0), 1);
 			if (tint) {
 				shade.fill(1);
 				tint(x, z, shade);
 			}
 			for (let k = 0; k < 3; k++) {
-				const part = Math.min(Math.max((shade[k] as number) / TINT_RANGE, 0), 1);
+				const part = Math.min(Math.max(finite(shade[k] as number, 'tint') / TINT_RANGE, 0), 1);
 				tints[at + k] = srgb[Math.round(part * SRGB_STEPS)] as number;
 			}
-			tints[at + 3] = Math.round(Math.min(Math.max(shade[3] as number, 0), 1) * 255);
+			tints[at + 3] = Math.round(
+				Math.min(Math.max(finite(shade[3] as number, 'tint'), 0), 1) * 255,
+			);
 		}
 	}
 	const base = (low + high) / 2;
-	for (let at = 0; at < heights.length; at += 4) heights[at] = (heights[at] as number) - base;
+	const last = resolution - 1;
+	for (let row = 0; row < resolution; row++)
+		for (let column = 0; column < resolution; column++) {
+			const place = row * resolution + column;
+			const rise = (lies[place] as number) - base;
+			const coarse = Math.round(rise / COARSE) * COARSE;
+			heights[place * 4] = coarse;
+			heights[place * 4 + 1] = rise - coarse;
+			const left = column > 0 ? 1 : 0;
+			const right = column < last ? 1 : 0;
+			const back = row > 0 ? 1 : 0;
+			const front = row < last ? 1 : 0;
+			heights[place * 4 + 2] =
+				((lies[place + right] as number) - (lies[place - left] as number)) /
+				((left + right) * step);
+			heights[place * 4 + 3] =
+				((lies[place + front * resolution] as number) -
+					(lies[place - back * resolution] as number)) /
+				((back + front) * step);
+		}
 	return { heights, tints, base };
 }
 
@@ -207,6 +251,10 @@ export function groundPicture(
 		throw new Error(
 			`groundPicture() got ${layers.length} layers, but its maps hold ${maps.color.depth}.`,
 		);
+	if (maps.surface && maps.surface.depth < layers.length)
+		throw new Error(
+			`groundPicture() got ${layers.length} layers, but its surface maps hold ${maps.surface.depth}.`,
+		);
 	if (!(size > 0 && Number.isFinite(size)))
 		throw new Error(`groundPicture() got the size ${size}, which is not a number above 0.`);
 	if (!Number.isInteger(resolution) || resolution < 2 || resolution > textures.maxSize)
@@ -217,6 +265,7 @@ export function groundPicture(
 	const groundHeights = textures.fromData({
 		width: resolution,
 		height: resolution,
+		depth: 2,
 		format: 'rgba16float',
 		data: texels.heights,
 		wrap: 'clamp',
@@ -238,7 +287,7 @@ export function groundPicture(
 		textures: { groundHeights, groundTints },
 		uniforms: {
 			groundArea: [offset(center[0]), offset(center[1]), scale, scale],
-			groundGrid: [1 / resolution, size / (resolution - 1), texels.base],
+			groundBase: texels.base,
 		},
 		destroy() {
 			groundHeights.destroy();

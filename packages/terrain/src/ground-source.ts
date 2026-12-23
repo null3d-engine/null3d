@@ -25,10 +25,12 @@ export interface TerrainGround {
 	/** The weight of each layer at a point, written into `out`. */
 	readonly weights: SplatFunction;
 	/**
-	 * What the ground's color, its patches and its water multiply the maps by at a point, written into
-	 * `out`: a linear red, green and blue, and the factor of the roughness.
+	 * What the ground's color and its patches multiply the maps by at a point, written into `out`: a
+	 * linear red, green and blue, and the factor of the roughness, which water lowers.
 	 */
 	readonly tint: (x: number, z: number, out: number[]) => void;
+	/** How much water darkens the ground at a point, from 0 to 1. Dry ground has none. */
+	readonly wetness?: (x: number, z: number) => number;
 	/** The layers' packed maps. */
 	readonly maps: TerrainMaps;
 	/** The ground's layers, which say how they read the maps. */
@@ -62,9 +64,6 @@ function noiseAt(texels: Uint8Array, u: number, v: number, channel: number): num
 	return (top + (bottom - top) * (y - row)) / 255;
 }
 
-/** How strongly full wetness darkens a porous ground of middling color. */
-const SOAKED = 0.55;
-
 /** The ground's own values, as objects that blend into it read them. */
 export function terrainGround(options: TerrainGroundOptions): TerrainGround {
 	const { field, maps, layers, splat, variation, wetness, color } = options;
@@ -74,14 +73,39 @@ export function terrainGround(options: TerrainGroundOptions): TerrainGround {
 	const weights = [0, 0, 0, 0];
 	let weighedX = Number.NaN;
 	let weighedZ = Number.NaN;
-	/** Fills `weights` for a place. A picture asks for the weights and then the tint of each place. */
+	/** Fills the weights and the patches for a place. A picture asks for one place several times. */
 	const weigh = (x: number, z: number) => {
 		if (x === weighedX && z === weighedZ) return;
 		weights.fill(0);
 		splat(x, z, weights);
 		weighedX = x;
 		weighedZ = z;
+		if (!patches) return;
+		// The two reads of the noise that the ground's shader mixes.
+		const y = height(x, z);
+		const spread = 1 / (patches.scale * NOISE_CELLS);
+		const u = (x + y * 0.61) * spread;
+		const v = (z - y * 0.47) * spread;
+		const read = (channel: number) =>
+			(noiseAt(patches.texels, u, v, channel) * 0.64 +
+				noiseAt(patches.texels, u * 2.13 - v * 1.71, u * 1.71 + v * 2.13, channel) * 0.36) *
+				2 -
+			1;
+		hue = read(0);
+		bright = read(1);
 	};
+	/** How much of a place water covers, from 0 to 1. */
+	const covered = (x: number, z: number, wet: ReturnType<typeof wetDefaults>): number => {
+		weigh(x, z);
+		const share = Math.min(Math.max(wet.at?.(x, z) ?? 0, 0), 1);
+		if (wet.height === undefined) return share;
+		const above = (height(x, z) - wet.height) / wet.band;
+		const edge = Math.min(Math.max(above * (1 + bright * 0.6), 0), 1);
+		return Math.max(share, 1 - edge * edge * (3 - 2 * edge));
+	};
+	/** The patches' hue and brightness at the place that `weigh` last read, from -1 to 1. */
+	let hue = 0;
+	let bright = 0;
 	/** A layer's figure, averaged by the weights at the place. */
 	const mean = (read: (layer: TerrainLayer) => number): number => {
 		let sum = 0;
@@ -106,37 +130,18 @@ export function terrainGround(options: TerrainGroundOptions): TerrainGround {
 		layers,
 		tint(x, z, out) {
 			for (let k = 0; k < 3; k++) out[k] = color[k] as number;
-			if (!patches && !wet) return;
-			weigh(x, z);
-			const y = height(x, z);
-			let bright = 0;
 			if (patches) {
-				// The two reads of the noise that the ground's shader mixes.
-				const spread = 1 / (patches.scale * NOISE_CELLS);
-				const u = (x + y * 0.61) * spread;
-				const v = (z - y * 0.47) * spread;
-				const read = (channel: number) =>
-					(noiseAt(patches.texels, u, v, channel) * 0.64 +
-						noiseAt(patches.texels, u * 2.13 - v * 1.71, u * 1.71 + v * 2.13, channel) * 0.36) *
-						2 -
-					1;
+				weigh(x, z);
 				const vary = mean((layer) => layer.variation ?? 1);
-				bright = read(1);
 				const light = (1 + patches.brightness) ** (bright * vary);
-				const hue = read(0) * vary;
 				for (let k = 0; k < 3; k++)
-					out[k] = (out[k] as number) * (patches.tint[k] as number) ** hue * light;
+					out[k] = (out[k] as number) * (patches.tint[k] as number) ** (hue * vary) * light;
 			}
-			if (wet) {
-				let share = Math.min(Math.max(wet.at?.(x, z) ?? 0, 0), 1);
-				if (wet.height !== undefined) {
-					const edge = Math.min(Math.max(((y - wet.height) / wet.band) * (1 + bright * 0.6), 0), 1);
-					share = Math.max(share, 1 - edge * edge * (3 - 2 * edge));
-				}
-				const dark = 1 - SOAKED * share * mean((layer) => layer.porosity ?? 1);
-				for (let k = 0; k < 3; k++) out[k] = (out[k] as number) * dark;
-				out[3] = 1 + (wet.roughness - 1) * share;
-			}
+			if (wet) out[3] = 1 + (wet.roughness - 1) * covered(x, z, wet);
 		},
+		...(wet && {
+			// Water darkens a layer by how porous it is.
+			wetness: (x: number, z: number) => covered(x, z, wet) * mean((layer) => layer.porosity ?? 1),
+		}),
 	};
 }

@@ -3,7 +3,9 @@
 // must carry its tint to them as well.
 //
 // `blend=off` gives the objects the same maps with no ground, as they would stand without the blend;
-// `sun=low` rakes the ground; `view=far` steps back; `view=stone` and `view=root` come close;
+// `sun=low` rakes the ground, and `sun=45` puts the high sun at that many degrees;
+// `sun=lamp` lights the stone by a lamp alone, which `view=back` sees from the shaded side; `view=far` steps back; `view=stone` and `view=root` come close,
+// and `view=back` and `view=side` see the stone away from the sun and across its light;
 // `edge` and `height` change the band.
 import { defineSketch, type SketchContext, type Texture } from '@null3d/engine';
 import { groundedMaterial, groundPicture } from '@null3d/engine/ground';
@@ -13,6 +15,9 @@ type Point = [number, number, number];
 
 const switches = new URL(import.meta.url).searchParams;
 const LOW = switches.get('sun') === 'low';
+const LAMP = switches.get('sun') === 'lamp';
+/** The high sun's angle above the ground in degrees, where the address gives one. */
+const RISE = (Number.parseFloat(switches.get('sun') ?? '') * Math.PI) / 180;
 const TEXELS = 256;
 
 const hill = (x: number, z: number) =>
@@ -182,6 +187,8 @@ const VIEWS = {
 	near: { fov: 50, position: [0.6, 1.5, 3.9], target: [0.35, 0.3, -0.4] },
 	far: { fov: 30, position: [5, 4.4, 14], target: [0.3, 0.4, -0.5] },
 	stone: { fov: 45, position: [-0.9, 0.95, 2.6], target: [-0.9, 0.2, 0.5] },
+	back: { fov: 45, position: [-0.7, 0.9, -1.9], target: [-1.1, 0.15, 0.2] },
+	side: { fov: 45, position: [-2.3, 0.95, -1.6], target: [-1.1, 0.15, 0.2] },
 	root: { fov: 45, position: [1.9, 1.05, 2.6], target: [1.75, 0.15, 0.1] },
 } satisfies Record<string, { fov: number; position: Point; target: Point }>;
 
@@ -189,17 +196,25 @@ export default defineSketch(async (ctx) => {
 	const { scene, geometry } = ctx;
 	scene.setBackground(LOW ? '#d9b48f' : '#a9c1d6');
 	scene.createDirectionalLight({
-		direction: LOW ? [0.82, -0.26, -0.5] : [0.45, -0.8, -0.4],
+		direction: LOW ? [0.82, -0.26, -0.5] : [0.45, RISE ? -0.602 * Math.tan(RISE) : -0.8, -0.4],
 		color: LOW ? '#ffc48a' : '#fff1da',
-		intensity: LOW ? 7 : 5,
+		intensity: LAMP ? 0 : LOW ? 7 : 5,
 		castShadows: true,
 	});
 	scene.createAmbientLight({ color: '#b9cfe8', intensity: LOW ? 1.4 : 1.6 });
+	if (LAMP)
+		scene.createSpotLight({
+			position: [-0.5, 1.7, 3.6],
+			target: [-1, 0.1, 0.4],
+			intensity: 160,
+			range: 20,
+			angle: 0.8,
+			castShadows: true,
+		});
 	const view = VIEWS[switches.get('view') as keyof typeof VIEWS] ?? VIEWS.near;
 	const eye = view.position;
 	const camera = scene.createPerspectiveCamera({ near: 0.05, far: 200, ...view });
 	scene.setActiveCamera(camera);
-
 	const maps = terrainMaps(ctx.textures, { size: 512, seed: 3, layers: ['grass', 'soil', 'rock'] });
 	const terrain = createTerrain(ctx, {
 		size: 48,

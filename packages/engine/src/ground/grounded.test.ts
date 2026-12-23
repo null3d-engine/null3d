@@ -10,10 +10,13 @@ const ground: GroundPicture = {
 	maps: { color: texture('colors'), surface: texture('surfaces') },
 	layers: [{ tile: 2, roughness: 0.5 }, { normalStrength: 1.5 }],
 	textures: { groundHeights: texture('heights'), groundTints: texture('tints') },
-	uniforms: { groundArea: [0, 0, 1, 1], groundGrid: [0.1, 1, 0] },
+	uniforms: { groundArea: [0, 0, 1, 1], groundBase: 0 },
 	destroy() {},
 };
-type Given = { textures: Record<string, Texture>; uniforms: Record<string, unknown> };
+type Given = {
+	textures: Record<string, Texture>;
+	uniforms: Record<string, unknown>;
+};
 const context = { materials: { shader: (options: Given) => options } } as never;
 const make = (options: object) =>
 	groundedMaterial(context, { ground, ...options }) as unknown as Given;
@@ -50,6 +53,7 @@ describe('groundedMaterial', () => {
 		expect(() => make({ normalMap: texture('n'), surfaceMap: texture('s') })).toThrow(
 			'it has room for one',
 		);
+		expect(() => make({ metalnessMap: texture('m') })).toThrow('no room for one');
 		expect(() => make({ height: 0 })).toThrow('the height 0');
 		expect(() => make({ edge: 2 })).toThrow('the edge 2');
 	});
