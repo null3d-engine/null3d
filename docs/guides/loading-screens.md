@@ -50,7 +50,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
-`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
+`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. The count also moves between the setup's end and the first frame, with no `scene.warmUp()`, so a loader can show that wait. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
 
 The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)). A page can then show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
@@ -128,6 +128,29 @@ The handler gets the bytes downloaded so far and the bytes expected so far. The 
 A development build warns once when a load started its download only after another load's file had arrived ([serial-loads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/serial-loads.ts)). The warning names both files. Start both loads before you await either, or name both in `downloads`. When the second address comes from the first file's contents, pass `serialLoadWarning: false` to turn the warning off ([Loads one after another](../api/sketch.md#loads-one-after-another)).
 
 A start can also wait for memory. When the browser has refused the engine's memory for 10 seconds, `onProgress` reports `memory-wait`. The engine then tries for about 35 seconds more, so tell the user that the start takes longer than usual.
+
+### Keep a stage for the wait after the setup
+
+On a phone's first visit, the longest wait can come after the setup's last message, while the GPU builds the first frame's pipelines. A loader that says "ready" there looks broken. Measured on first visits, from the setup's end to the first frame:
+
+| Device | GPU path | Engine | Wait |
+| --- | --- | --- | --- |
+| iPhone 17 Pro Max, a production site | WebGPU | 0.3.5 | 12 s |
+| iPhone 13, the same site | WebGL2 | 0.3.5 | 23 to 24 s |
+| iPhone 13, a test scene with 10 custom materials | WebGL2 | 0.3.5 | 20 to 21 s |
+| iPhone 13, the same test scene | WebGL2 | after 0.3.5 | 8 to 9 s |
+
+So give the bar one stage more than the setup has, and never fill it before `engine.firstFrame`. When the setup's last message arrives, name that stage, such as "Preparing the graphics". Then move it from the `pipelines` reports, whose `done` and `total` count the pipelines:
+
+```ts
+// page.ts, in the options of createEngine
+onProgress: (stage, progress) => {
+  if (stage === 'pipelines' && setupDone && progress)
+    show('Preparing the graphics', progress.total ? progress.done / progress.total : undefined);
+},
+```
+
+`setupDone` is a flag of the page, which it sets at the setup's last message. The total can grow while the count runs, so do not let the bar move back.
 
 ### Draw the bar on the page
 
@@ -453,7 +476,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 
 The GPU draws each object with a pipeline: compiled shaders and the drawing state that goes with them. One pipeline serves every object with the same shading model, vertex format and set of material features, so a scene needs few. [Materials](../concepts/materials.md) explains what a pipeline is and what sets them apart.
 
-Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once it shows, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
+Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once the GPU has finished that frame, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
 
 ### Repeat visits
 
@@ -689,7 +712,7 @@ The listed files download beside the engine's own shaders, so the start waits on
 <details>
 <summary>Technical details: what a preload list builds before the first frame</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU only the shaders of passes, such as bloom's, compile ahead. A new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
+Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. Full-screen passes, such as bloom's, compile ahead on both GPU paths. On WebGL2, sprites and lines compile ahead too, so the first ones draw at once. Other objects wait for their pipelines, and can take a few frames to appear. A feature such as `row_values`, `bump` or `skinning` has a shader for each mix of a material's features. The engine cannot tell which ones the scene needs until its objects exist, and compiling them all would hold up the first frame.
 
 </details>
 

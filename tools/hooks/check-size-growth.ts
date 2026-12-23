@@ -88,9 +88,9 @@ export function sizeGrowthProblems(
 export const SIZE_GROWTH_GUIDANCE = [
 	`A Size-Growth: trailer explains a file that grew after Brotli against main by more than ${MAX_GROWTH * 100}%`,
 	`and by ${MIN_GROWTH_BYTES} bytes or more (AGENTS.md, "Commit gates"). Name each file as the size report`,
-	'prints it, such as js/page.js or threaded/null3d_bg.wasm, then say why it grew. For example:\n',
+	'prints it, such as js/page.js or threaded/null3d_bg-webgpu.wasm, then say why it grew. For example:\n',
 	'  Size-Growth: js/render-worker.js +3.1%, the render graph and its culling per view',
-	'  Size-Growth: threaded/null3d_bg.wasm and single/null3d_bg.wasm +6%, meshes from arrays',
+	'  Size-Growth: threaded/null3d_bg-webgpu.wasm and single/null3d_bg-webgpu.wasm +6%, meshes from arrays',
 ];
 
 if (import.meta.main) {
