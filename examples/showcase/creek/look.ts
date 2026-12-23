@@ -69,6 +69,8 @@ export const STAGE: StageOptions = {
 	// so each form has a warm side and a cool side, and the exposure opens up until the shade under
 	// the trees reads.
 	exposureScale: 3.3,
+	// The low sun and the sky after sunset give little light, so the lens opens for them.
+	exposureAt: { Dawn: 1.35, Golden: 1.45, Dusk: 6 },
 	environmentScale: 1.3,
 	sunScale: 2.4,
 	backdrop: [0.02, 0.03, 0.05],

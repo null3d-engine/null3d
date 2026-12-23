@@ -7,7 +7,14 @@
 // coordinates and draws the file's own textures.
 import type { LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
-import { type Part, partsOf, placed, standPart, swayingPart } from '../../lib/blender-models';
+import {
+	type Part,
+	partsOf,
+	placed,
+	type SwayLook,
+	standPart,
+	swayingPart,
+} from '../../lib/blender-models';
 import { random } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
@@ -161,10 +168,20 @@ export async function loadPlants(
 	};
 }
 
+/** A material that takes the share of light that its leaves let through. */
+interface Translucent {
+	set(values: { diffuseTransmission: number }): unknown;
+}
+
 /** The drawn plants, and what a frame changes on them. */
 export interface Plants {
 	/** Gives the wind material the field's newest state, which a frame calls after the field steps. */
 	update(): void;
+	/**
+	 * Sets how much light the leaves let through, as a share of their daylight's: after sunset no sun
+	 * stands behind them, and a crown at full share would glow by itself against the dark ground.
+	 */
+	setGlow(share: number): void;
 }
 
 /**
@@ -215,6 +232,17 @@ export function createPlants(
 		});
 		batch.markDirty();
 	};
+	/** The materials whose leaves let light through, with the share of it that each passes by day. */
+	const glowing: { material: Translucent; share: number }[] = [];
+	/** The wind material of a part whose leaves let light through. */
+	const leafy = (part: Part, look: SwayLook, glow: NonNullable<SwayLook['translucency']>) => {
+		const material = swayingPart(sway, part, { ...look, translucency: glow }, true);
+		glowing.push({
+			material: material as unknown as Translucent,
+			share: glow.share,
+		});
+		return material;
+	};
 	const next = random(91);
 	for (const [kind, { wood, leaves, bodies }] of Object.entries(models.trees) as [
 		TreeKind,
@@ -224,26 +252,17 @@ export function createPlants(
 		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
 		if (kind !== 'maple') {
-			stand(
-				leaves,
-				spots,
-				swayingPart(sway, leaves, { ...SWAY.needles, translucency: GLOW.needles }, true),
-			);
+			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles));
 			continue;
 		}
 		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
-		const leafy = spots.filter((spot) => spot.color !== 'bare');
-		tinted(
-			leaves,
-			leafy,
-			swayingPart(sway, leaves, { ...SWAY.leaves, translucency: GLOW.maple }, true),
-			(spot) => {
-				const shade = 0.9 + 0.2 * next();
-				return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
-					(share) => share * shade,
-				);
-			},
-		);
+		const crowned = spots.filter((spot) => spot.color !== 'bare');
+		tinted(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW.maple), (spot) => {
+			const shade = 0.9 + 0.2 * next();
+			return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
+				(share) => share * shade,
+			);
+		});
 	}
 	for (const kind of PLANT_KINDS) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
@@ -288,16 +307,17 @@ export function createPlants(
 		}
 		// Each fern and hosta takes one of the tints, a little lighter or darker, over its own map.
 		const [part] = parts as [Part];
-		tinted(
-			part,
-			spots,
-			swayingPart(sway, part, { ...SWAY.plant, translucency: GLOW.plant }, true),
-			() => {
-				const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
-				const shade = 0.85 + 0.3 * next();
-				return tint.map((share) => share * shade);
-			},
-		);
+		tinted(part, spots, leafy(part, SWAY.plant, GLOW.plant), () => {
+			const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
+			const shade = 0.85 + 0.3 * next();
+			return tint.map((share) => share * shade);
+		});
 	}
-	return { update: () => sway.update() };
+	return {
+		update: () => sway.update(),
+		setGlow(share) {
+			for (const { material, share: day } of glowing)
+				material.set({ diffuseTransmission: day * share });
+		},
+	};
 }

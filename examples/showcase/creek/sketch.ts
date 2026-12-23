@@ -52,7 +52,7 @@ import { createAir } from './air';
 import { createCliff } from './cliff';
 import { createClouds } from './clouds';
 import { createFlora } from './flora';
-import { createGarden, GARDEN_FILES, loadGarden } from './garden';
+import { createGarden, GARDEN_FILES, lanternFlames, loadGarden } from './garden';
 import {
 	CLOUD_TOP,
 	cameraFloor,
@@ -69,7 +69,13 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
-import { createMoodSkies, SPRAY, sprayLight as sprayLightOf } from './lights';
+import {
+	createLanternFire,
+	createMoodSkies,
+	leafGlow,
+	SPRAY,
+	sprayLight as sprayLightOf,
+} from './lights';
 import { createCreekStage } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { SHOTS, WIDE, WIDE_LOOK } from './route';
@@ -502,6 +508,7 @@ export default defineSketch(async (ctx) => {
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();
 						plants = made;
+						plants.setGlow(leafGlow(look));
 						stood();
 					}, failed),
 			);
@@ -585,12 +592,16 @@ export default defineSketch(async (ctx) => {
 	});
 	// The moods' own sky lights, which only dusk, dawn and golden hour turn up.
 	const moodSkies = createMoodSkies(scene);
+	const lanternFire = createLanternFire(ctx, lanternFlames());
 	/** Gives the scene a look: its fireflies, its air and its water's caustics. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
 		look.share = mix.share;
 		moodSkies.setLook(look);
+		clouds.setEvening(moodShare(look, 'Dusk'));
+		lanternFire.setLook(look);
+		plants?.setGlow(leafGlow(look));
 		flora.nightLights(moodShare(look, 'Night') + moodShare(look, 'Dusk'));
 		air.setLook(look);
 		const a = CAUSTICS[look.from];

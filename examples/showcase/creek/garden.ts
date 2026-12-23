@@ -11,6 +11,7 @@ import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from 
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
+import { bronze } from './bronze';
 import { rockMaps } from './cliff';
 import {
 	alongFlight,
@@ -145,6 +146,13 @@ const LANTERNS: readonly (readonly [number, number, number])[] = [
 	[11.9, 20.8, 2.6],
 	[3.6, 23.6, 0.4],
 ];
+
+/** How high a lantern's fire box stands over its foot, in meters at the model's own size. */
+const FLAME_HEIGHT = 1.12;
+
+/** Where each lantern's flame burns: the gate's two, then the others. */
+export const lanternFlames = (): readonly (readonly [number, number, number])[] =>
+	gardenPlaces().lanterns.map(({ x, y, z, size }) => [x, y + FLAME_HEIGHT * size, z]);
 
 /** A rock that the garden stands: which boulder, its place, its turn, its size and its sink. */
 interface RockPlace {
@@ -709,7 +717,7 @@ export function createGarden(
 	// The slab's stone reads grey, as the concept's does, under a cool tint over its warm texture,
 	// on a copy of its material, which it shares with the statue.
 	standPart(ctx, models.slab, [places.statue], tintedPart(materials, models.slab, SLAB_TINT, 0.85));
-	standPart(ctx, models.statue, [places.statue], models.statue.material);
+	standPart(ctx, models.statue, [places.statue], bronze(materials, models.statue));
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
 	standPart(ctx, models.lantern, places.lanterns, models.lantern.material);
