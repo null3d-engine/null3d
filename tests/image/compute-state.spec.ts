@@ -3,7 +3,7 @@
 // 100, 40 runs in one frame read the same as 40 frames of one run, and a stopped pass keeps the
 // value it had. A reset and a lost device both start the state again from zero. Each read answers
 // through a promise a frame or more after the call, and the page reports that delay.
-import { expect, type Page, test } from '@playwright/test';
+import { type ConsoleMessage, expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
 /** True on CI's software renderer, which draws these pages several times slower than a GPU. */
@@ -50,6 +50,18 @@ const TIERS = [
 	{ tier: 'webgpu-compat', query: 'gpu=compat' },
 	{ tier: 'webgl2', query: 'gpu=webgl2' },
 ] as const;
+
+/** Collects the faults that the engine and the GPU backend report, from the page and its workers. */
+function watchGpuFaults(page: Page): string[] {
+	const faults: string[] = [];
+	const note = (message: ConsoleMessage) => {
+		const loud = message.type() === 'error' || message.type() === 'warning';
+		if (loud && /null3D|GPU|Invalid|E\d{4}/.test(message.text())) faults.push(message.text());
+	};
+	page.on('console', note);
+	page.on('worker', (worker) => worker.on('console', note));
+	return faults;
+}
 
 /** Asks the page for one case on one tier, and fails with the page's own error when it gives one. */
 async function stateCase(
@@ -104,6 +116,18 @@ for (const { tier, query } of TIERS) {
 		// samples a pass's texture the way the docs say shows that row at the frame's top.
 		expect(result.top ?? 255).toBeLessThan(result.bottom ?? 0);
 		expect((result.bottom ?? 0) - (result.top ?? 0)).toBeGreaterThan(20);
+	});
+
+	test(`a history pass keeps its states in a scene of many textures on ${tier}`, async ({
+		page,
+	}) => {
+		// The scene's textures and the pass's states share one table of GPU textures, so a clash of
+		// their ids shows as a GPU error, a stopped page or a lost count.
+		const faults = watchGpuFaults(page);
+		const result = await stateCase(page, query, 'crowded');
+		expect(result.tier).toBe(tier);
+		expect(result.values[0]).toBe(41);
+		expect(faults).toEqual([]);
 	});
 
 	test(`a history pass of 40 runs reads what 40 frames of one run read on ${tier}`, async ({

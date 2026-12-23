@@ -604,8 +604,14 @@ mod ids {
     pub const OCCLUSION_READ_BUFFERS: u32 = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32;
     /// The render graph's textures, from this id on.
     pub const TARGETS: u32 = OCCLUSION_READ_BUFFERS + super::occlusion_check::READ_RING as u32;
-    /// The texture arrays of materials' maps, after every id the render graph can take.
-    pub const TEXTURE_ARRAYS: u32 = TARGETS + 256;
+    /// One view for each compute pass's two states, after every id the render graph can take. A
+    /// view of a texture takes its id from the textures' table.
+    pub const COMPUTE_VIEWS: u32 = TARGETS + crate::frame_graph::PLAN_TEXTURE_IDS;
+    /// The two state textures of each compute pass, after the state views.
+    pub const COMPUTE_STATES: u32 = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32;
+    /// The texture arrays of materials' maps, two ids for each. They come after every other id of
+    /// the textures' table but the fallback's, since their count grows with the scene.
+    pub const TEXTURE_ARRAYS: u32 = COMPUTE_STATES + 2 * MAX_VIEWS as u32;
     /// The scratch textures and state views of the fragment forms of compute passes, above every
     /// other id so that their ids collide with none and cost the backends no room.
     pub const FALLBACK_IDS: u32 = 1 << 20;
@@ -817,13 +823,9 @@ mod ids {
     pub const COMPUTE_GROUPS: u32 = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32;
     /// Group 0 of each compute pass's second state, after the first states' groups.
     pub const COMPUTE_HISTORY_GROUPS: u32 = COMPUTE_GROUPS + MAX_VIEWS as u32;
-    /// One state view for each compute pass's two states, after the groups.
-    pub const COMPUTE_VIEWS: u32 = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32;
-    /// The two state textures of each compute pass, after the state views.
-    pub const COMPUTE_STATES: u32 = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32;
     /// The conversion's group for each feature-instance draw, from this id on by the draw's id
     /// less one, after the compute passes' groups.
-    pub const FEATURE_ROWS_GROUPS: u32 = COMPUTE_STATES + 2 * MAX_VIEWS as u32;
+    pub const FEATURE_ROWS_GROUPS: u32 = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32;
 
     pub const fn feature_rows_group(id: u32) -> u32 {
         FEATURE_ROWS_GROUPS + id - 1
@@ -4799,7 +4801,193 @@ mod tests {
     use super::ids;
     use crate::readback::RING as READ_RING;
     use crate::sky_maps::LIGHT_RING;
-    use crate::view::{MAX_VIEW_IDS, ViewId};
+    use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
+
+    /// A scene's textures take the ids after every other texture's, however many it has: an id
+    /// that two textures share gives a pass the wrong one.
+    #[test]
+    fn the_textures_ids_are_distinct() {
+        let runs = [
+            ("the last joints", ids::last_joints(0), 2),
+            ("the probes' textures", ids::PROBE_TEXTURES, 4),
+            (
+                "the graph's textures",
+                ids::TARGETS,
+                crate::frame_graph::PLAN_TEXTURE_IDS,
+            ),
+            (
+                "the compute passes' views",
+                ids::COMPUTE_VIEWS,
+                2 * MAX_VIEWS as u32,
+            ),
+            (
+                "the compute passes' states",
+                ids::COMPUTE_STATES,
+                2 * MAX_VIEWS as u32,
+            ),
+            (
+                "the scene's arrays",
+                ids::TEXTURE_ARRAYS,
+                2 * crate::textures::MAX_ARRAYS,
+            ),
+            ("SKY_TABLES", ids::SKY_TABLES, crate::physical_sky::TEXTURES),
+            (
+                "the fallback's scratch",
+                ids::FALLBACK_IDS,
+                MAX_VIEWS as u32,
+            ),
+            (
+                "the fallback's views",
+                ids::FALLBACK_IDS + MAX_VIEWS as u32,
+                2 * MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS,
+            ),
+            ("BLANK_LUT", ids::BLANK_LUT, 1),
+            ("BLANK_ENVIRONMENT", ids::BLANK_ENVIRONMENT, 1),
+            ("BLANK_PROBE_GRID", ids::BLANK_PROBE_GRID, 1),
+            ("BLANK_OUTLINE", ids::BLANK_OUTLINE, 1),
+            ("OUTPUT_BLANK_LUT", ids::OUTPUT_BLANK_LUT, 1),
+            ("OUTPUT_BLANK_OUTLINE", ids::OUTPUT_BLANK_OUTLINE, 1),
+            ("JOINTS", ids::JOINTS, 1),
+            ("MORPHS", ids::MORPHS, 1),
+            ("MORPH_WEIGHTS", ids::MORPH_WEIGHTS, 1),
+            ("BLANK_AO", ids::BLANK_AO, 1),
+            ("BLANK_EFFECT_DEPTH", ids::BLANK_EFFECT_DEPTH, 1),
+            ("BLANK_EFFECT_BLOOM", ids::BLANK_EFFECT_BLOOM, 1),
+            ("BLANK_TRANSMISSION", ids::BLANK_TRANSMISSION, 1),
+            ("BLANK_PASS_COLOR", ids::BLANK_PASS_COLOR, 1),
+            ("BLANK_PASS_DEPTH", ids::BLANK_PASS_DEPTH, 1),
+            ("BLANK_PROBES", ids::BLANK_PROBES, 1),
+            ("BLANK_PARTICLE_DEPTH", ids::BLANK_PARTICLE_DEPTH, 1),
+            ("BLANK_SCENE_DEPTH", ids::BLANK_SCENE_DEPTH, 1),
+            ("BLANK_PARTICLE_WIND", ids::BLANK_PARTICLE_WIND, 1),
+            ("BLANK_MOTION", ids::BLANK_MOTION, 1),
+            ("MOMENT_AREA", ids::MOMENT_AREA, 1),
+            ("MOMENT_SEARCH", ids::MOMENT_SEARCH, 1),
+            ("CLOUD_NOISE", ids::CLOUD_NOISE, 1),
+            ("EXPOSURE_CELLS", ids::EXPOSURE_CELLS, 1),
+            ("EXPOSURE_TEXEL", ids::EXPOSURE_TEXEL, 1),
+            ("EXPOSURE_STORED", ids::EXPOSURE_STORED, 1),
+            ("STILL_BLANK_LUT", ids::STILL_BLANK_LUT, 1),
+            ("STILL_BLANK_OUTLINE", ids::STILL_BLANK_OUTLINE, 1),
+            ("CUSTOM_VALUES", ids::CUSTOM_VALUES, 1),
+            ("CELL_OFFSETS", ids::CELL_OFFSETS, 1),
+            ("ROW_VALUES", ids::ROW_VALUES, 1),
+            ("SKIN_FIRSTS", ids::SKIN_FIRSTS, 1),
+            ("INSTANCE_RANGES", ids::INSTANCE_RANGES, 1),
+            ("BLANK_JOINTS", ids::BLANK_JOINTS, 1),
+            ("BLANK_MAP", ids::BLANK_MAP, 1),
+        ];
+        crate::id_runs::assert_apart("texture", &runs);
+    }
+
+    /// The buffers of the reads sit below the views' and above the scene's.
+    #[test]
+    fn the_buffers_ids_are_distinct() {
+        let views = MAX_VIEWS as u32;
+        let runs = [
+            ("PICK_BUFFERS", ids::PICK_BUFFERS, crate::pick::RING as u32),
+            (
+                "PASS_READ_BUFFERS",
+                ids::PASS_READ_BUFFERS,
+                crate::readback::RING as u32,
+            ),
+            (
+                "SKY_LIGHT_BUFFERS",
+                ids::SKY_LIGHT_BUFFERS,
+                crate::sky_maps::LIGHT_RING as u32,
+            ),
+            (
+                "OCCLUSION_READ_BUFFERS",
+                ids::OCCLUSION_READ_BUFFERS,
+                super::occlusion_check::READ_RING as u32,
+            ),
+            (
+                "the views' buffers",
+                ids::frame(ViewId::CAMERA),
+                4 * MAX_VIEW_IDS as u32,
+            ),
+            (
+                "the views' light grids",
+                ids::light_grid(ViewId::CAMERA),
+                3 * views,
+            ),
+            (
+                "the views' clusters",
+                ids::cluster_runs(ViewId::CAMERA),
+                5 * views,
+            ),
+            (
+                "PARTICLE_BUFFERS",
+                ids::PARTICLE_BUFFERS,
+                crate::particles::ParticleIds::BUFFERS,
+            ),
+            (
+                "the feature instances",
+                ids::FEATURE_INSTANCES,
+                3 * crate::feature_instances::MAX_FEATURE_INSTANCES,
+            ),
+            ("the mesh pages", ids::PAGES, 2 * super::skin::MAX_PAGES),
+            (
+                "the views' depth reductions",
+                ids::light_depth_params(ViewId::CAMERA),
+                MAX_VIEW_IDS as u32,
+            ),
+            ("MATERIALS", ids::MATERIALS, 1),
+            ("MATRICES", ids::MATRICES, 1),
+            ("INSTANCE_BUCKETS", ids::INSTANCE_BUCKETS, 1),
+            ("BUCKETS", ids::BUCKETS, 1),
+            ("SOURCE_LAYERS", ids::SOURCE_LAYERS, 1),
+            ("ORDER", ids::ORDER, 1),
+            ("LINES", ids::LINES, 1),
+            ("CASTER_BUCKETS", ids::CASTER_BUCKETS, 1),
+            ("CASTER_RECORDS", ids::CASTER_RECORDS, 1),
+            ("SHADOWS", ids::SHADOWS, 1),
+            ("FINAL_SETTINGS", ids::FINAL_SETTINGS, 1),
+            ("OUTPUT_SETTINGS", ids::OUTPUT_SETTINGS, 1),
+            ("CLUSTER_PATCHES", ids::CLUSTER_PATCHES, 1),
+            ("CLUSTER_INDICES", ids::CLUSTER_INDICES, 1),
+            ("CLUSTER", ids::CLUSTER, 1),
+            ("BLOOM", ids::BLOOM, 1),
+            ("SKIN_TABLE", ids::SKIN_TABLE, 1),
+            ("AO", ids::AO, 1),
+            ("OUTLINE_BUCKETS", ids::OUTLINE_BUCKETS, 1),
+            ("OUTLINE_RECORDS", ids::OUTLINE_RECORDS, 1),
+            ("MOTION_BUCKETS", ids::MOTION_BUCKETS, 1),
+            ("MOTION_RECORDS", ids::MOTION_RECORDS, 1),
+            ("BACKGROUND", ids::BACKGROUND, 1),
+            ("BACKGROUND_LAYER", ids::BACKGROUND_LAYER, 1),
+            ("CLOUD_STEP", ids::CLOUD_STEP, 1),
+            ("NO_PYRAMID", ids::NO_PYRAMID, 1),
+            ("EFFECTS", ids::EFFECTS, 1),
+            ("DOF", ids::DOF, 1),
+            ("MOTION_BLOCK", ids::MOTION_BLOCK, 1),
+            ("MOTION_VIEW", ids::MOTION_VIEW, 1),
+            ("DECAL_INSTANCES", ids::DECAL_INSTANCES, 1),
+            ("REDRAW_INSTANCES", ids::REDRAW_INSTANCES, 1),
+            ("OBJECT_RANGES", ids::OBJECT_RANGES, 1),
+            ("PROBE_LISTS", ids::PROBE_LISTS, 1),
+            ("SUBSURFACE_BUCKETS", ids::SUBSURFACE_BUCKETS, 1),
+            ("SUBSURFACE_RECORDS", ids::SUBSURFACE_RECORDS, 1),
+            ("TONE_BUCKETS", ids::TONE_BUCKETS, 1),
+            ("TONE_RECORDS", ids::TONE_RECORDS, 1),
+            ("SUBSURFACE", ids::SUBSURFACE, 1),
+            ("PHYSICAL_SKY", ids::PHYSICAL_SKY, 1),
+            ("FULLSCREEN", ids::FULLSCREEN, 1),
+            ("SSR", ids::SSR, 1),
+            ("BOUNCE", ids::BOUNCE, 1),
+            ("FOG_VOLUME", ids::FOG_VOLUME, 1),
+            ("EXPOSURE", ids::EXPOSURE, 1),
+            ("EXPOSURE_HISTOGRAM", ids::EXPOSURE_HISTOGRAM, 1),
+            ("EXPOSURE_STATE", ids::EXPOSURE_STATE, 1),
+            ("ACCUMULATE", ids::ACCUMULATE, 1),
+            ("STILL_SETTINGS", ids::STILL_SETTINGS, 1),
+            ("TAA", ids::TAA, 1),
+            ("FEATURE_ROWS_BLOCK", ids::FEATURE_ROWS_BLOCK, 1),
+            ("COMPUTE", ids::COMPUTE, 1),
+            ("LIGHT_REDUCTION", ids::LIGHT_REDUCTION, 1),
+        ];
+        crate::id_runs::assert_apart("buffer", &runs);
+    }
 
     /// On the 8-bit path with the vignette on, the scene shaders shade the background color, so
     /// that color takes the exposure and the scene color's limit, as the clear does.

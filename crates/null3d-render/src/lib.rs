@@ -97,6 +97,8 @@ pub mod geometry;
 pub mod gpu_driven;
 pub mod grading;
 pub mod graph;
+#[cfg(test)]
+mod id_runs;
 pub mod levels;
 pub mod light_grid;
 pub mod light_tables;

@@ -247,8 +247,18 @@ mod ids {
     pub const STILL_SETTINGS: u32 = ACCUMULATE + 1;
     /// The uniform buffer of temporal anti-aliasing's resolve.
     pub const TAA: u32 = STILL_SETTINGS + 1;
+    /// The buffers of GPU picking's reads, one for each read that may wait for the GPU.
+    pub const PICK_BUFFERS: u32 = TAA + 1;
+    /// The buffers of compute pass reads, one for each read that may wait for the GPU.
+    pub const PASS_READ_BUFFERS: u32 = PICK_BUFFERS + crate::pick::RING as u32;
+    /// The buffers of the sky maps' light captures, one for each read that may wait for the GPU.
+    pub const SKY_LIGHT_BUFFERS: u32 = PASS_READ_BUFFERS + crate::readback::RING as u32;
+    /// The uniform buffer of the compute passes' blocks. WebGL2 runs no compute pass, so nothing
+    /// uses these, and the graph's ids stay a table of one shape on both builders.
+    pub const COMPUTE: u32 = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32;
     /// Mesh page `p` keeps its vertices in buffer `PAGES + 2p` and its indices in the next one.
-    pub const PAGES: u32 = TAA + 1;
+    /// The pages come last of the numbered buffers, since their count grows with the scene.
+    pub const PAGES: u32 = COMPUTE + 1;
 
     pub const RESIDENT: u32 = 1;
     /// The ring of streamed textures, one per ring slot.
@@ -359,13 +369,6 @@ mod ids {
     /// The texel that the motion view's frame groups bind in place of the last frame's resident
     /// rows, joints and morph weights before the scene has them.
     pub const BLANK_LAST: u32 = LAST_SKINS + 2;
-    /// The buffers of GPU picking's reads, one for each read that may wait for the GPU.
-    pub const PICK_BUFFERS: u32 = BLANK_LAST + 1;
-    /// The buffers of compute pass reads, one for each read that may wait for the GPU. The id
-    /// after the pick's buffers stays unused, so the pick's group can sit with the other groups.
-    pub const PASS_READ_BUFFERS: u32 = PICK_BUFFERS + crate::pick::RING as u32 + 1;
-    /// The buffers of the sky maps' light captures, one for each read that may wait for the GPU.
-    pub const SKY_LIGHT_BUFFERS: u32 = PASS_READ_BUFFERS + crate::readback::RING as u32;
     /// The index buffer of mesh `mesh`'s tree of cluster patches, which a view draws its chosen
     /// patches from. It sits above every other id, so its range warns nothing else.
     pub const PATCH_INDEX: u32 = 1 << 22;
@@ -382,15 +385,18 @@ mod ids {
         PATCH_VERTICES + mesh
     }
     /// The render graph's textures, from this id on.
-    pub const TARGETS: u32 = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32;
-    /// The texture arrays of materials' maps, after every id the render graph can take.
-    pub const TEXTURE_ARRAYS: u32 = TARGETS + 256;
+    pub const TARGETS: u32 = BLANK_LAST + 1;
+    /// One view for each compute pass's two states, after every id the render graph can take. A
+    /// view of a texture takes its id from the textures' table.
+    pub const COMPUTE_VIEWS: u32 = TARGETS + crate::frame_graph::PLAN_TEXTURE_IDS;
+    /// The two state textures of each compute pass, after the state views.
+    pub const COMPUTE_STATES: u32 = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32;
+    /// The texture arrays of materials' maps, two ids for each. They come after every other id of
+    /// the textures' table but the fallback's, since their count grows with the scene.
+    pub const TEXTURE_ARRAYS: u32 = COMPUTE_STATES + 2 * MAX_VIEWS as u32;
     /// The scratch textures and state views of the fragment forms of compute passes, above every
     /// other id so that their ids collide with none and cost the backends no room.
     pub const FALLBACK_IDS: u32 = 1 << 20;
-    /// The uniform buffer of the compute passes' blocks. WebGL2 runs no compute pass, so nothing
-    /// uses these, and the graph's ids stay a table of one shape on both builders.
-    pub const COMPUTE: u32 = TEXTURE_ARRAYS + 1;
     pub const COMPUTE_PIPELINES: u32 = 100;
     /// The comparison sampler of the shadow atlas. The shadow map reads its texels without one.
     pub const SHADOW_SAMPLER: u32 = 1;
@@ -521,12 +527,8 @@ mod ids {
     pub const COMPUTE_GROUPS: u32 = MOTION_FRAME_GROUPS + 2 * RING;
     /// Group 0 of each compute pass's second state, after the first states' groups.
     pub const COMPUTE_HISTORY_GROUPS: u32 = COMPUTE_GROUPS + MAX_VIEWS as u32;
-    /// One state view for each compute pass's two states, after the groups.
-    pub const COMPUTE_VIEWS: u32 = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32;
-    /// The two state textures of each compute pass, after the state views.
-    pub const COMPUTE_STATES: u32 = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32;
     /// The bind groups of temporal anti-aliasing's resolve and copy, after the compute passes'.
-    pub const TAA_GROUPS: u32 = COMPUTE_STATES + 2 * MAX_VIEWS as u32;
+    pub const TAA_GROUPS: u32 = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32;
     /// The bind groups of the moment layer's steps, after temporal anti-aliasing's.
     pub const MOMENT_GROUPS: u32 = TAA_GROUPS + TAA_STEPS as u32;
     /// Each camera view's frame group that carries the moment store, after the layer's steps'.
@@ -4056,5 +4058,162 @@ mod patch_tests {
                 .iter()
                 .any(|(op, o)| *op == Op::WriteBuffer && o[0] == ids::patch_vertices(mesh))
         );
+    }
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::data::RING;
+    use super::ids;
+    use crate::id_runs::assert_apart;
+    use crate::particles::ParticleIds;
+    use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
+
+    /// A scene's textures take the ids after every other texture's, however many it has: an id
+    /// that two textures share gives a pass the wrong one.
+    #[test]
+    fn the_textures_ids_are_distinct() {
+        let runs = [
+            ("RESIDENT", ids::RESIDENT, 1),
+            ("STREAMED", ids::STREAMED, RING),
+            ("CLUSTERS", ids::CLUSTERS, 1),
+            (
+                "the views' lists",
+                ids::visible(ViewId::CAMERA),
+                RING * MAX_VIEW_IDS as u32,
+            ),
+            ("MATERIALS", ids::MATERIALS, 1),
+            (
+                "the views' lights",
+                ids::light_data(ViewId::CAMERA),
+                RING * MAX_VIEWS as u32,
+            ),
+            ("FIRST_JOINTS", ids::FIRST_JOINTS, 1),
+            ("RESIDENT_VALUES", ids::RESIDENT_VALUES, 1),
+            ("STREAMED_VALUES", ids::STREAMED_VALUES, RING),
+            ("the last resident rows", ids::last_resident(0), 2),
+            ("the last skins", ids::last_skins(0), 2),
+            ("BLANK_LAST", ids::BLANK_LAST, 1),
+            ("the probes' textures", ids::PROBE_TEXTURES, 4),
+            (
+                "the graph's textures",
+                ids::TARGETS,
+                crate::frame_graph::PLAN_TEXTURE_IDS,
+            ),
+            (
+                "the compute passes' views",
+                ids::COMPUTE_VIEWS,
+                2 * MAX_VIEWS as u32,
+            ),
+            (
+                "the compute passes' states",
+                ids::COMPUTE_STATES,
+                2 * MAX_VIEWS as u32,
+            ),
+            (
+                "the scene's arrays",
+                ids::TEXTURE_ARRAYS,
+                2 * crate::textures::MAX_ARRAYS,
+            ),
+            ("SKY_TABLES", ids::SKY_TABLES, crate::physical_sky::TEXTURES),
+            (
+                "the fallback's scratch",
+                ids::FALLBACK_IDS,
+                MAX_VIEWS as u32,
+            ),
+            (
+                "the fallback's views",
+                ids::FALLBACK_IDS + MAX_VIEWS as u32,
+                2 * MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS,
+            ),
+            ("BLANK_LUT", ids::BLANK_LUT, 1),
+            ("BLANK_ENVIRONMENT", ids::BLANK_ENVIRONMENT, 1),
+            ("BLANK_PROBE_GRID", ids::BLANK_PROBE_GRID, 1),
+            ("BLANK_OUTLINE", ids::BLANK_OUTLINE, 1),
+            ("OUTPUT_BLANK_LUT", ids::OUTPUT_BLANK_LUT, 1),
+            ("OUTPUT_BLANK_OUTLINE", ids::OUTPUT_BLANK_OUTLINE, 1),
+            ("JOINTS", ids::JOINTS, 1),
+            ("MORPHS", ids::MORPHS, 1),
+            ("MORPH_WEIGHTS", ids::MORPH_WEIGHTS, 1),
+            ("BLANK_AO", ids::BLANK_AO, 1),
+            ("BLANK_EFFECT_DEPTH", ids::BLANK_EFFECT_DEPTH, 1),
+            ("BLANK_EFFECT_BLOOM", ids::BLANK_EFFECT_BLOOM, 1),
+            ("BLANK_TRANSMISSION", ids::BLANK_TRANSMISSION, 1),
+            ("BLANK_PASS_COLOR", ids::BLANK_PASS_COLOR, 1),
+            ("BLANK_PASS_DEPTH", ids::BLANK_PASS_DEPTH, 1),
+            ("BLANK_PROBES", ids::BLANK_PROBES, 1),
+            ("BLANK_PARTICLE_DEPTH", ids::BLANK_PARTICLE_DEPTH, 1),
+            ("BLANK_SCENE_DEPTH", ids::BLANK_SCENE_DEPTH, 1),
+            ("BLANK_PARTICLE_WIND", ids::BLANK_PARTICLE_WIND, 1),
+            ("BLANK_MOTION", ids::BLANK_MOTION, 1),
+            ("MOMENT_AREA", ids::MOMENT_AREA, 1),
+            ("MOMENT_SEARCH", ids::MOMENT_SEARCH, 1),
+            ("CLOUD_NOISE", ids::CLOUD_NOISE, 1),
+            ("EXPOSURE_CELLS", ids::EXPOSURE_CELLS, 1),
+            ("EXPOSURE_TEXEL", ids::EXPOSURE_TEXEL, 1),
+            ("EXPOSURE_STORED", ids::EXPOSURE_STORED, 1),
+            ("STILL_BLANK_LUT", ids::STILL_BLANK_LUT, 1),
+            ("STILL_BLANK_OUTLINE", ids::STILL_BLANK_OUTLINE, 1),
+        ];
+        assert_apart("texture", &runs);
+    }
+
+    /// The buffers of the reads stay apart from the particle systems' and the mesh pages'.
+    #[test]
+    fn the_buffers_ids_are_distinct() {
+        let runs = [
+            (
+                "the views' buffers",
+                ids::frame(ViewId::CAMERA),
+                2 * MAX_VIEW_IDS as u32,
+            ),
+            (
+                "PARTICLE_BUFFERS",
+                ids::PARTICLE_BUFFERS,
+                ParticleIds::BUFFERS,
+            ),
+            ("PICK_BUFFERS", ids::PICK_BUFFERS, crate::pick::RING as u32),
+            (
+                "PASS_READ_BUFFERS",
+                ids::PASS_READ_BUFFERS,
+                crate::readback::RING as u32,
+            ),
+            (
+                "SKY_LIGHT_BUFFERS",
+                ids::SKY_LIGHT_BUFFERS,
+                crate::sky_maps::LIGHT_RING as u32,
+            ),
+            ("the mesh pages", ids::PAGES, ids::FALLBACK_IDS - ids::PAGES),
+            ("the fallback's block", ids::FALLBACK_IDS, 1 << 20),
+            ("the patches' indices", ids::PATCH_INDEX, 1 << 21),
+            ("the patches' vertices", ids::PATCH_VERTICES, 1 << 21),
+            ("LINES", ids::LINES, 1),
+            ("SHADOWS", ids::SHADOWS, 1),
+            ("FINAL_SETTINGS", ids::FINAL_SETTINGS, 1),
+            ("OUTPUT_SETTINGS", ids::OUTPUT_SETTINGS, 1),
+            ("BLOOM", ids::BLOOM, 1),
+            ("AO", ids::AO, 1),
+            ("BACKGROUND", ids::BACKGROUND, 1),
+            ("BACKGROUND_LAYER", ids::BACKGROUND_LAYER, 1),
+            ("CLOUD_STEP", ids::CLOUD_STEP, 1),
+            ("EFFECTS", ids::EFFECTS, 1),
+            ("DOF", ids::DOF, 1),
+            ("MOTION_VIEW", ids::MOTION_VIEW, 1),
+            ("MOTION_BLOCK", ids::MOTION_BLOCK, 1),
+            ("OBJECT_RANGES", ids::OBJECT_RANGES, 1),
+            ("PROBE_LISTS", ids::PROBE_LISTS, 1),
+            ("SUBSURFACE", ids::SUBSURFACE, 1),
+            ("PHYSICAL_SKY", ids::PHYSICAL_SKY, 1),
+            ("FULLSCREEN", ids::FULLSCREEN, 1),
+            ("SSR", ids::SSR, 1),
+            ("BOUNCE", ids::BOUNCE, 1),
+            ("FOG_VOLUME", ids::FOG_VOLUME, 1),
+            ("EXPOSURE", ids::EXPOSURE, 1),
+            ("ACCUMULATE", ids::ACCUMULATE, 1),
+            ("STILL_SETTINGS", ids::STILL_SETTINGS, 1),
+            ("TAA", ids::TAA, 1),
+            ("COMPUTE", ids::COMPUTE, 1),
+        ];
+        assert_apart("buffer", &runs);
     }
 }

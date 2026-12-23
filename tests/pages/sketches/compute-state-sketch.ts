@@ -15,6 +15,8 @@
 //   they came from, so a map bound at the wrong layer or scale shows in the read.
 // - stopped: five runs, then the pass switches off, and a read keeps the last state.
 // - reset: the state starts again from zero, and a run then reads one.
+// - crowded: one run, then a scene that fills with small textures of different sizes, each of which
+//   takes a GPU texture of its own, then 40 runs. The value is 41 when the pass keeps its states.
 // - loss: two runs read two, the page loses the GPU, and one run then reads one.
 import { defineFeature, defineSketch } from '@null3d/engine';
 
@@ -227,6 +229,10 @@ for (let layer = 0; layer < 2; layer++)
 			MAP_TEXELS[at + 2] = layer + 1;
 			MAP_TEXELS[at + 3] = 0;
 		}
+
+/** The textures of the crowded case, and how many of its planes stand in a row. */
+const CROWD = 480;
+const CROWD_ACROSS = 24;
 
 const LAYERS = /* wgsl */ `
 struct ComputeBlock {
@@ -505,6 +511,33 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 			await wait(1);
 			render.setPassSteps(field, 0);
 			values[1] = await read();
+		} else if (CASE === 'crowded') {
+			render.setPassSteps(field, 1);
+			await wait(1);
+			render.setPassSteps(field, 0);
+			await wait(1);
+			const plane = geometry.plane({ width: 0.1, height: 0.1 });
+			for (let k = 0; k < CROWD; k++) {
+				const column = k % CROWD_ACROSS;
+				const row = Math.floor(k / CROWD_ACROSS);
+				const [width, height] = [4 + column, 4 + row];
+				const map = textures.fromData({
+					width,
+					height,
+					data: new Uint8Array(width * height * 4).fill(255),
+				});
+				scene.createMesh({
+					mesh: plane,
+					material: materials.unlit({ map }),
+					position: [(column - CROWD_ACROSS / 2) * 0.12, (row - 10) * 0.12, 0.5],
+				});
+			}
+			// The textures upload in the first frames after they are made.
+			await wait(10);
+			render.setPassSteps(field, 40);
+			await wait(1);
+			render.setPassSteps(field, 0);
+			values[0] = await read();
 		} else if (CASE === 'loss') {
 			render.setPassSteps(field, 1);
 			await wait(2);

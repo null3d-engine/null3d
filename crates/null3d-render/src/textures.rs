@@ -125,6 +125,10 @@ pub const FIRST_ARRAY_BYTES: u64 = 8 * 1024 * 1024;
 pub const ARRAY_BYTES_CAP: u64 = 128 * 1024 * 1024;
 /// The most textures that live at once.
 pub const MAX_TEXTURES: u32 = 4095;
+/// The most arrays that a store makes. An array stays when its last texture leaves, so the count
+/// grows with each new size and format. Every array takes two GPU ids, and this many fit in the
+/// builders' room for them.
+pub const MAX_ARRAYS: u32 = 500_000;
 /// The group of a texture that has no bind group of the store's: a 3D or a cube texture.
 const NO_GROUP: u32 = u32::MAX;
 /// The bytes that one frame uploads, until the quality preset sets another budget.
@@ -215,7 +219,7 @@ pub enum TextureError {
     Core(CoreError),
     /// The texture is wider or taller than `limit` texels, the most that every array allows.
     TooLarge { limit: u32 },
-    /// [`MAX_TEXTURES`] textures live already.
+    /// [`MAX_TEXTURES`] textures live already, or the store made [`MAX_ARRAYS`] arrays.
     Full,
     /// A format, a sampler setting, a depth or an image size that the texture cannot use.
     Unsupported,
@@ -1096,6 +1100,9 @@ impl TextureStore {
             && sampling.anisotropy >= 1;
         if !supported {
             return Err(TextureError::Unsupported);
+        }
+        if self.arrays.len() as u32 >= MAX_ARRAYS {
+            return Err(TextureError::Full);
         }
         let handle = self.handles.reserve().map_err(|_| TextureError::Full)?;
         let sampler = self.sampler_for(sampling);

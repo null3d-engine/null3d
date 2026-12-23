@@ -593,6 +593,9 @@ const SHADOW_ATLAS: &str = "shadowAtlas";
 /// Ids after the first texture's that the views of layers take: the plan's textures take the ones
 /// below.
 const LAYER_VIEWS: u32 = 128;
+/// The ids of the textures' table that a graph may take from its first texture on: the plan's
+/// textures, then the views of their layers.
+pub(crate) const PLAN_TEXTURE_IDS: u32 = 2 * LAYER_VIEWS;
 /// No views of layers: a texture that no pass draws into by layer.
 const NO_VIEWS: u32 = u32::MAX;
 /// The slot of no texture: a view whose target the draw lists have not made.
