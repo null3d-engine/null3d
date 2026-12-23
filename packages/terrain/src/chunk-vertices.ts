@@ -13,12 +13,12 @@ import type { Heightfield } from './heightfield';
 const AROUND_OFFSETS = new Int32Array([0, 0, 1, 0, -1, 0, 0, 1, 0, -1]);
 
 /**
- * How far the skirt's lower edge stands in from the block's own edge, as a share of the block's
- * size. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one of
+ * How far the skirt's lower edge stands in from the block's own edge, as a share of the
+ * skirt's depth. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one of
  * them in front of the other, whichever draws first. The corners stay on the block's own, so walls
  * that meet at one leave no slit.
  */
-const SKIRT_LEAN = 1 / 2048;
+const SKIRT_LEAN = 1 / 512;
 
 /** The heights of those five points, which a write of a block reuses. */
 const AROUND = new Float64Array(5);
@@ -166,7 +166,7 @@ export function writeChunkVertices(
 	const grid = (quads + 1) * (quads + 1);
 	writeGridVertices(field, blockSize, originX, originZ, quads, positions, normals);
 	// The skirt: a copy of each ring vertex, dropped by the skirt's depth, a little inward.
-	const lean = blockSize * SKIRT_LEAN;
+	const lean = skirt * SKIRT_LEAN;
 	const inward = (place: number) => (place === 0 ? lean : place === quads ? -lean : 0);
 	for (let k = 0; k < ring.length; k++) {
 		const source = (ring[k] as number) * 3;
