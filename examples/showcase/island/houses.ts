@@ -11,7 +11,7 @@
 import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
-import { type TownScans, townSurface } from './surfaces';
+import { type TownScans, townSurface, windowGlass } from './surfaces';
 
 /** The parts that a house's file may hold. The walls and the roof are always there. */
 export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint', 'vine'] as const;
@@ -39,6 +39,7 @@ export interface HouseLook {
 	readonly roof: Material;
 	readonly timber: Material;
 	readonly paint: Material;
+	readonly glass: Material;
 }
 
 /** Makes the houses' shared materials from the town's scanned surfaces. */
@@ -48,6 +49,8 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 			foot: WALL_TILE,
 			stains: 1,
 			bare: 0.1,
+			// The floors' string courses and the eaves, which most of the houses share.
+			ledges: [3.05, 6.1, 9.15, 12.2],
 			relief: 1.4,
 			drift: 0.3,
 		}),
@@ -56,6 +59,7 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 		roof: townSurface(ctx, scans, 'tile', { hue: 0.75, drift: 0.7, relief: 1.2 }),
 		timber: townSurface(ctx, scans, 'boards', { tile: 1.2 }),
 		paint: townSurface(ctx, scans, 'paint', { hue: 0.6, roughness: 0.75 }),
+		glass: windowGlass(ctx),
 	};
 }
 
@@ -213,6 +217,7 @@ export function standHouse(
 				roof: look.roof,
 				timber: look.timber,
 				paint: look.paint,
+				glass: look.glass,
 			}
 		: {};
 	const colors: Partial<Record<HousePartName, readonly (readonly [number, number, number])[]>> = {

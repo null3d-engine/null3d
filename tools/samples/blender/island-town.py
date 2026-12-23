@@ -27,6 +27,7 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
@@ -289,6 +290,7 @@ class Geo:
         n = normal or _unit(turned)
         if normal and _dot(turned, normal) < 0:
             points = tuple(reversed(points))
+            uvs = uvs and tuple(reversed(uvs))
         if abs(n[0]) >= abs(n[1]) and abs(n[0]) >= abs(n[2]):
             u_axis, v_axis = (0, 0, 1), (0, 1, 0)
         elif abs(n[1]) >= abs(n[2]):
@@ -299,11 +301,7 @@ class Geo:
         for k, p in enumerate(points):
             uv = uvs[k] if uvs is not None else (
                 _dot(p, u_axis) / tile + uv_offset[0], _dot(p, v_axis) / tile + uv_offset[1])
-            if abs(n[1]) > 0.7:
-                shade = 1.0 if n[1] > 0 else 0.5
-            else:
-                shade = 0.70 + 0.30 * _sstep(0.0, 5.5, p[1])
-            ids.append(self.vertex(p, uv, tuple(c * shade for c in color), n))
+            ids.append(self.vertex(p, uv, color, n))
         self.builder.face(*ids)
 
     def box(self, x0, y0, z0, x1, y1, z1, color, tile=1.5, top=True, bottom=False,
@@ -374,9 +372,7 @@ class Geo:
                         a += math.tau
                     uv = (a * rings[i][1] / tile, p[1] / tile)
                     paint = color_at(p) if color_at else color
-                    shade = 0.70 + 0.30 * _sstep(0.0, 5.5, p[1])
-                    ids.append(self.vertex(p, uv, tuple(c * shade for c in paint),
-                                           _unit((math.sin(a), slope, math.cos(a)))))
+                    ids.append(self.vertex(p, uv, paint, _unit((math.sin(a), slope, math.cos(a)))))
                 self.builder.face(*ids)
         if cap_top:
             self._cap(cx, cz, rings[-1][0], rings[-1][1], sides, start, sweep, color, color_at, 1)
@@ -432,17 +428,98 @@ class Geo:
         def at(x, y):
             return tuple(base[i] + side[i] * x + up[i] * y for i in range(3))
 
-        self.face([at(-half_w, 0), at(half_w, 0), at(half_w, spring), at(-half_w, spring)], color, tile, normal)
+        # Each opening's texture coordinates run from 0 to 1 across and up it, and the whole number
+        # that they add across it names the opening, so a shader can tell one window from the next.
+        self.openings = getattr(self, 'openings', 0) + 1
+        number = self.openings % 16
+
+        def pane(points):
+            self.face([at(*p) for p in points], color, tile, normal,
+                      uvs=[(number + (p[0] / width + 0.5) * 0.98 + 0.01, p[1] / height) for p in points])
+
+        pane([(-half_w, 0), (half_w, 0), (half_w, spring), (-half_w, spring)])
         for k in range(segments):
             a0, a1 = math.pi * k / segments, math.pi * (k + 1) / segments
-            self.face([
-                at(0, spring),
-                at(math.cos(a0) * half_w, spring + math.sin(a0) * half_w),
-                at(math.cos(a1) * half_w, spring + math.sin(a1) * half_w),
-            ], color, tile, normal)
+            pane([
+                (0, spring),
+                (math.cos(a0) * half_w, spring + math.sin(a0) * half_w),
+                (math.cos(a1) * half_w, spring + math.sin(a1) * half_w),
+            ])
 
-    def arch_frame(self, origin, side, normal, width, height, thick, color, tile=1.5, segments=8, offset=0.05):
-        """A stone surround and sill around an opening of `arch`'s shape."""
+    def band(self, x0, z0, x1, z1, profile, color, tile=1.8, sharp=0.7):
+        """
+        A moulding around a rectangle, mitered at its corners: a profile of points, each the distance
+        that it stands out from the rectangle and its height, from the lowest up. Neighboring facets
+        whose facings agree by more than `sharp` shade as one curve.
+        """
+        corners = ((x0, z1, -1, 1), (x1, z1, 1, 1), (x1, z0, 1, -1), (x0, z0, -1, -1))
+        facets = []
+        for (o0, y0), (o1, y1) in zip(profile, profile[1:]):
+            length = math.hypot(o1 - o0, y1 - y0) or 1.0
+            facets.append(((y1 - y0) / length, (o0 - o1) / length))
+
+        def facing(k, end):
+            other = k + (1 if end else -1)
+            mine = facets[k]
+            if 0 <= other < len(facets) and mine[0] * facets[other][0] + mine[1] * facets[other][1] > sharp:
+                return _unit((mine[0] + facets[other][0], mine[1] + facets[other][1], 0))[:2]
+            return mine
+
+        for side in range(4):
+            (ax, az, asx, asz), (bx, bz, bsx, bsz) = corners[side], corners[(side + 1) % 4]
+            way = ((0, 1), (1, 0), (0, -1), (-1, 0))[side]
+            for k, ((o0, y0), (o1, y1)) in enumerate(zip(profile, profile[1:])):
+                low, high = facing(k, False), facing(k, True)
+                ids = []
+                for cx, cz, sx, sz, o, y, n in (
+                    (ax, az, asx, asz, o0, y0, low), (bx, bz, bsx, bsz, o0, y0, low),
+                    (bx, bz, bsx, bsz, o1, y1, high), (ax, az, asx, asz, o1, y1, high),
+                ):
+                    p = (cx + sx * o, y, cz + sz * o)
+                    along = p[0] if way[0] == 0 else p[2]
+                    ids.append(self.vertex(p, (along / tile, y / tile), color,
+                                           (way[0] * n[0], n[1], way[1] * n[0])))
+                self.builder.face(*ids)
+
+    def pierced(self, origin, side, outline, holes, color, tile=1.8, depth=0.4):
+        """
+        A wall with openings: its outline and each opening as points across and up from `origin`,
+        counter-clockwise. Each opening gets the wall's thickness as its sides.
+        """
+        normal = _cross(side, (0, 1, 0))
+
+        def at(p, back=0.0):
+            return tuple(origin[i] + side[i] * p[0] - normal[i] * back + (p[1] if i == 1 else 0)
+                         for i in range(3))
+
+        loops = [outline] + [list(reversed(hole)) for hole in holes]
+        flat = [p for loop in loops for p in loop]
+        for a, b, c in tessellate_polygon([[Vector((p[0], p[1], 0)) for p in loop] for loop in loops]):
+            self.face([at(flat[a]), at(flat[b]), at(flat[c])], color, tile, normal)
+        for hole in holes:
+            middle = (sum(p[0] for p in hole) / len(hole), sum(p[1] for p in hole) / len(hole))
+            for p, q in zip(hole, hole[1:] + hole[:1]):
+                inward = _unit((middle[0] - (p[0] + q[0]) / 2, middle[1] - (p[1] + q[1]) / 2, 0))
+                edge = _unit((q[0] - p[0], q[1] - p[1], 0))
+                n = (-edge[1], edge[0])
+                if n[0] * inward[0] + n[1] * inward[1] < 0:
+                    n = (-n[0], -n[1])
+                self.face([at(p), at(q), at(q, depth), at(p, depth)], color, tile,
+                          tuple(side[i] * n[0] + (n[1] if i == 1 else 0) for i in range(3)))
+
+    def bar(self, a, b, normal, width, thick, color, tile=1.0):
+        """A squared bar between two points on a wall, which stands out from it by `thick`."""
+        along = _unit(_sub(b, a))
+        across = _cross(normal, along)
+        corner = lambda p, u, t: tuple(p[i] + across[i] * u * width / 2 + normal[i] * t for i in range(3))
+        self.face([corner(a, -1, thick), corner(a, 1, thick), corner(b, 1, thick), corner(b, -1, thick)],
+                  color, tile, normal)
+        for u in (-1, 1):
+            self.face([corner(a, u, 0), corner(a, u, thick), corner(b, u, thick), corner(b, u, 0)],
+                      color, tile, tuple(c * u for c in across))
+
+    def arch_frame(self, origin, side, normal, width, height, thick, color, tile=1.5, segments=8, offset=0.05, depth=0.1):
+        """A stone surround and sill around an opening of `arch`'s shape, which stand out by `depth`."""
         up = _unit(_cross(normal, side))
         half_w = width / 2
         spring = max(0.0, height - half_w)
@@ -451,22 +528,37 @@ class Geo:
         def at(x, y):
             return tuple(base[i] + side[i] * x + up[i] * y for i in range(3))
 
+        # The surround runs up one side, over the arch and down the other: a flat front with a
+        # beveled outer edge, and an inner side that goes back to the opening.
+        path = [(1.0, 0.0, 0.0)] + [
+            (math.cos(math.pi * k / segments), math.sin(math.pi * k / segments), spring)
+            for k in range(segments + 1)] + [(-1.0, 0.0, 0.0)]
+        bevel = min(0.03, thick * 0.25)
+        rings = []
+        for c, s_, y in path:
+            point = lambda r, out: tuple(
+                p + n * out for p, n in zip(at(c * r, y + s_ * r), normal))
+            rings.append((
+                point(half_w, -offset), point(half_w, depth), point(half_w + thick - bevel, depth),
+                point(half_w + thick, depth - bevel), point(half_w + thick, -offset),
+                tuple(side[i] * c + up[i] * s_ for i in range(3))))
+        for a, b in zip(rings, rings[1:]):
+            way = _unit(tuple((a[5][i] + b[5][i]) / 2 for i in range(3)))
+            lean = _unit(tuple(way[i] + normal[i] for i in range(3)))
+            for k, n in ((0, tuple(-c for c in way)), (1, normal), (2, lean), (3, way)):
+                self.face([a[k], a[k + 1], b[k + 1], b[k]], color, tile, n)
+        # The sill stands out under the opening, with a sloped top that sheds the rain.
+        wide, out, drop = half_w + thick + 0.08, depth + 0.1, 0.13
+        front = lambda x, y, o: tuple(p + n * o for p, n in zip(at(x, y), normal))
+        self.face([front(-wide, 0.02, 0), front(wide, 0.02, 0), front(wide, -0.02, out), front(-wide, -0.02, out)],
+                  color, tile, _unit(tuple(up[i] * 3 + normal[i] for i in range(3))))
+        self.face([front(-wide, -0.02, out), front(wide, -0.02, out), front(wide, -drop, out), front(-wide, -drop, out)],
+                  color, tile, normal)
+        self.face([front(-wide, -drop, 0), front(wide, -drop, 0), front(wide, -drop, out), front(-wide, -drop, out)],
+                  color, tile, tuple(-c for c in up))
         for s in (-1, 1):
-            x0, x1 = (s * half_w, s * (half_w + thick))
-            self.face([at(x0, 0), at(x1, 0), at(x1, spring), at(x0, spring)], color, tile, normal)
-        for k in range(segments):
-            a0, a1 = math.pi * k / segments, math.pi * (k + 1) / segments
-            self.face([
-                at(math.cos(a0) * half_w, spring + math.sin(a0) * half_w),
-                at(math.cos(a0) * (half_w + thick), spring + math.sin(a0) * (half_w + thick)),
-                at(math.cos(a1) * (half_w + thick), spring + math.sin(a1) * (half_w + thick)),
-                at(math.cos(a1) * half_w, spring + math.sin(a1) * half_w),
-            ], color, tile, normal)
-        # The sill stands out under the opening.
-        inner = [at(-half_w - thick, 0), at(half_w + thick, 0)]
-        back = [tuple(p[i] - normal[i] * 0.16 for i in range(3)) for p in inner]
-        low = [tuple(p[i] - up[i] * 0.14 for i in range(3)) for p in inner]
-        self.face([back[0], back[1], low[1], low[0]], color, tile, normal)
+            self.face([front(s * wide, 0.02, 0), front(s * wide, -0.02, out), front(s * wide, -drop, out), front(s * wide, -drop, 0)],
+                      color, tile, tuple(c * s for c in side))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -496,16 +588,14 @@ def window(glass, trim, origin, normal, width, height, frame=True, segments=6):
     glass.arch(origin, side, normal, width, height, DARK, segments=segments, offset=0.025)
     if frame:
         trim.arch_frame(origin, side, normal, width, height, 0.16, PALE, segments=segments, offset=0.05)
-    # A cross of glazing bars divides the pane, so the opening is not one flat black sheet.
-    at = lambda x, y: tuple(origin[i] + side[i] * x + up[i] * y + normal[i] * 0.055 for i in range(3))
-    bar = 0.035
+    # Glazing bars divide the pane, and a wider one parts the window from the round light over it.
+    at = lambda x, y: tuple(origin[i] + side[i] * x + up[i] * y + normal[i] * 0.025 for i in range(3))
     spring = max(0.0, height - width / 2)
-    for low, high in ((bar, spring), (spring - bar, spring)):
-        trim.face([at(-width / 2, low), at(width / 2, low), at(width / 2, high), at(-width / 2, high)], PALE, 1.0, normal)
-    trim.face(
-        [at(-bar, 0.05), at(bar, 0.05), at(bar, spring), at(-bar, spring)],
-        PALE, 1.0, normal,
-    )
+    rows = max(2, round(spring / 0.75))
+    for k in range(1, rows + 1):
+        y = spring * k / rows
+        trim.bar(at(-width / 2, y), at(width / 2, y), normal, 0.07 if k == rows else 0.035, 0.04, PALE)
+    trim.bar(at(0, 0), at(0, height - 0.02), normal, 0.045, 0.045, PALE)
 
 
 def shutters(walls, origin, normal, width, height, color):
@@ -544,26 +634,125 @@ def ring_face(geo, cx, cy, z, inner, outer, color, segments=16, normal=(0, 0, 1)
         ], color, 1.0, normal)
 
 
+def cornice(y, out, height):
+    """A cornice's profile: a fillet, a hollow, a rounded nose and a top that slopes back to the wall."""
+    curve = [(0.0, y), (out * 0.16, y), (out * 0.16, y + height * 0.12)]
+    curve += [(out * (0.16 + 0.5 * (1 - math.cos(t))), y + height * (0.12 + 0.36 * math.sin(t)))
+              for t in np.linspace(0.0, math.pi / 2, 5)[1:]]
+    middle, half = y + height * 0.66, height * 0.18
+    curve += [(out * (0.78 + 0.22 * math.cos(t)), middle + half * math.sin(t))
+              for t in np.linspace(-math.pi / 2, math.pi / 2, 7)]
+    return curve + [(0.0, y + height)]
+
+
+def pilaster(walls, x, z, y0, y1, half, out, color):
+    """A flat column on a wall that faces +z: a stepped base, a shaft and a moulded cap."""
+    walls.band(x - half, z - 0.1, x + half, z, [(0.09, y0), (0.09, y0 + 0.3), (0.05, y0 + 0.36), (0.05, y0 + 0.5), (0.0, y0 + 0.56)], color)
+    round_ = min(0.035, out * 0.2)
+    shaft = [(x - half, z), (x - half, z + out - round_), (x - half + round_, z + out),
+             (x + half - round_, z + out), (x + half, z + out - round_), (x + half, z)]
+    for a, b in zip(shaft, shaft[1:]):
+        n = _unit((-(b[1] - a[1]), 0, b[0] - a[0]))
+        walls.face([(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])], color, 1.8, n)
+    walls.band(x - half, z - 0.1, x + half, z + out, cornice(y1 - 0.5, 0.12, 0.34), color)
+
+
+def ring_of(cx, cy, radius, count):
+    return [(cx + math.cos(math.tau * k / count) * radius, cy + math.sin(math.tau * k / count) * radius)
+            for k in range(count)]
+
+
+def arch_hole(cx, foot, width, height, count):
+    """An arched opening's outline, counter-clockwise."""
+    half = width / 2
+    spring = foot + height - half
+    return [(cx - half, foot), (cx + half, foot)] + [
+        (cx + math.cos(math.pi * k / count) * half, spring + math.sin(math.pi * k / count) * half)
+        for k in range(count + 1)]
+
+
+def rose(stone, glass, x, y, z, radius, back):
+    """A round window: glass set back in the wall, under a stone wheel of spokes, rings and petals."""
+    count = 48
+    glass.face([(px, py, z - back) for px, py in ring_of(x, y, radius, count)], DARK, 1.0, (0, 0, 1),
+               uvs=[(0.5 + (px - x) / radius / 2, 0.5 + (py - y) / radius / 2) for px, py in ring_of(x, y, radius, count)])
+    front = z - back + 0.02
+    wheel = lambda r, a: (x + math.cos(a) * r, y + math.sin(a) * r, front)
+    for low, wide, thick in ((radius * 0.98, 0.14, 0.2), (radius * 0.3, 0.09, 0.16)):
+        for k in range(count):
+            a0, a1 = math.tau * k / count, math.tau * (k + 1) / count
+            stone.bar(wheel(low, a0), wheel(low, a1), (0, 0, 1), wide, thick, PALE)
+    for k in range(12):
+        a = math.tau * (k + 0.5) / 12
+        stone.bar(wheel(radius * 0.32, a), wheel(radius * 0.72, a), (0, 0, 1), 0.06, 0.14, PALE)
+        # Each pair of spokes carries a small round arch between them.
+        petal = math.tau / 24
+        center = (x + math.cos(a + petal) * radius * 0.72, y + math.sin(a + petal) * radius * 0.72)
+        size = 2 * radius * 0.72 * math.sin(petal) / 2 * 1.02
+        for j in range(8):
+            t0, t1 = a + petal - math.pi / 2 + math.pi * j / 8, a + petal - math.pi / 2 + math.pi * (j + 1) / 8
+            stone.bar((center[0] + math.cos(t0) * size, center[1] + math.sin(t0) * size, front),
+                      (center[0] + math.cos(t1) * size, center[1] + math.sin(t1) * size, front),
+                      (0, 0, 1), 0.06, 0.14, PALE)
+
+
+def louvers(wood, origin, side, width, height, back, color):
+    """A belfry's opening behind the wall's face: a dark room, and boards that slope down to the street."""
+    normal = _cross(side, (0, 1, 0))
+    half = width / 2
+    spring = height - half
+    at = lambda x, y, d: tuple(origin[i] + side[i] * x - normal[i] * d + (y if i == 1 else 0) for i in range(3))
+    outline = arch_hole(0, 0, width, height, 10)
+    wood.face([at(px, py, back + 0.3) for px, py in outline], (0.02, 0.02, 0.02), 1.0, normal)
+    step = 0.26
+    for k in range(int(height / step)):
+        y = 0.08 + k * step
+        reach = half if y < spring else math.sqrt(max(0.0, half * half - (y - spring) ** 2))
+        if reach < 0.15:
+            continue
+        inner, outer = back + 0.24, back - 0.02
+        n = _unit(tuple(normal[i] * 0.75 + (0.65 if i == 1 else 0) for i in range(3)))
+        tone = tuple(c * (0.86 + 0.14 * ((k * 7) % 5) / 4) for c in color)
+        wood.face([at(-reach, y + 0.2, inner), at(reach, y + 0.2, inner), at(reach, y, outer), at(-reach, y, outer)], tone, 1.2, n)
+        wood.face([at(-reach, y, outer), at(reach, y, outer), at(reach, y - 0.035, outer), at(-reach, y - 0.035, outer)], tone, 1.2, normal)
+        wood.face([at(-reach, y - 0.035, outer), at(reach, y - 0.035, outer), at(reach, y + 0.165, inner), at(-reach, y + 0.165, inner)],
+                  tone, 1.2, tuple(-c for c in n))
+
+
 def church(model, detail):
     """The church: nave, aisles, transept, apse, crossed dome, bell tower and the front's steps."""
     walls, stone = model.shape('walls'), model.shape('stone')
     roof, dome = model.shape('roof'), model.shape('dome')
     wood, glass = model.shape('wood'), model.shape('glass')
     fine, mid = detail == 0, detail <= 1
-    sides = 24 if fine else 12 if mid else 8
+    sides = 40 if fine else 14 if mid else 8
+    # The portal's opening, which holds the scanned door, and the round window over it.
+    rose_y, rose_r = 8.7, 1.45
+    door_w, door_h = 3.0, 4.45
 
     # The blocks and their plinths.
     stone.box(-10.7, -0.7, -14.7, 10.7, 0.55, 12.7, STONE, 1.2)
     stone.box(-14.7, -0.7, -6.7, 14.7, 0.55, 3.7, STONE, 1.2)
     stone.box(7.2, -0.7, 5.7, 13.3, 0.55, 11.8, STONE, 1.2)
-    walls.box(-6, 0, -14, 6, 11, 12, CREAM, 1.8)
+    if fine:
+        front = [(-6, 0), (6, 0), (6, 11), (0, 14), (-6, 11)]
+        walls.pierced((0, 0, 12), (1, 0, 0), front, [
+            ring_of(0, rose_y, rose_r, 48), arch_hole(0, 1.15, door_w, door_h, 14),
+        ], CREAM, depth=0.45)
+        # The nave behind its pierced front.
+        for x, n in ((-6, -1), (6, 1)):
+            walls.face([(x, 0, -14), (x, 0, 12), (x, 11, 12), (x, 11, -14)], CREAM, 1.8, (n, 0, 0))
+        walls.face([(-6, 0, -14), (6, 0, -14), (6, 11, -14), (-6, 11, -14)], CREAM, 1.8, (0, 0, -1))
+        wood.face([(-1.6, 1.1, 11.5), (1.6, 1.1, 11.5), (1.6, 5.7, 11.5), (-1.6, 5.7, 11.5)], (0.03, 0.025, 0.02), 1.0, (0, 0, 1))
+    else:
+        walls.box(-6, 0, -14, 6, 11, 12, CREAM, 1.8)
+        walls.face([(-6, 11, 12), (6, 11, 12), (0, 14, 12)], CREAM, 1.8, (0, 0, 1))
     # The aisles stand beside the nave, not across it, so no two front or back faces share a
     # plane: coplanar faces flicker, and Cycles shadows each one with the other.
     walls.box(-10, 0, -14, -6, 6.5, 12, WHITE, 1.8)
     walls.box(6, 0, -14, 10, 6.5, 12, WHITE, 1.8)
     walls.box(-14, 0, -6, 14, 10, 3, WHITE, 1.8)
     # The gables, the roofs and the apse.
-    walls.face([(-6, 11, 12), (6, 11, 12), (0, 14, 12)], CREAM, 1.8, (0, 0, 1))
     walls.face([(6, 11, -14), (-6, 11, -14), (0, 14, -14)], CREAM, 1.8, (0, 0, -1))
     for s in (-1, 1):
         walls.face([(s * 14, 10, -6), (s * 14, 10, 3), (s * 14, 13, -1.5)], WHITE, 1.8, (s, 0, 0))
@@ -588,31 +777,30 @@ def church(model, detail):
         roof.face([at(a0, 6.4, 8.5), at(a1, 6.4, 8.5), at(a1, 0.4, 11.4), at(a0, 0.4, 11.4)], WHITE, 1.1)
 
     if fine:
-        # Pilasters, cornices and string courses on the front and the walls.
-        for x in (-9.7, -6.3, 5.9, 9.4):
-            stone.box(x - 0.2, 0, 12.0, x + 0.2, 11 if abs(x) < 8 else 6.5, 12.28, PALE, 1.2)
-        stone.box(-10.3, 6.25, 12.0, 10.3, 6.75, 12.42, PALE, 1.2)
-        stone.box(-6.4, 10.75, 12.0, 6.4, 11.2, 12.42, PALE, 1.2)
-        # The portal, the cornice over it and the rose window.
-        stone.arch_frame((0, 1.15, 12.0), (1, 0, 0), (0, 0, 1), 3.4, 5.5, 0.36, PALE, segments=10, offset=0.06)
-        wood.arch((0, 1.18, 12.0), (1, 0, 0), (0, 0, 1), 2.6, 4.8, WOOD_PAINT, segments=10, offset=0.10)
-        stone.box(-2.8, 5.8, 12.0, 2.8, 6.2, 12.5, PALE, 1.2)
-        rose_y, rose_r = 8.7, 1.45
-        glass.face([
-            (math.cos(a) * rose_r, rose_y + math.sin(a) * rose_r, 12.03)
-            for a in np.linspace(0, math.tau, 17)[:-1]
-        ], DARK, 1.0, (0, 0, 1))
-        ring_face(stone, 0, rose_y, 12.05, rose_r, rose_r + 0.18, PALE)
-        for k in range(8):
-            a = math.tau * k / 8
-            c, s = math.cos(a), math.sin(a)
-            w = 0.035
-            stone.face([
-                (c * rose_r + s * w, rose_y + s * rose_r - c * w, 12.06),
-                (c * rose_r - s * w, rose_y + s * rose_r + c * w, 12.06),
-                (-s * w, rose_y + c * w, 12.06),
-                (s * w, rose_y - c * w, 12.06),
-            ], PALE, 1.0, (0, 0, 1))
+        # Pilasters, a cornice around the aisles and one across the nave, and copings on the gables.
+        for x in (-9.6, 9.6):
+            pilaster(walls, x, 12.0, 0.55, 6.3, 0.34, 0.16, WHITE)
+        for x in (-5.6, 5.6):
+            pilaster(walls, x, 12.0, 0.55, 10.75, 0.36, 0.2, WHITE)
+        for x0, x1 in ((-10.0, -6.0), (6.0, 10.0)):
+            walls.band(x0, -14.0, x1, 12.0, cornice(6.15, 0.42, 0.5), WHITE)
+        walls.band(-6.0, 11.7, 6.0, 12.0, cornice(6.15, 0.5, 0.5), WHITE)
+        walls.band(-6.0, -14.0, 6.0, 12.0, cornice(10.6, 0.46, 0.52), WHITE)
+        walls.band(-14.0, -6.0, 14.0, 3.0, cornice(9.62, 0.42, 0.48), WHITE)
+        for s in (-1, 1):
+            low, high = (s * 6.55, 10.95, 12.0), (0, 14.23, 12.0)
+            walls.bar(low, high, (0, 0, 1), 0.34, 0.34, WHITE, 1.8)
+            low, high = (s * 10.5, 6.55, 12.0), (s * 5.9, 9.5, 12.0)
+            walls.bar(low, high, (0, 0, 1), 0.3, 0.3, WHITE, 1.8)
+        # The portal's surround and hood, and the round window in its stone rim.
+        stone.arch_frame((0, 1.15, 12.0), (1, 0, 0), (0, 0, 1), door_w, door_h, 0.42, PALE, segments=18, depth=0.2)
+        count = 48
+        for k in range(count):
+            a0, a1 = math.tau * k / count, math.tau * (k + 1) / count
+            at = lambda r, a: (math.cos(a) * r, rose_y + math.sin(a) * r, 12.0)
+            for radius, wide, thick in ((rose_r + 0.13, 0.26, 0.08), (rose_r + 0.2, 0.12, 0.15)):
+                stone.bar(at(radius, a0), at(radius, a1), (0, 0, 1), wide, thick, PALE)
+        rose(stone, glass, 0, rose_y, 12.0, rose_r, 0.34)
         # Arched windows along the aisles, the transept ends and the clerestory.
         for s in (-1, 1):
             for z in (-11, -6.5, 5, 9.5):
@@ -623,7 +811,7 @@ def church(model, detail):
                     window(glass, stone, (s * 6.0, 7.0, z), (s, 0, 0), 1.0, 2.4, frame=False)
         # A side door on each aisle.
         for s in (-1, 1):
-            stone.arch_frame((s * 10.0, 0.6, -3.5), _side_of((s, 0, 0)), (s, 0, 0), 1.4, 3.0, 0.22, PALE)
+            stone.arch_frame((s * 10.0, 0.6, -3.5), _side_of((s, 0, 0)), (s, 0, 0), 1.1, 2.7, 0.24, PALE, depth=0.14)
             wood.arch((s * 10.0, 0.6, -3.5), _side_of((s, 0, 0)), (s, 0, 0), 1.1, 2.7, WOOD_PAINT, offset=0.09)
     elif mid:
         for s in (-1, 1):
@@ -636,25 +824,26 @@ def church(model, detail):
     stone.revolve(0, centre_z, [(drum_low, 6.3), (drum_high, 6.3)], sides, PALE, 1.6, cap_top=True)
     if mid:
         stone.revolve(0, centre_z, [(drum_high, 6.8), (dome_base, 6.55)], sides, PALE, 1.6, cap_top=True)
-    dome.dome(0, centre_z, dome_base, dome_r, 6.5, sides, 7 if fine else 4, WHITE, 1.0)
+    dome.dome(0, centre_z, dome_base, dome_r, 6.5, sides, 12 if fine else 4, WHITE, 1.0)
     if fine:
         # Each rib is a raised stone band with its own sides, so it meets the dome and casts a shadow.
         for k in range(16):
             a = math.tau * k / 16
-            radial = _unit((math.sin(a), 0.35, math.cos(a)))
             sideways = (math.cos(a), 0.0, -math.sin(a))
 
             def at(phi, da, extra):
                 r = (dome_r + extra) * math.cos(phi)
-                return (math.sin(a + da) * r, dome_base + 6.5 * math.sin(phi),
+                return (math.sin(a + da) * r, dome_base + (6.5 + extra) * math.sin(phi),
                         centre_z + math.cos(a + da) * r)
 
-            for row in range(6):
-                phi0, phi1 = (math.pi / 2) * row / 6, (math.pi / 2) * (row + 1) / 6
-                o00, o10 = at(phi0, -0.014, 0.1), at(phi0, 0.014, 0.1)
-                o01, o11 = at(phi1, -0.014, 0.1), at(phi1, 0.014, 0.1)
-                i00, i10 = at(phi0, -0.014, 0.0), at(phi0, 0.014, 0.0)
-                i01, i11 = at(phi1, -0.014, 0.0), at(phi1, 0.014, 0.0)
+            for row in range(11):
+                phi0, phi1 = (math.pi / 2) * row / 12, (math.pi / 2) * (row + 1) / 12
+                o00, o10 = at(phi0, -0.017, 0.12), at(phi0, 0.017, 0.12)
+                o01, o11 = at(phi1, -0.017, 0.12), at(phi1, 0.017, 0.12)
+                i00, i10 = at(phi0, -0.017, -0.05), at(phi0, 0.017, -0.05)
+                i01, i11 = at(phi1, -0.017, -0.05), at(phi1, 0.017, -0.05)
+                middle = (phi0 + phi1) / 2
+                radial = (math.sin(a) * math.cos(middle), math.sin(middle), math.cos(a) * math.cos(middle))
                 stone.face([o00, o10, o11, o01], PALE, 1.0, radial)
                 stone.face([i00, o00, o01, i01], PALE, 1.0,
                            (-sideways[0], -sideways[1], -sideways[2]))
@@ -676,18 +865,32 @@ def church(model, detail):
     # The bell tower: courses, belfry arches, cornice, drum and small dome.
     tx0, tz0, tx1, tz1 = 7.5, 6.0, 13.0, 11.5
     mx, mz = (tx0 + tx1) / 2, (tz0 + tz1) / 2
-    walls.box(tx0, 0, tz0, tx1, 22, tz1, WHITE, 1.6)
+    bell_y, bell_w, bell_h = 16.6, 2.0, 4.4
+    faces = ((mx, tz1, 0, 1), (mx, tz0, 0, -1), (tx1, mz, 1, 0), (tx0, mz, -1, 0))
+    if fine:
+        half = (tx1 - tx0) / 2
+        for x, z, nx, nz in faces:
+            side = (nz, 0, -nx)
+            walls.pierced((x, 0, z), side, [(-half, 0), (half, 0), (half, 22), (-half, 22)],
+                          [arch_hole(0, bell_y, bell_w, bell_h, 14)], WHITE, depth=0.6)
+            louvers(wood, (x, bell_y, z), side, bell_w, bell_h, 0.28, (0.34, 0.36, 0.33))
+            stone.arch_frame((x, bell_y, z), side, (nx, 0, nz), bell_w, bell_h, 0.24, PALE, segments=14, depth=0.12)
+    else:
+        walls.box(tx0, 0, tz0, tx1, 22, tz1, WHITE, 1.8)
     if mid:
-        for y in (6.0, 11.0, 16.0):
-            stone.box(tx0 - 0.14, y, tz0 - 0.14, tx1 + 0.14, y + 0.28, tz1 + 0.14, PALE, 1.2)
-        for x, z, nx, nz in ((mx, tz1, 0, 1), (mx, tz0, 0, -1), (tx1, mz, 1, 0), (tx0, mz, -1, 0)):
-            glass.arch((x, 16.3, z), _side_of((nx, 0, nz)), (nx, 0, nz), 2.0, 4.4, DARK,
-                       segments=7 if fine else 4, offset=0.03)
+        for y in (6.0, 11.0, 15.9):
             if fine:
-                stone.arch_frame((x, 16.3, z), _side_of((nx, 0, nz)), (nx, 0, nz), 2.0, 4.4, 0.18, PALE, segments=7)
+                walls.band(tx0, tz0, tx1, tz1, cornice(y, 0.24, 0.34), WHITE)
+            else:
+                walls.box(tx0 - 0.2, y, tz0 - 0.2, tx1 + 0.2, y + 0.34, tz1 + 0.2, WHITE, 1.8)
+        if not fine:
+            for x, z, nx, nz in faces:
+                glass.arch((x, bell_y, z), _side_of((nx, 0, nz)), (nx, 0, nz), bell_w, bell_h, DARK, segments=4, offset=0.03)
+        if fine:
+            walls.band(tx0, tz0, tx1, tz1, cornice(21.55, 0.6, 0.75), WHITE)
         stone.box(tx0 - 0.4, 21.9, tz0 - 0.4, tx1 + 0.4, 22.4, tz1 + 0.4, PALE, 1.2)
-        stone.revolve(mx, mz, [(22.4, 2.6), (23.7, 2.6)], 12 if fine else 8, PALE, 1.2, cap_top=True)
-        dome.dome(mx, mz, 23.7, 2.6, 2.4, 12 if fine else 8, 3, WHITE, 0.9)
+        stone.revolve(mx, mz, [(22.4, 2.6), (23.7, 2.6)], 24 if fine else 8, PALE, 1.2, cap_top=True)
+        dome.dome(mx, mz, 23.7, 2.6, 2.4, 24 if fine else 8, 5 if fine else 3, WHITE, 0.9)
         if fine:
             cross(stone, mx, 26.2, mz, 1.3, IRON)
     else:
@@ -698,8 +901,15 @@ def church(model, detail):
         steps = 7 if fine else 4
         for k in range(steps):
             inset = k * 0.16
-            stone.box(-11.6 + inset, -0.8, 12.0 + k * 0.44, 11.6 - inset,
-                      1.05 - k * (1.05 / steps) + 0.14, 12.46 + k * 0.44, PALE, 1.2)
+            [x0, x1, z0, z1] = [-11.6 + inset, 11.6 - inset, 12.0 + k * 0.44, 12.46 + k * 0.44]
+            top = 1.05 - k * (1.05 / steps) + 0.14
+            if fine:
+                # Each step's nose is worn round, and stands out a little over its riser.
+                stone.band(x0, z0, x1, z1, [(-0.025, top - 0.2), (-0.025, top - 0.055), (0, top - 0.045),
+                                            (0.004, top - 0.022), (-0.012, top - 0.004), (-0.04, top)], PALE, 1.2)
+                stone.face([(x0, top, z1 - 0.04), (x1, top, z1 - 0.04), (x1, top, z0), (x0, top, z0)], PALE, 1.2, (0, 1, 0))
+            else:
+                stone.box(x0, -0.8, z0, x1, top, z1, PALE, 1.2)
 
 
 def keep(model, detail):
