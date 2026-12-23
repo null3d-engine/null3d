@@ -133,6 +133,7 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
@@ -168,6 +169,10 @@ there: the map takes the water to run along +x.
 A mark takes a `reach` of its own, in meters, in place of the map's. So one water can foam further
 around some of its stones than around others. A mark without one keeps the map's reach. A reach
 on the map or on a mark that is not a finite number above 0 stops the call.
+
+A mark also takes a `strength`, from 0 to 1, and 1 is the default. At 1 the flecks nearly cover the
+water at the mark's edge. A lower strength keeps only the strongest flecks, so clear water shows
+between them. Give the marks of a wake less strength the further they lie from the stone.
 
 The foam reaches `trail × (1 + r / reach)` meters toward +x from a mark, so a mark with a shorter
 reach trails further in proportion to its radius.
@@ -274,6 +279,9 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 | --- | --- | --- | --- |
 | `density` | A number from 0 | 0.07 | How much of the light the water swallows for each meter along the view |
 | `color` | Three numbers from 0 to 1 | `[0.22, 0.42, 0.4]` | The water's own color, as a share of the air's color at the horizon |
+| `absorption` | Three numbers from 0 | `[1, 1, 1]` | How fast the water swallows red, green and blue, as factors of `density`. Real water swallows red first, so `[2, 0.8, 0.7]` turns far things blue green |
+| `mirror` | A number from 0 to 1 | 0 | How strongly the surface's underside mirrors the bed outside the window overhead |
+| `bedCaustics` | A number from 0 | 1 | The share of the caustics that the effect lays over the bed. Give 0 when the bed's own material draws them |
 | `ready` | A number, in meters | 0.6 | How near above the surface the camera comes before the effect is added |
 | `release` | A number, in meters | 1 | How far above the surface the camera goes before the effect is removed |
 
@@ -281,6 +289,9 @@ Call `update(air, caustics)` in each frame with the light of the air at the hori
 the caustics. The view reads the sketch's time from the context that made it, so the waterline
 follows the surface. The surface seen from below shows the world above through a window overhead,
 and turns the light back past that window's edge.
+
+With `mirror`, that turned-back light shows the bed and the stones. The effect finds them in the
+picture itself, so a thing outside the view has no mirror image, and the water's color stands there.
 
 The camera under the water adds the effect, and sets the caustics on the bed:
 

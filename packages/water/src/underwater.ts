@@ -47,6 +47,22 @@ export interface UnderwaterOptions {
 	 * `[0.22, 0.42, 0.4]`, the green of clear water.
 	 */
 	readonly color?: readonly [red: number, green: number, blue: number];
+	/**
+	 * How fast the water swallows red, green and blue, as factors of `density`. It is `[1, 1, 1]`.
+	 * Real water swallows red first, so far things turn blue green: `[2, 0.8, 0.7]`.
+	 */
+	readonly absorption?: readonly [red: number, green: number, blue: number];
+	/**
+	 * How strongly the surface's underside mirrors the bed, from 0 to 1. Light leaves the water only
+	 * through a round window overhead, and a flatter view meets a mirror. It is 0, which shows the
+	 * world above at every angle. The mirror shows only what the picture itself shows.
+	 */
+	readonly mirror?: number;
+	/**
+	 * The share of the caustics that the effect lays over the bed. It is 1. Give 0 for a bed whose own
+	 * material draws them.
+	 */
+	readonly bedCaustics?: number;
 	/** How near above the surface the camera comes before the effect is added. It is 0.6 m. */
 	readonly ready?: number;
 	/** How far above the surface the camera goes before the effect is removed. It is 1 m. */
@@ -90,6 +106,9 @@ export function createUnderwater(
 	const color = options.color ?? GREEN;
 	const ready = options.ready ?? READY;
 	const release = options.release ?? RELEASE;
+	const mirror = options.mirror ?? 0;
+	const bedCaustics = options.bedCaustics ?? 1;
+	const [red, green, blue] = options.absorption ?? [1, 1, 1];
 	const eye = vec3.create();
 	const turn = quat.create();
 	const right = vec3.create();
@@ -150,6 +169,7 @@ export function createUnderwater(
 					caustics[c] = light[c] as number;
 				}
 			}
+			for (let c = 0; c < 3; c++) caustics[c] = (caustics[c] as number) * bedCaustics;
 			current[0] = sample[1] as number;
 			current[1] = sample[2] as number;
 			// The lens changes with the depth of field's focal length.
@@ -178,7 +198,11 @@ export function createUnderwater(
 						up,
 						near: camera.near,
 						back,
+						mirror,
 						right,
+						red,
+						green,
+						blue,
 					},
 				});
 				return;
