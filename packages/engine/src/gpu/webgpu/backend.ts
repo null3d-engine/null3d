@@ -994,7 +994,6 @@ export class WebGPUBackend {
 		this.staging.afterSubmit();
 		if (this.routes.timing) this.routes.ringWork(performance.now() - start);
 		this.routes.submitted(this.staging.takeMadeBuffer());
-		this.joined.submitted();
 		this.encoder = undefined;
 		this.timer?.afterSubmit();
 		this.culled?.afterSubmit();

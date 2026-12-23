@@ -62,6 +62,8 @@ interface SceneBackend {
 	readonly joins: JoinedBuilds;
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
+	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
+	watchMemory?(views: MemoryViews): void;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
 	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
@@ -174,6 +176,7 @@ export class FrameReplay {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
 		backend.readSink = new ReadSink(this.views, this.slots);
+		backend.watchMemory?.(this.views);
 		backend.joins.onFailed = (template) => {
 			this.failedJoins.push(template);
 			this.reportFailedJoins();

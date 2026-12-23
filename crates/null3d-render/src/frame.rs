@@ -762,9 +762,12 @@ pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena gives its large blocks back. Scenes that change
-/// often keep them, so those frames take no new block.
+/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
+/// change often keep them, so those frames take no new block.
 const LARGE_BLOCK_FRAMES: u32 = 30;
+/// The most frames with no large copy that an arena waits before it gives its room back. The wait
+/// doubles each time room that went back is needed again within the wait.
+const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
 /// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
 /// does not spend a command on a sliver.
 const MIN_PIECE: usize = 4 << 10;
@@ -792,6 +795,12 @@ pub(crate) struct UploadArena {
     long_write: bool,
     /// The most blocks that a frame with no large copy and no long write used.
     quiet_blocks: usize,
+    /// The frames with no large copy after which the arena gives its room back, or 0 before the
+    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
+    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    wait_frames: u32,
+    /// The frames since the arena last gave room back, while that room has not been needed again.
+    since_give_back: Option<u32>,
 }
 
 impl UploadArena {
@@ -821,10 +830,23 @@ impl UploadArena {
             self.quiet_blocks = self.quiet_blocks.max(used);
         }
         self.long_write = false;
+        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
+        if let Some(since) = self.since_give_back {
+            // Room that went back is needed again within the wait: the next wait is twice as long.
+            if self.frames_since_large == 0 {
+                self.since_give_back = None;
+                if since < wait {
+                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
+                }
+            } else {
+                self.since_give_back = Some(since.saturating_add(1));
+            }
+        }
         // After frames with no large copy and no long write, the room that those copies took goes
         // back: large blocks, and the ordinary blocks past what the quiet frames fill.
-        let drop_large = self.frames_since_large >= LARGE_BLOCK_FRAMES;
+        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
         let keep = self.quiet_blocks.max(1);
+        let held = self.blocks.len();
         let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
             block.clear();
@@ -834,6 +856,9 @@ impl UploadArena {
             ordinary += 1;
             !drop_large || ordinary <= keep
         });
+        if self.blocks.len() < held {
+            self.since_give_back = Some(0);
+        }
         self.at = 0;
         self.before = 0;
         self.volatile.clear();
@@ -5632,7 +5657,7 @@ mod tests {
         );
     }
 
-    /// A short write stays one write, as before.
+    /// A short write stays one write.
     #[test]
     fn a_short_buffer_write_stays_one_write() {
         let mut arena = UploadArena::default();
@@ -5661,6 +5686,43 @@ mod tests {
             arena.push(&[1u8; 100]).unwrap();
         }
         assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// Room that goes back and is needed again soon after makes the arena wait twice as long before
+    /// it gives the room back again, so large copies at a steady pace stop freeing and taking it.
+    #[test]
+    fn an_upload_arena_waits_longer_when_room_it_gave_back_is_needed_again() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let large = vec![2u8; UPLOAD_BLOCK * 3];
+        let holds_large = |arena: &UploadArena| {
+            arena
+                .blocks
+                .iter()
+                .any(|block| block.capacity() > UPLOAD_BLOCK)
+        };
+        // A large copy every few frames past the first wait: the room goes back after the first
+        // copy, and the second copy, which needs it again, doubles the wait.
+        let pace = LARGE_BLOCK_FRAMES + 5;
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+            assert!(
+                holds_large(&arena),
+                "the room stays through the longer wait"
+            );
+        }
+        arena.push(&large).unwrap();
+        // With no more large copies, the room still goes back after the longer wait.
+        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
     }
 
     #[test]

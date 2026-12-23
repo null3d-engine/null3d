@@ -26,6 +26,7 @@ use null3d_core::handle::Handle;
 use null3d_core::instances::BatchTable;
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{LevelLink, LevelRule, card_word_values};
+use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::scene::SceneStorage;
 use null3d_gpu::drawlist::{DrawList, Op, sizes};
 
@@ -73,6 +74,17 @@ pub(super) struct Direct {
 }
 
 impl Direct {
+    /// Adds the bytes that the culling output, the counts and the scratch hold to `use_`.
+    pub(super) fn account(&self, use_: &mut MemoryUse) {
+        use_.add(self.cull.memory_use());
+        for counts in &self.counts {
+            use_.add(vec_bytes(counts));
+        }
+        use_.add(vec_bytes(&self.counts));
+        use_.add(vec_bytes(&self.runs));
+        use_.add(vec_bytes(&self.bucket_copies));
+    }
+
     /// Culls `drawn` for `view` on the CPU, uploads the visible instances into the view's
     /// compacted instance buffer, and keeps each bucket's count for the draws. `sources` is the
     /// scene's layout, whose world matrices, layer table and skin firsts every view reads.

@@ -4488,6 +4488,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         for layout in [&self.layout, &self.outlined, &self.moving, &self.scattering] {
             layout.account(&mut layouts);
         }
+        self.direct.account(&mut layouts);
         register.add(null3d_core::memory::area::LAYOUTS, layouts);
         let mut casters = null3d_core::memory::MemoryUse::default();
         self.casters.account(&mut casters);

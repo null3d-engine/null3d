@@ -7,6 +7,7 @@ mod common;
 
 use common::{LENS, World, count};
 use null3d_core::handle::Handle;
+use null3d_core::memory::{MemoryRegister, area};
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::Op;
 use null3d_gpu::mock::MockBackend;
@@ -311,6 +312,38 @@ fn views_that_draw_directly_keep_their_own_counts() {
             "the view that sees the scene draws: {with_near:?}"
         );
     }
+}
+
+#[test]
+fn views_that_draw_directly_share_one_list_of_visible_rows() {
+    // The views of a direct-draw frame cull in turn into one list, sized for the largest view. So
+    // views that see the whole scene add their counts, not a list of visible rows each.
+    let draw_tables = |views: usize, direct_draws: bool| {
+        let config = RendererConfig {
+            direct_draws,
+            ..RendererConfig::default()
+        };
+        let mut world = World::with_config(config);
+        world.spread(0, 20_000, 7);
+        for _ in 0..views {
+            add_view(&mut world, [0.0, 0.0, 8.0], RIGHT);
+        }
+        let mut mock = MockBackend::default();
+        world.step(&mut mock, true);
+        world.step(&mut mock, false);
+        let mut register = MemoryRegister::new();
+        world.renderer.account(&mut register);
+        register.area(area::LAYOUTS).reserved as i64
+    };
+    // One view's list holds a word for each of the batch's rows that it sees.
+    let one_list = draw_tables(0, true) - draw_tables(0, false);
+    assert!(one_list >= 20_000 * 4, "one list holds {one_list} bytes");
+    let added = (draw_tables(4, true) - draw_tables(0, true))
+        - (draw_tables(4, false) - draw_tables(0, false));
+    assert!(
+        added < one_list / 4,
+        "four more views added {added} bytes to a list of {one_list}"
+    );
 }
 
 #[test]

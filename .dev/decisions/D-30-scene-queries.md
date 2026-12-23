@@ -51,7 +51,7 @@ The test in `crates/null3d-core/tests/bvh_no_alloc.rs` counts allocator calls on
 | A batch of 10,000 rays: 1, 4 and 8 threads | 13.4, 3.5 and 1.8 ms | 13.4, 3.5 and 1.8 ms |
 | A sync where 2,000 dynamic objects moved, 4 threads | 68 µs | 67 µs |
 
-The first sync now builds only the boxes of the meshes and the two scene trees. A mesh builds its own ray tree when a query first reaches it. The second row is the cost of the first query that reaches all of them.
+The first sync builds only the boxes of the meshes and the two scene trees. A mesh builds its own ray tree when a query first reaches it. The second row is the cost of the first query that reaches all of them.
 
 The cold run started right after the bench was built, and its first sync and first query took longer. Compare figures with the warm run, not the cold one. A batch on 8 threads runs 7.3 times as fast as on one. A sketch can cast about 730 rays per millisecond on one thread, so pointer picks and line-of-sight checks cost little next to a frame.
 
@@ -118,7 +118,7 @@ A query that reaches a mesh with no tree notes the mesh. When the walk ends, the
 
 A query that stops at its first hit walks again only when it found no hit. A sketch that never queries builds no tree, and a query builds only the trees of the meshes it reaches.
 
-The island showcase shows why. Its 668 meshes hold 1.3 million triangles, and its camera's clearance check casts one short ray per frame. Built at the first sync, every tree took 27 MB, and the island then passed its 320 MB memory test's cap at frame 44. The first query at that frame now builds the trees of a few meshes near the camera, about 50 KB.
+The island showcase shows why. Its 668 meshes hold 1.3 million triangles, and its camera's clearance check casts one short ray per frame. Built at the first sync, every tree takes 27 MB, and the island passes its 320 MB memory test's cap at frame 44. Built on demand, the first query at that frame builds the trees of a few meshes near the camera, about 50 KB.
 
 A build that memory refuses throws E1109 with the size refused and the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first.
 
@@ -136,37 +136,39 @@ A list that must grow drops its old buffer first when its old entries do not mat
 
 ### The views of a direct-draw frame share one visible list
 
-The island's memory test also failed in the frame, late in its camera route. On WebGPU with direct draws, the job workers cull each view on the CPU into a list of visible rows. Each of the five views, the camera and the shadow views, held its own list and its scratch space. That was 25.7 MB, held from the first frame on.
+On WebGPU with direct draws, the job workers cull each view on the CPU into a list of visible rows. The views of a frame share one list, sized for the largest view, and each view keeps its own counts per bucket.
 
-At frame 14,761 the scene's row count rose a little past that room, so each view's list doubled. The first doubling asked for 5.15 MB while the heap end stood at 322.4 MB, and the heap refused it.
+A view's record copies every row that it draws into the frame's upload arena before the next view culls. After that, the frame reads only the view's counts. One view culls at a time, because the record step holds the renderer alone.
 
-A view's record copies every row that it draws into the frame's upload arena before the next view culls. After that, the frame reads only each view's count per bucket. So the views now share one list, sized for the largest, and each keeps its own counts. One view always culls at a time, because the record step holds the renderer alone.
+A list for each view holds room that no frame needs. The island's five views, the camera and the shadow views, would hold 25.7 MB of lists and scratch space from the first frame on. At frame 14,761 of the camera route, the row count passes that room and each list doubles. The first doubling asks for 5.15 MB at a heap end of 322.4 MB, and the heap refuses it.
 
-The island then passed its whole route at 320 MB: at most 281.4 MB in use, and a heap end of at most 286.0 MB. The list grew once, by 2.57 MB, where six growths had asked for 15.4 MB. The mean record time over the route was 6.79 ms.
+With one shared list, the island passes its whole route at 320 MB. It has at most 281.4 MB in use, and a heap end of at most 286.0 MB. The list grows once, by 2.57 MB, where lists for each view ask for 15.4 MB in six growths. The mean record time over the route is 6.79 ms.
 
-Two other fixes were measured first. Lists that keep their old buffer grew by a quarter, not double. The heap end then reached 333.9 MB, and the same frame failed. Freeing the old list before a growth would still move five lists, and it leaves 20 MB of lists that no frame needs.
+Two other designs were measured and rejected. Lists that keep their old buffer and grow by a quarter reach a heap end of 333.9 MB, and the same frame fails. Freeing the old list before a growth still moves five lists, and it leaves 20 MB of lists that no frame needs.
 
 ### Long buffer writes go up in pieces, joined on the page
 
-Without direct draws the island failed on a copy, not a list. At frame 14,761 a 5.4 MB upload needed a 6.1 MB block of the upload arena. The heap had no free stretch that long.
+The upload arena splits a write longer than its ordinary 256 KiB block into pieces, one per block. So no copy needs a free stretch of the heap longer than one block.
 
-So the arena now splits a write longer than its ordinary 256 KiB block into pieces, one per block. No copy then needs a free stretch longer than one block. The island used about 9.5 MB less over its whole route.
+Without the split, the island fails at frame 14,761 without direct draws. A 5.4 MB upload needs a 6.1 MB block of the arena, and the heap has no free stretch that long. With the split, the island uses about 9.5 MB less over its whole route.
 
-The pieces cost the page time in Chrome. Chrome takes a buffer write of 4 MiB or more by a fast route, and a shorter one about ten times as slowly. A probe page with no engine code wrote 120 MB in 2.2 ms in writes of 4 MiB. In writes of 4 MiB less 4 bytes, it took 44 to 45 ms.
+The pieces cost the page time in Chrome. Chrome takes a buffer write of 4 MiB or more by a fast route, and a shorter one about ten times as slowly. A probe page with no engine code wrote 120 MB in 3.0 to 3.4 ms in writes of 4 MiB. In writes of 4 MiB less 4 bytes it took 48 to 55 ms, and in pieces of 256 KiB 42 to 49 ms.
 
-On the island's route, the frame after the largest one sends 21.6 MB. With the pieces, its replay took 38.8 ms, against 10.0 to 11.1 ms before the split.
+On the island's route, the frame after the largest one sends 21.6 MB. With plain pieces, its replay takes 38.8 ms, against 10.0 to 11.1 ms with one write per upload.
 
-So the WebGPU replay joins the pieces again. A run is the writes that follow one another to one buffer, each from the byte where the one before it ended. A run of 4 MiB or more is copied into a buffer of the page's own. It goes up in writes of at least 4 MiB, and the last write takes the whole rest of the run.
+So the WebGPU replay can join the pieces again. A run is the writes that follow one another to one buffer, each from the byte where the one before it ended. A joined run of 4 MiB or more is copied into a buffer of the page's own. It goes up in writes of at least 4 MiB, and the last write takes the whole rest of the run.
 
-The page-side copy is the one cost. In the probe, 120 MB joined took 5.0 to 6.7 ms, against 36 ms in pieces of 256 KiB. On the route, that next frame took 10.4 ms joined, against 9.4 and 9.6 ms before the split.
+The copy is the one cost. In Chrome's probe, 120 MB joined took 6.4 to 6.9 ms after a first, cold round of 20 ms. On the route, that next frame takes 10.4 ms joined, against 9.4 and 9.6 ms with one write per upload.
 
-The largest frame, 120.4 MB, took 49.8 and 81.6 ms joined, against 63.0 and 64.2 ms before the split. Runs of one build differ there by up to 30 ms. So this frame shows no cost beyond that spread.
+Safari 26.2 and Firefox 162 on the same Mac have no such step, so the copy only adds time there. In Safari, 120 MB took 13.1 to 15.6 ms in pieces and 9.6 to 17.0 ms joined. In Firefox, it took 9.1 and 13.0 ms in pieces, against 18.1 and 37.5 ms joined, in the two rounds before its times rose.
 
-The joining buffer holds 8 MiB, outside the engine's memory and its limit. It exists only from a long run until 120 submits pass with none, about two seconds at 60 frames a second. So a page that loaded its content once keeps nothing. The worker that draws counts the buffer in its JavaScript heap figure, which `engine.measure` reports.
+So the replay times both routes on the device, as the upload routes do, and never decides from the browser's name. The first long run goes up joined and the second in pieces. Each later run takes the cheaper route, and one run in 16 takes the other, so both costs stay current.
 
-WebGL2 keeps the pieces. In the same probe, `bufferSubData` took as long in pieces of 256 KiB as in writes of 5 MiB. Joining would only add the copy.
+The joining buffer holds 8 MiB, outside the engine's memory and its limit. It exists only from a joined run until two seconds pass with none. A timer frees it, so a page that loaded its content once and then stops drawing keeps nothing. The worker that draws counts the buffer in its JavaScript heap figure, which `engine.measure` reports.
 
-How the data was produced: the island at 320 MB through `heavy.sh`, in quiet windows, without direct draws. The builds before and after the change ran in turn. The probe page wrote a 120 MB flood and then a 21.6 MB frame from shared memory. It used each piece size for three rounds, with no engine code.
+WebGL2 keeps the pieces. In the same probes, `bufferSubData` took about as long in pieces of 256 KiB as in writes of 5 MiB, in Chrome, Safari and Firefox. Joining would only add the copy.
+
+How the data was produced: the island at 320 MB through `heavy.sh`, in quiet windows, without direct draws. The builds before and after the change ran in turn. The probe page wrote a 120 MB flood and then a 21.6 MB frame from shared memory, with no engine code, three rounds of each piece size. Safari's run shared the GPU with another app, and Firefox's had it to itself.
 
 ### Positions of the last update
 
