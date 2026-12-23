@@ -19,6 +19,7 @@ The effect settings are in [post.ts](https://github.com/null3d-engine/null3d/blo
 | Ambient occlusion | `ao` | `aoScale` 0: Low, Medium | Stays off with no float targets |
 | Screen-space reflections | `ssr` | `ssrScale` 0: Low | Stays off with no float targets |
 | Depth of field | `dof` | `dofSamples` 0: Low | Stays off |
+| Motion blur | `motionBlur` | `motionBlurSamples` 0: no preset | Stays off |
 | Outlines | `outline` | None | Draws |
 | Color grading | `lut`, `grading` | None | Draws |
 | Vignette | `vignette` | None | Draws |
@@ -306,6 +307,63 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
 - A setting that a call leaves out keeps its value, also while it is off. `post.set({ dof: {} })` turns it on with the values it had.
 - `post.set` allocates nothing, so a sketch can move the focus every frame. Turning depth of field on or off adds or removes passes, which takes a few frames, and its shaders download the first time.
+
+## Motion blur
+
+Motion blur draws the streaks that moving things leave while a camera's shutter is open. It blurs the camera's own moves and each object that moves. It is off by default. Its passes are in [motion_blur.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs):
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials, post }) => {
+  const camera = scene.createPerspectiveCamera({ position: [0, 1.5, 8], target: [0, 1, 0] });
+  scene.setActiveCamera(camera);
+  scene.createDirectionalLight({ direction: [-1, -2, -1] });
+  const ball = scene.createMesh({
+    mesh: geometry.sphere({ radius: 0.4 }),
+    material: materials.standard({ color: '#c8643c' }),
+  });
+  post.set({ motionBlur: { shutter: 0.5 } });
+  return {
+    onUpdate({ time }) {
+      ball.setPosition(Math.sin(time * 6) * 3, 1, 0);
+    },
+  };
+});
+```
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `motionBlur` | Its settings to turn it on, or `false` to turn it off. | Off |
+| `motionBlur.shutter` | How long the shutter stays open, in sixtieths of a second, from 0 to 4. | 0.5 |
+| `motionBlur.maxBlur` | The longest streak, as a share of the image's height, from 0 to 0.2. | 0.05 |
+
+- The shutter is a fixed time, not a share of the frame. A streak has the same length at 30, 60 and 120 frames per second, and does not grow when the frame rate drops.
+- A film camera at 24 pictures per second is often shot with a shutter of 1.25. A sports camera has about 0.1, which looks crisp.
+- `maxBlur` caps the streaks of things that rush past the camera.
+- A paused engine and a frame in which no time passes draw no streaks.
+- The engine draws no streaks in a frame that jumps. It finds a new active camera, a large jump or turn of the camera, a sudden zoom, and an object that crosses much of the image in one frame. For a smaller jump, such as a cut to a camera close by, call `post.cut()` in the update that makes it. The call also starts the history of temporal anti-aliasing again.
+- It draws on every preset. The quality setting `motionBlurSamples` sets its samples: 6 on Low, 10 on Medium, 16 on High and 24 on Ultra. At 0, it draws nothing.
+- It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+- Some WebGL2 devices cannot draw the motion target. There, only the camera's motion blurs, and a moving object stays sharp in a still view.
+- A setting that a call leaves out keeps its value, also while it is off. `post.set` allocates nothing, so a sketch can change the shutter every frame.
+
+### Reduced motion
+
+Motion blur can make some people feel sick. The engine does not turn it off by itself for a visitor who asks the system for less motion. The sketch reads the wish in `preferences.reducedMotion`, and follows it when it changes:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ post, preferences }) => {
+  const follow = () => post.set({ motionBlur: preferences.reducedMotion ? false : {} });
+  follow();
+  preferences.onChange(follow);
+  return {};
+});
+```
+
+Turn off camera shake and calm a fast camera at the same time ([Accessibility](../guides/accessibility.md)). A switch in the game's own settings helps the players who never set the system's option.
 
 ## Outlines
 

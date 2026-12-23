@@ -381,6 +381,15 @@ impl MotionView {
         }
     }
 
+    /// The id of the blank motion texture, which a reader of the motion binds where the device draws
+    /// none. Records the creation of the step's objects while the GPU lacks them.
+    pub(crate) fn blank(&mut self, list: &mut DrawList) -> Result<u32, RecordError> {
+        if !self.created {
+            self.create_objects(list)?;
+        }
+        Ok(self.ids.blank)
+    }
+
     /// Records what the step reads in this frame: its objects the first time, its block when it
     /// changed, and its bind group when its textures moved. `motion` is the motion target's texture,
     /// or `None` where the device draws none, and `depth` the scene depth's, multisampled where
@@ -397,9 +406,7 @@ impl MotionView {
         targets: (u32, u32),
         reproject: &Mat4,
     ) -> Result<(), RecordError> {
-        if !self.created {
-            self.create_objects(list)?;
-        }
+        self.blank(list)?;
         let block = ViewBlock {
             size: [
                 render.0 as f32,

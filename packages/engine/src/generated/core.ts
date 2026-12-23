@@ -440,7 +440,9 @@ export const POST_VALUE_SSR_MAX_DISTANCE = 60;
 export const POST_VALUE_SSR_THICKNESS = 61;
 export const POST_VALUE_SSR_MAX_ROUGHNESS = 62;
 export const POST_VALUE_SHARPEN = 63;
-export const POST_VALUE_COUNT = 64;
+export const POST_VALUE_MOTION_BLUR_SHUTTER = 64;
+export const POST_VALUE_MOTION_BLUR_MAX = 65;
+export const POST_VALUE_COUNT = 66;
 
 export const CALL_VALUE_COUNT = 11;
 
@@ -601,6 +603,7 @@ export const SCOPE_LIGHT_DEPTH = 45;
 export const SCOPE_SINGLE = 53;
 export const SCOPE_SINGLE_COMPOSITE = 54;
 export const SCOPE_CLOUDS = 55;
+export const SCOPE_MOTION_BLUR = 56;
 
 export const TEXTURE_FORMAT_SRGB = 9;
 export const TEXTURE_FORMAT_LINEAR = 2;

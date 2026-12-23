@@ -192,6 +192,7 @@ use crate::graph::{
 };
 use crate::moment::{self, MomentIds, MomentLayer};
 use crate::motion::{self, MotionFrame, MotionIds, MotionView};
+use crate::motion_blur::{self, MotionBlurFrame, MotionBlurIds, MotionBlurPass, MotionBlurSources};
 use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
 use crate::particles::{DEPTH_COPY_FORMAT, ParticleDepthCopy};
@@ -243,6 +244,7 @@ pub(crate) struct GraphIds {
     /// The GPU objects of the compute passes.
     pub(crate) compute: ComputePassIds,
     pub(crate) dof: DofIds,
+    pub(crate) motion_blur: MotionBlurIds,
     pub(crate) exposure: ExposureIds,
     pub(crate) fog: FogVolumeIds,
     /// Temporal anti-aliasing's objects (a prototype).
@@ -396,6 +398,22 @@ const EFFECT_TARGETS: [&str; MAX_EFFECTS] = [
 /// read.
 const DOF_PASSES: [&str; dof::STEPS] = ["DofSetup", "DofGather", "DofTent", "DofComposite"];
 const DOF_TARGETS: [&str; dof::STEPS] = ["dofHalf0", "dofHalf1", "dofHalf2", "dofColor"];
+
+/// Motion blur's passes and their targets, in order.
+const MOTION_BLUR_PASSES: [&str; motion_blur::STEPS] = [
+    "MotionBlurSetup",
+    "MotionBlurLongest",
+    "MotionBlurTiles",
+    "MotionBlurSpread",
+    "MotionBlurGather",
+];
+const MOTION_BLUR_TARGETS: [&str; motion_blur::STEPS] = [
+    "motionBlurStreaks",
+    "motionBlurLongest",
+    "motionBlurTiles",
+    "motionBlurSpread",
+    "motionBlurColor",
+];
 /// The volumetric fog's light steps, one for each of the two light textures that they write and
 /// take turns with, the light textures, the block step and its target, the sum and its target, and
 /// the apply step and its target, which the custom effects, depth of field, bloom and the final
@@ -705,6 +723,8 @@ pub(crate) enum Role {
     Effect(u8),
     /// A step of depth of field, by its place. The graph records it itself.
     Dof(u8),
+    /// Draws step `0` of motion blur.
+    MotionBlur(u8),
     /// The volumetric fog's light step into one of its two light textures, by the texture. The
     /// graph records it, apart from the binding of the camera's frame group, which the builder
     /// records. A frame draws the step of one texture and leaves out the other.
@@ -891,6 +911,7 @@ struct MomentTextures {
 enum BuiltGroup {
     Bloom,
     Dof,
+    MotionBlur,
     Fog,
     Screen,
     Subsurface,
@@ -1132,6 +1153,18 @@ pub(crate) struct FrameGraph {
     subsurface_textures: CompileCache<SubsurfaceSources>,
     /// The textures that depth of field's steps read, found once for each compile of the graph.
     dof_textures: CompileCache<DofSources>,
+    /// Motion blur's steps, once a frame asked for them.
+    motion_blur_pass: Option<MotionBlurPass>,
+    motion_blur_ids: MotionBlurIds,
+    /// What the frame's motion blur draws with, or `None` while it is off.
+    motion_blur: Option<MotionBlurFrame>,
+    /// True when motion blur's pipelines are built.
+    motion_blur_built: bool,
+    /// The halvings of the tiles that motion blur's passes were declared with, or 0 while the frame
+    /// has none of them.
+    motion_blur_declared: u8,
+    /// The textures that motion blur's steps read, of one compile of the graph.
+    motion_blur_textures: CompileCache<MotionBlurSources>,
     /// The automatic exposure's meter and its GPU objects, once the sketch first turns it on.
     exposure_pass: Option<ExposurePass>,
     /// The GPU objects that the meter takes.
@@ -1518,6 +1551,12 @@ impl FrameGraph {
             dof_built: false,
             dof_declared: false,
             dof_textures: CompileCache::default(),
+            motion_blur_pass: None,
+            motion_blur_ids: ids.motion_blur,
+            motion_blur: None,
+            motion_blur_built: false,
+            motion_blur_declared: 0,
+            motion_blur_textures: CompileCache::default(),
             subsurface_pass: None,
             subsurface_ids: ids.subsurface,
             subsurface: None,
@@ -1686,6 +1725,8 @@ impl FrameGraph {
         self.ao_pass = None;
         self.dof_pass = None;
         self.dof_built = false;
+        self.motion_blur_pass = None;
+        self.motion_blur_built = false;
         // The meter reads HDR color only.
         if !scene_color.is_hdr() {
             self.exposure = None;
@@ -2152,6 +2193,11 @@ impl FrameGraph {
         } else {
             0
         };
+        let motion_blur = if self.motion_blur.is_some() {
+            MotionBlurPass::UPLOAD_BYTES
+        } else {
+            0
+        };
         let subsurface = if self.subsurface.is_some() {
             SubsurfacePass::UPLOAD_BYTES
         } else {
@@ -2211,6 +2257,7 @@ impl FrameGraph {
             + bounce
             + effects
             + dof
+            + motion_blur
             + subsurface
             + motion
             + fog
@@ -2647,13 +2694,23 @@ impl FrameGraph {
             .get_or_insert_with(|| TaaPass::new(self.taa_ids, samples))
     }
 
-    /// The resource that holds the scene's color before bloom and the final pass: depth of field's
-    /// target while its steps are declared, or else the custom effects' output. Bloom and the final
-    /// pass read it, and the effects that fold into the final pass.
+    /// The resource that holds the scene's color before bloom and the final pass: motion blur's
+    /// target while its steps are declared, or else the color that they would read. Bloom and the
+    /// final pass read it, and the effects that fold into the final pass.
     fn color_output(&self) -> &'static str {
         if self.moment_smaa_declared {
             MOMENT_RESOLVED
-        } else if self.dof_declared {
+        } else if self.motion_blur_declared > 0 {
+            MOTION_BLUR_TARGETS[motion_blur::STEPS - 1]
+        } else {
+            self.focused_output()
+        }
+    }
+
+    /// The resource that holds the scene's color as the lens leaves it: depth of field's target
+    /// while its steps are declared, or else the custom effects' output.
+    fn focused_output(&self) -> &'static str {
+        if self.dof_declared {
             DOF_TARGETS[dof::STEPS - 1]
         } else {
             self.effects_output()
@@ -2669,6 +2726,35 @@ impl FrameGraph {
         if self.dof_draws() != was {
             self.declared = false;
         }
+    }
+
+    /// Turns motion blur on with what the frame draws it with, or off with `None`, for the next
+    /// frames. The passes are declared again only when it starts or stops drawing, or its tiles
+    /// change size, so a moving camera changes only the steps' blocks. The 8-bit path draws no
+    /// motion blur.
+    pub(crate) fn set_motion_blur(&mut self, frame: Option<MotionBlurFrame>) {
+        let was = self.motion_blur_draws();
+        self.motion_blur = frame.filter(|_| self.scene_color.is_hdr());
+        let halvings = self.motion_blur.map_or(0, |frame| frame.halvings);
+        if self.motion_blur_draws() != was
+            || (self.motion_blur_declared > 0 && halvings != self.motion_blur_declared)
+        {
+            self.declared = false;
+        }
+    }
+
+    /// True while motion blur draws: the sketch turned it on on the HDR path, and its pipelines are
+    /// built. Until then the frames draw without it.
+    fn motion_blur_draws(&self) -> bool {
+        self.motion_blur.is_some() && self.motion_blur_built
+    }
+
+    /// Motion blur's steps, made for the scene's samples when first asked for. WebGL2 has no
+    /// multisampled textures: its backend gives the steps a copy of one depth sample.
+    fn motion_blur_steps(&mut self) -> &mut MotionBlurPass {
+        let (samples, multisampled) = (self.samples, self.gpu_culling);
+        self.motion_blur_pass
+            .get_or_insert_with(|| MotionBlurPass::new(self.motion_blur_ids, samples, multisampled))
     }
 
     /// Turns automatic exposure on with what the frame meters with, or off with `None`, for the
@@ -2845,6 +2931,7 @@ impl FrameGraph {
     fn may_fold(&self) -> bool {
         !self.bloom_wanted()
             && self.dof.is_none()
+            && self.motion_blur.is_none()
             && !self.final_pass.fxaa()
             && !self.two_step_declared
             && Size::Full.viewport(self.canvas, self.scale) == self.canvas
@@ -3142,6 +3229,15 @@ impl FrameGraph {
     /// True while the motion debug view draws: it shows, and its step's pipeline is built.
     fn motion_view_draws(&self) -> bool {
         self.motion_view && self.motion_view_built
+    }
+
+    /// The motion target's texture, or `None` where the device draws none.
+    fn motion_target_id(&self) -> Option<u32> {
+        if self.motion_supported() {
+            self.sampled_id(MOTION_TARGET)
+        } else {
+            None
+        }
     }
 
     /// True while the motion pass runs: a pass reads the motion target, and the device draws it.
@@ -3969,9 +4065,10 @@ impl FrameGraph {
             self.transparent.push((index as u16, pass));
         }
         // The motion target is drawn while the debug view shows it, and while the temporal resolve
-        // reads it.
-        let taa_wants_motion = self.taa_draws() && self.motion_supported();
-        self.motion_declared = (self.motion_view_draws() || taa_wants_motion) && !views.is_empty();
+        // or motion blur reads it.
+        self.motion_declared =
+            (self.motion_view_draws() || self.taa_draws() || self.motion_blur_draws())
+                && !views.is_empty();
         if self.motion_declared {
             self.declare_motion(color.samples);
         }
@@ -4001,6 +4098,13 @@ impl FrameGraph {
         if self.dof_declared {
             self.declare_dof();
         }
+        self.motion_blur_declared = match self.motion_blur {
+            Some(frame) if self.motion_blur_draws() && !views.is_empty() => {
+                self.declare_motion_blur(frame.halvings);
+                frame.halvings
+            }
+            _ => 0,
+        };
         // The anti-aliasing steps read the scene's color as the passes before them leave it, so
         // they take the name of that output before the later passes read their own.
         self.moment_smaa_declared = false;
@@ -4559,6 +4663,31 @@ impl FrameGraph {
                     .creates(DOF_TARGETS[3], Target::color(dof::FORMAT)),
             };
             self.add(pass, Role::Dof(step as u8));
+        }
+    }
+
+    /// Declares motion blur's steps, with tiles of `halvings` halvings: the setup reads the scene
+    /// depth and the motion target, each step after it the target before it, and the gather the
+    /// scene's color as the lens leaves it, the streaks and the tiles.
+    fn declare_motion_blur(&mut self, halvings: u8) {
+        let input = self.focused_output();
+        for step in 0..motion_blur::STEPS {
+            let mut pass = Pass::new(MOTION_BLUR_PASSES[step], PassKind::Fullscreen)
+                .size(motion_blur::target_size(step, halvings));
+            pass = match step {
+                0 if self.motion_supported() => pass.reads(SCENE_DEPTH).reads(MOTION_TARGET),
+                0 => pass.reads(SCENE_DEPTH),
+                1..=3 => pass.reads(MOTION_BLUR_TARGETS[step - 1]),
+                _ => pass
+                    .reads(input)
+                    .reads(MOTION_BLUR_TARGETS[0])
+                    .reads(MOTION_BLUR_TARGETS[3]),
+            };
+            pass = pass.creates(
+                MOTION_BLUR_TARGETS[step],
+                Target::color(motion_blur::FORMAT),
+            );
+            self.add(pass, Role::MotionBlur(step as u8));
         }
     }
 
@@ -5171,6 +5300,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built,
             BuiltGroup::Dof => self.dof_built,
+            BuiltGroup::MotionBlur => self.motion_blur_built,
             BuiltGroup::Fog => self.fog_built,
             BuiltGroup::Screen => self.ao_built,
             BuiltGroup::Subsurface => self.subsurface_built,
@@ -5188,6 +5318,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_draws(),
             BuiltGroup::Dof => self.dof_draws(),
+            BuiltGroup::MotionBlur => self.motion_blur_draws(),
             BuiltGroup::Fog => self.fog_draws(),
             BuiltGroup::Screen => self.screen_draws(),
             BuiltGroup::Subsurface => self.subsurface_draws(),
@@ -5216,6 +5347,7 @@ impl FrameGraph {
         match group {
             BuiltGroup::Bloom => self.bloom_built = built,
             BuiltGroup::Dof => self.dof_built = built,
+            BuiltGroup::MotionBlur => self.motion_blur_built = built,
             BuiltGroup::Fog => self.fog_built = built,
             BuiltGroup::Screen => self.ao_built = built,
             BuiltGroup::Subsurface => self.subsurface_built = built,
@@ -5298,6 +5430,16 @@ impl FrameGraph {
             pipelines.all_built(steps.pipeline_ids(), pipelines_built)
         };
         self.note_built(BuiltGroup::Dof, dof_built, FrameGraph::declare_again);
+        let blur_built = self.motion_blur.is_some() && {
+            let steps = self.motion_blur_steps();
+            steps.request_pipelines(pipelines);
+            pipelines.all_built(steps.pipeline_ids(), pipelines_built)
+        };
+        self.note_built(
+            BuiltGroup::MotionBlur,
+            blur_built,
+            FrameGraph::declare_again,
+        );
         let subsurface_built = self.subsurface_wanted() && {
             let steps = self.subsurface_steps();
             steps.request_pipelines(pipelines);
@@ -5557,6 +5699,7 @@ impl FrameGraph {
         self.upload_fullscreen(list, arena)?;
         self.upload_compute(list, arena)?;
         self.upload_dof(list, arena)?;
+        self.upload_motion_blur(list, arena)?;
         self.upload_taa(list, arena)?;
         self.upload_accumulate(list, arena)?;
         let exposure = self.upload_exposure(list, arena)?;
@@ -5902,11 +6045,7 @@ impl FrameGraph {
         if !self.motion_view_draws() {
             return Ok(());
         }
-        let motion = if self.motion_supported() {
-            self.sampled_id(MOTION_TARGET)
-        } else {
-            None
-        };
+        let motion = self.motion_target_id();
         let depth = self
             .sampled_id(SCENE_DEPTH)
             .expect("the motion debug view reads the scene depth");
@@ -6133,6 +6272,40 @@ impl FrameGraph {
         self.dof_textures = found;
         let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
         self.dof_steps()
+            .prepare(list, arena, frame_size, frame, sources, made)
+    }
+
+    /// Records motion blur's objects and blocks while its steps are declared, and binds each step to
+    /// the textures it reads, found by name once for each compile of the graph.
+    fn upload_motion_blur(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+    ) -> Result<(), RecordError> {
+        let Some(frame) = self.motion_blur.filter(|_| self.motion_blur_declared > 0) else {
+            return Ok(());
+        };
+        let blank = if self.motion_supported() {
+            0
+        } else {
+            self.motion_step.blank(list)?
+        };
+        let mut found = self.motion_blur_textures;
+        let sources = found.get_or(self.plan_stamp(), || {
+            let id = |name: &str| {
+                self.sampled_id(name)
+                    .expect("each step of motion blur reads a planned texture")
+            };
+            MotionBlurSources {
+                color: id(self.focused_output()),
+                depth: id(SCENE_DEPTH),
+                motion: self.motion_target_id().unwrap_or(blank),
+                streaks: std::array::from_fn(|k| id(MOTION_BLUR_TARGETS[k])),
+            }
+        });
+        self.motion_blur_textures = found;
+        let (frame_size, made) = ((self.canvas, self.scale), self.textures_made);
+        self.motion_blur_steps()
             .prepare(list, arena, frame_size, frame, sources, made)
     }
 
@@ -7062,6 +7235,11 @@ impl FrameGraph {
                                 .as_ref()
                                 .expect("depth of field's steps run once they are declared")
                                 .record(list, usize::from(step))?,
+                            Role::MotionBlur(step) => self
+                                .motion_blur_pass
+                                .as_ref()
+                                .expect("motion blur's steps run once they are declared")
+                                .record(list, usize::from(step))?,
                             Role::Subsurface(step) => self
                                 .subsurface_pass
                                 .as_ref()
@@ -7216,6 +7394,7 @@ impl FrameGraph {
             Role::Bounce(step) => (P::Bounce, u32::from(step)),
             Role::Effect(step) => (P::Effect, u32::from(step)),
             Role::Dof(step) => (P::Dof, u32::from(step)),
+            Role::MotionBlur(step) => (P::MotionBlur, u32::from(step)),
             Role::FogLight(parity) => (P::FogLight, u32::from(parity)),
             Role::FogBlock => (P::FogBlock, 0),
             Role::FogSum => (P::FogSum, 0),
@@ -7522,6 +7701,9 @@ impl FrameGraph {
         if let Some(dof) = self.dof_pass.as_mut() {
             dof.reset_gpu();
         }
+        if let Some(blur) = self.motion_blur_pass.as_mut() {
+            blur.reset_gpu();
+        }
         if let Some(subsurface) = self.subsurface_pass.as_mut() {
             subsurface.reset_gpu();
         }
@@ -7723,6 +7905,7 @@ fn role_scope(role: Role) -> u32 {
         Role::Bounce(step) => scope::of(scope::BOUNCE, u32::from(step)),
         Role::Effect(step) => scope::of(scope::EFFECT, u32::from(step)),
         Role::Dof(step) => scope::of(scope::DOF, u32::from(step)),
+        Role::MotionBlur(step) => scope::of(scope::MOTION_BLUR, u32::from(step)),
         Role::FogLight(step) => scope::of(scope::FOG_LIGHT, u32::from(step)),
         Role::FogBlock => scope::FOG_BLOCK,
         Role::FogSum => scope::FOG_SUM,
@@ -8844,6 +9027,11 @@ mod tests {
             sampler: 13,
             first_group: 100,
         },
+        motion_blur: MotionBlurIds {
+            buffer: 26,
+            sampler: 19,
+            first_group: 240,
+        },
         exposure: ExposureIds {
             buffer: 15,
             sampler: 15,
@@ -8994,6 +9182,17 @@ mod tests {
             "depth of field's groups".to_string(),
             IDS.dof.first_group,
             dof::STEPS as u32,
+        ));
+        buffers.push(("motion blur's block".to_string(), IDS.motion_blur.buffer, 1));
+        samplers.push((
+            "motion blur's sampler".to_string(),
+            IDS.motion_blur.sampler,
+            1,
+        ));
+        groups.push((
+            "motion blur's groups".to_string(),
+            IDS.motion_blur.first_group,
+            motion_blur::STEPS as u32,
         ));
         buffers.push(("the meter's block".to_string(), IDS.exposure.buffer, 1));
         samplers.push(("the meter's sampler".to_string(), IDS.exposure.sampler, 1));
@@ -9209,6 +9408,7 @@ mod tests {
             scope::SSR,
             scope::EFFECT,
             scope::DOF,
+            scope::MOTION_BLUR,
             scope::FOG_LIGHT,
             scope::FOG_BLOCK,
             scope::FOG_SUM,
@@ -10290,6 +10490,95 @@ mod tests {
             .unwrap();
         assert_eq!(steps(&frames), without);
         assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+    }
+
+    /// What a frame draws motion blur with, for a canvas 720 pixels high.
+    fn blur_frame(max_blur: f32) -> MotionBlurFrame {
+        MotionBlurFrame::new(
+            motion_blur::MotionBlur {
+                max_blur,
+                ..motion_blur::MotionBlur::default()
+            },
+            10,
+            720,
+            motion::IDENTITY,
+            Some(motion::IDENTITY),
+            1.0 / 60.0,
+        )
+    }
+
+    #[test]
+    fn motion_blur_runs_after_the_lens_and_before_bloom_and_costs_nothing_while_off() {
+        let canvas = (1280, 720);
+        for (gpu_culling, draws_motion) in [(true, true), (false, true), (false, false)] {
+            let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, gpu_culling, false);
+            frames.allow_motion(draws_motion, draws_motion);
+            frames.set_dof(Some(dof_frame()));
+            frames.set_bloom(Some(Bloom::default()), ChainFrame::default());
+            frames.sync(&[View::default()]);
+            let mut list = DrawList::with_capacity(8192);
+            let mut pipelines = PipelineCache::default();
+            let mut draw = |frames: &mut FrameGraph, frame: u32| -> Vec<String> {
+                frames.request_pipelines(&mut pipelines, frame - 1);
+                pipelines.create_new(&mut list, frame).unwrap();
+                frames.sync(&[View::default()]);
+                list.clear();
+                frames
+                    .prepare(&mut list, canvas, RenderScale::FULL)
+                    .unwrap();
+                steps(frames).into_iter().flatten().collect()
+            };
+            draw(&mut frames, 1);
+            let without = draw(&mut frames, 2);
+            let textures = frames.graph().plan().unwrap().textures().len();
+            assert!(!without.iter().any(|name| name.starts_with("Motion")));
+
+            frames.set_motion_blur(Some(blur_frame(0.05)));
+            assert_eq!(draw(&mut frames, 3), without, "it waits for its pipelines");
+            let names = draw(&mut frames, 4);
+            let place = |name: &str| names.iter().position(|n| n == name).unwrap();
+            for step in 1..motion_blur::STEPS {
+                assert!(place(MOTION_BLUR_PASSES[step - 1]) < place(MOTION_BLUR_PASSES[step]));
+            }
+            assert!(place(DOF_PASSES[3]) < place(MOTION_BLUR_PASSES[0]));
+            assert!(place(MOTION_BLUR_PASSES[4]) < place(BLOOM_DOWN[0]));
+            assert_eq!(frames.color_output(), MOTION_BLUR_TARGETS[4]);
+            assert_eq!(frames.focused_output(), DOF_TARGETS[3]);
+            // A device that draws no motion target blurs the camera's motion alone.
+            assert_eq!(frames.motion_draws(), draws_motion);
+            assert_eq!(names.iter().any(|name| name == MOTION_PASS), draws_motion);
+            let mut arena = UploadArena::default();
+            arena.begin_frame().unwrap();
+            let mut uploads = DrawList::with_capacity(8192);
+            frames
+                .upload(
+                    &mut uploads,
+                    &mut arena,
+                    Output::default(),
+                    Grading::default(),
+                )
+                .unwrap();
+            let setup = operands(&uploads, Op::CreateBindGroup)
+                .into_iter()
+                .find(|group| group[0] == IDS.motion_blur.first_group)
+                .unwrap();
+            assert_eq!(setup[10] == IDS.motion.blank, !draws_motion, "{setup:?}");
+
+            // A moving camera declares nothing, and a longer streak needs wider tiles.
+            let compiles = frames.graph().compiles();
+            let mut moved = blur_frame(0.05);
+            moved.reproject[12] = 0.1;
+            frames.set_motion_blur(Some(moved));
+            draw(&mut frames, 5);
+            assert_eq!(frames.graph().compiles(), compiles);
+            frames.set_motion_blur(Some(blur_frame(0.2)));
+            draw(&mut frames, 6);
+            assert_eq!(frames.graph().compiles(), compiles + 1);
+
+            frames.set_motion_blur(None);
+            assert_eq!(draw(&mut frames, 7), without);
+            assert_eq!(frames.graph().plan().unwrap().textures().len(), textures);
+        }
     }
 
     #[test]

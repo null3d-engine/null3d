@@ -40,6 +40,7 @@ const HDR_FEATURES: ReadonlySet<string> = new Set([
 	'dof',
 	'exposure',
 	'fog_volume',
+	'motion_blur',
 	'taa',
 ]);
 

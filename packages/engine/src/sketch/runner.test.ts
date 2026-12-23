@@ -5963,6 +5963,19 @@ describe('the held frames that draw', () => {
 		expect(lines).toEqual(['0.000 false', '0.017 false', '0.033 true', '0.050 true']);
 	});
 
+	it('draws two frames, and no settle frame, when a pass reads the frame before and another the motion', async () => {
+		// The thread that draws keeps two frames' lists, and the first drawn frame's list makes every
+		// GPU object, so a third frame would lose them.
+		const { control } = await start(() => ({}), undefined, {
+			holdSeconds: 0.05,
+			readsLastFrame: () => 1,
+			answers: { holdsFrameBefore: () => 1 },
+		});
+		const slot = (at: number) => Atomics.load(control.slots, at);
+		expect(slot(Slot.HeldFrame)).toBe(4);
+		expect([slot(Slot.HeldFrom), slot(Slot.FramesPublished)]).toEqual([3, 4]);
+	});
+
 	it('runs no update in the settle frame after the held one, so the held update is the one drawn', async () => {
 		// The thread that draws draws a settle frame when a pass reads the frame before, but the
 		// sketch's code stays out of it, so the air and every other drawn-frame cost run once.

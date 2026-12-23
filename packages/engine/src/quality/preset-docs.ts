@@ -159,6 +159,11 @@ export const SETTING_DOCS: {
 		page: 'concepts/post-processing.md#where-depth-of-field-draws',
 		print: (value) => (Number(value) > 0 ? `${value} taps at half resolution` : 'off'),
 	},
+	motionBlurSamples: {
+		label: 'Motion blur',
+		page: 'concepts/post-processing.md#where-motion-blur-draws',
+		print: (value) => (Number(value) > 0 ? `${value} taps` : 'off'),
+	},
 	subsurfaceSamples: {
 		label: 'Subsurface blur of skin',
 		page: 'api/material-layers.md#light-under-the-surface',

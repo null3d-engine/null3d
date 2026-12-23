@@ -293,8 +293,12 @@ pub mod post_value {
     pub const SSR_MAX_ROUGHNESS: u32 = 62;
     /// The sharpening's strength, from 0 to 1.
     pub const SHARPEN: u32 = 63;
+    /// Motion blur's shutter, as a share of 1/60 of a second.
+    pub const MOTION_BLUR_SHUTTER: u32 = 64;
+    /// The longest streak of motion blur, as a share of the image's height.
+    pub const MOTION_BLUR_MAX: u32 = 65;
     /// The values in the block.
-    pub const COUNT: u32 = 64;
+    pub const COUNT: u32 = 66;
 }
 
 /// The block of numbers that `callValues` gives: 64-bit floats that TypeScript writes before a
@@ -1531,6 +1535,8 @@ pub fn typescript() -> String {
                 ("SSR_THICKNESS", post_value::SSR_THICKNESS),
                 ("SSR_MAX_ROUGHNESS", post_value::SSR_MAX_ROUGHNESS),
                 ("SHARPEN", post_value::SHARPEN),
+                ("MOTION_BLUR_SHUTTER", post_value::MOTION_BLUR_SHUTTER),
+                ("MOTION_BLUR_MAX", post_value::MOTION_BLUR_MAX),
                 ("COUNT", post_value::COUNT),
             ],
         ),
@@ -1743,6 +1749,7 @@ pub fn typescript() -> String {
                 ("SINGLE", null3d_render::scope::SINGLE),
                 ("SINGLE_COMPOSITE", null3d_render::scope::SINGLE_COMPOSITE),
                 ("CLOUDS", null3d_render::scope::CLOUDS),
+                ("MOTION_BLUR", null3d_render::scope::MOTION_BLUR),
             ],
         ),
         // The draw list's codes that `createTexture` takes, so the sketch thread needs no import of

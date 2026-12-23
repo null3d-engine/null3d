@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, bloom, exposure, outlines and the final pass's tone mapping."
+summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, motion blur, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -24,12 +24,13 @@ flowchart LR
     taa --> fog["Volumetric fog:<br/>adds the light in the fog"]
     fog --> custom["Custom effects:<br/>joined into few passes"]
     custom --> dof["Depth of field:<br/>three steps at half size,<br/>then a composite"]
-    dof --> down["Bloom's steps down:<br/>each level half the size<br/>of the one before"]
+    dof --> blur["Motion blur:<br/>four steps on streaks,<br/>then a gather"]
+    blur --> down["Bloom's steps down:<br/>each level half the size<br/>of the one before"]
     down --> up["Bloom's steps up:<br/>each level blends in<br/>the one below"]
-    dof --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
+    blur --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
     up --> meter
     meter --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
-    dof --> final
+    blur --> final
     up --> final
     mask["Outline mask:<br/>outlined objects"] --> line
     final --> line["In the same pass:<br/>the outline's line,<br/>the color grading table,<br/>then dithering"]
@@ -42,7 +43,7 @@ flowchart LR
 
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
-3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
+3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, motion blur, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
 4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
@@ -203,6 +204,49 @@ The engine's effect cost test timed its scene on a MacBook Pro in Chrome, at 192
 - Its half-size targets take 8 bytes per texel. The setup's and the tent's share one texture, so the three take about 4 bytes per pixel of the canvas. The composite's target takes 8 bytes per pixel. They exist only while it draws.
 
 </details>
+
+## Motion blur
+
+Motion blur draws the streaks that things leave on film while the shutter is open. It reads how far each pixel moved since the last frame, from the camera's move and the object's own, and blurs the picture along that line.
+
+[The post-processing API](../api/post.md#motion-blur) lists the settings, and shows how a page honors a visitor's wish for reduced motion. The [`motion_blur.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs) module draws the passes, and [`motion_blur.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion_blur.wgsl) gathers the blur.
+
+```ts
+post.set({ motionBlur: { shutter: 0.5, maxBlur: 0.05 } });
+```
+
+<details>
+<summary>Technical details: how motion blur draws</summary>
+
+1. The setup step finds each pixel's streak. It takes the camera's part from the depth and the last view, and adds the object's part from the [motion target](render-graph.md#motion-vectors). It scales the sum to the time that the shutter is open, and caps its length.
+2. Two steps reduce the streaks to tiles as wide as a streak can reach. Each tile keeps its longest streak.
+3. A step spreads each tile's streak to its neighbors, so a tile next to a fast object knows that the object can reach into it.
+4. The gather reads the color in pairs of samples at the render size. Half of them lie along the tile's longest streak, and half along the pixel's own. A sample behind the pixel counts as far as the pixel's own streak reaches. A sample in front of it counts as far as the sample's streak reaches.
+
+</details>
+
+- A still object in front of a moving background keeps its edges. A moving object spreads over the still background behind it.
+- A pixel whose neighborhood does not move reads its color once and keeps it exactly.
+- The samples start at a different offset in each pixel, so a few samples draw a fine grain and not separate ghosts. More samples make the grain finer.
+- It runs after depth of field and before bloom, on linear HDR color. A bright light therefore draws a bright streak, and bloom glows from the streak.
+- It works with MSAA, with FXAA and with [temporal anti-aliasing](#temporal-anti-aliasing), whose resolve runs before it on the sharp picture.
+- An object that the sketch moves in fixed steps, with no movement in some frames, gets a streak in some frames only. Move it in every frame, or interpolate between the steps.
+- Volumetric fog, particles and other blended surfaces write no motion of their own. They blur with the surface behind them.
+- Custom effects that would fold into the final pass draw in passes of their own while it is on, as while bloom is on.
+
+### Where motion blur draws
+
+The quality setting `motionBlurSamples` sets the samples of the gather: 6 on Low, 10 on Medium, 16 on High and 24 on Ultra. Each preset draws streaks of the same length. A new count changes only the gather's settings, so it makes no GPU object. At 0, motion blur draws nothing:
+
+```ts
+quality.set({ motionBlurSamples: 0 });
+```
+
+Some WebGL2 devices cannot draw the motion target, for the reasons in [Temporal anti-aliasing](#temporal-anti-aliasing). Motion blur still draws there, from the depth and the camera's last view. The camera's moves then blur the still scene, and an object's own motion adds no streak.
+
+### What motion blur costs
+
+Motion blur adds two passes at the render size and three on small targets. The motion pass also draws the objects that moved. While it is off, it costs nothing: none of its passes run, and its shaders do not download until the first `post.set({ motionBlur })`.
 
 ## Automatic exposure
 
@@ -516,9 +560,9 @@ On WebGPU the resolve reads the motion target with MSAA. On WebGL2 it reads a co
 
 ## Effects on devices without HDR color
 
-Bloom, depth of field, automatic exposure, temporal anti-aliasing, custom effects and custom tone curves need the scene's linear color. So do the subsurface blur taps that the page or the sketch gives. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
+Bloom, depth of field, motion blur, automatic exposure, temporal anti-aliasing, custom effects and custom tone curves need the scene's linear color. So do the subsurface blur taps that the page or the sketch gives. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
 
-- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. These features need HDR color: bloom, depth of field, automatic exposure, temporal anti-aliasing, a custom effect, a custom tone curve and a reflection pass. So do volumetric fog with `fogSlices` above 0, and the subsurface blur taps that the page or the sketch gives. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
+- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. These features need HDR color: bloom, depth of field, motion blur, automatic exposure, temporal anti-aliasing, a custom effect, a custom tone curve and a reflection pass. So do volumetric fog with `fogSlices` above 0, and the subsurface blur taps that the page or the sketch gives. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
 - WebGL2 devices whose float targets fail the engine's test. Where only MSAA kept the device on the 8-bit path, a feature moves it to HDR color with FXAA, as compatibility mode does. Where no float target draws at all, they stay off, and the built-in tone curve stays. Development builds warn once in the console.
 
 The devices that the engine was tested on all draw HDR color with WebGL2, and with core WebGPU.

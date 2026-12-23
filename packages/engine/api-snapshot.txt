@@ -1814,6 +1814,11 @@ export interface MorphTargets {
 	tangents?: readonly (Float32Array | readonly number[])[];
 }
 
+export interface MotionBlurSettings {
+	maxBlur?: number;
+	shutter?: number;
+}
+
 export interface NodeOptions {
 	dynamic?: boolean;
 	layers?: number;
@@ -2221,6 +2226,7 @@ export interface PointerLockOptions {
 declare class Post implements ViewHolder {
 	addEffect<const Wgsl extends CompiledWgsl | string>(options: EffectOptions<Wgsl>): Effect<UniformValues<Wgsl>>;
 	addFeatureEffect<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureEffectOptions<Wgsl>): Promise<FeatureEffect<UniformValues<Wgsl>>>;
+	cut(): void;
 	dropViews(): void;
 	removeEffect<Values>(effect: Effect<Values>): void;
 	set(settings: PostSettings): void;
@@ -2238,6 +2244,7 @@ export interface PostSettings {
 	grading?: GradingSettings | false;
 	lut?: Lut | false;
 	lutIntensity?: number;
+	motionBlur?: MotionBlurSettings | false;
 	outline?: OutlineSettings | false;
 	sharpen?: false | number;
 	ssr?: SsrSettings | false;
@@ -2460,6 +2467,7 @@ export interface QualitySettings {
 	minRenderScale: number;
 	momentTransparency: boolean;
 	morphTargets: number;
+	motionBlurSamples: 0 | 10 | 16 | 24 | 6;
 	parallax: boolean;
 	physicalSky: boolean;
 	pointLightShadows: boolean;
@@ -4519,6 +4527,7 @@ declare const SHADER_FEATURES: readonly [
 	"moment",
 	"morph",
 	"motion",
+	"motion_blur",
 	"occlusion",
 	"particles",
 	"physical_sky",

@@ -210,7 +210,7 @@ pub fn kernel(taps: u32, blades: u32, rows_from_bottom: bool) -> ([[f32; 4]; KER
 
 /// The terms of an inverse projection that give a depth value's view-space z: the projection's
 /// third and fourth rows do not depend on x and y, so neither do the inverse's.
-fn depth_terms(inverse: &Mat4) -> [f32; 4] {
+pub(crate) fn depth_terms(inverse: &Mat4) -> [f32; 4] {
     [inverse[10], inverse[14], inverse[11], inverse[15]]
 }
 

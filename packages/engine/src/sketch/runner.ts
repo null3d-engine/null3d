@@ -2986,6 +2986,7 @@ export class SketchRunner {
 			glue.setBounceRays(settings.bounceRays) !== 0 ||
 			glue.setContactSteps(governor.contactSteps) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
 			glue.setFogSlices(settings.fogSlices) !== 0 ||
@@ -3435,6 +3436,7 @@ export class SketchRunner {
 				this.checkNamedWork();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
+				if (before && tasksPending() > 0) await this.settleTasks();
 				for (const one of this.scriptDumps) this.dumpScriptStep(one, dumps, problems);
 			}
 			// A reflection probe captures in one frame and lights surfaces from then on, and the
@@ -3446,12 +3448,7 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -3482,6 +3479,23 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.HeldFrom, first);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/**
+	 * True when one more frame at the held time draws what the held frame prepared, such as the light
+	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
+	 * one needs none: the held frame read what they prepared. The thread that draws keeps two frames'
+	 * lists, so a third frame would also lose the first one's.
+	 */
+	private wantsSettleFrame(earlier: number): boolean {
+		const { glue } = this.sketch;
+		return (
+			earlier === 0 &&
+			(glue.readsLastFrame() !== 0 ||
+				glue.probesWaiting() !== 0 ||
+				glue.lightImagesWaiting() !== 0 ||
+				tasksPending() > 0)
+		);
 	}
 
 	/**
@@ -3580,15 +3594,11 @@ export class SketchRunner {
 				}
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
+				if (before && tasksPending() > 0) await this.settleTasks();
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a

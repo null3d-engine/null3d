@@ -1,0 +1,126 @@
+// Motion blur's scene: a red ball and a small bright lamp fly past a wall of colored columns, a bar
+// turns at the right, and a still white post stands in front of them all. ?blur turns motion blur
+// on, with ?shutter=, ?max= and ?samples= for its settings. With ?pan the camera turns, with ?dolly
+// it drives forward, and with ?chase it follows the ball, so the ball stays sharp and the wall
+// streaks. With ?still nothing moves. ?jump moves the ball to its place in the held frame alone, and
+// ?cut the camera, each from far away, so neither may leave a streak; ?nudge moves the camera by a
+// step too small to tell from a move, and calls post.cut(). ?taa turns temporal anti-aliasing on.
+// ?scale= draws at that render scale, with a range that reaches down to 0.5. With ?fixed the range
+// holds that scale alone, the governor is off and the motion repeats for ever, for timing.
+//
+// On the page's 'blur' message it turns motion blur on, waits until its pipelines are built and posts
+// 'settled'. The 'blur-off' message turns it off.
+//
+// The module uses no type annotations: an address whose last value holds a dot, such as scale=0.5,
+// makes the dev server read the module as JavaScript.
+import { defineSketch } from '@null3d/engine';
+import { MOTION_BLUR_SAMPLES } from '../../../bench/scenes/dof';
+
+const params = new URL(import.meta.url).searchParams;
+const on = (name = '') => params.has(name);
+const number = (name = '', other = 0) => Number(params.get(name) ?? other);
+const STILL = on('still');
+const FIXED = on('fixed');
+
+export default defineSketch(({ scene, materials, geometry, post, quality, time, page }) => {
+	const camera = scene.createPerspectiveCamera({
+		position: [0, 1.6, 7],
+		target: [0, 1.4, 0],
+		fov: 45,
+		near: 0.1,
+		far: 80,
+	});
+	scene.setActiveCamera(camera);
+	scene.setBackground('#26324a');
+	scene.createDirectionalLight({ direction: [-0.5, -1, -0.6], color: '#fff2dd', intensity: 2.6 });
+	scene.createAmbientLight({ color: '#a8bbdd', intensity: 0.7 });
+	const paint = (color = '#ffffff', emissiveIntensity = 0) =>
+		materials.standard({
+			color,
+			roughness: 0.6,
+			emissive: emissiveIntensity > 0 ? color : '#000000',
+			emissiveIntensity,
+		});
+	const box = geometry.box({});
+	const [dark, pale] = [paint('#5d6470'), paint('#c9c4b8')];
+	for (let x = -9; x < 9; x++)
+		for (let z = -8; z < 8; z++)
+			scene.createMesh({
+				mesh: box,
+				material: (x + z) & 1 ? pale : dark,
+				position: [x + 0.5, -0.5, z + 0.5],
+			});
+	const colors = ['#e6b450', '#4fa3a5', '#d9d3c3', '#7a5ea8', '#3c6fb4', '#c65b3f'];
+	const columns = colors.map((color) => paint(color));
+	for (let k = -14; k < 14; k++)
+		scene.createMesh({
+			mesh: box,
+			material: columns[(k + 18) % columns.length] ?? pale,
+			position: [k * 0.8, 1.8, -4],
+			scale: [0.5, 3.6, 0.5],
+		});
+	scene.createMesh({
+		mesh: box,
+		material: paint('#f4f2ec'),
+		position: [-0.9, 1.1, 2.6],
+		scale: [0.28, 2.2, 0.28],
+	});
+	const ball = scene.createMesh({
+		mesh: geometry.sphere({ radius: 0.55 }),
+		material: paint('#d8362a'),
+	});
+	const lamp = scene.createMesh({
+		mesh: geometry.sphere({ radius: 0.05 }),
+		material: paint('#ffd9a0', 60),
+	});
+	const bar = scene.createMesh({
+		mesh: box,
+		material: paint('#48c77a'),
+		scale: [2.2, 0.24, 0.24],
+	});
+	bar.setPosition(2.9, 1.7, 0);
+
+	const blur = { shutter: number('shutter', 0.5), maxBlur: number('max', 0.05) };
+	if (on('blur')) post.set({ motionBlur: blur });
+	if (on('samples')) {
+		const samples = MOTION_BLUR_SAMPLES.find((count) => count === number('samples'));
+		quality.set({ motionBlurSamples: samples ?? 0 });
+	}
+	if (on('taa')) post.set({ taa: true });
+	if (on('scale')) {
+		const scale = number('scale');
+		quality.set({
+			minRenderScale: FIXED ? scale : Math.min(scale, 0.5),
+			maxRenderScale: scale,
+			governor: !FIXED,
+		});
+	}
+	page.onMessage((message) => {
+		if (message === 'blur-off') post.set({ motionBlur: false });
+		if (message !== 'blur') return;
+		post.set({ motionBlur: blur });
+		void scene.warmUp().then(() => page.post('settled'));
+	});
+	return {
+		onUpdate() {
+			// The held frame shows time 1, where each thing stands at its middle.
+			const held = time.now > 0.999;
+			const t = STILL ? 0 : FIXED ? 0.3 * Math.sin(time.now * 2) : time.now - 1;
+			ball.setPosition(on('jump') && !held ? 4 : -0.2 + 14 * t, 1.5, 0.4);
+			lamp.setPosition(0.6 + 20 * t, 2.9 - 9 * t, 0);
+			bar.setRotationEuler(0, 0, 0.5 + 16 * t);
+			if (on('pan')) camera.lookAt(9 * t, 1.4 + t, 0);
+			if (on('dolly')) camera.setPosition(0, 1.6, 7 - 25 * t);
+			if (on('chase')) {
+				camera.setPosition(14 * t, 1.6, 7);
+				camera.lookAt(14 * t, 1.4, 0);
+			}
+			if (on('cut')) {
+				camera.setPosition(held ? 0 : 6, 1.6, held ? 7 : 3);
+				camera.lookAt(0, 1.4, 0);
+			}
+			if (on('nudge') && held) post.cut();
+			if (on('nudge')) camera.setPosition(held ? 0 : 0.4, 1.6, 7);
+		},
+	};
+});

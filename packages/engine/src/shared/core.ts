@@ -1088,6 +1088,10 @@ export interface CoreGlue extends CoreErrors {
 	setContactSteps(steps: number): number;
 	/** Turns depth of field on with the post-processing values' lens, blur and focus, or off. */
 	setDof(on: boolean): number;
+	/** Turns motion blur on with the post-processing values' shutter and longest streak, or off. */
+	setMotionBlur(on: boolean): number;
+	/** Draws no motion blur in the next frame, and starts temporal anti-aliasing's history again. */
+	cutPost(): number;
 	/** Turns screen-space reflections on with the post-processing values' settings, or off. */
 	setSsr(on: boolean): number;
 	/**
@@ -1108,6 +1112,8 @@ export interface CoreGlue extends CoreErrors {
 	setBounceRays(rays: number): number;
 	/** The taps of depth of field's gather, from the next frame on: 0 draws none. */
 	setDofTaps(taps: number): number;
+	/** The taps of motion blur's gather, from the next frame on: 0 draws none. */
+	setMotionBlurSamples(samples: number): number;
 	/**
 	 * The generation of the plan's texture list, which changes when a pass change makes the frame
 	 * make some targets again. A frame's list recorded under an older generation names textures
@@ -1748,6 +1754,9 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setContactSteps',
 	'setDof',
 	'setDofTaps',
+	'setMotionBlur',
+	'setMotionBlurSamples',
+	'cutPost',
 	'planEpoch',
 	'setSubsurfaceTaps',
 	'setTaa',
