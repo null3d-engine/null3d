@@ -510,6 +510,7 @@ fn shadow_cascades_cull_once_while_the_camera_culls_twice() {
             cascades: 3,
             map_size: 1024,
             bias: 0.5,
+            angular_size: 0.0,
             normal_bias: 1.0,
             intensity: 1.0,
             distance: 60.0,

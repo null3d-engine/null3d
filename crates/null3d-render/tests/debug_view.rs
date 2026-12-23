@@ -26,6 +26,7 @@ const SUN: SunShadow = SunShadow {
     cascades: 1,
     map_size: 512,
     bias: 0.5,
+    angular_size: 0.0,
     normal_bias: 1.0,
     intensity: 1.0,
     distance: 30.0,

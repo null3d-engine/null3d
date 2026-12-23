@@ -136,6 +136,13 @@ pub struct ShadowSettings {
     /// The share of each cascade's length, at its far end, over which receivers blend its shadow
     /// with the next cascade's, from 0 to [`MAX_BLEND`]. 0 hands over at once.
     pub blend: f32,
+    /// The light's angular size in radians, as a viewer on the ground sees its disc across. Each
+    /// shadow's edge then softens with the gap between the caster and the receiver. 0 keeps the
+    /// fixed filter.
+    pub angular_size: f32,
+    /// The taps of the disc that blends a soft edge, or 0 for the fixed filter at any angular
+    /// size.
+    pub soft_taps: u32,
 }
 
 /// The shadow settings that the quality settings give every light: the filter's size, how often
@@ -155,6 +162,9 @@ pub struct ShadowQuality {
     /// The share of each cascade's length over which it blends into the next cascade
     /// ([`ShadowSettings::blend`]).
     pub blend: f32,
+    /// The taps of the disc that blends the soft edges of a light with an angular size
+    /// ([`ShadowSettings::soft_taps`]).
+    pub soft_taps: u32,
 }
 
 impl Default for ShadowQuality {
@@ -164,6 +174,7 @@ impl Default for ShadowQuality {
             far_interval: 1,
             follow_movers: true,
             blend: DEFAULT_BLEND,
+            soft_taps: 0,
         }
     }
 }
@@ -172,6 +183,21 @@ impl ShadowSettings {
     /// The number of cascades, within 1 to [`MAX_CASCADES`].
     pub fn cascade_count(&self) -> usize {
         (self.cascades as usize).clamp(1, MAX_CASCADES)
+    }
+
+    /// True when shadow edges soften with the gap between the caster and the receiver.
+    pub fn is_soft(&self) -> bool {
+        self.angular_size > 0.0 && self.soft_taps > 0
+    }
+
+    /// The soft edges' values as receivers read them, in one number: the taps of the disc that
+    /// blends an edge, plus the tangent of half the light's angular size, which stays below 1. It
+    /// is 0 without soft edges.
+    fn soft(&self) -> f32 {
+        if !self.is_soft() {
+            return 0.0;
+        }
+        self.soft_taps as f32 + (self.angular_size * 0.5).tan()
     }
 }
 
@@ -524,7 +550,11 @@ pub fn fit_cascades(
         };
         cascade.place(&bounds, position, map_size);
         start = end;
-        from = band / reach;
+        // A soft edge too wide for its own cascade's texels reads the next one's, so the box of
+        // each cascade holds the view from the camera on.
+        if !settings.is_soft() {
+            from = band / reach;
+        }
     }
     out
 }
@@ -1315,7 +1345,7 @@ pub struct ShadowUniform {
     /// depths ([`CascadeDepth::step`]).
     pub kernel: [f32; 4],
     /// The camera that draws, relative to the camera that fitted the cascades
-    /// ([`Cascades::origin`]), then 0.
+    /// ([`Cascades::origin`]), then the soft edges' values ([`ShadowSettings::soft`]), or 0.
     pub origin: [f32; 4],
     /// Where each cascade's band starts ([`Cascade::band`]). Past it, a receiver blends the
     /// cascade's shadow with the next one's.
@@ -1352,7 +1382,7 @@ impl ShadowUniform {
                 cascades.origin[0],
                 cascades.origin[1],
                 cascades.origin[2],
-                0.0,
+                settings.soft(),
             ],
             ..Self::default()
         };
@@ -1403,6 +1433,8 @@ mod tests {
         filter: 3,
         blend: DEFAULT_BLEND,
         intensity: 1.0,
+        angular_size: 0.0,
+        soft_taps: 0,
     };
 
     /// The cascades of a camera at the world's origin.
