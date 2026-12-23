@@ -105,14 +105,18 @@ for (const tier of TIERS) {
 		]).toEqual([]);
 	});
 
-	test(`a box that tasks on the job workers move shows its motion on ${tier}`, async ({ page }) => {
-		// The box draws the last frame's answer, so it stands one step behind its place at the hold.
-		const motion = await drawCase(page, tier, 'case=tasks');
-		expect([
-			...near('the box', motion(-FAST * FRAME_STEP, 0), [fast, 0]),
-			...near('the wall', motion(3, 3), STILL),
-		]).toEqual([]);
-	});
+	for (const [name, tasks] of [
+		['tasks', 'a task in every frame'],
+		['one-task', 'one task at a time'],
+	])
+		test(`a box that ${tasks} moves shows its motion on ${tier}`, async ({ page }) => {
+			// The box draws the last frame's answer, so it stands one step behind its place at the hold.
+			const motion = await drawCase(page, tier, `case=${name}`);
+			expect([
+				...near('the box', motion(-FAST * FRAME_STEP, 0), [fast, 0]),
+				...near('the wall', motion(3, 3), STILL),
+			]).toEqual([]);
+		});
 
 	test(`a masked pane's holes show the still wall behind on ${tier}`, async ({ page }) => {
 		const motion = await drawCase(page, tier, 'case=masked');

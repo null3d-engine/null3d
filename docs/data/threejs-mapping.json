@@ -1967,9 +1967,9 @@
       "category": "Geometry",
       "three": "A PlaneGeometry displaced on the CPU, with heights from ImprovedNoise or a height map",
       "status": "changed",
-      "target": "createTerrain(ctx, { size, height, layers, splat, maxLevel, camera }) from @null3d/terrain; terrain.update(eye) in onUpdate; terrain.heightAt(x, z)",
+      "target": "createTerrain(ctx, { size, height, layers, maps, splat, maxLevel, camera }) from @null3d/terrain; terrain.update(eye) in onUpdate; terrain.heightAt(x, z)",
       "notes": "A port replaces one displaced grid with a height field drawn as a camera-centered quadtree of blocks. The ground near the camera keeps fine detail, and the far hills draw coarse blocks. A skirt around each block hides the seam between neighbors more than one level apart. Up to four tiled layers blend by a splat map. The add-on fills the map by default from the height and the slope, in place of a hand-painted or vertex-colored ground. The terrain carries no collision. A port that walked on the ground reads `heightAt` and `normalAt` to place objects instead of a physics collider. A port that morphed between levels drops its own morph. `morph: false` switches each block at once.",
-      "details": "Each layer's own height pushes it through its neighbors at a boundary. Every pixel lights from normals baked over the whole ground, so the far hills keep their relief. Each block morphs toward its parent block's surface before it hands over, so the ground does not pop.",
+      "details": "Each layer's own height pushes it through its neighbors at a boundary. Every pixel lights from normals baked over the whole ground, so the far hills keep their relief. Each block morphs toward its parent block's surface before it hands over, so the ground does not pop. `terrainMaps` packs each layer's normal, roughness and occlusion maps, which a three.js ground reads from a `MeshStandardMaterial`.",
       "docs": "api/terrain",
       "detect": "\\bImprovedNoise\\b|\\bgenerateHeight\\b|\\bgetHeightAt\\b"
     },

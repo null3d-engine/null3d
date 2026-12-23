@@ -51,6 +51,8 @@ export default defineSketch(async (ctx) => {
 	const terrain = createTerrain(ctx, {
 		size: 520,
 		height: ground,
+		// A height for each meter or so, which follows the river's narrow banks.
+		resolution: 512,
 		layers: [
 			{ map: layers.grass, tile: 6, roughness: 1, heightFrom: 'alpha' },
 			{ map: layers.soil, tile: 9, roughness: 1, heightFrom: 'alpha' },

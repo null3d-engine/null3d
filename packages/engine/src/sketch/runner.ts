@@ -191,9 +191,10 @@ const TASK_SETTLE_LIMIT_MS = 10_000;
 /**
  * How long a held frame waits for the level plans of meshes made in code. A plan of a million
  * triangles takes about six seconds of one job worker on an idle machine, and far longer on a busy
- * one or behind other tasks, so the limit is a guard against a plan that never answers. A held
- * frame never draws without the levels that its meshes plan: past the limit, hold mode fails and
- * names the meshes.
+ * one or behind other tasks, so the limit is a guard against a plan that never answers. Past the
+ * limit, hold mode fails and names the meshes, so a held frame draws the levels that its meshes
+ * plan. The exception is a mesh that first draws in a held frame that shows its motion: no frame
+ * follows it, so that mesh draws without levels.
  */
 const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
@@ -3368,12 +3369,13 @@ export class SketchRunner {
 	/**
 	 * Hold mode: steps the sketch from time 0 to `seconds` in fixed steps, with no frame loop, and
 	 * publishes the last frame for the thread that draws. That thread draws none of the earlier
-	 * frames, so the last one creates every GPU object and uploads the whole scene, as after a GPU
+	 * frames, except the one before the last when a pass reads the motion between the two. The first
+	 * frame that it draws creates every GPU object and uploads the whole scene, as after a GPU
 	 * loss, textures included. It waits for the area lights' tables to load and for every texture
 	 * image to reach that thread first. When that frame draws with what the frame before it drew, as
 	 * screen-space reflections read the frame before's color, or a reflection probe waits for its
-	 * capture, it steps the sketch once more at the
-	 * same time, and that thread draws both frames in turn. The first failure in the sketch or the
+	 * capture, it records one more frame at the same time without the sketch's code, and that thread
+	 * draws both in turn. A frame that shows its motion has no such extra frame. The first failure in the sketch or the
 	 * core stops the hold with E1408.
 	 *
 	 * A timed script that the page gave is performed alongside the steps: its input events reach the
@@ -3420,9 +3422,7 @@ export class SketchRunner {
 				// The thread that draws draws only the frames from the first held one on, so the steps
 				// before it tell the sketch that their GPU work never runs.
 				this.time.drawn = before || step === steps;
-				// A held frame that shows its motion draws once, so the tasks settle before it and before
-				// the frame ahead of it, and both draw what the earlier frames' tasks wrote.
-				if ((before || first !== 0) && tasksPending() > 0) await this.settleTasks();
+				if (this.settlesForMotion(steps - step, first)) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
@@ -3481,6 +3481,19 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.HeldFrom, first);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/**
+	 * True when the tasks settle before the frame that has `left` frames after it, because the last
+	 * frame shows its motion. Such a frame draws once, so the tasks settle before it, before the
+	 * frame ahead of it and before the frame ahead of that one. Both drawn frames then draw the answers
+	 * of the frame before them. That holds for a sketch that queues a task in every frame, and for one
+	 * that queues the next task only when the last one has answered. `first` is the first frame that
+	 * draws, or 0 while none has.
+	 */
+	private settlesForMotion(left: number, first: number): boolean {
+		if (left > 2 || tasksPending() === 0) return false;
+		return left === 0 ? first !== 0 : this.sketch.glue.holdsFrameBefore() !== 0;
 	}
 
 	/**
@@ -3587,9 +3600,7 @@ export class SketchRunner {
 				// before it, as screen-space reflections do, draws the frame before the last too.
 				const before = at === frames - 2 && glue.holdsFrameBefore() !== 0;
 				this.time.drawn = before || at === frames - 1;
-				// A last frame that shows its motion draws once, so the tasks settle before it and before
-				// the frame ahead of it, and both draw what the earlier frames' tasks wrote.
-				if ((before || first !== 0) && tasksPending() > 0) await this.settleTasks();
+				if (this.settlesForMotion(frames - 1 - at, first)) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
