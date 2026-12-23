@@ -1139,6 +1139,12 @@ export class SketchRunner {
 	 * built. Setup frames then hold for no build, so the scene's uploads go on meanwhile.
 	 */
 	private prebuilding = false;
+	/**
+	 * True while the heavier presets get a second pass of builds ahead once the work that the sketch
+	 * named and the full textures have arrived: they can add materials, and so pipelines, that the
+	 * first pass did not see.
+	 */
+	private prebuildAgain = false;
 	/** The last frame that built a heavier preset's pipelines ahead. */
 	private probeFrame = 0;
 	/** The calibration of this start, once the start or the sketch asked for it. */
@@ -2111,7 +2117,8 @@ export class SketchRunner {
 	 * calibration's ceiling, on a start that calibrates, once the pipelines of the preset that runs
 	 * are built. One frame for each preset records with that preset's settings, and draws nothing,
 	 * so its targets and pipelines are created. The core keeps every pipeline that it created, so
-	 * the calibration's switch to such a preset then finds its pipelines built. Pipelines must build
+	 * the calibration's switch to such a preset then finds its pipelines built. A scene whose
+	 * calibration waits for later work gets a second pass once that work has arrived. Pipelines must build
 	 * in the background: on WebGPU always, on WebGL2 only with parallel compiles, since a program
 	 * that compiles in the frame would stop the thread that draws.
 	 */
@@ -2124,11 +2131,40 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		if (this.sketch.capabilities.tier === 'webgl2' && Atomics.load(slots, Slot.WebglParallel) === 0)
 			return;
+		this.queueProbes(calibrateTo);
+		this.prebuildAgain = this.prebuilding && (this.calibratesSettled || this.calibratesOnCall);
+	}
+
+	/** Queues one frame for each preset above the one that runs, up to `calibrateTo`. */
+	private queueProbes(calibrateTo: QualityPreset): void {
 		for (let k = presetIndex(this.quality.preset) + 1; k <= presetIndex(calibrateTo); k++) {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
 			this.probes.push(this.quality.stepSettings(preset));
 		}
 		this.prebuilding = this.probes.length > 0;
+	}
+
+	/**
+	 * Queues the second pass of builds ahead once the scene has the work that the sketch named and
+	 * every full texture, before a calibration has begun. The core keeps the pipelines of the first
+	 * pass, so this one builds only those of what arrived since.
+	 */
+	private prebuildGrown(): void {
+		const { calibrateTo } = this.sketch.quality;
+		if (
+			!this.prebuildAgain ||
+			this.prebuilding ||
+			this.calibrating ||
+			this.quality.picked ||
+			calibrateTo === undefined ||
+			this.settleHolds !== 0 ||
+			!this.allFullResident ||
+			this.residency.loads !== 0 ||
+			this.textures.waitingFullGroups !== 0
+		)
+			return;
+		this.prebuildAgain = false;
+		this.queueProbes(calibrateTo);
 	}
 
 	/**
@@ -2148,6 +2184,7 @@ export class SketchRunner {
 			this.prebuildPresets();
 		if (this.prebuilding && this.probes.length === 0 && frameReached(built, this.probeFrame))
 			this.prebuilding = false;
+		this.prebuildGrown();
 		const settings = this.probes[0];
 		if (!settings || this.sketch.glue.pickWaiting() !== 0) return false;
 		this.probes.shift();

@@ -4982,6 +4982,50 @@ describe('SketchRunner and quality presets', () => {
 		scaledBudget(10_000),
 	);
 
+	it(
+		'builds the heavier presets ahead again once the named work arrived, before the calibration',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.WebglParallel, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const { runner, context, calls, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{ quality: FIRST_RUN, drawing: { presentedMs: 16, completedMs: 16 }, control },
+			);
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			const sizes = () =>
+				calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1]);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 30);
+				// The first pass runs once the first frame of play has its pipelines.
+				const first = (['low', 'medium', 'low', 'high', 'low'] as const).map(morph);
+				expect(sizes()).toEqual(first);
+				grown();
+				await play(runner, control, () => context.quality.preset === 'high');
+				// The work that arrived can add pipelines, so a second pass runs before the climb.
+				expect(sizes()).toEqual([
+					...first,
+					...(['medium', 'low', 'high', 'low', 'medium', 'high'] as const).map(morph),
+				]);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(10_000),
+	);
+
 	it('builds nothing ahead on WebGL2 without background compiles', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };
 		const { calls, stopDrawing } = await start(() => ({}), undefined, {
