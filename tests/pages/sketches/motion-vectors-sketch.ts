@@ -22,7 +22,9 @@
 // - skin: a skinned tube bends to its left, its tip faster than its base, which stays still.
 // - morph: a sphere whose lifting morph target grows fast: its top rises, and its lower half,
 //   which the target leaves alone, stays still.
-import { defineSketch } from '@null3d/engine';
+// - tasks: a box moves 24 m/s to the right by the answers of tasks that each frame queues on the
+//   job workers, so a task still waits after the last step.
+import { defineSketch, runTask, type Task } from '@null3d/engine';
 import { animateObject, createAnimationRig, skinObject } from '@null3d/engine/internal';
 import { morphMesh } from '../../../bench/scenes/morph';
 import { CHAIN, characterMesh } from '../../../bench/scenes/skinning';
@@ -32,6 +34,12 @@ import { applySketchSwitches } from '../lib/sketch-switches';
 const params = new URL(import.meta.url).searchParams;
 const CASE = params.get('case');
 const FOLLOW = params.has('follow');
+
+/** The task that places a box at a frame's time. */
+const PLACE: Task = {
+	name: 'motion-vectors-place',
+	script: new URL('./motion-vectors-task.ts', import.meta.url),
+};
 
 /**
  * A vertex offset that moves the mesh along x with the frame's time, from its rest at the held time.
@@ -178,6 +186,18 @@ export default defineSketch(({ scene, materials, geometry, textures, debug, time
 			const animator = animateObject(tube, bendRig(scene));
 			skinObject(tube, animator);
 			animator.play('bend');
+		} else if (CASE === 'tasks') {
+			const moved = scene.createMesh({ mesh: box, material: plain, dynamic: true });
+			// The newest answer so far, which the next frame draws.
+			let shown = { now: -1, x: 0 };
+			return {
+				onUpdate() {
+					moved.setPosition(shown.x, 0, 0);
+					void runTask<typeof shown>(PLACE, { now: time.now, speed: FAST }, []).then((answer) => {
+						if (answer.now > shown.now) shown = answer;
+					});
+				},
+			};
 		} else if (CASE === 'morph') {
 			const { positions, normals, indices, positionDeltas, normalDeltas } = morphMesh();
 			const sphere = scene.createMesh({

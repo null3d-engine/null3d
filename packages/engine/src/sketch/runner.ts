@@ -3419,6 +3419,9 @@ export class SketchRunner {
 				// The thread that draws draws only the frames from the first held one on, so the steps
 				// before it tell the sketch that their GPU work never runs.
 				this.time.drawn = before || step === steps;
+				// A held frame that shows its motion draws once, so the tasks settle before it and before
+				// the frame ahead of it, and both draw what the earlier frames' tasks wrote.
+				if ((before || first !== 0) && tasksPending() > 0) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
@@ -3446,12 +3449,7 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -3482,6 +3480,24 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.HeldFrom, first);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/**
+	 * True when one more frame at the held time draws what the held frame prepared, such as the light
+	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
+	 * one needs none: the held frame read what they prepared, and the tasks settled before each of
+	 * them. The thread that draws keeps two frames' lists, and a third would write over the list of
+	 * the first, which creates every GPU object that the others name.
+	 */
+	private wantsSettleFrame(earlier: number): boolean {
+		const { glue } = this.sketch;
+		return (
+			earlier === 0 &&
+			(glue.readsLastFrame() !== 0 ||
+				glue.probesWaiting() !== 0 ||
+				glue.lightImagesWaiting() !== 0 ||
+				tasksPending() > 0)
+		);
 	}
 
 	/**
@@ -3570,6 +3586,9 @@ export class SketchRunner {
 				// before it, as screen-space reflections do, draws the frame before the last too.
 				const before = at === frames - 2 && glue.holdsFrameBefore() !== 0;
 				this.time.drawn = before || at === frames - 1;
+				// A last frame that shows its motion draws once, so the tasks settle before it and before
+				// the frame ahead of it, and both draw what the earlier frames' tasks wrote.
+				if ((before || first !== 0) && tasksPending() > 0) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
@@ -3583,12 +3602,7 @@ export class SketchRunner {
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a

@@ -54,6 +54,7 @@ import {
 	setJobTasks,
 	taskTakers,
 } from '../shared/task-host';
+import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import {
@@ -5961,6 +5962,55 @@ describe('the held frames that draw', () => {
 	it('marks the frame before it drawn when the held frame reads the motion since it', async () => {
 		const { lines } = await drawnFrames({ holdsFrameBefore: () => 1 });
 		expect(lines).toEqual(['0.000 false', '0.017 false', '0.033 true', '0.050 true']);
+	});
+
+	it('draws two frames, and no settle frame, when a pass reads the frame before and another the motion', async () => {
+		// The thread that draws keeps two frames' lists, and the first drawn frame's list makes every
+		// GPU object, so a third frame would lose them.
+		const { control } = await start(() => ({}), undefined, {
+			holdSeconds: 0.05,
+			readsLastFrame: () => 1,
+			answers: { holdsFrameBefore: () => 1 },
+		});
+		const slot = (at: number) => Atomics.load(control.slots, at);
+		expect(slot(Slot.HeldFrame)).toBe(4);
+		expect([slot(Slot.HeldFrom), slot(Slot.FramesPublished)]).toEqual([3, 4]);
+	});
+
+	it('gives both frames that show the motion the answers of the tasks queued before them', async () => {
+		// Each update queues a task that answers later, so one still waits after the last step. Both
+		// drawn frames read the answer to the frame before them, as frames in a live page do.
+		const queueing = (seen: string[]) => (context: SketchContext) => {
+			let answered = 0;
+			return {
+				onUpdate: () => {
+					const { frame, drawn } = context.time;
+					seen.push(`${frame} ${drawn} ${answered}`);
+					taskStarted();
+					setTimeout(() => {
+						answered = frame;
+						taskEnded();
+					}, 0);
+				},
+			};
+		};
+		const motion = { answers: { holdsFrameBefore: () => 1 } };
+		const drawnOf = ({ control: { slots } }: { control: { slots: Int32Array } }) => [
+			Atomics.load(slots, Slot.HeldFrom),
+			Atomics.load(slots, Slot.FramesPublished),
+		];
+		const held: string[] = [];
+		const hold = await start(queueing(held), undefined, { holdSeconds: 0.05, ...motion });
+		expect(held).toEqual(['1 false 0', '2 false 0', '3 true 2', '4 true 3']);
+		expect(drawnOf(hold)).toEqual([3, 4]);
+
+		const session = await start(() => ({}), undefined, { record: true });
+		for (const at of [0, 16, 32, 48]) session.runner.step(at);
+		const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
+		const replayed: string[] = [];
+		const run = await start(queueing(replayed), undefined, { replay, ...motion });
+		expect(replayed).toEqual(held);
+		expect(drawnOf(run)).toEqual([3, 4]);
 	});
 
 	it('runs no update in the settle frame after the held one, so the held update is the one drawn', async () => {
