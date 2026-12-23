@@ -1,23 +1,24 @@
 // The scanned surfaces that the island's town shares: plaster, rubble, roof tiles, cobbles, asphalt,
-// limestone, painted and bare boards, flagstones and soil. Two texture arrays hold them, one layer
-// each: a color with its occlusion, and the normal with the roughness and the occlusion. One shader
-// draws them all, so every wall, roof and street of the town shares its textures.
+// limestone, painted and bare boards, flagstones and soil. Three texture arrays hold them, one layer
+// each: a color, the normal, and the roughness with the occlusion. One shader draws them all, so every wall, roof and street of the town shares its textures.
 //
 // The scans keep their own detail, while the mesh's vertex colors and each copy's color set the
 // tone, so the same plaster serves a white house and an ochre one.
 import type { LoadTextureOptions, Material, SketchContext, Texture } from '@null3d/engine';
 import { sampleUrl } from '../../lib/samples';
 
-/** The two arrays of the town's scanned surfaces. */
+/** The arrays of the town's scanned surfaces. */
 export interface TownScans {
 	readonly color: Texture;
-	readonly detail: Texture;
+	readonly normal: Texture;
+	readonly rough: Texture;
 }
 
-/** The files of the two arrays. */
+/** The files of the arrays. */
 export const SCAN_FILES = [
 	sampleUrl('sources/materials/island-town/town-color.ktx2'),
-	sampleUrl('sources/materials/island-town/town-detail.ktx2'),
+	sampleUrl('sources/materials/island-town/town-normal.ktx2'),
+	sampleUrl('sources/materials/island-town/town-rough.ktx2'),
 ] as const;
 
 /** Loads the town's scanned surfaces. */
@@ -26,11 +27,12 @@ export async function loadTownScans(
 	load?: Pick<LoadTextureOptions, 'group' | 'progressive'>,
 ): Promise<TownScans> {
 	const tiled = { ...load, wrap: 'repeat', anisotropy: 8 } as const;
-	const [color, detail] = await Promise.all([
+	const [color, normal, rough] = await Promise.all([
 		assets.loadTexture(SCAN_FILES[0], tiled),
 		assets.loadTexture(SCAN_FILES[1], tiled),
+		assets.loadTexture(SCAN_FILES[2], tiled),
 	]);
-	return { color, detail };
+	return { color, normal, rough };
 }
 
 /**
@@ -43,18 +45,19 @@ const SCANS = {
 	tile: { layer: 2, tile: 2.5, mean: [0.311, 0.086, 0.026] },
 	cobble: { layer: 3, tile: 1.8, mean: [0.211, 0.193, 0.165] },
 	asphalt: { layer: 4, tile: 3, mean: [0.107, 0.106, 0.093] },
-	limestone: { layer: 5, tile: 3, mean: [0.227, 0.158, 0.092] },
-	paint: { layer: 6, tile: 1.6, mean: [0.221, 0.195, 0.14] },
-	boards: { layer: 7, tile: 2, mean: [0.082, 0.058, 0.044] },
-	flags: { layer: 8, tile: 2.12, mean: [0.312, 0.222, 0.15] },
-	soil: { layer: 9, tile: 2, mean: [0.29, 0.246, 0.118] },
+	// The town's stone has the stucco's fine pits, closer together.
+	limestone: { layer: 0, tile: 1.2, mean: [0.68, 0.651, 0.629] },
+	paint: { layer: 5, tile: 1.6, mean: [0.221, 0.195, 0.14] },
+	boards: { layer: 6, tile: 2, mean: [0.082, 0.058, 0.044] },
+	flags: { layer: 7, tile: 2.12, mean: [0.312, 0.222, 0.15] },
+	soil: { layer: 8, tile: 2, mean: [0.29, 0.246, 0.118] },
 } as const;
 
 /** The name of one of the town's scanned surfaces. */
 export type ScanName = keyof typeof SCANS;
 
 const TOWN_SURFACE = /* wgsl */ `
-#import null3d::noise::{value2, value3}
+#import null3d::noise::{value2, value3, random2}
 
 struct Uniforms {
     // The scan's layer, and the repeats that a meter holds.
@@ -75,27 +78,65 @@ struct Uniforms {
     stains: f32,
     bare: f32,
     // The heights of the wall's ledges, in meters over its foot, from which the rain's streaks run.
+    // A height of 0 is no ledge.
     ledges: vec4f,
     // 1 lays the scan by the mesh's own texture coordinates, for a curved surface.
     unwrapped: f32,
     // How wet the surface is, from 0 to 1.
     wet: f32,
+    // How many boards one repeat of the scan holds, for small parts that show no gaps, or 0.
+    planks: f32,
     // How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture
     // coordinate is then the way in from the edge, in meters.
     crumble: f32,
+    // How much pale dust lies on that edge, from 0 to 1.
+    dust: f32,
+    // 1 for cut stone, which shows its own pores, tool marks, clouds of tone and lichen.
+    cut: f32,
+    // The height of a course of cut blocks, in meters, whose joints the shader draws, or 0.
+    courses: f32,
+    // 1 for a wall that stands in the sea, with the dark band of the waves and weed at its foot.
+    tide: f32,
 }
 
 var scanColor: texture_2d_array<f32>;
-var scanDetail: texture_2d_array<f32>;
+var scanNormal: texture_2d_array<f32>;
+var scanRough: texture_2d_array<f32>;
 
 /// The rubble that shows where plaster has come off, with its repeats and its mean color.
 const RUBBLE: i32 = 1;
 const RUBBLE_REPEATS: f32 = 0.5;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
+/// The fresh lime where the plaster broke.
+const PLASTER_BREAK: vec3f = vec3f(0.62, 0.58, 0.5);
 /// The pale dust that lies on a road's edge.
 const ROAD_DUST: vec3f = vec3f(0.23, 0.195, 0.145);
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
+
+/// How near two places lie that tell which way the plaster's edge faces, in meters.
+const LIP_STEP: f32 = 0.004;
+/// The share of a board's width between its gaps, and the number of a board with little damage.
+const PLANK_SHARE: f32 = 0.7;
+const PLANK_CLEAN: f32 = 10.0;
+
+/// How far the plaster at a place has come off, over any wall's own threshold: more of it low down.
+/// High up, only the middle of a wide patch comes off, so no small hole reads as a stain from afar.
+fn plasterGone(p: vec3f, height: f32) -> f32 {
+    return value3(p * 0.6 + 31.0) + 0.1 * (value3(p * 3.1) - 0.5) + 0.03 * (value3(p * 13.0) - 0.5)
+        - 0.14 * smoothstep(1.8, 3.2, height) + 0.22 * (1.0 - smoothstep(0.0, 1.6, height));
+}
+
+/// How many times longer than high a cut block is.
+const BLOCK_LONG: f32 = 1.7;
+
+/// How near two places lie that tell which way a stone's grain leans, in meters.
+const GRAIN_STEP: f32 = 0.004;
+
+/// The height of a cut stone's face: the dents of the mason's tool, and fine pores.
+fn stoneGrain(p: vec3f) -> f32 {
+    return 0.45 * value3(p * 31.0) + 0.35 * value3(p.zxy * 83.0) + 0.2 * value3(p.yzx * 11.0);
+}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -118,6 +159,12 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     let dx = dpdx(place);
     let dy = dpdy(place);
+    if (material.planks > 0.5) {
+        // Small painted parts take the middle of one board, back and forth, so no gap between the
+        // scan's boards crosses a slat.
+        let wide = PLANK_SHARE / material.planks;
+        place.x = (PLANK_CLEAN + 0.5 * (1.0 - PLANK_SHARE)) / material.planks + wide * abs(fract(place.x / (2.0 * wide)) * 2.0 - 1.0);
+    }
     if (material.unwrapped > 0.5) {
         let across1 = cross(n, dp1);
         let across2 = cross(dp2, n);
@@ -131,12 +178,15 @@ fn surface(input: SurfaceInput) -> Surface {
 
     let layer = i32(material.layer + 0.5);
     let texel = textureSampleGrad(scanColor, scanColorSampler, place, layer, dx, dy);
-    let detail = textureSampleGrad(scanDetail, scanDetailSampler, place, layer, dx, dy);
+    // The normal's first part lies in the color planes and its second in alpha, and so do the
+    // roughness and the occlusion.
+    let lie = textureSampleGrad(scanNormal, scanNormalSampler, place, layer, dx, dy).ga;
+    let rough = textureSampleGrad(scanRough, scanRoughSampler, place, layer, dx, dy).ga;
     let share = texel.rgb / material.mean;
     var color = tone * mix(vec3f(dot(share, vec3f(0.3, 0.59, 0.11))), share, material.hue);
-    var roughness = s.roughness * detail.z;
-    var occlusion = detail.w;
-    var bent = (detail.xy * 2.0 - 1.0) * material.relief;
+    var roughness = s.roughness * rough.x;
+    var occlusion = rough.y;
+    var bent = (lie * 2.0 - 1.0) * material.relief;
 
     // The tone wanders over meters, so no wall and no street is one flat color.
     let broad = value3(p * 0.23);
@@ -151,7 +201,7 @@ fn surface(input: SurfaceInput) -> Surface {
         let inside = input.uv.x - (bite - 0.12) * material.crumble;
         s.alpha = clamp(0.5 + inside * 28.0, 0.0, 1.0);
         let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
-        color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit);
+        color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit * material.dust);
     }
 
     if (material.foot > 0.0 && abs(n.y) < 0.5) {
@@ -166,7 +216,7 @@ fn surface(input: SurfaceInput) -> Surface {
         var drop = 1e3;
         for (var k = 0; k < 4; k++) {
             let below = material.ledges[k] - height;
-            drop = select(drop, min(drop, below), below > 0.0);
+            drop = select(drop, min(drop, below), below > 0.0 && material.ledges[k] > 0.0);
         }
         if (drop < 6.0) {
             let lane = side + 0.05 * (value2(vec2f(side * 2.0, height * 1.7)) - 0.5);
@@ -181,30 +231,94 @@ fn surface(input: SurfaceInput) -> Surface {
             color *= mix(vec3f(1.0), vec3f(0.6, 0.57, 0.5), shelter * 0.7 * material.stains);
         }
         // The lime itself weathers unevenly over a hand's breadth and over a meter.
-        let lime = value3(p * 2.3 + 17.0) * 0.6 + value3(p * 7.9) * 0.4;
+        // The place wanders first, so the noise's own square cells never show.
+        let bend = vec3f(value3(p * 5.1 + 3.0), value3(p * 5.1 + 29.0), value3(p * 5.1 + 61.0)) - 0.5;
+        let q = p + 0.32 * bend;
+        let lime = value3(q * 2.3 + 17.0) * 0.5 + value3(q.zxy * 6.1) * 0.3 + value3(q.yzx * 14.3) * 0.2;
         color *= 1.0 - 0.16 * material.stains * smoothstep(0.35, 0.8, lime);
-        // Plaster comes off in patches, most of them low on the wall, and shows the rubble.
-        // High up, only the middle of a wide patch comes off, so no small hole reads as a stain from afar.
-        let patchy = value3(p * 0.6 + 31.0) + 0.1 * (value3(p * 3.1) - 0.5) + 0.03 * (value3(p * 13.0) - 0.5)
-            - 0.14 * smoothstep(1.8, 3.2, height);
-        let gone = patchy + 0.22 * (1.0 - smoothstep(0.0, 1.6, height)) - (1.0 - material.bare);
-        if (material.bare > 0.0 && gone > -0.03) {
+        // Plaster comes off in patches and shows the rubble.
+        var gone = -1.0;
+        if (material.bare > 0.0) {
+            gone = plasterGone(p, height) - (1.0 - material.bare);
+        }
+        if (gone > -0.03) {
             let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;
             let step1 = dx / material.repeats * RUBBLE_REPEATS;
             let step2 = dy / material.repeats * RUBBLE_REPEATS;
             let stone = textureSampleGrad(scanColor, scanColorSampler, uv, RUBBLE, step1, step2);
-            let cut = textureSampleGrad(scanDetail, scanDetailSampler, uv, RUBBLE, step1, step2);
-            let open = smoothstep(0.0, 0.012, gone);
+            let cut = textureSampleGrad(scanNormal, scanNormalSampler, uv, RUBBLE, step1, step2).ga;
+            let coarse = textureSampleGrad(scanRough, scanRoughSampler, uv, RUBBLE, step1, step2).ga;
+            let open = smoothstep(0.0, 0.004, gone);
             color = mix(color, BARE_STONE * stone.rgb / RUBBLE_MEAN, open);
-            roughness = mix(roughness, cut.z, open);
-            // The plaster's broken edge stands over the stone, which lies in its shade.
-            occlusion = mix(occlusion, cut.w * smoothstep(-0.01, 0.045, gone), open);
-            bent = mix(bent, cut.xy * 2.0 - 1.0, open);
+            roughness = mix(roughness, coarse.x, open);
+            // The plaster's broken edge is a thin pale lip. The stone behind it lies in a narrow shade.
+            let lip = smoothstep(-0.014, -0.004, gone) * (1.0 - open);
+            color = mix(color, PLASTER_BREAK, 0.7 * lip);
+            occlusion = mix(occlusion, coarse.y * mix(0.55, 1.0, smoothstep(0.0, 0.02, gone)), open);
+            bent = mix(bent, cut * 2.0 - 1.0, open);
+            // The lip bends toward the hole, so the sun catches its upper rim or its lower one.
+            if (lip > 0.0) {
+                let here = gone + 1.0 - material.bare;
+                let steep = vec2f(plasterGone(p + right * LIP_STEP, height), plasterGone(p + top * LIP_STEP, height)) - here;
+                bent += 0.6 * lip * steep / max(length(steep), 1e-6);
+            }
         }
     }
 
+    if (material.cut > 0.5) {
+        let bend = vec3f(value3(p * 4.3 + 7.0), value3(p * 4.3 + 37.0), value3(p * 4.3 + 71.0)) - 0.5;
+        let q = p + 0.3 * bend;
+        // Clouds of warm and gray run through the block, with darker veins of dirt in the low parts.
+        let cloud = 0.5 * value3(q * 1.9) + 0.3 * value3(q.zxy * 6.7) + 0.2 * value3(q.yzx * 19.0);
+        color *= mix(vec3f(0.74, 0.71, 0.66), vec3f(1.1, 1.07, 1.03), smoothstep(0.28, 0.7, cloud));
+        // The fine parts fade out before they grow smaller than a pixel.
+        let pixel = max(length(dp1), length(dp2));
+        let near = 1.0 - smoothstep(0.004, 0.016, pixel);
+        let lichen = smoothstep(0.6, 0.72, 0.6 * value3(q * 3.7 + 53.0) + 0.4 * value3(q.yzx * 27.0));
+        color = mix(color, color * vec3f(0.6, 0.58, 0.5), 0.65 * lichen * (0.45 + 0.55 * max(n.y, 0.0)));
+        if (near > 0.0) {
+            let here = stoneGrain(p);
+            let slope = vec2f(stoneGrain(p + right * GRAIN_STEP), stoneGrain(p + top * GRAIN_STEP)) - here;
+            bent -= clamp(slope * 1.5, vec2f(-0.5), vec2f(0.5)) * near;
+            let pit = smoothstep(0.34, 0.22, here) * near;
+            color *= 1.0 - 0.42 * pit;
+            occlusion *= 1.0 - 0.4 * pit;
+        }
+    }
+
+    if (material.courses > 0.0) {
+        // Blocks lie in rows, each row shifted and each block with a tone of its own.
+        let laid = vec2f(dot(p, along), -dot(p, up)) / vec2f(material.courses * BLOCK_LONG, material.courses);
+        let line = floor(laid.y);
+        let slid = laid.x + random2(vec2f(line, 3.5));
+        let block = vec2f(random2(vec2f(floor(slid), line)), random2(vec2f(line, floor(slid) + 0.5)));
+        let gap = min(min(fract(slid), 1.0 - fract(slid)) * BLOCK_LONG, min(fract(laid.y), 1.0 - fract(laid.y))) * material.courses;
+        let pixel = max(length(dp1), length(dp2));
+        let wander = 0.005 * value3(p * 23.0);
+        let joint = (1.0 - smoothstep(0.004 + wander, 0.012 + wander + pixel, gap)) * (1.0 - smoothstep(0.02, 0.08, pixel));
+        color *= (0.84 + 0.26 * block.x) * mix(vec3f(1.0), vec3f(0.97, 1.0, 1.04), block.y);
+        color = mix(color, color * vec3f(0.34, 0.31, 0.27), joint);
+        occlusion *= 1.0 - 0.5 * joint;
+        // The blocks' edges are worn round, so light catches them.
+        let worn = 1.0 - smoothstep(0.0, 0.05, gap);
+        roughness = mix(roughness, 1.0, joint);
+        color *= 1.0 + 0.1 * worn * (1.0 - joint);
+    }
+    var soaked = material.wet;
+    if (material.tide > 0.5) {
+        let side = dot(p, along);
+        let height = p.y + 0.3 * (value2(vec2f(side * 0.7, 2.0)) - 0.5) + 0.16 * (value2(vec2f(side * 5.3, p.y * 3.0)) - 0.5);
+        // Splashes reach high and dry in runs, the swell keeps a dark band wet, and weed grows under it.
+        color *= mix(vec3f(1.0), vec3f(0.72, 0.69, 0.6), 0.8 * (1.0 - smoothstep(0.5, 1.3, height)));
+        let band = 1.0 - smoothstep(0.3, 0.5, height);
+        color *= mix(vec3f(1.0), vec3f(0.5, 0.5, 0.44), band);
+        let weed = (1.0 - smoothstep(0.02, 0.34, height)) * (0.55 + 0.45 * value2(vec2f(side * 7.0, p.y * 11.0)));
+        color = mix(color, vec3f(0.035, 0.05, 0.02), 0.85 * weed);
+        soaked = max(soaked, 0.6 * band);
+    }
+
     s.baseColor = color * (1.0 - 0.45 * material.wet);
-    s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, material.wet);
+    s.roughness = mix(clamp(roughness, 0.05, 1.0), 0.18, soaked);
     s.occlusion *= occlusion;
     let rise = sqrt(max(1.0 - dot(bent, bent), 0.05));
     let mapped = normalize(right * bent.x + top * bent.y + n * rise);
@@ -231,6 +345,8 @@ export interface TownSurface {
 	readonly hue?: number;
 	/** The meters that one unit of the mesh's texture coordinates covers up a wall from its foot. */
 	readonly foot?: number;
+	/** The boards in one repeat of the scan, for small parts that take one board each. */
+	readonly planks?: number;
 	/** How stained the wall is, from 0 to 1. It needs `foot`. */
 	readonly stains?: number;
 	/** The heights of the wall's ledges over its foot, in meters, from which its streaks run. */
@@ -246,6 +362,12 @@ export interface TownSurface {
 	 * is then the way in from the edge, in meters.
 	 */
 	readonly crumble?: number;
+	/** How much pale dust lies on that edge, from 0 to 1. All of it is the default. */
+	readonly dust?: number;
+	/** The height of a course of cut blocks, in meters, whose joints show. None is the default. */
+	readonly courses?: number;
+	/** True for a wall that stands in the sea: the waves' dark band and weed at its foot. */
+	readonly tide?: boolean;
 	/** What the scan's own roughness is multiplied by. */
 	readonly roughness?: number;
 }
@@ -268,7 +390,11 @@ export function townSurface(
 		ledges = [0, 0, 0, 0],
 		unwrapped = 0,
 		wet = 0,
+		planks = 0,
 		crumble = 0,
+		dust = 1,
+		courses = 0,
+		tide = false,
 		roughness = 1,
 	}: TownSurface = {},
 ): Material {
@@ -291,10 +417,55 @@ export function townSurface(
 			ledges,
 			unwrapped,
 			wet,
+			planks,
 			crumble,
+			dust,
+			cut: name === 'limestone' ? 1 : 0,
+			courses,
+			tide: tide ? 1 : 0,
 		},
-		textures: { scanColor: scans.color, scanDetail: scans.detail },
+		textures: { scanColor: scans.color, scanNormal: scans.normal, scanRough: scans.rough },
 	});
+}
+
+const BOAT_HULL = /* wgsl */ `
+#import null3d::noise::{value2, value3}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let p = input.worldPosition;
+    let n = normalize(input.normal);
+    let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
+    let side = dot(p, along);
+    // A boat rides on the sea's level, so the height over it tells the hull's waterline.
+    let height = p.y;
+    let upright = 1.0 - smoothstep(0.55, 0.9, abs(n.y));
+    // The planks' seams run along the hull under the paint, and hold a little dirt.
+    let plank = abs(fract(height / PLANK + 0.5) - 0.5) * PLANK;
+    let pixel = max(length(dpdx(input.relativePosition)), length(dpdy(input.relativePosition)));
+    let seam = (1.0 - smoothstep(0.0015, 0.005 + pixel, plank)) * (1.0 - smoothstep(0.012, 0.04, pixel)) * upright;
+    var color = s.baseColor * (0.93 + 0.1 * value3(p * 1.7)) * (1.0 - 0.3 * seam);
+    // Rust and rain run down from the deck's edge in thin streaks.
+    let run = smoothstep(0.62, 0.85, 0.5 * value2(vec2f(side * 5.0, 1.0)) + 0.5 * value2(vec2f(side * 19.0, 4.0)));
+    let fall = smoothstep(0.15, 0.9, height) * (0.4 + 0.6 * value2(vec2f(side * 3.0, height * 2.0)));
+    color = mix(color, color * vec3f(0.72, 0.6, 0.46), 0.55 * run * fall * upright);
+    // The harbour's scum dries in a ragged line over the water, green where it stays wet.
+    let line = height + 0.09 * (value2(vec2f(side * 4.3, 2.0)) - 0.5);
+    let scum = (1.0 - smoothstep(0.06, 0.3, line)) * upright;
+    color = mix(color, vec3f(0.17, 0.15, 0.09), 0.6 * scum);
+    color = mix(color, vec3f(0.045, 0.06, 0.025), 0.8 * (1.0 - smoothstep(0.0, 0.1, line)) * upright);
+    s.baseColor = color;
+    s.roughness = clamp(s.roughness + 0.25 * scum + 0.12 * value3(p * 5.0), 0.05, 1.0);
+    return s;
+}
+
+/// The height of a hull's planks, in meters.
+const PLANK: f32 = 0.17;
+`;
+
+/** The painted hull of a working boat: seams, streaks from its deck and dirt at its waterline. */
+export function boatHull({ materials }: Pick<SketchContext, 'materials'>): Material {
+	return materials.shader({ wgsl: BOAT_HULL, vertexColors: true, roughness: 0.42 });
 }
 
 const WINDOW_GLASS = /* wgsl */ `

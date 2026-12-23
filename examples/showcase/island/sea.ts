@@ -367,9 +367,10 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 		reflectionFollowsBudget: false,
 		// Clear Mediterranean water: pale sand shows through the shallows as turquoise, and the deep
 		// takes the water's own blue.
-		body: { color: SEA_BODY, distance: 15 },
+		body: { color: SEA_BODY, distance: 8 },
 		material: {
-			color: '#ffffff',
+			// Half-deep water scatters this color, and white would turn it gray.
+			color: '#dff6f8',
 			attenuationColor: '#38b9e4',
 			attenuationDistance: 12,
 		},

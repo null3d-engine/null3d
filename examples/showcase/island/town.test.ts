@@ -1,24 +1,22 @@
-// The town's night: the houses' windows light at dusk and go out at eleven, then stay out through
-// the hours after midnight until the next dusk, while the town's lamps are lit.
+// The town's night: most houses light their windows at dusk, a few stay lit from bedtime until the
+// morning, and none while the town's lamps are out.
 import { describe, expect, it } from 'bun:test';
-import { NIGHT_HOURS } from '../../lib/stage';
 import { windowsLit } from './town';
 
 describe("the houses' windows", () => {
-	it('light with the dark hours and go out at eleven at night', () => {
-		expect(windowsLit(true, NIGHT_HOURS.start - 0.1)).toBe(false);
-		expect(windowsLit(true, NIGHT_HOURS.start + 0.1)).toBe(true);
-		expect(windowsLit(true, 22.99)).toBe(true);
-		expect(windowsLit(true, 23)).toBe(false);
+	it('light in most houses from dusk', () => {
+		expect(windowsLit(true, 18.4)).toBeGreaterThan(0.5);
+		expect(windowsLit(true, 22.99)).toBeGreaterThan(0.5);
 	});
 
-	it('stay out after midnight, and until the next dusk', () => {
-		expect(windowsLit(true, 0.5)).toBe(false);
-		expect(windowsLit(true, 3)).toBe(false);
-		expect(windowsLit(true, NIGHT_HOURS.end + 0.1)).toBe(false);
+	it('stay lit in a few houses from bedtime until the morning', () => {
+		for (const hour of [23, 0.5, 3]) {
+			expect(windowsLit(true, hour)).toBeGreaterThan(0);
+			expect(windowsLit(true, hour)).toBeLessThan(0.4);
+		}
 	});
 
 	it('stay out while the town lamps are not lit', () => {
-		expect(windowsLit(false, 20)).toBe(false);
+		expect(windowsLit(false, 20)).toBe(0);
 	});
 });

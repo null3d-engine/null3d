@@ -16,6 +16,7 @@
 // maps: the first frame does not wait for them, and their textures upload behind the first view's.
 import { type CloudLayers, defineSketch } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
+import type { BounceGrid } from '../../lib/bounce-grid';
 import {
 	type CameraBounds,
 	createCinematic,
@@ -29,6 +30,8 @@ import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
 import { createMoods, isMood } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
+import { createBounce } from './bounce';
+import { wrongFiles } from './files';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
 import { LIFE_MODEL, loadLifeModels, plantFiles } from './models';
@@ -378,6 +381,11 @@ export default defineSketch(
 		// on either GPU path, and lets them appear as they land; a held picture, a replay, or a page
 		// that asks with `?grown` waits, so its first frame shows the finished scene.
 		const grownFirst = ctx.engine.held || params.has('grown');
+		// Older sample files draw an older town. A picture must never show one, and a visitor still gets
+		// the scene, with the error in the page's log.
+		const wrong = wrongFiles();
+		if (wrong && grownFirst) throw wrong;
+		if (wrong) console.error(wrong);
 		// A first frame that waits for every model starts every download now, beside the build, and
 		// each load below takes its bytes from memory. A file that fails is reported by its load.
 		if (grownFirst)
@@ -473,7 +481,8 @@ export default defineSketch(
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
 				Golden: 2,
-				Night: 1,
+				Dusk: 5,
+				Night: 0.8,
 			},
 			haze: { Golden: 0.7 },
 			fogTint: [0.62, 0.88, 1.3],
@@ -586,16 +595,9 @@ export default defineSketch(
 		const poolwater = poolAsked === 'off' ? undefined : createPoolWater(ctx, camera, wind.field);
 		page.post('loading', 'Growing the trees');
 		// The real people and vehicle models replace the placeholders when they land; the motion system
-		// is the same either way. A held frame waits for them, so it never catches a placeholder.
-		const life = grownFirst
-			? await loadLifeModels(ctx).catch((error) => {
-					console.warn(
-						'island: the people and vehicle models are unavailable, so the placeholders stand',
-						error,
-					);
-					return undefined;
-				})
-			: undefined;
+		// is the same either way. A held frame waits for them, so it never catches a placeholder, and
+		// it fails with a file that is missing.
+		const life = grownFirst ? await loadLifeModels(ctx) : undefined;
 		// `?walkers=12` sets how many people draw as skinned walkers, so a cost run can compare counts.
 		const walkers = Number(params.get('walkers'));
 		const trafficOptions: TrafficOptions = {
@@ -621,7 +623,7 @@ export default defineSketch(
 				sound.setTraffic(traffic);
 				previous.destroy();
 			} catch (error) {
-				console.warn(
+				console.error(
 					'island: the people and vehicle models did not load or stand, so the placeholders stay',
 					error,
 				);
@@ -635,6 +637,8 @@ export default defineSketch(
 		const sound = createIslandSound(ctx, camera);
 		sound.setTraffic(traffic);
 		let trees: { update(): void; wind: Wind } | undefined;
+		/** The light that sunlit walls and paving send into the town's shade, once its grid is here. */
+		let bounce: BounceGrid | undefined;
 		/**
 		 * The downloads that a live page starts once its first frame has drawn: the forest's species
 		 * and lawns, the town's models and the people and vehicles. Started with the setup, they would
@@ -667,24 +671,31 @@ export default defineSketch(
 				.then((grown) => {
 					trees = grown;
 					sound.setWind(grown.wind);
+					return grown.failure;
 				})
 				.then(
-					() => landed(),
+					(failed) => landed(failed),
 					(error: unknown) => {
 						console.error(error);
 						landed(error);
 					},
 				);
 			void settleTown().then(landed, landed);
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
 			void settleTraffic().then(() => landed(), landed);
 		};
 		if (!grownFirst) void ctx.engine.firstFrame.then(loadLater);
 		if (grownFirst) {
-			trees = await createTrees(ctx, camera, { wind });
-			sound.setWind(trees.wind);
+			const grown = await createTrees(ctx, camera, { wind });
+			trees = grown;
+			sound.setWind(grown.wind);
 			// A held frame waits for the town's models too, so it never catches the code-built
-			// landmarks beside the model ones.
-			await townSettled;
+			// landmarks beside the model ones. A file that failed ends the page here, so a picture
+			// never shows the plainer town that a live page falls back to.
+			const missing = (await townSettled) ?? grown.failure;
+			if (missing !== undefined) throw missing;
+			if (params.get('bounce') !== 'off') bounce = createBounce(ctx, params);
+			await bounce?.ready;
 			// The stage writes the light its maps give before the first frame draws.
 			await stage.ready();
 		}
@@ -694,6 +705,7 @@ export default defineSketch(
 			onUpdate(dt) {
 				const t = time.now;
 				stage.update(dt);
+				bounce?.update();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
 				const ambientNow = ambientAt(stage.lamps);
 				ambient.setColor(ambientNow.sky);

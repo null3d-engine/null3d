@@ -62,7 +62,7 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 		}),
 		roof: townSurface(ctx, scans, 'tile', { hue: 0.75, drift: 0.7, relief: 1.2 }),
 		timber: townSurface(ctx, scans, 'boards', { tile: 1.2 }),
-		paint: townSurface(ctx, scans, 'paint', { hue: 0.6, roughness: 0.75 }),
+		paint: townSurface(ctx, scans, 'paint', { hue: 0.6, roughness: 0.75, planks: 14 }),
 		glass: windowGlass(ctx),
 	};
 }

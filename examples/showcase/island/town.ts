@@ -17,11 +17,10 @@ import {
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
-import { NIGHT_HOURS } from '../../lib/stage';
-import { ROOST_LAMPS } from './birds';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
+import { dirtMesh } from './dirt';
 import { createFountain, STREAMS, stainStreams } from './fountain';
-import { FOUNTAIN_WATER, STAIR_HALF, WAY_HALF } from './ground';
+import { FOOTPATHS, FOUNTAIN_WATER, STAIR_HALF, underChurch, WAY_HALF } from './ground';
 import {
 	HOUSES_MODEL,
 	type HouseLook,
@@ -74,11 +73,13 @@ import {
 	turned,
 } from './kit';
 import { loadLandmarks, TOWN_MODEL } from './landmarks';
+import { tieBoats } from './mooring';
 import {
 	dressDoorstep,
 	loadObjects,
 	OBJECTS_MODEL,
 	type ObjectPlaces,
+	placeShare,
 	potGroup,
 	standObjects,
 } from './objects';
@@ -124,6 +125,7 @@ import {
 } from './props';
 import { CLIMB, LANE, MAIN, PARKS, type Road, type RoadPoint, SIDE_LANE, STREET } from './routes';
 import {
+	boatHull,
 	loadTownScans,
 	SCAN_FILES,
 	type ScanName,
@@ -131,6 +133,7 @@ import {
 	type TownSurface,
 	townSurface,
 } from './surfaces';
+import { footprints, trackLine, trackMesh } from './tracks';
 import { climberOf } from './vines';
 
 /** How far a road's surface lies above the ground it cuts, in meters. */
@@ -659,7 +662,7 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		// A hill road's edge is worn earth, and only the town's streets have a pale kerb.
 		const paved = half >= MAIN && half < 2.8;
 		const b = paved ? kerbs : verges;
-		const dust: Color = paved ? [0.42, 0.36, 0.27] : [0.27, 0.235, 0.18];
+		const dust: Color = paved ? [0.42, 0.36, 0.27] : [0.32, 0.26, 0.155];
 		const startSlope =
 			end === 'loop' ? 0 : mouthSlope(road, points[0] as RoadPoint, points[1] as RoadPoint);
 		// A far end's stretch runs the other way along the road, so its normal is the other way round.
@@ -741,6 +744,89 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 		if (way) strip(kerbs, way, WAY_HALF, [0.34, 0.3, 0.24], ROAD_LIFT - 0.02);
 	}
 	return { tar: tarmac, kerbs, verges };
+}
+
+/** The half width of a footpath's trodden earth, with the ragged edge that crumbles off it, in meters. */
+const PATH_HALF = 0.95;
+/** How far a footpath lies over the ground, and the steps along it and across it, in meters. */
+const PATH_LIFT = 0.035;
+const PATH_STEP = 0.4;
+const PATH_ACROSS = [-1, -0.5, 0, 0.5, 1] as const;
+
+/** The footpaths over the town's banks: trodden earth that follows the ground, thinnest at its edges. */
+function footpathMesh(): Build {
+	const b = build();
+	for (const path of FOOTPATHS) {
+		const line = path.flatMap(([ax, az], k) => {
+			const next = path[k + 1];
+			if (!next) return [[ax, az] as const];
+			const count = Math.ceil(hypot(next[0] - ax, next[1] - az) / PATH_STEP);
+			return Array.from({ length: count }, (_, i) => {
+				const t = i / count;
+				return [ax + (next[0] - ax) * t, az + (next[1] - az) * t] as const;
+			});
+		});
+		const first = b.positions.length / 3;
+		const wide = PATH_ACROSS.length;
+		line.forEach(([x, z], k) => {
+			const [ax, az] = line[Math.max(0, k - 2)] as readonly [number, number];
+			const [cx, cz] = line[Math.min(line.length - 1, k + 2)] as readonly [number, number];
+			const long = hypot(cx - ax, cz - az) || 1;
+			// The path swells and narrows as people step around each other.
+			const half = PATH_HALF * (1 + 0.22 * noise.value2(x * 0.5, z * 0.5));
+			const ends = Math.min(1, k / 2, (line.length - 1 - k) / 2);
+			for (const t of PATH_ACROSS) {
+				const [px, pz] = [x - ((cz - az) / long) * t * half, z + ((cx - ax) / long) * t * half];
+				const edge = 1 - Math.abs(t);
+				b.positions.push(px, groundHeight(px, pz) + PATH_LIFT * (0.35 + edge), pz);
+				const tone = 0.92 + 0.16 * noise.value2(px * 1.3 + 7, pz * 1.3) + 0.08 * edge;
+				b.colors.push(0.235 * tone, 0.19 * tone, 0.135 * tone);
+				b.uvs.push(edge * half * (0.4 + 0.6 * ends), 0);
+			}
+			if (k + 1 === line.length) return;
+			for (let i = 0; i + 1 < wide; i++) {
+				const at = first + k * wide + i;
+				b.indices.push(at, at + wide, at + 1, at + 1, at + wide, at + wide + 1);
+			}
+		});
+	}
+	return b;
+}
+
+/** The distance between two places beside a road that may be trodden, in meters, and their share. */
+const TRODDEN_STEP = 2.2;
+const TRODDEN_SHARE = 0.6;
+/** How far off a road's edge its trodden side reaches, in meters. */
+const TRODDEN_REACH = 2.6;
+
+/** The dark earth along the town's walls, before its doors and beside its roads. */
+function townDirt(): Build {
+	const walled = onRetainingWall();
+	const floor = squareFloor();
+	const beside: [number, number][] = [];
+	const reach = Math.ceil(TOWN.radius / TRODDEN_STEP);
+	for (let i = -reach; i <= reach; i++)
+		for (let j = -reach; j <= reach; j++) {
+			const [cx, cz] = [TOWN.x + i * TRODDEN_STEP, TOWN.z + j * TRODDEN_STEP];
+			if (placeShare(cx, cz, 111) > TRODDEN_SHARE) continue;
+			const x = cx + (placeShare(cx, cz, 112) - 0.5) * TRODDEN_STEP;
+			const z = cz + (placeShare(cx, cz, 113) - 0.5) * TRODDEN_STEP;
+			const off = roadEdge(x, z);
+			if (off > 0.7 && off < TRODDEN_REACH) beside.push([x, z]);
+		}
+	const lots = HOUSE_LOTS.filter((lot) => hypot(lot.x - TOWN.x, lot.z - TOWN.z) < TOWN.radius);
+	return dirtMesh(
+		lots,
+		{
+			height: drawnGround,
+			free: (x, z) =>
+				roadEdge(x, z) > 0.15 &&
+				!walled(x, z) &&
+				!underChurch(x, z) &&
+				(Math.abs(x - floor.x) > floor.halfX || Math.abs(z - floor.z) > floor.halfZ),
+		},
+		beside,
+	);
 }
 
 /** One straight piece of a house's way, widened a little on each side where a wall must leave a gap. */
@@ -1573,10 +1659,19 @@ export function squarePavingHeight(x: number, z: number): number {
 	return groundHeight(x, z) + DRAPE;
 }
 
+/** How much farther the paving runs toward the church, up to the foot of its steps, in meters. */
+const TO_STEPS = 1.2;
+
 /** The height of the square's level piazza and the half sizes of the ground that it covers. */
 export function squareFloor(): { x: number; z: number; halfX: number; halfZ: number; top: number } {
 	const { x, z, hx, hz } = SQUARE;
-	return { x, z, halfX: hx + 3, halfZ: hz + 6, top: squarePavingHeight(x, z) };
+	return {
+		x,
+		z: z - TO_STEPS / 2,
+		halfX: hx + 3,
+		halfZ: hz + 6 + TO_STEPS / 2,
+		top: squarePavingHeight(x, z),
+	};
 }
 
 /** The sides of the square's turned stone, enough that its rims read round at two meters. */
@@ -1609,15 +1704,15 @@ function createSquare(
 	// a map, whose finer levels fade with distance, so they never shimmer into rings.
 	// The paved floor runs past the cafe tables at the square's fringes, and follows the ground that
 	// it meets, so its flags never hang over a bank and every table stands on its surface.
-	const [wide, deep] = [hx + 3, hz + 6];
+	const { x: midX, z: midZ, halfX: wide, halfZ: deep } = squareFloor();
 	const FLOOR_CELL = 2;
 	const cols = Math.ceil((wide * 2) / FLOOR_CELL);
 	const rows = Math.ceil((deep * 2) / FLOOR_CELL);
 	const floor = { positions: [] as number[], uvs: [] as number[], indices: [] as number[] };
 	for (let j = 0; j <= rows; j++)
 		for (let i = 0; i <= cols; i++) {
-			const px = x - wide + (i / cols) * wide * 2;
-			const pz = z - deep + (j / rows) * deep * 2;
+			const px = midX - wide + (i / cols) * wide * 2;
+			const pz = midZ - deep + (j / rows) * deep * 2;
 			floor.positions.push(px, squarePavingHeight(px, pz), pz);
 			floor.uvs.push((px - x) / FAN_PERIOD, (pz - z) / FAN_PERIOD);
 		}
@@ -1777,8 +1872,8 @@ function createSquare(
 		);
 	}
 	for (const [mesh, name, look] of [
-		[masonry, 'limestone', { unwrapped: 1, hue: 0.5, drift: 0.6, tile: 2 }],
-		[beds, 'soil', { unwrapped: 1, hue: 0.7, drift: 0.6 }],
+		[masonry, 'limestone', { unwrapped: 1, hue: 0.5, drift: 0.6 }],
+		[beds, 'soil', { unwrapped: 1, hue: 0.12, drift: 0.6 }],
 	] as const)
 		surfaces.later(
 			scene.createMesh({
@@ -1941,6 +2036,50 @@ function quayLine(): { x: number; y: number; z: number; nx: number; nz: number; 
 		line.push({ x, y: 2.1, z, nx: -slope / length, nz: 1 / length, wide: 8 });
 	}
 	return line;
+}
+
+/** How far a quay's edge stones stand over its paving, out over the water, and in, in meters. */
+const COPING_RISE = 0.11;
+const COPING_OUT = 0.07;
+const COPING_IN = 0.5;
+const COPING_DEEP = 0.24;
+
+/** One stretch of a quay's edge stones, from `p` to `q`, over water that lies the way `[nx, nz]`. */
+function coping(
+	b: Build,
+	p: readonly [number, number, number],
+	q: readonly [number, number, number],
+	[nx, nz]: readonly [number, number],
+	color: Color,
+): void {
+	const at = ([x, y, z]: readonly [number, number, number], out: number, up: number) =>
+		[x + nx * out, y + up, z + nz * out] as const;
+	// The outline runs from the inner foot over the top to the outer foot, with a worn front corner.
+	const outline = [
+		[-COPING_IN, 0],
+		[-COPING_IN, COPING_RISE],
+		[COPING_OUT - 0.03, COPING_RISE],
+		[COPING_OUT, COPING_RISE - 0.03],
+		[COPING_OUT, COPING_RISE - COPING_DEEP],
+		[-0.05, COPING_RISE - COPING_DEEP],
+	] as const;
+	// The ends come in either order, so the faces turn to look out.
+	const turn = (q[0] - p[0]) * nz - (q[2] - p[2]) * nx > 0;
+	const [from, to] = turn ? [p, q] : [q, p];
+	for (let k = 0; k + 1 < outline.length; k++) {
+		const [a, c] = [outline[k], outline[k + 1]] as [
+			readonly [number, number],
+			readonly [number, number],
+		];
+		quad(
+			b,
+			at(from, a[0], a[1]),
+			at(from, c[0], c[1]),
+			at(to, c[0], c[1]),
+			at(to, a[0], a[1]),
+			color,
+		);
+	}
 }
 
 /** Where the long street's middle line runs at a place along the harbour's head, by z. */
@@ -2154,14 +2293,30 @@ function createHarbour(
 		quad(wallStone, [q.x, -3, q.z], [p.x, -3, p.z], [p.x, p.y, p.z], [q.x, q.y, q.z], edge);
 		quad(wallStone, [p.x, -3, p.z], [q.x, -3, q.z], [q.x, q.y, q.z], [p.x, p.y, p.z], edge);
 		wallStone.mapped = false;
-		if (k % 7 === 3)
-			box(b, p.x - 0.18, p.y, p.z - 0.18, p.x + 0.18, p.y + 0.55, p.z + 0.18, [0.1, 0.1, 0.1]);
+		coping(b, [p.x, p.y, p.z], [q.x, q.y, q.z], [p.nx, p.nz], edge);
 	}
 	// The stone moles stand out from the shore: one to the east, and one from the quay's head.
 	const pierTop = 1.9;
+	const moles: { a: readonly [number, number]; b: readonly [number, number]; half: number }[] = [];
 	const mole = (ax: number, az: number, bx: number, bz: number, half: number) => {
+		moles.push({ a: [ax, az], b: [bx, bz], half });
 		const length = hypot(bx - ax, bz - az);
 		const [nx, nz] = [(-(bz - az) / length) * half, ((bx - ax) / length) * half];
+		for (const side of [1, -1])
+			coping(
+				b,
+				[ax + nx * side, pierTop, az + nz * side],
+				[bx + nx * side, pierTop, bz + nz * side],
+				[(nx / half) * side, (nz / half) * side],
+				edge,
+			);
+		coping(
+			b,
+			[bx + nx, pierTop, bz + nz],
+			[bx - nx, pierTop, bz - nz],
+			[(bx - ax) / length, (bz - az) / length],
+			edge,
+		);
 		quad(
 			b,
 			[ax + nx, pierTop, az + nz],
@@ -2284,18 +2439,26 @@ function createHarbour(
 			edge,
 		);
 	}
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(b)),
-		material: materials.standard({ vertexColors: true, roughness: 0.9 }),
-		receiveShadows: true,
-		castShadows: true,
-	});
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(wallStone)),
-		material: surfaces.rubble,
-		receiveShadows: true,
-		castShadows: true,
-	});
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(b)),
+			material: materials.standard({ vertexColors: true, roughness: 0.9 }),
+			receiveShadows: true,
+			castShadows: true,
+		}),
+		'limestone',
+		{ courses: 0.62, hue: 0.5, drift: 0.7 },
+	);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(wallStone)),
+			material: surfaces.rubble,
+			receiveShadows: true,
+			castShadows: true,
+		}),
+		'rubble',
+		{ ...WALL_STONE, tide: true },
+	);
 
 	// The breakwater's rocks: angular, in mixed sizes, heaped on both sides of its top.
 	const next = random(907);
@@ -2343,10 +2506,30 @@ function createHarbour(
 		castShadows: false,
 		receiveShadows: true,
 	});
-	moorings.forEach(([x, z, yaw], k) => {
-		row(yachts, k, x, 0.05, z, yaw, undefined, 0.85 + next() * 0.45);
+	const boats = moorings.map(([x, z, yaw]) => ({ x, z, yaw, size: 0.85 + next() * 0.45 }));
+	boats.forEach(({ x, z, yaw, size }, k) => {
+		row(yachts, k, x, 0.05, z, yaw, undefined, size);
 	});
 	yachts.markDirty();
+	// The stone that a boat may tie to: the moles' tops, and the quay behind its wall.
+	const stoneAt = (x: number, z: number): number | undefined => {
+		for (const { a, b: to, half } of moles) {
+			const [dx, dz] = [to[0] - a[0], to[1] - a[1]];
+			const t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
+			if (t < 0 || t > 1) continue;
+			if (hypot(x - a[0] - dx * t, z - a[1] - dz * t) < half) return pierTop + COPING_RISE;
+		}
+		const onQuay = x > QUAY_FROM && x < QUAY_TO && z < quayWallZ(x) && z > quayWallZ(x) - 8;
+		return onQuay ? (line[0] as (typeof line)[0]).y + COPING_RISE : undefined;
+	};
+	const ties = build();
+	tieBoats(ties, boats, stoneAt);
+	scene.createMesh({
+		mesh: geometry.fromArrays(finish(ties)),
+		material: materials.standard({ vertexColors: true, roughness: 0.75 }),
+		castShadows: true,
+		receiveShadows: true,
+	});
 	const COLORS = [
 		[0.6, 0.08, 0.06, 1],
 		[0.06, 0.2, 0.42, 1],
@@ -2466,6 +2649,33 @@ export function parasolClubs(): ParasolSpot[] {
 	return kept;
 }
 
+/** The steps between the walks down to the water, in radians, and how near a parasol one must start. */
+const WALK_TURN = 0.11;
+const WALK_FROM = 7;
+
+/** The lines that people tread on the sand: past the front row of parasols, and down to the water. */
+function beachWalks(spots: readonly ParasolSpot[]): [number, number][][] {
+	const walks: [number, number][][] = [];
+	const from = Math.min(BAY.from, BAY.from + BAY.sweep);
+	const at = (angle: number, off: number) =>
+		[
+			BAY.x + Math.cos(angle) * (BAY.radius + off),
+			BAY.z + Math.sin(angle) * (BAY.radius + off),
+		] as const;
+	const sandy = ([x, z]: readonly [number, number]) => inland(x, z) > 1 && !inWater(x, z);
+	const turns = Math.floor(Math.abs(BAY.sweep) / WALK_TURN);
+	for (let k = 1; k < turns; k++) {
+		const angle = from + k * WALK_TURN + 0.03 * Math.sin(k * 7.3);
+		const width = sandWidth(...at(angle, 20));
+		const start = at(angle, width - 4);
+		if (!spots.some((spot) => hypot(spot.x - start[0], spot.z - start[1]) < WALK_FROM)) continue;
+		walks.push(trackLine(start, at(angle + 0.05 * Math.sin(k * 3.1), 3)).filter(sandy));
+		// The walk along the shore passes just above the wet sand, in pieces between the ways down.
+		walks.push(trackLine(at(angle - 0.02, 7), at(angle + WALK_TURN + 0.02, 7)).filter(sandy));
+	}
+	return walks.filter((walk) => walk.length > 2);
+}
+
 function createBeach(ctx: SketchContext): InstanceBatch {
 	const next = random(421);
 	const { scene, geometry, materials } = ctx;
@@ -2481,6 +2691,12 @@ function createBeach(ctx: SketchContext): InstanceBatch {
 		row(set, k, spot.x, groundHeight(spot.x, spot.z), spot.z, spot.yaw, spot.color);
 	});
 	set.markDirty();
+	scene.createMesh({
+		mesh: geometry.fromArrays(finish(trackMesh(beachWalks(spots), drawnGround))),
+		material: footprints(ctx),
+		castShadows: false,
+		receiveShadows: true,
+	});
 	// Palms stand along the back of the sand, off the coast road that runs behind it.
 	const palms: [number, number][] = [];
 	for (let k = 0; k < 60; k++) {
@@ -3487,22 +3703,43 @@ export interface TownNight {
 
 /** The warm light of the town's lamps, linear: their glass, their windows and the pools they cast. */
 const LAMP_GLOW: readonly [number, number, number] = [1.0, 0.7, 0.36];
-/** The hour at which the houses' windows go out, eleven at night. */
-const WINDOWS_OUT = 23;
+/**
+ * The color of a lit window, linear: deeper than the street's light, so it stays warm where the
+ * picture holds it at full brightness.
+ */
+const WINDOW_GLOW: readonly [number, number, number] = [1.0, 0.44, 0.12];
+/** The share of the lamps' light from which the town switches them on, which the sunset brings. */
+const LAMPS_LIT = 0.32;
+/** The hour that parts the evening's windows from the morning's. */
+const NOON = 12;
+/** The hour at which most of the town goes to bed. */
+const BEDTIME = 23;
+/** The share of the houses that light their windows in the evening, and after bedtime. */
+const EVENING_HOUSES = 0.75;
+const LATE_HOUSES = 0.22;
 
 /**
- * Whether the houses' windows are lit: from the night's start until eleven at night, while the
- * town's lamps are lit. They stay out until the next dusk, so the hours after midnight do not light
- * them again.
+ * The share of the houses whose windows are lit: most of them from sunset until bedtime, a few until
+ * the morning, and none while the town's lamps are out.
  */
-export function windowsLit(lit: boolean, hours: number): boolean {
+export function windowsLit(lit: boolean, hours: number): number {
+	if (!lit) return 0;
 	const h = ((hours % 24) + 24) % 24;
-	return lit && h >= NIGHT_HOURS.start && h < WINDOWS_OUT;
+	return h > NOON && h < BEDTIME ? EVENING_HOUSES : LATE_HOUSES;
+}
+
+/** Mixes the stands of the lit panes, so the houses that a share lights lie all over the town. */
+function shuffled<T>(stands: readonly T[]): T[] {
+	const order = (k: number): number => Math.imul(k + 1, 2654435761) >>> 0;
+	return stands
+		.map((stand, k) => ({ stand, at: order(k) }))
+		.sort((a, b) => a.at - b.at)
+		.map(({ stand }) => stand);
 }
 /** The point lights that follow the view, the range of each in meters, and the light of one. */
 const POOL_COUNT = 32;
-const POOL_RANGE = 14;
-const POOL_LUMEN = 240;
+const POOL_RANGE = 12;
+const POOL_LUMEN = 45;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 /** The names of a model's parts that hold lit panes, such as a house's glass. */
@@ -3593,14 +3830,13 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 			windows.push(batch);
 		},
 		update(eye, lamps, hours) {
-			// The town's own switch: the crows roost at the same share, so dusk reads as one moment.
-			const lit = lamps >= ROOST_LAMPS;
+			const lit = lamps >= LAMPS_LIT;
 			headMaterial.set({ color: lit ? [...LAMP_GLOW] : [0, 0, 0] });
 			for (const batch of heads) batch.setActiveCount(lit ? batch.count : 0);
-			// The houses' windows go out at the hour, while the street lamps stay lit.
-			const windowsShown = windowsLit(lit, hours);
-			windowMaterial.set({ color: windowsShown ? [...LAMP_GLOW] : [0, 0, 0] });
-			for (const batch of windows) batch.setActiveCount(windowsShown ? batch.count : 0);
+			// Most of the houses' windows go out at the hour, while the street lamps stay lit.
+			const share = windowsLit(lit, hours);
+			windowMaterial.set({ color: share > 0 ? [...WINDOW_GLOW] : [0, 0, 0] });
+			for (const batch of windows) batch.setActiveCount(Math.round(batch.count * share));
 			if (!lit) {
 				for (const light of lights) light.setVisible(false);
 				return;
@@ -3788,9 +4024,29 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 		'asphalt',
 		{ crumble: 1, drift: 0.5, relief: 0.8 },
 	);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(footpathMesh())),
+			material: plainRoad,
+			receiveShadows: true,
+			castShadows: false,
+		}),
+		'asphalt',
+		{ crumble: 0.8, dust: 0, hue: 0.1, drift: 0.7, relief: 0.6, tile: 2 },
+	);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(townDirt())),
+			material: plainRoad,
+			receiveShadows: true,
+			castShadows: false,
+		}),
+		'soil',
+		{ crumble: 0.75, dust: 0, hue: 0.12, drift: 0.8, relief: 1.2, tile: 1.6 },
+	);
 	for (const [mesh, name, look] of [
 		[roads.kerbs, 'flags', { ...onGround, drift: 0.4, hue: 0.7 }],
-		[roads.verges, 'soil', { ...onGround, drift: 0.5, hue: 0.5 }],
+		[roads.verges, 'soil', { ...onGround, drift: 0.5, hue: 0.08 }],
 	] as const)
 		surfaces.later(
 			scene.createMesh({
@@ -3989,7 +4245,7 @@ async function settleLandmarks(
 	let failure: unknown;
 	/** Says which form stays code-built, and keeps the first error for the caller. */
 	const missed = (what: string, error: unknown): undefined => {
-		console.warn(`island: ${what}`, error);
+		console.error(`island: ${what}`, error);
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
@@ -4097,7 +4353,7 @@ async function settleLandmarks(
 			try {
 				standHouse(ctx, model, where, dressing);
 				if (model.parts.glass) {
-					const panes = standPart(ctx, model.parts.glass, where, night.windowMaterial);
+					const panes = standPart(ctx, model.parts.glass, shuffled(where), night.windowMaterial);
 					panes.setActiveCount(0);
 					night.window(panes);
 				}
@@ -4142,12 +4398,13 @@ async function settleLandmarks(
 		} catch (error) {
 			missed('a stone model could not stand, so its code-built stones stay', error);
 		}
+		const hull = boatHull(ctx);
 		const yachts: ModelStanding[] = props.yacht
-			? [{ model: props.yacht, options: { castShadows: false } }]
+			? [{ model: props.yacht, options: { castShadows: false, skins: { hull, cabin: hull } } }]
 			: [];
 		swap(kit.props.sailboats, yachts);
 		const skiffs: ModelStanding[] = props.skiff
-			? [{ model: props.skiff, options: { castShadows: false, tint: ['hull'] } }]
+			? [{ model: props.skiff, options: { castShadows: false, tint: ['hull'], skins: { hull } } }]
 			: [];
 		swap(kit.props.skiffs, skiffs);
 		// The parasol and its two loungers go in together, so a missing part keeps the kit whole.

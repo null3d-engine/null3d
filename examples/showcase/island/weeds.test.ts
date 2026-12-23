@@ -1,0 +1,96 @@
+// The growth at the foot of the town's walls comes from the house plan. It hugs the walls, leaves the
+// doors free and stands where the ground lets it.
+import { describe, expect, it } from 'bun:test';
+import { HOUSE_KINDS } from './kit';
+import { DOORS } from './objects';
+import { bankGrowth, insideHouses, pavingEdge, wallFoot } from './weeds';
+
+const lots = HOUSE_KINDS.map((_, kind) => ({ x: 0, y: 0, z: kind * 100, yaw: 0, kind }));
+const flat = () => 0;
+const open = () => true;
+
+describe('the foot of a wall', () => {
+	const { tufts, grit } = wallFoot(lots, flat, open);
+
+	it('grows tufts and gathers grit at every kind of house', () => {
+		lots.forEach((lot) => {
+			const near = ({ z }: { z: number }) => Math.abs(z - lot.z) < 50;
+			expect(tufts.filter(near).length).toBeGreaterThan(3);
+			expect(grit.filter(near).length).toBeGreaterThan(20);
+		});
+	});
+
+	it('stands outside every block of its house, within a hand of a wall', () => {
+		for (const spot of [...tufts, ...grit]) {
+			const kind = Math.round(spot.z / 100);
+			const z = spot.z - kind * 100;
+			const away = (HOUSE_KINDS[kind]?.blocks ?? []).map(([x0, z0, x1, z1]) =>
+				Math.hypot(Math.max(x0 - spot.x, 0, spot.x - x1), Math.max(z0 - z, 0, z - z1)),
+			);
+			const nearest = Math.min(...away);
+			expect(nearest).toBeGreaterThan(0.05);
+			expect(nearest).toBeLessThan(0.2);
+		}
+	});
+
+	it('leaves the ground before a door bare', () => {
+		for (const spot of [...tufts, ...grit]) {
+			const kind = Math.round(spot.z / 100);
+			const [across, forward] = DOORS[kind] ?? [0, 4];
+			expect(Math.hypot(spot.x - across, spot.z - kind * 100 - forward)).toBeGreaterThan(0.8);
+		}
+	});
+
+	it('stands nothing in the road or under a wall that ends above the ground', () => {
+		expect(wallFoot(lots, flat, () => false).grit).toEqual([]);
+		expect(wallFoot(lots, () => -3, open).tufts).toEqual([]);
+	});
+});
+
+describe('the banks between the houses', () => {
+	const circle = { x: 0, z: 0, radius: 30 };
+	const ground = { height: flat, free: (x: number) => x > -10 };
+	const { tufts, grit, stones, shrubs } = bankGrowth(circle, ground, (x) => (x > 20 ? 1 : 0));
+
+	it('grows grass, stones and shrubs on the free ground of the circle alone', () => {
+		for (const list of [tufts, grit, stones, shrubs]) expect(list.length).toBeGreaterThan(5);
+		for (const spot of [...tufts, ...grit, ...shrubs]) {
+			expect(Math.hypot(spot.x, spot.z)).toBeLessThanOrEqual(circle.radius);
+			expect(spot.x).toBeGreaterThan(-10);
+		}
+	});
+
+	it('leaves a footpath to its grit', () => {
+		expect([...tufts, ...shrubs].filter((spot) => spot.x > 20)).toEqual([]);
+		expect(grit.filter((spot) => spot.x > 20).length).toBeGreaterThan(5);
+	});
+});
+
+describe('the edge of the paving', () => {
+	const floor = { x: 5, z: -3, halfX: 12, halfZ: 8 };
+	const { tufts, grit } = pavingEdge(floor, { height: flat, free: (_, z) => z < 0 }, () => 0.04);
+	/** How far a spot lies out from the paving, and below zero how far in. */
+	const out = (spot: { x: number; z: number }) =>
+		Math.max(Math.abs(spot.x - floor.x) - floor.halfX, Math.abs(spot.z - floor.z) - floor.halfZ);
+
+	it('hangs grass over the edge and scatters grit a step inside it', () => {
+		for (const spot of tufts) expect(Math.abs(out(spot))).toBeLessThan(0.6);
+		for (const spot of grit) expect(out(spot)).toBeLessThanOrEqual(1e-6);
+		for (const spot of grit) expect(out(spot)).toBeGreaterThan(-0.9);
+	});
+
+	it('leaves an edge free where a wall or a road meets it', () => {
+		for (const spot of [...tufts, ...grit]) expect(spot.z).toBeLessThan(0.7);
+	});
+});
+
+describe('the houses that a place may lie in', () => {
+	it('holds each house by its own walls, turned as it stands', () => {
+		const inside = insideHouses([{ x: 50, y: 0, z: 20, yaw: Math.PI / 2, kind: 0 }], 0);
+		const [x0, z0, x1, z1] = HOUSE_KINDS[0]?.blocks[0] ?? [0, 0, 0, 0];
+		const [u, v] = [(x0 + x1) / 2, z1 - 0.1];
+		expect(inside(50 + v, 20 - u)).toBe(true);
+		expect(inside(50 + z1 + 0.1, 20 - u)).toBe(false);
+		expect(inside(50 + z0 - 40, 20)).toBe(false);
+	});
+});
