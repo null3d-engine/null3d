@@ -41,7 +41,7 @@ A showcase uses every technique in this table that suits its scene. "Partly" and
 | Cloud shadows on the land | No | Wide land and sea | [Sky](aaa-light.md#sky-night-and-weather) |
 | Screen-space and planar reflections | Yes | Water, wet stone and polished floors | [Reflections](aaa-light.md#reflections) |
 | Full material maps | Yes | Every surface near the camera | [Detail](aaa-surfaces.md#detail-tiling-and-blending) |
-| Terrain layers with normal and roughness | No: color only | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) |
+| Terrain layers with normal and roughness | [Yes](../docs/api/terrain.md#full-material-maps) | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) |
 | Anisotropic filtering | Yes, off until a texture asks | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) |
 | Close detail, and large color changes that hide repeats | Partly | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) |
 | Decals for stains, cracks and signs | Partly: a decal cannot change one property alone | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) |
@@ -74,18 +74,17 @@ This order joins the four guides' own lists. It weighs what a viewer sees in the
 | 1 | [Sun and moon bounce in the probe grid](aaa-light.md#sky-visibility-with-live-bounce) | Shade goes nearly black beside sunlit ground |
 | 2 | [Local exposure](aaa-image.md#tone-exposure-and-color) | A white sky or a black street, but never both right |
 | 3 | [Shadow edges that soften with distance](aaa-light.md#sun-and-lamp-shadows) | Every shadow is equally sharp, at the foot and at the top |
-| 4 | [Terrain layers with normal, roughness and occlusion](aaa-surfaces.md#detail-tiling-and-blending) | Flat ground that repeats |
-| 5 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land in one even light |
-| 6 | [Objects blended into the ground](aaa-worlds.md#terrain-and-contact-with-the-ground) | Rocks that look placed by hand |
-| 7 | [Moving cloth, ropes and bunting](aaa-worlds.md#cloth-ropes-and-breaking-things) | Stiff cloth beside moving trees |
-| 8 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Clean surfaces with no age |
-| 9 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks that catch the sun, and gray corners on pale walls |
-| 10 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun |
-| 11 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers |
-| 12 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out |
-| 13 | [Shore waves, wakes and floating boats](aaa-worlds.md#water) | Water that ignores the things in it |
-| 14 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky |
-| 15 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset |
+| 4 | [Cloud shadows on land and in fog](aaa-light.md#sky-night-and-weather) | Wide land in one even light |
+| 5 | [Objects blended into the ground](aaa-worlds.md#terrain-and-contact-with-the-ground) | Rocks that look placed by hand |
+| 6 | [Moving cloth, ropes and bunting](aaa-worlds.md#cloth-ropes-and-breaking-things) | Stiff cloth beside moving trees |
+| 7 | [Shared masks for moss, dirt, wear and wetness](aaa-surfaces.md#water-weather-and-wear) | Clean surfaces with no age |
+| 8 | [Micro-shadowing and color-aware occlusion](aaa-surfaces.md#shading-models) | Cracks that catch the sun, and gray corners on pale walls |
+| 9 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun |
+| 10 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers |
+| 11 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out |
+| 12 | [Shore waves, wakes and floating boats](aaa-worlds.md#water) | Water that ignores the things in it |
+| 13 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky |
+| 14 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset |
 
 ## What not to build
 

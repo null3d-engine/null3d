@@ -2043,7 +2043,7 @@
 		"source": "scripted",
 		"images": ["webgpu/demo-terrain.png"],
 		"steps": "examples page ?demo=terrain&still at 1280x720, wait about 3 s, capture.",
-		"alt": "A hilly valley at golden hour drawn by the terrain add-on, with snow on the far ridge.",
+		"alt": "A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.",
 		"caption": "The terrain demo.",
 		"files": [
 			"examples/terrain/",

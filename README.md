@@ -274,7 +274,7 @@ Add-on packages add more to the world:
 | [`@null3d/controls`](packages/controls) | Orbit, map, fly and first-person camera controls, and gizmos that move, turn and scale objects |
 | [`@null3d/geometry`](packages/geometry) | Shape generators: torus knots, polyhedra, lathes, extrusions and tubes |
 | [`@null3d/water`](packages/water) | Rivers and lakes with waves, ripples, caustics, foam and a view from under the surface |
-| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with a surface painted from several materials |
+| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with up to four layers of full material maps, hidden repeats, variation and wet ground |
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, and that sways in the wind |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
 | [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks |

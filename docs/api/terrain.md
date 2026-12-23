@@ -1,12 +1,12 @@
 ---
 id: api/terrain
 title: "Terrain (@null3d/terrain)"
-summary: "createTerrain: a height field drawn as a camera-centered quadtree of blocks, lit per pixel from baked normals, with a height-blended splat surface, and heightAt and normalAt for placing objects."
+summary: "createTerrain: a height field drawn as a camera-centered quadtree of blocks, lit per pixel from baked normals, with a height-blended splat surface, full material maps for each layer, wide variation and wet ground, and heightAt and normalAt for placing objects."
 ---
 
 # Terrain (@null3d/terrain)
 
-![A hilly valley at golden hour drawn by the terrain add-on, with snow on the far ridge.](../images/api/terrain/terrain-demo.webp)
+![A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.](../images/api/terrain/terrain-demo.webp)
 
 The terrain demo.
 
@@ -94,13 +94,19 @@ Each block is one mesh whose vertices carry the heights. The height field never 
 
 Every pixel lights from a normal map that `createTerrain` bakes from the height field's slopes. A far block covers ground in cells larger than the height samples, so its own vertices cannot show the small hills. The normal map keeps that relief at every distance. Set `bakedNormals: false` to light from the mesh's own normals instead.
 
-A map laid from above stretches into streaks on a steep face, so `steepFaces`, off by default, maps the third layer, the rock, from the sides there, for two more samples of that map.
+A map laid from above stretches into streaks on a steep face, so `steepFaces`, off by default, maps the third layer, the rock, from the sides there, for two more samples of that map. With [full material maps](#full-material-maps) it maps every layer from the sides, and only the pixels of steep faces pay for it.
 
 Each block morphs toward its parent block's surface as the camera pulls away. A block hands over to its parent at the distance where the parent's own cell would no longer show the allowed error. `morph: false` switches each block at once instead.
 
 The quadtree is the ground's levels of detail, so each block mesh takes `levels: false`, and the engine plans no levels of its own for it.
 
 A skirt hangs from the edge of each block to close the seam between blocks of different detail. On a very steep seam a thin sliver of skirt can still show.
+
+The ground draws its upper side only. A camera under it looks through it, though the skirts still show from there, and a ray cast up from below does not hit it.
+
+The hills cast their shadows on the land behind them, but ground that faces the sun casts none on what lies under it. Sunlight therefore reaches the floor of a cellar, a tunnel or a cave below the terrain. Close such a space with a mesh of its own, such as a closed box for the ceiling just under the ground. Set `castShadows: true` on that mesh, since a mesh casts no shadow by default.
+
+A bank or a ditch that is narrow beside the spacing of the height samples can show dark triangles in a low sun. Raise `resolution` until a few samples cross the narrow part.
 
 <details>
 <summary>Technical details: the morph and the skirt</summary>
@@ -113,13 +119,105 @@ The selection does not restrict neighbors, so two blocks that meet can differ by
 
 ## Layers and the splat map
 
-The ground's material blends up to four layers. Each layer is a tiled color map with its own repeat distance and roughness. A splat map, one channel per layer, gives the weight of each layer at each point. The package's [terrain.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain.wgsl) shades it.
+The ground's material blends up to four layers. Without `maps`, each layer is a tiled color map with its own repeat distance and roughness. A splat map, one channel per layer, gives the weight of each layer at each point. The package's [terrain.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain.wgsl) shades it.
 
 A layer also carries a height at each texel. Its map's brightness gives that height by default, or its alpha channel where `heightFrom` says `'alpha'`. The four maps that `terrainTextures` makes keep a height in their alpha channel, so give their layers `heightFrom: 'alpha'`. At a boundary between two layers, the heights push one through the other.
 
 Rock then shows through the grass in ragged patches rather than in a smooth cross-fade. `contrast` sets how strongly a layer's height scales its weight, from 0 to 1. The default is 1, and 0 blends by the splat map's weights alone.
 
 The default splat map, which [splat.ts](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/splat.ts) makes, comes from the ground itself. Grass takes the low, gentle ground, soil the higher dry ground, rock the steep slopes, and snow the ground above. Give `splat`, a function of x and z that writes the four layer weights into `out`, to set the weights yourself. `terrainTextures` makes the four layer maps in code, or give any `Texture` from `textures.fromData` or `assets`.
+
+## Full material maps
+
+A color map alone lights the ground as if it were flat between the height samples. Give `maps`, and each layer also brings a normal, a roughness and an occlusion. Stones then catch a low sun, and hollows stay dark. `terrainMaps` makes the maps in code or packs your own:
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+import { createTerrain, terrainMaps } from '@null3d/terrain';
+
+const ground = (x: number, z: number) => 12 * Math.sin(x * 0.02) * Math.cos(z * 0.02);
+
+export default defineSketch(async (ctx) => {
+  const { scene, textures } = ctx;
+  const camera = scene.createPerspectiveCamera({ position: [0, 14, 60], target: [0, 0, 0] });
+  scene.setActiveCamera(camera);
+  scene.createDirectionalLight({ direction: [-0.8, -0.5, -0.3], intensity: 3 });
+
+  const maps = terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'sand'] });
+  const terrain = createTerrain(ctx, {
+    size: 600,
+    height: ground,
+    camera,
+    maps,
+    layers: [
+      { tile: 4 },
+      { tile: 4 },
+      { tile: 10, farTile: 80, porosity: 0.6 },
+      { tile: 4, variation: 0.5 },
+    ],
+    steepFaces: true,
+    variation: true,
+    wetness: { height: -6, band: 1.5 },
+  });
+
+  const eye = [0, 14, 60];
+  terrain.update(eye);
+  await terrain.ready;
+  return {
+    onUpdate() {
+      camera.getWorldPosition(eye);
+      terrain.update(eye);
+    },
+  };
+});
+```
+
+The layers keep the splat map's order. With `maps` a layer needs no `map` of its own, and its height always comes from the packed maps. The heights blend the normals, the roughness and the occlusion with the same weights as the color. The normals tilt the ground along its own surface, so they stay right on a cliff that maps from the sides.
+
+A layer in `terrainMaps` is a name or a set of maps:
+
+- `'grass'`, `'soil'`, `'rock'`, `'snow'` and `'sand'` are made in code from the seed.
+- Maps of your own take `color`, and optionally `height`, `normal` and `occlusionRoughness`. Each is an `ImageBitmap`, or RGBA bytes of `size` × `size` texels. The color's alpha holds the height unless `height` gives one, and `occlusionRoughness` holds occlusion in red and roughness in green, as glTF packs them.
+- Load images with `assets.loadImageBitmap`, and pass `colorSpace: 'linear'` for every map but the color. It puts an image's top row last, which is the order that normal maps from glTF and OpenGL tools need: their green points to the image's top.
+- A plain `createImageBitmap` multiplies the color by the alpha, so an image with its height in alpha draws black in its hollows. Pass it `premultiplyAlpha: 'none'`, or use `assets.loadImageBitmap`, which keeps the color.
+- Bytes start with the row at v = 0, and the green of a normal then points toward the later rows. Texels in glTF's own order start with the top row, so turn the rows over first.
+- Where a layer has no normal or occlusion, `terrainMaps` makes them from its height, and `relief` sets how steep they are.
+
+All the maps of one call share one `size`. The textures belong to you: destroy `maps.color` and `maps.surface` after the terrain.
+
+These layer fields need `maps`:
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `normalStrength` | 1 | Scales the layer's relief, from 0 to 2 |
+| `hideRepeat` | `true` | Reads the maps from shifted places, patch by patch, so the eye finds no grid |
+| `farTile` | None | A wider tile, in meters, that takes over where the detail of `tile` has shrunk out of sight |
+| `variation` | 1 | How much the ground's `variation` changes the layer |
+| `porosity` | 1 | How much water darkens the layer |
+
+`farTile` keeps relief on distant slopes. It is from 1.25 to 31 times `tile`, and the ground rounds it to a quarter of `tile`. It suits rock and snow, whose detail looks alike at any size. Gravel at a wide tile would turn into boulders.
+
+The splat map's weights need not add up to 1. The ground takes each as a share of their sum, so a tenth of every weight draws the same picture.
+
+### Variation
+
+`variation: true` lays wide patches of another tint, brightness and roughness over the ground, so a hill does not read as one flat color. Pass an object to set the patches' `scale` in meters, their `tint`, and how far the `brightness` and the `roughness` move. The mean color of the ground stays the same.
+
+### Wet ground
+
+`wetness` soaks the ground near water. Wet ground turns darker and smoother and keeps its hue, and its relief flattens under the film of water. Give `height`, the water's level, and `band`, the meters over which the ground dries above it. Or give `at`, a function of x and z from 0 to 1, for a stream bed or the splash of a waterfall. With both, the wetter one counts. The terrain calls `at` once for each height sample when it is made, so it costs nothing in a frame.
+
+Low texels get wet first, so the edge of the wet ground follows the stones. The add-on draws no water itself; [`@null3d/water`](water.md) does.
+
+<details>
+<summary>Technical details: how the maps are packed and read</summary>
+
+A material takes at most six textures. The maps therefore sit in two texture arrays with one array layer for each ground layer. One holds color and height, and the other holds the normal's x and y, the roughness and the occlusion. A layer costs two reads however many maps it brings. The splat map, the baked normals with the wetness, and a small noise texture take three more slots.
+
+A pixel skips each layer that has no weight there, and each side of a face that it does not show. The shifted reads take a second pair of samples only where two patches meet, and stop where a repeat covers fewer than four pixels. Only the pixels between `tile` and `farTile` read both. The package's [terrain-maps.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain-maps.wgsl) is the shader.
+
+</details>
 
 ## Placing things on the ground
 
@@ -138,6 +236,10 @@ A higher camera or a wider field of view draws fewer and coarser blocks, and the
 The quadtree selection and the block build run in the add-on's own WebAssembly module. The task is [terrain-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain-task.ts), and the crate is [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-terrain/src/lib.rs). The module runs on the engine's job workers, so `update` only asks for the work. A crossing can need tens of new blocks. The ground draws its last complete selection until the new one is built, and `terrain.building` is true meanwhile. `blocksPerUpdate` caps each task's blocks, at 16 by default.
 
 The ground keeps at most `maxBlocks` block meshes, 512 by default, and reuses them as the view moves. Lower it to cap the ground's memory; it takes 16 or more.
+
+Full material maps cost GPU time for each pixel of ground, and memory. A terrain without `maps` draws with a smaller shader and never loads the larger one. Four layers at the default 512 texels hold about 11 MB with their mipmaps, and take a fraction of a second to make in the setup.
+
+At 1600 × 900 on an Apple M5 Max, they added 0.15 to 0.8 ms of GPU time to each frame at High, and 0.15 to 0.6 ms at Low, by the GPU path and the view. Low and Medium read the maps fewer times. On Low, only the main layer at each place hides its repeat, and the maps look a little softer at a distance.
 
 <details>
 <summary>Technical details: how blocks build on the job workers</summary>
@@ -164,7 +266,7 @@ A sketch that never imports `@null3d/terrain` ships no terrain code and starts n
 - [Materials](materials.md): the standard material and custom surfaces.
 - [Particles](particles.md): the other add-on of the same kind.
 - [The three.js mapping](../porting/threejs-mapping.md): terrain beside three.js's ways of making ground.
-- [Terrain](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a 1.2 km valley with grass, soil, rock and snow blended by height and slope.
+- [Terrain](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a mountain lake in a 1.2 km valley, with full material maps, variation and a wet shore.
 - [Used in a large scene](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the Island showcase sets `steepFaces` and passes its own `splat` function.
 
 ## API reference
