@@ -25,10 +25,12 @@ from mathutils import Vector
 # The shared module loads from beside this script, and leaves no bytecode cache in the repository.
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Builder, arguments, card, export, level_error, material, spread_edges  # noqa: E402
+from common import Builder, arguments, card, export, level_error, material, rounded, spread_edges  # noqa: E402
 
 SCAN = 'island_tree_01'
 SEED = 7411
+# How much lighter an old olive's dry bark is than the scan's.
+BARK_LIGHT = 2.1
 # The triangles of the trunk and of the limbs at each level.
 TRUNK = (15000, 4500, 900)
 LIMBS = (12000, 5300)
@@ -40,6 +42,10 @@ CARDS = ((1.0, 1.0), (0.42, 1.45), (0.16, 2.3))
 LEAF_ERRORS = (0.03, 0.09)
 # The atlas's side, in texels. It holds four sprays.
 ATLAS = 2048
+# The largest side of each map that the eye reads less than the leaves' own shapes, in texels, by a
+# part of the image's name: the sprays' normals, the twigs' maps and the trunk's roughness.
+SIDES = {'leaves-normal': 1024, '_branches_nor': 512, '_branches_diff': 512, '_arm': 512,
+         '_rough': 512}
 
 
 def positions(mesh):
@@ -204,6 +210,19 @@ def olive(pixels):
     return out
 
 
+def weathered(image):
+    """Turns the scan's dark, damp bark into the dry gray bark of an old olive, in linear light."""
+    pixels = np.empty(image.size[0] * image.size[1] * 4, np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(-1, 4)
+    linear = np.where(pixels[:, :3] <= 0.04045, pixels[:, :3] / 12.92, ((pixels[:, :3] + 0.055) / 1.055) ** 2.4)
+    light = linear @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    dry = np.clip((0.6 * linear + 0.4 * light[:, None]) * BARK_LIGHT, 0, 0.8)
+    pixels[:, :3] = np.where(dry <= 0.0031308, dry * 12.92, 1.055 * np.maximum(dry, 1e-6) ** (1 / 2.4) - 0.055)
+    image.pixels.foreach_set(pixels.ravel())
+    image.pack()
+
+
 def atlas_image(name, pixels, data):
     made = bpy.data.images.new(name, ATLAS, ATLAS, alpha=True)
     made.colorspace_settings.name = 'Non-Color' if data else 'sRGB'
@@ -253,6 +272,19 @@ def leaves(places, share, grow, mat, name, top, reach, seed):
     return b.build(name, mat)
 
 
+def fitted(objects):
+    """Brings the materials' images down to their largest sides."""
+    images = {node.image for o in objects for m in o.data.materials if m
+              for node in m.node_tree.nodes if node.type == 'TEX_IMAGE' and node.image}
+    for image in images:
+        side = next((s for part, s in SIDES.items() if part in image.name), image.size[0])
+        if not image.has_data:
+            image.pixels[0]
+        if image.size[0] > side:
+            image.scale(side, side)
+            image.pack()
+
+
 def main():
     out, _ = arguments('island-shade-tree.py')
     raw = os.path.abspath(sys.argv[sys.argv.index('--raw') + 1])
@@ -262,6 +294,9 @@ def main():
     tree.data.transform(tree.matrix_world)
     tree.parent = None
     tree.matrix_world.identity()
+    for node in tree.data.materials[slot_of(tree, SCAN)].node_tree.nodes:
+        if node.type == 'TEX_IMAGE' and 'diff' in node.image.name:
+            weathered(node.image)
     trunk_slot, leaf_slot, twig_slot = slot_of(tree, SCAN), slot_of(tree, '_leaves'), slot_of(tree, '_branches')
     co = positions(tree.data)
     top, reach = float(co[:, 2].max()), float(np.hypot(co[:, 0], co[:, 1]).max())
@@ -300,6 +335,8 @@ def main():
         everything.append(leaves(places, share, grow, leaf_mat, name, top, reach, SEED + k))
     bpy.data.objects.remove(tree)
     print(f'SHADE-TREE cards: {len(places)}, height {top:.2f}, reach {reach:.2f}')
+    rounded(everything)
+    fitted(everything)
     export(os.path.join(out, 'shade-tree.glb'), everything, {'shade-tree-leaves'}, levels)
 
 

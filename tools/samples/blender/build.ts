@@ -5,13 +5,15 @@
 // 2. The asset tool optimizes each one, as a project's build would: quantized meshes compressed
 //    with meshopt, and KTX2 textures.
 // 3. Each optimized model takes its KTX2 textures into its own binary chunk, so one file holds the
-//    whole model. A page then loads it by its address alone, and a build copies one file.
+//    whole model. A page then loads it by its address alone, and a build copies one file. A scene that
+//    asks for lean normals gets its normal maps encoded again, shaped for the file's compression.
 //
 // BLENDER names Blender's executable, which defaults to the one on the path.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { run as optimize } from '../../../packages/cli/src/assets/optimize.js';
+import { leanNormal } from '../surfaces/layers';
 
 /** The threads that Blender runs with in every build. */
 const BLENDER_THREADS = 4;
@@ -20,6 +22,8 @@ const BIN_CHUNK = 0x004e4942;
 
 interface Gltf {
 	images?: { uri?: string; bufferView?: number; mimeType?: string }[];
+	textures?: { source?: number; extensions?: { KHR_texture_basisu?: { source: number } } }[];
+	materials?: { normalTexture?: { index: number } }[];
 	bufferViews?: { buffer: number; byteOffset?: number; byteLength: number }[];
 	buffers?: { byteLength: number; uri?: string }[];
 	nodes?: { name?: string; mesh?: number; extensions?: { MSFT_lod?: { ids: number[] } } }[];
@@ -64,14 +68,33 @@ function writeGlb(json: Gltf, bin: Uint8Array): Uint8Array {
 	return out;
 }
 
-/** Moves each image that the model names by address into its binary chunk, after its other data. */
-function pack(file: string): Uint8Array {
+/** The images that the model's materials read as normal maps, by their place in the file's list. */
+function normalImages(json: Gltf): ReadonlySet<number> {
+	const found = new Set<number>();
+	for (const { normalTexture } of json.materials ?? []) {
+		const texture = normalTexture && json.textures?.[normalTexture.index];
+		const image = texture?.extensions?.KHR_texture_basisu?.source ?? texture?.source;
+		if (image !== undefined) found.add(image);
+	}
+	return found;
+}
+
+/**
+ * Moves each image that the model names by address into its binary chunk, after its other data.
+ * `encode` may write a normal map anew on the way.
+ */
+async function pack(
+	file: string,
+	encode?: (ktx2: Uint8Array) => Promise<Uint8Array>,
+): Promise<Uint8Array> {
 	const { json, bin } = readGlb(readFileSync(file));
+	const normals = normalImages(json);
 	const parts = [bin];
 	let length = bin.length;
-	for (const image of json.images ?? []) {
+	for (const [place, image] of (json.images ?? []).entries()) {
 		if (image.uri === undefined) continue;
-		const bytes = readFileSync(join(dirname(file), decodeURIComponent(image.uri)));
+		const found = readFileSync(join(dirname(file), decodeURIComponent(image.uri)));
+		const bytes = encode && normals.has(place) ? await encode(found) : found;
 		const gap = (4 - (length % 4)) % 4;
 		parts.push(new Uint8Array(gap), bytes);
 		length += gap;
@@ -189,6 +212,8 @@ export interface SceneModels {
 	readonly leaves?: readonly string[];
 	/** Node name prefixes whose meshes keep float positions, so their node origins stay put. */
 	readonly floatPositions?: readonly string[];
+	/** True to encode the normal maps again with `leanNormal`, about half the size of the tool's. */
+	readonly leanNormals?: boolean;
 	/**
 	 * Options that the script gets when the command line does not give them, such as the folder of
 	 * a scene's inputs.
@@ -232,6 +257,7 @@ export async function buildScene(
 		swaying,
 		leaves = [],
 		floatPositions = [],
+		leanNormals = false,
 		options = {},
 		cards,
 	}: SceneModels,
@@ -287,7 +313,10 @@ export async function buildScene(
 				...(leaves.includes(model) ? ['--lod'] : []),
 			]);
 			if (code !== 0) throw new Error(`The asset tool failed on ${model}.glb`);
-			const packed = pack(join(optimized, `${model}.glb`));
+			const packed = await pack(
+				join(optimized, `${model}.glb`),
+				leanNormals ? leanNormal : undefined,
+			);
 			const mismatched = levelMismatches(packed);
 			if (mismatched.length > 0)
 				throw new Error(

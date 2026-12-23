@@ -813,6 +813,27 @@ def level_error(level, full, share=0.95, floor=-math.inf, limit=math.inf, count=
 # ---------------------------------------------------------------------------------------------
 
 
+def rounded(objects, uv_step=1 / 1024, fine_step=1 / 256):
+    """Rounds each mesh's texture coordinates, sway and vertex colors to even steps.
+
+    A set of coordinates that leaves the range from 0 to 1 is stored as whole floats. Its last bytes
+    are then noise that no compressor can pack, and even steps turn them into zeros. The steps are
+    far finer than a texel or a tone that anyone can see.
+    """
+    for mesh in {o.data for o in objects if o.type == 'MESH'}:
+        for k, layer in enumerate(mesh.uv_layers):
+            step = uv_step if k == 0 else fine_step
+            uv = np.empty(len(layer.data) * 2, np.float32)
+            layer.data.foreach_get('uv', uv)
+            layer.data.foreach_set('uv', np.round(uv / step) * step)
+        for attr in mesh.color_attributes:
+            if attr.data_type != 'FLOAT_COLOR':
+                continue
+            color = np.empty(len(attr.data) * 4, np.float32)
+            attr.data.foreach_get('color', color)
+            attr.data.foreach_set('color', np.round(color / fine_step) * fine_step)
+
+
 def export(path, objects, masked, levels=(), one_sided=(), animations=False):
     """Writes the objects as one binary glTF file, then marks the cutout materials masked.
 

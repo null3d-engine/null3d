@@ -899,17 +899,85 @@ def church(model, detail):
     # The steps down to the square, in a widening flight.
     if mid:
         steps = 7 if fine else 4
+        rng = np.random.default_rng(83)
         for k in range(steps):
             inset = k * 0.16
             [x0, x1, z0, z1] = [-11.6 + inset, 11.6 - inset, 12.0 + k * 0.44, 12.46 + k * 0.44]
             top = 1.05 - k * (1.05 / steps) + 0.14
             if fine:
-                # Each step's nose is worn round, and stands out a little over its riser.
-                stone.band(x0, z0, x1, z1, [(-0.025, top - 0.2), (-0.025, top - 0.055), (0, top - 0.045),
-                                            (0.004, top - 0.022), (-0.012, top - 0.004), (-0.04, top)], PALE, 1.2)
-                stone.face([(x0, top, z1 - 0.04), (x1, top, z1 - 0.04), (x1, top, z0), (x0, top, z0)], PALE, 1.2, (0, 1, 0))
+                worn_step(stone, x0, x1, z0, z1, top, 1.05 / steps, rng)
             else:
                 stone.box(x0, -0.8, z0, x1, top, z1, PALE, 1.2)
+
+
+def worn_step(stone, x0, x1, z0, z1, top, rise, rng):
+    """
+    One old stone step, laid in long blocks with open joints. Feet have worn a hollow in its middle
+    and rounded its nose, which stands out a little over the riser. Dirt gathers at the foot of the
+    riser, in the corner at the tread's back and toward the flight's ends, where nobody walks.
+    """
+    dirt = np.array((0.5, 0.45, 0.36))
+    pale = np.array(PALE)
+    # The profile, from the riser's foot over the nose to the tread's back: the distance out from the
+    # step's face, the height, how far the wear moves the point, and how dirty it is.
+    deep = z1 - z0
+    profile = [
+        (-0.025, -rise - 0.03, 0.0, 0.85), (-0.025, -rise + 0.045, 0.0, 0.3), (-0.025, -0.055, 0.5, 0.2),
+        (0.0, -0.045, 0.8, 0.0), (0.004, -0.022, 1.0, -0.05), (-0.012, -0.004, 1.0, -0.12), (-0.045, 0.0, 1.0, -0.1),
+        (-0.2, 0.0, 0.8, 0.0), (0.09 - deep, 0.0, 0.25, 0.25), (-deep, 0.0, 0.1, 0.85),
+    ]
+    # The dark bed that shows in the joints.
+    stone.box(x0 + 0.01, -0.8, z0, x1 - 0.01, top - 0.05, z1 - 0.07, tuple(dirt * 0.6), 1.2)
+    at = x0
+    while at < x1 - 0.01:
+        end = min(x1, at + (rng.uniform(0.5, 1.4) if at == x0 else rng.uniform(1.1, 2.3)))
+        if x1 - end < 0.7:
+            end = x1
+        tone, tilt, lift, slide = rng.uniform(0.78, 1.06), rng.uniform(-0.007, 0.007), rng.uniform(-0.011, 0.007), rng.uniform(-0.016, 0.01)
+        gap = 0.004
+        columns = max(4, int((end - at) / 0.24))
+        points, colors = [], []
+        for i in range(columns + 1):
+            t = i / columns
+            x = at + gap + (end - at - 2 * gap) * t
+            # Most people climb the middle, and some keep to a line on each side of it.
+            wear = 0.026 * math.exp(-(x / 2.4) ** 2) + 0.01 * math.exp(-((abs(x) - 5.2) / 1.3) ** 2)
+            bite = max(0.0, math.sin(x * 5.3 + z0 * 11) + math.sin(x * 13.1 + z0 * 5) - 1.35)
+            chip = 0.006 * math.sin(x * 9.1 + z0 * 3) + 0.006 * math.sin(x * 23.7 + z0 * 7) + 0.045 * bite
+            # A block's corners break off first.
+            corner = 0.024 * max(0.0, 1 - min(t, 1 - t) * (end - at) / 0.16)
+            lonely = min(1.0, max(0.0, (abs(x) - 7.0) / 4.5))
+            row, paint = [], []
+            for out, y, share, dirty in profile:
+                nose = 1.0 if -0.05 < out else 0.0
+                y += top + lift + tilt * (t - 0.5) * 2 - share * (wear + nose * corner)
+                z = z1 + out + slide * (1.0 if out > -0.3 else 0.0) - nose * (chip * share + corner + wear * 0.5)
+                row.append((x, y, z))
+                mix = min(1.0, max(0.0, dirty * (1 - 9 * wear) + 0.3 * lonely + 0.05 * math.sin(x * 3.3 + y * 40)))
+                paint.append(tuple((pale * (1 - mix) + dirt * mix) * tone * (1 + 1.6 * wear)))
+            points.append(row)
+            colors.append(paint)
+        def normal(i, j):
+            across = _sub(points[min(i + 1, columns)][j], points[max(i - 1, 0)][j])
+            up = _sub(points[i][min(j + 1, len(profile) - 1)], points[i][max(j - 1, 0)])
+            return _unit(_cross(across, up))
+        ids = []
+        for i in range(columns + 1):
+            along = 0.0
+            line = []
+            for j in range(len(profile)):
+                if j:
+                    along += math.dist(points[i][j], points[i][j - 1])
+                line.append(stone.vertex(points[i][j], (points[i][j][0] / 1.2, along / 1.2), colors[i][j], normal(i, j)))
+            ids.append(line)
+        for i in range(columns):
+            for j in range(len(profile) - 1):
+                stone.builder.face(ids[i][j], ids[i + 1][j], ids[i + 1][j + 1], ids[i][j + 1])
+        # The flight's open ends.
+        for i, x, side in ((0, x0, -1), (columns, x1, 1)):
+            if abs(points[i][0][0] - x) < 0.02:
+                stone.face([*points[i], (points[i][0][0], top - rise - 0.03, z0)], tuple(pale * 0.85), 1.2, (side, 0, 0))
+        at = end
 
 
 def keep(model, detail):

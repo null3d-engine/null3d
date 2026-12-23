@@ -9,4 +9,5 @@ await buildScene({
 	script: 'island-shade-tree.py',
 	models: ['shade-tree'],
 	swaying: ['shade-tree'],
+	leanNormals: true,
 });
