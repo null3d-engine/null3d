@@ -117,11 +117,9 @@ const TWO_DRAW_BUFFERS = [COLOR_ATTACHMENT0, COLOR_ATTACHMENT1];
 const NO_DRAW_BUFFERS = [0];
 const DISCARD_BOTH = [COLOR_ATTACHMENT0, DEPTH_ATTACHMENT];
 /**
- * The least time between two compiles from the queue of a context without background compiles,
- * in ms: a frame at 60 fps, so a frame can draw between two compiles.
+ * The time in ms after which one step of the queue of a context without background compiles
+ * starts no further compile.
  */
-const QUEUED_COMPILE_GAP_MS = 16;
-/** The time in ms after which one step of that queue starts no further compile. */
 const QUEUED_COMPILE_BUDGET_MS = 4;
 /**
  * The same while frames are held, as during a warm-up or a held frame: the compiles then run back
@@ -129,8 +127,8 @@ const QUEUED_COMPILE_BUDGET_MS = 4;
  */
 const HELD_COMPILE_BUDGET_MS = 100;
 /**
- * How long in ms after the queue's last step no frame may have drawn before the frames count as
- * held. It is longer than the time from a step to the draw of the frame that follows it.
+ * How long in ms after the queue's last step and the last replay the frames count as held. It is
+ * longer than the time from a step to the replay of the frame that follows it.
  */
 const HELD_AFTER_MS = 100;
 /** The color that a cleared texture's layer takes: black, fully transparent. */
@@ -590,6 +588,8 @@ export class WebGL2Backend {
 	private readonly wanted: Program[] = [];
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
 	private queuedAt = -Infinity;
+	/** When the last list replayed, from `performance.now()`. */
+	private replayedAt = -Infinity;
 	/** True once a frame drew since the queue's last step. */
 	private drewSinceStep = false;
 	/** True once a list has replayed with its draws. */
@@ -931,9 +931,10 @@ export class WebGL2Backend {
 
 	/**
 	 * Starts to build the program of each pipeline that the list in `words[start, end)` creates
-	 * after other commands, in the background where the context can, and otherwise in the queue. The
-	 * frame then waits for them, as for the programs of the pipelines at the list's front, and for
-	 * the shaders that they still wait for, rather than skip their draws.
+	 * after other commands. Where the context compiles in the background, the frame then waits for
+	 * them, as for the programs of the pipelines at the list's front. Otherwise they wait in the
+	 * queue, and a draw while the frames wait compiles its program at once. The frame waits for the
+	 * shaders that they still need, rather than skip their draws.
 	 */
 	private compileAhead(words: Uint32Array, start: number, end: number): void {
 		for (let i = start; i < end; ) {
@@ -948,7 +949,8 @@ export class WebGL2Backend {
 						// A joined shader's program compiles when its pipeline comes.
 					} else if (this.templateReady(template, permutation)) {
 						const drawn = this.drawnPermutation(template, permutation, words[i + 8] as number);
-						this.programOf(template, drawn, true, false, permutation);
+						const mask = (words[i + 4] as number) === G.FORMAT_R8_UNORM;
+						this.programOf(template, drawn, true, mask, permutation);
 					} else this.awaited.set(`${template} ${permutation}`, [template, permutation]);
 				} catch {
 					// The pipeline's own command meets the error.
@@ -990,7 +992,7 @@ export class WebGL2Backend {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
 		if (this.parked.size > 0) this.unpark();
 		if (this.awaited.size > 0) this.checkAwaited();
-		if (this.wanted.length > 0 || this.queued.length > 0) this.compileQueued();
+		if ((this.wanted.length > 0 || this.queued.length > 0) && this.held()) this.compileQueued(true);
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
 			const program = compiling[k] as Program;
@@ -1030,24 +1032,37 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Compiles programs of the queue, once at least a frame's time has passed since the last ones
-	 * finished, and waits for each: the first, and more while their time stays within a small share
-	 * of a frame. Without background compiles, the context compiles each program in the foreground,
-	 * so a frame that meets many new programs at once would wait for all of them. In small steps, a
-	 * slow compile holds at most one frame, and the frames draw on between them. While no frame
-	 * has drawn for a while since the last step, as during a warm-up or a held frame, a step waits
-	 * for no frame's time and compiles for longer, so the compiles run back to back. Until a frame has drawn, a
-	 * step compiles only the programs that a prepared frame draws with, so the first frame waits
-	 * for no other, and while the frames are held, those start together.
+	 * Takes one step of the queue before a frame: once a frame has replayed since the last step, or
+	 * while the frames are held. The frame loop calls it once before each frame, and `building`
+	 * takes held steps alone, so a slow compile holds at most one frame.
 	 */
-	private compileQueued(): void {
-		const start = performance.now();
-		const held = !this.drewSinceStep && start - this.queuedAt >= HELD_AFTER_MS;
-		if (!held && start - this.queuedAt < QUEUED_COMPILE_GAP_MS) return;
+	compileStep(): void {
+		if (this.wanted.length === 0 && this.queued.length === 0) return;
+		const held = this.held();
+		if (held || this.drewSinceStep) this.compileQueued(held);
+	}
+
+	/** True while no step of the queue ran and no list replayed for a while, as in a hold. */
+	private held(): boolean {
+		return performance.now() - Math.max(this.queuedAt, this.replayedAt) >= HELD_AFTER_MS;
+	}
+
+	/**
+	 * Compiles programs of the queue and waits for each: the first, and more while their time stays
+	 * within a small share of a frame. Without background compiles, the context compiles each
+	 * program in the foreground, so a frame that meets many new programs at once would wait for all
+	 * of them. One step before each frame lets the frames draw on between the compiles. While the
+	 * frames are held, as during a warm-up or a held frame, a step compiles for longer, so the
+	 * compiles run back to back. Until a frame has drawn, a step compiles only the programs that a
+	 * prepared frame draws with, so the first frame waits for no other, and while the frames are
+	 * held, those start together.
+	 */
+	private compileQueued(held: boolean): void {
 		if (held && this.wanted.length > 0) {
 			this.compileWanted();
 			return;
 		}
+		const start = performance.now();
 		const budget = held ? HELD_COMPILE_BUDGET_MS : QUEUED_COMPILE_BUDGET_MS;
 		let compiled = false;
 		do {
@@ -1202,7 +1217,8 @@ export class WebGL2Backend {
 	 * of the sketch's last start built (`gpu/early-builds.ts`). Each compile starts once its shader
 	 * is there, and a pipeline of the same template and permutation takes the program. No frame
 	 * waits for a program that no pipeline takes. A joined shader's program compiles when its
-	 * pipeline comes, as its failure sends the effects back to a pass each.
+	 * pipeline comes, as its failure sends the effects back to a pass each. Without background
+	 * compiles, a program of the scene's objects waits for its pipeline and the queue.
 	 */
 	buildEarly(list: Uint32Array): void {
 		this.early?.stop();
@@ -1215,6 +1231,9 @@ export class WebGL2Backend {
 			const key = `${template} ${drawn}`;
 			if (this.programs.has(key)) return null;
 			const glsl = this.need(this.templates, template, 'render pipeline template');
+			// Without background compiles, a program of the scene's objects waits in the queue, as
+			// on a first visit: here its compile would hold the first frame.
+			if (!this.parallel && glsl.objects === true) return null;
 			const program = createProgram(this.gl, glsl, drawn, false, true, permutation);
 			program.early = true;
 			this.programs.set(key, program);
@@ -1457,6 +1476,7 @@ export class WebGL2Backend {
 		this.refusedTarget = '';
 		this.flushReads();
 		this.replayed = true;
+		this.replayedAt = performance.now();
 		if (draws) {
 			this.drawn = true;
 			this.drewSinceStep = true;

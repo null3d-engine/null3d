@@ -356,6 +356,8 @@ A scene that streams its content, such as a splat scan, can draw once the parts 
 
 A model that appears after the first frame draws once its pipelines are built, on both GPU paths. Without `KHR_parallel_shader_compile`, as in Chrome on some Android phones, the WebGL2 programs compile one at a time between frames, and the programs that a frame draws with go first. Each compile can hold a frame for most of a second on such a phone, and an object whose program waits draws nothing until its turn. To show a later group of models whole, load it in a later residency group, create its objects hidden, and wait for `scene.warmUp()` and `engine.resident(group)` together, as [A later loading stage](loading-screens.md#a-later-loading-stage) shows. The wait works in a production build too, where the shader files of a new material load on first use.
 
+On such a phone, a `scene.warmUp()` after the first frame waits for every program in the queue, not only for the ones that its objects need. The queue also holds the programs of hidden objects that the scene created before, and they compile first. On Creek on a Pixel 9, the queue held about 100 seconds of compiles after the first frame. So start a warm-up for a later area well before the player gets there, or create fewer hidden objects up front.
+
 The same holds for work that the first view does not need. Light maps that a scene can draw without, such as a sky's environment, need not be awaited: hand them over when they land. Make a map that only one mode of the page uses, such as a studio's room light, when that mode is first picked.
 
 ## The preset check

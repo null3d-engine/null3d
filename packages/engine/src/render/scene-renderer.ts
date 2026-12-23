@@ -43,6 +43,11 @@ interface SceneBackend {
 	 * not started to build then builds it before the frame draws.
 	 */
 	waitForPrograms?: boolean;
+	/**
+	 * Takes one step of a queue of builds that the backend runs between frames, if it has one. The
+	 * frame loop calls it once before each frame.
+	 */
+	compileStep?(): void;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -153,8 +158,13 @@ export class FrameReplay {
 	private readonly rests = new Int32Array(2);
 	/** True once the renderer is destroyed: a capture that waits then stops waiting. */
 	private abandoned = false;
-	/** True once a frame has drawn with every pipeline built, since the last hold began. */
+	/**
+	 * True once the frames no longer wait for builds, since the last hold began: a frame after one
+	 * that drew while they waited found no build running.
+	 */
 	private complete = false;
+	/** True once a frame has drawn while the frames waited for builds, since the last hold began. */
+	private drewWaiting = false;
 	/** The first frame of the last hold that a prepared frame reached. */
 	private held = 0;
 	/**
@@ -233,9 +243,15 @@ export class FrameReplay {
 		if (frameAfter(hold, this.held) && frameReached(frame, hold)) {
 			this.held = hold;
 			this.complete = false;
+			this.drewWaiting = false;
 		}
+		this.backend.compileStep?.();
 		this.backend.waitForPrograms = !this.complete;
 		this.restOf(frame);
+		// The frames stop waiting only here, before a frame, where the frame loop's read of the
+		// same answer names this frame as drawn with every pipeline built. A load-only frame draws
+		// nothing, so only a frame that drew ends the wait.
+		if (!this.complete && this.drewWaiting && !this.backend.building) this.complete = true;
 		return this.complete || !(this.backend.building && this.backend.holding);
 	}
 
@@ -257,7 +273,7 @@ export class FrameReplay {
 		// skips a draw whose result a cache keeps, as a shadow map's that nothing redraws.
 		this.backend.waitForPrograms = !this.complete;
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
-		if (!this.backend.building) this.complete = true;
+		if (draws && !this.complete) this.drewWaiting = true;
 		if (this.listing && draws) this.endListing();
 	}
 

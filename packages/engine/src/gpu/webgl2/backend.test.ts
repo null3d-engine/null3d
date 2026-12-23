@@ -807,10 +807,12 @@ describe('WebGL2Backend', () => {
 			// No compile starts with the frame's list: each waits its turn.
 			expect(links()).toBe(before);
 			expect(backend.pendingBuilds).toBe(2);
+			// A frame drew, so the step before the next frame compiles one slow program.
+			backend.compileStep();
 			expect(backend.building).toBe(true);
 			expect(links()).toBe(before + 1);
-			// Once a frame drew, a second ask within a frame's time of the step compiles nothing more.
-			backend.replay(drawn, new Float32Array(0), 0, 0, new ArrayBuffer(64));
+			// No frame drew since that step, so neither a second step nor a read compiles more.
+			backend.compileStep();
 			expect(backend.building).toBe(true);
 			expect(links()).toBe(before + 1);
 			backend.resetCounts();
@@ -818,6 +820,7 @@ describe('WebGL2Backend', () => {
 			expect(backend.counts.skippedDraws).toBe(1);
 			expect(backend.counts.drawCalls).toBe(1);
 			now += 20;
+			backend.compileStep();
 			expect(backend.building).toBe(false);
 			expect(links()).toBe(before + 2);
 			backend.resetCounts();
@@ -1141,6 +1144,7 @@ describe('WebGL2Backend', () => {
 			backend.prepare(list, 0, list.length);
 			// The first step follows a frame that drew, so it compiles one program. No frame draws
 			// with these, so none waits for them, while a warm-up still does.
+			backend.compileStep();
 			expect(backend.building).toBe(true);
 			expect(backend.holding).toBe(false);
 			expect(links()).toBe(before + 1);
@@ -1183,6 +1187,7 @@ describe('WebGL2Backend', () => {
 			const before = links();
 			backend.prepare(list, 0, list.length);
 			expect(links()).toBe(before);
+			backend.compileStep();
 			expect(backend.building).toBe(false);
 			expect(links()).toBe(before + 3);
 		} finally {

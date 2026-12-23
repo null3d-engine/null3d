@@ -1,0 +1,412 @@
+// Tests of the rule of the WebGL2 compile queue of a context without background compiles, with
+// the real backend and frame replay: only a program of the scene's objects waits in the queue;
+// while the frames wait for builds, no frame skips a draw; a slow compile holds at most one frame;
+// and the frame builder reads a built frame other than 0 before any frame skips a draw.
+import { describe, expect, it, spyOn } from 'bun:test';
+import * as G from '../../generated/gpu';
+import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import { Presenter } from '../../render/loop';
+import type { Renderer } from '../../render/renderer';
+import { FrameReplay, recordCounts } from '../../render/scene-renderer';
+import { controlViews, createControlBuffer, Slot } from '../../shared/control';
+import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
+import { WebGL2Backend } from './backend';
+
+/** A WebGL2 context without extensions that lists its calls; every program links. */
+function fakeContext(answer: (name: string, args: unknown[]) => unknown = () => undefined) {
+	const calls: string[] = [];
+	let constants = 0;
+	const values = new Map<string, number>();
+	const constant = (name: string) => {
+		if (!values.has(name)) values.set(name, ++constants);
+		return values.get(name);
+	};
+	const gl = new Proxy(
+		{},
+		{
+			get(_, name: string) {
+				if (/^[A-Z0-9_]+$/.test(name)) return constant(name);
+				return (...args: unknown[]) => {
+					calls.push(name);
+					const answered = answer(name, args);
+					if (answered !== undefined) return answered;
+					if (name === 'checkFramebufferStatus') return constant('FRAMEBUFFER_COMPLETE');
+					if (name === 'getExtension') return null;
+					if (name === 'getParameter') return 4;
+					if (name === 'getProgramParameter') return true;
+					if (name === 'isContextLost') return false;
+					if (name.startsWith('create')) return {};
+					return null;
+				};
+			},
+		},
+	);
+	return { gl: gl as WebGL2RenderingContext, calls };
+}
+
+const stage = { source: '', uniformBlocks: [], textures: [] };
+const shader: ShaderVariants = {
+	table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+};
+
+function pipelineOperands(id: number, template: number): number[] {
+	return [id, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
+}
+
+/** A list that creates `created` at its front and draws with each pipeline of `drawn`. */
+function frameList(created: [number, number][], drawn: number[]): number[] {
+	const words: number[] = [];
+	const push = (op: number, operands: number[]) =>
+		words.push(op | ((operands.length + 1) << 8), ...operands);
+	for (const [id, template] of created)
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(id, template));
+	const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+	push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+	push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+	for (const id of drawn) {
+		push(G.OP_SET_PIPELINE, [id]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+	}
+	push(G.OP_END_RENDER_PASS, []);
+	return words;
+}
+
+/**
+ * A backend with a compile queue: `queued` programs wait, `wanted` of them a prepared frame draws
+ * with. `stepAfterReplay` makes the next read of `building` after a replay run a step that empties
+ * the queue.
+ */
+function queueBackend() {
+	const backend = {
+		queued: 0,
+		wanted: 0,
+		stepAfterReplay: false,
+		bringOnPrepare: 0,
+		waitForPrograms: true as boolean | undefined,
+		skipped: 0,
+		joins: { onFailed: undefined as unknown },
+		readSink: undefined as unknown,
+		counts: {
+			uploadBytes: 0,
+			drawCalls: 0,
+			pipelines: 0,
+			skippedDraws: 0,
+			objects: 0,
+			triangles: 0,
+			instances: 0,
+		},
+		gpuMemory: { bytes: 0 },
+		get building(): boolean {
+			if (backend.stepAfterReplay) {
+				backend.stepAfterReplay = false;
+				backend.queued = 0;
+				backend.wanted = 0;
+			}
+			return backend.queued > 0;
+		},
+		get holding(): boolean {
+			return backend.wanted > 0;
+		},
+		get pendingBuilds(): number {
+			return backend.queued;
+		},
+		prepare(_words: Uint32Array, start: number) {
+			// New content's programs join the queue, and the list draws with them.
+			backend.queued += backend.bringOnPrepare;
+			backend.wanted += backend.bringOnPrepare;
+			backend.bringOnPrepare = 0;
+			return start + 1;
+		},
+		restStart(_words: Uint32Array, start: number) {
+			return start + 1;
+		},
+		replay() {
+			// A draw whose program still waits skips unless the frames wait for builds.
+			if (backend.wanted > 0 && !backend.waitForPrograms) backend.skipped++;
+		},
+		buildEarly() {},
+		takeListing() {
+			return undefined;
+		},
+		resetCounts() {},
+	};
+	return backend;
+}
+
+describe('the WebGL2 compile queue', () => {
+	it("compiles no program of the scene's objects from a stored list before a frame draws with it, as on a first visit", async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const first = G.TEMPLATE_CUSTOM_FIRST;
+		const count = 8;
+		for (let k = 0; k < count; k++)
+			backend.defineTemplate(first + k, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		// The page's stored list: every pipeline that the last start's first frame created, of which
+		// that frame drew with few. On a phone without background compiles, each compile here waits
+		// in Chrome's GPU process ahead of the first frame's first status query.
+		const list: number[] = [];
+		for (let k = 0; k < count; k++)
+			list.push(G.OP_CREATE_RENDER_PIPELINE, ...pipelineOperands(0, first + k).slice(1));
+		const before = links();
+		backend.buildEarly(Uint32Array.from(list));
+		expect(links() - before).toBe(0);
+	});
+
+	it('builds ahead the mask program of a mask pipeline that a list creates among its draws', async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const template = G.TEMPLATE_CUSTOM_FIRST;
+		backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_R8_UNORM, usage, 1, 1, G.VIEW_2D]);
+		// The pipeline comes after other commands and draws into an `r8unorm` target.
+		push(G.OP_CREATE_RENDER_PIPELINE, [
+			...[4, template, 0, G.FORMAT_R8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+			...[0, 0],
+		]);
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [4]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 1));
+		try {
+			const from = backend.prepare(list, 0, list.length);
+			expect(backend.pendingBuilds).toBe(1);
+			// The program that waits is the one that the pipeline draws with: its draw compiles it,
+			// and no other program is left to build.
+			const before = links();
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect(links()).toBe(before + 1);
+			expect(backend.counts.skippedDraws).toBe(0);
+			expect(backend.pendingBuilds).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('keeps the frames waiting after a load-only frame, so the first drawn frame skips no draw', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const [a, b] = [G.TEMPLATE_CUSTOM_FIRST, G.TEMPLATE_CUSTOM_FIRST + 1];
+		backend.defineTemplate(a, { shader, pipeline: 'main', objects: true });
+		backend.defineTemplate(b, { shader, pipeline: 'main', objects: true });
+		const memory = new ArrayBuffer(8192);
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const replay = new FrameReplay(backend, { buffer: memory } as WebAssembly.Memory, control);
+		const heap = new Uint32Array(memory);
+		const place = (frame: number, words: number[], at: number) => {
+			heap.set(words, at / 4);
+			Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), at);
+			Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), words.length);
+			Atomics.store(slots, Slot.DrawListFrame0 + (frame & 1), frame);
+		};
+		let now = 1000;
+		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 1));
+		try {
+			// Frame 1 is a load-only frame of the start: it creates and draws pipeline 4.
+			place(1, frameList([[4, a]], [4]), 0);
+			for (let k = 0; k < 20 && !replay.prepare(1); k++) now += 200;
+			expect(replay.prepare(1)).toBe(true);
+			replay.replay(1, false);
+			// Frame 2 is the first frame that draws. Its list brings pipeline 5.
+			place(2, frameList([[5, b]], [4, 5]), 4096);
+			const ready = replay.prepare(2);
+			backend.resetCounts();
+			if (ready) replay.replay(2, true);
+			// No frame has drawn yet, so the first drawn frame waits or compiles at its draw.
+			expect(backend.counts.skippedDraws).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('compiles at most one slow program of the queue for each frame that a loop draws', async () => {
+		let now = 1000;
+		// Each compile takes far longer than a step's budget, as on a Mali phone.
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const first = G.TEMPLATE_CUSTOM_FIRST;
+		const hidden = 6;
+		for (let k = 0; k <= hidden; k++)
+			backend.defineTemplate(first + k, { shader, pipeline: 'main', objects: true });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const created: [number, number][] = [];
+		for (let k = 0; k <= hidden; k++) created.push([4 + k, first + k]);
+		// The list draws with one pipeline; the others belong to hidden objects and wait in the queue.
+		const list = new Uint32Array(frameList(created, [4]));
+		const floats = new Float32Array(list.buffer);
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const from = backend.prepare(list, 0, list.length);
+			// The first frame: its own program compiles, then it draws.
+			while (backend.building && backend.holding) now += 200;
+			backend.replay(list, floats, from, list.length, new ArrayBuffer(64));
+			backend.waitForPrograms = false;
+			now += 100;
+			// One loop turn as the presenter and the renderer make it: the frame replay takes a step of
+			// the queue before the frame, `ready` reads `building`, the replay draws (taking a frame's
+			// time on the phone), and later reads of `building` follow it in the same task.
+			const turn = () => {
+				const before = links();
+				backend.compileStep();
+				void backend.building;
+				now += 30;
+				backend.replay(list, floats, from, list.length, new ArrayBuffer(64));
+				void backend.building;
+				void backend.building;
+				now += 5;
+				return links() - before;
+			};
+			const perTurn = [turn(), turn(), turn()];
+			expect(perTurn).toEqual([1, 1, 1]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+	it('publishes a built frame before a frame of the real backend skips a draw', async () => {
+		let now = 1000;
+		const { gl } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 5;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const [a, hidden, b] = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k) as [
+			number,
+			number,
+			number,
+		];
+		for (const template of [a, hidden, b])
+			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		const memory = new ArrayBuffer(8192);
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		Atomics.store(slots, Slot.Running, 1);
+		const replay = new FrameReplay(backend, { buffer: memory } as WebAssembly.Memory, control);
+		const heap = new Uint32Array(memory);
+		const place = (frame: number, words: number[], at: number) => {
+			heap.set(words, at / 4);
+			Atomics.store(slots, Slot.DrawListAddress0 + (frame & 1), at);
+			Atomics.store(slots, Slot.DrawListWords0 + (frame & 1), words.length);
+			Atomics.store(slots, Slot.DrawListFrame0 + (frame & 1), frame);
+		};
+		// The renderer as the WebGL2 scene renderer makes it: replay, then publish the builds.
+		const renderer = {
+			prepare: (frame: number) => replay.prepare(frame),
+			get building() {
+				return backend.building;
+			},
+			get holding() {
+				return backend.holding;
+			},
+			drawFrame: (input: { frame: number }, record: FrameRecorder) => {
+				// The replay of a frame on a phone takes longer than a step's gap.
+				now += 30;
+				replay.replay(input.frame);
+				recordCounts(record, backend, replay);
+			},
+			firstFramePipelines: 0,
+			finished: () => Promise.resolve(true),
+			confirmLoss: () => Promise.resolve(undefined),
+			resize() {},
+		} as unknown as Renderer;
+		const presenter = new Presenter(slots, renderer, createMetricsBuffer(false, 0), {});
+		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 1));
+		try {
+			// The first frame draws with pipeline 4; pipeline 5 belongs to a hidden object.
+			place(
+				1,
+				frameList(
+					[
+						[4, a],
+						[5, hidden],
+					],
+					[4],
+				),
+				0,
+			);
+			for (let k = 0; k < 20 && !presenter.ready(1); k++) now += 200;
+			presenter.draw(1, now);
+			// The next frame shows new content, pipeline 6.
+			place(2, frameList([[6, b]], [4, 6]), 4096);
+			backend.resetCounts();
+			let skipped = 0;
+			const counting = backend.replay.bind(backend);
+			backend.replay = (...args: Parameters<typeof backend.replay>) => {
+				counting(...args);
+				skipped += backend.counts.skippedDraws;
+			};
+			// The hidden object's program still waits, so the frames still wait for what they draw.
+			let ready = false;
+			for (let k = 0; k < 20 && !ready; k++) {
+				ready = presenter.ready(2);
+				if (!ready) now += 200;
+			}
+			expect(ready).toBe(true);
+			presenter.draw(2, now);
+			// Either no draw skipped, or the frame builder reads a built frame other than 0, which it
+			// takes for "no frame drawn yet", when every pipeline counts as built.
+			if (skipped > 0) expect(Atomics.load(slots, Slot.PipelinesBuilt)).not.toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('names a frame before any frame may skip a draw', () => {
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		Atomics.store(slots, Slot.Running, 1);
+		const memory = { buffer: new ArrayBuffer(4096) } as WebAssembly.Memory;
+		for (const parity of [0, 1]) {
+			Atomics.store(slots, Slot.DrawListAddress0 + parity, 400 + parity * 400);
+			Atomics.store(slots, Slot.DrawListWords0 + parity, 10);
+		}
+		new Uint32Array(memory.buffer).fill(1);
+		const backend = queueBackend();
+		const replay = new FrameReplay(backend as never, memory, control);
+		const renderer = {
+			prepare: (frame: number) => replay.prepare(frame),
+			get building() {
+				return backend.building;
+			},
+			get holding() {
+				return backend.holding;
+			},
+			drawFrame: (input: { frame: number }) => replay.replay(input.frame),
+			firstFramePipelines: 0,
+			finished: () => Promise.resolve(true),
+			confirmLoss: () => Promise.resolve(undefined),
+			resize() {},
+		} as unknown as Renderer;
+		const presenter = new Presenter(slots, renderer, createMetricsBuffer(false, 0), {});
+		// The start: one program that no frame draws with waits in the queue, so no frame is built.
+		backend.queued = 1;
+		expect(presenter.ready(1)).toBe(true);
+		// A step that runs at a read after the frame's replay empties the queue.
+		backend.stepAfterReplay = true;
+		presenter.draw(1, 16);
+		// The next frame brings new content, whose program waits its turn.
+		backend.bringOnPrepare = 1;
+		expect(presenter.ready(2)).toBe(true);
+		presenter.draw(2, 32);
+		// Once a frame may skip a draw, the frame builder must not read 0, which counts every
+		// pipeline as built and leaves a kept result, such as a probe's capture, without that draw.
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).not.toBe(0);
+	});
+});

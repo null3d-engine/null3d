@@ -1071,6 +1071,12 @@ export class WebGPUBackend {
 			i += header >>> 8;
 		}
 		if (this.waitForPrograms) this.buildAhead(words, i, end);
+		else if (this.ahead.size > 0 || this.aheadByKey.size > 0) {
+			// The frames no longer wait, and the frame that did has taken its builds: those that no
+			// command took go, so a later hold builds from the shaders that it finds then.
+			this.ahead.clear();
+			this.aheadByKey.clear();
+		}
 		return i;
 	}
 
