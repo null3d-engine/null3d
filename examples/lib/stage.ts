@@ -210,6 +210,12 @@ function near(a: Vec3, b: Vec3): boolean {
 export interface StageOptions {
 	/** The turn of the sun's path about +Y, in radians, as `timeOfDay` takes it. */
 	heading: number;
+	/**
+	 * How far the sun's path turns further in some moods, in radians, for a scene whose hills hide the
+	 * low sun of one mood. The turn moves from mood to mood the short way round as the light changes,
+	 * and is 0 where none is given.
+	 */
+	turnAt?: Partial<Record<FixedMood, number>>;
 	/** The density of the outdoor fog. */
 	fogDensity: number;
 	/**
@@ -407,6 +413,7 @@ export function createMoods(
 	let roomArrives = madeOnUse(room) ? undefined : Promise.resolve(room);
 	const {
 		heading,
+		turnAt = {},
 		fogDensity,
 		cloudCoverage,
 		backdrop,
@@ -516,7 +523,14 @@ export function createMoods(
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
-		const day = timeOfDay(hours, { heading, model: 'physical' });
+		// The scene's own values for a mood follow the look of the hour, so they move with the light.
+		moodMix(hours, mix);
+		const factor = (of: Partial<Record<FixedMood, number>>) =>
+			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
+		const turnFrom = turnAt[mix.from as FixedMood] ?? 0;
+		const apart = (turnAt[mix.to as FixedMood] ?? 0) - turnFrom;
+		const turn = turnFrom + Math.atan2(Math.sin(apart), Math.cos(apart)) * mix.share;
+		const day = timeOfDay(hours, { heading: heading + turn, model: 'physical' });
 		// The target's own arrays are written, never replaced: Auto aims again every frame.
 		for (let k = 0; k < 3; k++) {
 			target.dir[k] = day.light.direction[k] as number;
@@ -527,10 +541,6 @@ export function createMoods(
 		}
 		target.intensity = day.light.intensity * weather.light * sunScale;
 		target.skyIntensity = day.skyIntensity * weather.light;
-		// The fog's factor follows the look of the hour, so it moves between moods with the light.
-		moodMix(hours, mix);
-		const factor = (of: Partial<Record<FixedMood, number>>) =>
-			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
 		target.density = fogDensity * factor(haze) * weather.fog;
 		target.glow = day.fog.sunGlow;
 		// The exposure holds the one that midday asks for while the sun is up, so the day's own light
