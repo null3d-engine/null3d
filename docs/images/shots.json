@@ -2038,6 +2038,20 @@
 		"verdict": "shots-api__tasks.md"
 	},
 	{
+		"id": "api/ground/grounded",
+		"pages": ["api/ground#under the intro"],
+		"source": "reference",
+		"images": ["webgpu/grounded.png"],
+		"steps": "The image test `grounded` at 1600x900.",
+		"alt": "Three stones, a brick wall and the root of a tree on a meadow. Grass climbs the foot of each one with an uneven edge.",
+		"caption": "Stones, a wall and a tree root that wear the meadow's own maps near their feet.",
+		"files": [
+			"tests/pages/sketches/grounded-sketch.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/grounded.png"
+		],
+		"verdict": "drawn and reviewed with the feature"
+	},
+	{
 		"id": "api/terrain/terrain-demo",
 		"pages": ["api/terrain#under the intro"],
 		"source": "scripted",

@@ -3434,6 +3434,25 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
 		hold: 1,
 	},
+	// Stones, a wall and the root of a tree that wear the ground's own maps near their feet. A correct
+	// picture shows grass that climbs each foot with an uneven edge and soil where soil lies, with no
+	// hard line along the ground, and with bare stone, brick and bark above.
+	{
+		name: 'grounded',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
+	// The same stones close up in a low sun, whose steep feet must not catch more light than the ground
+	// beside them.
+	{
+		name: 'grounded-low-sun',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts?view=stone&sun=low',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
 	// picture carries those folds as bands of light and shade across each coarse block, on the

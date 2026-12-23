@@ -67,6 +67,7 @@ struct Surface {
   reflection: vec4f,       // light from the mirror direction in rgb, its share of the environment's reflection in a
   lobe: vec4f,             // four values that the engine passes to the material's fn lobe; zero by default
   shadowOffset: vec3f,     // where the sun's shadow lookup reads, relative to the point and in world space; zero reads the point itself
+  lampOffset: vec3f,       // where point, spot and area lights light the point, relative to it; zero by default, and only WGSL that names it pays
   transmission: f32,       // share of the light behind that passes through; WGSL that sets it builds the see-through shaders
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back

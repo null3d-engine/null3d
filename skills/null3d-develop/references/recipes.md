@@ -1054,6 +1054,8 @@ The quadtree splits a block by the screen error of its cells. The camera's posit
 
 A color map alone looks flat up close. For ground that the camera walks on, use `maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 })` in place of the four `map` fields. Add `steepFaces: true` for cliffs, `farTile` on rock, `variation: true`, and `wetness: { height: waterLevel }` beside water. `variation`, `wetness` and `farTile` need `maps`. For maps of your own, load the images with `assets.loadImageBitmap(url)`, and with `{ colorSpace: 'linear' }` for every map but the color.
 
+Rocks, walls and roots on such ground show a hard line at their foot. Blend them in: `const ground = groundPicture(ctx, terrain.ground())`, then `groundedMaterial(ctx, { ground, map, normalMap, height: 0.18 })`, both from `@null3d/engine/ground`. `height` is how high the grass climbs in meters. The material uses all six texture slots, so the object brings two maps: `map`, and `normalMap` or a packed `surfaceMap` (normal x and y, roughness, occlusion). Sink each rock a little into the ground. For a wide terrain, pass `center` and `size` to cover the place where the camera comes close.
+
 Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh with `castShadows: true`.
 
 ## 23. Outdoor land with an edge the camera never sees
