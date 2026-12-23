@@ -79,3 +79,10 @@ Rejected:
 - `docs/guides/baked-light-data.md` states the version rule, the window and `requires`.
 - A reader's message for a version outside its window names the versions that it takes.
 - A future breaking change edits one table entry and adds the new reader beside the old one.
+
+## Addendum: the first required features
+
+A probe grid with a live bounce ([D-507](D-507-live-bounce-light.md)) names two features in
+`requires`: `live-bounce`, for coefficients under a white sky and four sky numbers per probe, and
+`half-float`, for 16-bit payloads. An earlier reader refuses the file and names the feature. The
+kind's version stays 1, and a plain grid's file does not change.

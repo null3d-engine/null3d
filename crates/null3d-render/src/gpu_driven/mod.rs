@@ -2680,7 +2680,7 @@ impl GpuDrivenRenderer {
         // grid is read again before any rebind uses it.
         let (environment, lit) = self.settings.environment_map(ids::BLANK_ENVIRONMENT);
         let probes = self.settings.probes().array();
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID, &lit);
         if environment != self.bound_environment
             || probes != self.bound_probes
             || probe_grid != self.bound_probe_grid

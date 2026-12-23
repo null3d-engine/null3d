@@ -69,7 +69,7 @@ use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
-use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
+use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -2110,15 +2110,16 @@ impl SceneSettings {
     }
 
     /// Screen-space bounce light's settings while it draws: while the quality settings ask for
-    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid.
-    /// The copy that its rays read holds the display's color on the 8-bit path, which is no
-    /// radiance to bounce, and the grid is the engine's global illumination, which already holds
-    /// one bounce and replaces the environment's diffuse light.
+    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
+    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
+    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
+    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
+    /// bounce first, and of its sky only past that.
     pub fn bounce(&self) -> Option<Bounce> {
         (self.bounce_rays > 0
             && self.canvas.scene_color.is_hdr()
             && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
         .then(|| Bounce {
             rays: self.bounce_rays,
             ..Bounce::default()
@@ -2671,14 +2672,33 @@ impl SceneSettings {
 
     /// The GPU id of the grid's 3D texture, once its texels are on the GPU, or `blank` while the
     /// scene has no grid, with the grid's part of the frame uniform, whose intensity takes the
-    /// frame's exposure. A frame builder asks after the frame's uploads, so a held frame, which
-    /// uploads everything, draws with the grid.
-    pub(crate) fn probe_grid_map(&self, blank: u32) -> (u32, ProbeGridUniform) {
+    /// frame's exposure. The frame's `environment` and its directional lights color the bounce of a
+    /// grid with a live bounce. A frame builder asks after the frame's uploads, so a held frame,
+    /// which uploads everything, draws with the grid.
+    pub(crate) fn probe_grid_map(
+        &self,
+        blank: u32,
+        environment: &EnvironmentUniform,
+    ) -> (u32, ProbeGridUniform) {
         match self
             .probe_grid
             .and_then(|grid| Some((grid, self.textures.ready_volume(grid.texture)?)))
         {
-            Some((grid, (map, _))) => (map, grid.uniform(self.drawn_output().exposure)),
+            Some((grid, (map, _))) => {
+                let lighting = &self.lighting;
+                let mut suns = [([0.0; 4], [0.0; 4]); MAX_FILL_DIRECTIONAL_LIGHTS + 1];
+                suns[0] = (lighting.sun_direction, lighting.sun_color);
+                let fills = lighting.fill_direction.iter().zip(&lighting.fill_color);
+                for (sun, (direction, color)) in suns[1..].iter_mut().zip(fills) {
+                    *sun = (*direction, *color);
+                }
+                let count = 1 + lighting.sun_color[3] as usize;
+                let live = LiveLight {
+                    environment,
+                    suns: &suns[..count],
+                };
+                (map, grid.uniform(self.drawn_output().exposure, &live))
+            }
             None => (blank, ProbeGridUniform::default()),
         }
     }

@@ -180,7 +180,7 @@ function fakeCore() {
 		lastErrorDetail: (index: number) => failure.details[index] ?? 0,
 	};
 	const core = new CoreMemory(glue as unknown as CoreGlue, memory);
-	const time = { frame: 3 };
+	const time: { frame: number; setUp?: boolean } = { frame: 3 };
 	const scene = new Scene(core, time, false);
 	const box = new MeshGeometry(1, 0.87, core);
 	const paint = new Material(1, core, 'materials.standard.set');
@@ -384,7 +384,14 @@ describe('raycasts', () => {
 		scene.createMesh({ mesh: box, material: paint });
 		scene.raycastAny([0, 0, 0], [0, 0, -1]);
 		expect(steps).toEqual(['beginFrame 1', 'updateTransforms', 'updateBatches 1']);
-		// The runner's frame loop keeps the world current from the first frame on.
+		// A setup that a scene swap runs, or one that warmed up, has drawn frames before it.
+		time.frame = 40;
+		time.setUp = false;
+		scene.createMesh({ mesh: box, material: paint });
+		scene.raycastAny([0, 0, 0], [0, 0, -1]);
+		expect(steps.slice(-3)).toEqual(['beginFrame 41', 'updateTransforms', 'updateBatches 41']);
+		time.setUp = true;
+		// The runner's frame loop keeps the world current once the setup has ended.
 		steps.length = 0;
 		time.frame = 1;
 		scene.raycastAny([0, 0, 0], [0, 0, -1]);
