@@ -8,6 +8,8 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
+import { WINDOW_MS } from '../quality/governor';
+import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
@@ -663,14 +665,15 @@ const governorOf = (runner: SketchRunner) =>
  * `grows`, each frame step grows the memory. `cellsRefused` gives the core's count of refused grid
  * cells. `control` gives the page's control block, which the test can write. `maxTargetFps` is the
  * highest target that the page allows. `device` replaces fields of the stand-in device. `answers`
- * replaces the answers of some of the core's calls. The log also shows the settings that the page
- * got.
+ * replaces the answers of some of the core's calls. `capabilities` replaces the page's capabilities.
+ * The log also shows the settings that the page got.
  */
 async function start(
 	callbacks: (context: SketchContext, log: string[]) => object,
 	options?: SketchOptions,
 	{
 		quality = MEDIUM,
+		capabilities = CAPABILITIES,
 		drawing,
 		grows = false,
 		holdSeconds,
@@ -705,6 +708,7 @@ async function start(
 		calibrating,
 	}: {
 		quality?: QualityStart;
+		capabilities?: EngineCapabilities;
 		drawing?: FakeDrawing;
 		grows?: boolean;
 		holdSeconds?: number;
@@ -832,7 +836,7 @@ async function start(
 				...device,
 			},
 			loadFrames,
-			capabilities: CAPABILITIES,
+			capabilities,
 			quality:
 				quality.calibrateTo === undefined || quality.checkTiming !== undefined
 					? quality
@@ -2472,6 +2476,32 @@ describe('SketchRunner', () => {
 			settings.shadowFilter,
 			settings.farCascadeInterval,
 		]);
+	});
+
+	it('builds the watch for lasting headroom with the rule of its GPU path', async () => {
+		// WebGL2 reads a frame that the GPU finishes past the line as a whole frame, so its watch
+		// counts the frames within the line. WebGPU reads exact delays and judges their mean. A window
+		// of 8 light frames and 7 heavy ones has a light median and a heavy mean.
+		const budgetUs = 16_667;
+		const frames = 15;
+		const late = 7;
+		const delayUs = ((frames - late) * 6000 + late * 16_600) / frames;
+		const roomMs = 1000;
+		const marked: Partial<Record<EngineCapabilities['tier'], boolean>> = {};
+		for (const tier of ['webgl2', 'webgpu', 'webgpu-compat'] as const) {
+			const updates: QualityUpdate[] = [];
+			const { runner } = await start(() => ({}), undefined, {
+				quality: { ...MEDIUM, roomMs },
+				capabilities: { ...CAPABILITIES, tier },
+				updates,
+			});
+			const loop = (runner as unknown as { governorLoop: { headroom: HeadroomWatch } })
+				.governorLoop;
+			for (let now = WINDOW_MS; now <= roomMs + WINDOW_MS; now += WINDOW_MS)
+				loop.headroom.judge(now, budgetUs, delayUs, budgetUs, true, frames, late);
+			marked[tier] = updates.some((update) => update.room === true);
+		}
+		expect(marked).toEqual({ webgl2: true, webgpu: false, 'webgpu-compat': false });
 	});
 
 	it("starts in the lowest tier as the page asks, at the tier's scale", async () => {
