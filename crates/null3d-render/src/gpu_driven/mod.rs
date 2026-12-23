@@ -2279,10 +2279,11 @@ impl GpuDrivenRenderer {
         let redraws = self.redraws_built && skipped != 0;
         self.graph
             .set_decals(!self.decal_layout.is_empty(), redraws);
-        let materials_read_depth = self.settings.materials().any_reads_scene_depth();
+        // The copy draws for the blended objects drawn whose material reads it; every live
+        // material that reads it takes the groups, whose blank texel an earlier draw binds.
         self.graph.set_soft_particles(
-            self.settings.particles().wants_depth() || materials_read_depth,
-            materials_read_depth,
+            self.settings.particles().wants_depth() || self.sorted.reads_scene_depth(),
+            self.settings.materials().any_reads_scene_depth(),
         );
         // The render scale's range, and the scale that the frame asks for, decide which of the final
         // pass's pipelines the frame asks for.
@@ -4500,6 +4501,10 @@ impl FrameBuilder for GpuDrivenRenderer {
         );
         register.add(null3d_core::memory::area::CELLS, self.cells.memory_use());
         self.lists.account(register);
+    }
+
+    fn scene_samples_leave_tiles(&self) -> bool {
+        self.graph.scene_samples_leave_tiles()
     }
 
     fn settings(&self) -> &SceneSettings {

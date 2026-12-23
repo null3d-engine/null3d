@@ -1622,14 +1622,6 @@ impl MaterialTable {
         (0..self.len()).any(|id| self.reads_scene_depth(id))
     }
 
-    /// True while some live material makes the camera's frame copy its scene between its opaque
-    /// and its later work: it lets light through, reads the copy of the opaque depth, or is a
-    /// decal's. Each of them splits the camera's scene into more than one render pass.
-    pub fn any_copies_scene(&self) -> bool {
-        let splits = feature::TRANSMISSION | feature::SCENE_DEPTH | feature::DECAL;
-        (0..self.len()).any(|id| self.is_live(id) && self.features(id) & splits != 0)
-    }
-
     /// True when a live material's shader reads the table of object ranges, which the frame
     /// builders then fill.
     pub fn reads_object_ids(&self) -> bool {
@@ -3044,23 +3036,6 @@ mod tests {
             row(&table, id)[param::IRIDESCENCE_THICKNESS_MAX],
             DEFAULT_ROW[param::IRIDESCENCE_THICKNESS_MAX]
         );
-    }
-
-    #[test]
-    fn a_live_material_that_lets_light_through_reads_the_depth_or_is_a_decal_copies_the_scene() {
-        let mut table = MaterialTable::with_capacity(4);
-        let plain = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
-        assert!(!table.any_copies_scene());
-        for feature in [feature::TRANSMISSION, feature::SCENE_DEPTH, feature::DECAL] {
-            let id = table.create(Shading::Lit, feature, [1.0; 4]).unwrap();
-            assert!(table.any_copies_scene(), "feature {feature}");
-            table.destroy(id).unwrap();
-            assert!(
-                !table.any_copies_scene(),
-                "feature {feature} once destroyed"
-            );
-        }
-        table.destroy(plain).unwrap();
     }
 
     #[test]

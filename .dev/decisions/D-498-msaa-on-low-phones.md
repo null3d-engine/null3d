@@ -80,10 +80,12 @@ The owner ruled that Low uses MSAA only where it stays cheap, and FXAA elsewhere
 
 Rule:
 
-- **Where the engine chose MSAA for a phone or tablet, Low draws with FXAA from the first frame whose scene the frame copies in the middle.** That is a live material that lets light through, reads the copy of the scene's depth or is a decal's, or particles that fade near the surfaces behind them. The check runs before the frame culls, so its draw tables and pipelines take the new mode, and no pipeline is built twice.
+- **Where the engine chose MSAA for a phone or tablet, Low draws with FXAA from the first frame whose compiled render graph stores the multisampled scene color between render passes.** The graph marks that color transient while it stays in one render pass; a copy of the scene in the middle of the frame takes the mark away. The copy draws while an object that lets light through draws, a blended object whose material reads the scene's depth draws, a decal draws, or particles fade near the surfaces behind them. A material that no object takes makes no copy: the copy of the scene's depth follows the blended objects drawn, as the copy of the color already did. The frame graph keeps the answer from its last compile, so the per-frame check reads a flag, and the move to FXAA lands before the next frame culls, so its draw tables and pipelines take the new mode, and no pipeline is built twice.
 - **The choice holds for the rest of the run.** A scene whose copies come and go would otherwise build every pipeline again at each change.
 - **The presets from Medium up keep MSAA**, as before. The page's `antialias` option and the `?aa=` switch still win.
 - `engine.quality.antialias` says which mode the frames draw with.
+
+Creek's clouds split the pass alone: they are a blended material that reads the scene's depth, so the frame copies that depth for them whether or not the water draws.
 
 The leaves get no condition of their own. Creek takes FXAA by its copies alone, and a scene with cut leaves and no copy keeps MSAA, so its leaves keep their edges. No run has timed such a scene on a phone.
 
@@ -95,6 +97,7 @@ Rejected:
 ## Consequences
 
 - `packages/engine/src/quality/chooser.ts` makes the choice in `antialiasChoice`, and `packages/engine/src/page/engine.ts` passes it with the page's settings, with `msaaUntilSceneCopy` when the engine chose it.
-- `packages/engine/src/sketch/runner.ts` moves Low to FXAA in `watchSceneCopy`, from the core's `copiesScene` (`FrameSettings::copies_scene` in `crates/null3d-render/src/frame.rs`).
+- `packages/engine/src/sketch/runner.ts` moves Low to FXAA in `watchSceneCopy`, from the core's `sceneSamplesLeaveTiles` (`FrameGraph::scene_samples_leave_tiles` in `crates/null3d-render/src/frame_graph.rs`).
+- The builders turn the copy of the scene's depth on from the blended buckets that read it (`SortedLayout::reads_scene_depth` in `crates/null3d-render/src/sorted.rs`), in place of every live material that reads it. Every such live material still takes the bind groups, whose blank texel a draw before the copy binds.
 - `packages/cli/src/shader-record.js` lists the runs of a recording in `recordSwitches`, which the demos' own list uses too.
 - `tests/image/quality.spec.ts` starts a page as a phone and reads the mode that it draws with.

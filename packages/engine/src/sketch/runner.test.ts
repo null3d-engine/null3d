@@ -2373,7 +2373,7 @@ describe('SketchRunner', () => {
 		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
 		const chosen = await start(() => ({}), undefined, {
 			quality: low(true),
-			answers: { copiesScene: () => copies },
+			answers: { sceneSamplesLeaveTiles: () => copies },
 		});
 		chosen.runner.step(0);
 		expect(moves(chosen.calls)).toEqual([]);
@@ -2395,7 +2395,7 @@ describe('SketchRunner', () => {
 		copies = 1;
 		const asked = await start(() => ({}), undefined, {
 			quality: low(false),
-			answers: { copiesScene: () => copies },
+			answers: { sceneSamplesLeaveTiles: () => copies },
 		});
 		asked.runner.step(0);
 		asked.runner.step(1000 / 60);

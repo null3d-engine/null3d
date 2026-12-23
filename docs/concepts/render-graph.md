@@ -60,7 +60,7 @@ The opaque and transparent passes share one render pass on the GPU. The final pa
 | Debug lines | Scene, in development builds, in frames with debug drawing | The frame's lines | The scene color and depth |
 | Transmission copy | Fullscreen, one pass for the camera, while a surface lets light through, or screen-space reflections or the bounce light are on | The scene color and depth as the opaque pass leaves them | A copy of the opaque color, with blurred levels |
 | Transparent | Scene, one pass per view, on while some object blends | The view's blended objects, sorted back to front on the job workers | The scene color and depth |
-| Depth copy | Fullscreen, one pass for the camera, while a custom material reads the scene's depth or a soft particle fades near it | The opaque scene depth | A copy of it, one texel for each pixel |
+| Depth copy | Fullscreen, one pass for the camera, while a blended object whose custom material reads the scene's depth draws, or a soft particle fades near it | The opaque scene depth | A copy of it, one texel for each pixel |
 | Motion culling | Compute, on WebGPU only, while a pass reads the motion vectors | The world matrix of every opaque object and instance in this frame and the last | The instances that moved, with both matrices |
 | Motion | Scene, while a pass reads the motion vectors | The objects that moved, and the last frame's transforms, joints, morph weights and skinned vertices | The motion vectors, tested against the scene depth |
 | Motion view | Fullscreen, in development builds, with `debug.view('motion')` | The motion vectors and the scene depth | The scene color |

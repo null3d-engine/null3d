@@ -313,6 +313,9 @@ test.describe('on a phone', () => {
 		const chosen = await openQuality(page, 'gpu=webgpu&preset=low&glass');
 		test.skip(!chosen.transientAttachments, 'this GPU keeps no samples in tile memory');
 		expect(chosen.glass).toEqual({ before: 'msaa', after: 'fxaa' });
+		// Glass, scene-depth and decal materials that no object takes make no frame copy its scene.
+		const unused = await openQuality(page, 'gpu=webgpu&preset=low&glass=unused');
+		expect(unused.glass).toEqual({ before: 'msaa', after: 'msaa' });
 		const asked = await openQuality(page, 'gpu=webgpu&preset=low&aa=msaa&glass');
 		expect(asked.glass).toEqual({ before: 'msaa', after: 'msaa' });
 		const medium = await openQuality(page, 'gpu=webgpu&preset=medium&glass');

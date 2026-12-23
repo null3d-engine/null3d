@@ -192,10 +192,11 @@ export interface CoreGlue extends CoreErrors {
 	/** True when the last recorded frame rebuilt its draw tables after a structure change. */
 	drawTablesRebuilt(): boolean;
 	/**
-	 * True while the camera's frame copies its scene between its opaque and its later work, so its
-	 * targets leave tile memory in the middle of the frame.
+	 * True when the last compiled frame stores the camera's multisampled color between render
+	 * passes, as a copy of the scene in the middle of the frame makes it, so MSAA's samples leave
+	 * tile memory.
 	 */
-	copiesScene(): boolean;
+	sceneSamplesLeaveTiles(): boolean;
 	/** True when the last recorded frame's still view has accumulated enough frames to rest. */
 	frameRests(): boolean;
 	/**
@@ -1578,7 +1579,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'occludedEntries',
 	'patchRanges',
 	'drawTablesRebuilt',
-	'copiesScene',
+	'sceneSamplesLeaveTiles',
 	'resetGpu',
 	'drawListAddress',
 	'drawListWords',

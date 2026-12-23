@@ -565,7 +565,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 ## The Creek cost plan
 
 - The `creek-cost` plan splits Creek's frame on one phone: Creek at Low and Medium on WebGPU and WebGL2, on its still route with the garden grown, once whole and once without each part or with each setting in turn. Without clouds, water or plants, without ambient occlusion, shadows or bloom, at half the render scale, with each anti-aliasing mode, with the depth prepass, and with HDR color off. The differences name the part that costs the most there.
-- The `rule-` and `msaa-` loads take turns, three of each: the engine's own anti-aliasing choice against MSAA forced on, for [D-498](decisions/D-498-msaa-on-low-phones.md). Its last item plays the phone town at Low in the engine's choice, and the bench result's `drawnAntialias` says which mode its measured frames drew with.
+- The `rule-` and `msaa-` loads take turns, three of each: the engine's own anti-aliasing choice against MSAA forced on, for [D-498](decisions/D-498-msaa-on-low-phones.md). Its last item plays the phone town at Low in the engine's choice, for its GPU time; the quality test page's `glass` load checks in a browser which mode the frames draw with.
 - The `live` loads stand the garden after the first frame, as a visitor sees it. A `prod` load fetches the production build cold, from the startup build, and a `trail` load reads 40 windows of 8 seconds with every frame over 3 seconds, for a start that stops drawing.
 - Compare the GPU time per frame within one session. Run it with `bun run devices:cloud --only bspixel9-chrome --plan creek-cost -- --only capabilities,creek-cost-low-webgpu-rule-a,creek-cost-low-webgpu-msaa-a`, naming the loads that the question needs.
 

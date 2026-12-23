@@ -3082,14 +3082,15 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Notes the first frame that copies its scene in the middle, where the engine chose MSAA for a
-	 * phone, and moves Low to FXAA before the frame culls, so its draw tables and pipelines take
-	 * the new mode. The choice stays for the rest of the run, so a scene whose copies come and go
-	 * never builds its pipelines twice over.
+	 * Notes the first frame whose compiled plan stores the scene's multisampled color between
+	 * render passes, as a copy of the scene in the middle of the frame makes it, where the engine
+	 * chose MSAA for a phone. Low then moves to FXAA before the next frame culls, so its draw tables
+	 * and pipelines take the new mode. The choice stays for the rest of the run, so a scene whose
+	 * copies come and go never builds its pipelines twice over.
 	 */
 	private watchSceneCopy(): void {
 		if (this.sceneCopied || this.sketch.quality.msaaUntilSceneCopy !== true) return;
-		if (!this.sketch.glue.copiesScene()) return;
+		if (!this.sketch.glue.sceneSamplesLeaveTiles()) return;
 		this.sceneCopied = true;
 		this.followAntialias(this.quality.settings);
 	}
