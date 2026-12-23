@@ -259,6 +259,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/terrain', group: 'Add-on packages' },
 	{ id: 'api/grass', group: 'Add-on packages' },
 	{ id: 'api/splats', group: 'Add-on packages' },
+	{ id: 'api/cloth', group: 'Add-on packages' },
 	{ id: 'api/water', group: 'Add-on packages' },
 	{ id: 'api/sound', group: 'Add-on packages' },
 	{ id: 'api/three-compat', group: 'Add-on packages' },

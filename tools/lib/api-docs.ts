@@ -80,6 +80,7 @@ export const API_PACKAGES: readonly ApiPackage[] = [
 		source: 'packages/three-compat/src',
 		import: '@null3d/three-compat',
 	},
+	{ entry: 'packages/cloth/src/index.ts', source: 'packages/cloth/src', import: '@null3d/cloth' },
 	{ entry: 'packages/water/src/index.ts', source: 'packages/water/src', import: '@null3d/water' },
 	{ entry: 'packages/wind/src/index.ts', source: 'packages/wind/src', import: '@null3d/wind' },
 	{ entry: 'packages/sound/src/index.ts', source: 'packages/sound/src', import: '@null3d/sound' },

@@ -277,6 +277,7 @@ Add-on packages add more to the world:
 | [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with up to four layers of full material maps, hidden repeats, variation and wet ground |
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, and that sways in the wind |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
+| [`@null3d/cloth`](packages/cloth) | Flags, awnings, laundry, sails, bunting and ropes that move in the wind |
 | [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks |
 | [`@null3d/splats`](packages/splats) | Gaussian splats, with levels of detail and depth mixing with meshes |
 | [`@null3d/impostors`](packages/impostors) | Stand-in cards and merged far geometry for many distant objects |

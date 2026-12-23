@@ -149,6 +149,7 @@ Check this table before you write a generator, control, effect or loader. Each a
 | Grass that sways in the wind | `@null3d/grass` | `api/grass` |
 | Rigid bodies, joints and character movement | Rapier or cannon-es, run in the sketch worker; null3D has no physics API | `guides/physics` (recipe 11) |
 | Text in the scene | HTML labels with `ui.trackLabel`, a text texture, or a text mesh baked into glTF; null3D draws no text of its own | `api/ui` |
+| Flags, awnings, laundry, sails, bunting, ropes and garlands that move in the wind | `@null3d/cloth` | `api/cloth` |
 | A river, a lake or a waterfall, with waves, foam, soft shores and a surface seen from below | `@null3d/water` | `api/water` |
 | An open sea whose waves come from GPU-transformed spectra | `@null3d/water` | `api/water` |
 | Trees that sway in the wind | a glTF or code-made mesh, with a material that reads `@null3d/wind`'s field | `api/wind` (recipe 24) |

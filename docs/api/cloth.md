@@ -1,0 +1,178 @@
+---
+id: api/cloth
+title: "Cloth (@null3d/cloth)"
+summary: "createCloth: flags, awnings, laundry, curtains, sails, bunting and ropes that move in the wind, solved on the job workers near the camera and bent in the vertex shader far from it."
+---
+
+# Cloth (@null3d/cloth)
+
+`@null3d/cloth` moves cloth in the wind: flags, awnings, laundry, curtains, sails, bunting and ropes. Each piece takes one call. A solver on the engine's job workers moves the pieces near the camera, and the vertex shader bends the rest.
+
+The package's source is [`packages/cloth`](https://github.com/null3d-engine/null3d/tree/main/packages/cloth).
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+import { createCloth } from '@null3d/cloth';
+
+export default defineSketch((ctx) => {
+  const camera = ctx.scene.createPerspectiveCamera({ position: [0, 3, 9], target: [0, 3, 0] });
+  ctx.scene.setActiveCamera(camera);
+
+  const cloth = createCloth(ctx, { camera, air: { speed: 5 } });
+  cloth.flag({ at: [-3, 5, 0], size: [1.8, 1.2], colors: ['#1d4e89', '#f4f1e8', '#c8102e'] });
+  cloth.awning({ at: [2, 3, 0], width: 3, depth: 1.4, colors: ['#f4efe2', '#a63a32'] });
+
+  return {
+    onUpdate() {
+      cloth.update();
+    },
+  };
+});
+```
+
+Make the cloth in the setup, then the pieces, and call `cloth.update()` once in each frame.
+
+## The makers
+
+| Call | What it makes | Where it stands |
+| --- | --- | --- |
+| `cloth.flag` | A flag that streams from its pole | `at` is the top of the edge at the pole |
+| `cloth.awning` | A canvas on a metal frame, with a valance that hangs free | `at` is the middle of the edge on the wall, and `heading` turns it: 0 faces +z |
+| `cloth.sheet` | Laundry, a curtain or a sail | `corners`: top left, top right, bottom right, bottom left |
+| `cloth.bunting` | Pennants on a line | `from` and `to`, with `sag` |
+| `cloth.rope` | A rope, with lanterns or other meshes that hang from it | `from` and `to`, with `sag` |
+
+`at` also takes a list of places. The pieces of one call share their meshes and their material, so a street of awnings costs one call.
+
+```ts
+cloth.sheet({
+  corners: [
+    [-1, 2.4, 0],
+    [1, 2.4, 0],
+    [1, 0.9, 0],
+    [-1, 0.9, 0],
+  ],
+  color: '#dfe7ee',
+  exposure: 0.5,
+});
+
+cloth.rope({
+  from: [-4, 3, 0],
+  to: [4, 3.4, 0],
+  sag: 0.5,
+  hang: { mesh: lantern, material: glow, count: 9 },
+});
+```
+
+A sheet hangs from pegs along its top. `pins` holds it another way: `'topEdge'` for a curtain, `'corners'` for a sail, and `'topBottom'` for a blind.
+
+## The look
+
+Every maker of cloth takes these options.
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `color` | The cloth's color, or the tint of its `map` | White |
+| `map` | A texture, whose v runs from the top edge down | None |
+| `colors` | The colors of stripes or pennants, in turn | None |
+| `through` | The share of light that passes to the other side, from 0 to 1 | 0.35, and 0.5 for an awning |
+| `roughness` | From 0 to 1 | 0.9 |
+| `mass` | Kilograms for each square meter | The maker's own |
+| `stiffness` | From 0 for silk to 1 for canvas | The maker's own |
+| `ripple` | The height of the ripples, as a share of the maker's own | 1 |
+| `exposure` | The share of the wind that reaches the piece, from 0 to 1 | 1 |
+| `swayDistance` | The distance past which the piece's shadow keeps still, in meters | The preset's |
+| `castShadows` | False for a piece that casts no shadow | True |
+
+The cloth shows its weave up close, a few creases, and a hem that passes less light than one layer. The light that passes through uses the material's [diffuse transmission](material-layers.md#light-through-thin-surfaces).
+
+Laundry in a lane gets less wind than a flag on a roof. The add-on knows nothing of the walls, so give such a piece an `exposure` below 1.
+
+## The wind
+
+`air` sets a plain wind: `speed`, `heading` in radians from +x toward +z, and `gust`, how much it swells and turns. A page that has the [wind add-on](wind.md)'s field passes it instead. The same gust then crosses the grass, the trees and the cloth. Call `wind.update()` first.
+
+```ts
+const wind = createWind(ctx, { camera, box: 128 });
+const cloth = createCloth(ctx, { camera, wind });
+```
+
+The cloth reads the steady field with its gusts, its long gusts and a gust that the page sent. It does not read the pushes that a page gives to the air.
+
+## Moving a piece
+
+Each maker returns a handle. `move` takes the anchors that the maker took. The cloth follows with its own weight. Call it in `onUpdate`, before `cloth.update()`.
+
+```ts
+const ensign = cloth.flag({ at: mast });
+// in onUpdate
+ensign.move({ at: mast, heading: boat.heading });
+cloth.update();
+```
+
+`move` takes an index for a piece of a list. `destroy` removes the piece.
+
+## Shapes that the cloth stays out of
+
+`cloth.collider` takes a sphere, a capsule or a plane. The solved cloth stays outside it. The handle's `move` moves it.
+
+```ts
+const wall = cloth.collider({ plane: { at: [0, 0, -0.1], normal: [0, 0, 1] } });
+const walker = cloth.collider({ capsule: { from: [0, 0.3, 1], to: [0, 1.5, 1], radius: 0.3 } });
+```
+
+The layers of a fold push each other apart. The check works on the solver's points, so a fast fold can pass through itself for a moment.
+
+## Near and far
+
+Each preset sets how many pieces the solver moves at once.
+
+| Setting | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Solved pieces | 6 | 12 | 24 | 32 |
+| Small steps in each step | 6 | 8 | 8 | 10 |
+| Reach, in radii of the piece | 10 | 14 | 20 | 28 |
+| `swayDistance`, in meters | 12 | 20 | 30 | 45 |
+
+The solver takes the pieces nearest the camera for their size, inside the view. Every other piece bends in the vertex shader. A piece passes from one to the other over half a second, from the shape that it has.
+
+Where the frame-budget governor runs, it lowers the count of solved pieces when frames take too long.
+
+<details>
+<summary>Technical details: how a frame moves the cloth</summary>
+
+- The solver runs 60 steps a second whatever the frame rate, and the shader blends between two of them. The motion is the same on every machine.
+- A frame sends at most one request to the job workers, for the step that the answer's frame needs. The sketch's thread never waits.
+- The solver holds points with mass, links that keep their lengths, and pins. Each step takes several small ones with one pass over the links.
+- The solver is Rust, compiled to the add-on's own WebAssembly module. The same module runs on WebGPU and WebGL2.
+- On a page with no shared memory, the engine copies the cloth's numbers to the worker and back.
+- A held frame waits for the solver, so an image test draws the same cloth on every run.
+- After a long stall, such as a hidden tab, the cloth goes on from where it was. It does not catch up.
+
+</details>
+
+## Costs and limits
+
+- A frame of cloth costs time in one job worker, and an upload of the solved meshes.
+- Each solved piece draws alone. The far pieces of one call draw together.
+- A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
+- Cloth does not touch other pieces of cloth.
+- Cloth does not tear, and a page cannot drop a piece from its pins.
+
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `cloth E2600` | An option that the call does not know, a value that it cannot use, or an option that it needs |
+| `cloth E2601` | A `move` of a piece or a collider that the page destroyed, or an index past the list |
+
+## Related pages
+
+- [Wind](wind.md): the field that the cloth can share.
+- [Material layers](material-layers.md): light through thin surfaces.
+- [Testing](../guides/testing.md): held frames.
+
+## API reference
+
+[The API reference](reference/cloth.md) lists every export of this page with its type and description. The engine's doc comments make it.

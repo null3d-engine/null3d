@@ -1,5 +1,5 @@
-// Builds the add-ons' per-frame math modules to WebAssembly, in the wind, water and particles
-// packages' folders. The engine's build runs this with its other builds, and an add-on's pack runs
+// Builds the add-ons' per-frame math modules to WebAssembly, in the wind, water, particles
+// and cloth packages' folders. The engine's build runs this with its other builds, and an add-on's pack runs
 // it before it packs.
 //
 // The wind module also holds the analytic field that its task runs in the job workers. Each module
@@ -28,6 +28,11 @@ const MODULES = [
 		crate: 'null3d-particles-wasm',
 		built: 'null3d_particles_wasm.wasm',
 		out: 'packages/particles/dist/particles.wasm',
+	},
+	{
+		crate: 'null3d-cloth-wasm',
+		built: 'null3d_cloth_wasm.wasm',
+		out: 'packages/cloth/dist/cloth.wasm',
 	},
 ] as const;
 
