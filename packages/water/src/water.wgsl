@@ -681,6 +681,8 @@ fn mirror_tap(color: vec3f, brightness: f32, level: f32) -> vec3f {
 
 /// The share of the way from a pixel to the horizon that a lookup of the mirror may move.
 const MIRROR_RISE: f32 = 0.25;
+/// The share of the way from a pixel to the horizon that the mirror's gather may reach.
+const MIRROR_REACH: f32 = 0.5;
 
 /// The mirror's texels that a lookup at the horizon moves away from it, and the texels from the
 /// horizon over which that move fades to nothing.
@@ -759,11 +761,15 @@ fn fold_below(offset: vec2f, rise: vec2f) -> vec2f {
 ///
 /// At a low view, waves stretch a reflection toward the camera and hardly to the sides. So the taps
 /// close in on the line toward the horizon as `steepness`, the view's downward share, falls. Wide taps
-/// there would draw copies of a thing beside its own reflection.
+/// there would draw copies of a thing beside its own reflection. They also reach only part of the way
+/// to the horizon: a longer reach from the water behind a thing finds the thing itself in the mirror,
+/// and draws a patch of its color where it cannot reflect.
 fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f, steepness: f32) -> vec3f {
     // Without a horizon ahead the view is steep, and the gather is round.
     let far = length(rise);
-    let ahead = select(vec2f(0.0, 1.0), rise / max(far, 1e-6), far > 0.0) * (0.70710678 * radius);
+    let toward = 0.70710678 * radius;
+    let along = select(toward, min(toward, far * MIRROR_REACH), far > 0.0);
+    let ahead = select(vec2f(0.0, 1.0), rise / max(far, 1e-6), far > 0.0) * along;
     let aside = vec2f(-ahead.y, ahead.x) * select(1.0, steepness, far > 0.0);
     let a = ahead + aside;
     let b = ahead - aside;

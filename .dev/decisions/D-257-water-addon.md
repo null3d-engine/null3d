@@ -614,6 +614,15 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   its taps still reach up and down past the boulder, and it draws no copies. The ocean reads its
   mirror once, so it needs only the shrink. `tests/image/water-options.spec.ts` counts what lies
   beside the things, and it fails on the fold and on the shrink of all five.
+- The taps also reach at most half the way to the horizon. From the water behind a ball, a longer
+  reach finds the ball itself in the mirror. It then drew a patch of the ball's color on that water,
+  where no reflection can be. The gather grows with the ground that a pixel covers, so the patch
+  showed at the default waves on a small picture, and on rough water at 1600 x 900. The limit leaves
+  the boulder's count and the shore as they were. The same test counts what lies behind the ball.
+- These rules change scenes that use none of the new options, and that is wanted. The taps close in at
+  every view but one straight down, so the edges of reflections move a little in rough water seen from
+  high up too. From under the water, the bed's light no longer falls on the surface's underside, and it
+  slants on steep sides.
 - In a view 2.4 m above a lake
   among dark hills, at 1600 x 900, pale pixels at the shore fell from 83,165 to 29. The rest are the
   sun's own glitter: they go when the sun is off. `water-edge` and `water-edge-sea` draw the two

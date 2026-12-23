@@ -9,6 +9,8 @@
 // - `waterline` holds the camera half in the water, and `crest` just above the still level under a wave.
 // - `absorption` swallows red first and leaves the bed without caustics.
 // - `ball` sees far balls from just above the water, whose images lie close under the horizon.
+// - `behind` sees one ball from above the water, which goes on behind it to the far shore, and
+//   `rough` sees a nearer one in rough water.
 // - `swell` holds the camera low over a tall open sea, whose waves stand above the eye.
 //
 // `plain` leaves the mirror out, `dim` the bed's caustics, and `gray` the colors of the balls and the
@@ -35,6 +37,8 @@ interface View {
 	readonly foam?: readonly [number, number, number];
 	readonly under?: UnderwaterOptions;
 	readonly sea?: boolean;
+	/** The one ball that stands in the water, with no post. All of them stand there by default. */
+	readonly only?: number;
 }
 
 const VIEWS: Record<string, View> = {
@@ -71,6 +75,8 @@ const VIEWS: Record<string, View> = {
 		under: { absorption: [2, 0.8, 0.7], bedCaustics: 0 },
 	},
 	ball: { eye: [0, 1.1, 46], target: [0, 0.6, 0] },
+	behind: { eye: [0, 2.4, 20], target: [0, 0.5, 0], only: 1 },
+	rough: { eye: [0, 2.4, 20], target: [0, 0.5, 0], only: 2, water: { ripple: 2 } },
 	swell: { eye: [0, 0.15, 20], target: [0, 0.15, 0], sea: true },
 };
 
@@ -94,6 +100,7 @@ const BALLS = [
 	[0, -40, 4, '#e8e000'],
 	[-30, -90, 8, '#ffffff'],
 ] as const;
+type Ball = (typeof BALLS)[number];
 
 export default defineSketch(async (ctx) => {
 	const { scene, geometry, materials } = ctx;
@@ -138,7 +145,7 @@ export default defineSketch(async (ctx) => {
 			position: [0, -2, 0],
 		});
 	const paint = (color: string) => (switches.has('gray') ? '#808080' : color);
-	for (const [x, z, radius, color] of BALLS)
+	for (const [x, z, radius, color] of view.only === undefined ? BALLS : [BALLS[view.only] as Ball])
 		scene.createMesh({
 			mesh: geometry.sphere({ radius, widthSegments: 24, heightSegments: 16 }),
 			material: materials.standard({
@@ -147,11 +154,12 @@ export default defineSketch(async (ctx) => {
 			}),
 			position: [x, 0, z],
 		});
-	scene.createMesh({
-		mesh: geometry.box({ width: 0.4, height: 8, depth: 0.4 }),
-		material: materials.standard({ color: paint('#ff00c8') }),
-		position: [8, 0, -12],
-	});
+	if (view.only === undefined)
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.4, height: 8, depth: 0.4 }),
+			material: materials.standard({ color: paint('#ff00c8') }),
+			position: [8, 0, -12],
+		});
 
 	if (view.sea) {
 		const ocean = createOcean(ctx, {
@@ -173,7 +181,7 @@ export default defineSketch(async (ctx) => {
 			foam: foamMap(
 				ctx,
 				foam.map((strength, k) => {
-					const [x, z, r] = BALLS[k] as (typeof BALLS)[number];
+					const [x, z, r] = BALLS[k] as Ball;
 					return { x, z, r, strength };
 				}),
 				{ origin: [-20, -20], size: [40, 40], width: 512, height: 512, reach: 1.2 },
