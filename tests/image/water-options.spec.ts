@@ -47,50 +47,117 @@ function moved(a: Picture, b: Picture, from: number, to: number, steps: number):
 /** A thing changes its own pixels by more than this, and its image in the water by less. */
 const THING = 60;
 
-/**
- * How many pixels the things' colors reach in the water below them, beside them and behind them. The
- * columns of a thing are those that it changes strongly. The water above the highest thing's top lies
- * behind them all.
- */
-function reflections(colors: Picture, gray: Picture) {
-	const { width, height } = colors;
+/** The columns that a thing covers, with a margin for its soft rim. */
+function columns(colors: Picture, gray: Picture): Set<number> {
 	const things = new Set<number>();
-	let top = height;
-	for (let y = 0; y < height; y++)
-		for (let x = 0; x < width; x++)
+	for (let x = 0; x < colors.width; x++)
+		for (let y = 0; y < colors.height; y++)
 			if (change(colors, gray, x, y) > THING) {
-				top = Math.min(top, y - 2);
 				for (let near = x - 3; near <= x + 3; near++) things.add(near);
+				break;
 			}
-	const count = { below: 0, beside: 0, behind: 0 };
-	for (let y = 0; y < height; y++)
-		for (let x = 0; x < width; x++) {
+	return things;
+}
+
+/** How many pixels the things' colors reach in the water below them and beside them. */
+function reflections(colors: Picture, gray: Picture): { below: number; beside: number } {
+	const things = columns(colors, gray);
+	const count = { below: 0, beside: 0 };
+	for (let x = 0; x < colors.width; x++)
+		for (let y = 0; y < colors.height; y++) {
 			const by = change(colors, gray, x, y);
-			if (by <= 5 || by > THING) continue;
-			count[y < top ? 'behind' : things.has(x) ? 'below' : 'beside']++;
+			if (by > 5 && by <= THING) count[things.has(x) ? 'below' : 'beside']++;
 		}
 	return count;
 }
 
+/**
+ * How many pixels of water above the row `waterline` change when things stand in front of them. That
+ * water lies behind the things, where it cannot reflect them, so it must look as it does without them.
+ * A thing's own pixels and the soft rim around them do not count.
+ */
+function behind(colors: Picture, gray: Picture, bare: Picture, waterline: number): number {
+	const { width } = colors;
+	const own = new Uint8Array(width * waterline);
+	for (let y = 0; y < waterline; y++)
+		for (let x = 0; x < width; x++)
+			if (change(colors, gray, x, y) > THING)
+				for (let row = Math.max(y - 2, 0); row <= Math.min(y + 2, waterline - 1); row++)
+					own.fill(1, row * width + Math.max(x - 2, 0), row * width + Math.min(x + 3, width));
+	let count = 0;
+	for (let y = 0; y < waterline; y++)
+		for (let x = 0; x < width; x++)
+			if (!own[y * width + x] && change(colors, bare, x, y) > 10) count++;
+	return count;
+}
+
+/**
+ * The share of the picture's height at which a point shows, `away` meters from the camera and `height`
+ * meters above the water. The camera stands `up` meters above it, and looks half a meter over the water
+ * 20 m away.
+ */
+function rowOf(up: number, away: number, height = 0): number {
+	const pitch = Math.atan((up - 0.5) / 20);
+	const drop = up - height;
+	const ahead = away * Math.cos(pitch) + drop * Math.sin(pitch);
+	const rise = away * Math.sin(pitch) - drop * Math.cos(pitch);
+	return 0.5 * (1 - rise / ahead / Math.tan((25 * Math.PI) / 180));
+}
+
 for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
-	// Nearer things stand in rougher water, which rocks their images a little to the sides.
-	for (const { view, width, below, beside, behind } of [
-		{ view: 'ball', width: 640, below: 1000, beside: 20, behind: 50 },
-		{ view: 'thin', width: 640, below: 1000, beside: 1000, behind: 50 },
-		{ view: 'behind', width: 800, below: 1000, beside: 100, behind: 50 },
-		{ view: 'rough', width: 800, below: 1000, beside: 2000, behind: 100 },
-	])
+	// The nearer things of the second view stand in rougher water, which rocks their images a little.
+	for (const [view, most] of [
+		['ball', 20],
+		['thin', 1000],
+	] as const)
 		test(`things reflect straight below them in the view ${view} on ${tier}`, async ({ page }) => {
 			test.setTimeout(240_000);
-			const colors = await draw(page, tier, view, width);
-			const gray = await draw(page, tier, `${view}&gray`, width);
-			const count = reflections(colors, gray);
+			const colors = await draw(page, tier, view);
+			const gray = await draw(page, tier, `${view}&gray`);
+			const { below, beside } = reflections(colors, gray);
+			console.log(`water on ${tier}: ${view} reflects ${below} pixels below and ${beside} beside`);
+			expect(below).toBeGreaterThan(1000);
+			expect(beside).toBeLessThan(most);
+		});
+
+	// The bank hides the water that many of the mirror's reads look for, and no read can pass beside it.
+	// The sky's light must not fill in for them, since the water there mirrors dark hills.
+	test(`a near bank keeps the reflections beyond it on ${tier}`, async ({ page }) => {
+		test.setTimeout(240_000);
+		const bank = await draw(page, tier, 'bank', 1600);
+		const open = await draw(page, tier, 'bank&bare', 1600);
+		const edge = Math.floor(rowOf(2.4, 6.5, 1.65) * bank.height) - 4;
+		let wrong = 0;
+		for (let y = 0; y < edge; y++)
+			for (let x = 0; x < bank.width; x++) if (change(bank, open, x, y) > 13) wrong++;
+		console.log(`water on ${tier}: a near bank changes ${wrong} pixels beyond it`);
+		expect(wrong).toBeLessThan(5300);
+	});
+
+	// The mirror's blur grows with the ground that a pixel covers, so a small picture reaches further.
+	// Rough water keeps a few faint dashes, and a hill's mirrored edge moves behind the widest balls.
+	for (const { view, width, up, most } of [
+		{ view: 'row', width: 800, up: 2.4, most: 500 },
+		{ view: 'row', width: 1600, up: 2.4, most: 1500 },
+		{ view: 'rough', width: 1600, up: 1.2, most: 2000 },
+		{ view: 'rough', width: 1600, up: 2.4, most: 2500 },
+		{ view: 'rough', width: 1600, up: 5, most: 6000 },
+	])
+		test(`no thing reflects in the water behind it in the view ${view} from ${up} m, ${width} pixels wide, on ${tier}`, async ({
+			page,
+		}) => {
+			test.setTimeout(240_000);
+			const colors = await draw(page, tier, `${view}&eye=${up}`, width);
+			const gray = await draw(page, tier, `${view}&eye=${up}&gray`, width);
+			const waterline = Math.floor(rowOf(up, 14) * colors.height) - 1;
+			const bare = await draw(page, tier, `${view}&eye=${up}&bare`, width);
+			const wrong = behind(colors, gray, bare, waterline);
+			const { below } = reflections(colors, gray);
 			console.log(
-				`water on ${tier}: ${view} reflects ${count.below} pixels below, ${count.beside} beside and ${count.behind} behind`,
+				`water on ${tier}: ${view} from ${up} m at ${width} changes ${wrong} pixels behind the things, which reflect in ${below}`,
 			);
-			expect(count.below).toBeGreaterThan(below);
-			expect(count.beside).toBeLessThan(beside);
-			expect(count.behind).toBeLessThan(behind);
+			expect(below).toBeGreaterThan(1000);
+			expect(wrong).toBeLessThan(most);
 		});
 
 	test(`the bed's light stays off the water's underside on ${tier}`, async ({ page }) => {
