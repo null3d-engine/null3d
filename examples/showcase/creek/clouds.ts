@@ -73,7 +73,7 @@ const FALLS = [...fallFoot(LIPS.west), ...fallFoot(LIPS.east)] as const;
  * a foot raises no spray, the cloud round it lies calm instead, with no heap and no puff climbing
  * the wall, so the rock beside the fall stays dark down to the cloud's level.
  */
-const SPRAY = [1, 0] as const;
+const SPRAY = [1, 0.9] as const;
 /**
  * How much the cloud's own tone greys round each fall's foot, unevenly, as the concept's cloud lies
  * a little greyer and mottled under the falls; the spray keeps its own brightness.
@@ -112,6 +112,8 @@ const DOMES = [
 
 /** The faint lilac cast of the concept's cloud, never pure white. */
 const TINT = [0.935, 0.93, 1.12] as const;
+/** The tint under an open sky: white cloud, with no lilac. */
+const CLEAR_TINT = [0.97, 1, 1.04] as const;
 /** The violet that the afterglow gives the cloud. */
 const EVENING_TINT = [0.92, 0.74, 1.35] as const;
 
@@ -165,7 +167,7 @@ fn cloud_air() -> vec3f {
 /// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
 /// the tops and leaves the hollows lilac.
 fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.75, 2.5, form * form);
+    let shade = mix(0.55, 2.3, form * form);
     let warm = material.sun * material.tint * 0.3 * lit;
     return cloud_air() * shade + warm;
 }
@@ -173,8 +175,8 @@ fn cloud_color(form: f32, lit: f32) -> vec3f {
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
 fn aerial(color: vec3f, distance: f32) -> vec3f {
-    let far = distance / 700.0;
-    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
+    let far = distance / 1000.0;
+    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -246,7 +248,8 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         let dome = textureSampleLevel(billows, billowsSampler, (q + vec2f(53.0, 29.0)) / (TILE * 0.35), lod + 1.5).r;
         // Round a calmed fall's foot the cloud lies flat: no heap rises and no puff climbs the wall.
         let calm = near_falls(p.xz, 1.0 - material.spray, 4.0, 14.0);
-        let heaped = material.top - 2.0 + (material.heap * wall.y + 2.0) * pow(dome, 0.8) * close * (1.0 - calm);
+        // Low domes gather all round the foot, so no wall stands in open air.
+        let heaped = material.top - 1.5 + (material.heap * wall.y + 3.5) * pow(dome, 0.8) * close * (1.0 - calm);
         h = max(h, heaped);
         // Near the cliff the billows carry small domes of their own, a few meters across, which
         // catch light on their tops and shade between them; they fade out toward the disc's edge.
@@ -545,11 +548,13 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 let sea = 0.1 * up + 0.25 * lambert + 0.45 * open + 0.1 * cleft + 0.2 * lift;
                 let round = 0.05 + 0.65 * up * up + 0.15 * lambert + 0.2 * open;
                 // Close to the walls the cliff hides part of the sky, so the cloud there is greyer.
-                let hidden = select(1.0, 0.78 + 0.22 * smoothstep(0.0, 30.0, reach - wall.x), reach < NEAR);
+                let hidden = select(1.0, 0.9 + 0.1 * smoothstep(0.0, 30.0, reach - wall.x), reach < NEAR);
                 // Large soft masses of the sea, some brighter and some greyer, as in the concept.
                 let massAt = (p.xz + material.drift * cloud_clock()) * 0.97 + vec2f(71.0, 13.0);
                 let mass = textureSampleLevel(billows, billowsSampler, massAt / (TILE * 3.0), 0.0).g;
-                form = clamp((mix(sea, round, heapy) + 0.4 * (mass - 0.5)) * hidden, 0.0, 1.0);
+                // The hollows round the cliff lie in mist, so they never read as dark holes beside it.
+                let least = select(0.0, 0.42, reach < NEAR);
+                form = clamp((mix(sea, round, heapy) + 0.4 * (mass - 0.5)) * hidden, least, 1.0);
                 sunlit = max(dot(normal, sun), 0.0) * shadow * (0.5 + 0.5 * cleft) * hidden * hidden * hidden;
                 lit = true;
                 lights += 1;
@@ -624,26 +629,23 @@ fn unlit(input: SurfaceInput) -> vec4f {
         color += clear * aerial(cloud_color(0.7, 0.0), meet);
         clear = 0.0;
     }
-    // The rock just over the cloud fades into it by its height, whatever its depth, so crags that
-    // stand at different depths show no bands where the cloud before them is deeper or shallower.
-    // The fade stays low and light, so every wall is dark rock for most of its height. At the side
-    // walls' foot the rock at and just over the cloud's top is lost in it, so the crags that stand
-    // in the mist there show no shape of their own.
+    // The rock fades into the mist by its height, whatever its depth, so crags that stand at different
+    // depths show no bands. The mist is whole at the cloud's own level, where no edge of rock may
+    // show, and climbs the wall in slow, uneven tongues. Round a fall's foot it climbs a little less,
+    // so the dark wall behind the bright spray still shows.
     if behind > 0.0 {
         let at = eye + dir * end;
-        let side = 1.0 - smoothstep(0.85, 1.0, wall_at(at.xz).w);
-        // Round a calm fall's foot the rock stays dark down to the cloud's own level. Round a
-        // spraying one the mist lies thin on the rock, so the wall behind the bright spray stays
-        // dark and the spray fades toward it.
-        let calm = near_falls(at.xz, 1.0 - material.spray, 6.0, 26.0);
-        let wet = near_falls(at.xz, material.spray, 8.0, 24.0);
-        let over = mix(material.top + 5.5, material.top + 0.5, calm);
-        let lost = 0.82 * side * (1.0 - smoothstep(material.top - 1.0, over, at.y)) * (1.0 - 0.8 * wet);
-        // The two fades together never take more than the light left.
-        let low = 0.25 * (1.0 - smoothstep(material.top - 0.5, material.top + 4.5, at.y)) * (1.0 - 0.6 * wet);
-        let veil = min(low + lost, 1.0) * clear;
-        color += veil * aerial(cloud_color(0.65, 0.0), end);
-        clear -= veil;
+        let wet = near_falls(at.xz, vec2f(1.0), 5.0, 18.0);
+        let along = atan2(at.z, at.x) * 24.0;
+        let slow = textureSampleLevel(billows, billowsSampler, vec2f(along, (at.y - cloud_clock() * 0.2) * 1.6) / 52.0, 1.0).r;
+        let fine_tongue = textureSampleLevel(billows, billowsSampler, vec2f(along + 17.0, (at.y - cloud_clock() * 0.35) * 1.3) / 19.0, 1.0).b;
+        let climb = mix(3.0, 9.0, saturate(0.75 * slow + 0.35 * fine_tongue)) * (1.0 - 0.3 * wet);
+        let rise = (at.y - (material.top + 0.5)) / climb;
+        let veil = (1.0 - smoothstep(0.0, 1.0, rise)) * select(0.0, 1.0, length(at.xz) < NEAR);
+        // The mist takes the tone of the sea's lit tops round it, so the wall's foot has no outline.
+        let mist = aerial(cloud_color(mix(0.78, 0.95, slow), 0.25 * max(material.toward.y, 0.0)), end);
+        color = mix(color, mist, veil);
+        clear *= 1.0 - veil;
     }
     let alpha = 1.0 - clear;
     if alpha < 0.001 {
@@ -684,7 +686,7 @@ fn cloud_air() -> vec3f {
 /// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
 /// the tops and leaves the hollows lilac.
 fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.75, 2.5, form * form);
+    let shade = mix(0.55, 2.3, form * form);
     let warm = material.sun * material.tint * 0.3 * lit;
     return cloud_air() * shade + warm;
 }
@@ -692,8 +694,8 @@ fn cloud_color(form: f32, lit: f32) -> vec3f {
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
 fn aerial(color: vec3f, distance: f32) -> vec3f {
-    let far = distance / 700.0;
-    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
+    let far = distance / 1000.0;
+    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -715,6 +717,7 @@ struct Uniforms {
     sun: vec3f,
     evening: f32,
     tint: vec3f,
+    clear: f32,
 }
 
 // light {
@@ -737,7 +740,7 @@ fn cloud_air() -> vec3f {
 /// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
 /// the tops and leaves the hollows lilac.
 fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.75, 2.5, form * form);
+    let shade = mix(0.55, 2.3, form * form);
     let warm = material.sun * material.tint * 0.3 * lit;
     return cloud_air() * shade + warm;
 }
@@ -745,8 +748,8 @@ fn cloud_color(form: f32, lit: f32) -> vec3f {
 /// The air between the camera and a point: the cloud keeps its light and shade over the first few
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
 fn aerial(color: vec3f, distance: f32) -> vec3f {
-    let far = distance / 700.0;
-    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
+    let far = distance / 1000.0;
+    return mix(color, cloud_air() * 1.75, 0.8 * (1.0 - exp(-far * far)));
 }
 // } light
 
@@ -758,16 +761,25 @@ const AFTERGLOW_SUN: vec3f = vec3f(0.12, 0.045, 0.012);
 fn unlit(input: SurfaceInput) -> vec4f {
     let dir = normalize(input.relativePosition);
     // The air stays thick at the horizon, where it sinks the walls into cloud, and thins fast above
-    // so the sun, the moon and the stars show through, behind the sky's own clouds.
-    let haze = mix(0.92, 0.0, smoothstep(0.0, 0.22, dir.y));
+    // so the sun, the moon and the stars show through, behind the sky's own clouds. Under an open sky
+    // the band lies lower and thinner, so the sky's own blue comes down to the sea of cloud, and it starts as thick as the sea ends,
+    // so no line shows between them.
+    let thick = 0.92 * (1.0 - smoothstep(0.0, 0.22, dir.y));
+    let haze = mix(thick, exp(-max(dir.y - 0.03, 0.0) / 0.05), material.clear);
     let cover = 1.0 - smoothstep(-0.01, 0.03, dir.y);
     // The far sea, where the cloud's rays end: its tops at their brightest, faded by the air.
     let color = cloud_color(0.8, 0.25 * max(material.toward.y, 0.0));
-    let distance = select(material.reach * 3.0, material.reach, dir.y < 0.0);
+    let distance = material.reach * (1.0 + 2.0 * smoothstep(0.0, 0.08, dir.y));
     // Above the horizon the overcast is a step darker than the far cloud's lit tops, so the towers
     // stand out against it, and darker again overhead.
-    let overhead = select(1.0, mix(0.95, 0.85, smoothstep(0.02, 1.0, dir.y)), dir.y > 0.0);
-    let day = aerial(color, distance) * overhead;
+    let overhead = mix(1.0, 0.94, smoothstep(0.0, 0.1, dir.y)) - 0.1 * smoothstep(0.1, 1.0, dir.y);
+    // An open sky's haze is the air itself, pale and blue, where the overcast's is the cloud's lilac.
+    let brightness = dot(material.air, vec3f(0.2126, 0.7152, 0.0722));
+    let open = material.clear * smoothstep(-0.005, 0.02, dir.y);
+    let pale = brightness * mix(vec3f(1.05, 1.6, 2.4), vec3f(0.07, 0.42, 2.0), smoothstep(0.0, 0.3, dir.y));
+    let day = mix(aerial(color, distance) * overhead, pale, open);
+    // Higher up it lends the sky a deep, clear blue.
+    let deep = 0.88 * open * smoothstep(0.02, 0.2, dir.y);
     // After sunset the dome draws the afterglow itself: a violet band over the horizon that deepens
     // to blue overhead, and turns to rose and gold on the side where the sun went down, which lies
     // across from the moon that lights the scene.
@@ -776,7 +788,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let band = exp(-max(dir.y, 0.0) * 7.0);
     let glow = mix(AFTERGLOW_HIGH, AFTERGLOW_LOW, 1.0 - high) + AFTERGLOW_SUN * band * west * west * west;
     let share = material.evening * smoothstep(-0.03, 0.04, dir.y);
-    return vec4f(mix(day, glow, share), max(max(cover, haze), material.evening));
+    return vec4f(mix(day, glow, share), max(max(cover, max(haze, deep)), material.evening));
 }
 `;
 
@@ -789,6 +801,8 @@ export interface Clouds {
 	 * the cloud takes its violet.
 	 */
 	setEvening(share: number): void;
+	/** Sets how open the sky is, from 0 under the overcast to 1, which thins the haze over the horizon. */
+	setClear(share: number): void;
 	/** Takes a preset's march: fewer steps on weaker devices. */
 	fit(preset: QualityPreset): void;
 	/** Kept for the scene's late update: the cloud moves on the GPU alone, so a frame steps nothing. */
@@ -1067,7 +1081,7 @@ export async function createClouds(
 		alphaMode: 'blend',
 		depthWrite: false,
 		doubleSided: true,
-		uniforms: { air, toward, sun, tint, evening: 0, top: CLOUD.top, reach: CLOUD.reach },
+		uniforms: { air, toward, sun, tint, evening: 0, clear: 0, top: CLOUD.top, reach: CLOUD.reach },
 	});
 	scene
 		.createMesh({
@@ -1078,6 +1092,19 @@ export async function createClouds(
 		})
 		.setRenderOrder(-20);
 	const shaded = [cloud, dome];
+	/** How far the sky has opened, and how far it has gone into its afterglow, from 0 to 1. */
+	let open = 0;
+	let evening = 0;
+	/** Tints the cloud for the hour. */
+	const tone = (): void => {
+		for (let c = 0; c < 3; c++) {
+			const day = math.lerp(TINT[c] as number, CLEAR_TINT[c] as number, open);
+			tint[c] = math.lerp(day, EVENING_TINT[c] as number, evening);
+		}
+		cloud.setUniform('tint', tint);
+		seabed.setUniform('tint', tint);
+		dome.setUniform('tint', tint);
+	};
 	return {
 		update(nextAir, light) {
 			for (let c = 0; c < 3; c++) {
@@ -1094,12 +1121,14 @@ export async function createClouds(
 			seabed.setUniform('air', air);
 			seabed.setUniform('sun', sun);
 		},
+		setClear(share) {
+			dome.setUniform('clear', share);
+			open = share;
+			tone();
+		},
 		setEvening(share) {
-			for (let c = 0; c < 3; c++)
-				tint[c] = math.lerp(TINT[c] as number, EVENING_TINT[c] as number, share);
-			cloud.setUniform('tint', tint);
-			seabed.setUniform('tint', tint);
-			dome.setUniform('tint', tint);
+			evening = share;
+			tone();
 			dome.setUniform('evening', share);
 		},
 		fit(next) {

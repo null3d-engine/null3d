@@ -5,14 +5,19 @@
 // each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
-import type { LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
+import {
+	type LoadGltfOptions,
+	type Material,
+	type QuatLike,
+	quat,
+	type SketchContext,
+} from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import {
 	type Part,
 	partsOf,
-	placed,
+	placedTurned,
 	type SwayLook,
-	standPart,
 	swayingPart,
 } from '../../lib/blender-models';
 import { markPlant } from '../../lib/layers';
@@ -22,13 +27,21 @@ import { createSway } from '../../lib/sway';
 import {
 	createGroundStones,
 	createLeafFall,
+	createLowGrass,
 	createNeedleFall,
 	type LeafColor,
 	MAPLE_TINTS,
 } from './cover';
-import { fern, hosta, LEAFY_ERRORS, LEAFY_SHAPES } from './fronds';
+import { fern, hosta, LEAFY_ERRORS, LEAFY_SHAPES, shrub } from './fronds';
 import { mossyRock, type Scans } from './surfaces';
-import { type PlantKind, SIZES, type Spot, type TreeKind, type Valley } from './valley';
+import {
+	MOUND_ERRORS,
+	type PlantKind,
+	SIZES,
+	type Spot,
+	type TreeKind,
+	type Valley,
+} from './valley';
 
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
@@ -71,7 +84,7 @@ const SWAY = {
 		sway: 0.018,
 		stiffness: 1.4,
 		rustle: 0.0015,
-		roughness: 0.7,
+		roughness: 1,
 		spring: 1.1,
 		perSize: true,
 		thicken: 0.6,
@@ -88,8 +101,27 @@ const GLOW = {
 	plant: { share: 0.22, color: [0.3, 0.36, 0.05] },
 } as const;
 
+/** The pines' needles over their own map, in linear shares: a deep green, darker than the map's. */
+const PINE_TINT = [0.62, 0.66, 0.5] as const;
+
+/** How a plant stands: turned by its yaw, then leaned out over the cliff where it hangs over the rim. */
+function standing({ x, z, yaw, lean }: Spot): QuatLike {
+	const turn = quat.fromEuler(quat.create(), 0, yaw, 0);
+	if (!lean) return turn;
+	const reach = Math.hypot(x, z) || 1;
+	// The top moves outward when the turn's axis lies across the way out.
+	const half = lean / 2;
+	const out: QuatLike = [
+		(z / reach) * Math.sin(half),
+		0,
+		(-x / reach) * Math.sin(half),
+		Math.cos(half),
+	];
+	return quat.multiply(quat.create(), out, turn);
+}
+
 /** The kinds of ground plant that are built in code. */
-type LeafyKind = 'fern' | 'hosta';
+type LeafyKind = 'fern' | 'hosta' | 'low-shrub';
 
 /**
  * The tints over the ferns' and the hostas' own colors, one to a copy, in linear shares: as built,
@@ -97,10 +129,20 @@ type LeafyKind = 'fern' | 'hosta';
  */
 const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
 	[1, 1, 1],
-	[1.25, 1.08, 0.8],
-	[0.72, 0.8, 0.85],
-	[1.6, 1.12, 0.7],
-	[0.95, 0.9, 0.8],
+	[1.15, 1.05, 0.8],
+	[0.72, 0.82, 0.85],
+	[1.5, 1.08, 0.7],
+	[0.9, 1, 0.8],
+];
+
+/** The low shrubs' autumn colors, in linear shares: gold, rust, crimson, olive and deep green. */
+const SHRUB_TINTS: readonly (readonly [number, number, number])[] = [
+	[0.34, 0.2, 0.03],
+	[0.3, 0.12, 0.025],
+	[0.24, 0.04, 0.03],
+	[0.17, 0.15, 0.03],
+	[0.06, 0.1, 0.03],
+	[0.36, 0.17, 0.025],
 ];
 
 /**
@@ -121,10 +163,15 @@ function moundsOfMoss(
 	for (let shape = 0; shape < MOUND.shapes; shape++) {
 		const mine = spots.filter((_, k) => k % MOUND.shapes === shape);
 		if (mine.length === 0) continue;
-		const arrays = rock(700 + shape, 3, [1, 0.4 + 0.08 * shape, 0.78 + 0.1 * shape], 0.06);
-		const colors = new Float32Array((arrays.positions as Float32Array).length);
-		for (let k = 0; k < colors.length; k++) colors[k] = MOUND.olive[k % 3] as number;
-		const batch = scene.createInstances(geometry.fromArrays({ ...arrays, colors }), mine.length, {
+		const meshAt = (detail: number) => {
+			const arrays = rock(700 + shape, detail, [1, 0.4 + 0.08 * shape, 0.78 + 0.1 * shape], 0.06);
+			const colors = new Float32Array((arrays.positions as Float32Array).length);
+			for (let k = 0; k < colors.length; k++) colors[k] = MOUND.olive[k % 3] as number;
+			return geometry.fromArrays({ ...arrays, colors, levels: false });
+		};
+		const mesh = meshAt(3);
+		mesh.setLevels(MOUND_ERRORS.map((error, k) => ({ mesh: meshAt(2 - k), error })));
+		const batch = scene.createInstances(mesh, mine.length, {
 			material,
 			castShadows: true,
 			receiveShadows: true,
@@ -237,38 +284,36 @@ export function createPlants(
 	scans: Scans,
 ): Plants {
 	const sway = createSway(ctx, { wind });
-	/** One batch of a part over the spots that stand it. */
-	const stand = (part: Part, spots: readonly Spot[], material: Material, shadows = true) => {
-		if (spots.length === 0) return;
-		markPlant(standPart(ctx, part, spots, material, shadows));
-	};
-	/** One batch of a part over the spots that stand it, each copy with a color of its own. */
-	const tinted = (
+	/** One batch of a part over the spots that stand it, each copy with a color of its own if one is given. */
+	const stand = (
 		part: Part,
 		spots: readonly Spot[],
 		material: Material,
-		colorOf: (spot: Spot) => readonly number[],
-		shadows = true,
+		{
+			shadows = true,
+			colorOf,
+		}: { shadows?: boolean; colorOf?: (spot: Spot) => readonly number[] } = {},
 	) => {
 		if (spots.length === 0) return;
 		const batch = ctx.scene.createInstances(part.mesh, spots.length, {
 			material,
 			castShadows: shadows,
 			receiveShadows: true,
-			colors: true,
+			...(colorOf && { colors: true }),
 		});
 		spots.forEach((spot, row) => {
 			// Each plant's foot sinks a little, so no copy stands proud of a slope.
-			const { position, rotation, scale } = placed(
+			const { position, rotation, scale } = placedTurned(
 				part,
 				[spot.x, spot.y - 0.03, spot.z],
-				spot.yaw,
+				standing(spot),
 				spot.size,
+				spot.width,
 			);
 			batch.positions.set(position, row * 3);
 			batch.rotations.set(rotation, row * 4);
 			batch.scales.set(scale, row * 3);
-			batch.colors?.set([...colorOf(spot), 1], row * 4);
+			if (colorOf) batch.colors?.set([...colorOf(spot), 1], row * 4);
 		});
 		markPlant(batch).markDirty();
 	};
@@ -292,32 +337,41 @@ export function createPlants(
 		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
 		if (kind !== 'maple') {
-			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles));
+			stand(leaves, spots, leafy(leaves, SWAY.needles, GLOW.needles), { colorOf: () => PINE_TINT });
 			continue;
 		}
 		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
 		const crowned = spots.filter((spot) => spot.color !== 'bare');
-		tinted(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW.maple), (spot) => {
-			const shade = 0.9 + 0.2 * next();
-			return MAPLE_TINTS[(spot.color ?? 'red') as LeafColor].map((share) => share * shade);
+		stand(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW.maple), {
+			colorOf: (spot) => {
+				const shade = 0.9 + 0.2 * next();
+				return MAPLE_TINTS[(spot.color ?? 'red') as LeafColor].map((share) => share * shade);
+			},
 		});
 	}
 	createLeafFall(ctx, valley.trees);
 	createNeedleFall(ctx, valley.trees);
 	createGroundStones(ctx, scans);
+	createLowGrass(
+		ctx,
+		valley,
+		sway.material({ ...SWAY.plant, weight: 'height', height: 1, roughness: 0.7 }),
+	);
+	// The ferns, the hostas and the low shrubs share one material, so they build one set of programs.
+	const leafyMaterial = sway.material({
+		...SWAY.plant,
+		weight: 'height',
+		height: SIZES.fern.height,
+		roughness: 0.62,
+		translucency: GLOW.plant,
+	});
+	glowing.push({ material: leafyMaterial as unknown as Translucent, share: GLOW.plant.share });
 	for (const [kind, build] of [
 		['fern', fern],
 		['hosta', hosta],
+		['low-shrub', shrub],
 	] as const) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
-		const material = sway.material({
-			...SWAY.plant,
-			weight: 'height',
-			height: SIZES[kind].height,
-			roughness: 0.62,
-			translucency: GLOW.plant,
-		});
-		glowing.push({ material: material as unknown as Translucent, share: GLOW.plant.share });
 		for (let shape = 0; shape < LEAFY_SHAPES; shape++) {
 			const mine = spots.filter((_, k) => k % LEAFY_SHAPES === shape);
 			if (mine.length === 0) continue;
@@ -329,13 +383,14 @@ export function createPlants(
 				})),
 			);
 			const batch = ctx.scene.createInstances(mesh, mine.length, {
-				material,
+				material: leafyMaterial,
 				castShadows: true,
 				receiveShadows: true,
 				colors: true,
 			});
 			mine.forEach(({ x, y, z, yaw, size }, row) => {
-				const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
+				const tints = kind === 'low-shrub' ? SHRUB_TINTS : GROUND_TINTS;
+				const tint = tints[Math.floor(next() * tints.length)] as readonly number[];
 				const shade = 0.8 + 0.35 * next();
 				batch.positions.set([x, y - 0.02, z], row * 3);
 				batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
@@ -357,11 +412,11 @@ export function createPlants(
 			// model draws and a little toward green, as the concept's clipped shrubs read. Their
 			// tufts blend and write their depth, as the garden's ground cover does.
 			parts.forEach((part, k) => {
-				tinted(
+				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
 					swayingPart(sway, part, SWAY.plant, k > 0, k > 0 && 'depth'),
-					() => [0.7, 0.69, 0.74],
+					{ colorOf: () => [0.7, 0.69, 0.74] },
 				);
 			});
 			continue;
@@ -377,7 +432,7 @@ export function createPlants(
 		parts.forEach((part, k) => {
 			stand(
 				part,
-				spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
+				spots,
 				swayingPart(
 					sway,
 					part,
@@ -385,6 +440,10 @@ export function createPlants(
 					k > 0,
 					k > 0 && !needled && 'depth',
 				),
+				{
+					colorOf: // The conifer's pale tips are held back to a green that sits in the garden's light.
+						() => (needled ? [0.6, 0.74, 0.56] : [1, 1, 1]),
+				},
 			);
 		});
 	}

@@ -7,7 +7,7 @@ import { fringeArrays, sodArrays, sodLip } from './turf';
 const { rim } = landArrays(48);
 const lips = sodLip(rim);
 
-test('the sod stands out past the rim and hangs down thick, all round but for the creek', () => {
+test('the sod stands out past the rim and hangs down, but for the creek and some gaps of bare rock', () => {
 	const { positions, indices } = sodArrays(lips);
 	const at = positions as Float32Array;
 	const rows = at.length / 3 / lips.length;
@@ -16,7 +16,6 @@ test('the sod stands out past the rim and hangs down thick, all round but for th
 	lips.forEach((lip, k) => {
 		if (!drawn.has(k * rows)) {
 			bare++;
-			expect(Math.abs(lip.z - streamZ(lip.x))).toBeLessThan(streamHalf(lip.x) * 2 + 1);
 			return;
 		}
 		let [low, high, out] = [Infinity, -Infinity, 0];
@@ -29,12 +28,19 @@ test('the sod stands out past the rim and hangs down thick, all round but for th
 				Math.hypot(at[v] as number, at[v + 2] as number) - Math.hypot(lip.x, lip.z),
 			);
 		}
+		expect(out).toBeLessThan(0.6);
+		// The sod thins toward a gap, and it is thick everywhere else.
+		if (lip.grown < 0.95) return;
 		expect(high - low).toBeGreaterThan(0.12);
 		expect(out).toBeGreaterThan(0.03);
-		expect(out).toBeLessThan(0.6);
 	});
-	expect(bare).toBeGreaterThan(0);
-	expect(bare / lips.length).toBeLessThan(0.15);
+	expect(bare / lips.length).toBeGreaterThan(0.12);
+	expect(bare / lips.length).toBeLessThan(0.55);
+	// Some gaps lie away from the creek, where the rock's own edge shows.
+	const away = lips.filter(
+		(lip) => lip.grown === 0 && Math.abs(lip.z - streamZ(lip.x)) > streamHalf(lip.x) * 2 + 1,
+	);
+	expect(away.length).toBeGreaterThan(20);
 });
 
 test('the grass and the roots hang below the rim, and none hangs in the creek', () => {

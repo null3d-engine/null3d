@@ -1,6 +1,6 @@
 // The garden's leafy ground plants, built leaf by leaf: ferns, whose arching fronds carry pairs of
-// leaflets, and hostas, whose ribbed leaves bow over on their stalks. Each kind comes in a few shapes,
-// so no two neighbours look alike. Each vertex carries its color: deep green at the foot, more yellow
+// leaflets, hostas, whose ribbed leaves bow over on their stalks, low shrubs and tufts of low grass.
+// Each kind comes in a few shapes, so no two neighbours look alike. Each vertex carries its color: deep green at the foot, more yellow
 // toward the light, and brown at the tips of the older leaves.
 import type { MeshArrays } from '@null3d/engine';
 import { random } from '../../lib/procedural';
@@ -19,8 +19,8 @@ export type LeafyLevel = 0 | 1 | 2;
 
 /** Linear colors of the leaves: in the plant's heart, in the light, and where a leaf has withered. */
 const LEAF = {
-	fern: { deep: [0.026, 0.044, 0.01], fresh: [0.088, 0.112, 0.022], dry: [0.15, 0.075, 0.026] },
-	hosta: { deep: [0.02, 0.04, 0.012], fresh: [0.066, 0.096, 0.02], dry: [0.16, 0.1, 0.034] },
+	fern: { deep: [0.02, 0.05, 0.012], fresh: [0.075, 0.15, 0.026], dry: [0.15, 0.075, 0.026] },
+	hosta: { deep: [0.017, 0.045, 0.014], fresh: [0.052, 0.112, 0.03], dry: [0.16, 0.1, 0.034] },
 } as const;
 
 /** Points a plant's triangles are gathered in, with a normal and a color for each vertex. */
@@ -127,6 +127,13 @@ export function fern(shape: number, level: LeafyLevel = 0): MeshArrays {
 				const lean: Vec = [up[0] + side[0] * hand * 0.25, up[1], up[2] + side[2] * hand * 0.25];
 				const end = mix(tone, LEAF.fern.dry, Math.min(1, dried + 0.35 * wilt));
 				const body = mix(tone, LEAF.fern.dry, dried);
+				if (level === 2) {
+					// Far off, one triangle carries a whole leaflet.
+					const foot = leaves.add(point(0, -half, 0), lean, mix(LEAF.fern.deep, body, 0.75));
+					const back = leaves.add(point(reach * 0.12, half * 1.3, 0), lean, body);
+					leaves.face(foot, back, leaves.add(point(reach, half * 0.3, -0.12 * reach), lean, end));
+					continue;
+				}
 				const root = leaves.add(point(0, 0, 0), lean, mix(LEAF.fern.deep, body, 0.6));
 				const low = leaves.add(point(reach * 0.34, -half, 0.004), lean, body);
 				const high = leaves.add(point(reach * 0.4, half, 0.004), lean, body);
@@ -134,6 +141,151 @@ export function fern(shape: number, level: LeafyLevel = 0): MeshArrays {
 				leaves.face(root, low, high);
 				leaves.face(high, low, tip);
 			}
+		}
+	}
+	return leaves.arrays();
+}
+
+/** The blades of a tuft of low grass and the steps along each, at the full level and the simple one. */
+const TUFT = [
+	{ blades: 17, steps: 3, width: 0.013 },
+	{ blades: 6, steps: 1, width: 0.038 },
+] as const;
+/** Linear colors of the low grass: at its foot, fresh, and gone to straw. */
+const LOW_GRASS = {
+	deep: [0.026, 0.04, 0.01],
+	fresh: [0.085, 0.13, 0.028],
+	dry: [0.2, 0.15, 0.06],
+} as const;
+
+/** One tuft of low grass, at a height of about one: blades that fan out and bow over at their ends. */
+export function grassTuft(shape: number, level: 0 | 1 = 0): MeshArrays {
+	const next = random(6100 + shape);
+	const { blades, steps, width } = TUFT[level];
+	const leaves = new Leaves();
+	for (let b = 0; b < blades; b++) {
+		const heading = b * 2.39996 + 0.7 * next();
+		const lean = next();
+		const length = 0.75 + 0.45 * next();
+		const line = arch(heading, length, 1.5 - 0.45 * lean, 0.7 - 1.3 * lean, 3);
+		const side: Vec = [-Math.sin(heading), 0, Math.cos(heading)];
+		const ripe = mix(LOW_GRASS.fresh, LOW_GRASS.dry, next() ** 2);
+		const foot: Vec = [Math.cos(heading) * 0.12 * lean, 0, Math.sin(heading) * 0.12 * lean];
+		let [left, right] = [-1, -1];
+		for (let k = 0; k <= steps; k++) {
+			const t = k / steps;
+			const { at, up } = line[Math.round(t * 3)] as (typeof line)[number];
+			const color = mix(LOW_GRASS.deep, ripe, Math.min(1, 0.15 + t));
+			const half = width * 2.6 * (1 - 0.85 * t);
+			const point = (hand: number): number =>
+				leaves.add(
+					[at[0] + foot[0] + side[0] * half * hand, at[1], at[2] + foot[2] + side[2] * half * hand],
+					up,
+					color,
+				);
+			if (k === steps) {
+				leaves.face(left, point(0), right);
+				break;
+			}
+			const [l, r] = [point(-1), point(1)];
+			if (k > 0) {
+				leaves.face(left, l, right);
+				leaves.face(right, l, r);
+			}
+			[left, right] = [l, r];
+		}
+	}
+	return leaves.arrays();
+}
+
+/**
+ * The low shrub at each level: its leaves, how long each is as a share of the shrub's reach, how wide
+ * for its length, and the sides of the dark hearts that fill its clumps.
+ */
+const SHRUB = [
+	{ leaves: 360, long: 0.185, wide: 0.4, sides: 5 },
+	{ leaves: 160, long: 0.265, wide: 0.44, sides: 4 },
+	{ leaves: 84, long: 0.37, wide: 0.48, sides: 3 },
+] as const;
+/** How far a shrub reaches at a size of one, and how high it stands, in meters. */
+const SHRUB_ROOM = { reach: 0.62, height: 0.56 } as const;
+/** The clumps that a shrub's leaves gather in. */
+const CLUMPS = 6;
+
+/**
+ * One shape of low shrub: clumps of overlapping leaves at uneven heights, each round a dark heart that
+ * shows only as shade between the leaves. Its colors are shades of gray, which each copy's own color
+ * tints.
+ */
+export function shrub(shape: number, level: LeafyLevel = 0): MeshArrays {
+	const { leaves: count, long, wide, sides } = SHRUB[level];
+	const { reach, height } = SHRUB_ROOM;
+	const leaves = new Leaves();
+	const place = random(7300 + shape);
+	const gray = (value: number): Vec => [value, value, value];
+	/** Each clump's middle and its radius. The first stands in the middle and is the tallest. */
+	const clumps = Array.from({ length: CLUMPS }, (_, k) => {
+		const turn = k * 2.39996 + 0.9 * place();
+		const out = k === 0 ? 0 : reach * (0.42 + 0.16 * place());
+		const size = reach * (k === 0 ? 0.52 : 0.32 + 0.12 * place());
+		const up = k === 0 ? height * 0.42 : height * (0.12 + 0.24 * place());
+		return { at: [Math.cos(turn) * out, up, Math.sin(turn) * out] as Vec, size };
+	});
+	for (const { at, size } of clumps) {
+		const heart = size * 0.62;
+		const top = leaves.add([at[0], at[1] + heart, at[2]], [0, 1, 0], gray(0.09));
+		const ring = Array.from({ length: sides }, (_, k) => {
+			const turn = (k / sides) * Math.PI * 2;
+			const [x, z] = [Math.cos(turn), Math.sin(turn)];
+			return leaves.add([at[0] + x * heart, -0.04, at[2] + z * heart], [x, 0, z], gray(0.04));
+		});
+		ring.forEach((a, k) => {
+			leaves.face(top, ring[(k + 1) % sides] as number, a);
+		});
+	}
+	const next = random(7100 + shape);
+	const room = clumps.reduce((sum, { size }) => sum + size * size, 0);
+	for (const { at, size } of clumps) {
+		const mine = Math.round((count * size * size) / room);
+		for (let k = 0; k < mine; k++) {
+			// The leaves spread evenly over the clump's upper side and overlap down it like shingles.
+			const up = Math.min(0.98, Math.max(-0.12, 1.1 * ((k + 0.5) / mine) - 0.12));
+			const turn = k * 2.39996 + 0.5 * next();
+			const flat = Math.sqrt(1 - up * up);
+			const out: Vec = [Math.cos(turn) * flat, up, Math.sin(turn) * flat];
+			// Longer leaves root further in, so each level keeps the clump's outline.
+			const radius = size * (0.98 + 0.2 * next()) - 0.45 * long * reach;
+			const root: Vec = [
+				at[0] + out[0] * radius,
+				Math.max(-0.03, at[1] + out[1] * radius),
+				at[2] + out[2] * radius,
+			];
+			// Each leaf leans half along the clump's surface and half away from it, its own way round.
+			const swing = (next() - 0.5) * 2.4;
+			const [c, s] = [Math.cos(swing), Math.sin(swing)];
+			const round: Vec = [-Math.sin(turn), 0, Math.cos(turn)];
+			const down: Vec = [Math.cos(turn) * up, -flat, Math.sin(turn) * up];
+			const lean = 0.25 + 0.55 * next();
+			const along = [0, 1, 2].map(
+				(a) => (down[a] as number) * c + (round[a] as number) * s + lean * (out[a] as number),
+			) as unknown as Vec;
+			const side = [0, 1, 2].map(
+				(a) => (round[a] as number) * c - (down[a] as number) * s,
+			) as unknown as Vec;
+			const length = long * reach * (0.75 + 0.45 * next());
+			const half = length * wide;
+			const light = (0.3 + 0.5 * Math.max(0, up)) * (0.65 + 0.7 * next());
+			const point = (t: number, w: number, lift: number): Vec => [
+				root[0] + along[0] * t * length + side[0] * w * half + out[0] * lift,
+				root[1] + along[1] * t * length + side[1] * w * half + out[1] * lift,
+				root[2] + along[2] * t * length + side[2] * w * half + out[2] * lift,
+			];
+			const tip = leaves.add(point(1, 0, 0), out, gray(light * 1.2));
+			const left = leaves.add(point(0.42, -1, 0.1 * half), out, gray(light));
+			const right = leaves.add(point(0.36, 1, 0.1 * half), out, gray(light * 0.8));
+			leaves.face(left, right, tip);
+			if (level === 0)
+				leaves.face(right, left, leaves.add(point(-0.15, 0, 0), out, gray(light * 0.4)));
 		}
 	}
 	return leaves.arrays();

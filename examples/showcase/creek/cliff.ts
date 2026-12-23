@@ -13,6 +13,7 @@ import { CLOUD_TOP, FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
 import { mossyRock, type Scans } from './surfaces';
 import { createTurf } from './turf';
+import type { Spot } from './valley';
 
 /** How far the walls run down below the water's height, in meters: well into the cloud. */
 export const WALL_FOOT = -44;
@@ -21,15 +22,15 @@ const ROWS = 96;
 /** How the rows spread: a power above 1 packs them toward the rim. */
 const ROW_SPREAD = 1.25;
 /** The narrowest and widest pillar, in meters along the rim. */
-const PILLAR = [0.9, 3.6] as const;
+const PILLAR = [3.6, 9] as const;
 /** How deep the cracks between the pillars cut into the rock, in meters. */
-const CRACK = [0.7, 2.1] as const;
+const CRACK = [1.4, 2.8] as const;
 /** The share of the crack's side of a pillar that its cut spans: a narrow notch. */
-const CRACK_SPAN = 0.2;
+const CRACK_SPAN = 0.13;
 /** The share of pillars that stand out as buttresses, and how far, in meters. */
 const BUTTRESS = { share: 0.26, out: [0.8, 1.7] as const } as const;
 /** The shortest and tallest block that a pillar steps by, in meters. */
-const BLOCK = [0.8, 2.8] as const;
+const BLOCK = [1.6, 5.5] as const;
 /** How far a block's foot wanders up and down across its pillar, in meters. */
 const BLOCK_WAVE = 1.8;
 /** How far a block stands out from or back into its pillar, and how far its face tilts across it. */
@@ -45,7 +46,7 @@ const UNDERCUT = 0.85;
  * chimney runs near upright down the wall, so it stays a slot at every height, as the concept's
  * cracks do.
  */
-const CHIMNEY = { depth: 2.2, cut: 0.12 } as const;
+const CHIMNEY = { depth: 1.6, cut: 0.05 } as const;
 /** How far the rock teeth under the rim jut out in places, in meters, and the depths they span. */
 const RIM_TEETH = { out: 1.3, from: 0.25, to: [1.2, 4.2] as const } as const;
 /** How far the soil and root band under the turf reaches down the rock, in meters. */
@@ -78,13 +79,13 @@ const LIP_BREAK = { fissure: 0.7, ledge: 0.45 } as const;
  * walls run on down into the cloud from the opening camera, as the concept's do, rather than ending
  * in an outline over it.
  */
-const FLARE = 0.12;
+const FLARE = 0.06;
 /**
  * How far the lower wall steps out toward the cloud, in meters, and the depths it grows in over: the
  * island's base stands out below the crags, so the opening view's bottom rows see dark rock rather
  * than past the wall at the cloud.
  */
-const LOWER = { out: 3.3, from: 3.5, to: 10 } as const;
+const LOWER = { out: 0, from: 3.5, to: 10 } as const;
 /** The meters that one repeat of the rock's detail covers, about: a whole number go round the rim. */
 const TILE = 2.2;
 
@@ -202,8 +203,7 @@ export function relief(
 	// Black chimneys: deep slots that run near upright down the face, so they stay black at every
 	// height and split the wall into crags, as the concept's cracks do.
 	const chimney =
-		1 -
-		smoothstep(Math.abs(aroundNoise(along, length, 0.55, depth * 0.05 + 61, 3)), 0, CHIMNEY.cut);
+		1 - smoothstep(Math.abs(aroundNoise(along, length, 0.2, depth * 0.04 + 61, 3)), 0, CHIMNEY.cut);
 	// Rock teeth just under the rim, which jut past the land's edge in places, so the rim breaks
 	// into rock rather than running as one clean bevel.
 	const tooth =
@@ -213,7 +213,7 @@ export function relief(
 	// Broad flat facets of the pillar's own, so no face rounds into a flute.
 	const facet = Math.round(aroundNoise(along, length, 0.4, depth * 0.2 + 83, 2) * 2) / 2;
 	const crags =
-		0.7 * aroundNoise(along, length, 0.35, depth * 0.35, 4) +
+		0.55 * aroundNoise(along, length, 0.28, depth * 0.35, 4) +
 		0.5 * Math.abs(aroundNoise(along, length, 1.2, depth * 1.2 + 7, 3)) +
 		0.1 * aroundNoise(along, length, 4, depth * 4 + 2, 2) +
 		0.55 * facet;
@@ -248,8 +248,8 @@ export function relief(
 }
 
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
-const CHARCOAL = [0.1, 0.095, 0.08];
-const GREY_BROWN = [0.3, 0.275, 0.225];
+const CHARCOAL = [0.055, 0.053, 0.048];
+const GREY_BROWN = [0.15, 0.138, 0.118];
 /** Linear color of the soil and roots that hang under the turf at the rim: dark earth. */
 const SOIL_TONE = [0.07, 0.052, 0.032];
 
@@ -324,7 +324,9 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			positions[v + 2] = z * (1 + out / reach);
 			const lighter = smoothstep(aroundNoise(run, length, 0.08, depth * 0.05 + 5, 3), -0.1, 0.3);
 			const light = 0.55 * tone + 0.45 * lighter;
-			const dark = Math.max(0, 1 - 1.5 * crack * grow);
+			// The hollows between the pillars see less of the sky, and what stands proud weathers pale.
+			const proud = smoothstep(offset, -0.55, 0.5);
+			const dark = Math.max(0, 1 - 1.5 * crack * grow) * (1 + grow * (0.55 + 0.7 * proud - 1));
 			// Under the turf the rock's top reads as the soil and roots that the edge overhangs.
 			const soil = (1 - smoothstep(depth, 0, SOIL.depth)) * 0.7;
 			for (let c = 0; c < 3; c++) {
@@ -396,10 +398,11 @@ function ringNormals(positions: Float32Array, columns: number, rows: number): Fl
 }
 
 /**
- * The rocks of the rim's fringe: how far apart they stand, their size, and how far inside the rim
- * their feet stand, so each one's outer side juts out over the wall and breaks the land's clean edge.
+ * The rocks of the rim's fringe: how far apart they stand, their size, how far inside the rim their
+ * feet stand, so each one's outer side breaks the land's clean edge, and how deep each lies in the
+ * turf, as a share of its size, so its widest part is buried and no underside shows.
  */
-const RIM_FRINGE = { spacing: 1.4, size: [0.14, 0.5], inset: 0.75 } as const;
+const RIM_FRINGE = { spacing: 0.95, size: [0.18, 0.8], inset: 0.7, sink: 0.32 } as const;
 /** How far past the creek's half width the rim's fringe stays, as the planting's bank keep does. */
 export const STREAM_KEEP = 1.3;
 
@@ -432,7 +435,7 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 		if (run < RIM_FRINGE.spacing * (0.35 + 1.3 * next())) continue;
 		run = 0;
 		// Now and then a stretch of rim keeps no rock, so the row never reads as one line.
-		if (next() < 0.28) continue;
+		if (next() < 0.18) continue;
 		const [x, y, z] = [rim[a] as number, rim[a + 1] as number, rim[a + 2] as number];
 		if (Math.abs(z - streamZ(x)) < streamHalf(x) * STREAM_KEEP) continue;
 		const reach = Math.hypot(x, z) || 1;
@@ -440,7 +443,7 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 		const size = RIM_FRINGE.size[0] + (RIM_FRINGE.size[1] - RIM_FRINGE.size[0]) * next();
 		places.push({
 			x: x * (1 - inset / reach),
-			y: y + 0.02 + (next() - 0.5) * 0.16,
+			y: y - RIM_FRINGE.sink * size + (next() - 0.5) * 0.06,
 			z: z * (1 - inset / reach),
 			turn: next() * Math.PI * 2,
 			size,
@@ -480,25 +483,70 @@ function rimFringe(
 const WALL_SURFACE = {
 	rockTile: 5.5,
 	mossTile: 1.6,
-	relief: 1.3,
-	cracks: 0.5,
+	relief: 1.8,
+	cracks: 0.75,
 	ledges: 1,
-	seeps: 0.8,
+	seeps: 1,
+	weeps: 1,
+	crevices: 0.9,
 	damp: { share: 1, from: -1.5, to: CLOUD_TOP + 1 },
 } as const;
 
-/** Makes the cliff's walls under the land's rim. */
+/**
+ * The shrubs that hold on in the wall: the depths under the rim that they root at, in meters, how far
+ * the rock must step out under a root, the room between two of them, their sizes from least to most,
+ * and the share of the places that suit one where one grows.
+ */
+const GROWTH = { depth: [0.3, 4.6], ledge: 0.1, room: 1, size: [0.6, 1.6], share: 0.3 } as const;
+
+/**
+ * Where shrubs root in the wall: on the ledges and just under the turf in its upper part, thinner
+ * further down, and never beside a fall.
+ *
+ * @param wall The wall's arrays, from `wallArrays`.
+ * @param count The rim's vertices.
+ */
+export function wallGrowth(wall: MeshArrays, count: number): Spot<'low-shrub'>[] {
+	const next = random(59);
+	const at = wall.positions as Float32Array;
+	const spots: Spot<'low-shrub'>[] = [];
+	const columns = count + 1;
+	const reach = (v: number) => Math.hypot(at[v] as number, at[v + 2] as number);
+	for (let row = 2; row <= ROWS; row++)
+		for (let column = 0; column < count; column++) {
+			const v = (row * columns + column) * 3;
+			const depth = (at[column * 3 + 1] as number) - (at[v + 1] as number);
+			if (depth < GROWTH.depth[0] || depth > GROWTH.depth[1]) continue;
+			const chance = next();
+			const size = GROWTH.size[0] + (GROWTH.size[1] - GROWTH.size[0]) * next();
+			const yaw = next() * Math.PI * 2;
+			const down = (depth - GROWTH.depth[0]) / (GROWTH.depth[1] - GROWTH.depth[0]);
+			if (chance > GROWTH.share * (1 - 0.8 * down)) continue;
+			const juts = reach(v) - reach(((row - 2) * columns + column) * 3);
+			if (juts < GROWTH.ledge) continue;
+			const [x, y, z] = [at[v] as number, at[v + 1] as number, at[v + 2] as number];
+			if (lipShares(x, z).clear > 0) continue;
+			const room = GROWTH.room * size;
+			if (spots.some((s) => Math.hypot(s.x - x, s.y - y, s.z - z) < room)) continue;
+			spots.push({ kind: 'low-shrub', x, y: y - 0.12 * size, z, yaw, size });
+		}
+	return spots;
+}
+
+/** Makes the cliff's walls under the land's rim, and gives the places where shrubs root in them. */
 export function createCliff(
 	{ scene, geometry, materials }: SketchContext,
 	rim: Float32Array,
 	scans: Scans,
-): void {
+): Spot<'low-shrub'>[] {
+	const wall = wallArrays(rim);
 	scene.createMesh({
-		mesh: geometry.fromArrays(wallArrays(rim)),
+		mesh: geometry.fromArrays(wall),
 		material: mossyRock(materials, scans, WALL_SURFACE),
 		receiveShadows: true,
 		castShadows: true,
 	});
 	createTurf({ scene, geometry, materials }, rim, scans);
 	rimFringe({ scene, geometry, materials }, rim, scans);
+	return wallGrowth(wall, rim.length / 3);
 }

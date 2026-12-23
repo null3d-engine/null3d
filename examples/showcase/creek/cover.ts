@@ -1,18 +1,29 @@
 // The garden's finest cover: short sedge in tufts along the creek's banks, where the camera runs
 // low, and the leaves that the maples have dropped, in loose carpets on the ground under their
-// crowns, with the pines' dry needles and small stones between them. The sedge is the grass add-on's,
+// crowns, with the pines' dry needles, low grass and small stones between them. The sedge is the grass add-on's,
 // in the garden's own wind. The leaves and the needles are decals: one scatter of each, made in code,
 // which each maple lays down in its own color.
-import { math, type PerspectiveCamera, type Quat, type SketchContext } from '@null3d/engine';
+import {
+	type Material,
+	math,
+	type PerspectiveCamera,
+	type Quat,
+	type SketchContext,
+} from '@null3d/engine';
 import { createGrass, swayDistanceFor } from '@null3d/grass';
 import type { Wind } from '@null3d/wind';
 import { markPlant } from '../../lib/layers';
 import { Noise, random, rock } from '../../lib/procedural';
+import { grassTuft } from './fronds';
 import { groundHeight, onTop, streamHalf, streamZ } from './land';
+import { ROCK_REACH, rockPlaces } from './stones';
 import { mossyRock, type Scans } from './surfaces';
 import {
+	anchorsOf,
 	bare,
 	type MapleColor,
+	type PartLevels,
+	partTriangles,
 	SEED,
 	SIZES,
 	type Spot,
@@ -28,9 +39,9 @@ export type LeafColor = Exclude<MapleColor, 'bare'>;
  * 31 on the screen, the concept's red, orange and yellow maples, close together as its are.
  */
 export const MAPLE_TINTS: Record<LeafColor, readonly [number, number, number]> = {
-	red: [0.9, 0.135, 0.04],
-	orange: [0.9, 0.305, 0.05],
-	yellow: [0.9, 0.375, 0.05],
+	red: [0.62, 0.028, 0.02],
+	orange: [0.82, 0.17, 0.02],
+	yellow: [0.88, 0.42, 0.03],
 };
 
 /**
@@ -117,8 +128,8 @@ export async function createSedge(
 const LITTER = {
 	size: 2.6,
 	depth: 1.4,
-	area: 5.5,
-	blown: 1.25,
+	area: 4.4,
+	blown: 1.45,
 	texels: 512,
 	leaves: 1000,
 } as const;
@@ -177,7 +188,8 @@ function scatterUnder(
 	const count = Math.max(2, Math.round((Math.PI * reach * reach) / LITTER.area));
 	for (let k = 0; k < count; k++) {
 		const turn = next() * Math.PI * 2;
-		const away = LITTER.blown * reach * next() ** 0.65;
+		// The first scatter lies at the trunk, so no tree stands on clean ground.
+		const away = LITTER.blown * reach * (k === 0 ? 0.12 : 1) * next() ** 0.65;
 		const side = LITTER.size * (0.75 + 0.5 * next());
 		const [px, pz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
 		const spin = next() * Math.PI * 2;
@@ -343,7 +355,7 @@ export function createNeedleFall(ctx: SketchContext, trees: Valley['trees']): vo
  * The small stones on the open ground: how many groups lie there, the most stones in a group, how
  * far a group spreads and how large a stone is, in meters, from the least to the most.
  */
-const GROUND_STONES = { groups: 90, most: 11, spread: 0.8, size: [0.025, 0.15] } as const;
+const GROUND_STONES = { groups: 150, most: 12, spread: 0.9, size: [0.025, 0.19] } as const;
 /** The stones' tones. */
 const STONE_TONES = ['#7c766a', '#5f5a50'] as const;
 
@@ -352,8 +364,15 @@ export function groundStones(): { x: number; z: number; size: number; turn: numb
 	const next = random(SEED + 23);
 	const stones: { x: number; z: number; size: number; turn: number }[] = [];
 	const [least, most] = GROUND_STONES.size;
+	const rocks = rockPlaces();
 	for (let group = 0; group < GROUND_STONES.groups; group++) {
-		const [gx, gz] = [(next() - 0.5) * 52, (next() - 0.5) * 52];
+		let [gx, gz] = [(next() - 0.5) * 52, (next() - 0.5) * 52];
+		// Every second group lies at the foot of a rock, as its own rubble.
+		const rock = rocks[Math.floor(next() * rocks.length)];
+		if (rock && group % 2 === 0) {
+			const [side, away] = [next() * Math.PI * 2, rock.size * ROCK_REACH + 0.35 * next()];
+			[gx, gz] = [rock.x + Math.cos(side) * away, rock.z + Math.sin(side) * away];
+		}
 		const count = 3 + Math.floor(next() * (GROUND_STONES.most - 2));
 		for (let k = 0; k < count; k++) {
 			const turn = next() * Math.PI * 2;
@@ -364,6 +383,107 @@ export function groundStones(): { x: number; z: number; size: number; turn: numb
 		}
 	}
 	return stones;
+}
+
+/**
+ * The low grass: the side of the grid's cell that holds one tuft in meters, how far from a trunk, a
+ * rock or a shrub it stays thick, how large its patches in the open are, how high a tuft stands in
+ * meters, the shapes that it comes in, and how far the simple tuft strays from the full one.
+ */
+const LOW_GRASS = {
+	spacing: 0.3,
+	near: 1.5,
+	patch: 3.4,
+	height: [0.1, 0.3],
+	shapes: 3,
+	error: 0.02,
+} as const;
+
+/** One tuft of low grass: its place, its turn about up and its height. */
+export interface Tuft {
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+	readonly turn: number;
+	readonly height: number;
+}
+
+/** Places the low grass: thick about the trunks, the rocks and the shrubs, and in thin patches between. */
+export function lowGrass({ trees, plants }: Valley): Tuft[] {
+	const next = random(SEED + 29);
+	const anchors = anchorsOf(trees, plants);
+	const tufts: Tuft[] = [];
+	const [least, most] = LOW_GRASS.height;
+	for (let gx = -28; gx < 28; gx += LOW_GRASS.spacing)
+		for (let gz = -28; gz < 28; gz += LOW_GRASS.spacing) {
+			const x = gx + next() * LOW_GRASS.spacing;
+			const z = gz + next() * LOW_GRASS.spacing;
+			const [chance, turn, tall] = [next(), next() * Math.PI * 2, next()];
+			if (!onTop(x, z) || bare(x, z)) continue;
+			let close = 0;
+			for (const anchor of anchors) {
+				const gap = Math.hypot(x - anchor.x, z - anchor.z) - anchor.r;
+				if (gap < 0) close = -1;
+				if (close < 0) break;
+				close = Math.max(close, 1 - gap / LOW_GRASS.near);
+			}
+			if (close < 0) continue;
+			const patch = math.smoothstep(
+				patches.value2(x / LOW_GRASS.patch + 9, z / LOW_GRASS.patch),
+				0.1,
+				0.6,
+			);
+			if (chance > 0.75 * close * (0.4 + 0.6 * patch) + 0.25 * patch) continue;
+			const height = least + (most - least) * (0.55 * tall + 0.45 * Math.max(close, 0));
+			tufts.push({ x, y: groundHeight(x, z), z, turn, height });
+		}
+	return tufts;
+}
+
+/** A tuft's levels, at a height of one meter, as the ground cover's triangle budget reads them. */
+export const TUFT_LEVELS: PartLevels = {
+	triangles: [85, 6],
+	errors: [LOW_GRASS.error],
+	nodeScale: 1,
+	offset: [0, 0.4, 0],
+	radius: 0.9,
+};
+
+/** The triangles that the low grass draws from the opening camera, at its levels. */
+export const grassTriangles = (tufts: readonly Tuft[]): number =>
+	tufts.reduce(
+		(sum, { x, y, z, turn, height }) =>
+			sum + partTriangles(TUFT_LEVELS, { x, y, z, yaw: turn, size: height }),
+		0,
+	);
+
+/** Grows the low grass in the garden's wind material. */
+export function createLowGrass(ctx: SketchContext, valley: Valley, material: Material): void {
+	const next = random(SEED + 31);
+	const tufts = lowGrass(valley);
+	for (let shape = 0; shape < LOW_GRASS.shapes; shape++) {
+		const mine = tufts.filter((_, k) => k % LOW_GRASS.shapes === shape);
+		const mesh = ctx.geometry.fromArrays({ ...grassTuft(shape), levels: false });
+		mesh.setLevels([
+			{
+				mesh: ctx.geometry.fromArrays({ ...grassTuft(shape, 1), levels: false }),
+				error: LOW_GRASS.error,
+			},
+		]);
+		const batch = ctx.scene.createInstances(mesh, mine.length, {
+			material,
+			receiveShadows: true,
+			colors: true,
+		});
+		mine.forEach(({ x, y, z, turn, height }, row) => {
+			const shade = 0.75 + 0.5 * next();
+			batch.positions.set([x, y - 0.01, z], row * 3);
+			batch.rotations.set([0, Math.sin(turn / 2), 0, Math.cos(turn / 2)], row * 4);
+			batch.scales.set([height, height, height], row * 3);
+			batch.colors?.set([shade * (0.9 + 0.3 * next()), shade, shade * 0.9, 1], row * 4);
+		});
+		markPlant(batch).markDirty();
+	}
 }
 
 /** Lays the small stones on the ground, each sunk a little into it. */
