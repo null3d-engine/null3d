@@ -149,10 +149,13 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	// the surface's own tilt toward a sky above the horizon weights the share. The weight fades as
 	// the probe sees the whole sphere, where every normal takes the environment's own light.
 	expect(source).toContain('let tilt = min(1.0, 2.0 * (1.0 - mask.y));');
-	expect(source).toContain('let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));');
+	expect(source).toContain('let guess = mask.y * (1.0 + normal.y * tilt);');
+	expect(source).toContain('let sky = environment * saturate(seen);');
+	// A live grid holds the sky by direction.
+	expect(source).toContain('select(guess, mask.x + dot(mask.yzw, normal.yzx), live)');
 	expect(source).toContain('step * 3.0');
-	// A probe that geometry encloses lends no light.
-	expect(source).toContain('saturate(mask.x) *');
+	// A probe that geometry encloses lends no light in a plain grid.
+	expect(source).toContain('select(saturate(mask.x), 1.0, live) *');
 });
 
 test('packing puts each coefficient in its sub-volume, the masks in the fourth, and leaves the padding zero', () => {
@@ -183,6 +186,41 @@ test('packing puts each coefficient in its sub-volume, the masks in the fourth, 
 			expect(at(1, 0, s * 4, c)).toBe(0);
 			expect(at(1, 0, s * 4 + 3, c)).toBe(0);
 		}
+});
+
+test('a live grid lights beside an enclosed probe at full strength, with the sky in front', () => {
+	const counts = [2, 2, 2] as [number, number, number];
+	const coefficients = new Float32Array(8 * PROBE_FLOATS);
+	for (let p = 0; p < 8; p++) coefficients.fill(1, p * PROBE_FLOATS, p * PROBE_FLOATS + 3);
+	// The probes at x = 0 stand inside the ground.
+	const validity = Float32Array.from({ length: 8 }, (_, p) => p % 2);
+	// Half of the sky, which lies along +x.
+	const sky = Float32Array.from({ length: 32 }, (_, k) => [0.5, 0, 0, 0.5][k % 4] as number);
+	const out = new Float32Array(4);
+	const light = (nx: number, live: boolean) => {
+		const work = new Float32Array(PROBE_CHANNELS);
+		const [origin, spacing] = [
+			[0, 0, 0],
+			[1, 1, 1],
+		];
+		sampleGrid(
+			...([coefficients, validity, sky, counts, origin, spacing] as const),
+			...([0.25, 0.5, 0.5, nx, 0, 0] as const),
+			...([work, out, live] as const),
+		);
+		return Array.from(out);
+	};
+	expect(light(0, true)[0]).toBeCloseTo(0.886227, 5);
+	// Three quarters of the filter falls on the enclosed probes, which dim a plain grid by it.
+	expect(light(0, false)[0]).toBeCloseTo(0.886227 / 4, 5);
+	expect(light(1, true)[3]).toBeCloseTo(1, 5);
+	expect(light(0, true)[3]).toBeCloseTo(0.5, 5);
+	expect(light(-1, true)[3]).toBeCloseTo(0, 5);
+	const [w, h, d] = gridTexels(counts);
+	const texels = new Uint16Array(w * h * d * 4);
+	packProbes(counts, coefficients, validity, sky, texels, toHalfFloat, true);
+	const mask = (3 * (2 + 2) + 1) * h * w * 4;
+	expect(Array.from(texels.subarray(mask, mask + 4))).toEqual([0.5, 0, 0, 0.5].map(toHalfFloat));
 });
 
 test('a uniform grid gives every surface the same light as one probe does', () => {
@@ -604,6 +642,20 @@ test('a live bounce counts the sky that the surroundings hide from each other', 
 	const share = 3 / 4 + Math.SQRT2 / 4;
 	const corner = liveLight(openGround(true), [-Math.SQRT1_2, -Math.SQRT1_2, 0]);
 	expect(corner / (Math.PI * 0.4)).toBeCloseTo(0.5 * share, 1);
+});
+
+test('a live bounce bakes the sky by direction', () => {
+	// A wall and a floor without end leave a quarter of the sphere open, toward +x and up.
+	const grid = bakeProbes(openGround(true), {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 1024,
+		liveBounce: true,
+	}).finish();
+	const [share, y, z, x] = grid.skyVisibility;
+	expect(share).toBeCloseTo(0.25, 2);
+	expect(y).toBeCloseTo(0.25, 2);
+	expect(x).toBeCloseTo(0.25, 2);
+	expect(z).toBeCloseTo(0, 2);
 });
 
 test('a live bounce bakes the same light whatever the step, and only when it is asked for', () => {

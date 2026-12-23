@@ -842,13 +842,16 @@ test('a grid with a live bounce says so in its file, and an older reader refuses
 	const file = readBakedLight(fixture('probe-grid'));
 	if (file.kind !== 'probe-grid') throw new Error('the file is not a probe grid');
 	expect(file.grid.liveBounce).toBe(false);
-	const { origin, spacing, counts, coefficients, validity, skyVisibility } = file.grid;
+	const { origin, spacing, counts, coefficients, validity } = file.grid;
+	// The sky by direction: a share, then how far it leans along three axes, down included.
+	const sky = Float32Array.from({ length: validity.length * 4 }, (_, k) => (k % 4 ? -0.25 : 0.5));
 	const live = writeBakedProbeGrid(
-		new LightProbeGridData(origin, spacing, counts, coefficients, validity, skyVisibility, true),
+		new LightProbeGridData(origin, spacing, counts, coefficients, validity, sky, true),
 	);
 	const back = readBakedLight(live);
 	if (back.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
 	expect(back.grid.liveBounce).toBe(true);
+	expect(Array.from(back.grid.skyVisibility)).toEqual(Array.from(sky));
 	expect(Array.from(back.grid.coefficients)).toEqual(Array.from(coefficients));
 	// A reader without the feature draws no wrong light: it names the feature and stops.
 	expect(() => requireFeatures(JSON.parse(live))).toThrow('"live-bounce"');

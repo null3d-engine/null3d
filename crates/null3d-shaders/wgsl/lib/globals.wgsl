@@ -174,7 +174,8 @@ struct EnvironmentLight {
 /// are in the world. The grid's texture is bound at binding 10 of the frame's group; while the
 /// scene sets none, `origin.w` is 0 and no shader reads it.
 struct ProbeGrid {
-    /// The grid's corner of least x, y and z, and 1 while the scene sets a grid, else 0.
+    /// The grid's corner of least x, y and z, and 0 while the scene sets no grid,
+    /// 1 for a grid of baked light and 2 for a grid with a live bounce.
     origin: vec4f,
     /// One over the spacing between probes along each axis, 0 for an axis one probe deep, and a
     /// spare. A shader scales the grid's coordinates by it, and divides by 1 in place of the 0.

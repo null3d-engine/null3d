@@ -478,11 +478,17 @@ fn a_query_that_tests_every_face_finds_the_inside_of_a_box() {
     let mut scene = SceneStorage::with_capacity(4);
     let batches = BatchTable::with_capacity(1);
     let mut queries = SceneQueries::new();
-    let boxed = scene.reserve().unwrap();
+    let (boxed, leaf) = (scene.reserve().unwrap(), scene.reserve().unwrap());
     scene.set_local_radius(boxed, 2.0).unwrap();
+    scene.set_local_radius(leaf, 2.0).unwrap();
     scene
         .apply_commands(
-            &[Command::create(boxed, Handle::NONE, 3, flags::VISIBLE)],
+            &[
+                Command::create(boxed, Handle::NONE, 3, flags::VISIBLE),
+                Command::create(leaf, Handle::NONE, 3, flags::VISIBLE),
+                Command::set_material(leaf, 2),
+                Command::set_layers(leaf, 0b10),
+            ],
             1,
         )
         .unwrap();
@@ -496,18 +502,23 @@ fn a_query_that_tests_every_face_finds_the_inside_of_a_box() {
     queries.sync(&view, jobs).unwrap();
     let inside = WorldRay::new([0.0; 3], [0.0, 0.0, 1.0]);
     // The material draws front faces only, so a ray that starts inside the box meets nothing.
-    assert!(queries.raycast(&view, &inside, u32::MAX).is_none());
+    assert!(queries.raycast(&view, &inside, 1).is_none());
     // A query that tests every face meets the inside of the box, whose back faces it.
     queries.set_all_faces(true);
     let hit = queries
-        .raycast(&view, &inside, u32::MAX)
+        .raycast(&view, &inside, 1)
         .expect("the box encloses the ray's origin");
-    assert!(hit.back_facing);
+    assert!(hit.back_facing && !hit.two_sided);
     assert_eq!(hit.distance, 1.0);
+    // The same shape in a material that shows both sides says so, as a leaf's back does.
+    let hit = queries
+        .raycast(&view, &inside, 0b10)
+        .expect("the box encloses the ray's origin");
+    assert!(hit.back_facing && hit.two_sided);
     // A ray from outside meets the front of the same box, with or without both faces.
     let outside = WorldRay::new([0.0, 0.0, -10.0], [0.0, 0.0, 1.0]);
     let hit = queries
-        .raycast(&view, &outside, u32::MAX)
+        .raycast(&view, &outside, 1)
         .expect("the ray reaches the box");
     assert!(!hit.back_facing);
     assert_eq!(hit.distance, 9.0);
@@ -540,9 +551,7 @@ fn a_late_move_after_a_query_counts_in_later_frames() {
         };
         queries.sync(&view, jobs).unwrap();
         let forward = WorldRay::new([0.0, height, 0.0], [0.0, 0.0, -1.0]);
-        queries
-            .raycast(&view, &forward, u32::MAX)
-            .map(|h| h.distance)
+        queries.raycast(&view, &forward, 1).map(|h| h.distance)
     };
     // In frame 1's late update: a query, then the move up, out of the box the trees held.
     assert_eq!(distance(&scene, 0.0), Some(9.0));
@@ -595,7 +604,7 @@ fn missing_rays_of_a_batch_miss() {
     ];
     let ray = |i: u32| WorldRay::toward([0.0; 3], directions[i as usize]);
     let found: Vec<_> = queries
-        .raycast_batch(&view, jobs, 4, &ray, u32::MAX)
+        .raycast_batch(&view, jobs, 4, &ray, 1)
         .unwrap()
         .iter()
         .map(|hit| hit.map(|h| h.distance))
@@ -622,12 +631,8 @@ fn queries_before_the_first_frame_find_nothing() {
     };
     queries.sync(&view, &jobs).unwrap();
     let ray = WorldRay::new([0.0; 3], [0.0, 0.0, -1.0]);
-    assert!(queries.raycast(&view, &ray, u32::MAX).is_none());
-    assert!(
-        queries
-            .overlap_sphere(&view, [0.0; 3], 100.0, u32::MAX)
-            .is_empty()
-    );
+    assert!(queries.raycast(&view, &ray, 1).is_none());
+    assert!(queries.overlap_sphere(&view, [0.0; 3], 100.0, 1).is_empty());
 }
 
 /// A stored tree's bytes with every box grown on each side: still a tree for the mesh, since each
@@ -699,7 +704,7 @@ fn stored_trees_take_the_place_of_builds() {
     queries.store_mesh_bvh(1, late).unwrap();
     queries.sync(&view, jobs).unwrap();
     assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), sphere);
-    let items = brute_items(&scene, &batches, &meshes, u32::MAX);
+    let items = brute_items(&scene, &batches, &meshes, 1);
     let mut hits = 0;
     for _ in 0..400 {
         let origin = [
@@ -714,7 +719,7 @@ fn stored_trees_take_the_place_of_builds() {
         ];
         let d: [f32; 3] = std::array::from_fn(|k| target[k] - origin[k] as f32);
         let ray = WorldRay::new(origin, d);
-        let found = queries.raycast(&view, &ray, u32::MAX).map(|h| h.distance);
+        let found = queries.raycast(&view, &ray, 1).map(|h| h.distance);
         assert_eq!(found, brute_closest(&items, &meshes, &ray));
         hits += u32::from(found.is_some());
     }
@@ -800,8 +805,6 @@ fn a_ray_batch_hands_out_each_ray_as_370_rows() {
     queries.sync(&view, jobs).unwrap();
     let ray = |_: u32| WorldRay::toward([0.0; 3], [0.0, 0.0, -1.0]);
     jobs.take_handed_work();
-    queries
-        .raycast_batch(&view, jobs, RAYS, &ray, u32::MAX)
-        .unwrap();
+    queries.raycast_batch(&view, jobs, RAYS, &ray, 1).unwrap();
     assert_eq!(jobs.take_handed_work(), RAYS * 370);
 }

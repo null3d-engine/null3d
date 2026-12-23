@@ -2385,16 +2385,18 @@ fn light_surface(
         // count the same light twice.
         var irradiance = around.irradiance * (1.0 - bounce_share);
         let radiance = mix(around.radiance, reflection.rgb, mirrored);
-        // The probe grid takes the environment's diffuse light over where the sketch sets one.
+        // The probe grid takes the environment's diffuse light over where the sketch sets one, and
+        // it keeps the directions that the screen-space bounce light has no answer for.
 #ifdef PROBE_GRID
         if has_probe_grid(engine_frame.probe_grid) {
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
 #ifdef CUSTOM_AMBIENT_NORMAL
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal)), engine_frame.probe_grid.bounce.w);
+            let grid_light = probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal));
 #else
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal)), engine_frame.probe_grid.bounce.w);
+            let grid_light = probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal));
 #endif
+            irradiance = mix(irradiance, grid_light * (1.0 - bounce_share), engine_frame.probe_grid.bounce.w);
         }
 #endif
         var image = indirect_specular(m, radiance, irradiance, dfg);

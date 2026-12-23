@@ -2101,15 +2101,15 @@ impl SceneSettings {
     }
 
     /// Screen-space bounce light's settings while it draws: while the quality settings ask for
-    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid.
-    /// The copy that its rays read holds the display's color on the 8-bit path, which is no
-    /// radiance to bounce, and the grid is the engine's global illumination, which already holds
-    /// one bounce and replaces the environment's diffuse light.
+    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
+    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
+    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
+    /// grid with a live bounce takes the directions that the screen cannot answer.
     pub fn bounce(&self) -> Option<Bounce> {
         (self.bounce_rays > 0
             && self.canvas.scene_color.is_hdr()
             && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
         .then(|| Bounce {
             rays: self.bounce_rays,
             ..Bounce::default()

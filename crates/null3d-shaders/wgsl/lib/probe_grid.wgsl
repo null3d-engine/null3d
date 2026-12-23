@@ -13,7 +13,8 @@
 //
 // The coefficients leave the sky out. The fourth sub-volume's second number holds the share of the
 // sky that each probe sees, which the live environment's light multiplies here, so an hour that
-// moves the sky needs no new bake.
+// moves the sky needs no new bake. A grid with a live bounce holds that sky by direction, in all four
+// numbers of the sub-volume, and its enclosed probes hold the light of the open ones around them.
 //
 // The frame gives the factor of the coefficients: the grid's own intensity where they hold the
 // bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
@@ -59,7 +60,7 @@ fn probe_grid_irradiance(
     let step = vec3f(0.0, 0.0, stride / depth);
     // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
     // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
-    // visibility.
+    // visibility, or the sky that it sees by direction.
     let s0 = textureSampleLevel(probe_grid_map, environment_sampler, uv, 0.0);
     let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
     let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
@@ -74,8 +75,14 @@ fn probe_grid_irradiance(
     // The live environment's light, times the sky that the probes see: the baked bounce takes the
     // grid's intensity and the sky its own, and the tilt fades the sky's share as it wraps around
     // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
+    //
+    // A grid with a live bounce holds the sky by direction, so the share is linear in the normal, and
+    // its probes light at their full strength.
+    let live = grid.origin.w > 1.5;
     let tilt = min(1.0, 2.0 * (1.0 - mask.y));
-    let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));
+    let guess = mask.y * (1.0 + normal.y * tilt);
+    let seen = select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
+    let sky = environment * saturate(seen);
     let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
-    return saturate(mask.x) * (bounce * light + sky * grid.bounce_x.w);
+    return select(saturate(mask.x), 1.0, live) * (bounce * light + sky * grid.bounce_x.w);
 }

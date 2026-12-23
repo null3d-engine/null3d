@@ -40,6 +40,7 @@ import {
 	MOST_PROBES,
 	PROBE_FLOATS,
 	type ProbeCounts,
+	skyFloats,
 } from './light-probes';
 import type { Texture, Textures } from './textures';
 
@@ -357,9 +358,10 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 		throw new Error(
 			`a grid whose coefficients hold ${grid.coefficients.length} numbers, and ${probes} probes of ${PROBE_FLOATS} need ${probes * PROBE_FLOATS}`,
 		);
-	if (grid.validity.length !== probes || grid.skyVisibility.length !== probes)
+	const sky = probes * skyFloats(grid.liveBounce);
+	if (grid.validity.length !== probes || grid.skyVisibility.length !== sky)
 		throw new Error(
-			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} each`,
+			`a grid whose masks hold ${grid.validity.length} and ${grid.skyVisibility.length} numbers, and ${probes} probes need ${probes} and ${sky}`,
 		);
 	// The text is written out, so the three-number members stay on one line and a reader sees the
 	// file's shape at a glance. The members hold only numbers and base64, which need no escaping.
@@ -420,8 +422,9 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 	// Each mask is optional, so a file that a bake wrote before the masks existed still reads.
 	// Such a file counted the sky in its coefficients, so it reads with no sky term beside them,
 	// and every probe is valid.
-	const validity = mask(file.validity, 'validity', probes, 1);
-	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', probes, 0);
+	const live = Array.isArray(file.requires) && file.requires.includes(LIVE_BOUNCE_FEATURE);
+	const validity = mask(file.validity, 'validity', probes, 1, 1);
+	const skyVisibility = mask(file.skyVisibility, 'skyVisibility', probes, skyFloats(live), 0);
 	return {
 		kind: 'probe-grid',
 		grid: new LightProbeGridData(
@@ -431,17 +434,24 @@ function readProbeGrid(file: Record<string, unknown>): BakedProbeGrid {
 			coefficients,
 			validity,
 			skyVisibility,
-			Array.isArray(file.requires) && file.requires.includes(LIVE_BOUNCE_FEATURE),
+			live,
 		),
 	};
 }
 
 /**
- * Reads a probe-grid file's mask member: one float from 0 to 1 per probe, or `missing` for each
- * probe when the file leaves the member out.
+ * Reads a probe-grid file's mask member: `each` floats per probe, the first from 0 to 1 and any
+ * other from -1 to 1, or `missing` for each when the file leaves the member out.
  */
-function mask(value: unknown, name: string, probes: number, missing: number): Float32Array {
-	const out = new Float32Array(probes).fill(missing);
+function mask(
+	value: unknown,
+	name: string,
+	probes: number,
+	each: number,
+	missing: number,
+): Float32Array {
+	const wanted = probes * each;
+	const out = new Float32Array(wanted).fill(missing);
 	if (value === undefined) return out;
 	const encoded = base64Text(value, name);
 	const size = base64Bytes(encoded);
@@ -449,17 +459,18 @@ function mask(value: unknown, name: string, probes: number, missing: number): Fl
 	if (size % 4 !== 0)
 		throw new Error(`its ${name} holds ${size} bytes, not a whole number of 4-byte floats`);
 	const values = size / 4;
-	if (values !== probes)
-		throw new Error(`its ${name} holds ${values} floats, and ${probes} probes need ${probes}`);
+	if (values !== wanted)
+		throw new Error(`its ${name} holds ${values} floats, and ${probes} probes need ${wanted}`);
 	const bytes = decodeBase64(encoded, name);
 	const view = new DataView(bytes.buffer);
 	for (let at = 0; at < values; at++) {
 		const number = view.getFloat32(at * 4, true);
 		if (!Number.isFinite(number))
 			throw new Error(`its ${name} holds a number that is not finite at index ${at}`);
-		if (number < 0 || number > 1)
+		const least = at % each === 0 ? 0 : -1;
+		if (number < least || number > 1)
 			throw new Error(
-				`its ${name} holds ${number} at index ${at}, and it takes a number from 0 to 1`,
+				`its ${name} holds ${number} at index ${at}, and it takes a number from ${least} to 1`,
 			);
 		out[at] = number;
 	}

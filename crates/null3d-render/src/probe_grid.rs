@@ -84,6 +84,7 @@ impl LiveLight<'_> {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ProbeGridUniform {
+    /// The grid's corner, then 0 with no grid, 1 for a grid of baked light and 2 for a live bounce.
     pub origin: [f32; 4],
     /// The inverse of the spacing along each axis, or 0 for an axis one probe deep. A shader scales
     /// places by it, and puts 1 in its place where it divides, so the 0 is safe.
@@ -116,7 +117,7 @@ impl ProbeGrid {
         };
         let mut origin = [0.0; 4];
         origin[..3].copy_from_slice(&self.origin);
-        origin[3] = 1.0;
+        origin[3] = if self.live_bounce { 2.0 } else { 1.0 };
         let mut inverse_spacing = [0.0; 4];
         for (out, spacing) in inverse_spacing.iter_mut().zip(self.spacing) {
             *out = if spacing > 0.0 { 1.0 / spacing } else { 0.0 };
