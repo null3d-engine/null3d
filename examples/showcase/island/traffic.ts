@@ -295,6 +295,8 @@ export interface PersonModel {
 export interface TrafficModels {
 	readonly car: readonly TrafficPart[];
 	readonly bus: readonly TrafficPart[];
+	/** A car under a cloth, which stands where a visitor passes a parked car closely. */
+	readonly covered?: readonly TrafficPart[];
 	/** The people's models, which the people's indices cycle through. */
 	readonly people: readonly PersonModel[];
 }
@@ -321,6 +323,9 @@ export interface Traffic {
 
 /** The seed of the default plan. */
 export const TRAFFIC_SEED = 20261122;
+
+/** How near a watched place a parked car stands under a cloth, in meters. */
+const COVERED_REACH = 16;
 
 /** The default numbers of cars, parked cars and people. */
 const DEFAULT_CARS = 9;
@@ -3337,22 +3342,36 @@ export function createTraffic(
 		writeVehicleColours(mover.parts, mover.row, BUS_PAINT_RGBA, BUS_BAND_RGBA);
 	});
 
-	const parkedParts =
-		plan.parked.length === 0 ? [] : bindParts(ctx, models.car, plan.parked.length, false);
+	const watched = options.watch ?? [];
+	const isCovered = (car: ParkedCar): boolean =>
+		models.covered !== undefined &&
+		watched.some((at) => Math.hypot(at[0] - car.x, at[2] - car.z) < COVERED_REACH);
+	const covered = plan.parked.filter(isCovered);
+	const parked = plan.parked.filter((car) => !isCovered(car));
+	const parkedParts = parked.length === 0 ? [] : bindParts(ctx, models.car, parked.length, false);
+	const coveredParts =
+		covered.length === 0 ? [] : bindParts(ctx, models.covered ?? [], covered.length, false);
 	collect(parkedParts);
+	collect(coveredParts);
 	const parkedPose: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
-	plan.parked.forEach((car, row) => {
+	const lay = (parts: readonly BoundPart[], car: ParkedCar, row: number): void => {
 		parkedPose.x = car.x;
 		parkedPose.y = car.y;
 		parkedPose.z = car.z;
 		parkedPose.yaw = car.yaw;
 		parkedPose.pitch = car.pitch;
 		parkedPose.roll = car.roll;
-		writeRow(parkedParts, row, parkedPose, 1);
+		writeRow(parts, row, parkedPose, 1);
+	};
+	covered.forEach((car, row) => {
+		lay(coveredParts, car, row);
+	});
+	parked.forEach((car, row) => {
+		lay(parkedParts, car, row);
 		const paint = PARKED_CAR_PAINT[row % PARKED_CAR_PAINT.length] as Rgba;
 		writeVehicleColours(parkedParts, row, paint, paint);
 	});
-	for (const { batch } of parkedParts) batch.markDirty();
+	for (const { batch } of [...parkedParts, ...coveredParts]) batch.markDirty();
 
 	// The far people: one group of batches for each model kind, over the people left as proxies.
 	const proxies: BoundMover<PersonActor>[] = [];
@@ -3490,7 +3509,8 @@ export function createTraffic(
 	const carParts = carMovers[0]?.parts.length ?? 0;
 	const busParts = busMovers[0]?.parts.length ?? 0;
 	const rowCount =
-		plan.parked.length * parkedParts.length +
+		parked.length * parkedParts.length +
+		covered.length * coveredParts.length +
 		cars.length * carParts +
 		buses.length * busParts +
 		proxyRows;

@@ -441,7 +441,7 @@ export const ROAD_CROWN = 0.06;
  * rather than leaving them over the falling skirt.
  */
 export const ROAD_VERGE = 1.35;
-export const VERGE_DROP = 0.05;
+export const VERGE_DROP = 0.03;
 /** How far a shoulder's skirt runs, in meters, and where it ends against the road's own line. */
 export const ROAD_SKIRT = 0.9;
 export const SKIRT_END = -0.15;

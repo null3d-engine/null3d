@@ -51,7 +51,10 @@ const HEADING = 4.6;
  * How far the path turns further as the day goes on. The hill behind the church would hide the low
  * sun from the town, so the evening sun stands over the open bay instead and rakes across the square.
  */
-const SUN_TURN = { Midday: -0.6, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3 } as const;
+const SUN_TURN = { Midday: -1.5, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3 } as const;
+
+/** Midday's sun stands as it does in the late morning, so walls, trees and chairs cast shadows with length. */
+const SUN_HOUR = { Midday: 10 } as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -394,6 +397,11 @@ export default defineSketch(
 				normalBias: 1,
 				bias: 1,
 				contactDistance: 0.25,
+				// The sun's true size in the sky: a shadow is sharp at a wall's foot and soft far from its edge.
+				angularSize: 0.0093,
+				// The range covers the whole town, so the near shadows of chairs and railings need a fourth, shorter
+				// cascade and fine texels where the frame has the time for them.
+				...((preset === 'high' || preset === 'ultra') && { cascades: 4, mapSize: 4096 }),
 			},
 		});
 		// Warm light thrown back from the dry ground lifts the shadows' undersides, so they do not read sky blue
@@ -449,6 +457,7 @@ export default defineSketch(
 		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
 			heading: HEADING,
 			turnAt: SUN_TURN,
+			sunHourAt: SUN_HOUR,
 			fogDensity: 0.00005,
 			// The haze lies low over the sea and thins above the hills, so the far water fades into the
 			// sky that it meets and the crowns stay clear.
