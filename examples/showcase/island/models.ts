@@ -21,6 +21,7 @@ import type { LoadGltfOptions, Prefab, SketchContext, Texture } from '@null3d/en
 import type { OctahedralAtlas } from '@null3d/impostors';
 import { type Part, partsOf, placed } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
+import { OBJECTS_MODEL } from './objects';
 import type {
 	PersonModel,
 	TintRole,
@@ -423,7 +424,11 @@ export async function loadLifeModels(
 	{ assets }: SketchContext,
 	load?: LoadGltfOptions,
 ): Promise<TrafficModels> {
-	const prefab = await assets.loadGltf(LIFE_MODEL, load);
+	const [prefab, objects] = await Promise.all([
+		assets.loadGltf(LIFE_MODEL, load),
+		// Without the scanned objects, every parked car stands uncovered.
+		assets.loadGltf(OBJECTS_MODEL, load).catch(() => undefined),
+	]);
 	const part = partsOf(prefab);
 	const hidden: string[] = [];
 	const car = vehicleParts(part, 'hatchback', hidden);
@@ -439,5 +444,8 @@ export async function loadLifeModels(
 		parts: proxyParts(part, walker.kind),
 		walker: walkerOf(part, prefab, walker.kind, walker.clip, hidden),
 	}));
-	return { car, bus, people };
+	const scanned = objects && partsOf(objects);
+	const covered =
+		scanned && ['car-cloth-cloth', 'car-wheels-rubber'].map((name) => trafficPartOf(scanned(name)));
+	return { car, bus, people, ...(covered && { covered }) };
 }

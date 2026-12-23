@@ -184,7 +184,9 @@ fn surface(input: SurfaceInput) -> Surface {
         let lime = value3(p * 2.3 + 17.0) * 0.6 + value3(p * 7.9) * 0.4;
         color *= 1.0 - 0.16 * material.stains * smoothstep(0.35, 0.8, lime);
         // Plaster comes off in patches, most of them low on the wall, and shows the rubble.
-        let patchy = value3(p * 0.6 + 31.0) + 0.16 * (value3(p * 3.1) - 0.5) + 0.05 * (value3(p * 13.0) - 0.5);
+        // High up, only the middle of a wide patch comes off, so no small hole reads as a stain from afar.
+        let patchy = value3(p * 0.6 + 31.0) + 0.1 * (value3(p * 3.1) - 0.5) + 0.03 * (value3(p * 13.0) - 0.5)
+            - 0.14 * smoothstep(1.8, 3.2, height);
         let gone = patchy + 0.22 * (1.0 - smoothstep(0.0, 1.6, height)) - (1.0 - material.bare);
         if (material.bare > 0.0 && gone > -0.03) {
             let uv = vec2f(side, -p.y) * RUBBLE_REPEATS;

@@ -47,6 +47,8 @@ MODELS = {
     'church-door': ('large_castle_door', '', {'wood': ('', (5000, 1800, 360), 1024)}),
     'barrel': ('wine_barrel_01', '', {'wood': ('', (3400, 1200, 280), 512)}),
     'crate': ('wooden_crate_01', '', {'wood': ('', (2200, 800, 120), 512)}),
+    'car-cloth': ('covered_car', '^covered_car$', {'cloth': ('', (8000, 2800, 600), 1024)}),
+    'car-wheels': ('covered_car', '_wheel_', {'rubber': ('', (3000, 900, 200), 256)}),
     'flowers-a': ('flower_gazania', '_[fgh]_', {'leaves': ('', (5200, 2000, 700), 512)}),
     'flowers-b': ('periwinkle_plant', '_0[12]_', {'leaves': ('', (6500, 2600, 800), 512)}),
 }
@@ -60,6 +62,8 @@ CENTERED = {'cafe-table': 0, 'cafe-chair': 180 - 13.91, 'door-chair': 0, 'bench'
             'box': 0, 'barrel': 0, 'crate': 0}
 # The scans whose varnished wood goes gray and pale, as it does after some summers in the sun.
 WEATHERED = ('cafe-table', 'cafe-chair')
+# The scans whose dark cloth takes the pale tone of sun-bleached linen.
+BLEACHED = ('car-cloth',)
 
 
 def raw_folder():
@@ -142,6 +146,22 @@ def weathered(mat):
         image.pack()
 
 
+def bleached(mat):
+    """Turns a dark cloth into pale linen, and keeps its folds' and stains' light and dark."""
+    for node in mat.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or not node.image or '_diff' not in node.image.name:
+            continue
+        # Other parts of the scan keep the image as it is.
+        image = node.image = node.image.copy()
+        px = np.array(image.pixels[:], np.float32).reshape(-1, 4)
+        light = px[:, :3] @ np.array([0.3, 0.59, 0.11], np.float32)
+        tone = np.clip(light / max(1e-3, float(np.median(light))), 0.3, 1.7) ** 0.45
+        px[:, :3] = np.clip(tone[:, None] * np.array([0.71, 0.67, 0.58], np.float32), 0, 1)
+        image.pixels[:] = px.ravel()
+        image.update()
+        image.pack()
+
+
 def part_of(objects, wanted, name):
     """One object of the faces that wear the materials that `wanted` matches, or None."""
     copies = []
@@ -168,6 +188,9 @@ def part_of(objects, wanted, name):
             copies.append(copy)
     if not copies:
         return None
+    # The pieces share one material slot, so the part exports as one primitive.
+    for copy in copies[1:]:
+        copy.data.materials[0] = copies[0].data.materials[0]
     bpy.ops.object.select_all(action='DESELECT')
     for copy in copies:
         copy.select_set(True)
@@ -248,6 +271,8 @@ def main():
         sized(mat, side)
         if mat.name.rsplit('-', 1)[0] in WEATHERED:
             weathered(mat)
+        if mat.name.rsplit('-', 1)[0] in BLEACHED:
+            bleached(mat)
     export(os.path.join(out, 'objects.glb'), everything, masked, levels)
     size = os.path.getsize(os.path.join(out, 'objects.glb'))
     print(f'ISLAND-OBJECTS objects.glb: {size / 1e6:.2f} MB')
