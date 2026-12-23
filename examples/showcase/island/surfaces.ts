@@ -24,9 +24,10 @@ export const SCAN_FILES = [
 /** Loads the town's scanned surfaces. */
 export async function loadTownScans(
 	{ assets }: Pick<SketchContext, 'assets'>,
-	load?: Pick<LoadTextureOptions, 'group' | 'progressive'>,
+	load?: Pick<LoadTextureOptions, 'group'>,
 ): Promise<TownScans> {
-	const tiled = { ...load, wrap: 'repeat', anisotropy: 8 } as const;
+	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
+	const tiled = { group: load?.group, wrap: 'repeat', anisotropy: 8 } as const;
 	const [color, normal, rough] = await Promise.all([
 		assets.loadTexture(SCAN_FILES[0], tiled),
 		assets.loadTexture(SCAN_FILES[1], tiled),
@@ -451,9 +452,9 @@ fn surface(input: SurfaceInput) -> Surface {
     color = mix(color, color * vec3f(0.72, 0.6, 0.46), 0.55 * run * fall * upright);
     // The harbour's scum dries in a ragged line over the water, green where it stays wet.
     let line = height + 0.09 * (value2(vec2f(side * 4.3, 2.0)) - 0.5);
-    let scum = (1.0 - smoothstep(0.06, 0.3, line)) * upright;
-    color = mix(color, vec3f(0.17, 0.15, 0.09), 0.6 * scum);
-    color = mix(color, vec3f(0.045, 0.06, 0.025), 0.8 * (1.0 - smoothstep(0.0, 0.1, line)) * upright);
+    let scum = (1.0 - smoothstep(0.08, 0.5, line)) * upright;
+    color = mix(color, vec3f(0.17, 0.15, 0.09), 0.72 * scum);
+    color = mix(color, vec3f(0.045, 0.06, 0.025), 0.8 * (1.0 - smoothstep(0.02, 0.17, line)) * upright);
     s.baseColor = color;
     s.roughness = clamp(s.roughness + 0.25 * scum + 0.12 * value3(p * 5.0), 0.05, 1.0);
     return s;
@@ -476,6 +477,9 @@ const PANE: vec2f = vec2f(1.0, 1.6);
 /// How far behind the glass the curtain hangs and the room ends, in meters.
 const CURTAIN_DEPTH: f32 = 0.16;
 const ROOM_DEPTH: f32 = 3.2;
+
+/// The light of a lit room and the share of the windows that are lit.
+struct Uniforms { glow: f32, lit: f32 }
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -511,6 +515,16 @@ fn surface(input: SurfaceInput) -> Surface {
     let rim = min(min(at.x, 1.0 - at.x) * PANE.x, (1.0 - at.y) * PANE.y);
     s.baseColor = color * (0.55 + 0.45 * smoothstep(0.0, 0.18, rim));
     s.metalness = 0.0;
+    // At night a share of the rooms has a lamp on: each of its own strength and warmth, brighter toward
+    // the lamp under the ceiling, and softened to an even glow by a drawn curtain.
+    let lamp = fract(own * 113.0 + other * 7.0);
+    if (material.glow > 0.0 && lamp < material.lit) {
+        let warm = mix(vec3f(1.0, 0.36, 0.09), vec3f(1.0, 0.6, 0.28), fract(own * 31.0));
+        let strong = 0.3 + 0.9 * fract(other * 17.0);
+        let near = 0.35 + 0.65 * exp(-2.2 * length(room - vec2f(0.3 + 0.4 * other, 0.95)));
+        let shade = mix(near * (0.55 + 0.45 * wall), 0.75 * (0.7 + 0.3 * fold), drawn * step(0.3, own));
+        s.emissive = warm * (material.glow * strong * shade * (0.35 + 0.65 * smoothstep(0.0, 0.18, rim)));
+    }
     // Dust dulls the glass in patches, and every old pane sits and bends a little of its own way.
     s.roughness = 0.04 + 0.1 * smoothstep(0.45, 0.9, value3(input.worldPosition * 2.7));
     let lie = vec2f(own - 0.5, other - 0.5) * 0.035;
@@ -520,11 +534,15 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+/** The material of the windows' glass, whose uniforms light the rooms behind it. */
+export type WindowGlass = ReturnType<typeof windowGlass>;
+
 /**
  * The windows' glass. It mirrors the sky, and behind it lie a dim room and, in some windows, drawn
  * curtains, which slide as the eye moves. The mesh's texture coordinates run from 0 to 1 over each
- * window, with a whole number across that names the window.
+ * window, with a whole number across that names the window. `glow` is the light of a lit room, and
+ * `lit` the share of the windows that are lit.
  */
-export function windowGlass({ materials }: Pick<SketchContext, 'materials'>): Material {
-	return materials.shader({ wgsl: WINDOW_GLASS, ior: 1.9 });
+export function windowGlass({ materials }: Pick<SketchContext, 'materials'>) {
+	return materials.shader({ wgsl: WINDOW_GLASS, ior: 1.9, uniforms: { glow: 0, lit: 0 } });
 }

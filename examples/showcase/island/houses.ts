@@ -11,7 +11,7 @@
 import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
-import { type TownScans, townSurface, windowGlass } from './surfaces';
+import { type TownScans, townSurface, type WindowGlass, windowGlass } from './surfaces';
 
 /** The parts that a house's file may hold. The walls and the roof are always there. */
 export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint'] as const;
@@ -38,7 +38,7 @@ export interface HouseLook {
 	readonly roof: Material;
 	readonly timber: Material;
 	readonly paint: Material;
-	readonly glass: Material;
+	readonly glass: WindowGlass;
 }
 
 /** Makes the houses' shared materials from the town's scanned surfaces. */

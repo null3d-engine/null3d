@@ -22,6 +22,7 @@ import {
 	WET_SAND,
 } from './island';
 import { canopyAt, groundHeight, slopeAt } from './plan';
+import { type Plot, plotAt } from './plots';
 
 /** The height field's samples along a side and the splat map's texels, for each preset. */
 const DETAIL: Record<QualityPreset, { samples: number; splat: number; texture: number }> = {
@@ -80,59 +81,7 @@ function seaGrass(x: number, z: number, y: number): number {
 	return deep * smoothstep(field + tufts - HARBOUR_BARE * harbourShare(x, z), 0.09, 0.2);
 }
 
-/** The size of a plot of land, in meters, and how far its sides wander. */
-const PLOT = 26;
-const PLOT_WANDER = 7;
-/** The distance between the rows of a planted plot, in meters. */
-const ROW_SPACING = 5;
-/** The half width of the trodden strip between two plots, in meters. */
-const BALK = 1.1;
-
-/** What a plot does to the open ground at a place. */
-interface Plot {
-	/** The share of green and dark soil that takes the dry grass's place, from 0 to 1. */
-	green: number;
-	/** The share of pale trodden earth, from 0 to 1. */
-	bare: number;
-}
-
-/** One number from 0 to 1 for a plot, by its cell and a channel. */
-function plotNumber(i: number, k: number, channel: number): number {
-	const n = Math.imul(i * 73856093 + channel * 83492791, 19349663) ^ Math.imul(k, 2654435761);
-	return (Math.imul(n ^ (n >>> 15), 2246822519) >>> 0) / 4294967296;
-}
-
-/**
- * The plot that a place of open ground lies in, by its nearest middle: a garden with green rows, a
- * bare field with furrows, or dry grass, with a trodden strip where two plots meet.
- */
-function plotAt(x: number, z: number, out: Plot): void {
-	const u = (x + PLOT_WANDER * noise.fbm2(x * 0.03 + 17, z * 0.03, 2)) / PLOT;
-	const v = (z + PLOT_WANDER * noise.fbm2(x * 0.03, z * 0.03 + 71, 2)) / PLOT;
-	const [i0, k0] = [Math.floor(u), Math.floor(v)];
-	let nearest = Infinity;
-	let second = Infinity;
-	let [i, k] = [i0, k0];
-	for (let a = i0 - 1; a <= i0 + 1; a++)
-		for (let b = k0 - 1; b <= k0 + 1; b++) {
-			const away = hypot(a + plotNumber(a, b, 0) - u, b + plotNumber(a, b, 1) - v);
-			if (away < nearest) {
-				second = nearest;
-				nearest = away;
-				[i, k] = [a, b];
-			} else if (away < second) second = away;
-		}
-	const use = plotNumber(i, k, 2);
-	const turn = plotNumber(i, k, 3) * Math.PI;
-	const across = (x * Math.cos(turn) + z * Math.sin(turn)) * ((2 * Math.PI) / ROW_SPACING);
-	const row = smoothstep(Math.sin(across), -0.3, 0.6);
-	const strip = 1 - smoothstep((second - nearest) * PLOT * 0.5, BALK * 0.4, BALK * 1.4);
-	out.green = use < 0.34 ? 0.35 + 0.55 * row : use < 0.5 ? 0.6 : use > 0.82 ? 0.15 : 0;
-	out.bare = use > 0.82 ? 0.25 + 0.3 * row : 0;
-	out.green *= 1 - strip;
-	out.bare = Math.max(out.bare, 0.55 * strip);
-}
-const plot: Plot = { green: 0, bare: 0 };
+const plot: Plot = { green: 0, bare: 0, row: 0, use: 0 };
 
 /** The weights of forest floor, dry ground, rock and sand at a point. */
 function splat(x: number, z: number, out: number[]): void {
@@ -397,7 +346,7 @@ function beachSand(size: number): TerrainLayerMaps {
 		data[i * 4 + 2] = Math.min(255, (131 + 40 * dry) * tone);
 		data[i * 4 + 3] = 255 * height;
 	}
-	return { color: data, relief: 0.03 };
+	return { color: data, relief: 0.07 };
 }
 
 /**

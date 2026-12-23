@@ -477,6 +477,7 @@ export default defineSketch(
 			environmentScale: 0.75,
 			sunScale: 1.2,
 			aerialPerspective: 1.5,
+			ozone: 3,
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {

@@ -50,18 +50,21 @@ describe('the foot of a wall', () => {
 describe('the banks between the houses', () => {
 	const circle = { x: 0, z: 0, radius: 30 };
 	const ground = { height: flat, free: (x: number) => x > -10 };
-	const { tufts, grit, stones, shrubs } = bankGrowth(circle, ground, (x) => (x > 20 ? 1 : 0));
+	const { tufts, grit, stones, leaves, flowers, shrubs } = bankGrowth(circle, ground, (x) =>
+		x > 20 ? 1 : 0,
+	);
 
-	it('grows grass, stones and shrubs on the free ground of the circle alone', () => {
-		for (const list of [tufts, grit, stones, shrubs]) expect(list.length).toBeGreaterThan(5);
-		for (const spot of [...tufts, ...grit, ...shrubs]) {
+	it('grows grass, flowers, stones and shrubs on the free ground of the circle alone', () => {
+		for (const list of [tufts, grit, stones, leaves, flowers, shrubs])
+			expect(list.length).toBeGreaterThan(5);
+		for (const spot of [...tufts, ...grit, ...leaves, ...flowers, ...shrubs]) {
 			expect(Math.hypot(spot.x, spot.z)).toBeLessThanOrEqual(circle.radius);
 			expect(spot.x).toBeGreaterThan(-10);
 		}
 	});
 
 	it('leaves a footpath to its grit', () => {
-		expect([...tufts, ...shrubs].filter((spot) => spot.x > 20)).toEqual([]);
+		expect([...tufts, ...leaves, ...flowers, ...shrubs].filter((spot) => spot.x > 20)).toEqual([]);
 		expect(grit.filter((spot) => spot.x > 20).length).toBeGreaterThan(5);
 	});
 });
