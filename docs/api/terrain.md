@@ -102,9 +102,7 @@ The quadtree is the ground's levels of detail, so each block mesh takes `levels:
 
 A skirt hangs from the edge of each block to close the seam between blocks of different detail. On a very steep seam a thin sliver of skirt can still show.
 
-The ground draws its upper side only. A camera under it looks through it, though the skirts still show from there, and a ray cast up from below does not hit it.
-
-The hills cast their shadows on the land behind them, but ground that faces the sun casts none on what lies under it. Sunlight therefore reaches the floor of a cellar, a tunnel or a cave below the terrain. Close such a space with a mesh of its own, such as a closed box for the ceiling just under the ground. Set `castShadows: true` on that mesh, since a mesh casts no shadow by default.
+The ground draws both of its sides, and both cast shadows. Its hills shadow the land behind them, and a cellar, a tunnel or a cave below it stays dark. Where the ground's border rises above its lowest point, a wall that only the shadow maps show hangs from the border. It keeps a low sun from shining in under a hill that ends there. The terrain sets [`shadowSide: 'both'`](../concepts/shadows.md#ground-that-casts-shadows) on its material for this, and so can a ground mesh of your own. From under the ground, a thin line of sunlight can show where a skirt meets the ground above it. Give a room its own ceiling to hide the skirts.
 
 A bank or a ditch that is narrow beside the spacing of the height samples can show dark triangles in a low sun. Raise `resolution` until a few samples cross the narrow part.
 

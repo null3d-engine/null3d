@@ -117,10 +117,10 @@ fn surface(input: SurfaceInput) -> Surface {
     s.roughness = rough;
     s.metalness = material.ground.z;
     // The baked normal stores x and z, each from -1 to 1 remapped to 0 to 1, and the unit length
-    // rebuilds y.
+    // rebuilds y. A back face turns it toward the camera, as a double-sided surface asks.
     let encoded = textureSample(normalMap, normalMapSampler, uv).rg * 2.0 - 1.0;
     let rise = sqrt(max(1.0 - dot(encoded, encoded), 0.0));
-    let baked = vec3f(encoded.x, rise, encoded.y);
+    let baked = vec3f(encoded.x, rise, encoded.y) * select(-1.0, 1.0, input.frontFacing);
     s.normal = normalize(mix(input.normal, baked, material.ground.w));
     return s;
 }

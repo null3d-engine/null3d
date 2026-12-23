@@ -523,7 +523,7 @@ describe('terrain block spheres', () => {
 test('the ground draws and casts both of its sides, so no sun shines through it', () => {
 	const maps = { color: { depth: 4 } as Texture };
 	expect(terrain().bothSides).toEqual([true]);
-	expect(terrain({ maps }).bothSides).toEqual([false]);
+	expect(terrain({ maps }).bothSides).toEqual([true]);
 });
 
 describe('the rock on steep faces', () => {
