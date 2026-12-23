@@ -226,6 +226,10 @@ The shader code of soft edges downloads the first time a light asks for them. Th
 
 The light's [hero shadow](#a-hero-shadow) softens in the same way. Spot and point lights keep the fixed filter.
 
+## Shadows of the clouds
+
+The clouds of the sky can shade the scene as they pass, with `scene.setCloudShadows()`. They do not go through the cascades. They reach kilometers, and they fall on everything the sun lights, also where `receiveShadows` is off. [Sky, fog and environment light](../api/environment.md#shadows-of-the-clouds) lists the options.
+
 ## Bias
 
 A surface that casts and receives shadows can shadow itself in stripes, which is called shadow acne. It comes from the finite size of the map's texels. Both biases move the surface before its test, in world units:

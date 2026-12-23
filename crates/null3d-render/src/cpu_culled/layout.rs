@@ -562,13 +562,7 @@ impl Layout {
                 return None;
             }
             let receives = shadows.any() && object & flags::RECEIVE_SHADOWS != 0;
-            let pipeline = if pipeline.template == template::DEBUG_VIEW {
-                settings.receiving(pipeline, receives)
-            } else if receives {
-                settings.receiving(pipeline, true)
-            } else {
-                pipeline
-            };
+            let pipeline = settings.receiving(pipeline, receives);
             let pipeline = settings.area_key(pipeline);
             let textures = settings.texture_group(material, pipeline);
             // The skin pass draws the pair with its own builds, which bind the same maps.
@@ -722,7 +716,7 @@ impl Layout {
                 0 => key.4,
                 own => own,
             };
-            let object = if key.0.permutation & permutation::RECEIVE_SHADOWS != 0 {
+            let object = if key.0.receives_objects() {
                 flags::RECEIVE_SHADOWS
             } else {
                 0

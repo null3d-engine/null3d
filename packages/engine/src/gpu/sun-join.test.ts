@@ -10,11 +10,12 @@ import {
 	PERMUTATION_CASTER,
 	PERMUTATION_PREPASS,
 	PERMUTATION_RECEIVE_SHADOWS,
+	STATE_CLOUD_SHADOWS_ONLY,
 } from '../generated/gpu';
-import type { ShaderVariants, WgslShader } from '../generated/shaders';
+import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SHADERS as WGSL_JOIN } from '../generated/shaders-sun-join-wgsl';
 import { SUN_JOIN_PRELOAD } from '../shared/images';
-import { readsSun, SunJoin, type SunJoinLoader } from './sun-join';
+import { cloudsOnly, readsSun, SunJoin, type SunJoinLoader } from './sun-join';
 import { sunJoiner } from './sun-joiner';
 
 const FOLDER = join(import.meta.dirname, '../generated');
@@ -32,17 +33,31 @@ function sampleOf(kind: 'wgsl' | 'glsl'): string {
 }
 const SAMPLES = [sampleOf('wgsl'), sampleOf('glsl')] as const;
 
-/** A built WGSL that reads the sun's shadow. */
-async function litShader(): Promise<WgslShader> {
-	const { SHADERS } = (await import(join(FOLDER, SAMPLES[0]))) as {
+/** The builds of the sample module of a kind. */
+async function buildsOf(name: string): Promise<ShaderVariants[string][]> {
+	const { SHADERS } = (await import(join(FOLDER, name))) as {
 		SHADERS: Record<string, ShaderVariants>;
 	};
-	const lit = Object.values(SHADERS)
-		.flatMap((builds) => Object.values(builds))
-		.find((build) => build.wgsl?.source.includes('fn sun_shadow_unmixed('));
-	return lit?.wgsl as WgslShader;
+	return Object.values(SHADERS).flatMap((builds) => Object.values(builds));
 }
-const LIT = await litShader();
+/** A built WGSL that reads the sun's shadow. */
+const LIT = (await buildsOf(SAMPLES[0])).find((build) =>
+	build.wgsl?.source.includes('fn sun_shadow_unmixed('),
+)?.wgsl as WgslShader;
+/** A built GLSL program that does. */
+const LIT_GLSL = (await buildsOf(SAMPLES[1]))
+	.flatMap((build) => Object.values(build.glsl ?? {}))
+	.find((program) => program.fragment.source.includes(' sun_shadow_unmixed(')) as GlslProgram;
+
+/** The text of the function `name` in a built shader. */
+function functionOf(source: string, name: string): string {
+	const text = new RegExp(
+		`^(?:fn |(?:highp )?\\w+ )${name}\\([^\\n]*\\{\\n[\\s\\S]*?\\n\\}$`,
+		'm',
+	).exec(source);
+	if (!text) throw new Error(`the shader has no ${name}`);
+	return text[0];
+}
 
 describe('the soft edges in the built shaders', () => {
 	test('fit a module of each kind that reads the sun, and ship in neither', async () => {
@@ -52,11 +67,18 @@ describe('the soft edges in the built shaders', () => {
 
 	test('replace the lookup once and keep the rest of the shader', () => {
 		const joined = joiners.wgsl.join(LIT.source);
-		const before = LIT.source.slice(0, LIT.source.indexOf('fn sun_shadow_unmixed('));
-		expect(joined.startsWith(before)).toBe(true);
+		// The join also adds the clouds' values to the end of the shadow settings.
+		const settings = LIT.source.indexOf('struct ShadowSettings {');
+		const end = LIT.source.indexOf('\n}', settings);
+		expect(joined.startsWith(LIT.source.slice(0, settings))).toBe(true);
+		expect(joined).toContain(LIT.source.slice(settings, end));
+		expect(joined).toContain(LIT.source.slice(end, LIT.source.indexOf('fn sun_shadow_unmixed(')));
 		expect(joined.split('fn sun_shadow_unmixed(').length).toBe(2);
 		expect(joined).toContain('fn sun_soft_fixed(');
-		expect(joined.endsWith(LIT.source.slice(LIT.source.indexOf('fn sun_shadow(')))).toBe(true);
+		const own = functionOf(LIT.source, 'sun_shadow');
+		const after = LIT.source.slice(LIT.source.indexOf(own) + own.length);
+		expect(joined.endsWith(after)).toBe(true);
+		expect(functionOf(joined, 'sun_shadow')).toContain('sun_soft_clouds(');
 	});
 
 	test('refuse a shader without the lookup, with another one, or with a name of theirs', () => {
@@ -73,6 +95,49 @@ describe('the soft edges in the built shaders', () => {
 		expect(refusal(`${LIT.source}\nfn sun_soft_disc() {\n}\n`)).toThrow(
 			'it already declares sun_soft_disc',
 		);
+	});
+});
+
+describe('a surface that takes the shadows of the clouds alone', () => {
+	const shaders = [
+		joiners.wgsl.cloudsOnly(joiners.wgsl.join(LIT.source)),
+		joiners.glsl.cloudsOnly(joiners.glsl.joinStage(LIT_GLSL.fragment).source),
+	];
+
+	test('reads neither the shadows of objects nor the contact shadows', () => {
+		for (const source of shaders) {
+			const sun = functionOf(source, 'sun_shadow');
+			expect(sun).toMatch(/return sun_soft_clouds\(relative\w*\);/);
+			expect(sun).not.toContain('sun_shadow_unmixed');
+			expect(functionOf(source, 'light_shadow')).toContain('return 1.0;');
+			const surface = functionOf(source, 'light_surface');
+			expect(surface.slice(surface.indexOf('{'))).not.toMatch(/\bcontact/);
+			expect(surface).toMatch(/sun_color = \(\w+ \* \(\w+ \* 1\.0\)\);/);
+		}
+	});
+
+	test('is a pipeline with the flag that also shades with shadows', () => {
+		expect(cloudsOnly(PERMUTATION_RECEIVE_SHADOWS, STATE_CLOUD_SHADOWS_ONLY)).toBe(true);
+		expect(cloudsOnly(PERMUTATION_RECEIVE_SHADOWS, 0)).toBe(false);
+		expect(cloudsOnly(0, STATE_CLOUD_SHADOWS_ONLY)).toBe(false);
+	});
+
+	test('draws the build without shadows until the code has arrived', async () => {
+		const join = new SunJoin('wgsl', new Set([SUN_JOIN_PRELOAD]), () =>
+			Promise.resolve([{ sunJoiner } as typeof import('./sun-joiner'), { SHADERS: WGSL_JOIN }]),
+		);
+		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, true)).toBe(1);
+		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, false)).toBe(
+			PERMUTATION_RECEIVE_SHADOWS | 1,
+		);
+		join.waits();
+		await Bun.sleep(1);
+		expect(join.buildOf(PERMUTATION_RECEIVE_SHADOWS | 1, true)).toBe(
+			PERMUTATION_RECEIVE_SHADOWS | 1,
+		);
+		const clouded = join.wgsl(LIT, true);
+		expect(clouded).not.toBe(join.wgsl(LIT));
+		expect(join.wgsl(LIT, true)).toBe(clouded);
 	});
 });
 

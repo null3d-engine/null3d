@@ -80,12 +80,12 @@ pub(crate) const fn skin_key(pipeline: DrawKey) -> Option<DrawKey> {
     if pipeline.sorts() || pipeline.permutation & permutation::INSTANCE_INDEX != 0 {
         return None;
     }
-    let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
+    let kept = state_flags::CULL_NONE | state_flags::CULL_FRONT | state_flags::CLOUD_SHADOWS_ONLY;
     Some(DrawKey {
         template,
         permutation: pipeline.permutation & SKIN_BITS,
         vertex_format: pipeline.vertex_format,
-        state: pipeline.state & faces,
+        state: pipeline.state & kept,
         bias: pipeline.bias,
     })
 }
