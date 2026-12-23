@@ -13,7 +13,7 @@ Tests, benchmarks and demos load large models, characters, textures, environment
 
 `bun run samples:fetch` downloads the pinned commit's archive into a staging folder in the cache. It checks that the archive's manifest is the pinned copy, and checks each file's size and SHA-256 against it. Then it moves the folder into place and writes a marker with the manifest's hash. A later run sees the marker and returns at once. `--verify` hashes the cached files again and downloads a copy that fails. A fetch that fails never leaves a partial copy, and two fetches at once end with one good copy.
 
-The pinned commit holds 794 files, 371 MB in all. A fetch with the cache in place returns at once, in about 0.02 seconds on a Mac.
+The pinned commit holds 796 files, 378 MB in all. A fetch with the cache in place returns at once, in about 0.02 seconds on a Mac.
 
 ## Programs the sample tools need
 
@@ -31,6 +31,7 @@ The pinned commit holds 794 files, 371 MB in all. A fetch with the cache in plac
 | Four Poly Haven environments at 2048 x 1024, with one OpenEXR copy | Environment light and backgrounds (M2-B2, M2-E2, M2-E3) and the HDR readers (M2-E4) |
 | Colour grading tables in `.cube` and `.3dl` form | Colour grading (M2-F3) |
 | The Creek's pines, maples and garden plants (`sources/showcase/creek-pines/`, `creek-maples/`, `creek-garden-plants/`) and its ferns and hostas (`creek/plants.glb`), built by script in Blender. The garden's statue, lantern, gate, roof dragon and boulders (`creek-garden/`), finished in Blender from the Tripo3D downloads in `creek-raw/`. `creek/` also keeps `trees.glb`, which a test sketch loads, and `cave.glb`, which no code loads | The Creek showcase scene |
+| Four scanned surfaces from ambientCG, under CC0 (`sources/materials/creek-ground/`): moss, leaf-strewn soil, mossy rock and gravel, packed by `tools/samples/surfaces/creek-ground.ts` into two texture arrays of 7.0 MB | The ground, stones, cliff and moss of the Creek showcase scene |
 | The island's stone pines, olives, holm oaks and oleanders (`sources/showcase/island/`), built by script in Blender | The island showcase scene |
 | Dok11's drone scan of Bolton Priory (`sources/splats/bolton-priory/`): 1,710,551 Gaussian splats, as the SOG file that SuperSplat publishes | The source of the splat stream below |
 | The same scan as a splat stream (`sources/splats/bolton-priory-stream/`): an index and 84 SPZ chunk files, 27.6 MB, made by script | The Gaussian splats demo, and a real scan for the splats add-on's devices |
@@ -196,7 +197,7 @@ To publish one:
 1. In the sample-assets repository, follow its README: add the asset's entry to `manifest.json`, run `bun scripts/import.ts <asset id>`, then `bun scripts/manifest.ts --write`, then `bun scripts/manifest.ts`.
 2. Accept CC0 and CC BY. Leave out an asset whose licence is non-commercial, no-derivatives or unclear, and add it to the list of assets left out below, with the reason. The sample-assets README lists only the assets it holds.
    The one exception is a model that a generative service made, such as Tripo3D, or a model finished from one. The service's terms bar some commercial uses of its outputs, so the model is under CC BY-NC 4.0. Its manifest entry names the service in `generator`. The check refuses CC BY-NC on an entry without one, here and in the sample-assets repository. So the licence never spreads to an asset that it was not meant for.
-3. Keep each file under 40 MB and each image within 2048 x 2048, which the asset tool's encoder takes. Keep the sources near 400 MB in all. They are 372 MB at the pinned commit.
+3. Keep each file under 40 MB and each image within 2048 x 2048, which the asset tool's encoder takes. Keep the sources near 400 MB in all. They are 378 MB at the pinned commit.
 4. Commit and push in the sample-assets repository, and wait for its check to pass.
 5. Here, run `bun run samples:fetch --pin main`, or give a commit. It copies that commit's manifest, records the commit in the lock, and fetches it. Commit `tools/samples/lock.json` and `tools/samples/manifest.json` together.
 
@@ -215,7 +216,7 @@ Well-known sample models that may not go into the sample-assets repository, and 
 
 ## Why a separate repository and a download script
 
-- Size. The sources are 372 MB, and the processed files will add 110 to 170 MB for each version of the encoders. In this repository, they would slow every clone for people, CI and agents.
+- Size. The sources are 378 MB, and the processed files will add 110 to 170 MB for each version of the encoders. In this repository, they would slow every clone for people, CI and agents.
 - Not Git LFS. GitHub's free plan gives 10 GiB of LFS downloads a month, and CI's downloads count. One CI fetch of about 150 MB uses 1.5% of that, so about 65 fetches would use it all. No file is near GitHub's block at 100 MiB, so plain git holds the files well.
 - Not a submodule. Each worktree would need its own checkout of the sources, and this team runs many worktrees at once. CI would need its own submodule step and cache. The download script keeps one checked copy per machine, keyed by commit, and works the same way in CI.
 - Not an npm package. Every version would stay in the registry for good, and the files would land in each worktree's `node_modules`.

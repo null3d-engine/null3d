@@ -82,6 +82,7 @@ import { SHOTS, WIDE, WIDE_LOOK } from './route';
 import { createCreekSound } from './sound';
 import { createSteps } from './steps';
 import { createStones, type Obstacle } from './stones';
+import { loadScans } from './surfaces';
 import { placeValley } from './valley';
 
 // The camera route, which this scene's frames and the shared route check both read.
@@ -445,8 +446,9 @@ export default defineSketch(async (ctx) => {
 	/** A scratch place for the camera, which the gust control reads. */
 	const here: number[] = [0, 0, 0];
 
-	const land = createLand(ctx, detail.land, detail.texture);
-	createCliff(ctx, land.rim, detail.texture);
+	const scans = await loadScans(ctx);
+	const land = createLand(ctx, detail.land, scans);
+	createCliff(ctx, land.rim, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(
@@ -466,7 +468,7 @@ export default defineSketch(async (ctx) => {
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
 	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
-	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
+	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, scans);
 	else {
 		// The page's loading card waits for the garden to stand, or for its load to fail.
 		engine.settleAfter(
@@ -475,7 +477,7 @@ export default defineSketch(async (ctx) => {
 				// shows in one frame. The sun's shadow fit takes the garden in when it shows, so its edge
 				// can move for a frame or two; the picture references are drawn from the settled scene.
 				const collected = collectCreations(scene);
-				createGarden(withScene(ctx, collected.scene), models, detail.rock, detail.texture);
+				createGarden(withScene(ctx, collected.scene), models, detail.rock, scans);
 				collected.hide();
 				await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 				collected.show();
@@ -483,18 +485,18 @@ export default defineSketch(async (ctx) => {
 			}, failed),
 		);
 	}
-	createSteps(ctx, detail.rock, detail.texture);
+	createSteps(ctx, detail.rock, scans);
 	const stones = createStones(
 		ctx,
 		detail.rock,
-		detail.texture,
+		scans,
 		gardenModels?.boulders ?? garden.then((models) => models.boulders),
 	);
 	let plants: Plants | undefined;
 	if (!WITHOUT.has('plants')) {
 		if (grownFirst) {
 			page.post('loading', 'Planting the garden');
-			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx));
+			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx), scans);
 		} else
 			engine.settleAfter(
 				firstFrame
@@ -503,7 +505,13 @@ export default defineSketch(async (ctx) => {
 						// The plants join hidden, so their pipelines and their group's textures are ready
 						// before they show in one frame.
 						const collected = collectCreations(scene);
-						const made = createPlants(withScene(ctx, collected.scene), wind, placeValley(), models);
+						const made = createPlants(
+							withScene(ctx, collected.scene),
+							wind,
+							placeValley(),
+							models,
+							scans,
+						);
 						collected.hide();
 						await Promise.all([scene.warmUp(), engine.resident(LATER.group)]);
 						collected.show();

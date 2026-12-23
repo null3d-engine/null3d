@@ -443,15 +443,15 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'fern',
-		spacing: 1.7,
-		scale: [0.9, 1.4],
+		spacing: 2.1,
+		scale: [0.5, 1.4],
 		clump: [4, 1.3],
 		tolerances: [['shade', 0.1, 0.35, 1, 1.01]],
 	},
 	{
 		kind: 'fern',
-		spacing: 1.6,
-		scale: [0.9, 1.3],
+		spacing: 2.2,
+		scale: [0.5, 1.3],
 		clump: [4, 1.2],
 		tolerances: [
 			['water', 0.2, 0.8, 3.5, 6],
@@ -460,8 +460,8 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'fern',
-		spacing: 1.9,
-		scale: [1, 1.5],
+		spacing: 3.2,
+		scale: [0.5, 1.4],
 		clump: [3, 1.3],
 		tolerances: [
 			['height', 0.5, 1, 8, 9],
@@ -470,8 +470,8 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'moss-cushion',
-		spacing: 0.68,
-		scale: [0.8, 1.6],
+		spacing: 1,
+		scale: [0.6, 1.7],
 		clump: [3, 1.4],
 		tolerances: [
 			['water', 0.2, 0.5, 20, 30],

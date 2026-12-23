@@ -5,10 +5,10 @@
 // ground or sinks into it.
 import type { MeshArrays, SketchContext } from '@null3d/engine';
 import { Noise, random, rock } from '../../lib/procedural';
-import { rockMaps } from './cliff';
 import { gardenPlaces, lowestGround, nearLedge } from './garden';
 import { alongFlight, flights, STAIRS } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
+import { mossyRock, type Scans } from './surfaces';
 
 /**
  * The slabs: how far each reaches past its tread's length, so the steps overlap a little; how far its
@@ -37,7 +37,7 @@ const STRIPS = 6;
  * tread is a warm stone, which the rock texture's own cast deepens, darker and stronger than the
  * ground's moss, as the concept's worn steps are.
  */
-const TREAD = [0.34, 0.265, 0.085] as const;
+const TREAD = [0.23, 0.212, 0.18] as const;
 const RISER = [0.09, 0.082, 0.07] as const;
 const MOSS = [0.12, 0.11, 0.028] as const;
 /**
@@ -287,9 +287,9 @@ export function wallPlaces(): WallStone[] {
  * whether a point lies on the steps or under their walls, where nothing grows.
  */
 export function createSteps(
-	{ scene, geometry, materials, textures }: SketchContext,
+	{ scene, geometry, materials }: SketchContext,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 ): (x: number, z: number) => boolean {
 	const next = random(74);
 	const built = { positions: [], normals: [], colors: [], uvs: [], indices: [] } as Parameters<
@@ -307,12 +307,7 @@ export function createSteps(
 		mesh: geometry.fromArrays(arrays),
 		// The rock's grain over the slabs' colours, so no slab reads as smooth: the steps are worn,
 		// warm cut stone, which the rock texture's own warmth deepens.
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			color: '#fbf3e6',
-			roughness: 0.95,
-		}),
+		material: mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8 }),
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -324,11 +319,7 @@ export function createSteps(
 	const places = wallPlaces();
 	const walls = scene.createInstances(stone, places.length, {
 		// The stones' own colors, with the rock's grain: grey rock under moss, darker than the treads.
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
+		material: mossyRock(materials, scans),
 		castShadows: true,
 		receiveShadows: true,
 	});

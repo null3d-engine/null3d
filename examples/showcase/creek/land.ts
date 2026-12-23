@@ -6,7 +6,8 @@
 // Everything that stands on the ground asks this module for its height, so the stones, the water
 // and the walls meet the ground where it is.
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
-import { Noise, type TexelSample, terrain, terrainEdge, textureSet } from '../../lib/procedural';
+import { Noise, terrain, terrainEdge } from '../../lib/procedural';
+import type { Scans } from './surfaces';
 
 /** The height of the water's surface. */
 export const WATER = 0;
@@ -609,16 +610,16 @@ export function cameraFloor(x: number, z: number): number {
 	return reach < WALL_REACH ? Math.max(groundHeight(x, z), past) : past;
 }
 
-/** Linear colors of the ground: golden-olive moss, its darker and browner patches, soil and rock. */
-const MOSS = [0.195, 0.142, 0.026];
+/** Linear colors of the ground: autumn-olive moss, its darker and browner patches, soil and rock. */
+const MOSS = [0.1, 0.09, 0.024];
 const MOSS_DARK = [0.06, 0.063, 0.009];
 /** The green of the moss mats that fill the hollows between the rock shelves. */
-const MOSS_GREEN = [0.018, 0.065, 0.012];
-const MOSS_BROWN = [0.15, 0.099, 0.02];
+const MOSS_GREEN = [0.034, 0.05, 0.013];
+const MOSS_BROWN = [0.12, 0.085, 0.022];
 /** The light, yellow-green moss in the sunnier patches. */
-const MOSS_LIGHT = [0.32, 0.26, 0.03];
+const MOSS_LIGHT = [0.285, 0.21, 0.04];
 /** The bright olive moss in the band beside each flight of steps, between the slabs and the walls. */
-const MOSS_BRIGHT = [0.34, 0.28, 0.03];
+const MOSS_BRIGHT = [0.15, 0.145, 0.034];
 const BED = [0.53, 0.49, 0.4];
 const BED_POOL = [0.18, 0.165, 0.13];
 const MUD = [0.06, 0.05, 0.035];
@@ -690,7 +691,7 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	for (let c = 0; c < 3; c++) {
 		const moss = (MOSS[c] as number) + ((MOSS_DARK[c] as number) - (MOSS[c] as number)) * dark;
 		const browned = moss + ((MOSS_BROWN[c] as number) - moss) * brown * 0.7;
-		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.8;
+		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.35;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
 		const bed = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
@@ -702,23 +703,6 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const crusted = matted + ((MOSS_LIGHT[c] as number) - matted) * crust;
 		out[c] = crusted * shade * (1 - 0.1 * high);
 	}
-}
-
-/**
- * The texel of the ground's detail: a soft velvet of moss with fine grit, in a near-white tone,
- * which the ground's colors tint. It tiles over a period of whole noise cells.
- */
-function groundTexel(u: number, v: number, out: TexelSample): void {
-	const clumps = noise.fbm2(u * 16, v * 16, 5, 16);
-	const grit = noise.fbm2(u * 48, v * 48, 2, 48);
-	const stone = smoothstep(grit, 0.28, 0.48);
-	out.height = clumps * 5 + stone * 1.5;
-	const tone = 0.82 + 0.22 * clumps + 0.06 * stone;
-	out.r = tone;
-	out.g = tone * 0.98;
-	out.b = tone * 0.93;
-	out.roughness = 0.92 - 0.3 * stone;
-	out.occlusion = 0.78 + 0.22 * smoothstep(clumps, -0.3, 0.2);
 }
 
 /** The meters that one repeat of the ground's detail covers. */
@@ -765,50 +749,137 @@ function rakeMap(textures: SketchContext['textures']) {
 }
 
 /**
- * The ground's surface: the detail maps tinted by the ground's colors, and the raked gravel where
- * the rake map lays it, with its lines lit as small ridges and grooves.
+ * The ground's surface: the scans of moss, leaf-strewn soil, rock and gravel, each in the tone that
+ * the ground's colors give, and the raked gravel where the rake map lays it, with its lines lit as
+ * small ridges and grooves. The colors' own hue tells moss from rock, since moss holds little blue.
+ * Neighbouring scans meet by their heights, so their borders are uneven, as moss creeps over stone.
+ * Soil and fallen leaves show where the moss thins, and the creek's bed and its shore are gravel.
  */
 const groundWgsl = /* wgsl */ `
-struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, tile: f32 }
+#import null3d::noise::{fbm3, value3}
 
-var detail: texture_2d<f32>;
-var detailNormal: texture_2d<f32>;
-var detailOrm: texture_2d<f32>;
+struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32 }
+
+var scanColor: texture_2d_array<f32>;
+var scanDetail: texture_2d_array<f32>;
 var rake: texture_2d<f32>;
+
+/// Each scan's layer, the meters that one repeat covers, and its mean linear color.
+const MOSS: i32 = 0;
+const SOIL: i32 = 1;
+const ROCK: i32 = 2;
+const GRAVEL: i32 = 3;
+const MOSS_TILE: f32 = 0.75;
+const SOIL_TILE: f32 = 1.7;
+const ROCK_TILE: f32 = 2.6;
+const GRAVEL_TILE: f32 = 0.9;
+const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
+const SOIL_MEAN: vec3f = vec3f(0.138, 0.1, 0.072);
+const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
+const GRAVEL_MEAN: vec3f = vec3f(0.27, 0.25, 0.185);
+/// The dry leaves and soil between the moss.
+const SOIL_TONE: vec3f = vec3f(0.115, 0.07, 0.036);
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    let uv = input.worldPosition.xz / material.tile * vec2f(1.0, -1.0);
-    let tint = textureSample(detail, detailSampler, uv).rgb;
-    let orm = textureSample(detailOrm, detailOrmSampler, uv);
-    let bump = textureSample(detailNormal, detailNormalSampler, uv).xyz * 2.0 - 1.0;
-    let rakeUv = (input.worldPosition.xz - material.box.xy) / material.box.zw + vec2f(0.0, 0.5);
+    let p = input.worldPosition;
+    let n = normalize(input.normal);
+    let tone = s.baseColor;
+    let rakeUv = (p.xz - material.box.xy) / material.box.zw + vec2f(0.0, 0.5);
     let map = textureSample(rake, rakeSampler, vec2f(rakeUv.x, 1.0 - rakeUv.y));
+    let raked = map.g;
+    let dx = dpdx(p.xz);
+    let dy = dpdy(p.xz);
+
     // The lines: rings round the islands, and sweeps along the band elsewhere.
     let phase = select(map.b, map.r, map.a > 0.5);
     let wave = cos(phase / material.spacing * 6.2831853);
     let slope = -sin(phase / material.spacing * 6.2831853) * 6.2831853 / material.spacing;
     // The phase's gradient on the ground, from its change across the pixel, gives the lines' tilt.
     let dp = vec2f(dpdx(phase), dpdy(phase));
-    let dwx = dpdx(input.worldPosition.xz);
-    let dwy = dpdy(input.worldPosition.xz);
-    let det = dwx.x * dwy.y - dwx.y * dwy.x;
-    let solved = select(vec2f(0.0), vec2f(dp.x * dwy.y - dp.y * dwx.y, dp.y * dwx.x - dp.x * dwy.x) / det, abs(det) > 1e-10);
+    let det = dx.x * dy.y - dx.y * dy.x;
+    let solved = select(vec2f(0.0), vec2f(dp.x * dy.y - dp.y * dx.y, dp.y * dx.x - dp.x * dy.x) / det, abs(det) > 1e-10);
     // Each phase is a distance, so its gradient is a unit; a jump between two phases is not.
     let grad = solved / max(1.0, length(solved));
     // Lines finer than a pixel fade, so the gravel never shimmers.
     let seen = 1.0 - smoothstep(0.3, 0.7, fwidth(phase) / material.spacing);
-    let gravel = map.g;
-    let n = normalize(input.normal);
-    let tangent = normalize(vec3f(1.0, 0.0, 0.0) - n * n.x);
-    let bitangent = cross(n, tangent);
-    let detailed = normalize(tangent * bump.x + bitangent * bump.y + n * bump.z);
-    let ridge = 0.02 * seen * gravel * slope;
-    s.normal = normalize(detailed - vec3f(grad.x, 0.0, grad.y) * ridge);
+
+    // Each cover's share before the scans' heights roughen the borders.
+    let fine = value3(p * 2.7) - 0.5;
+    let patches = fbm3(p * vec3f(0.55, 0.2, 0.55), 3);
+    let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
+    let bed = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
+    let stony = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - bed);
+    let bare = smoothstep(0.1, 0.42, patches + 0.5 * fine) * (1.0 - bed) * (1.0 - stony);
+    let grown = max(1.0 - bed - stony - bare, 0.0);
+
+    var weights = vec4f(0.0);
+    var moss = vec4f(0.0);
+    var mossDetail = vec4f(0.5, 0.5, 1.0, 1.0);
+    if (grown > 0.02) {
+        let k = 1.0 / MOSS_TILE;
+        moss = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, MOSS, dx * k, dy * k);
+        mossDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, MOSS, dx * k, dy * k);
+        weights.x = grown * (0.35 + moss.a);
+    }
+    var soil = vec4f(0.0);
+    var soilDetail = vec4f(0.5, 0.5, 1.0, 1.0);
+    if (bare > 0.02) {
+        let k = 1.0 / SOIL_TILE;
+        soil = textureSampleGrad(scanColor, scanColorSampler, p.zx * k, SOIL, dx.yx * k, dy.yx * k);
+        soilDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.zx * k, SOIL, dx.yx * k, dy.yx * k);
+        weights.y = bare * (0.5 + soil.a);
+    }
+    var rock = vec4f(0.0);
+    var rockDetail = vec4f(0.5, 0.5, 1.0, 1.0);
+    if (stony > 0.02) {
+        let k = 1.0 / ROCK_TILE;
+        rock = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, ROCK, dx * k, dy * k);
+        rockDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, ROCK, dx * k, dy * k);
+        weights.z = stony * (0.25 + rock.a);
+    }
+    var gravel = vec4f(0.0);
+    var gravelDetail = vec4f(0.5, 0.5, 1.0, 1.0);
+    if (bed > 0.02) {
+        let k = 1.0 / GRAVEL_TILE;
+        gravel = textureSampleGrad(scanColor, scanColorSampler, p.xz * k, GRAVEL, dx * k, dy * k);
+        gravelDetail = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * k, GRAVEL, dx * k, dy * k);
+        weights.w = bed * (0.45 + gravel.a);
+    }
+    // The covers that stand highest win, over a narrow band.
+    let top = max(max(weights.x, weights.y), max(weights.z, weights.w));
+    weights = max(weights - vec4f(top - 0.22), vec4f(0.0));
+    weights /= max(weights.x + weights.y + weights.z + weights.w, 1e-4);
+
+    // The moss's green is held back, so it keeps the garden's olive.
+    let green = moss.rgb / MOSS_MEAN;
+    var muted = mix(vec3f(dot(green, vec3f(0.3, 0.6, 0.1))), green, 0.35);
+    muted *= mix(vec3f(0.8, 1.08, 0.95), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+    // The hollows between the cushions of moss lie in shade.
+    muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));
+    // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
+    let olive = mix(tone, vec3f(0.1, 0.092, 0.024), smoothstep(0.3, 0.6, hue));
     let groove = 1.0 - 0.2 * seen * (0.5 - 0.5 * wave);
-    s.baseColor = mix(s.baseColor * tint, material.gravel * mix(1.0, tint.r, 0.5) * groove, gravel);
-    s.roughness = mix(orm.g, 0.95, gravel);
-    s.occlusion = orm.r;
+    let laid = mix(tone, material.gravel * groove, raked);
+    s.baseColor = weights.x * olive * muted
+        + weights.y * SOIL_TONE * soil.rgb / SOIL_MEAN
+        + weights.z * tone * rock.rgb / ROCK_MEAN
+        + weights.w * laid * mix(vec3f(1.0), gravel.rgb / GRAVEL_MEAN, 0.7);
+    s.baseColor *= 0.8 + 0.4 * value3(p * 0.45);
+
+    let d = weights.x * vec4f((mossDetail.xy - 0.5) * 1.6 + 0.5, mossDetail.zw) + weights.y * vec4f(soilDetail.yx, soilDetail.zw)
+        + weights.z * rockDetail + weights.w * gravelDetail;
+    let t = d.xy * 2.0 - 1.0;
+    let ridge = 0.02 * seen * raked * slope;
+    let bent = normalize(n + vec3f(t.x, 0.0, t.y) - vec3f(grad.x, 0.0, grad.y) * ridge);
+    s.normal = bent;
+    s.diffuseNormal = bent;
+    s.ambientNormal = bent;
+    // The shore stays wet: darker, and smooth enough to catch the sky.
+    let wet = (1.0 - smoothstep(material.water + 0.02, material.water + 0.2, p.y + 0.15 * fine)) * (1.0 - raked);
+    s.baseColor *= 1.0 - 0.4 * wet;
+    s.roughness = mix(d.z, 0.32, 0.75 * wet);
+    s.occlusion = d.w;
     return s;
 }
 `;
@@ -842,9 +913,8 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 export function createLand(
 	{ scene, geometry, materials, textures }: SketchContext,
 	quads: number,
-	textureSize: number,
+	scans: Scans,
 ): Land {
-	const maps = textureSet(textures, textureSize, groundTexel);
 	const { arrays, rim } = landArrays(quads);
 	scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
@@ -856,12 +926,11 @@ export function createLand(
 				gravel: [0.44, 0.33, 0.27],
 				spacing: RAKE.spacing,
 				box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
-				tile: TILE,
+				water: WATER,
 			},
 			textures: {
-				detail: maps.map,
-				detailNormal: maps.normalMap,
-				detailOrm: maps.metalnessRoughnessMap,
+				scanColor: scans.color,
+				scanDetail: scans.detail,
 				rake: rakeMap(textures),
 			},
 		}),

@@ -15,9 +15,10 @@ import {
 	standPart,
 	swayingPart,
 } from '../../lib/blender-models';
-import { random } from '../../lib/procedural';
+import { random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
+import { mossyRock, type Scans } from './surfaces';
 import {
 	type MapleColor,
 	PLANT_KINDS,
@@ -81,10 +82,11 @@ const GLOW = {
  * texture keeps each leaf's shading.
  */
 const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
-	[1.1, 0.95, 0.75],
-	[1.45, 1.05, 0.7],
-	[0.85, 0.85, 0.8],
-	[2.1, 1.05, 0.65],
+	[0.95, 0.72, 0.6],
+	[1.35, 0.85, 0.55],
+	[0.62, 0.56, 0.55],
+	[1.9, 0.85, 0.5],
+	[1.15, 0.7, 0.5],
 ];
 
 /**
@@ -98,10 +100,43 @@ const MAPLE_TINTS: Record<Exclude<MapleColor, 'bare'>, readonly [number, number,
 };
 
 /**
- * The moss cushions' tint over their own moss, in linear shares: warmer, with less blue, so they read
- * stronger than the lawn they lie on, as the concept's cushions do.
+ * The moss mounds: their linear olive, how many shapes they come in, how far each reaches at a size
+ * of one, in meters, and how deep it sinks, as a share of its reach. A mound's widest part lies under
+ * the ground, so its sides run into the soil with no rim.
  */
-const CUSHION_TINT = [1.15, 1.05, 0.45] as const;
+const MOUND = { olive: [0.088, 0.084, 0.022], shapes: 3, reach: 0.78, sink: 0.13 } as const;
+
+/** Stands the moss mounds: uneven humps in the scanned moss, each with a shade, a turn and a height. */
+function moundsOfMoss(
+	{ scene, geometry, materials }: SketchContext,
+	scans: Scans,
+	spots: readonly Spot[],
+	next: () => number,
+): void {
+	const material = mossyRock(materials, scans, { moss: 1, mossTile: 0.5 });
+	for (let shape = 0; shape < MOUND.shapes; shape++) {
+		const mine = spots.filter((_, k) => k % MOUND.shapes === shape);
+		if (mine.length === 0) continue;
+		const arrays = rock(700 + shape, 3, [1, 0.4 + 0.08 * shape, 0.78 + 0.1 * shape], 0.06);
+		const colors = new Float32Array((arrays.positions as Float32Array).length);
+		for (let k = 0; k < colors.length; k++) colors[k] = MOUND.olive[k % 3] as number;
+		const batch = scene.createInstances(geometry.fromArrays({ ...arrays, colors }), mine.length, {
+			material,
+			castShadows: true,
+			receiveShadows: true,
+			colors: true,
+		});
+		mine.forEach(({ x, y, z, yaw, size }, row) => {
+			const reach = MOUND.reach * size;
+			const shade = 0.75 + 0.45 * next();
+			batch.positions.set([x, y - MOUND.sink * reach, z], row * 3);
+			batch.rotations.set([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], row * 4);
+			batch.scales.set([reach, reach * (0.7 + 0.5 * next()), reach], row * 3);
+			batch.colors?.set([shade, shade * (0.94 + 0.12 * next()), shade, 1], row * 4);
+		});
+		batch.markDirty();
+	}
+}
 
 /** The garden's ground plants that carry tufts over their body; the moss cushion is a body alone. */
 const TUFTED: readonly PlantKind[] = ['rim-conifer', 'clipped-shrub', 'azalea', 'autumn-clump'];
@@ -194,6 +229,7 @@ export function createPlants(
 	wind: Wind,
 	valley: Valley,
 	models: PlantModels,
+	scans: Scans,
 ): Plants {
 	const sway = createSway(ctx, { wind });
 	/** One batch of a part over the spots that stand it. */
@@ -268,12 +304,7 @@ export function createPlants(
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
 		if (kind === 'moss-cushion') {
-			// The cushions take a warmer, stronger tint than the lawn's moss, so they stand out of it.
-			const [part] = parts as [Part];
-			tinted(part, spots, swayingPart(sway, part, SWAY.plant, false), () => {
-				const shade = 0.9 + 0.2 * next();
-				return CUSHION_TINT.map((share) => share * shade);
-			});
+			moundsOfMoss(ctx, scans, spots, next);
 			continue;
 		}
 		if (kind === 'clipped-shrub') {

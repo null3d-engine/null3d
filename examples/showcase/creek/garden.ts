@@ -12,7 +12,6 @@ import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { bronze } from './bronze';
-import { rockMaps } from './cliff';
 import {
 	alongFlight,
 	bearingOf,
@@ -28,6 +27,7 @@ import {
 	TERRACE,
 } from './land';
 import { MOSS_MUTE, mossy, TEXTURED_MOSS } from './stones';
+import { mossyRock, type Scans } from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -700,17 +700,14 @@ export function createGarden(
 	ctx: SketchContext,
 	models: GardenModels,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 ): (x: number, z: number) => boolean {
-	const { scene, geometry, materials, textures } = ctx;
+	const { scene, geometry, materials } = ctx;
+	const stoneMaterial = mossyRock(materials, scans);
 	const places = gardenPlaces();
 	scene.createMesh({
 		mesh: geometry.fromArrays(ledgeArrays(places.ledge)),
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
+		material: stoneMaterial,
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -731,11 +728,6 @@ export function createGarden(
 	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
 	// for variety, with the cliff rock's grain.
 	const stones = terraceStones();
-	const stoneMaterial = materials.standard({
-		vertexColors: true,
-		...rockMaps(textures, textureSize),
-		roughness: 0.95,
-	});
 	for (const shape of [0, 1]) {
 		const mine = stones.filter((_, k) => k % 2 === shape);
 		const mesh = geometry.fromArrays(

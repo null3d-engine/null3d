@@ -8,9 +8,10 @@
 // seam, and every noise along the rim reads round a circle, so the ring of columns closes on itself.
 // Its rows spread out with depth, fine where the camera sees the rock and coarser down in the cloud.
 import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
-import { Noise, random, rock, type TexelSample, textureSet } from '../../lib/procedural';
+import { Noise, random, rock } from '../../lib/procedural';
 import { FALL, LIPS, streamHalf, streamZ, WALL_REACH } from './land';
 import { mossy, TEXTURED_MOSS } from './stones';
+import { mossyRock, type Scans } from './surfaces';
 
 /** How far the walls run down below the water's height, in meters: well into the cloud. */
 export const WALL_FOOT = -44;
@@ -86,51 +87,6 @@ const TILE = 2.2;
 
 const noise = new Noise(53);
 const { smoothstep } = math;
-
-/**
- * The rock's texel: dark stone mottled in broad and middle patches, with fine grain and deep pits,
- * in a near-white tone that the colors tint. The pits are hollows in its height, which the light
- * shades, and darken the stone only a little; no line is drawn on it. No small marks repeat, so no
- * print shows on the face.
- */
-function rockTexel(u: number, v: number, out: TexelSample): void {
-	const broad = noise.fbm2(u * 4, v * 4, 5, 4);
-	const middle = noise.fbm2(u * 10, v * 10, 4, 10);
-	const grain = noise.fbm2(u * 48, v * 48, 2, 48);
-	const pits = Math.max(0, noise.fbm2(u * 14, v * 14, 3, 14));
-	out.height = broad * 12 + middle * 6 + grain * 3 - pits * 16;
-	const tone = (0.7 + 0.24 * broad + 0.12 * middle + 0.05 * grain) * (1 - 0.3 * pits);
-	// A grey-green cast, so the shaded faces under the cool sky still keep the concept's rock tone.
-	out.r = tone;
-	out.g = tone * 0.96;
-	out.b = tone * 0.86;
-	out.roughness = 0.84 + 0.12 * broad;
-	out.occlusion = (0.9 + 0.1 * smoothstep(broad, -0.3, 0.3)) * (1 - 0.45 * pits);
-}
-
-/** The rock maps already made, by the scene's texture factory and their size. */
-const madeMaps = new WeakMap<object, Map<number, ReturnType<typeof textureSet>>>();
-
-/**
- * The cliff rock's texture maps: pitted, mottled, warm stone with no line drawn on it. The walls,
- * the steps and the statue's ledge share one set of each size, made once.
- */
-export function rockMaps(
-	textures: SketchContext['textures'],
-	size: number,
-): ReturnType<typeof textureSet> {
-	let sizes = madeMaps.get(textures);
-	if (!sizes) {
-		sizes = new Map();
-		madeMaps.set(textures, sizes);
-	}
-	let maps = sizes.get(size);
-	if (!maps) {
-		maps = textureSet(textures, size, rockTexel);
-		sizes.set(size, maps);
-	}
-	return maps;
-}
 
 /** One block of a pillar: its foot below the rim, how far it stands out, and its face's tilt. */
 interface Block {
@@ -432,51 +388,6 @@ function ringNormals(positions: Float32Array, columns: number, rows: number): Fl
 }
 
 /**
- * The wall's surface: the rock's detail maps tinted by its colors, with olive moss and pale lichen
- * on the ledges and the tops of the blocks, where the rock faces up.
- */
-const wallWgsl = /* wgsl */ `
-#import null3d::noise::{value3}
-
-struct Uniforms { moss: vec3f, lichen: vec3f }
-
-var detail: texture_2d<f32>;
-var detailNormal: texture_2d<f32>;
-var detailOrm: texture_2d<f32>;
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    let tint = textureSample(detail, detailSampler, input.uv).rgb;
-    let orm = textureSample(detailOrm, detailOrmSampler, input.uv);
-    let bump = textureSample(detailNormal, detailNormalSampler, input.uv).xyz * 2.0 - 1.0;
-    let n = normalize(input.normal);
-    // The texture runs round the wall and down it: its u along the rim and its v down.
-    let around = normalize(vec3f(-n.z, 0.0, n.x) + vec3f(1e-4, 0.0, 0.0));
-    let down = normalize(cross(n, around));
-    s.normal = normalize(around * bump.x + down * bump.y + n * bump.z);
-    let p = input.worldPosition;
-    let patches = value3(p * 0.7) * 0.5 + value3(p * 2.3) * 0.25;
-    let mossy = smoothstep(0.6, 0.9, n.y + patches * 0.4);
-    let streaks = smoothstep(0.25, 0.6, value3(vec3f(p.x * 1.5, p.y * 0.12, p.z * 1.5)) + patches * 0.3);
-    // Mottling in the world's own space, which the texture's repeats cannot line up with.
-    let mottle = 0.8 + 0.3 * (value3(p * 1.1) * 0.6 + value3(p * 3.7) * 0.4);
-    var color = s.baseColor * tint * mottle;
-    // The cracks and chimneys stay black: no lichen or moss grows on their shaded faces.
-    let lit = dot(s.baseColor, vec3f(0.2126, 0.7152, 0.0722));
-    let face = smoothstep(0.0015, 0.014, lit);
-    // Fine cracks run down the face in thin shaded lines, which break its broad planes as the
-    // concept's rock is broken.
-    let seam = 1.0 - smoothstep(abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5), 0.0, 0.065);
-    color *= 1.0 - 0.6 * seam * face;
-    color = mix(color, material.lichen * tint, streaks * 0.22 * (1.0 - mossy) * face);
-    s.baseColor = mix(color, material.moss * tint, mossy * face);
-    s.roughness = mix(orm.g, 0.95, mossy);
-    s.occlusion = orm.r;
-    return s;
-}
-`;
-
-/**
  * The rocks of the rim's fringe: how far apart they stand, their size, and how far inside the rim
  * their feet stand, so each one's outer side juts out over the wall and breaks the land's clean edge.
  */
@@ -532,14 +443,9 @@ export function rimFringePlaces(rim: Float32Array): RimRock[] {
 
 /** Places the rim's fringe: irregular mossy rocks that break the land's edge over the wall. */
 function rimFringe(
-	{
-		scene,
-		geometry,
-		materials,
-		textures,
-	}: Pick<SketchContext, 'scene' | 'geometry' | 'materials' | 'textures'>,
+	{ scene, geometry, materials }: Pick<SketchContext, 'scene' | 'geometry' | 'materials'>,
 	rim: Float32Array,
-	textureSize: number,
+	scans: Scans,
 ): void {
 	const places = rimFringePlaces(rim);
 	if (places.length === 0) return;
@@ -550,11 +456,7 @@ function rimFringe(
 		}),
 	);
 	const batch = scene.createInstances(stone, places.length, {
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
+		material: mossyRock(materials, scans),
 		castShadows: true,
 		receiveShadows: true,
 	});
@@ -566,28 +468,20 @@ function rimFringe(
 	batch.markDirty();
 }
 
+/** The walls wear the rock scan large, so its strata read from afar, with thin cracks down them. */
+const WALL_SURFACE = { rockTile: 5.5, mossTile: 1.6, relief: 1.3, cracks: 0.5, ledges: 1 } as const;
+
 /** Makes the cliff's walls under the land's rim. */
 export function createCliff(
-	{ scene, geometry, materials, textures }: SketchContext,
+	{ scene, geometry, materials }: SketchContext,
 	rim: Float32Array,
-	textureSize: number,
+	scans: Scans,
 ): void {
-	const maps = rockMaps(textures, textureSize);
 	scene.createMesh({
 		mesh: geometry.fromArrays(wallArrays(rim)),
-		material: materials.shader({
-			wgsl: wallWgsl,
-			vertexColors: true,
-			roughness: 0.9,
-			uniforms: { moss: [0.09, 0.095, 0.028], lichen: [0.17, 0.165, 0.14] },
-			textures: {
-				detail: maps.map,
-				detailNormal: maps.normalMap,
-				detailOrm: maps.metalnessRoughnessMap,
-			},
-		}),
+		material: mossyRock(materials, scans, WALL_SURFACE),
 		receiveShadows: true,
 		castShadows: true,
 	});
-	rimFringe({ scene, geometry, materials, textures }, rim, textureSize);
+	rimFringe({ scene, geometry, materials }, rim, scans);
 }

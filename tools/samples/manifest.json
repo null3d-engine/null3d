@@ -5351,6 +5351,40 @@
 			]
 		},
 		{
+			"id": "materials/creek-ground",
+			"title": "Creek ground surfaces",
+			"purpose": "Moss, leaf-strewn soil, mossy rock and gravel in two texture arrays, which the Creek showcase scene's ground, stones and cliff share",
+			"authors": [
+				{
+					"name": "ambientCG"
+				}
+			],
+			"license": [
+				"CC0-1.0"
+			],
+			"source": "https://ambientcg.com/a/Moss002",
+			"fetched": "2026-12-23",
+			"changes": "Converted from ambientCG's Moss 002, Ground 023 (https://ambientcg.com/a/Ground023), Rock 030 (https://ambientcg.com/a/Rock030) and Gravel 041 (https://ambientcg.com/a/Gravel041), each CC0, from their 1K JPG maps, by tools/samples/surfaces/creek-ground.ts in the engine repository. One KTX2 array holds each surface's colour with its height in alpha, in ETC1S; the other holds the normal's x and y, the roughness and the occlusion, in UASTC.",
+			"dir": "sources/materials/creek-ground",
+			"origin": {
+				"kind": "converted",
+				"script": "https://github.com/null3d-engine/null3d/blob/main/tools/samples/surfaces/creek-ground.ts",
+				"from": "https://ambientcg.com: Moss002, Ground023, Rock030 and Gravel041, 1K-JPG"
+			},
+			"files": [
+				{
+					"path": "sources/materials/creek-ground/ground-color.ktx2",
+					"bytes": 1736050,
+					"sha256": "c62255ddf6f30fe4d5245b8396aaa161a135946eddb07715e503a7afbbea4226"
+				},
+				{
+					"path": "sources/materials/creek-ground/ground-detail.ktx2",
+					"bytes": 5304629,
+					"sha256": "c2eb83e4c099c62eae4bb205f273f58415a109eec28929a5c20df47b4d4ed2ef"
+				}
+			]
+		},
+		{
 			"id": "hdri/polyhaven/kloofendal_48d_partly_cloudy_puresky",
 			"title": "Kloofendal 48d Partly Cloudy (Pure Sky)",
 			"purpose": "Clear sky with clouds, for outdoor light and a sky background",

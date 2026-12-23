@@ -11,7 +11,7 @@ import {
 	type SketchContext,
 } from '@null3d/engine';
 import { type Part, placedTurned, tintedPart } from '../../lib/blender-models';
-import { Noise, random, rock, type TexelSample, textureSet, within } from '../../lib/procedural';
+import { Noise, random, rock, within } from '../../lib/procedural';
 import {
 	bearingOf,
 	fromStream,
@@ -25,6 +25,7 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { mossyRock, type Scans } from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
 export interface Obstacle {
@@ -72,22 +73,7 @@ const WAKE = {
 /** The shapes of rock, each one batch. */
 const ROCK_SHAPES = 4;
 
-const noise = new Noise(31);
 const { smoothstep } = math;
-
-/** The rock's texel: gray stone with darker cracks and light grains, in a near-white tone. */
-function rockTexel(u: number, v: number, out: TexelSample): void {
-	const broad = noise.fbm2(u * 8, v * 8, 5, 8);
-	const crack = 1 - smoothstep(Math.abs(noise.value2(u * 12, v * 12, 12)), 0, 0.06);
-	const grain = noise.value2(u * 96, v * 96, 96);
-	out.height = broad * 8 - crack * 3 + grain;
-	const tone = 0.8 + 0.2 * broad - 0.35 * crack + 0.06 * grain;
-	out.r = tone;
-	out.g = tone * 0.98;
-	out.b = tone * 0.95;
-	out.roughness = 0.75 + 0.2 * broad;
-	out.occlusion = 1 - 0.5 * crack;
-}
 
 /** The linear colors of a mossy stone: its bare stone, and the moss that caps it. */
 export interface MossTones {
@@ -96,12 +82,12 @@ export interface MossTones {
 }
 
 /** Linear colors of the stones: a warm grey-brown, and the yellow-olive moss that caps them. */
-const STONE_TONES: MossTones = { stone: [0.2, 0.17, 0.125], moss: [0.13, 0.115, 0.04] };
+const STONE_TONES: MossTones = { stone: [0.2, 0.17, 0.125], moss: [0.105, 0.1, 0.027] };
 /**
  * The linear color of moss on a mesh that wears the rock texture, which darkens and warms it: it
  * stands lighter and greener than it draws, so it draws as light as the ground's moss.
  */
-export const TEXTURED_MOSS = [0.2, 0.2, 0.07] as const;
+export const TEXTURED_MOSS = [0.12, 0.118, 0.032] as const;
 
 /**
  * Gives a rock's vertices colors: flecked stone, and moss where the rock faces up, in the creek's
@@ -290,19 +276,17 @@ export type BankModels = readonly [Part, Part, Part];
 export function createStones(
 	ctx: SketchContext,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
 ): {
 	clear(x: number, z: number): boolean;
 	fit(preset: QualityPreset): void;
 	obstacles: Obstacle[];
 } {
-	const { scene, geometry, materials, textures } = ctx;
-	const maps = textureSet(textures, textureSize, rockTexel);
-	const look = { vertexColors: true, ...maps, uvTransform: { repeat: [2, 1] } } as const;
-	const dry = materials.standard({ ...look, roughness: 1 });
-	// Stones in the stream and at its edge are wet: a little darker, and with a faint sheen.
-	const wet = materials.standard({ ...look, color: '#c2baa8', roughness: 0.8 });
+	const { scene, geometry, materials } = ctx;
+	const dry = mossyRock(materials, scans, { rockTile: 1.1 });
+	// Stones in the stream and at its edge are wet: darker, and with a sheen.
+	const wet = mossyRock(materials, scans, { rockTile: 1.1, wet: 0.7 });
 	const next = random(43);
 	const places = rockPlaces();
 	const obstacles: Obstacle[] = [];
@@ -438,7 +422,7 @@ export function createStones(
 		tints.map((color, tint) => {
 			const batch = scene.createInstances(mesh, capacity, {
 				// Pebbles at the water's edge and under it: warm and matte, as the bank's stones are.
-				material: materials.standard({ color, roughness: 0.85, ...maps }),
+				material: materials.standard({ color, roughness: 0.85 }),
 				receiveShadows: true,
 				layers: UNREFLECTED_LAYER,
 			});
