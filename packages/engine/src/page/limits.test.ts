@@ -63,6 +63,7 @@ const webgpu = (storageBindingBytes: number): Omit<CoreDevice, 'outputs'> => ({
 	directDraws: false,
 	shadowDepthBits: 16,
 	largeWorld: false,
+	leaveOut: [],
 	expectedObjects: 0,
 	gpuOcclusion: false,
 	derivedCache: true,

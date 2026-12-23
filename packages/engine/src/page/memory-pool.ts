@@ -11,7 +11,7 @@ export const POOL_SIZE = 2;
 /** How long the pool keeps a memory for a new engine, in ms, before it lets the browser free it. */
 export const KEEP_MS = 30_000;
 
-/** What a memory is for: the core file that runs in it, and its declared maximum in pages. */
+/** What a memory is for: the core's build, by its glue's address, and its declared maximum in pages. */
 export interface MemoryKey {
 	core: string;
 	maximum: number;

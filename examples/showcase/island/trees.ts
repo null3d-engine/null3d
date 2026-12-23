@@ -1056,7 +1056,9 @@ export async function createTrees(
 			}),
 		),
 	);
-	for (const lawn of lawns) for (const batch of lawn.batches) batch.setDrawRange(0, GRASS_REACH);
+	for (const lawn of lawns) {
+		for (const batch of lawn.batches) markPlant(batch).setDrawRange(0, GRASS_REACH);
+	}
 	// The banks' dry grass covers the whole town, so its far tufts thin out and those out of view cost
 	// nothing.
 	const straw = await createGrass(ctx, {
@@ -1073,6 +1075,7 @@ export async function createTrees(
 		wind: wind.field,
 		camera,
 	});
+	for (const batch of straw.batches) markPlant(batch);
 	lawns.push(straw);
 	ctx.quality.onChange(() => {
 		for (const lawn of lawns) lawn.fit(ctx.quality.preset);

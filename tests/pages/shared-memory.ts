@@ -188,7 +188,7 @@ async function holdAndStop(kind: HoldKind): Promise<void> {
 		CORE_KINDS.includes(kind) ? await coreInitialPages() : undefined,
 	);
 	const flags = new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT));
-	coreModule ??= WebAssembly.compileStreaming(fetch(coreUrls('threaded').wasm));
+	coreModule ??= WebAssembly.compileStreaming(fetch(coreUrls('threaded').wasm.webgpu));
 	const message: HoldMessage = {
 		memory,
 		flags: flags.buffer as SharedArrayBuffer,
