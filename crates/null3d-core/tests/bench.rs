@@ -808,7 +808,13 @@ fn bench_scene_queries() {
         meshes: &meshes,
         rows: Default::default(),
     };
-    queries.sync(&view, &serial).unwrap();
+    queries.sync(&view, &serial, u32::MAX).unwrap();
+    // A query that meets every item, so that both trees of meshes are built.
+    queries
+        .ask(&view, &serial, |q| {
+            q.overlap_sphere(&view, [0.0; 3], 1e5, u32::MAX).len()
+        })
+        .unwrap();
     println!(
         "  first sync, mesh trees and both scene trees, one thread: {:.2} ms",
         micros(start.elapsed()) / 1000.0
@@ -899,7 +905,7 @@ fn bench_scene_queries() {
             meshes: &meshes,
             rows: Default::default(),
         };
-        queries.sync(&view, pool.jobs()).unwrap();
+        queries.sync(&view, pool.jobs(), u32::MAX).unwrap();
         if frame > 10 {
             times.push(start.elapsed());
         }
@@ -1132,7 +1138,13 @@ fn bench_row_queries() {
         rows,
     };
     let mut queries = SceneQueries::new();
-    queries.sync(&view, &serial).unwrap();
+    queries.sync(&view, &serial, u32::MAX).unwrap();
+    // A query that meets every item, so that both trees of meshes are built.
+    queries
+        .ask(&view, &serial, |q| {
+            q.overlap_sphere(&view, [0.0; 3], 1e5, u32::MAX).len()
+        })
+        .unwrap();
     // Rays from the camera toward points of the scene, as pointer events cast them.
     let rays: Vec<WorldRay> = (0..10_000)
         .map(|_| {
