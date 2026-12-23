@@ -2,11 +2,13 @@
 // built on frame callbacks keeps counting at the display rate while the GPU falls behind, so the
 // engine also counts completions. WebGPU reports them through the queue. WebGL2 reports them
 // through a fence, which the thread that draws never waits on. It checks the fences at the start of
-// each frame callback, and once more half way to the next submit, so a frame that the GPU finishes
-// early shows it. A fence's time is that of the first check that found it signaled: never before
-// the frame's real finish, and after it by no more than the wait for that check. Tracking runs on every frame, all the
-// time: the thread that draws holds back new frames while too many are unfinished, and the quality
-// governor and the warm-up benchmark read the records during play. Each frame costs one browser
+// each frame callback, and after each submit on a short timer, in steps of a tenth of the time since
+// the previous submit, until the fences signal or the steps reach the share of the frame at which
+// play shows headroom. So a frame that the GPU finishes early shows it. A fence's time is that of the
+// first check that found it signaled: never before the frame's real finish, and after it by no more
+// than the wait for that check. Tracking runs on every frame, all the time: the thread that draws
+// holds back new frames while too many are unfinished, and the quality governor and the warm-up
+// benchmark read the records during play. Each frame costs one browser
 // object: the queue's promise on WebGPU, or the fence on WebGL2.
 
 import { FrameRecorder, Role } from '../shared/metrics';
@@ -56,12 +58,19 @@ const SLOWEST = 1;
 const GIVEN_UP = 2;
 
 /**
- * The share of the time since the previous submit after which the thread that draws checks the
- * WebGL2 fences once more. A frame finished by then records the check's time, under the share of the
- * frame budget at which play shows headroom. A timer that runs late only makes the time longer.
+ * The share of the time since the previous submit between two early checks of the WebGL2 fences. A
+ * frame records the time of the first check that finds it finished, so it reads late by at most this
+ * share of a frame, and by a timer's own delay. A timer that runs late only makes the time longer.
  */
-const EARLY_CHECK_SHARE = 0.5;
-/** The longest time between two submits, in ms, after which a submit still sets an early check. */
+const EARLY_CHECK_STEP_SHARE = 0.1;
+/**
+ * The early checks after a submit, at most: they reach six tenths of the time since the previous
+ * submit, the share of the frame budget at which play shows headroom. A frame that the GPU finishes
+ * later reads at the next frame callback, over that share either way. The checks stop sooner once
+ * every fence signaled, so a frame costs a few timers.
+ */
+const EARLY_CHECKS = 6;
+/** The longest time between two submits, in ms, after which a submit still sets early checks. */
 const EARLY_CHECK_GAP_MS = 250;
 
 // The times that `FenceCompletion` keeps, by index.
@@ -71,6 +80,10 @@ const CHECKED = 0;
 const SUBMITTED = 1;
 /** 1 while an early check waits, else 0. */
 const CHECK_WAITS = 2;
+/** The time between two early checks, in ms. */
+const CHECK_STEP = 3;
+/** The early checks still due after the latest submit. */
+const CHECKS_LEFT = 4;
 
 /** Submit times and frame numbers of the tracked frames in flight, in submit order, and their records. */
 class InFlight {
@@ -274,16 +287,23 @@ export class FenceCompletion {
 	private readonly fences: (WebGLSync | null)[] = new Array(SLOTS).fill(null);
 	/**
 	 * The times that the tracker keeps, by index, in a typed array, as a property would allocate:
-	 * when the thread last checked the fences, when it last submitted a frame, and whether an early
-	 * check waits.
+	 * when the thread last checked the fences, when it last submitted a frame, whether an early check
+	 * waits, the time between early checks, and how many are still due.
 	 */
-	private readonly seen = new Float64Array([0, -1, 0]);
+	private readonly seen = new Float64Array([0, -1, 0, 0, 0]);
 	private head = 0;
 	private tail = 0;
-	/** The early check of the fences, made once so that setting it allocates nothing. */
+	/**
+	 * The early check of the fences, made once so that setting it allocates nothing. It sets the next
+	 * one while a fence waits and checks are still due.
+	 */
 	private readonly earlyCheck = () => {
-		this.seen[CHECK_WAITS] = 0;
+		const { seen } = this;
+		seen[CHECK_WAITS] = 0;
 		this.collect();
+		const left = (seen[CHECKS_LEFT] as number) - 1;
+		seen[CHECKS_LEFT] = left;
+		if (left > 0 && this.tail < this.head) this.setEarlyCheck();
 	};
 
 	constructor(
@@ -294,8 +314,9 @@ export class FenceCompletion {
 	}
 
 	/**
-	 * Places a fence after the frame just submitted. Unless an early check already waits, it sets
-	 * one for a share of the time since the previous submit.
+	 * Places a fence after the frame just submitted, and starts the early checks again, in steps of a
+	 * share of the time since the previous submit. An early check that already waits stays, and the
+	 * next steps follow it.
 	 */
 	afterSubmit(frame: number): void {
 		const { seen } = this;
@@ -306,9 +327,16 @@ export class FenceCompletion {
 		this.fences[this.head++ % SLOTS] = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 		this.gl.flush();
 		const gap = at - before;
-		if (seen[CHECK_WAITS] !== 0 || before < 0 || gap <= 0 || gap > EARLY_CHECK_GAP_MS) return;
-		seen[CHECK_WAITS] = 1;
-		setTimeout(this.earlyCheck, gap * EARLY_CHECK_SHARE);
+		if (before < 0 || gap <= 0 || gap > EARLY_CHECK_GAP_MS) return;
+		seen[CHECK_STEP] = gap * EARLY_CHECK_STEP_SHARE;
+		seen[CHECKS_LEFT] = EARLY_CHECKS;
+		if (seen[CHECK_WAITS] === 0) this.setEarlyCheck();
+	}
+
+	/** Sets the next early check, one step from now. */
+	private setEarlyCheck(): void {
+		this.seen[CHECK_WAITS] = 1;
+		setTimeout(this.earlyCheck, this.seen[CHECK_STEP]);
 	}
 
 	/**

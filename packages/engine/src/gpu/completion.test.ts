@@ -106,30 +106,63 @@ describe('the WebGL2 completion tracker', () => {
 		expect(sums.sums[SUM_INTERVAL_MS]).toBe(20);
 	});
 
-	it('records a frame that the GPU finishes early at the check half way to the next submit', () => {
+	it('records a frame that the GPU finishes early at the first of the stepped checks to find it', () => {
 		const metrics = createMetricsBuffer(false, 0);
 		const records = new RingFrames(metrics, Role.Completion);
 		const { gl, finish } = fakeGl();
 		const completions = new FenceCompletion(gl, metrics);
 		completions.afterSubmit(1);
-		// The first submit has no submit before it to time an early check from.
+		// The first submit has no submit before it to time the early checks from.
 		expect(timers).toHaveLength(0);
 		now = 4;
 		finish(1);
-		now = 16;
+		now = 20;
 		expect(completions.unfinished()).toBe(0);
 		completions.afterSubmit(2);
+		// The checks step by a tenth of the 20 ms since the previous submit.
+		const run = () => {
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			timer.run();
+		};
+		expect(timers.map((timer) => timer.at)).toEqual([22]);
+		run();
+		expect(records.step()).toBe(false);
 		expect(timers.map((timer) => timer.at)).toEqual([24]);
-		now = 20;
+		run();
+		expect(records.step()).toBe(false);
+		now = 25;
 		finish(1);
-		now = 24;
-		timers.shift()?.run();
+		run();
 		expect(records.step()).toBe(true);
-		// The frame finished 4 ms after its submit. The check found it 8 ms after, which is under
-		// the 60 per cent of a 60 Hz budget at which play shows headroom, where the next callback
-		// would have found it a whole frame after.
-		expect([records.frame, records.busyUs]).toEqual([2, 8000]);
+		// The frame finished 5 ms after its submit. The third check found it 6 ms after, under the
+		// 60 per cent of the frame at which play shows headroom, where the next callback would have
+		// found it a whole frame after. With every fence signaled, the checks stop.
+		expect([records.frame, records.busyUs]).toEqual([2, 6000]);
+		expect(timers).toHaveLength(0);
+	});
+
+	it('stops the early checks at six tenths of the frame while the GPU works on', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		completions.afterSubmit(1);
+		now = 10;
+		completions.afterSubmit(2);
+		const ran: number[] = [];
+		while (timers.length > 0) {
+			const timer = timers.shift() as { run: () => void; at: number };
+			now = timer.at;
+			ran.push(now);
+			timer.run();
+		}
+		expect(ran).toEqual([11, 12, 13, 14, 15, 16]);
+		expect(records.step()).toBe(false);
+		// A submit while a check waits keeps that check, and the steps go on from it.
 		completions.afterSubmit(3);
+		expect(timers).toHaveLength(1);
+		completions.afterSubmit(4);
 		expect(timers).toHaveLength(1);
 	});
 
