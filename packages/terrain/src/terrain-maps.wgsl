@@ -221,7 +221,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let down = dpdy(place);
     let few = has(FEW_READS);
     let uv = place.xz / material.ground.x + vec2f(0.5);
+    // A splat map may hold weights of any sum, so each becomes its share of the whole. The largest of
+    // four shares is always above the cut, so every point keeps its main layer.
     var weights = textureSample(splatMap, splatMapSampler, uv);
+    weights /= max(dot(weights, vec4f(1.0)), 0.0001);
     if (few) {
         weights = max(weights - LAYER_CUT, vec4f(0.0));
     }

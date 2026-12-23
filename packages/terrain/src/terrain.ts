@@ -379,7 +379,13 @@ export class Terrain {
 			? builder(builderOptions, listener)
 			: new WasmTerrainBuilder(builderOptions, listener);
 		this.selection.selection[1] = chunkQuads;
-		this.material = this.makeMaterial(options);
+		try {
+			this.material = this.makeMaterial(options);
+		} catch (error) {
+			// An option that the material refuses leaves no half-made ground behind.
+			this.free();
+			throw error;
+		}
 	}
 
 	/**
@@ -799,8 +805,7 @@ export class Terrain {
 		this.spares.length = 0;
 		this.spareCount = 0;
 		this.material.destroy();
-		for (const texture of this.textures) texture.destroy();
-		this.builder.destroy();
+		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;
 		this.busy = false;
@@ -810,6 +815,12 @@ export class Terrain {
 		this.ended = true;
 		this.settle();
 		this.reachReady();
+	}
+
+	/** Frees the textures that the material reads, and the block builder. */
+	private free(): void {
+		for (const texture of this.textures) texture.destroy();
+		this.builder.destroy();
 	}
 
 	/**

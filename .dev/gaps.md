@@ -11,6 +11,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Particles: cast no shadows, lights do not light them, no back-to-front sort inside a system. docs/api/particles.md. No workaround.
 - `materials.shader` and custom materials take no standard texture maps. docs/api/materials.md, docs/concepts/materials.md. They take up to 6 textures of their own.
 - The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. docs/api/quality.md, docs/concepts/quality-presets.md, docs/concepts/lighting.md. The generated preset table leaves out the two rows.
+- Terrain that faces the sun casts no shadow on what lies under it, so a cellar, a tunnel or a cave below it is sunlit. docs/api/terrain.md. Close the space with a mesh of its own that casts shadows.
 - Terrain has no collision. docs/api/terrain.md. Read `heightAt` and `normalAt` to place things on the ground.
 - Materials cannot sample a cube map. docs/api/textures.md. A cube map can be a background (`assets.loadCubemap`).
 - Direct array writes to a single object. docs/concepts/static-dynamic.md. Move a single object with its setters.

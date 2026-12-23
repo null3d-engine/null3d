@@ -40,8 +40,8 @@ export interface TerrainLayer {
 	/**
 	 * The meters that one repeat of the maps covers far away, where the detail of `tile` has shrunk
 	 * out of sight. A distant slope then keeps its relief, and only the pixels between the two read
-	 * both. It is above `tile` and at most 31 times it, and suits rock and snow, whose detail looks
-	 * alike at any size. The default is none. It needs the `maps` option.
+	 * both. It is from 1.25 to 31 times `tile`, and the ground rounds it to a quarter of `tile`. It
+	 * suits rock and snow, whose detail looks alike at any size. The default is none. It needs the `maps` option.
 	 */
 	farTile?: number;
 	/**
@@ -199,8 +199,8 @@ export function splatMaterial(
 			selection: [options.scale, options.quads],
 		},
 		roughness: 1,
-		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so the
-		// lit ground cannot shadow itself. The skirts face outward, the one side that a gap shows.
+		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so a
+		// face that the sun lights does not shadow itself. The skirts face outward, the one side that a gap shows.
 		doubleSided: false,
 	});
 	return { material, white };

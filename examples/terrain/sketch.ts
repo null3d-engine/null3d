@@ -4,9 +4,9 @@
 // camera pulls away, so nothing pops, and a skirt covers the seams.
 // Grass, gravel, rock and snow each carry a color, a height, a normal, a roughness and an occlusion,
 // which the add-on makes in code and packs into two texture arrays. The crag maps its rock from the
-// sides, wide patches vary the slopes, no layer shows its repeat, far slopes keep
-// their relief, and the shore is dark and wet at
-// the water's edge. `?maps=plain` draws the ground from color maps alone, for a comparison.
+// sides, wide patches vary the slopes, no layer shows its repeat, far slopes keep their relief, and
+// the shore is dark and wet at the water's edge. `?maps=plain` draws the ground from color maps
+// alone, for a comparison.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
 import { createTerrain, terrainMaps, terrainTextures } from '@null3d/terrain';
 import { createWater } from '@null3d/water';

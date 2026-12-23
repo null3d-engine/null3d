@@ -102,7 +102,9 @@ The quadtree is the ground's levels of detail, so each block mesh takes `levels:
 
 A skirt hangs from the edge of each block to close the seam between blocks of different detail. On a very steep seam a thin sliver of skirt can still show.
 
-The ground draws its upper side only, so a camera under it looks through it. The hills still cast their shadows.
+The ground draws its upper side only. A camera under it looks through it, though the skirts still show from there, and a ray cast up from below does not hit it.
+
+The hills cast their shadows on the land behind them, but ground that faces the sun casts none on what lies under it. Sunlight therefore reaches the floor of a cellar, a tunnel or a cave below the terrain. Close such a space with a mesh of its own, such as a closed box for the ceiling just under the ground, and leave its `castShadows` on.
 
 <details>
 <summary>Technical details: the morph and the skirt</summary>
@@ -174,7 +176,9 @@ The layers keep the splat map's order. With `maps` a layer needs no `map` of its
 A layer in `terrainMaps` is a name or a set of maps:
 
 - `'grass'`, `'soil'`, `'rock'`, `'snow'` and `'sand'` are made in code from the seed.
-- Maps of your own take `color`, and optionally `height`, `normal` and `occlusionRoughness`. Each is an `ImageBitmap`, or RGBA bytes of `size` × `size` texels. The color's alpha holds the height unless `height` gives one. Normal maps follow glTF, with green toward rising v, and `occlusionRoughness` holds occlusion in red and roughness in green.
+- Maps of your own take `color`, and optionally `height`, `normal` and `occlusionRoughness`. Each is an `ImageBitmap`, or RGBA bytes of `size` × `size` texels. The color's alpha holds the height unless `height` gives one, and `occlusionRoughness` holds occlusion in red and roughness in green, as glTF packs them.
+- Load images with `assets.loadImageBitmap`, and pass `colorSpace: 'linear'` for every map but the color. It puts an image's top row last, which is the order that normal maps from glTF and OpenGL tools need: their green points to the image's top.
+- Bytes start with the row at v = 0, and the green of a normal then points toward the later rows. Texels in glTF's own order start with the top row, so turn the rows over first.
 - Where a layer has no normal or occlusion, `terrainMaps` makes them from its height, and `relief` sets how steep they are.
 
 All the maps of one call share one `size`. The textures belong to you: destroy `maps.color` and `maps.surface` after the terrain.
@@ -189,7 +193,9 @@ These layer fields need `maps`:
 | `variation` | 1 | How much the ground's `variation` changes the layer |
 | `porosity` | 1 | How much water darkens the layer |
 
-`farTile` keeps relief on distant slopes. It suits rock and snow, whose detail looks alike at any size. Gravel at a wide tile would turn into boulders.
+`farTile` keeps relief on distant slopes. It is from 1.25 to 31 times `tile`, and the ground rounds it to a quarter of `tile`. It suits rock and snow, whose detail looks alike at any size. Gravel at a wide tile would turn into boulders.
+
+The splat map's weights need not add up to 1. The ground takes each as a share of their sum, so a tenth of every weight draws the same picture.
 
 ### Variation
 

@@ -195,6 +195,18 @@ export function mapsMaterial(
 		throw new Error(
 			`createTerrain() got ${layers.length} layers, but its maps hold ${maps.color.depth}. Pack one layer of maps for each layer of the ground.`,
 		);
+	if (maps.surface && maps.surface.depth < layers.length)
+		throw new Error(
+			`createTerrain() got ${layers.length} layers, but its surface maps hold ${maps.surface.depth}. Pack one layer of maps for each layer of the ground.`,
+		);
+	if (wetness && wetness.height === undefined && !wetness.at)
+		throw new Error(
+			"createTerrain() got a wetness with no `height` and no `at`. Give the water's height, or a function that says how wet a place is.",
+		);
+	if (wetness?.height !== undefined && !Number.isFinite(wetness.height))
+		throw new Error(
+			`createTerrain() got the wetness.height ${wetness.height}, which is not a finite number.`,
+		);
 	const band = aboveZero(wetness?.band ?? DEFAULT_BAND, 'wetness.band');
 	const wetRoughness = inRange(
 		wetness?.roughness ?? DEFAULT_WET_ROUGHNESS,
@@ -244,8 +256,8 @@ export function mapsMaterial(
 			water: [wetness?.height ?? 0, 1 / band],
 		},
 		roughness: 1,
-		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so the
-		// lit ground cannot shadow itself. The skirts face outward, the one side that a gap shows.
+		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so a
+		// face that the sun lights does not shadow itself. The skirts face outward, the one side that a gap shows.
 		doubleSided: false,
 	});
 	return {

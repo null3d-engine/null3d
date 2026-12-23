@@ -166,8 +166,7 @@ function fakeContext() {
 const SIZE = 1024;
 const layer = { map: {} as Texture };
 
-function terrain(options: Partial<TerrainOptions> = {}) {
-	const fake = fakeContext();
+function terrain(options: Partial<TerrainOptions> = {}, fake = fakeContext()) {
 	const ground = new Terrain(
 		fake.context,
 		{
@@ -485,7 +484,7 @@ describe('terrain block spheres', () => {
 	});
 });
 
-test('the ground draws its upper side alone, so it casts no shadow on itself in the light', () => {
+test('the ground draws its upper side alone, so a face that the sun lights casts no shadow on itself', () => {
 	const maps = { color: { depth: 4 } as Texture };
 	expect(terrain().bothSides).toEqual([false]);
 	expect(terrain({ maps }).bothSides).toEqual([false]);
@@ -876,6 +875,13 @@ describe('a ground with full maps', () => {
 		expect(t.textures.every((made) => made.destroyed)).toBe(true);
 	});
 
+	test('frees the textures that it made when it refuses an option', () => {
+		const fake = fakeContext();
+		expect(() => terrain({ maps, variation: { scale: -1 } }, fake)).toThrow('variation.scale');
+		expect(fake.textures.length).toBe(3);
+		expect(fake.textures.every((made) => made.destroyed)).toBe(true);
+	});
+
 	test('refuses options that it cannot draw, and says how to fix them', () => {
 		expect(() => terrain({ variation: true })).toThrow('terrainMaps()');
 		expect(() => terrain({ wetness: { height: 1 } })).toThrow('terrainMaps()');
@@ -885,6 +891,11 @@ describe('a ground with full maps', () => {
 		);
 		expect(() => terrain({ maps, layers: [{ normalStrength: 3 }] })).toThrow('normalStrength 3');
 		expect(() => terrain({ maps, layers: [{ tile: 4, farTile: 200 }] })).toThrow('farTile');
+		expect(() => terrain({ maps, layers: [{ tile: 10, farTile: 12 }] })).toThrow('farTile');
+		const thin = { ...maps, surface: { depth: 1 } as Texture };
+		expect(() => terrain({ maps: thin, layers: [{}, {}] })).toThrow('surface maps hold 1');
+		expect(() => terrain({ maps, wetness: {} })).toThrow('no `height` and no `at`');
+		expect(() => terrain({ maps, wetness: { height: Number.NaN } })).toThrow('wetness.height NaN');
 		expect(() => terrain({ maps, wetness: { height: 0, band: 0 } })).toThrow('wetness.band 0');
 		expect(() => terrain({ maps, variation: { scale: -1 } })).toThrow('variation.scale -1');
 	});

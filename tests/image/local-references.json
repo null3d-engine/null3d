@@ -117,7 +117,7 @@
 		"test": "demo-terrain",
 		"tier": "compat",
 		"date": "2026-12-23",
-		"reason": "The demo is new on this branch, and its lake view is checked by eye on each path"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/compat/feature-instances-shadow.png": {
 		"test": "feature-instances-shadow",
@@ -357,7 +357,7 @@
 		"test": "demo-terrain",
 		"tier": "webgl2",
 		"date": "2026-12-23",
-		"reason": "The demo is new on this branch, and its lake view is checked by eye on each path"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgl2/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
@@ -621,7 +621,7 @@
 		"test": "demo-terrain",
 		"tier": "webgpu",
 		"date": "2026-12-23",
-		"reason": "The demo is new on this branch, and its lake view is checked by eye on each path"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 after the demo's ground took full material maps and its view moved to the lake; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
