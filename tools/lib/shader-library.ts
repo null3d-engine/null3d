@@ -29,6 +29,7 @@ export const PUBLIC_MODULES = [
 	'depth',
 	'sdf',
 	'reflection',
+	'ground',
 	'wrap',
 ] as const;
 
