@@ -5788,6 +5788,7 @@ pub fn set_light_probe_grid(texture: u32) -> u32 {
             intensity: value(at::INTENSITY),
             environment_weight: value(at::ENVIRONMENT_WEIGHT),
             live_bounce: value(at::LIVE_BOUNCE) > 0.0,
+            sees_sky: value(at::SEES_SKY) > 0.0,
         }));
         0
     })

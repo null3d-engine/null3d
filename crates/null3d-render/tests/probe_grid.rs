@@ -56,6 +56,7 @@ fn grid(texture: Handle) -> ProbeGrid {
         intensity: 0.5,
         environment_weight: 1.0,
         live_bounce: false,
+        sees_sky: false,
     }
 }
 
@@ -130,6 +131,7 @@ fn check_grid<B: FrameBuilder>(
     let settings = world.renderer.settings_mut();
     settings.set_probe_grid(Some(ProbeGrid {
         live_bounce: true,
+        sees_sky: true,
         ..grid(volume)
     }));
     settings.set_sun([0.0, -0.8, -0.6], [1.0, 2.0, 4.0]);
@@ -139,6 +141,8 @@ fn check_grid<B: FrameBuilder>(
     settings.set_fills(&fills, 1);
     world.step(&mut mock, false);
     let uniform = frame_of(&world.renderer).expect("the camera's view draws");
+    // Its probes see the sky, so the mark that ends its light past its box is set.
+    assert_eq!(uniform.inverse_spacing, [1.0, 0.5, 2.0, 1.0]);
     let strength = 0.8 * std::f32::consts::FRAC_1_PI * 0.5;
     near(
         uniform.bounce,
@@ -267,6 +271,7 @@ fn the_screens_bounce_light_draws_beside_a_live_grid_and_stops_beside_a_plain_on
     assert!(settings.bounce().is_none(), "a plain grid");
     settings.set_probe_grid(Some(ProbeGrid {
         live_bounce: true,
+        sees_sky: true,
         ..grid(texture)
     }));
     assert!(settings.bounce().is_some(), "a live grid");
