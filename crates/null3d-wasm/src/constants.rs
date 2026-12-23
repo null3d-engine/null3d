@@ -834,8 +834,8 @@ pub mod query {
     pub const HIT_UV: u32 = 11;
     /// 1 when the hit carries first texture coordinates, 0 when it does not.
     pub const HIT_HAS_UV: u32 = 13;
-    /// 0 when the ray met the front of the triangle. When it met the back, whose own normal points
-    /// along the ray, 2 for a material that shows both sides, as a leaf's does, and 1 for any other.
+    /// 1 when the ray met the back of the triangle, whose own normal points along the ray, and 0
+    /// when it met the front.
     pub const HIT_BACK_FACING: u32 = 14;
     /// The second texture coordinates at the hit, two numbers: NaN when the hit has none.
     pub const HIT_UV1: u32 = 15;

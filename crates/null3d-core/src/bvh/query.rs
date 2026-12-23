@@ -104,9 +104,6 @@ pub struct QueryHit {
     /// triangle reports this for geometry that encloses the ray's origin, as a light probe inside
     /// a wall is enclosed.
     pub back_facing: bool,
-    /// True when the material that the hit's mesh draws with shows both sides of its triangles, as
-    /// a leaf's does. The back of such a triangle is a surface of its own, not the inside of a solid.
-    pub two_sided: bool,
     /// The first texture coordinates at the hit, blended across the hit triangle's three corners,
     /// or `None` for a hit on a mesh with no first texture coordinate set, and for a hit on a
     /// sprite, a point or a line.
@@ -130,7 +127,6 @@ impl QueryHit {
             point: [0.0; 3],
             normal: [0.0; 3],
             back_facing: false,
-            two_sided: false,
             uv: None,
             uv1: None,
             mesh_normal: None,
@@ -143,9 +139,7 @@ impl QueryHit {
 struct Item<'a> {
     matrix: &'a Affine,
     mesh: u32,
-    /// The faces that the query tests.
     side: Side,
-    material: u32,
 }
 
 /// What a query tests of one item.
@@ -579,7 +573,6 @@ impl SceneQueries {
                         matrix: world.matrix(s),
                         mesh: scene.meshes()[s],
                         side: side(scene.materials()[s]),
-                        material: scene.materials()[s],
                     })
                 })
             }
@@ -597,7 +590,6 @@ impl SceneQueries {
                         matrix,
                         mesh: batch.mesh(),
                         side: side(batch.material()),
-                        material: batch.material(),
                     }));
                 }
                 let coords = view.scene.cell_table().coords(batch.cells()[r]);
@@ -704,7 +696,6 @@ impl SceneQueries {
     ) -> QueryHit {
         let mut normal = [0.0; 3];
         let mut back_facing = false;
-        let mut two_sided = false;
         let mut uv = None;
         let mut uv1 = None;
         let mut mesh_normal = None;
@@ -713,7 +704,6 @@ impl SceneQueries {
                 if let Some(mesh) = view.meshes.mesh(item.mesh) {
                     (normal, back_facing) =
                         world_normal(item.matrix, &mesh.triangle(hit.triangle), ray.direction);
-                    two_sided = view.meshes.side(item.material) == Side::Double;
                     uv = hit
                         .barycentric
                         .zip(mesh.triangle_uv(hit.triangle))
@@ -741,7 +731,6 @@ impl SceneQueries {
             point: std::array::from_fn(|k| ray.origin[k] + t * f64::from(ray.direction[k])),
             normal,
             back_facing,
-            two_sided,
             uv,
             uv1,
             mesh_normal,

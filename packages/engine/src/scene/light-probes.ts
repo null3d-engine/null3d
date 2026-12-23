@@ -775,11 +775,10 @@ export class ProbeBake {
 				continue;
 			}
 			// A ray that met the back of a surface came from inside geometry, and the light it
-			// gathers is that of the solid, not of the space around the probe. The back of a leaf, whose
-			// material shows both sides, sends light back as its front does.
+			// gathers is that of the solid, not of the space around the probe.
 			if ((backFacing[s] as number) !== 0) {
 				enclosed++;
-				if (!live || backFacing[s] === 1) continue;
+				continue;
 			}
 			if (!this.options.albedo) continue;
 			const place = front++;
@@ -835,8 +834,8 @@ export class ProbeBake {
 
 	/**
 	 * Casts the rays that find how much of a white sky the surfaces around probe `index`
-	 * see, from each point where its rays hit a surface that sends light back, in the order of the rays. Their directions
-	 * follow the cosine about the surface's normal, so the share that gets away is the share of the
+	 * see, from each point where its rays hit a surface's front, in the order of the rays. Their
+	 * directions follow the cosine about the surface's normal, so the share that gets away is the share of the
 	 * light. A sequence that spreads evenly gives each hit its own directions, so the many hits of a
 	 * probe smooth out the few rays of each. The sequence runs on from probe to probe, since rays
 	 * that every probe shares would leave the whole grid one false tint.
@@ -845,7 +844,7 @@ export class ProbeBake {
 		const { distances, points, normals, backFacing } = this;
 		let count = 0;
 		for (let s = 0; s < this.samples; s++) {
-			if ((distances[s] as number) < 0 || backFacing[s] === 1) continue;
+			if ((distances[s] as number) < 0 || backFacing[s] !== 0) continue;
 			const nx = normals[s * 3] as number;
 			const ny = normals[s * 3 + 1] as number;
 			const nz = normals[s * 3 + 2] as number;

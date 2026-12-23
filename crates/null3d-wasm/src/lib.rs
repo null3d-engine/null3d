@@ -6947,11 +6947,7 @@ fn write_hit(out: &mut [f64], hit: Option<&QueryHit>) {
     }
     let uv = query::HIT_UV as usize;
     out[query::HIT_HAS_UV as usize] = f64::from(hit.uv.is_some());
-    out[query::HIT_BACK_FACING as usize] = match (hit.back_facing, hit.two_sided) {
-        (false, _) => 0.0,
-        (true, false) => 1.0,
-        (true, true) => 2.0,
-    };
+    out[query::HIT_BACK_FACING as usize] = f64::from(hit.back_facing);
     for k in 0..2 {
         out[uv + k] = hit.uv.map_or(f64::NAN, |pair| f64::from(pair[k]));
     }
