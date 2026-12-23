@@ -16,6 +16,8 @@ import {
 } from './budget';
 import {
 	BUDGET_US,
+	BUILD_PAUSE_MS,
+	BUILD_QUIET_MS,
 	CLOCK_LIMIT_MS,
 	DROP_AFTER_MS,
 	FAILED_RAISE_MS,
@@ -927,30 +929,36 @@ describe('the governor in the frame loop', () => {
 		const render = new FrameRecorder(metrics, Role.Render);
 		const done = new FrameRecorder(metrics, Role.Completion);
 		render.setRefreshHz(refreshHz);
-		const scene = { casters: 0, levels: false, loading: false, started: 0, building: false };
+		const scene = { casters: 0, levels: false, loading: false, started: 0 };
 		const reads: GovernorScene = {
 			shadowCasters: () => scene.casters,
 			hasLevels: () => scene.levels,
 			loading: () => scene.loading,
 			pipelinesStarted: () => scene.started,
-			pipelinesBuilding: () => scene.building,
 		};
 		const resolution = new GovernorLoop(new Governor(), metrics, reads, maxTargetHz);
 		resolution.governor.setRange(500, FULL_SCALE);
 		let now = start;
 		let frame = 0;
+		let nextBuild = 0;
 		/**
 		 * Steps frames `interval` ms apart for `ms`, or with the intervals of a list in turn, the GPU
 		 * taking `delay` for each. `completion` false writes no completion record, as for a frame
 		 * that the GPU held until the tracker gave it up. `resumed` says that the page showed again
 		 * since the last call. `late` writes each frame's records after the loop has seen the frame,
-		 * as the thread that presents and the GPU's completion do.
+		 * as the thread that presents and the GPU's completion do. `buildEvery` starts a pipeline
+		 * build at the first frame and then each time that many ms have passed, 0 at each frame.
 		 */
 		const run = (
 			interval: number | readonly number[],
 			delay: number,
 			ms: number,
-			options: { completion?: boolean; resumed?: boolean; late?: boolean } = {},
+			options: {
+				completion?: boolean;
+				resumed?: boolean;
+				late?: boolean;
+				buildEvery?: number;
+			} = {},
 		): number => {
 			const intervals = typeof interval === 'number' ? [interval] : interval;
 			for (const end = now + ms; now < end; ) {
@@ -958,6 +966,10 @@ describe('the governor in the frame loop', () => {
 				now += gap;
 				frame++;
 				resolution.now[0] = now;
+				if (options.buildEvery !== undefined && now >= nextBuild) {
+					scene.started++;
+					nextBuild = now + options.buildEvery;
+				}
 				if (options.late === true) resolution.frame(options.resumed === true);
 				render.begin(frame);
 				render.interval(gap);
@@ -1122,13 +1134,38 @@ describe('the governor in the frame loop', () => {
 		expect([governor.steps, governor.farInterval]).toEqual([1, 4]);
 	});
 
-	it('takes no step while a pipeline builds', () => {
-		const { run, scene } = loop();
+	it('takes no step while frames start pipeline builds, for a few seconds at most', () => {
+		// A scene that keeps building, as a compile queue on a slow phone does, still has a governor
+		// once the pause for its builds ends.
+		const { run } = loop();
 		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
-		scene.building = true;
-		expect(run(2 * BUDGET, BUDGET, 3000)).toBe(FULL_SCALE);
-		scene.building = false;
-		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+		expect(run(2 * BUDGET, BUDGET, BUILD_PAUSE_MS - WINDOW_MS, { buildEvery: 0 })).toBe(FULL_SCALE);
+		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + 3 * WINDOW_MS, { buildEvery: 0 })).toBe(
+			FULL_SCALE - SCALE_STEP,
+		);
+	});
+
+	it('pauses again for builds after a time with none', () => {
+		const { run } = loop();
+		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		run(BUDGET, BUDGET / 2, BUILD_PAUSE_MS, { buildEvery: 0 });
+		run(BUDGET, BUDGET / 2, BUILD_QUIET_MS);
+		expect(run(2 * BUDGET, BUDGET, BUILD_PAUSE_MS - WINDOW_MS, { buildEvery: 0 })).toBe(FULL_SCALE);
+	});
+
+	it('steps down at half the target rate however often new pipelines build', () => {
+		// A minute at half the target rate takes the scale to its floor. New pipelines at any
+		// spacing, as streamed content or a compile queue starts them, and one build that never
+		// ends, which starts once, must not keep it there.
+		const halfRate = (buildEvery?: number) => {
+			const { run } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			return run(2 * BUDGET, BUDGET, 60_000, buildEvery === undefined ? {} : { buildEvery });
+		};
+		const floor = halfRate();
+		expect(floor).toBeLessThan(FULL_SCALE);
+		for (const spacing of [0, 250, 500, 1000, 1500, 2000, 3000, Number.POSITIVE_INFINITY])
+			expect([spacing, halfRate(spacing)]).toEqual([spacing, floor]);
 	});
 
 	it('starts the stretch of headroom again at a pipeline build', () => {
@@ -1143,9 +1180,7 @@ describe('the governor in the frame loop', () => {
 		scene.started += 1;
 		run(BUDGET, BUDGET / 2, 3000);
 		expect(told).toEqual([]);
-		scene.building = true;
-		run(BUDGET, BUDGET / 2, 2000);
-		scene.building = false;
+		run(BUDGET, BUDGET / 2, 2000, { buildEvery: 0 });
 		run(BUDGET, BUDGET / 2, 3000);
 		expect(told).toEqual([]);
 		run(BUDGET, BUDGET / 2, 1500);

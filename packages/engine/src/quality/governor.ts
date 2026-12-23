@@ -41,8 +41,9 @@
 // windows again, unless a frame was drawing through it: a frame that the GPU or the thread that
 // draws held for `GAP_MS` or more counts as a frame of its length and fills the windows it spans,
 // so a page that draws a few frames a second is judged like any other. A frame or a window that
-// waited on the scene's load or on a pipeline build is a pause too: the wait says nothing of the
-// setting. A device that draws on the
+// waited on the scene's load, or on a pipeline build that a frame started, is a pause too: the wait
+// says nothing of the setting. A run of build pauses lasts a few seconds at most, so a scene that
+// keeps building still has a governor. A device that draws on the
 // CPU keeps the whole render scale once a step below it failed: its two-step upscale costs about
 // what the smaller scene saves (D-237). A shadow step happens only where the scene has a light
 // that casts shadows, and only where the step changes what the frame draws: the far cascades
@@ -189,6 +190,21 @@ export const GRACE_MS = 2000;
  * this share of the gap or more.
  */
 export const GAP_MS = 500;
+/**
+ * The longest run of frames that start pipeline builds that the governor takes as a pause, in ms.
+ * A frame that starts a build waits on it, which says nothing of the setting. A scene that keeps
+ * building, as a compile queue of a minute on a slow phone does, would leave the governor blind
+ * through its builds, heat included, so after this time the builds count as play until
+ * `BUILD_QUIET_MS` pass with none.
+ */
+export const BUILD_PAUSE_MS = 3000;
+/**
+ * A time with no new build that ends a run of build pauses, in ms: two seconds, so the governor
+ * judges at least one whole second between them, as a step down needs. Builds that come more
+ * often than this, as streamed content with new materials does, add up to one run, which
+ * `BUILD_PAUSE_MS` bounds.
+ */
+export const BUILD_QUIET_MS = 2 * DROP_AFTER_MS;
 /** The share of a gap, in percent, that the busiest frame of it must fill to count as a held frame. */
 export const HELD_FRAME_PERCENT = 50;
 /** A GPU delay of this percentage of the budget or more means that frames queue on the GPU. */
@@ -1279,8 +1295,6 @@ export interface GovernorScene {
 	loading(): boolean;
 	/** The pipelines that the thread that draws has started to build, counting up. */
 	pipelinesStarted(): number;
-	/** True while the thread that draws builds a pipeline. */
-	pipelinesBuilding(): boolean;
 }
 
 /**
@@ -1309,10 +1323,15 @@ export class GovernorLoop {
 	 */
 	private loadingBefore = false;
 	private loadingTwoBefore = false;
-	/** The count of pipelines started that the last frame read, or -1 before the first. */
-	private buildsSeen = -1;
-	/** True when a frame of the window waited on a pipeline build. */
+	/**
+	 * The count of pipelines started that the last frame read, or -1 before the first, then the
+	 * start of the run of frames that started builds and the last such frame, in ms on the frame
+	 * loop's clock, or -1 with no run.
+	 */
+	private readonly builds = new Float64Array([-1, -1, -1]);
+	/** True when a frame of the window started a pipeline build, and when the governor paused for one. */
 	private builtInWindow = false;
+	private pausedInWindow = false;
 	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
@@ -1394,9 +1413,11 @@ export class GovernorLoop {
 		completed.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
-		const built = this.pipelineBuilt();
+		const built = this.startedBuild(now);
+		const paused = built && this.buildPause(now);
 		if (built) this.builtInWindow = true;
-		const loading = this.scene.loading() || built;
+		if (paused) this.pausedInWindow = true;
+		const loading = this.scene.loading() || paused;
 		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
 		this.loadingTwoBefore = this.loadingBefore;
 		this.loadingBefore = loading;
@@ -1430,9 +1451,9 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			// A window while the scene loads or builds pipelines is a pause too, so a step on trial
-			// still ends at the trial's bound when no second can be judged.
-			if (loading || this.builtInWindow) {
+			// A window while the scene loads or starts pipeline builds is a pause too, so a step on
+			// trial still ends at the trial's bound when no second can be judged.
+			if (loading || this.pausedInWindow) {
 				if (judges) governor.gap(this.clock(now));
 				headroom?.restart();
 			} else if (shownFrames > 0) {
@@ -1447,35 +1468,53 @@ export class GovernorLoop {
 				window[GPU_DELAY_US] = Math.round(delayMs * 1000);
 				window[BUDGET_US] = this.budgetUs();
 				if (judges) governor.judge();
-				headroom?.judge(
-					now,
-					window[FRAME_US] as number,
-					window[GPU_DELAY_US] as number,
-					window[BUDGET_US] as number,
-					governor.full,
-				);
+				// A window with a build shows no headroom, also once the governor judges builds.
+				if (this.builtInWindow) headroom?.restart();
+				else
+					headroom?.judge(
+						now,
+						window[FRAME_US] as number,
+						window[GPU_DELAY_US] as number,
+						window[BUDGET_US] as number,
+						governor.full,
+					);
 			}
 		}
 		// A new window starts at this frame.
 		times[0] = now;
 		this.builtInWindow = false;
+		this.pausedInWindow = false;
 		presented.clear();
 		completed.clear();
 	}
 
 	/**
-	 * True while the thread that draws builds a pipeline, or when it started one since the last
-	 * frame: the count catches a build that started and ended between two frames. A build is never a
-	 * sign that the setting is too heavy. A frame that waits on one, such as the first frame of the
-	 * lowest tier on WebGL2, which turns the depth prepass off and so needs other pipelines, says
-	 * nothing of the setting, so the loop takes it as it takes a frame of the scene's load.
+	 * True when the thread that draws started a pipeline build since the last frame, at `now`. The
+	 * count catches a build that started and ended between two frames. A build in the background
+	 * that started earlier does not count: the frames go on meanwhile.
 	 */
-	private pipelineBuilt(): boolean {
-		const { scene } = this;
-		const started = scene.pipelinesStarted();
-		const seen = this.buildsSeen;
-		this.buildsSeen = started;
-		return (seen >= 0 && started !== seen) || scene.pipelinesBuilding();
+	private startedBuild(now: number): boolean {
+		const { builds } = this;
+		const started = this.scene.pipelinesStarted();
+		const seen = builds[0] as number;
+		builds[0] = started;
+		if (seen < 0 || started === seen) return false;
+		// A time with no build ends the run of frames that started builds.
+		if ((builds[2] as number) < 0 || now - (builds[2] as number) >= BUILD_QUIET_MS) builds[1] = now;
+		builds[2] = now;
+		return true;
+	}
+
+	/**
+	 * True when the governor takes the frame at `now`, which started a build, as a pause. A build is
+	 * never a sign that the setting is too heavy: a frame that waits on one, such as the first frame
+	 * of the lowest tier on WebGL2, which turns the depth prepass off and so needs other pipelines,
+	 * says nothing of the setting, and the loop takes it as a frame of the scene's load. A run of
+	 * such frames pauses the governor for `BUILD_PAUSE_MS` at most, so a scene that keeps building
+	 * still has a governor.
+	 */
+	private buildPause(now: number): boolean {
+		return now - (this.builds[1] as number) < BUILD_PAUSE_MS;
 	}
 
 	/**

@@ -1301,8 +1301,6 @@ export class SketchRunner {
 							loading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
 							pipelinesStarted: () =>
 								Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
-							pipelinesBuilding: () =>
-								Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0,
 						},
 						sketch.maxTargetFps,
 					)
