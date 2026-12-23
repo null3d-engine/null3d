@@ -4,32 +4,46 @@
 // ground stays sharp. ?stripes lays thin light stripes on the ground, which run away from the
 // camera, so the rows show how much of the detail the blur keeps. ?lamps stands small bright lamps
 // in front of the focus and behind it, over a black ground. ?slide= moves the camera to its right
-// by that many meters.
-//
-// The module uses no type annotations: an address whose last value holds a dot, such as slide=0.5,
-// makes the dev server read the module as JavaScript.
+// by that many meters. ?wall= stands a post of that color close to the camera, before a plain wall
+// at 8 m in place of the ground, and ?focus= sets the focus distance, so a test can pull the focus
+// across the wall.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
 const STRIPES = params.has('stripes');
 const LAMPS = params.has('lamps');
 const SLIDE = Number(params.get('slide') ?? 0);
+const POST = params.get('wall');
+const FOCUS = Number(params.get('focus') ?? 8);
 
 export default defineSketch(({ scene, materials, geometry, post, quality }) => {
 	quality.set({ dofSamples: 43 });
 	// No tone curve, so the image's rows hold the light itself.
 	post.set({ toneMapping: 'none' });
 	if (params.has('dof'))
-		post.set({ dof: { aperture: 1.4, focalLength: 85, focusDistance: 8, maxBlur: 0.05 } });
+		post.set({ dof: { aperture: 1.4, focalLength: 85, focusDistance: FOCUS, maxBlur: 0.05 } });
 	scene.setBackground('#000000');
 	const camera = scene.createPerspectiveCamera({
 		near: 0.1,
 		far: 100,
 		position: [SLIDE, 1, 0],
-		target: [SLIDE, 0, -4.7],
+		target: POST ? [SLIDE, 1, -1] : [SLIDE, 0, -4.7],
 	});
 	camera.setFocalLength(85);
 	scene.setActiveCamera(camera);
+	if (POST) {
+		scene.createMesh({
+			mesh: geometry.box({ width: 40, height: 40, depth: 0.02 }),
+			material: materials.unlit({ color: '#808080' }),
+			position: [0, 1, -8.01],
+		});
+		scene.createMesh({
+			mesh: geometry.box({ width: 0.08, height: 4, depth: 0.01 }),
+			material: materials.unlit({ color: `#${POST}` }),
+			position: [0, 1, -3],
+		});
+		return {};
+	}
 	scene.createMesh({
 		mesh: geometry.box({ width: 40, height: 0.02, depth: 80 }),
 		material: materials.unlit({ color: LAMPS ? '#000000' : '#808080' }),
