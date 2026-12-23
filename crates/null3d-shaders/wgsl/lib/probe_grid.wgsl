@@ -20,6 +20,9 @@
 // bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
 // part depends on which way a surface faces, so the factor is linear in the normal.
 
+/// The least share of the sky, or of the rest, that the screen's light divides by.
+const LEAST_SHARE: f32 = 1e-4;
+
 @group(0) @binding(10) var probe_grid_map: texture_3d<f32>;
 
 /// True while the scene sets a light probe grid. An intensity of 0 keeps the grid in place, so the
@@ -31,13 +34,14 @@ fn has_probe_grid(grid: ProbeGrid) -> bool {
 /// The irradiance that the scene's probe grid gives a surface at world position `world`, whose
 /// unit normal is `normal`, times the grid's intensity: the light that the probes baked from their
 /// surroundings times the frame's factor, and the live environment's light `environment` times the
-/// sky each probe sees.
-/// Zero where the scene sets no grid.
+/// sky each probe sees. `covered` is the share of the surface's directions that the screen's bounce
+/// light answers, which the caller adds: this light leaves that share out.
 fn probe_grid_irradiance(
     grid: ProbeGrid,
     world: vec3f,
     normal: vec3f,
     environment: vec3f,
+    covered: f32,
 ) -> vec3f {
     // The caller checks the grid is set, so this runs only where its light applies.
     let counts = grid.counts.xyz;
@@ -84,5 +88,14 @@ fn probe_grid_irradiance(
     let seen = select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
     let sky = environment * saturate(seen);
     let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
-    return select(saturate(mask.x), 1.0, live) * (bounce * light + sky * grid.bounce_x.w);
+    // A probe's few coefficients can send a surface that faces away from the light less than none,
+    // which would take light from the lamps around it.
+    let sent = select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+    // The screen's light first takes the place of the bounce, which comes from the directions where
+    // the surface sees no sky. Only what it covers past those directions takes the sky's place. With
+    // nothing covered, both stay whole.
+    let open = saturate(seen);
+    let keep_bounce = max(0.0, 1.0 - covered / max(1.0 - open, LEAST_SHARE));
+    let keep_sky = min(1.0, (1.0 - covered) / max(open, LEAST_SHARE));
+    return select(saturate(mask.x), 1.0, live) * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
 }

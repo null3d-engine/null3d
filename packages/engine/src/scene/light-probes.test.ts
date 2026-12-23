@@ -140,7 +140,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	expect(presence).toContain('grid.origin.w');
 	expect(presence).not.toContain('grid.bounce');
 	// Both the baked light and the live sky take the intensity, so 0 gives none of either.
-	expect(source).toContain('bounce * light + sky * grid.bounce_x.w');
+	expect(source).toContain('sent * keep_bounce + sky * grid.bounce_x.w * keep_sky');
 	expect(source).toContain(
 		'grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z',
 	);

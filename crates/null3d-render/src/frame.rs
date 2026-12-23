@@ -2104,7 +2104,8 @@ impl SceneSettings {
     /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
     /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
     /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
-    /// grid with a live bounce takes the directions that the screen cannot answer.
+    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
+    /// bounce first, and of its sky only past that.
     pub fn bounce(&self) -> Option<Bounce> {
         (self.bounce_rays > 0
             && self.canvas.scene_color.is_hdr()

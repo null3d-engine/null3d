@@ -200,7 +200,7 @@ The coefficients are four RGB values. The first mask is the probe's validity: 1 
 
 </details>
 
-A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes its share of the grid's light away where it draws.
+A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes the place of the grid's own bounce first, and of its sky light only past that.
 
 `bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe.
 

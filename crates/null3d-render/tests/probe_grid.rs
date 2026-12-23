@@ -13,6 +13,7 @@ use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::FrameBuilder;
 use null3d_render::gpu_driven::GpuDrivenRenderer;
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::probe_grid::{ProbeGrid, ProbeGridUniform};
 use null3d_render::textures::{Sampling, TextureDesc};
 use null3d_render::view::{ViewFrame, ViewId};
@@ -242,4 +243,31 @@ fn a_grid_set_before_the_first_frame_draws_that_frame_with_it() {
     check_first_frame(webgl2, |r: &CpuCulledRenderer| {
         camera_grid(r.view_frame(ViewId::CAMERA))
     });
+}
+
+/// A plain grid holds the bounce of one hour, so the screen's bounce light stops beside it. A grid
+/// with a live bounce knows only its probes, so the screen's bounce light goes on beside it.
+#[test]
+fn the_screens_bounce_light_draws_beside_a_live_grid_and_stops_beside_a_plain_one() {
+    let mut world: World<GpuDrivenRenderer> = World::new();
+    // Only an HDR scene color holds light that a surface can send on.
+    world.renderer.set_canvas_output(
+        SceneColor::from_format(format::RGBA16_FLOAT),
+        Antialias::Fxaa,
+    );
+    let settings = world.renderer.settings_mut();
+    settings.set_bounce_rays(4);
+    assert!(settings.bounce().is_some(), "no grid");
+    let [width, height, depth] = texels();
+    let texture = settings
+        .textures_mut()
+        .create_volume(width, height, depth, format::RGBA16_FLOAT)
+        .unwrap();
+    settings.set_probe_grid(Some(grid(texture)));
+    assert!(settings.bounce().is_none(), "a plain grid");
+    settings.set_probe_grid(Some(ProbeGrid {
+        live_bounce: true,
+        ..grid(texture)
+    }));
+    assert!(settings.bounce().is_some(), "a live grid");
 }

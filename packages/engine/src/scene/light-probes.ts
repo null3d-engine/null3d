@@ -192,6 +192,7 @@ export function sampleGrid(
 	const first = work[PROBE_FLOATS] as number;
 	const sky = work[PROBE_FLOATS + 1] as number;
 	if (live) {
+		for (let c = 0; c < 3; c++) out[c] = Math.max(0, out[c] as number);
 		const toward =
 			sky * ny + (work[PROBE_FLOATS + 2] as number) * nz + (work[PROBE_FLOATS + 3] as number) * nx;
 		out[3] = Math.min(1, Math.max(0, first + toward));
