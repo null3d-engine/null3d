@@ -2266,7 +2266,7 @@ fn light_surface(
     // the surface itself in its way.
     let seen = shadow_point + engine_frame.shadow_origin.xyz;
     let facing = dot(normal, to_sun) > 0.0;
-    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun, both_faces) * select(1.0, contact, facing);
+    sun_color *= sun_shadow(seen, lit_side(vertex_normal, to_sun), sun_face, to_sun) * select(1.0, contact, facing);
 #else
     // A surface that faces away from the sun gets none of its light whatever the shadow map
     // holds, so it skips the lookup and the filter's reads. A coat that faces the sun still
@@ -2278,7 +2278,7 @@ fn light_surface(
     let facing = dot(normal, to_sun);
 #endif
     if facing > 0.0 {
-        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun, both_faces) * contact;
+        sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
     }
 #endif
 #endif
@@ -2465,7 +2465,6 @@ fn shadow_catcher(s: Surface, input: SurfaceInput, face_normal: vec3f, pixel: ve
         input.normal,
         face_normal,
         -engine_frame.sun_direction.xyz,
-        (u32(material_row.strengths.z) & DOUBLE_SIDED_FLAG) != 0u,
     );
 #endif
     let shown = finish_material(material_row, s.baseColor, pixel.xy);

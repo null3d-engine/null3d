@@ -4,9 +4,10 @@
 // has a wider edge than the last's. A roof of leaves hangs over the middle distance, and boxes
 // stand on the floor, where their shadows must meet their feet. ?angle= sets the sun's angular size
 // in radians, ?samples= the samples of each edge, ?cascades= the cascade count and ?distance= the
-// shadow distance. ?hero gives one box a shadow tile of its own. ?view=far looks from further away, so
-// the same shadows lie in coarser cascades, and ?move= shifts the camera to the side by that many
-// meters, and ?sway= shifts the leaves. ?preset leaves the quality settings to the preset.
+// shadow distance. ?bias= and ?normalBias= set the light's biases. ?hero gives one box a shadow tile
+// of its own. ?view=far looks from further away, so the same shadows lie in coarser cascades. ?move=
+// shifts the camera to the side by that many meters, and ?sway= shifts the leaves. ?preset leaves
+// the quality settings to the preset.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -57,6 +58,8 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 			mapSize: 2048,
 			distance: number('distance', 60),
 			angularSize: number('angle', 0.06),
+			bias: number('bias', 0.01),
+			normalBias: number('normalBias', 0.02),
 			hero: params.has('hero') ? box : null,
 		},
 	});

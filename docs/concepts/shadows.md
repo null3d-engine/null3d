@@ -216,7 +216,7 @@ export default defineSketch(({ scene }) => {
 });
 ```
 
-`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. The default, 0, keeps the fixed [filter](#filtering).
+`angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. From about 0.03, the widest edges can show faint ripples. The default, 0, keeps the fixed [filter](#filtering).
 
 The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
@@ -255,9 +255,27 @@ So where a mesh's triangle faces away from the light, the biases do not apply. T
 
 A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
 
-Under the sun, such a surface also lifts along its normal by 0.7 to 3 texels of its cascade, more as the sun sinks. Ground that casts shadows then shows no stripes at sunset, with the default biases. Closed objects take no lift, so their shadows still start at their feet.
-
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
+
+### Shadow stripes on a double-sided ground
+
+A ground that casts shadows can show dark stripes across its lit surface when its material has `doubleSided`. The shadow map then holds the ground's own top, and the ground shadows itself. Flat and hilly grounds both do this, at any height of the sun.
+
+Make the ground single-sided. The map then holds none of its lit top, so the stripes go, and objects on it keep their full shadows. Hills still cast from their far slopes. A ground that needs to cast no shadows can also turn `castShadows` off.
+
+A ground from a glTF file is double-sided when its material says so in the file. In Blender, turn on Backface Culling in the material's settings and export the file again. Or give the ground a single-sided copy of its material:
+
+```ts
+import { defineSketch, type Mesh } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials }) => {
+  const level = await assets.loadGltf('/models/level.glb');
+  const ground = scene.instantiate(level).find('ground') as Mesh;
+  const file = level.materialValues.find((entry) => entry.name === 'ground');
+  if (file && !file.unlit)
+    ground.setMaterial(materials.standard({ ...file.values, ...file.maps, doubleSided: false }));
+});
+```
 
 <details>
 <summary>Technical details: depth precision and the bias floor</summary>
