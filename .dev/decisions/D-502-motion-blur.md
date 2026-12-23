@@ -63,7 +63,17 @@ The color behind a moving object is not in the picture. Its soft edge fills in w
 
 ## Data
 
-The GPU cost comes from the `blur` plan of the device tests and `?effect=blur` of `tests/pages/effect-cost.ts`. No figure is recorded here yet.
+The GPU cost comes from the `blur` plan of the device tests and `?effect=blur` of `tests/pages/effect-cost.ts`.
+
+The figures below come from a production build of that page on the maintainer's Mac, in Chrome 156, at 1920x1080 with the camera turning. The GPU was busy with other work, which only adds time. So each figure is the difference between the fastest of 20 rounds with the blur on and the fastest of 20 with it off. Treat them as estimates until a quiet machine repeats them.
+
+| Preset | Added GPU time, WebGPU |
+| --- | --- |
+| Low | 0.5 to 0.6 ms |
+| Medium | 0.5 ms |
+| High | 0.9 to 1.0 ms |
+
+WebGL2 and phones have no figure yet.
 
 ## Look
 
