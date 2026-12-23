@@ -33,13 +33,13 @@ const SPREAD = 0.3;
 const MOST_SPRAY = 3;
 /** The glassy water's color at the lip: a gray green, as linear red, green and blue. */
 const GLASS = [0.05, 0.075, 0.068] as const;
-/** The meters below a cloud's top over which a fall that sinks into it vanishes, in its shader. */
+/** The meters below a cloud's top over which a fall that sinks into it vanishes, by default. */
 export const SINK_DEPTH = 2.5;
 /**
- * The meters below a cloud's top where the part of the drop that shows ends: the sink has taken
- * about half the water there, and the cloud hides the rest.
+ * Where the part of the drop that shows ends below a cloud's top, as a share of the depth over which
+ * the fall vanishes: the sink has taken about half the water there, and the cloud hides the rest.
  */
-const SHOWN_BELOW = 0.4 * SINK_DEPTH;
+const SHOWN_BELOW = 0.4;
 /** The height that stands for no cloud below the fall: far below any scene. */
 const NO_FADE = -1e9;
 /** The meters below the lip over which the water turns from glassy to white. */
@@ -114,10 +114,15 @@ export interface WaterfallOptions {
 	/**
 	 * The world height of a cloud sea, a fog bank or a mist that the fall drops into, in meters. A
 	 * cloud that draws before the fall does not hide it, so below this height the fall vanishes
-	 * itself over `SINK_DEPTH`, 2.5 m, each clump at its own depth. The water then breaks up and bursts into mist
-	 * over the part of the drop above the cloud. By default it never vanishes.
+	 * itself over `fadeDepth`, each clump at its own depth. The water then breaks up and bursts into
+	 * mist over the part of the drop above the cloud. By default it never vanishes.
 	 */
 	readonly fadeBelow?: number;
+	/**
+	 * The meters below `fadeBelow` over which the fall vanishes. It is 2.5 by default. A larger depth
+	 * lets a tall fall melt slowly into the mist that climbs round its foot.
+	 */
+	readonly fadeDepth?: number;
 	/**
 	 * The spray and the mist, as a factor of the fall's own, from 0 to 3. It is 1 by default. At 0
 	 * the fall makes no particles, neither the particles add-on nor the engine's particle code loads,
@@ -210,6 +215,13 @@ function sinkHeight(height: number | undefined): number {
 	return height;
 }
 
+/** The depth over which a fall vanishes, from its options. */
+function sinkDepth(depth = SINK_DEPTH): number {
+	if (typeof depth !== 'number' || !Number.isFinite(depth) || depth <= 0)
+		throw error(`a waterfall's fadeDepth must be a number above 0, and it is ${depth}`);
+	return depth;
+}
+
 /** The births that a system keeps room for: its most rate over its longest life, and a margin. */
 function room(rate: number, life: number): number {
 	return Math.ceil(rate * MOST_SPRAY * life * 1.15) + 16;
@@ -249,12 +261,13 @@ export async function createWaterfall(
 	let spray = sprayAmount(options.spray ?? 1);
 	const mist = sprayAmount(options.mist ?? 1, 'mist');
 	const sink = sinkHeight(options.fadeBelow);
+	const depth = sinkDepth(options.fadeDepth);
 	// The part of the drop that shows: down to a little below the cloud that the fall sinks into, or
 	// the whole drop. The water breaks up and bursts into mist over this part, so the burst stands
 	// above the cloud rather than inside it.
 	const shown: FallSheet = {
 		...sheet,
-		drop: Math.min(sheet.drop, Math.max(level - sink + SHOWN_BELOW, 1)),
+		drop: Math.min(sheet.drop, Math.max(level - sink + SHOWN_BELOW * depth, 1)),
 	};
 	// Above a cloud the spray stays clear of it: the cloud draws first, so a puff that sank into it
 	// would show over its tops as a pale disc. The mist and the plume gather over the shown drop's
@@ -290,7 +303,7 @@ export async function createWaterfall(
 			halfWidth: sheet.halfWidth,
 			gather: Math.min((sheet.narrow ?? NARROW) / NARROW, 1),
 			fadeBelow: sink,
-			sinkDepth: SINK_DEPTH,
+			sinkDepth: depth,
 			across: acrossOf(options.direction),
 			glow: [MIST_LIGHT[0], MIST_LIGHT[1], MIST_LIGHT[2]],
 		},
