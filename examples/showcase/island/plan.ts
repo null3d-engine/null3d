@@ -432,6 +432,48 @@ export function roadEdge(x: number, z: number): number {
 	return bakedRoadEdge(x, z);
 }
 
+/** How high a road's edge lies over the road's own line, and how far its middle stands over that. */
+export const ROAD_LIFT = 0.3;
+export const ROAD_CROWN = 0.06;
+/**
+ * How far a road's flat shoulder reaches past its asphalt, in meters, and how far under the asphalt
+ * it lies. The shoulder holds a car parked at the kerb, whose wheels sit inside the body's edge,
+ * rather than leaving them over the falling skirt.
+ */
+export const ROAD_VERGE = 1.35;
+export const VERGE_DROP = 0.05;
+/** How far a shoulder's skirt runs, in meters, and where it ends against the road's own line. */
+export const ROAD_SKIRT = 0.9;
+export const SKIRT_END = -0.15;
+
+/**
+ * The height of the drawn surface at a point, in meters: a road's crowned asphalt, its flat shoulder
+ * or its falling skirt, or the bare ground. An object by a road stands on it.
+ */
+export function drawnGround(x: number, z: number): number {
+	const ground = groundHeight(x, z);
+	if (roadEdge(x, z) > ROAD_VERGE + ROAD_SKIRT + 0.5) return ground;
+	let [near, half, line] = [Infinity, 0, 0];
+	for (const road of ROADS)
+		for (let k = 0; k + 1 < road.points.length; k++) {
+			const a = road.points[k] as RoadPoint;
+			const b = road.points[k + 1] as RoadPoint;
+			const [dx, dz] = [b.x - a.x, b.z - a.z];
+			const t = Math.max(
+				0,
+				Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)),
+			);
+			const d = hypot(x - (a.x + dx * t), z - (a.z + dz * t));
+			if (d < near) [near, half, line] = [d, road.half, a.y + (b.y - a.y) * t];
+		}
+	if (near <= half) return line + ROAD_LIFT + ROAD_CROWN * (1 - (near / half) ** 2);
+	const shoulder = line + ROAD_LIFT - VERGE_DROP;
+	const past = near - half - ROAD_VERGE;
+	if (past <= 0) return shoulder;
+	if (past >= ROAD_SKIRT) return ground;
+	return Math.max(ground, shoulder + ((line + SKIRT_END - shoulder) * past) / ROAD_SKIRT);
+}
+
 /**
  * The grids that the placement of the terraces, the trees and the shrubs reads, made when the plan
  * is first grown: the plots and drives, the cells near a terrace wall, and the cells below a

@@ -54,6 +54,12 @@ MODELS = {
 CUTOUT = {'potted_plant_01_leaves', 'potted_plant_02_leaves', 'periwinkle_plant'}
 # A clump's pieces stand side by side in their file, so each one moves to its place in the clump.
 CLUMP = {'flowers-a': 0.16, 'flowers-b': 0.13}
+# The turn about the up axis, in degrees, that points each seat's front along glTF's +z. These forms
+# also move so that their middle stands over the origin.
+CENTERED = {'cafe-table': 0, 'cafe-chair': 180 - 13.91, 'door-chair': 0, 'bench': 0, 'pot': 0,
+            'box': 0, 'barrel': 0, 'crate': 0}
+# The scans whose varnished wood goes gray and pale, as it does after some summers in the sun.
+WEATHERED = ('cafe-table', 'cafe-chair')
 
 
 def raw_folder():
@@ -97,6 +103,43 @@ def gathered(objects, spread):
         co[:, 0] += np.cos(turn) * spread - middle[0]
         co[:, 1] += np.sin(turn) * spread - middle[1]
         o.data.vertices.foreach_set('co', co.ravel())
+
+
+def centered(objects, turn):
+    """Turns a form about the up axis and moves its middle over the origin."""
+    points = []
+    for o in objects:
+        o.data.transform(Matrix.Rotation(np.radians(turn), 4, 'Z'))
+        co = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get('co', co)
+        points.append(co.reshape(-1, 3))
+    points = np.concatenate(points)
+    middle = (points.min(0) + points.max(0)) / 2
+    size = points.max(0) - points.min(0)
+    high = points[points[:, 2] > points[:, 2].max() * 0.8] - middle
+    print(f'ISLAND-OBJECTS size {size[0]:.3f} by {size[1]:.3f}, {size[2]:.3f} high, '
+          f'top {"behind" if high[:, 1].mean() > 0 else "before"} the middle by {abs(high[:, 1].mean()):.2f}')
+    for o in objects:
+        o.data.transform(Matrix.Translation((-middle[0], -middle[1], 0)))
+
+
+def weathered(mat):
+    """Fades the wood's orange varnish toward a gray brown, and leaves its dark iron as it is."""
+    for node in mat.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or not node.image or '_diff' not in node.image.name:
+            continue
+        image = node.image
+        if image.get('weathered'):
+            continue
+        image['weathered'] = True
+        px = np.array(image.pixels[:], np.float32).reshape(-1, 4)
+        light = px[:, :3] @ np.array([0.3, 0.59, 0.11], np.float32)
+        wood = np.clip((px[:, 0] - px[:, 2]) * 5, 0, 1)[:, None]
+        gray = light[:, None] * np.array([1.02, 0.92, 0.78], np.float32)
+        px[:, :3] = np.clip(px[:, :3] * (1 - 0.88 * wood) + gray * 0.88 * wood, 0, 1)
+        image.pixels[:] = px.ravel()
+        image.update()
+        image.pack()
 
 
 def part_of(objects, wanted, name):
@@ -174,6 +217,9 @@ def main():
             raise SystemExit(f'{scan} has no piece like {pieces}')
         if model in CLUMP:
             gathered(objects, CLUMP[model])
+        if model in CENTERED:
+            print(f'ISLAND-OBJECTS {model}')
+            centered(objects, CENTERED[model])
         for part, (wanted, counts, side) in parts.items():
             whole = part_of(objects, wanted, f'{model}-{part}-whole')
             if whole is None:
@@ -200,6 +246,8 @@ def main():
     # Two models of one scan read its images again, so the images take their size last.
     for mat, side in sides.items():
         sized(mat, side)
+        if mat.name.rsplit('-', 1)[0] in WEATHERED:
+            weathered(mat)
     export(os.path.join(out, 'objects.glb'), everything, masked, levels)
     size = os.path.getsize(os.path.join(out, 'objects.glb'))
     print(f'ISLAND-OBJECTS objects.glb: {size / 1e6:.2f} MB')

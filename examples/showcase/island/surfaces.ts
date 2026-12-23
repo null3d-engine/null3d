@@ -80,6 +80,9 @@ struct Uniforms {
     unwrapped: f32,
     // How wet the surface is, from 0 to 1.
     wet: f32,
+    // How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture
+    // coordinate is then the way in from the edge, in meters.
+    crumble: f32,
 }
 
 var scanColor: texture_2d_array<f32>;
@@ -89,6 +92,8 @@ var scanDetail: texture_2d_array<f32>;
 const RUBBLE: i32 = 1;
 const RUBBLE_REPEATS: f32 = 0.5;
 const RUBBLE_MEAN: vec3f = vec3f(0.376, 0.243, 0.136);
+/// The pale dust that lies on a road's edge.
+const ROAD_DUST: vec3f = vec3f(0.23, 0.195, 0.145);
 /// The warm limestone that the bare rubble is made of.
 const BARE_STONE: vec3f = vec3f(0.42, 0.34, 0.24);
 
@@ -100,7 +105,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
     // A flat face lies in its own frame: level along it, and straight up its slope. A course of
     // stones then stays level and a roof's tiles run down it, whichever way the house stands.
-    let level = abs(n.y) > 0.98;
+    let level = abs(n.y) > 0.98 || material.crumble > 0.0;
     let along = select(normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0)), vec3f(1.0, 0.0, 0.0), level);
     let up = select(cross(n, along), vec3f(0.0, 0.0, -1.0), level);
     var place = vec2f(dot(p, along), -dot(p, up)) * material.repeats;
@@ -138,6 +143,17 @@ fn surface(input: SurfaceInput) -> Surface {
     let middle = value3(p * 0.9 + 11.0);
     color *= 1.0 + material.drift * (0.6 * (broad - 0.5) + 0.4 * (middle - 0.5));
 
+    if (material.crumble > 0.0) {
+        // Stones break off an old road's edge in large bites and small ones, and dust and grit from
+        // the shoulder lie over the rest of it.
+        let ground = p.xz;
+        let bite = 0.42 * value2(ground * 0.9) + 0.2 * value2(ground * 3.7 + 5.0) + 0.09 * value2(ground * 15.0);
+        let inside = input.uv.x - (bite - 0.12) * material.crumble;
+        s.alpha = clamp(0.5 + inside * 28.0, 0.0, 1.0);
+        let grit = (1.0 - smoothstep(0.0, 0.75, inside)) * smoothstep(0.2, 0.75, value2(ground * 2.1 + 31.0) + 0.35 * (value2(ground * 27.0) - 0.5));
+        color = mix(color, ROAD_DUST * (0.7 + 0.6 * value2(ground * 41.0)), 0.8 * grit);
+    }
+
     if (material.foot > 0.0 && abs(n.y) < 0.5) {
         let height = (1.0 - input.uv.y) * material.foot;
         let side = dot(p, along);
@@ -155,10 +171,10 @@ fn surface(input: SurfaceInput) -> Surface {
         if (drop < 6.0) {
             let lane = side + 0.05 * (value2(vec2f(side * 2.0, height * 1.7)) - 0.5);
             let broad = value2(vec2f(lane * 1.3 + 9.0, 3.0));
-            let fine = 0.45 * value2(vec2f(lane * 5.3, 1.0)) + 0.33 * value2(vec2f(lane * 17.0, 7.0)) + 0.22 * value2(vec2f(lane * 47.0, 13.0));
+            let fine = 0.3 * value2(vec2f(lane * 6.1, 1.0)) + 0.4 * value2(vec2f(lane * 21.0, 7.0)) + 0.3 * value2(vec2f(lane * 57.0, 13.0));
             let length = 0.25 + 3.6 * broad * broad * (0.35 + fine);
             let fade = 1.0 - smoothstep(0.0, length, drop);
-            let streak = fade * smoothstep(0.34, 0.74, fine + 0.22 * (broad - 0.5)) * (0.35 + 0.65 * broad);
+            let streak = fade * smoothstep(0.42, 0.78, fine + 0.22 * (broad - 0.5)) * (0.35 + 0.65 * broad);
             color *= mix(vec3f(1.0), vec3f(0.5, 0.46, 0.39), streak * material.stains);
             // A line of soot and lichen gathers in the shelter right under the ledge.
             let shelter = (1.0 - smoothstep(0.0, 0.1 + 0.16 * fine, drop));
@@ -223,6 +239,11 @@ export interface TownSurface {
 	readonly unwrapped?: number;
 	/** How wet the surface is, from 0 to 1. */
 	readonly wet?: number;
+	/**
+	 * How far the edge of a road breaks up, with 1 for an old one. The mesh's first texture coordinate
+	 * is then the way in from the edge, in meters.
+	 */
+	readonly crumble?: number;
 	/** What the scan's own roughness is multiplied by. */
 	readonly roughness?: number;
 }
@@ -245,6 +266,7 @@ export function townSurface(
 		ledges = [0, 0, 0, 0],
 		unwrapped = 0,
 		wet = 0,
+		crumble = 0,
 		roughness = 1,
 	}: TownSurface = {},
 ): Material {
@@ -253,6 +275,7 @@ export function townSurface(
 		vertexColors,
 		roughness,
 		...(color !== undefined && { color }),
+		...(crumble > 0 && { alphaMode: 'mask' as const }),
 		uniforms: {
 			layer: SCANS[name].layer,
 			repeats: 1 / tile,
@@ -266,6 +289,7 @@ export function townSurface(
 			ledges,
 			unwrapped,
 			wet,
+			crumble,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});

@@ -254,8 +254,10 @@ def _unit(v):
 class Geo:
     """Faces of one material, in the scene's coordinates, drawn into a Builder in Blender's axes."""
 
-    def __init__(self):
+    def __init__(self, fine=False):
         self.builder = Builder(sway=False)
+        # Whether these faces are the near level's, which has its edges worn round.
+        self.fine = fine
 
     def vertex(self, p, uv, color, normal):
         return self.builder.vertex((p[0], -p[2], p[1]), uv, color, (normal[0], -normal[2], normal[1]))
@@ -344,8 +346,12 @@ WHITE = (1.0, 1.0, 1.0)
 CREAM = (1.0, 0.98, 0.93)
 OCHRE = (1.0, 0.94, 0.84)
 ROSE = (1.0, 0.93, 0.9)
-PALE = (0.97, 0.95, 0.9)
-STONE = (0.96, 0.93, 0.86)
+PALE = (0.58, 0.54, 0.46)
+STONE = (0.52, 0.47, 0.39)
+# The windows' white paint, and the bare wood of the eaves.
+SASH = (0.72, 0.7, 0.64)
+WOOD = (0.2, 0.145, 0.1)
+DOOR = (0.34, 0.24, 0.15)
 DARK = (0.055, 0.05, 0.05)
 # A shadowed loggia reads as a dark interior, not as a hole in the wall.
 SHADE = (0.1, 0.08, 0.06)
@@ -366,14 +372,28 @@ def wall_at(cx, cy, cz, dx, dz):
     return lambda across, up, out: (cx + dz * across + dx * out, cy + up, cz - dx * across + dz * out)
 
 
+# How far the near level's trim is worn back at its edges, in meters.
+SOFT = 0.022
+
+
 def wall_box(geo, w, a0, a1, u0, u1, o0, o1, color, tile=1.2):
-    """A box on a wall, in the wall's own frame."""
-    geo.face([w(a0, u0, o1), w(a1, u0, o1), w(a1, u1, o1), w(a0, u1, o1)], color, tile, (0, 0, 1))
-    geo.face([w(a0, u0, o0), w(a0, u1, o0), w(a1, u1, o0), w(a1, u0, o0)], color, tile, (0, 0, -1))
-    geo.face([w(a1, u0, o0), w(a1, u1, o0), w(a1, u1, o1), w(a1, u0, o1)], color, tile, (1, 0, 0))
-    geo.face([w(a0, u0, o1), w(a0, u1, o1), w(a0, u1, o0), w(a0, u0, o0)], color, tile, (-1, 0, 0))
-    geo.face([w(a0, u1, o1), w(a1, u1, o1), w(a1, u1, o0), w(a0, u1, o0)], color, tile, (0, 1, 0))
-    geo.face([w(a0, u0, o0), w(a1, u0, o0), w(a1, u0, o1), w(a0, u0, o1)], color, tile, (0, -1, 0))
+    """A box on a wall, in the wall's own frame, whose front edges are worn round in the near level."""
+    c = min(SOFT, (a1 - a0) / 4, (u1 - u0) / 4) if geo.fine and o1 - o0 > 0.1 else 0.0
+    if c:
+        f = [w(a0 + c, u0 + c, o1), w(a1 - c, u0 + c, o1), w(a1 - c, u1 - c, o1), w(a0 + c, u1 - c, o1)]
+        o1 -= c
+        g = [w(a0, u0, o1), w(a1, u0, o1), w(a1, u1, o1), w(a0, u1, o1)]
+        geo.face(f, color, tile)
+        for k in range(4):
+            j = (k + 1) % 4
+            geo.face([g[k], g[j], f[j], f[k]], color, tile)
+    else:
+        geo.face([w(a0, u0, o1), w(a1, u0, o1), w(a1, u1, o1), w(a0, u1, o1)], color, tile)
+    geo.face([w(a0, u0, o0), w(a0, u1, o0), w(a1, u1, o0), w(a1, u0, o0)], color, tile)
+    geo.face([w(a1, u0, o0), w(a1, u1, o0), w(a1, u1, o1), w(a1, u0, o1)], color, tile)
+    geo.face([w(a0, u0, o1), w(a0, u1, o1), w(a0, u1, o0), w(a0, u0, o0)], color, tile)
+    geo.face([w(a0, u1, o1), w(a1, u1, o1), w(a1, u1, o0), w(a0, u1, o0)], color, tile)
+    geo.face([w(a0, u0, o0), w(a1, u0, o0), w(a1, u0, o1), w(a0, u0, o1)], color, tile)
 
 
 def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutters=True):
@@ -405,13 +425,13 @@ def window(model, origin, normal, shutter, detail, width=1.0, height=1.5, shutte
         if fine:
             wall_box(trim, w, -hw - 0.16, hw + 0.16, -hh - 0.12, -hh, 0, depth + 0.08, PALE)
             # The sash: a frame around the pane, the two leaves' meeting stiles and their glazing bars.
-            wall_box(paint, w, -hw, -hw + 0.06, -hh, hh, 0, 0.075, PALE)
-            wall_box(paint, w, hw - 0.06, hw, -hh, hh, 0, 0.075, PALE)
-            wall_box(paint, w, -hw + 0.06, hw - 0.06, hh - 0.06, hh, 0, 0.075, PALE)
-            wall_box(paint, w, -hw + 0.06, hw - 0.06, -hh, -hh + 0.08, 0, 0.075, PALE)
-            wall_box(paint, w, -0.045, 0.045, -hh + 0.08, hh - 0.06, 0, 0.085, PALE)
+            wall_box(paint, w, -hw, -hw + 0.06, -hh, hh, 0, 0.075, SASH)
+            wall_box(paint, w, hw - 0.06, hw, -hh, hh, 0, 0.075, SASH)
+            wall_box(paint, w, -hw + 0.06, hw - 0.06, hh - 0.06, hh, 0, 0.075, SASH)
+            wall_box(paint, w, -hw + 0.06, hw - 0.06, -hh, -hh + 0.08, 0, 0.075, SASH)
+            wall_box(paint, w, -0.045, 0.045, -hh + 0.08, hh - 0.06, 0, 0.085, SASH)
             for y in (-hh + height / 3, -hh + 2 * height / 3):
-                wall_box(paint, w, -hw + 0.06, hw - 0.06, y - 0.014, y + 0.014, 0, 0.055, PALE)
+                wall_box(paint, w, -hw + 0.06, hw - 0.06, y - 0.014, y + 0.014, 0, 0.055, SASH)
     if not shutters:
         return
     for side in (-1, 1):
@@ -504,12 +524,28 @@ def storeys(
     # The walls reach well under the ground, so a house on a graded plot never stands on air, and
     # they stop inside the cornice, whose top alone closes a roof terrace, so no two faces meet there.
     walls.box(x0, -SKIRT, z0, x1, top - (0.08 if top_cornice else 0.0), z1, tint, WALL_TILE)
-    trim.box(x0 - 0.07, -SKIRT, z0 - 0.07, x1 + 0.07, 0.32, z1 + 0.07, STONE, 1.2)
+    def course(out, y0, y1, color, slope=0.0):
+        """A course around the block, whose top slopes back to the wall by a height."""
+        [ax, bx, az, bz] = [x0 - out, x1 + out, z0 - out, z1 + out]
+        trim.box(ax, y0, az, bx, y1 - slope, bz, color, 1.2, top=slope == 0, bottom=y0 > 0)
+        if not slope:
+            return
+        low = [(ax, y1 - slope, bz), (bx, y1 - slope, bz), (bx, y1 - slope, az), (ax, y1 - slope, az)]
+        high = [(x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)]
+        for k in range(4):
+            j = (k + 1) % 4
+            trim.face([low[k], low[j], high[j], high[k]], color, 1.2, None)
+
+    course(0.07, -SKIRT, 0.36, STONE, 0.07)
     if top_cornice:
-        trim.box(x0 - 0.14, top - 0.24, z0 - 0.14, x1 + 0.14, top, z1 + 0.14, PALE, 1.2)
+        if detail == 0:
+            # A cavetto of three steps carries the cornice's face.
+            course(0.045, top - 0.33, top - 0.27, PALE)
+            course(0.09, top - 0.27, top - 0.21, PALE)
+        course(0.15, top - 0.21, top - 0.04, PALE)
+        course(0.18, top - 0.04, top, STONE)
     for floor in range(1, floors):
-        trim.box(x0 - 0.04, floor * FLOOR - 0.05, z0 - 0.04, x1 + 0.04,
-                 floor * FLOOR + 0.05, z1 + 0.04, PALE, 1.2)
+        course(0.05, floor * FLOOR - 0.07, floor * FLOOR + 0.06, PALE, 0.03)
 
     def row(a0, a1, y, z, dz, skip):
         count = max(1, int((a1 - a0) / spacing))
@@ -576,15 +612,15 @@ def hip_roof(model, x0, z0, x1, z1, y, detail, pitch=0.42, overhang=0.6):
     # The soffit under the eaves, and the timber fascia along the two long edges.
     trim.face([(ax, y - 0.02, az), (bx, y - 0.02, az), (bx, y - 0.02, bz), (ax, y - 0.02, bz)],
               PALE, 1.2, (0, -1, 0))
-    timber.box(ax, y - 0.2, bz - 0.06, bx, y - 0.02, bz, WHITE, 0.8)
-    timber.box(ax, y - 0.2, az, bx, y - 0.02, az + 0.06, WHITE, 0.8)
+    timber.box(ax, y - 0.2, bz - 0.06, bx, y - 0.02, bz, WOOD, 0.8)
+    timber.box(ax, y - 0.2, az, bx, y - 0.02, az + 0.06, WOOD, 0.8)
     if not fine:
         return
     # The rafter ends along the front eave, one every so often, which shadow the wall below.
     count = max(2, int((bx - ax) / 1.15))
     for k in range(1, count):
         at = ax + ((k + 0.5) / count) * (bx - ax)
-        timber.box(at - 0.045, y - 0.16, bz - 0.02, at + 0.045, y - 0.01, bz + 0.16, WHITE, 0.5)
+        timber.box(at - 0.045, y - 0.16, bz - 0.02, at + 0.045, y - 0.01, bz + 0.16, WOOD, 0.5)
 
 
 def chimney(trim, x, z, y0, y1, detail):
@@ -669,13 +705,13 @@ def pergola(model, x0, x1, z0, z1, y, detail, height=2.4, seed=1, flower=True):
     timber = model.shape('timber')
     for x in (x0, x1 - 0.14):
         for z in (z0, z1 - 0.14):
-            timber.box(x, y, z, x + 0.14, y + height, z + 0.14, WHITE, 0.7)
-    timber.box(x0, y + height, z0, x0 + 0.14, y + height + 0.14, z1, WHITE, 0.8)
-    timber.box(x1 - 0.14, y + height, z0, x1, y + height + 0.14, z1, WHITE, 0.8)
+            timber.box(x, y, z, x + 0.14, y + height, z + 0.14, WOOD, 0.7)
+    timber.box(x0, y + height, z0, x0 + 0.14, y + height + 0.14, z1, WOOD, 0.8)
+    timber.box(x1 - 0.14, y + height, z0, x1, y + height + 0.14, z1, WOOD, 0.8)
     if detail <= 1:
         x = x0
         while x <= x1:
-            timber.box(x, y + height + 0.14, z0 - 0.2, x + 0.08, y + height + 0.22, z1 + 0.2, WHITE, 0.6)
+            timber.box(x, y + height + 0.14, z0 - 0.2, x + 0.08, y + height + 0.22, z1 + 0.2, WOOD, 0.6)
             x += 0.8
     else:
         # The far form closes the rafters' top with one plane, so the pergola keeps its dark roof.
@@ -793,7 +829,7 @@ def house_villa(model, detail):
     """A country villa of two floors: a wide balcony over the door, a chimney and a hip roof."""
     ceiling = 2 * FLOOR
     storeys(model, -6, -4.2, 6, 4.2, 2, detail, TEAL, CREAM, front_skip=(-2.0,))
-    door(model, (-2, 0, 4.2), (0, 1), WHITE, detail)
+    door(model, (-2, 0, 4.2), (0, 1), DOOR, detail)
     balcony(model, -3.2, 3.2, FLOOR, 4.2, detail)
     hip_roof(model, -6, -4.2, 6, 4.2, ceiling, detail)
     chimney(model.shape('trim'), -3, -1.5, ceiling, ceiling + 2.3, detail)
@@ -823,7 +859,7 @@ def house_terrace(model, detail):
     fine, mid = detail == 0, detail <= 1
     ceiling = 2 * FLOOR
     storeys(model, -5, -3.8, 5, 3.8, 2, detail, BLUE, ROSE, front_skip=(1.0,), top_cornice=False)
-    door(model, (1, 0, 3.8), (0, 1), WHITE, detail)
+    door(model, (1, 0, 3.8), (0, 1), DOOR, detail)
     parapet(model.shape('walls'), -5, -3.8, 5, 3.8, ceiling, 0.9)
     model.shape('walls').box(-4.4, ceiling, -3.2, -1.2, ceiling + 2.3, -0.2, ROSE, WALL_TILE)
     window(model, (-2.8, ceiling + 1.5, -0.2), (0, 1), BLUE, detail)
@@ -837,7 +873,7 @@ def house_arcade(model, detail):
     ceiling = 2 * FLOOR
     storeys(model, -7.5, -4, 7.5, 3.6, 2, detail, TEAL, WHITE, ground_front=False)
     arcade(model, -6.8, 3.2, 3.6, FLOOR - 0.15, 4, detail)
-    door(model, (5.2, 0, 3.6), (0, 1), WHITE, detail, arched=True)
+    door(model, (5.2, 0, 3.6), (0, 1), DOOR, detail, arched=True)
     hip_roof(model, -7.5, -4, 7.5, 3.6, ceiling, detail)
     trim = model.shape('trim')
     chimney(trim, 4.5, -1.8, ceiling, ceiling + 2.2, detail)
@@ -851,7 +887,7 @@ def house_veranda(model, detail):
     ceiling = 2 * FLOOR
     storeys(model, -5.6, -4, 5.6, 4, 2, detail, TEAL, WHITE, wall_mat='stone',
             ground_front=False, top_cornice=False)
-    door(model, (0, 0, 4), (0, 1), WHITE, detail)
+    door(model, (0, 0, 4), (0, 1), DOOR, detail)
     if detail <= 1:
         window(model, (-3.2, 1.6, 4), (0, 1), TEAL, detail)
         window(model, (3.2, 1.6, 4), (0, 1), TEAL, detail)
@@ -860,9 +896,9 @@ def house_veranda(model, detail):
     roof = model.shape('roof')
     posts = (-5.4, -1.8, 1.8, 5.4) if mid else (-5.4, 5.4)
     for x in posts:
-        timber.box(x - 0.1, 0, 6.3, x + 0.1, FLOOR - 0.2, 6.5, WHITE, 0.9)
+        timber.box(x - 0.1, 0, 6.3, x + 0.1, FLOOR - 0.2, 6.5, WOOD, 0.9)
     trim.box(-5.6, 0, 4, 5.6, 0.14, 6.6, STONE, 1.0)
-    timber.box(-5.6, FLOOR - 0.26, 6.3, 5.6, FLOOR - 0.14, 6.5, WHITE, 0.8)
+    timber.box(-5.6, FLOOR - 0.26, 6.3, 5.6, FLOOR - 0.14, 6.5, WOOD, 0.8)
     roof.roof_plane([(-5.8, FLOOR - 0.14, 6.8), (5.8, FLOOR - 0.14, 6.8),
                      (5.8, FLOOR + 0.45, 4), (-5.8, FLOOR + 0.45, 4)], WHITE, ROOF_TILE)
     if mid:
@@ -877,7 +913,7 @@ def house_courtyard(model, detail):
     storeys(model, -6.5, -4, 6.5, 1.5, 2, detail, TEAL, OCHRE, front_skip=(0.0,))
     storeys(model, -6.5, 1.5, -2.5, 5, 1, detail, TEAL, OCHRE, ground_front=False)
     storeys(model, 2.5, 1.5, 6.5, 5, 1, detail, TEAL, OCHRE, ground_front=False)
-    door(model, (0, 0, 1.5), (0, 1), WHITE, detail, arched=True)
+    door(model, (0, 0, 1.5), (0, 1), DOOR, detail, arched=True)
     hip_roof(model, -6.5, -4, 6.5, 1.5, ceiling, detail)
     hip_roof(model, -6.5, 1.5, -2.5, 5, FLOOR, detail)
     hip_roof(model, 2.5, 1.5, 6.5, 5, FLOOR, detail)
@@ -891,7 +927,7 @@ def house_balcony(model, detail):
     """A town house of two floors with a balcony over the street and a chimney."""
     ceiling = 2 * FLOOR
     storeys(model, -5, -4, 5, 4, 2, detail, TEAL, WHITE, ground_front=False)
-    door(model, (-1.8, 0, 4), (0, 1), WHITE, detail)
+    door(model, (-1.8, 0, 4), (0, 1), DOOR, detail)
     window(model, (2, 1.6, 4), (0, 1), TEAL, detail)
     balcony(model, -3, 3, FLOOR, 4, detail)
     hip_roof(model, -5, -4, 5, 4, ceiling, detail)
@@ -915,8 +951,8 @@ def house_shop(model, detail):
             trim.box(-4.08, 0.5, 4, -3.92, 2.5, 4.13, STONE, 0.9)
             trim.box(0.74, 0.5, 4, 0.9, 2.5, 4.13, STONE, 0.9)
             for x in (-2.45, -0.85):
-                timber.box(x - 0.04, 0.5, 4.02, x + 0.04, 2.5, 4.1, WHITE, 0.5)
-    door(model, (2.6, 0, 4), (0, 1), WHITE, detail)
+                timber.box(x - 0.04, 0.5, 4.02, x + 0.04, 2.5, 4.1, WOOD, 0.5)
+    door(model, (2.6, 0, 4), (0, 1), DOOR, detail)
     awning(model, -4.4, 4.4, 4, 2.3, detail)
     hip_roof(model, -4.5, -4, 4.5, 4, ceiling, detail)
 
@@ -935,7 +971,7 @@ def house_block(model, detail):
     ceiling = 3 * FLOOR
     storeys(model, -5, -4.4, 5, 4.4, 3, detail, TEAL, WHITE, wall_mat='stone',
             ground_front=False, ground_sides=False)
-    door(model, (0, 0, 4.4), (0, 1), WHITE, detail, arched=True)
+    door(model, (0, 0, 4.4), (0, 1), DOOR, detail, arched=True)
     window(model, (-3, 1.6, 4.4), (0, 1), TEAL, detail)
     window(model, (3, 1.6, 4.4), (0, 1), TEAL, detail)
     balcony(model, -3.4, 3.4, 2 * FLOOR, 4.4, detail)
@@ -956,7 +992,7 @@ def house_roof_terrace(model, detail):
     """A town house with a roof terrace: a parapet, a top room and a pergola over the roof."""
     ceiling = 2 * FLOOR
     storeys(model, -4.4, -4, 4.4, 4, 2, detail, GREEN, WHITE, ground_front=False, top_cornice=False)
-    door(model, (-1.4, 0, 4), (0, 1), WHITE, detail)
+    door(model, (-1.4, 0, 4), (0, 1), DOOR, detail)
     window(model, (1.8, 1.6, 4), (0, 1), GREEN, detail)
     parapet(model.shape('walls'), -4.4, -4, 4.4, 4, ceiling, 0.8)
     model.shape('walls').box(-3.8, ceiling, -3.4, -0.6, ceiling + 2.3, -0.6, WHITE, WALL_TILE)
@@ -986,14 +1022,15 @@ FORMS = (
 class Model:
     """The parts of one house form, each a Geo of one shared material."""
 
-    def __init__(self, mats):
+    def __init__(self, mats, fine):
         self.mats = mats
+        self.fine = fine
         self.parts = {}
         self.material_of = {}
 
     def shape(self, part, material_name=None):
         self.material_of.setdefault(part, material_name or part)
-        return self.parts.setdefault(part, Geo())
+        return self.parts.setdefault(part, Geo(self.fine))
 
     def objects(self, name, level=None):
         suffix = '' if level is None else f'-{level}'
@@ -1022,7 +1059,7 @@ def build(mats, form, make):
     """A form's objects at every level, the nearest one first."""
     levels = []
     for level, detail in ((None, 0), (1, 1), (2, 2)):
-        model = Model(mats)
+        model = Model(mats, detail == 0)
         make(model, detail)
         levels.append(model.objects(f'house-{form}', level))
     return levels
