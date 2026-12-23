@@ -42,31 +42,31 @@ type Rgb = [number, number, number];
 const LOOK: Record<Mood, { leaves: Rgb; motes: Rgb; mist: Rgb; mistOpacity: number }> = {
 	Auto: {
 		leaves: [1, 1, 0.95],
-		motes: [0.5, 0.48, 0.4],
+		motes: [0, 0, 0],
 		mist: [0.85, 0.9, 0.95],
 		mistOpacity: 0.06,
 	},
 	Dawn: {
 		leaves: [0.8, 0.82, 0.9],
-		motes: [0.6, 0.5, 0.4],
+		motes: [0, 0, 0],
 		mist: [0.7, 0.72, 0.85],
 		mistOpacity: 0.2,
 	},
 	Morning: {
 		leaves: [0.95, 1, 0.9],
-		motes: [0.45, 0.5, 0.42],
+		motes: [0, 0, 0],
 		mist: [0.85, 0.9, 0.95],
 		mistOpacity: 0.025,
 	},
 	Midday: {
 		leaves: [1, 1, 0.95],
-		motes: [0.5, 0.5, 0.45],
+		motes: [0, 0, 0],
 		mist: [0.9, 0.94, 0.98],
 		mistOpacity: 0.05,
 	},
 	Afternoon: {
 		leaves: [1, 1, 0.95],
-		motes: [0.5, 0.48, 0.4],
+		motes: [0, 0, 0],
 		mist: [0.85, 0.9, 0.95],
 		mistOpacity: 0.06,
 	},

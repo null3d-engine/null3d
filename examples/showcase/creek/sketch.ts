@@ -174,8 +174,8 @@ const LATER = { group: 'detail', progressive: true } as const;
  */
 const CASCADE_PROBE = params.has('cascade-probe');
 /**
- * The light's rays at the start: `on` draws them across the valley, and `garden` draws them finely
- * near the camera, for a low view among the trees.
+ * The light's rays at the start: on across the valley, unless the address says `off`. `garden` draws
+ * them finely near the camera, for a low view among the trees.
  */
 const SHAFTS = params.get('shafts');
 /**
@@ -189,11 +189,10 @@ const STILL_ROUTE = params.has('still-route');
  */
 const RENDER_SCALE = Number(params.get('render-scale')) || undefined;
 /**
- * False when the address asks for the sun's contact shadows and the scene's screen-space bounce
- * light: the demo draws without them, because their passes cost a share of the frame and the
- * pictures with and without them are the same at Low, Medium and High.
+ * True draws the sun's contact shadows and the scene's bounce light, at the preset's own settings.
+ * `?effects=off` leaves both out, for a cost run or a bisect.
  */
-const EFFECTS = params.get('effects') === 'on';
+const EFFECTS = params.get('effects') !== 'off';
 /**
  * The strength of a gust that the address sends, and the sketch time when it sends it. A held frame
  * runs no update, so a picture test names the send in its address. The place is the camera's, and
@@ -614,10 +613,10 @@ export default defineSketch(async (ctx) => {
 		stage,
 		start: {
 			sky: true,
-			// Every showcase starts with the air clear, and the HUD's Fog switch adds the haze.
-			// `?fog=on` starts the haze on, as a cost run and a picture need it with the shafts.
-			fog: params.get('fog') === 'on',
-			shafts: SHAFTS === 'on' || SHAFTS === 'garden',
+			// The haze and the sun's rays through it give the scene its depth, so both start on.
+			// `?fog=off` and `?shafts=off` start without them, for a cost run or a bisect.
+			fog: params.get('fog') !== 'off',
+			shafts: SHAFTS !== 'off',
 			fireflies: false,
 			shadows: tierCastShadows,
 			ao: true,

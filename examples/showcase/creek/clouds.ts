@@ -137,14 +137,14 @@ var billows: texture_2d<f32>;
 var walls: texture_2d<f32>;
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed toward its brightness and cast a faint
-/// lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
+/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
+/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
 /// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
 /// white light of the day leaves it lilac.
 fn cloud_air() -> vec3f {
     let weights = vec3f(0.2126, 0.7152, 0.0722);
     let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.15) * material.tint;
+    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
     let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
     let hue = material.sun / max(peak, 1e-4);
     // No main light, as in the studio, leaves the tone as it is.
@@ -156,8 +156,8 @@ fn cloud_air() -> vec3f {
 /// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
 /// the tops and leaves the hollows lilac.
 fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.7, 6.4, form * form);
-    let warm = material.sun * material.tint * 0.5 * lit;
+    let shade = mix(0.75, 2.5, form * form);
+    let warm = material.sun * material.tint * 0.3 * lit;
     return cloud_air() * shade + warm;
 }
 
@@ -165,7 +165,7 @@ fn cloud_color(form: f32, lit: f32) -> vec3f {
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
 fn aerial(color: vec3f, distance: f32) -> vec3f {
     let far = distance / 700.0;
-    return mix(color, cloud_air() * 5.4, 1.0 - exp(-far * far));
+    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
 }
 // } light
 
@@ -637,14 +637,14 @@ struct Uniforms {
 }
 
 // light {
-/// The cloud's own tone of the air: the air's color, greyed toward its brightness and cast a faint
-/// lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
+/// The cloud's own tone of the air: the air's color, greyed a little toward its brightness and cast a
+/// faint lilac, since a cloud is never as blue as the sky at the horizon. A colored main light, as the low
 /// sun's is, turns the whole cloud toward its own hue, so golden hour keeps its warmth; the soft
 /// white light of the day leaves it lilac.
 fn cloud_air() -> vec3f {
     let weights = vec3f(0.2126, 0.7152, 0.0722);
     let grey = dot(material.air, weights);
-    let base = mix(vec3f(grey), material.air, 0.15) * material.tint;
+    let base = mix(vec3f(grey), material.air, 0.7) * material.tint;
     let peak = max(max(material.sun.r, material.sun.g), material.sun.b);
     let hue = material.sun / max(peak, 1e-4);
     // No main light, as in the studio, leaves the tone as it is.
@@ -656,8 +656,8 @@ fn cloud_air() -> vec3f {
 /// at form 1, with the main light's own color where it falls on the cloud, so the low sun warms
 /// the tops and leaves the hollows lilac.
 fn cloud_color(form: f32, lit: f32) -> vec3f {
-    let shade = mix(0.7, 6.4, form * form);
-    let warm = material.sun * material.tint * 0.5 * lit;
+    let shade = mix(0.75, 2.5, form * form);
+    let warm = material.sun * material.tint * 0.3 * lit;
     return cloud_air() * shade + warm;
 }
 
@@ -665,7 +665,7 @@ fn cloud_color(form: f32, lit: f32) -> vec3f {
 /// hundred meters, then fades fast into the air's own color, so the horizon is one soft haze.
 fn aerial(color: vec3f, distance: f32) -> vec3f {
     let far = distance / 700.0;
-    return mix(color, cloud_air() * 5.4, 1.0 - exp(-far * far));
+    return mix(color, cloud_air() * 2.7, 1.0 - exp(-far * far));
 }
 // } light
 
@@ -673,7 +673,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
     let dir = normalize(input.relativePosition);
     // The air stays thick at the horizon, where it sinks the walls into cloud, and thins fast above
     // so the sun, the moon and the stars show through, behind the sky's own clouds.
-    let haze = mix(0.96, 0.1, smoothstep(0.03, 0.45, dir.y));
+    let haze = mix(0.92, 0.0, smoothstep(0.0, 0.22, dir.y));
     let cover = 1.0 - smoothstep(-0.01, 0.03, dir.y);
     // The far sea, where the cloud's rays end: its tops at their brightest, faded by the air.
     let color = cloud_color(0.8, 0.25 * max(material.toward.y, 0.0));

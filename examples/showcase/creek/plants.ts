@@ -59,18 +59,25 @@ const SWAY = {
 } as const;
 
 /**
- * The tints over the ground cover's own green, one to a copy, toward the concept's low growth:
- * olive, gold and dull red, in linear shares. In linear light the green map's green is about three
- * times its red, so a tint raises the red well past one and cuts the green to about a quarter of
- * it, which turns the leaves gold; it raises the blue to about half the red, so the leaves read at
- * the concept's strength under the scene's tone curve, and the drawn blue stays under the drawn
- * green.
- * The texture keeps each leaf's shading.
+ * The light that each plant's leaves let through, so a crown between the camera and the sun glows in
+ * its own color rather than standing black: the share that passes, and its linear color.
+ */
+const GLOW = {
+	needles: { share: 0.2, color: [0.2, 0.36, 0.06] },
+	maple: { share: 0.45, color: [0.95, 0.24, 0.04] },
+	plant: { share: 0.35, color: [0.4, 0.42, 0.08] },
+} as const;
+
+/**
+ * The tints over the ground cover's own green, one to a copy, in linear shares: fresh green, olive,
+ * deep green, and a fern on the turn, so a bed of them varies and still reads as living leaves. The
+ * texture keeps each leaf's shading.
  */
 const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
-	[4.35, 1.09, 1.62],
-	[5.2, 1.17, 1.49],
-	[4.85, 0.87, 1.57],
+	[1.1, 0.95, 0.75],
+	[1.45, 1.05, 0.7],
+	[0.85, 0.85, 0.8],
+	[2.1, 1.05, 0.65],
 ];
 
 /**
@@ -217,17 +224,26 @@ export function createPlants(
 		stand(wood, spots, swayingPart(sway, wood, SWAY.wood, false));
 		if (bodies) stand(bodies, spots, swayingPart(sway, bodies, SWAY.needles, false));
 		if (kind !== 'maple') {
-			stand(leaves, spots, swayingPart(sway, leaves, SWAY.needles, true));
+			stand(
+				leaves,
+				spots,
+				swayingPart(sway, leaves, { ...SWAY.needles, translucency: GLOW.needles }, true),
+			);
 			continue;
 		}
 		// A maple's leaves take its color, a little lighter or darker; a bare maple keeps its wood alone.
 		const leafy = spots.filter((spot) => spot.color !== 'bare');
-		tinted(leaves, leafy, swayingPart(sway, leaves, SWAY.leaves, true), (spot) => {
-			const shade = 0.9 + 0.2 * next();
-			return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
-				(share) => share * shade,
-			);
-		});
+		tinted(
+			leaves,
+			leafy,
+			swayingPart(sway, leaves, { ...SWAY.leaves, translucency: GLOW.maple }, true),
+			(spot) => {
+				const shade = 0.9 + 0.2 * next();
+				return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
+					(share) => share * shade,
+				);
+			},
+		);
 	}
 	for (const kind of PLANT_KINDS) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
@@ -244,17 +260,13 @@ export function createPlants(
 		if (kind === 'clipped-shrub') {
 			// The clipped shrubs take a cool grey tint over their own dark map: darker than the
 			// model draws and a little toward green, as the concept's clipped shrubs read. Their
-			// tufts blend, as the garden's ground cover does: the shrubs stand far from the camera
-			// and their cut-out leaves cover few pixels, where a masked edge flickers as the camera
-			// moves. A blended tuft draws every card, so it keeps no card levels of its own, and it
-			// casts no shadow of its own, since a blended caster would draw each card's whole quad.
+			// tufts blend and write their depth, as the garden's ground cover does.
 			parts.forEach((part, k) => {
 				tinted(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0 && 'depth'),
 					() => [0.7, 0.69, 0.74],
-					k === 0,
 				);
 			});
 			continue;
@@ -263,25 +275,29 @@ export function createPlants(
 			// The garden's plants carry their own colors: an opaque body, and tufts cut from their
 			// cards. The tufts blend rather than test a cutoff: the shrubs' cut-out leaves cover a
 			// few pixels at the camera's distance, where a masked edge flickers as the camera moves.
-			// They draw every card, so the ground cover keeps no card levels; the trees keep theirs.
-			// They cast no shadow of their own, where a blended caster would draw each whole card.
+			// They write the depth of their solid part, so the lit fog stops at the leaf. They draw every
+			// card, so the ground cover keeps no card levels; the trees keep theirs.
 			parts.forEach((part, k) => {
 				stand(
 					part,
 					spots.map((spot) => ({ ...spot, y: spot.y - 0.03 })),
-					swayingPart(sway, part, SWAY.plant, k > 0, k > 0),
-					k === 0,
+					swayingPart(sway, part, SWAY.plant, k > 0, k > 0 && 'depth'),
 				);
 			});
 			continue;
 		}
 		// Each fern and hosta takes one of the tints, a little lighter or darker, over its own map.
 		const [part] = parts as [Part];
-		tinted(part, spots, swayingPart(sway, part, SWAY.plant, true), () => {
-			const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
-			const shade = 0.85 + 0.3 * next();
-			return tint.map((share) => share * shade);
-		});
+		tinted(
+			part,
+			spots,
+			swayingPart(sway, part, { ...SWAY.plant, translucency: GLOW.plant }, true),
+			() => {
+				const tint = GROUND_TINTS[Math.floor(next() * GROUND_TINTS.length)] as readonly number[];
+				const shade = 0.85 + 0.3 * next();
+				return tint.map((share) => share * shade);
+			},
+		);
 	}
 	return { update: () => sway.update() };
 }

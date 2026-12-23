@@ -284,8 +284,8 @@ export function relief(
 }
 
 /** Linear colors of the rock: near-black faces, a grey-green on the lighter ones. */
-const CHARCOAL = [0.047, 0.048, 0.039];
-const GREY_BROWN = [0.163, 0.163, 0.134];
+const CHARCOAL = [0.1, 0.095, 0.08];
+const GREY_BROWN = [0.3, 0.275, 0.225];
 /** Linear color of the soil and roots that hang under the turf at the rim: dark earth. */
 const SOIL_TONE = [0.07, 0.052, 0.032];
 
@@ -579,7 +579,7 @@ export function createCliff(
 			wgsl: wallWgsl,
 			vertexColors: true,
 			roughness: 0.9,
-			uniforms: { moss: [0.055, 0.046, 0.016], lichen: [0.05, 0.048, 0.043] },
+			uniforms: { moss: [0.09, 0.095, 0.028], lichen: [0.17, 0.165, 0.14] },
 			textures: {
 				detail: maps.map,
 				detailNormal: maps.normalMap,
