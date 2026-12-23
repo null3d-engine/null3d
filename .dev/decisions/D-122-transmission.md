@@ -46,7 +46,7 @@ The shader follows three.js's `getIBLVolumeRefraction` (`lib/refraction.wgsl`). 
 - **A clamp to the edge,** as three.js does it, repeats the last row or column, which draws streaks.
 - **The mirror image across the edge,** the engine's earlier rule, draws no streaks, but the bed folds along a line. In Creek at 56 s, pebbles stood on their heads under the line, about 100 pixels above the picture's foot.
 
-The price is that the bed near the edge shows less bend than the material asks for, and none at the edge itself. A bend of 100 pixels is shortened within 300 pixels of the edge ahead of it.
+The price is that the bed near the edge shows less bend than the material asks for, and none at the edge itself. A bend of 100 pixels is shortened within 300 pixels of the edge ahead of it. Strong refraction in the middle of the screen is weaker too, once the bend takes up more than a third of the way to the edge.
 
 On the 8-bit path the copy holds display color. Its target is an sRGB texture, so the copy writes the decoded color and the levels average linear color. The `TONE_MAP` builds add the light from behind after the tone curve, as far as the fog lets it.
 
