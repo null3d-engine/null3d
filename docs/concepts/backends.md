@@ -219,9 +219,11 @@ The WebGPU path stays inside WebGPU's default limits, and inside compatibility m
 | Texture array layers | 256 |
 | Buffer size | 256 MB |
 | Storage binding size | 128 MB |
+| Storage bindings in a vertex shader | None in compatibility mode, which allows none by default. Per-instance data reaches vertex shaders through vertex buffers |
+| Storage buffers in a fragment shader | 3, below compatibility mode's 4 |
 | Objects and instance rows in one scene | 2,097,152, since each takes 64 bytes of a storage binding |
 
-These budgets are in [drawlist.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/drawlist.rs) and [gpu_driven/mod.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/mod.rs); the array-layer count is in [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures.rs).
+These budgets are in [drawlist.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/drawlist.rs) and [gpu_driven/mod.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/mod.rs); the array-layer count is in [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures.rs). The storage bindings of each shader stage come from the bind group layouts in [pipelines.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/pipelines.ts).
 
 The storage binding is the one limit the engine raises past this budget. When a device offers larger storage bindings and buffers, the engine asks for them. A scene there can hold more objects and instance rows, up to the 8,388,480 that one culling pass covers. `engine.capabilities.maxInstances` gives the number for the device. A call that would take a scene past it fails with [E1501](../errors/E1501.md).
 
