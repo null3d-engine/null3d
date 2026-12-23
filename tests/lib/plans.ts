@@ -3677,6 +3677,46 @@ export const recordPlan = (): PlanItem<Check>[] => [
 	},
 ];
 
+/**
+ * Creek's first and repeat visits on WebGPU, for D-489: each first visit is a cold load with fresh
+ * shaders and a fresh calibration, and the repeat visit after it loads the same files again from the
+ * browser's cache with the result that the first visit stored. The page reports the first frame, the
+ * calibration's start and end, and when the scene settled, where a loading overlay leaves.
+ */
+export function calibrationVisitsPlan({
+	runs = CALIBRATION_RUNS,
+}: PlanSettings = {}): PlanItem<Check>[] {
+	return [
+		pageItem(CAPABILITIES, 'capabilities', { kind: 'capabilities' }),
+		...Array.from({ length: runs }, (_, k) => {
+			const key = runnerKey(`calibration-visit-${k + 1}`);
+			const switches = ['gpu=webgpu', 'demo=creek', `storage=visit-${k + 1}`];
+			return [
+				pageItem(
+					`calibration-visit-first-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: 'webgpu' },
+					{
+						switches: [...switches, 'check=fresh', 'shaders=fresh'],
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'cold', key },
+					},
+				),
+				pageItem(
+					`calibration-visit-repeat-${k + 1}`,
+					'demo-calibration',
+					{ kind: 'probe', tier: 'webgpu' },
+					{
+						switches,
+						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
+						load: { kind: 'warm', key },
+					},
+				),
+			];
+		}).flat(),
+	];
+}
+
 export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanItem<Check>[]>> = {
 	record: recordPlan,
 	checks: checksPlan,
@@ -3726,6 +3766,7 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	aurora: auroraPlan,
 	demos: demosPlan,
 	calibration: calibrationPlan,
+	'calibration-visits': calibrationVisitsPlan,
 	'showroom-shadow': showroomShadowPlan,
 	'showroom-fps': showroomFpsPlan,
 	skyway: skywayPlan,

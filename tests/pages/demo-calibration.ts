@@ -69,8 +69,9 @@ run('demo-calibration', async () => {
 		momentTransparency: demo.momentTransparency,
 		stats: false,
 		// Each load keeps its own result and crash note: a load ends right after its calibration, and
-		// the next load must not take that end for a crash.
-		storageKey: `null3d-calibration-page:${demo.name}:${location.pathname}`,
+		// the next load must not take that end for a crash. ?storage= names the result that loads
+		// share, so a repeat visit takes what its first visit stored.
+		storageKey: `null3d-calibration-page:${demo.name}:${params.get('storage') ?? location.pathname}`,
 		onProgress: (stage, report) => {
 			if (stage !== 'calibration' || !report) return;
 			if (gpuBytesAtStart === undefined && started) {
