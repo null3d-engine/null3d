@@ -1451,6 +1451,18 @@ pub fn patch_ranges(frame: u32) -> u32 {
     })
 }
 
+/// True while the camera's frame copies its scene between its opaque and its later work, so its
+/// targets leave tile memory in the middle of the frame (see `FrameSettings::copies_scene`).
+#[wasm_bindgen(js_name = copiesScene)]
+pub fn copies_scene() -> bool {
+    let mut copies = false;
+    with_engine(|e| {
+        copies = e.renderer.settings().copies_scene();
+        0
+    });
+    copies
+}
+
 /// True when the last recorded frame rebuilt its draw tables after a structure change.
 #[wasm_bindgen(js_name = drawTablesRebuilt)]
 pub fn draw_tables_rebuilt() -> bool {

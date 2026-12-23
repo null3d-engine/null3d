@@ -1044,6 +1044,10 @@ export class SketchRunner {
 	private canvasSceneColor = FORMAT_CANVAS;
 	/** The code of the anti-aliasing mode that the canvas draws with now. */
 	private canvasAntialias = 0;
+	/** The preset whose anti-aliasing mode the canvas follows. */
+	private antialiasPreset: QualityPreset = 'low';
+	/** True once a frame copied its scene in the middle, where Low then leaves MSAA. */
+	private sceneCopied = false;
 	/** The output of the anti-aliasing mode that the preset asks for. */
 	private output: SceneOutput;
 	/** True once an effect that needs HDR color moved the canvas off the 8-bit path. */
@@ -1274,7 +1278,7 @@ export class SketchRunner {
 		this.quality = new SketchQuality(
 			sketch.quality,
 			(update, changed) => {
-				this.applyFrameSettings(update.settings);
+				this.applyFrameSettings(update.settings, update.preset);
 				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
 				sketch.applyQuality(update);
@@ -1332,7 +1336,7 @@ export class SketchRunner {
 			);
 			this.tierChanges = this.governor.tierChanges;
 		}
-		this.applyFrameSettings(this.quality.settings);
+		this.applyFrameSettings(this.quality.settings, this.quality.preset);
 		this.readViewport();
 		const host: DebugHost = {
 			showStats: sketch.showStats,
@@ -2944,7 +2948,8 @@ export class SketchRunner {
 	 * holds the highest scale alone. Hold mode draws at the highest scale of the range, with the
 	 * passes that play draws the range with.
 	 */
-	private applyFrameSettings(settings: QualitySettings): void {
+	private applyFrameSettings(settings: QualitySettings, preset: QualityPreset): void {
+		this.antialiasPreset = preset;
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
 		const { governor } = this;
@@ -3064,10 +3069,29 @@ export class SketchRunner {
 	/**
 	 * Moves the canvas to the output of the anti-aliasing mode that the preset asks for. The frame's
 	 * passes and pipelines follow the change. An effect that moved an 8-bit start to HDR color keeps
-	 * HDR color in every mode.
+	 * HDR color in every mode. Where the engine chose MSAA for a phone, Low draws with FXAA once the
+	 * frame has copied its scene in the middle: MSAA's samples then leave tile memory, which costs
+	 * far more than FXAA (D-498).
 	 */
 	private followAntialias(settings: QualitySettings): void {
-		this.setOutput(this.sketch.device.outputs[settings.antialias], 'quality.setPreset');
+		const mode =
+			settings.antialias === 'msaa' && this.antialiasPreset === 'low' && this.sceneCopied
+				? 'fxaa'
+				: settings.antialias;
+		this.setOutput(this.sketch.device.outputs[mode], 'quality.setPreset');
+	}
+
+	/**
+	 * Notes the first frame that copies its scene in the middle, where the engine chose MSAA for a
+	 * phone, and moves Low to FXAA before the frame culls, so its draw tables and pipelines take
+	 * the new mode. The choice stays for the rest of the run, so a scene whose copies come and go
+	 * never builds its pipelines twice over.
+	 */
+	private watchSceneCopy(): void {
+		if (this.sceneCopied || this.sketch.quality.msaaUntilSceneCopy !== true) return;
+		if (!this.sketch.glue.copiesScene()) return;
+		this.sceneCopied = true;
+		this.followAntialias(this.quality.settings);
 	}
 
 	/**
@@ -3994,6 +4018,7 @@ export class SketchRunner {
 			glue.setCloudReference(true);
 		}
 		this.frameOutOfMemory = false;
+		this.watchSceneCopy();
 		const culled = glue.cullFrame(frame, width, height, scale, built, loadsOnly ? 0 : 1) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);

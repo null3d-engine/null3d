@@ -367,7 +367,7 @@ export const QUALITY_SETTINGS = {
 		values: 'flag',
 	},
 	// FXAA on Low, for devices that keep MSAA's samples in memory. The chooser gives MSAA to a phone
-	// or tablet that keeps them in tile memory.
+	// or tablet that keeps them in tile memory, which Low keeps until a frame copies its scene.
 	antialias: {
 		presets: ['fxaa', 'msaa', 'msaa', 'msaa'],
 		changes: 'preset',
@@ -746,8 +746,10 @@ export interface QualitySettings {
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. The mode changes with the
 	 * preset, and is `msaa` at each preset on a phone or tablet with full WebGPU and transient
-	 * attachments. The page's `antialias` option of `createEngine` fixes it, and `set` does not take
-	 * it.
+	 * attachments. There Low draws with `fxaa` from the first frame that copies its scene between
+	 * the opaque objects and the later work, such as for water that lets light through, and
+	 * `engine.quality` reads the mode that the frames draw with. The page's `antialias` option of
+	 * `createEngine` fixes it, and `set` does not take it.
 	 */
 	antialias: 'none' | 'fxaa' | 'msaa';
 	/**

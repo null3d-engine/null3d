@@ -3706,6 +3706,14 @@ impl SceneSettings {
         &self.particles
     }
 
+    /// True while the camera's frame copies its scene between its opaque and its later work, as a
+    /// material that lets light through or reads the opaque depth, a decal, or particles that fade
+    /// near the surfaces behind them make it. The scene's targets then leave tile memory in the
+    /// middle of the frame, which costs most with MSAA's samples.
+    pub fn copies_scene(&self) -> bool {
+        self.materials.any_copies_scene() || self.particles.wants_depth()
+    }
+
     /// The particle systems, to make, change and destroy them.
     pub fn particles_mut(&mut self) -> &mut ParticleTable {
         &mut self.particles

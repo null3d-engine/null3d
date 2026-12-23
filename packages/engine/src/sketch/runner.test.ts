@@ -2360,6 +2360,48 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
 	});
 
+	it('draws Low with FXAA from the first frame that copies its scene, where the engine chose MSAA', async () => {
+		let copies = 0;
+		const msaa = { ...GOVERNED, antialias: 'msaa' as const };
+		const low = (msaaUntilSceneCopy: boolean): QualityStart => ({
+			preset: 'low',
+			settings: presetSettings('low', msaa),
+			options: msaa,
+			highest: 'ultra',
+			msaaUntilSceneCopy,
+		});
+		const moves = (calls: unknown[][]) => calls.filter((call) => call[0] === 'setCanvasOutput');
+		const chosen = await start(() => ({}), undefined, {
+			quality: low(true),
+			answers: { copiesScene: () => copies },
+		});
+		chosen.runner.step(0);
+		expect(moves(chosen.calls)).toEqual([]);
+		copies = 1;
+		chosen.runner.step(1000 / 60);
+		const fxaa = ['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false];
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		// The choice stays when the copies stop, and a preset that keeps MSAA takes it again.
+		copies = 0;
+		chosen.runner.step(2000 / 60);
+		expect(moves(chosen.calls)).toEqual([fxaa]);
+		const quality = chosen.context.quality as unknown as SketchQuality;
+		await quality.step(undefined, 'medium');
+		chosen.runner.step(3000 / 60);
+		expect(moves(chosen.calls)).toEqual([
+			fxaa,
+			['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_MSAA, false],
+		]);
+		copies = 1;
+		const asked = await start(() => ({}), undefined, {
+			quality: low(false),
+			answers: { copiesScene: () => copies },
+		});
+		asked.runner.step(0);
+		asked.runner.step(1000 / 60);
+		expect(moves(asked.calls)).toEqual([]);
+	});
+
 	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
 		const { runner, context, calls } = await start(
 			({ quality }) => {
