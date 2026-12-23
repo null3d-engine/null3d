@@ -529,7 +529,10 @@ const REEF_RANGE = 50;
  * out. A steeper fall would hide the bed behind the shelf's rim and draw the rim as an outline.
  */
 const SHELF_FALL = 0.12;
-const SHOAL_FALL = 0.15;
+const SHOAL_FALL = 0.07;
+/** How far out the bay's bed starts to steepen, and the distance over which it reaches its even slope, in meters. */
+const SHOAL_FROM = 25;
+const SHOAL_EASE = 80;
 
 /** The long street's middle line along the harbour's head, x and z, west to east. */
 const QUAY_STREET: readonly (readonly [number, number])[] = [
@@ -583,8 +586,10 @@ const QUAY_BED = 4;
  * How far out from the beach the sand alone makes the bed, and how far out the bay's own floor has
  * taken over, in meters.
  */
-const WADE_FULL = 25;
-const WADE_FADE = 110;
+const WADE_FULL = 100;
+const WADE_FADE = 185;
+/** How far from the bay's middle its sand still reaches toward the open sea, in meters. */
+const MIDDLE_REACH = 150;
 /** How far past the bay's circle the shoal's sand reaches before the wander moves it, in meters. */
 const SHOAL_EDGE = 50;
 /**
@@ -607,8 +612,11 @@ export function bayShoal(x: number, z: number): number {
 	const along = bayArc(x, z);
 	const shoal =
 		(1 - smoothstep(fromBay * (1 + wander * 0.5), BAY.radius * 0.35, BAY.radius + SHOAL_EDGE)) *
-		smoothstep(along + wander, -0.75, 0.2) *
-		(1 - smoothstep(along - wander, 0.8, 1.75));
+		Math.max(
+			smoothstep(along + wander, -0.75, 0.2) * (1 - smoothstep(along - wander, 0.8, 1.75)),
+			// All bearings meet at the bay's middle, so there the sand fades by distance, out to the open sea.
+			1 - smoothstep(fromBay * (1 + wander), 0, MIDDLE_REACH),
+		);
 	// The sand runs on under the water in front of the beach, so a bather wades in.
 	const shallows =
 		onSand(x, z) * smoothstep(fromBay, BAY.radius - WADE_FADE, BAY.radius - WADE_FULL);
@@ -637,6 +645,17 @@ const RIM_TORN = 1.6;
  */
 const PLAIN_REACH = 150;
 
+/**
+ * How deep the bay's sand lies at a distance from the shore, in meters. The bed starts almost flat and
+ * steepens slowly to an even slope. A bed that dropped faster would hide its far side from an eye
+ * near the water, and the water's color would jump along that edge.
+ */
+function shoalDepth(off: number): number {
+	const past = Math.max(0, off - SHOAL_FROM);
+	const eased = Math.min(past, SHOAL_EASE);
+	return off * 0.035 + ((eased * eased) / (2 * SHOAL_EASE) + past - eased) * SHOAL_FALL;
+}
+
 /** The land's form at a point, in meters: its hills, coast and flats, before the shelves are cut. */
 export function formHeight(x: number, z: number): number {
 	const d = inland(x, z);
@@ -659,7 +678,8 @@ export function formHeight(x: number, z: number): number {
 			smoothstep(off, 4, 20) * (1 - smoothstep(off, 60, 130)) * (1 - smoothstep(bay, 0, 0.3));
 		const rock =
 			patches === 0 ? shelf : shelf + 7 * noise.fbm2(x * 0.05 + 21, z * 0.05 + 4, 3) * patches;
-		const shoal = off * 0.035 + Math.max(0, off - 70) * SHOAL_FALL;
+		const shoal =
+			bay === 0 ? 0 : shoalDepth(off * (1 + 0.3 * noise.fbm2(x * 0.013 + 9, z * 0.013, 2)));
 		const depth = rock + (shoal - rock) * bay;
 		const harbour = harbourShare(x, z);
 		// The harbour's floor runs out through its mouth and sinks slowly into the deep.
