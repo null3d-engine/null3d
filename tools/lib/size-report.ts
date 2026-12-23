@@ -269,7 +269,7 @@ export interface EnginePart {
  * `drawing` names the part that holds the thread's frame loops. Each GPU path's renderers load once
  * the thread knows its path, with the code that both paths share beside them. The thread loads the
  * WebGL call timing, the texture generators of both paths, the reader of the GPU-culled draws'
- * counts and the joiner of custom effects on first use.
+ * counts and the joiners of custom effects and of soft sun shadows on first use.
  */
 function drawingParts(prefix: string, drawing: string): EnginePart[] {
 	const webgpu = `${prefix}-webgpu.js`;
@@ -298,6 +298,9 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 			loadedBy: drawing,
 		},
 		{ name: `${prefix}-effect-joiner.js`, module: 'gpu/effect-joiner.ts', loadedBy: shared },
+		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
+		// loads with the first light that casts shadows and has an angular size.
+		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
 	];
 }
 
