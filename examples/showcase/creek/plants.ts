@@ -104,7 +104,7 @@ const MAPLE_TINTS: Record<Exclude<MapleColor, 'bare'>, readonly [number, number,
  * of one, in meters, and how deep it sinks, as a share of its reach. A mound's widest part lies under
  * the ground, so its sides run into the soil with no rim.
  */
-const MOUND = { olive: [0.088, 0.084, 0.022], shapes: 3, reach: 0.78, sink: 0.13 } as const;
+const MOUND = { olive: [0.105, 0.1, 0.03], shapes: 3, reach: 0.78, sink: 0.13 } as const;
 
 /** Stands the moss mounds: uneven humps in the scanned moss, each with a shade, a turn and a height. */
 function moundsOfMoss(

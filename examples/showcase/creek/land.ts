@@ -611,10 +611,10 @@ export function cameraFloor(x: number, z: number): number {
 }
 
 /** Linear colors of the ground: autumn-olive moss, its darker and browner patches, soil and rock. */
-const MOSS = [0.1, 0.09, 0.024];
-const MOSS_DARK = [0.06, 0.063, 0.009];
+const MOSS = [0.13, 0.115, 0.034];
+const MOSS_DARK = [0.085, 0.086, 0.022];
 /** The green of the moss mats that fill the hollows between the rock shelves. */
-const MOSS_GREEN = [0.034, 0.05, 0.013];
+const MOSS_GREEN = [0.062, 0.08, 0.024];
 const MOSS_BROWN = [0.12, 0.085, 0.022];
 /** The light, yellow-green moss in the sunnier patches. */
 const MOSS_LIGHT = [0.285, 0.21, 0.04];
@@ -854,7 +854,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The moss's green is held back, so it keeps the garden's olive.
     let green = moss.rgb / MOSS_MEAN;
     var muted = mix(vec3f(dot(green, vec3f(0.3, 0.6, 0.1))), green, 0.35);
-    muted *= mix(vec3f(0.8, 1.08, 0.95), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+    muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
     // The hollows between the cushions of moss lie in shade.
     muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, moss.a));
     // Moss that thins out toward the soil or stands on rock keeps its own color, not the rock's.
@@ -867,7 +867,7 @@ fn surface(input: SurfaceInput) -> Surface {
         + weights.w * laid * mix(vec3f(1.0), gravel.rgb / GRAVEL_MEAN, 0.7);
     s.baseColor *= 0.8 + 0.4 * value3(p * 0.45);
 
-    let d = weights.x * vec4f((mossDetail.xy - 0.5) * 1.6 + 0.5, mossDetail.zw) + weights.y * vec4f(soilDetail.yx, soilDetail.zw)
+    let d = weights.x * vec4f((mossDetail.xy - 0.5) * 1.6 + 0.5, mossDetail.z, 0.5 + 0.5 * mossDetail.w) + weights.y * vec4f(soilDetail.yx, soilDetail.zw)
         + weights.z * rockDetail + weights.w * gravelDetail;
     let t = d.xy * 2.0 - 1.0;
     let ridge = 0.02 * seen * raked * slope;

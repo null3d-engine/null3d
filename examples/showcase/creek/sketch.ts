@@ -564,7 +564,7 @@ export default defineSketch(async (ctx) => {
 			)
 		: [];
 	const flora = await createFlora(ctx);
-	// The bare garden has no crowns yet, so no leaves fall; the mist and the motes still drift.
+	// The bare garden has no crowns yet, so no leaves fall; the mist still drifts.
 	const air = await createAir(ctx, [], wind.field);
 	// The creek, the falls, the wind and the leaves, which the page's speaker button starts.
 	const sound = createCreekSound(ctx, camera, wind);
@@ -601,6 +601,11 @@ export default defineSketch(async (ctx) => {
 	// The moods' own sky lights, which only dusk, dawn and golden hour turn up.
 	const moodSkies = createMoodSkies(scene);
 	const lanternFire = createLanternFire(ctx, lanternFlames());
+	/** False while the fireflies' switch is off. */
+	let fireflies = true;
+	/** Lights the fireflies that the hour calls for. */
+	const showFireflies = () =>
+		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
 	/** Gives the scene a look: its fireflies, its air and its water's caustics. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
@@ -610,7 +615,7 @@ export default defineSketch(async (ctx) => {
 		clouds.setEvening(moodShare(look, 'Dusk'));
 		lanternFire.setLook(look);
 		plants?.setGlow(leafGlow(look));
-		flora.nightLights(moodShare(look, 'Night') + moodShare(look, 'Dusk'));
+		showFireflies();
 		air.setLook(look);
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
@@ -636,7 +641,7 @@ export default defineSketch(async (ctx) => {
 			// `?fog=off` and `?shafts=off` start without them, for a cost run or a bisect.
 			fog: params.get('fog') !== 'off',
 			shafts: SHAFTS !== 'off',
-			fireflies: false,
+			fireflies: true,
 			shadows: tierCastShadows,
 			ao: true,
 			environment: true,
@@ -649,7 +654,8 @@ export default defineSketch(async (ctx) => {
 		apply(id, on) {
 			switch (id) {
 				case 'fireflies':
-					air.setFireflies(on);
+					fireflies = on;
+					showFireflies();
 					break;
 				case 'fog':
 					// The mist over the water is haze too, so the fog switch hides it with the fog. The

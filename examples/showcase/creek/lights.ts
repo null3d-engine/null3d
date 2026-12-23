@@ -26,9 +26,9 @@ export const SPRAY = {
  * hour's are a cool grey that leaves the land some green under the warm sun and sky.
  */
 export const MOOD_SKIES = {
-	Dusk: { sky: [0.5, 0.56, 1], ground: [0.42, 0.34, 0.46], gain: 0.34 },
+	Dusk: { sky: [0.5, 0.56, 1], ground: [0.42, 0.34, 0.46], gain: 0.52 },
 	Dawn: { sky: [0.6, 0.85, 0.88], ground: [0.24, 0.3, 0.26], gain: 0.55 },
-	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 0.75 },
+	Golden: { sky: [0.62, 0.8, 1], ground: [0.4, 0.3, 0.2], gain: 1.1 },
 } as const;
 
 /**

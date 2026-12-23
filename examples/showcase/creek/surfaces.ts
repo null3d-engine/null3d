@@ -40,7 +40,7 @@ const ROCK: i32 = 2;
 /// Each scan's mean linear color, which turns the scan into a share about one.
 const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
-const OLIVE: vec3f = vec3f(0.046, 0.046, 0.016);
+const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -110,12 +110,12 @@ fn surface(input: SurfaceInput) -> Surface {
         let ratio = c.rgb / MOSS_MEAN;
         var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
         // Old growth lies in darker, browner patches through the fresh.
-        muted *= mix(vec3f(0.8, 1.08, 0.95), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+        muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
         // The hollows between the cushions of moss lie in shade.
         muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
         color = mix(color, mix(OLIVE, tone, max(painted, material.moss)) * muted, w);
         roughness = mix(roughness, 0.92, w);
-        occlusion = mix(occlusion, d.w, w);
+        occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
         bump = mix(bump, along * 1.7, w);
     }
