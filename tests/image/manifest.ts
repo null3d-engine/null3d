@@ -3256,6 +3256,30 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-sketch.ts',
 		hold: 1,
 	},
+	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
+	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
+	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the
+	// slopes, and a dark, smooth band at the water line.
+	{
+		name: 'terrain-maps',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts',
+		hold: 1,
+	},
+	// The same ground from higher up at the Low preset, whose reads are fewer: slopes that show several
+	// layers and sides at once keep soft joins, with no edge where a small layer or side drops out.
+	{
+		name: 'terrain-maps-low',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?view=high',
+		switches: ['preset=low'],
+		hold: 1,
+	},
+	// Layers packed from texels that the page gives: rows of studs whose normals and occlusion the
+	// add-on makes from their height, beside two layers that it makes in code.
+	{
+		name: 'terrain-maps-own',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
+		hold: 1,
+	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
 	// picture carries those folds as bands of light and shade across each coarse block, on the

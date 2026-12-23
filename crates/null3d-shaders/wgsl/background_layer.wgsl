@@ -52,11 +52,18 @@ fn fs(in: LayerOut) -> @location(0) vec4f {
     if coverage <= 0.0 {
         discard;
     }
-    // The layer lies at the far plane as the sky does, so its own light dims by the share of the
-    // background's light that the fog leaves.
-    let left = null3d::fog::background_clear(frame.fog, in.direction, frame.camera_range.y);
+    // The layer lies at the far plane as the sky does, so its color takes the fog that the sky
+    // behind it takes, and a layer that the fog hides shows the fog's color.
+    let color = null3d::fog::fogged_background(
+        frame.fog,
+        drawn.color * (layer.view.w * frame.output.exposure),
+        in.direction,
+        frame.camera_range.y,
+        frame.sun_direction.xyz,
+        frame.sun_color.xyz,
+    );
     let finished = null3d::tonemap::finish(
-        drawn.color * (layer.view.w * frame.output.exposure * left),
+        color,
         in.clip.xy,
         frame.occlusion.y,
         frame.output,
