@@ -30,11 +30,11 @@ const WALL_FOOT = 0.7;
 /** How far the sheets lie over the ground, and how far one may lie over the next, in meters. */
 const LIFT = 0.012;
 const LIFT_SPREAD = 0.014;
-/** The dirt's tones as linear colors: damp soil, dry earth and gray grit. */
+/** The dirt's tones as linear colors: damp soil, dry earth and pale grit. */
 const TONES = [
-	[0.17, 0.13, 0.085],
-	[0.22, 0.17, 0.11],
-	[0.2, 0.178, 0.14],
+	[0.27, 0.205, 0.13],
+	[0.32, 0.25, 0.16],
+	[0.34, 0.285, 0.2],
 ] as const;
 /** The sides of a patch, and its rings between the middle and the rim. */
 const SIDES = 14;

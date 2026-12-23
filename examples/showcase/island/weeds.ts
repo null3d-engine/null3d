@@ -166,6 +166,8 @@ export function wallFoot(
 interface OpenGround {
 	readonly height: (x: number, z: number) => number;
 	readonly free: (x: number, z: number) => boolean;
+	/** Whether a place lies close to a wall, where the wind leaves leaves and stones fall. */
+	readonly lee?: (x: number, z: number) => boolean;
 }
 
 /** Whether a place lies inside one of the houses' walls, or nearer to them than `margin` meters. */
@@ -206,28 +208,37 @@ export function insideHouses(
 
 /** The distance between two places on a bank, in meters. */
 const BANK_STEP = 0.85;
+/** The shares of a bank's places near a wall that take fallen leaves and a stone of the wall. */
+const LEE_LEAVES = 0.5;
+const LEE_STONES = 0.22;
 /** The shares of a bank's places that take a stone and a shrub where they gather most. */
-const BANK_STONES = 0.24;
+const BANK_STONES = 0.3;
 const BANK_SHRUBS = 0.028;
 /** The share of a bank's places that take dry flowers where they gather most. */
 const BANK_FLOWERS = 0.3;
+/** The least share of a drift that stones and flowers keep anywhere, so no bank lies empty. */
+const BANK_LEAST = 0.3;
+/** The share of a footpath's fringe that takes a tuft: grass stands thick where feet stop. */
+const FRINGE_TUFTS = 0.95;
 /** The tufts and fallen leaves around a shrub's foot. */
 const SHRUB_FOOT = 7;
 
 const STONE_TINTS = [
-	[0.55, 0.5, 0.41],
-	[0.62, 0.58, 0.49],
-	[0.46, 0.4, 0.31],
+	[0.66, 0.65, 0.62],
+	[0.8, 0.77, 0.72],
+	[0.52, 0.48, 0.42],
 ] as const;
 
 /**
  * The growth of the town's banks, inside a circle: dry grass in clumps, stones that gather in
- * drifts, and a few low shrubs. A footpath, which `worn` tells from 0 to 1, keeps only its grit.
+ * drifts, dry flowers, leaves under the walls and a few low shrubs. A footpath, which `worn` tells
+ * from 0 to 1, keeps only its grit. `step` is the distance between two places in meters.
  */
 export function bankGrowth(
 	{ x: cx, z: cz, radius }: { x: number; z: number; radius: number },
-	{ height, free }: OpenGround,
+	{ height, free, lee }: OpenGround,
 	worn: (x: number, z: number) => number,
+	step = BANK_STEP,
 ): {
 	tufts: FloorSpot[];
 	grit: FloorSpot[];
@@ -237,6 +248,8 @@ export function bankGrowth(
 	shrubs: YardPlant[];
 } {
 	const next = random(1201);
+	/** Finer places hold as many shrubs on the same ground. */
+	const shrubby = (step / BANK_STEP) ** 2;
 	const noise = new Noise(1203);
 	const tufts: FloorSpot[] = [];
 	const grit: FloorSpot[] = [];
@@ -260,23 +273,33 @@ export function bankGrowth(
 			leaves.push({ ...spot, scale: 0.6, tint: pick(LEAF_TINTS, placeShare(px, pz, 94)) });
 		}
 	};
-	const count = Math.ceil(radius / BANK_STEP);
+	const count = Math.ceil(radius / step);
 	for (let i = -count; i <= count; i++)
 		for (let j = -count; j <= count; j++) {
-			const x = cx + (i + next() - 0.5) * BANK_STEP;
-			const z = cz + (j + next() - 0.5) * BANK_STEP;
+			const x = cx + (i + next() - 0.5) * step;
+			const z = cz + (j + next() - 0.5) * step;
 			const [grows, lies, size, tone] = [next(), next(), next(), next()];
 			if (Math.hypot(x - cx, z - cz) > radius || !free(x, z)) continue;
 			const bare = worn(x, z);
 			const clump = Math.min(1, Math.max(0, 0.5 + 1.7 * noise.fbm2(x * 0.32, z * 0.32, 3)));
 			const drift = Math.min(1, Math.max(0, 0.4 + 2 * noise.fbm2(x * 0.17 + 80, z * 0.17, 2)));
+			const some = BANK_LEAST + (1 - BANK_LEAST) * drift * drift;
+			const sheltered = lee?.(x, z) === true;
 			const y = height(x, z);
 			const turn = tone * 97;
-			if (grows < BANK_SHRUBS * clump && bare === 0) {
+			if (grows < BANK_SHRUBS * shrubby * clump && bare === 0) {
 				const scale = 0.35 + size * 0.5;
 				shrubs.push({ x, y: y - 0.12, z, scale });
+				// Smaller plants crowd the first, so the group has no round outline.
+				for (const side of [0, 1, 2]) {
+					const way = turn + side * 2.3;
+					const [px, pz] = [x + Math.cos(way) * scale * 0.8, z + Math.sin(way) * scale * 0.8];
+					if (!free(px, pz) || worn(px, pz) > 0 || Math.hypot(px - cx, pz - cz) > radius) continue;
+					const least = 0.4 + 0.3 * placeShare(px, pz, 95);
+					shrubs.push({ x: px, y: height(px, pz) - 0.1, z: pz, scale: scale * least });
+				}
 				skirt(x, z, scale);
-			} else if (grows > 1 - BANK_FLOWERS * drift * drift * (1 - bare))
+			} else if (grows > 1 - BANK_FLOWERS * some * (1 - bare))
 				flowers.push({
 					x,
 					y: y - 0.01,
@@ -285,7 +308,7 @@ export function bankGrowth(
 					scale: 0.7 + size * 0.6,
 					tint: pick(FLOWER_TINTS, (tone * 7) % 1),
 				});
-			else if (grows < (0.18 + 0.82 * clump) * (1 - bare))
+			else if (grows < Math.max(0.34 + 0.66 * clump, bare > 0 ? FRINGE_TUFTS : 0) * (1 - bare))
 				tufts.push({
 					x,
 					y: y - 0.015,
@@ -294,14 +317,23 @@ export function bankGrowth(
 					scale: 0.75 + clump * 0.75 + size * 0.5,
 					tint: pick(TUFT_TINTS, tone),
 				});
-			if (lies < BANK_STONES * drift * (1 - 0.7 * bare))
+			if (sheltered && placeShare(x, z, 96) < LEE_LEAVES)
+				leaves.push({
+					x,
+					y: y - 0.006,
+					z,
+					turn,
+					scale: 0.6 + size * 0.5,
+					tint: pick(LEAF_TINTS, tone),
+				});
+			if (lies < (sheltered ? LEE_STONES : BANK_STONES * some) * (1 - 0.7 * bare))
 				stones.push({
 					x: x + 0.3,
 					// Most of the stones are small, and a few are as large as a bucket. Each lies half in the soil.
-					y: y - 0.02 - 0.08 * size ** 4,
+					y: y - 0.02 - 0.08 * size ** 3,
 					z,
 					turn,
-					scale: 0.035 + 0.24 * size ** 4,
+					scale: 0.04 + 0.2 * size ** 3,
 					tint: pick(STONE_TINTS, tone),
 				});
 			else if (lies > 1 - 0.12 - 0.6 * bare)
@@ -459,5 +491,55 @@ export function gritPatch(): Build {
 		const top = [x + size * 0.25 * Math.cos(turn), size * 0.85, z + size * 0.25 * Math.sin(turn)];
 		for (let q = 0; q < 4; q++) triangle(b, corner(q + 1), corner(q), top, color);
 	}
+	return b;
+}
+
+/** The flat faces of a loose stone, and the points of its skin around it and from foot to top. */
+const STONE_FACES = 11;
+const STONE_AROUND = 14;
+const STONE_UP = 9;
+
+/**
+ * A loose limestone, about two meters across before its scale: broken faces that meet in worn edges,
+ * with soil on its foot and specks of lichen. Its skin shares its vertices, so the edges stay soft.
+ */
+export function fieldStone(): Build {
+	const b = build();
+	const next = random(5231);
+	const noise = new Noise(77);
+	const faces = Array.from({ length: STONE_FACES }, (_, k) => {
+		const y = 1 - (2 * (k + 0.5)) / STONE_FACES;
+		const turn = k * 2.4 + next() * 0.8;
+		const flat = Math.sqrt(1 - y * y);
+		return [Math.cos(turn) * flat, y, Math.sin(turn) * flat, 0.62 + next() * 0.3] as const;
+	});
+	for (let row = 0; row <= STONE_UP; row++)
+		for (let k = 0; k <= STONE_AROUND; k++) {
+			const down = (row / STONE_UP) * Math.PI;
+			const turn = ((k % STONE_AROUND) / STONE_AROUND) * Math.PI * 2;
+			const [x, y, z] = [
+				Math.sin(down) * Math.cos(turn),
+				-Math.cos(down),
+				Math.sin(down) * Math.sin(turn),
+			];
+			// The nearest faces cut the skin, and a soft least of them rounds the edges between them.
+			let near = 0;
+			for (const [fx, fy, fz, far] of faces)
+				near += Math.max(0, (x * fx + y * fy + z * fz) / far) ** 14;
+			const out = near ** (-1 / 14) * (1 + 0.05 * noise.value2(x * 3 + 9, z * 3 + y * 5));
+			b.positions.push(x * out * 1.1, y * out * 0.8, z * out * 0.9);
+			const soil = Math.min(1, Math.max(0, 0.5 - y * 1.6));
+			const speck = noise.value2(x * 6 + y * 4 + 31, z * 6 - y * 3);
+			const tone = 0.42 * (0.9 + 0.22 * speck) * (1 - 0.45 * soil);
+			b.colors.push(tone, tone * (0.92 - 0.1 * soil), tone * (0.8 - 0.22 * soil));
+			b.uvs.push(0, 0);
+		}
+	const across = STONE_AROUND + 1;
+	for (let row = 0; row < STONE_UP; row++)
+		for (let k = 0; k < STONE_AROUND; k++) {
+			const at = row * across + k;
+			const up = at + across;
+			b.indices.push(at, up, at + 1, at + 1, up, up + 1);
+		}
 	return b;
 }

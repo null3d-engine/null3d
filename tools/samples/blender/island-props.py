@@ -418,6 +418,12 @@ def yacht_hull(model, detail):
         cb = Vector((0, sheer_b + 0.05, z_b))
         deck.face([a0, b0, cb, ca], DECK, 1.0, normal=(0, 1, 0))
         deck.face([ca, cb, b1, a1], DECK, 1.0, normal=(0, 1, 0))
+        # A teak rail caps the seam between the deck and the hull, so no level shows a gap there.
+        for (p, q, s) in ((a0, b0, -1), (a1, b1, 1)):
+            out, up, down = Vector((s * 0.025, 0, 0)), Vector((0, 0.035, 0)), Vector((0, -0.08, 0))
+            inner = Vector((-s * 0.05, 0, 0))
+            deck.face([p + out + down, q + out + down, q + out + up, p + out + up], DECK, 1.0, normal=(s, 0, 0))
+            deck.face([p + out + up, q + out + up, q + inner + up, p + inner + up], DECK, 1.0, normal=(0, 1, 0))
     # The coachroof: a box on the deck with raked sides and a raked windscreen. Its foot lies just
     # under the deck, so no slit shows along the join.
     base = [Vector((-1.02, 0.98, -2.95)), Vector((1.02, 0.98, -2.95)),

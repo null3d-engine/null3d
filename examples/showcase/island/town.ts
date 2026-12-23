@@ -36,6 +36,7 @@ import {
 	formHeight,
 	GOLF,
 	HARBOUR,
+	harbourShare,
 	hypot,
 	inland,
 	QUAY_FROM,
@@ -124,6 +125,7 @@ import {
 	replaceWithForms,
 	standsOf,
 } from './props';
+import { dressQuayside, quayCafes, quayGear, quaysideMesh } from './quayside';
 import { CLIMB, LANE, MAIN, PARKS, type Road, type RoadPoint, SIDE_LANE, STREET } from './routes';
 import {
 	boatHull,
@@ -780,9 +782,9 @@ function footpathMesh(): Build {
 			for (const t of PATH_ACROSS) {
 				const [px, pz] = [x - ((cz - az) / long) * t * half, z + ((cx - ax) / long) * t * half];
 				const edge = 1 - Math.abs(t);
-				b.positions.push(px, groundHeight(px, pz) + PATH_LIFT * (0.35 + edge), pz);
+				b.positions.push(px, drawnGround(px, pz) + PATH_LIFT * (0.35 + edge), pz);
 				const tone = 0.92 + 0.16 * noise.value2(px * 1.3 + 7, pz * 1.3) + 0.08 * edge;
-				b.colors.push(0.235 * tone, 0.19 * tone, 0.135 * tone);
+				b.colors.push(0.58 * tone, 0.48 * tone, 0.35 * tone);
 				b.uvs.push(edge * half * (0.4 + 0.6 * ends), 0);
 			}
 			if (k + 1 === line.length) return;
@@ -823,6 +825,7 @@ function townDirt(): Build {
 			height: drawnGround,
 			free: (x, z) =>
 				roadEdge(x, z) > 0.15 &&
+				harbourShare(x, z) < 0.05 &&
 				!walled(x, z) &&
 				!underChurch(x, z) &&
 				(Math.abs(x - floor.x) > floor.halfX || Math.abs(z - floor.z) > floor.halfZ),
@@ -2653,7 +2656,7 @@ export function parasolClubs(): ParasolSpot[] {
 
 /** The steps between the walks down to the water, in radians, and how near a parasol one must start. */
 const WALK_TURN = 0.11;
-const WALK_FROM = 7;
+const WALK_FROM = 24;
 
 /** The lines that people tread on the sand: past the front row of parasols, and down to the water. */
 function beachWalks(spots: readonly ParasolSpot[]): [number, number][][] {
@@ -4030,8 +4033,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			receiveShadows: true,
 			castShadows: false,
 		}),
-		'asphalt',
-		{ crumble: 0.8, dust: 0, hue: 0.1, drift: 0.7, relief: 0.6, tile: 2 },
+		'soil',
+		{ crumble: 0.8, loose: 0.3, dust: 0, hue: 0.15, drift: 0.7, relief: 0.8, tile: 1.6 },
 	);
 	surfaces.later(
 		scene.createMesh({
@@ -4041,7 +4044,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			castShadows: false,
 		}),
 		'soil',
-		{ crumble: 0.75, dust: 0, hue: 0.12, drift: 0.8, relief: 1.2, tile: 1.6 },
+		{ crumble: 0.75, loose: 0.45, dust: 0, hue: 0.12, drift: 0.8, relief: 1.2, tile: 1.6 },
 	);
 	for (const [mesh, name, look] of [
 		[roads.kerbs, 'flags', { ...onGround, drift: 0.4, hue: 0.7 }],
@@ -4067,6 +4070,22 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 		'rubble',
 		WALL_STONE,
 	);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(quaysideMesh())),
+			material: plainRoad,
+			receiveShadows: true,
+			castShadows: true,
+		}),
+		'limestone',
+		{ courses: 0.62, hue: 0.5, drift: 0.7 },
+	);
+	scene.createMesh({
+		mesh: geometry.fromArrays(finish(quayGear(underQuayLamp))),
+		material: materials.standard({ vertexColors: true, roughness: 0.9 }),
+		receiveShadows: true,
+		castShadows: true,
+	});
 	const houses = createHouses(ctx, surfaces);
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
@@ -4189,6 +4208,13 @@ const CHURCH_DOOR = { x: 0.07, y: 1.2, z: 12.14, size: 1.5 } as const;
 /** The street lamp model's size, which brings its lantern to the height of the night's lamp heads. */
 const LAMP_SIZE = 1.15;
 
+/** Whether a street lamp stands within `reach` meters of a place on the harbour's walk. */
+const underQuayLamp = (x: number, z: number, reach: number): boolean => {
+	quayLamps ??= streetLampPlaces();
+	return quayLamps.some((lamp) => hypot(lamp.x - x, lamp.z - z) < reach);
+};
+let quayLamps: ReturnType<typeof streetLampPlaces> | undefined;
+
 /** The cafes' sets on the square, each at its place on the paving. */
 export function squareCafes(): CafeSet[] {
 	const { covered, open, awnings } = squarePropPlaces();
@@ -4212,7 +4238,8 @@ export function objectPlaces(): ObjectPlaces {
 	const places: ObjectPlaces = {};
 	const square = squarePropPlaces();
 	const paved = ([x, z]: readonly [number, number]) => ({ x, y: squarePavingHeight(x, z), z });
-	addCafes(places, squareCafes());
+	addCafes(places, [...squareCafes(), ...quayCafes(underQuayLamp)]);
+	dressQuayside(places, underQuayLamp);
 	for (const spot of square.pots) potGroup(places, paved(spot));
 	places.lamp = streetLampPlaces().map((lamp) => ({ ...lamp, size: LAMP_SIZE }));
 	places['church-door'] = [
@@ -4368,7 +4395,7 @@ async function settleLandmarks(
 		const marble = scans
 			? townSurface(ctx, scans, 'plaster', { relief: 0.12, roughness: 0.5, drift: 0.7 })
 			: ctx.materials.standard({ vertexColors: true, roughness: 0.4 });
-		standCafes(ctx, squareCafes(), marble);
+		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
 	}
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.

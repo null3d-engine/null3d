@@ -37,11 +37,11 @@ export function trackMesh(
 				for (let i = 0; i + 1 < ACROSS.length; i++)
 					b.indices.push(
 						before + i,
-						first + i,
-						before + i + 1,
 						before + i + 1,
 						first + i,
+						before + i + 1,
 						first + i + 1,
+						first + i,
 					);
 			before = first;
 		});
@@ -73,9 +73,19 @@ const HALF: f32 = 0.9;
 const LANE: f32 = 0.3;
 const STEP: f32 = 0.66;
 
-/// How deep the sand is pressed at a place, from 0 to 1, by the prints of the nearest steps.
-fn pressed(p: vec2f) -> f32 {
-    var deep = 0.0;
+/// How far apart two places lie that tell the slope of the sand, in meters.
+const NEAR: f32 = 0.006;
+/// How deep a foot sinks, in meters.
+const SINK: f32 = 0.022;
+
+/// A soft disk about middle, stretched to size: 0 at its middle and 1 at its edge.
+fn oval(p: vec2f, middle: vec2f, size: vec2f) -> f32 {
+    return length((p - middle) / size);
+}
+
+/// The sand's height at a place, from -1 in the bottom of a print to a low rim around it.
+fn trodden(p: vec2f) -> f32 {
+    var height = 0.0;
     let cell = floor(p / vec2f(LANE, STEP));
     for (var i = -1; i <= 1; i++) {
         for (var j = -1; j <= 1; j++) {
@@ -84,34 +94,57 @@ fn pressed(p: vec2f) -> f32 {
             // Some steps are blown over, and fewer people walk at the line's sides.
             let middle = (c.x + 0.5) * LANE;
             if (own.x < 0.25 + 0.75 * abs(middle) / HALF) { continue; }
-            let side = select(-1.0, 1.0, fract(c.y * 0.5) > 0.25) * 0.05;
-            let foot = vec2f(middle + side + (own.y - 0.5) * 0.12, (c.y + 0.3 + 0.4 * own.y) * STEP);
-            var off = p - foot;
-            off.x += off.y * (own.x - 0.6) * 0.5;
-            // A sole is long and narrow, with a deeper heel and ball.
-            let sole = 1.0 - smoothstep(0.75, 1.1, length(off / vec2f(0.052, 0.135)));
-            deep = max(deep, sole * (0.55 + 0.45 * smoothstep(0.02, 0.09, abs(off.y))));
+            let side = select(-1.0, 1.0, fract(c.y * 0.5) > 0.25);
+            let foot = vec2f(middle + side * 0.05 + (own.y - 0.5) * 0.12, (c.y + 0.3 + 0.4 * own.y) * STEP);
+            // Each foot turns a little outward, and a lane is walked one way.
+            let way = select(-1.0, 1.0, random2(vec2f(c.x, 7.5)) > 0.5);
+            var off = (p - foot) * way;
+            off.x -= off.y * (side * way * 0.16 + (own.x - 0.6) * 0.3);
+            // The ball of the foot, the waist and the heel, which sinks deepest.
+            let ball = oval(off, vec2f(0.004 * side, 0.058), vec2f(0.05, 0.078));
+            let waist = oval(off, vec2f(0.008 * side, -0.02), vec2f(0.03, 0.07));
+            let heel = oval(off, vec2f(0.0, -0.086), vec2f(0.036, 0.046));
+            let edge = min(min(ball, waist), heel);
+            let hole = 1.0 - smoothstep(0.62, 1.05, edge);
+            let deep = hole * (0.75 + 0.25 * (1.0 - smoothstep(0.3, 1.0, heel)));
+            // The sand that the foot pushed out lies around the print.
+            let rim = smoothstep(0.85, 1.15, edge) * (1.0 - smoothstep(1.15, 1.75, edge));
+            height = min(height, -deep) + 0.32 * rim * step(-0.01, height);
         }
     }
-    return deep;
+    return height + 0.1 * (value2(p * 55.0) - 0.5) * smoothstep(0.02, 0.3, abs(height));
 }
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.uv;
-    let deep = pressed(p);
-    // The sand between the prints is churned a little, less toward the line's sides.
-    let churn = (1.0 - smoothstep(0.35, 0.95, abs(p.x) / HALF)) * smoothstep(0.35, 0.75, value2(p * 9.0));
-    s.alpha = clamp(0.62 * deep + 0.18 * churn, 0.0, 0.7);
+    // The world's directions across and along the line, from how both change over the screen.
+    let world1 = dpdx(input.worldPosition);
+    let world2 = dpdy(input.worldPosition);
+    let line1 = dpdx(p);
+    let line2 = dpdy(p);
+    let turn = line1.x * line2.y - line2.x * line1.y;
+    let flip = select(-1.0, 1.0, turn > 0.0);
+    let across = normalize((world1 * line2.y - world2 * line1.y) * flip + vec3f(1e-9, 0.0, 0.0));
+    let along = normalize((world2 * line1.x - world1 * line2.x) * flip + vec3f(0.0, 0.0, 1e-9));
+    let here = trodden(p);
+    let slope = vec2f(trodden(p + vec2f(NEAR, 0.0)), trodden(p + vec2f(0.0, NEAR))) - here;
+    // A print smaller than a pixel keeps its shade and gives up its slopes, so it does not glitter.
+    let far = 1.0 - smoothstep(0.02, 0.08, max(length(line1), length(line2)));
+    s.normal = normalize(input.normal - (across * slope.x + along * slope.y) * (SINK / NEAR) * far);
+    let hole = clamp(-here, 0.0, 1.0);
+    s.baseColor *= 1.0 - 0.3 * hole;
+    s.occlusion = 1.0 - 0.45 * hole;
+    s.alpha = clamp(0.9 * smoothstep(0.02, 0.22, abs(here)), 0.0, 0.9);
     return s;
 }
 `;
 
-/** The sand's shade inside the prints, over a sheet that is clear elsewhere. */
+/** The pressed sand of the prints and their rims, over a sheet that is clear elsewhere. */
 export function footprints({ materials }: Pick<SketchContext, 'materials'>): Material {
 	return materials.shader({
 		wgsl: FOOTPRINTS,
-		color: '#6d5337',
+		color: '#cfae80',
 		roughness: 1,
 		alphaMode: 'blend',
 		// The ground's far blocks lie a little higher than its near ones, so the sheet draws in front.
