@@ -219,9 +219,10 @@ post.set({ motionBlur: { shutter: 0.5, maxBlur: 0.05 } });
 <summary>Technical details: how motion blur draws</summary>
 
 1. The setup step finds each pixel's streak. It takes the camera's part from the depth and the last view, and adds the object's part from the [motion target](render-graph.md#motion-vectors). It scales the sum to the time that the shutter is open, and caps its length.
-2. Two steps reduce the streaks to tiles as wide as a streak can reach. Each tile keeps its longest streak.
-3. A step spreads each tile's streak to its neighbors, so a tile next to a fast object knows that the object can reach into it.
-4. The gather reads the color in pairs of samples at the render size. Half of them lie along the tile's longest streak, and half along the pixel's own. A sample behind the pixel counts as far as the pixel's own streak reaches. A sample in front of it counts as far as the sample's streak reaches.
+2. Two steps reduce the streaks to tiles as wide as a streak can reach. Each tile keeps two streaks: its longest, and the one that reaches farthest across it.
+3. A step joins each tile's streaks with those of its neighbors, so a tile next to a fast object knows that the object can reach into it.
+4. The gather reads the color in pairs of samples at the render size. Half of them lie along the tile's longest streak. The other half lie along the pixel's own, or along the tile's second streak where the pixel's own adds nothing new. A sample behind the pixel counts as far as the pixel's own streak reaches. A sample in front of it counts as far as the sample's streak reaches.
+5. Each sample counts for the share of the shutter's time that its surface covers the pixel, and only along its own direction. So two objects that cross each keep their own streak.
 
 </details>
 
@@ -231,6 +232,8 @@ post.set({ motionBlur: { shutter: 0.5, maxBlur: 0.05 } });
 - It runs after depth of field and before bloom, on linear HDR color. A bright light therefore draws a bright streak, and bloom glows from the streak.
 - It works with MSAA, with FXAA and with [temporal anti-aliasing](#temporal-anti-aliasing), whose resolve runs before it on the sharp picture.
 - An object that the sketch moves in fixed steps, with no movement in some frames, gets a streak in some frames only. Move it in every frame, or interpolate between the steps.
+- The picture holds no color for what a moving object hides. Inside the object's soft edge, the blur fills in with the background from beside the object. Over a busy background and at a long shutter, the old outline can show faintly.
+- Where three or more things cross in one small area, the blur follows two of their directions.
 - Volumetric fog, particles and other blended surfaces write no motion of their own. They blur with the surface behind them.
 - Custom effects that would fold into the final pass draw in passes of their own while it is on, as while bloom is on.
 
@@ -579,6 +582,7 @@ The devices that the engine was tested on all draw HDR color with WebGL2, and wi
 - [Quality presets](quality-presets.md): `bloomSize`, `aoScale`, `dofSamples`, the depth prepass and the frame-budget governor.
 - [The whole chain](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects): bloom, ambient occlusion, an outline, depth of field, a vignette, sharpening and color grading in one neon alley.
 - [Depth of field](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens): the focus racks across a chess board during a dolly zoom.
+- [Motion blur](https://github.com/null3d-engine/null3d/tree/main/examples/motion-blur): a chair swing turns behind a lamp post that stays sharp.
 - [Automatic exposure](https://github.com/null3d-engine/null3d/tree/main/examples/auto-exposure): a walk from a sunny courtyard into a dark hall.
 - [Screen-space reflections](https://github.com/null3d-engine/null3d/tree/main/examples/wet-street): puddles that mirror the lit windows, the neon signs and a passing taxi.
 - [Screen-space bounce light](https://github.com/null3d-engine/null3d/tree/main/examples/bounce-light): red and green walls that tint a gray floor and back wall.

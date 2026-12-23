@@ -580,6 +580,20 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'motion-blur',
+		group: 'Light, materials and effects',
+		sketch: new URL('./motion-blur/sketch.ts', import.meta.url),
+		title: 'Motion blur',
+		scene: 'Chair swing at a fair',
+		summary:
+			"A chair swing turns at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The choice sets how long the camera's shutter stays open. The blur starts off for a visitor who asks for less motion.",
+		choices: [
+			{ name: 'shutter', label: 'Shutter', options: ['1/60 s', '1/30 s', '1/120 s', 'Off'] },
+		],
+		hold: 3,
+		timeoutSeconds: 60,
+	},
+	{
 		name: 'wet-street',
 		group: 'Light, materials and effects',
 		sketch: new URL('./wet-street/sketch.ts', import.meta.url),

@@ -6,11 +6,11 @@
 //! 1. The setup step writes each pixel's streak at the render size: how far its surface moves across
 //!    the image while the shutter is open. The camera's part comes from the pixel's depth, and the
 //!    surface's own from the motion target (see [`crate::motion`]).
-//! 2. Two steps keep the longest streak of each tile of the image, and a third the longest of each
-//!    tile and its neighbors.
-//! 3. The gather takes pairs of taps along the streaks into a target that bloom and the final pass
-//!    read. Its weights follow the order in depth, so a moving surface spreads over what lies behind
-//!    it, and a still surface in front keeps its edge.
+//! 2. Two steps keep two streaks of each tile of the image: the longest, and the one that reaches
+//!    farthest across it. A third step joins them with those of the tile's neighbors.
+//! 3. The gather takes pairs of taps along the two directions into a target that bloom and the final
+//!    pass read. Its weights follow the order in depth, so a moving surface spreads over what lies
+//!    behind it, and a still surface in front keeps its edge.
 //!
 //! The shutter stays open for a fixed time, a share of 1/60 of a second. A frame that took longer
 //! shows more motion, so the shutter sees a smaller share of it, and a streak has one length at every
@@ -520,7 +520,7 @@ fn block(
         limits: [
             frame.blur.max_blur.max(0.0) * render[1],
             f32::from(u8::from(averaged)),
-            0.0,
+            f32::from(u8::from(step == 2)),
             0.0,
         ],
         depth: crate::dof::depth_terms(&frame.inverse_projection),
@@ -647,6 +647,11 @@ mod tests {
         assert_eq!(at(0).render, [1920.0, 1080.0, 1920.0, 1080.0]);
         assert_eq!(at(0).limits, [54.0, 1.0, 0.0, 0.0]);
         assert_eq!(at(0).shutter[0], 0.5);
+        // The second reduction alone reads blocks that hold two streaks.
+        assert_eq!(
+            [1, 2, 3, 4].map(|step| at(step).limits[2]),
+            [0.0, 1.0, 0.0, 0.0]
+        );
         // The first reduction takes blocks of 8 pixels into 240 by 135 texels, and the second blocks
         // of 4 of those into tiles of 32 pixels.
         assert_eq!(at(1).source, [1920.0, 1080.0, 1920.0, 1080.0]);

@@ -43,9 +43,17 @@ It runs after temporal anti-aliasing, the volumetric fog, custom effects and dep
 Five full-screen steps, in `motion_blur.rs` and `motion_blur.wgsl`:
 
 1. **Setup**, at the render size: each pixel's streak in pixels, from its depth, the last view and the motion target, scaled to the open shutter and capped. It also writes the distance from the camera.
-2. **Two reductions**: the longest streak of each tile. A tile is as wide as a streak can reach.
-3. **Spread**: the longest streak of a tile and its eight neighbors.
-4. **Gather**, at the render size: pairs of samples along the tile's longest streak and the pixel's own.
+2. **Two reductions**: two streaks of each tile, the longest and the one that reaches farthest across it. A tile is as wide as a streak can reach.
+3. **Spread**: the same two of a tile and its eight neighbors.
+4. **Gather**, at the render size: pairs of samples along the tile's longest streak, and along the pixel's own or the tile's second.
+
+The gather differs from the papers in three ways, each for a fault that long streaks show:
+
+- **A sample counts only along its surface's own direction.** The papers' weights take the part of a streak that lies along the sampled line. A ball next to a faster lamp then smears in the lamp's direction. Here a streak more than 20 degrees off the line adds nothing, and the tile's second streak gives such a surface a line of its own.
+- **A sample counts for its share of the shutter's time.** A short streak among long ones meets few samples of the line, so each counts for more, up to three times. Without this, an object's soft edge is too faint outside its outline and too solid inside, and the outline shows.
+- **What stands in front takes its share first.** The surfaces behind share the rest, and the pixel's own color fills what no sample covers. So a still background behind a moving object stays sharp.
+
+The color behind a moving object is not in the picture. Its soft edge fills in with the background beside the object, so an outline can show faintly over a busy background at a long shutter.
 
 - **Cuts.** A frame draws no streaks after a new active camera, or a jump, a turn or a zoom that is much faster than the frame before. An object that crosses a quarter of the image's height in 1/60 of a second drops its own streak. `post.cut()` tells the engine of a smaller jump, and also starts the history of temporal anti-aliasing again.
 - **Pause.** A frame in which no time passes has a closed shutter. A stopped engine keeps its last picture on the screen.
@@ -59,7 +67,14 @@ The GPU cost comes from the `blur` plan of the device tests and `?effect=blur` o
 
 ## Look
 
-The test scene `tests/pages/sketches/motion-blur-sketch.ts` holds a flying ball, a small bright lamp and a turning bar behind a still post. No verdict is recorded here yet.
+The test scene `tests/pages/sketches/motion-blur-sketch.ts` holds a flying ball, a small bright lamp and a turning bar behind a still post. Its pictures at 1600x900, on WebGPU at High and on WebGL2 at Medium, show:
+
+- The post stays sharp beside and in front of the streaks. A scene with nothing in motion draws the same pixels with the blur on and off.
+- A turning, a driving and a following camera streak the scene along their own directions. The ball that the camera follows stays sharp.
+- A camera cut, `post.cut()` and an object that jumps leave no streak.
+- The ball and the lamp streak alike at 30, 60, 120 and 240 frames per second. The turning bar differs a little, because the motion of one frame is a straight line.
+
+Three limits stay visible. A streak over a striped wall keeps a faint outline of the object, because the picture holds nothing of the wall behind it. A shutter four times the default shows grain. A very bright lamp in front of a wall that moves another way keeps a few bright specks at its edge.
 
 ## Consequences
 

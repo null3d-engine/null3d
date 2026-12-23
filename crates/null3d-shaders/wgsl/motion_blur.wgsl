@@ -6,14 +6,16 @@
 //
 // - `setup` writes each pixel's streak at the render size: how far its surface moves across the
 //   image while the shutter is open, in pixels, with its distance from the camera.
-// - `longest` keeps the longest streak of each block of texels. It runs twice, and leaves one
-//   streak for each tile of the image.
-// - `spread` keeps the longest streak of each tile and its eight neighbors, so a tile knows of every
-//   surface whose streak can reach it.
-// - `gather` takes pairs of taps along the tile's longest streak and along the pixel's own. A tap
-//   behind the pixel counts as far as the pixel's own streak reaches, and a tap in front of it as
-//   far as the tap's streak reaches. So a moving surface spreads over what lies behind it, and a
-//   still surface in front keeps its edge.
+// - `longest` keeps two streaks of each block of texels: the longest, and the one that reaches
+//   farthest across it. It runs twice, and leaves two streaks for each tile of the image.
+// - `spread` joins the streaks of each tile with those of its eight neighbors, so a tile knows of
+//   the surfaces whose streaks can reach it.
+// - `gather` takes pairs of taps along two directions: the tile's longest streak, and the pixel's own
+//   or the one that crosses. A tap in front of the pixel covers it as far as the tap's streak
+//   reaches, and a tap behind it shows as far as the pixel's own streak reaches. So a moving surface
+//   spreads over what lies behind it, and a still surface in front keeps its edge. Each tap counts
+//   for the share of the open shutter in which its surface stands at the pixel, and only along the
+//   direction that the surface moves in.
 //
 // Streaks are in pixels of the image, x to the right and y down on both GPU paths. The drawn corner
 // is the image's top left on each. WebGL2 counts a texture's rows from the bottom, so its builds turn
@@ -28,6 +30,9 @@ const LEAST: f32 = 0.5;
 const DEPTH_STEPS: f32 = 20.0;
 /// The largest distance that the streaks' texture holds.
 const FARTHEST: f32 = 60000.0;
+/// The most that one tap stands for, in taps. A short streak among long ones meets few taps, and
+/// past this the few would show as grain.
+const MOST_TAPS: f32 = 3.0;
 const TAU: f32 = 6.283185307179586;
 
 /// A step's settings, which the frame builder writes for each step.
@@ -41,7 +46,7 @@ struct Step {
     /// reduces. z: the pixels on a side of a tile. w: the gather's pairs of taps.
     counts: vec4f,
     /// x: the longest streak in pixels. y: 1 where the motion's texels average several samples.
-    /// zw: unused.
+    /// z: 1 where the step reduces blocks that hold two streaks. w: unused.
     limits: vec4f,
     /// The inverse projection's terms that turn a depth value into a distance: the view-space z is
     /// (x * depth + y) / (z * depth + w).
@@ -90,17 +95,18 @@ fn stored(pixel: vec2i, rows: f32) -> vec2i {
 #endif
 }
 
-/// The nearest depth value of the scene's texel: an edge pixel's color is mostly the object in
-/// front, so it takes that object's streak.
-fn depth_of(texel: vec2i) -> f32 {
+/// The depth values of the scene's texel. x: the nearest. y: the farthest. An edge pixel's color is
+/// mostly the object in front, so it takes that object's streak.
+fn depths_of(texel: vec2i) -> vec2f {
 #ifdef MULTISAMPLED
-    var depth = 0.0;
+    var depths = vec2f(0.0, 1.0);
     for (var sample_index = 0; sample_index < 4; sample_index++) {
-        depth = max(depth, textureLoad(detail, texel, sample_index).x);
+        let depth = textureLoad(detail, texel, sample_index).x;
+        depths = vec2f(max(depths.x, depth), min(depths.y, depth));
     }
-    return depth;
+    return depths;
 #else
-    return textureLoad(detail, texel, 0).x;
+    return textureLoad(detail, texel, 0).xx;
 #endif
 }
 
@@ -115,35 +121,44 @@ fn beside(here: f32, next: f32) -> bool {
     return abs(next - here) * DEPTH_STEPS < here;
 }
 
+/// True for a motion that crosses too much of the image in one frame. Such a surface was put there
+/// and did not move.
+fn jumps(motion: vec2f) -> bool {
+    let render = settings.render;
+    return length(motion * vec2f(render.x / render.y, 1.0)) > settings.shutter.y;
+}
+
 @fragment
 fn setup(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let render = settings.render.xy;
     let texel = vec2i(position.xy);
     let uv = turned(position.xy, settings.render.w) / render;
-    let depth = depth_of(texel);
+    let depths = depths_of(texel);
+    let depth = depths.x;
     let away = distance_of(depth);
     var own = textureLoad(source, texel, 0).xy;
-    if settings.limits.y > 0.0 {
+    var mixed = settings.limits.y > 0.0 && dot(own, own) > 0.0;
+#ifdef MULTISAMPLED
+    mixed = mixed && !beside(away, distance_of(depths.y));
+#endif
+    var jumped = jumps(own);
+    if mixed {
         // A pixel on the edge of a moving surface holds the average motion of its samples, which is
-        // too short. It takes the longest of its neighbors on the same surface.
+        // too short. It takes the longest of its neighbors that hold the same surface, and it has
+        // jumped where one of them has.
         let last = vec2i(settings.render.zw) - 1;
-        for (var side = 0; side < 4; side++) {
-            let sign_of_step = (side & 1) * 2 - 1;
-            let step = select(vec2i(0, sign_of_step), vec2i(sign_of_step, 0), side < 2);
-            let place = clamp(texel + step, vec2i(0), last);
+        for (var near = 0; near < 9; near++) {
+            let place = clamp(texel + vec2i(near % 3, near / 3) - 1, vec2i(0), last);
             let motion = textureLoad(source, place, 0).xy;
+            jumped = jumped || jumps(motion);
             if dot(motion, motion) > dot(own, own)
-                && beside(away, distance_of(textureLoad(detail, place, 0).x)) {
+                && beside(away, distance_of(depths_of(place).x)) {
                 own = motion;
             }
         }
     }
-    // A surface that crosses too much of the image in one frame was put there and did not move, so it
-    // has no streak of its own.
-    if length(own * vec2f(render.x / render.y, 1.0)) > settings.shutter.y {
-        own = vec2f(0.0);
-    }
-    var motion = own;
+    // A surface that jumped has no streak of its own.
+    var motion = select(own, vec2f(0.0), jumped);
     let last_clip = settings.reproject * vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
     if last_clip.w > 1e-6 {
         let then = last_clip.xy / last_clip.w;
@@ -160,18 +175,38 @@ fn longer(a: vec2f, b: vec2f) -> vec2f {
     return select(a, b, dot(b, b) > dot(a, a));
 }
 
+/// How far a streak reaches across the direction of another, in pixels times the other's length.
+fn across(streak: vec2f, other: vec2f) -> f32 {
+    return abs(streak.x * other.y - streak.y * other.x);
+}
+
+/// The two streaks of a tile once it takes in one more. xy: the longest. zw: the one that reaches
+/// farthest across it, so a tile where two things cross knows both.
+fn joined(kept: vec4f, streak: vec2f) -> vec4f {
+    let grows = dot(streak, streak) > dot(kept.xy, kept.xy);
+    let first = select(kept.xy, streak, grows);
+    let next = select(streak, kept.xy, grows);
+    return vec4f(first, select(kept.zw, next, across(next, first) > across(kept.zw, first)));
+}
+
 @fragment
 fn longest(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let side = i32(settings.counts.y);
     let first = vec2i(turned(position.xy, settings.counts.x)) * side;
     let end = min(first + side, vec2i(settings.source.xy));
-    var kept = vec2f(0.0);
+    // The setup's texels hold a distance where a block's hold a second streak.
+    let blocks = settings.limits.z > 0.0;
+    var kept = vec4f(0.0);
     for (var y = first.y; y < end.y; y++) {
         for (var x = first.x; x < end.x; x++) {
-            kept = longer(kept, textureLoad(source, stored(vec2i(x, y), settings.source.w), 0).xy);
+            let texel = textureLoad(source, stored(vec2i(x, y), settings.source.w), 0);
+            kept = joined(kept, texel.xy);
+            if blocks {
+                kept = joined(kept, texel.zw);
+            }
         }
     }
-    return vec4f(kept, 0.0, 1.0);
+    return kept;
 }
 
 @fragment
@@ -179,55 +214,70 @@ fn spread(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let tile = vec2i(turned(position.xy, settings.counts.x));
     let first = max(tile - 1, vec2i(0));
     let end = min(tile + 2, vec2i(settings.source.xy));
-    var kept = vec2f(0.0);
+    var kept = vec4f(0.0);
     for (var y = first.y; y < end.y; y++) {
         for (var x = first.x; x < end.x; x++) {
-            kept = longer(kept, textureLoad(source, stored(vec2i(x, y), settings.source.w), 0).xy);
+            let near = textureLoad(source, stored(vec2i(x, y), settings.source.w), 0);
+            kept = joined(joined(kept, near.xy), near.zw);
         }
     }
-    return vec4f(kept, 0.0, 1.0);
+    return kept;
 }
 
-/// What the gather knows of the pixel it blurs along one direction.
-struct Center {
-    /// The distance from the camera.
-    away: f32,
-    /// How far its streak reaches each way along the direction, in pixels.
-    reach: f32,
+/// True for a streak that is long enough to blur.
+fn blurs(streak: vec2f) -> bool {
+    return dot(streak, streak) >= LEAST * LEAST;
 }
 
-/// A tap: its color, its distance, its streak's reach along the direction and its weight.
-struct Tap {
-    color: vec4f,
-    away: f32,
-    reach: f32,
-    weight: f32,
+/// How well a streak follows a direction: 1 within about 10 degrees of it, and 0 from 20 on.
+fn follows(streak: vec2f, direction: vec2f) -> f32 {
+    let along = dot(streak, direction);
+    return saturate(12.0 * along * along / max(dot(streak, streak), 1e-4) - 10.6);
 }
 
-/// How much a streak that reaches `reach` pixels each way covers a place `apart` pixels away. A
-/// streak shorter than a pixel fades out, and a still surface covers nothing.
-fn covers(reach: f32, apart: f32) -> f32 {
-    return saturate(reach - apart + 1.0) * saturate(reach);
+/// The part of a streak that the taps along one of two directions stand for, so a streak that
+/// follows both counts once.
+fn part(streak: vec2f, direction: vec2f, other: vec2f) -> f32 {
+    let here = follows(streak, direction);
+    return here / max(here + follows(streak, other), 1.0);
 }
 
-/// The tap at place `at` on the image, `apart` pixels from `center` along `direction`.
-fn tap(at: vec2f, apart: f32, direction: vec2f, center: Center) -> Tap {
-    let render = settings.render;
-    let place = clamp(at, vec2f(0.5), render.xy - 0.5);
-    let streak = textureLoad(detail, stored(vec2i(place), render.w), 0).xyz;
-    let color = textureSampleLevel(source, source_sampler, turned(place, render.w) / render.zw, 0.0);
-    let reach = 0.5 * abs(dot(streak.xy, direction));
-    // The share of the tap that lies in front of the pixel. Two surfaces at one distance share it.
-    let nearer = max(min(center.away, streak.z), 1e-4);
-    let front = saturate(0.5 + (center.away - streak.z) * DEPTH_STEPS / nearer);
-    let weight = front * covers(reach, apart) + (1.0 - front) * covers(center.reach, apart);
-    return Tap(vec4f(limit_hdr(color.rgb), color.a), streak.z, reach, weight);
+/// How much a tap `apart` pixels away counts for a surface whose streak is `size` pixels long, on a
+/// line of taps that reaches `span` pixels each way. A streak shorter than a pixel fades out, and a
+/// still surface covers nothing. A streak shorter than the line meets fewer of its taps, so each
+/// counts for more.
+fn covers(size: f32, apart: f32, span: f32) -> f32 {
+    let reach = 0.5 * size;
+    return saturate(reach - apart + 1.0) * saturate(size) * min(span / max(reach, 0.5), MOST_TAPS);
+}
+
+/// The weights of a tap whose streak and distance `there` holds, `apart` pixels from a pixel with
+/// those of `own`, on a line of taps along `direction` that reaches `span` pixels each way. `other`
+/// is the direction of the pixel's other line. x: its weight in front of the pixel's surface. y: its
+/// weight among that surface and those behind it.
+fn weights_of(
+    there: vec3f,
+    own: vec3f,
+    apart: f32,
+    span: f32,
+    direction: vec2f,
+    other: vec2f,
+) -> vec2f {
+    // How far the tap lies in front of the pixel, from -1 behind it to 1 in front.
+    let nearer = max(min(own.z, there.z), 1e-4);
+    let order = clamp((own.z - there.z) * DEPTH_STEPS / nearer, -1.0, 1.0);
+    let covering = covers(length(there.xy), apart, span) * part(there.xy, direction, other);
+    let shown = covers(length(own.xy), apart, span) * part(own.xy, direction, other);
+    // Two surfaces at one distance uncover each other, so the one that moves more decides.
+    let level = max(covering, shown) * (1.0 - abs(order));
+    return vec2f(covering * saturate(order), level + shown * saturate(-order));
 }
 
 @fragment
 fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let render = settings.render;
     let texel = vec2i(position.xy);
-    let at = turned(position.xy, settings.render.w);
+    let at = turned(position.xy, render.w);
     let color = textureLoad(source, texel, 0);
     // Jimenez's interleaved gradient noise moves the taps of each pixel by a different share of
     // their spacing, and its look into the tiles, so neither the taps nor the tiles show.
@@ -238,35 +288,55 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
         vec2i(0),
         vec2i(settings.source.xy) - 1,
     );
-    let fastest = textureLoad(tiles, stored(tile, settings.source.w), 0).xy;
-    if dot(fastest, fastest) < LEAST * LEAST {
+    let around = textureLoad(tiles, stored(tile, settings.source.w), 0);
+    let fastest = around.xy;
+    if !blurs(fastest) {
         return color;
     }
     let own = textureLoad(detail, texel, 0).xyz;
     // Every second pair follows the pixel's own streak, which keeps the blur of a turning surface
-    // round where its neighbors move another way.
-    let second = select(fastest, own.xy, dot(own.xy, own.xy) >= LEAST * LEAST);
-    let pairs = i32(settings.counts.w);
-    var sum = vec4f(0.0);
-    var weights = 0.0;
-    for (var pair = 0; pair < pairs; pair++) {
-        let streak = select(fastest, second, (pair & 1) == 1);
-        let size = length(streak);
-        let direction = streak / size;
-        let apart = 0.5 * size * (f32(pair) + noise) / f32(pairs);
-        let center = Center(own.z, 0.5 * abs(dot(own.xy, direction)));
-        var ahead = tap(at + direction * apart, apart, direction, center);
-        var behind = tap(at - direction * apart, apart, direction, center);
-        // Where a moving surface in front covers one side of the pixel only, the other side shows
-        // what lies behind it, so both sides then count alike.
-        if ahead.away > behind.away && behind.reach > ahead.reach {
-            ahead.weight = behind.weight;
-        } else if behind.away > ahead.away && ahead.reach > behind.reach {
-            behind.weight = ahead.weight;
-        }
-        sum += ahead.color * ahead.weight + behind.color * behind.weight;
-        weights += ahead.weight + behind.weight;
+    // round where its neighbors move another way. A pixel that is still, or that moves as the
+    // fastest does, looks along the streak that crosses it instead.
+    let first = normalize(fastest);
+    var second = own.xy;
+    if !blurs(second) || follows(second, first) > 0.5 {
+        second = select(fastest, around.zw, follows(around.zw, first) < 0.5 && blurs(around.zw));
+    } else if follows(around.zw, normalize(second)) > 0.5 {
+        // A faster surface that moves the same way reaches the pixel from farther off.
+        second = longer(second, around.zw);
     }
-    let share = 0.5 / f32(max(pairs, 1));
-    return sum * share + color * (1.0 - weights * share);
+    let lines = array<vec2f, 2>(first, normalize(second));
+    let spans = 0.5 * vec2f(length(fastest), length(second));
+    let pairs = i32(settings.counts.w);
+    // Colors times their weights, with the weights in the last channel.
+    var front = vec4f(0.0);
+    var rest = vec4f(0.0);
+    for (var line = 0; line < 2; line++) {
+        let direction = select(lines[0], lines[1], line == 1);
+        let other = select(lines[1], lines[0], line == 1);
+        let span = select(spans.x, spans.y, line == 1);
+        let count = (pairs + 1 - line) / 2;
+        // Where both lines are one, the second one's taps fall between the first one's.
+        let offset = fract(noise + 0.5 * f32(line));
+        let share = 0.5 / f32(max(count, 1));
+        for (var step = 0; step < 2 * count; step++) {
+            let apart = span * (f32(step / 2) + offset) / f32(count);
+            let side = f32((step & 1) * 2 - 1);
+            let place = clamp(at + direction * apart * side, vec2f(0.5), render.xy - 0.5);
+            let there = textureLoad(detail, stored(vec2i(place), render.w), 0).xyz;
+            let light = limit_hdr(
+                textureSampleLevel(source, source_sampler, turned(place, render.w) / render.zw, 0.0)
+                    .rgb,
+            );
+            let weights = share * weights_of(there, own, apart, span, direction, other);
+            front += vec4f(light, 1.0) * weights.x;
+            rest += vec4f(light, 1.0) * weights.y;
+        }
+    }
+    // What stands in front takes its share first, and the surfaces behind share what is left. The
+    // pixel's own color fills the rest.
+    let covered = min(front.a, 1.0);
+    let shown = min(rest.a, 1.0 - covered);
+    let light = front.rgb * (covered / max(front.a, 1e-4)) + rest.rgb * (shown / max(rest.a, 1e-4));
+    return vec4f(light + color.rgb * (1.0 - covered - shown), color.a);
 }
