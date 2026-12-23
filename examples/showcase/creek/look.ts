@@ -6,22 +6,23 @@ import { createMoods, type Stage, type StageMap, type StageOptions } from '../..
 import { CLOUD_TOP } from './land';
 
 /**
- * The turn of the sun's path: in the morning its soft light comes from the opening view's upper
- * left and a little from the front, as in the concept picture.
+ * The turn of the sun's path: in the morning its light comes from the opening view's left, a
+ * little toward the camera, so every tree, crag and roof shows a warm side and a cool side, and the
+ * low run along the creek looks toward it.
  */
-export const HEADING = Math.PI + 0.58;
+export const HEADING = Math.PI + 0.12;
 
 /**
  * The Creek's tone curve: AgX with the punchy look's contrast, as the engine's default curve, and a
- * gentler color boost about each color's luminance. The punchy look boosts by 1.4, which pushes dark
- * yellows, such as the moss's and the bronze's, below zero blue, which the screen clips, so near
- * colors read at full strength; the Creek's boost keeps them under the clip.
+ * gentler color boost about each color's luminance. The punchy look's own boost pushes dark yellows,
+ * such as the moss's and the bronze's, below zero blue, which the screen clips; the Creek's boost
+ * keeps them under the clip.
  */
 export const TONE_CURVE = /* wgsl */ `
 #import null3d::color::{AGX_INSET, AGX_OUTSET, AGX_MIN_EV, AGX_MAX_EV, LINEAR_SRGB_TO_LINEAR_REC2020, LINEAR_REC2020_TO_LINEAR_SRGB, agx_contrast, luminance}
 
 const POWER: f32 = 1.35;
-const SATURATION: f32 = 1.0;
+const SATURATION: f32 = 1.2;
 
 fn toneCurve(color: vec3f) -> vec3f {
     let inset = AGX_INSET * (LINEAR_SRGB_TO_LINEAR_REC2020 * color);
@@ -37,18 +38,17 @@ fn toneCurve(color: vec3f) -> vec3f {
 /**
  * The air: its density at the cloud's tops, how fast it thins above them, by a factor of e every
  * 1 / falloff meters, how far its color moves toward a grey, and its curve over distance. It grows
- * with the square of the distance, so the near garden stays nearly clear, about a twentieth of each
- * pixel at the opening camera's front bank, while the far cliff wall takes about three times the
- * near wall's upper face and reads lighter, as the concept's does, and the cloud sea keeps its
- * haze. Its near-neutral grey weakens far colors without the sky's blue.
+ * with the square of the distance, so the near garden stays clear, while the far cliff wall takes
+ * more than the near one and reads lighter, and the cloud sea hazes toward the horizon. It keeps the
+ * sky's own cool color, so far things turn blue behind the warm garden.
  */
-export const AIR = { density: 0.0068, falloff: 0.02, grey: 0.9, curve: 'exp2' } as const;
+export const AIR = { density: 0.0045, falloff: 0.02, grey: 0, curve: 'exp2' } as const;
 
 /**
- * The Creek's lit fog: the sun through the cloud above, and the mist's light over the cloud sea.
- * The garden's air is thick, so the lit part is modest and reaches across the valley.
+ * The Creek's lit fog: the sun's rays through the haze, across the whole garden. It stays modest,
+ * since a view toward the sun looks through all of it, and more would wash the garden's colors out.
  */
-const CREEK_SHAFTS = { intensity: 4, anisotropy: 0.65, distance: 400 } as const;
+const CREEK_SHAFTS = { intensity: 0.5, anisotropy: 0.6, distance: 160 } as const;
 /**
  * The lit fog for a low view among the trees. It covers only the garden, so its steps in depth are
  * fine enough to draw each ray between the branches.
@@ -63,15 +63,20 @@ export const STAGE: StageOptions = {
 	fogGrey: AIR.grey,
 	fogCurve: AIR.curve,
 	volumetric: CREEK_SHAFTS,
-	cloudCoverage: 0.95,
-	haze: { Morning: 1.4, Golden: 1.2, Dusk: 1.5 },
-	// The cloud above and the cloud below both fill the garden with soft light: the sun's own light
-	// is weakened and the sky's share grows, so the shadows stay soft, and the picture opens up past
-	// the clear sky's exposure. The sun keeps enough to warm the faces it lights, such as the
-	// statue's chest, as the concept's warm light does, with no fill to warm every face.
-	exposureScale: 3.2,
-	environmentScale: 1.8,
-	sunScale: 0.6,
+	cloudCoverage: 0.3,
+	haze: { Morning: 1.2, Midday: 0.35, Afternoon: 0.4, Golden: 1.2, Dusk: 1.3 },
+	// The sun leads the picture and the sky fills its shade: the main light takes the larger factor,
+	// so each form has a warm side and a cool side, and the exposure opens up until the shade under
+	// the trees reads.
+	exposureScale: 3.3,
+	// The low sun and the sky after sunset give little light, so the lens opens for them.
+	exposureAt: { Dawn: 1.35, Morning: 0.86, Midday: 0.9, Golden: 1.45, Dusk: 3 },
+	environmentScale: 1.3,
+	sunAt: { Morning: 1.35 },
+	environmentAt: { Midday: 1.35, Afternoon: 1.2 },
+	sunScale: 2.4,
+	// After sunset the horizon still lights the garden from one side, so each form keeps a warm rim.
+	afterglow: { color: [1, 0.42, 0.2], intensity: 0.95, height: 0.16 },
 	backdrop: [0.02, 0.03, 0.05],
 };
 

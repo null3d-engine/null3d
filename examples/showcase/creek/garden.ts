@@ -11,7 +11,7 @@ import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from 
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
-import { rockMaps } from './cliff';
+import { bronze } from './bronze';
 import {
 	alongFlight,
 	bearingOf,
@@ -26,7 +26,8 @@ import {
 	statueYaw,
 	TERRACE,
 } from './land';
-import { MOSS_MUTE, mossy, TEXTURED_MOSS } from './stones';
+import { mossy, TEXTURED_MOSS } from './stones';
+import { boulderRock, mossyRock, type Scans } from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -56,6 +57,8 @@ export async function loadGarden(
 	{ assets }: SketchContext,
 	options: LoadGltfOptions = {},
 ): Promise<GardenModels> {
+	// The steps, the slab and the roof show at a slant, where a plain filter blurs them.
+	const sharp: LoadGltfOptions = { anisotropy: 8, ...options };
 	const [statue, lantern, gate, dragon, first, second, third] = await Promise.all(
 		[
 			GARDEN_FILES.statue,
@@ -65,7 +68,7 @@ export async function loadGarden(
 			GARDEN_FILES.boulder1,
 			GARDEN_FILES.boulder2,
 			GARDEN_FILES.boulder3,
-		].map((file) => assets.loadGltf(file, options)),
+		].map((file) => assets.loadGltf(file, sharp)),
 	);
 	const statueParts = partsOf(statue);
 	return {
@@ -145,6 +148,13 @@ const LANTERNS: readonly (readonly [number, number, number])[] = [
 	[11.9, 20.8, 2.6],
 	[3.6, 23.6, 0.4],
 ];
+
+/** How high a lantern's fire box stands over its foot, in meters at the model's own size. */
+const FLAME_HEIGHT = 1.12;
+
+/** Where each lantern's flame burns: the gate's two, then the others. */
+export const lanternFlames = (): readonly (readonly [number, number, number])[] =>
+	gardenPlaces().lanterns.map(({ x, y, z, size }) => [x, y + FLAME_HEIGHT * size, z]);
 
 /** A rock that the garden stands: which boulder, its place, its turn, its size and its sink. */
 interface RockPlace {
@@ -488,7 +498,7 @@ export function terraceStones(): TerraceStone[] {
 				if (underRock(x, z, reach)) continue;
 				const ground = lowestGround(x, z, reach);
 				// The top course rests on the rows under it; the rows stand on the lowest ground under them.
-				const y = row === 'top' ? groundHeight(x, z) + size * 0.55 : ground + size * 0.02;
+				const y = row === 'top' ? groundHeight(x, z) + size * 0.48 : ground + size * 0.02;
 				stones.push({
 					x,
 					y,
@@ -692,42 +702,35 @@ export function createGarden(
 	ctx: SketchContext,
 	models: GardenModels,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 ): (x: number, z: number) => boolean {
-	const { scene, geometry, materials, textures } = ctx;
+	const { scene, geometry, materials } = ctx;
+	const stoneMaterial = mossyRock(materials, scans);
 	const places = gardenPlaces();
 	scene.createMesh({
 		mesh: geometry.fromArrays(ledgeArrays(places.ledge)),
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
+		material: stoneMaterial,
 		castShadows: true,
 		receiveShadows: true,
 	});
 	// The slab's stone reads grey, as the concept's does, under a cool tint over its warm texture,
 	// on a copy of its material, which it shares with the statue.
 	standPart(ctx, models.slab, [places.statue], tintedPart(materials, models.slab, SLAB_TINT, 0.85));
-	standPart(ctx, models.statue, [places.statue], models.statue.material);
+	standPart(ctx, models.statue, [places.statue], bronze(materials, models.statue));
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
 	standPart(ctx, models.lantern, places.lanterns, models.lantern.material);
+	const boulders = boulderRock(materials, scans);
 	for (const model of [0, 1] as const)
 		standPart(
 			ctx,
 			models.boulders[model],
 			[...places.rocks, ...places.ring].filter((rock) => rock.model === model),
-			tintedPart(materials, models.boulders[model], MOSS_MUTE, 0.95),
+			boulders,
 		);
 	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
 	// for variety, with the cliff rock's grain.
 	const stones = terraceStones();
-	const stoneMaterial = materials.standard({
-		vertexColors: true,
-		...rockMaps(textures, textureSize),
-		roughness: 0.95,
-	});
 	for (const shape of [0, 1]) {
 		const mine = stones.filter((_, k) => k % 2 === shape);
 		const mesh = geometry.fromArrays(

@@ -6,9 +6,10 @@
 // and walls, and where a plant would stand in the view to the statue. One seed places it all, so
 // every device and both GPU paths draw the same garden. A plant that the camera's route would fly
 // into is left out, so no pass crosses a crown.
-import { type LevelView, levelAt, levelDistances } from '@null3d/engine';
+import { type LevelView, levelAt, levelDistances, math } from '@null3d/engine';
 import { routePosition, routeTimeline } from '../../lib/cinematic';
 import { Noise, random } from '../../lib/procedural';
+import { LEAFY_ERRORS } from './fronds';
 import { gardenPlaces, terraceStones, underGarden } from './garden';
 import {
 	bearingOf,
@@ -43,6 +44,7 @@ export const PLANT_KINDS = [
 	'moss-cushion',
 	'fern',
 	'hosta',
+	'low-shrub',
 ] as const;
 export type PlantKind = (typeof PLANT_KINDS)[number];
 
@@ -63,6 +65,7 @@ export const SIZES: Record<TreeKind | PlantKind, { height: number; reach: number
 		'moss-cushion': { height: 0.25, reach: 0.72, depth: 0.72 },
 		fern: { height: 0.77, reach: 0.82, depth: 0.82 },
 		hosta: { height: 0.52, reach: 0.6, depth: 0.6 },
+		'low-shrub': { height: 0.6, reach: 0.66, depth: 0.66 },
 	};
 
 /** How far a pine's trunk reaches about its foot at scale 1, in meters, the widest of the three. */
@@ -101,22 +104,28 @@ const FOV = 45;
 const THRESHOLD = 1;
 
 /**
+ * How far each simpler level of a moss mound strays from the full one, as shares of its reach. The
+ * moss is soft and grass grows round it, so the simplest shape serves from the middle distance.
+ */
+export const MOUND_ERRORS = [0.006, 0.024] as const;
+
+/** One part's levels of detail: their triangles, the simpler ones' errors, and its bounding sphere. */
+export interface PartLevels {
+	readonly triangles: readonly number[];
+	readonly errors: readonly number[];
+	readonly nodeScale: number;
+	readonly offset: readonly [number, number, number];
+	readonly radius: number;
+}
+
+/**
  * Each ground plant's parts: their triangles at each of their three levels; each lower level's
  * error, in the units of the model's own mesh, and the node scale that turns those units into
  * meters; and the part's bounding sphere, its centre in meters from the model's foot and its
  * radius, both at scale 1, which the engine measures its levels from. All of them are read from the
  * pinned models' own bounds, node scales and `NULL3D_lod_error` values.
  */
-export const GROUND_LEVELS: Record<
-	PlantKind,
-	readonly {
-		readonly triangles: readonly [number, number, number];
-		readonly errors: readonly [number, number];
-		readonly nodeScale: number;
-		readonly offset: readonly [number, number, number];
-		readonly radius: number;
-	}[]
-> = {
+export const GROUND_LEVELS: Record<PlantKind, readonly PartLevels[]> = {
 	'rim-conifer': [
 		{
 			triangles: [1088, 722, 618],
@@ -183,35 +192,76 @@ export const GROUND_LEVELS: Record<
 	],
 	'moss-cushion': [
 		{
-			triangles: [384, 128, 60],
-			errors: [205.04473995537793, 434.01136623888334],
-			nodeScale: 0.00008778571936991497,
-			offset: [-0.0051, 0.1731, 0.0076],
-			radius: 1.0241,
+			triangles: [1280, 320, 80],
+			errors: MOUND_ERRORS,
+			nodeScale: 0.78,
+			offset: [0, 0, 0],
+			radius: 1,
 		},
 	],
+	'low-shrub': [
+		{
+			triangles: [750, 184, 102],
+			errors: LEAFY_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.25, 0],
+			radius: 0.7,
+		},
+	],
+	// The two that are built leaf by leaf, whose shapes share a level's mean triangles.
 	fern: [
 		{
-			triangles: [416, 208, 104],
-			errors: [174.0882540411963, 518.5409492029215],
-			nodeScale: 0.00010741678180984472,
-			offset: [-0.0224, 0.3935, 0.0063],
-			radius: 1.2136,
+			triangles: [616, 352, 110],
+			errors: LEAFY_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.35, 0],
+			radius: 0.95,
 		},
 	],
 	hosta: [
 		{
-			triangles: [560, 200, 120],
-			errors: [220.7641918859763, 978.0692045581228],
-			nodeScale: 0.00007156957776993395,
-			offset: [0.0036, 0.2583, -0.0482],
-			radius: 0.8637,
+			triangles: [949, 405, 136],
+			errors: LEAFY_ERRORS,
+			nodeScale: 1,
+			offset: [0, 0.2, 0],
+			radius: 0.6,
 		},
 	],
 };
 
 /** The most triangles that the ground cover may draw from the opening camera, at its levels. */
 export const GROUND_BUDGET = 320000;
+
+/** The triangles that one copy of a part draws from a camera, at the level that the engine picks. */
+export function partTriangles(
+	{ triangles, errors, nodeScale, offset, radius }: PartLevels,
+	copy: Pick<Spot, 'x' | 'y' | 'z' | 'yaw' | 'size'>,
+	from: readonly [number, number, number] = WIDE,
+	height = LEVEL_RULER,
+): number {
+	const view: LevelView = { height, fov: FOV, threshold: THRESHOLD };
+	// The part's bounding-sphere centre: its place in the model, turned by the copy's yaw and scaled,
+	// about the copy's foot, which sinks a little.
+	const [ox, oy, oz] = [offset[0] * copy.size, offset[1] * copy.size, offset[2] * copy.size];
+	const [c, s] = [Math.cos(copy.yaw), Math.sin(copy.yaw)];
+	const world = radius * copy.size;
+	const distance = levelDistances(view, {
+		centre: [
+			copy.x + c * ox + s * oz - from[0],
+			copy.y - 0.03 + oy - from[1],
+			copy.z - s * ox + c * oz - from[2],
+		],
+		radius: world,
+	});
+	const level = levelAt(
+		view,
+		errors.map((error) => ({ error })),
+		nodeScale * copy.size,
+		world,
+		distance,
+	);
+	return triangles[level] as number;
+}
 
 /**
  * The ground cover's triangles: at the finest level of every copy, and as drawn from a camera, each
@@ -222,35 +272,12 @@ export function groundTriangles(
 	from: readonly [number, number, number] = WIDE,
 	height = LEVEL_RULER,
 ): { full: number; drawn: number } {
-	const view: LevelView = { height, fov: FOV, threshold: THRESHOLD };
 	let full = 0;
 	let drawn = 0;
 	for (const plant of plants)
-		for (const { triangles, errors, nodeScale, offset, radius } of GROUND_LEVELS[
-			plant.kind as PlantKind
-		]) {
-			full += triangles[0];
-			// The part's bounding-sphere centre: its place in the model, turned by the copy's yaw and
-			// scaled, about the copy's foot, which sinks a little.
-			const [ox, oy, oz] = [offset[0] * plant.size, offset[1] * plant.size, offset[2] * plant.size];
-			const centre: [number, number, number] = [
-				plant.x + Math.cos(plant.yaw) * ox + Math.sin(plant.yaw) * oz,
-				plant.y - 0.03 + oy,
-				plant.z - Math.sin(plant.yaw) * ox + Math.cos(plant.yaw) * oz,
-			];
-			const world = radius * plant.size;
-			const distance = levelDistances(view, {
-				centre: [centre[0] - from[0], centre[1] - from[1], centre[2] - from[2]],
-				radius: world,
-			});
-			const level = levelAt(
-				view,
-				errors.map((error) => ({ error })),
-				nodeScale * plant.size,
-				world,
-				distance,
-			);
-			drawn += triangles[level];
+		for (const part of GROUND_LEVELS[plant.kind as PlantKind]) {
+			full += part.triangles[0] as number;
+			drawn += partTriangles(part, plant, from, height);
 		}
 	return { full, drawn };
 }
@@ -345,7 +372,18 @@ export interface Spot<Kind extends string = string> {
 	readonly color?: MapleColor;
 	/** Its share of its model's width across its broad side, where it stands narrower than its size. */
 	readonly width?: number;
+	/** How far it leans out over the cliff's edge, in radians. */
+	readonly lean?: number;
 }
+
+/**
+ * How a tree near the cliff's edge leans out over it, as trees do that grow toward the light: the most
+ * it leans, in radians, and the meters from the rim over which the lean fades.
+ */
+const LEAN = { most: 0.26, from: 1.5, to: 6 } as const;
+const leanAt = (x: number, z: number) =>
+	LEAN.most *
+	(1 - math.smoothstep(rimRadius(bearingOf(x, z)) - Math.hypot(x, z), LEAN.from, LEAN.to));
 
 /** The ground's measures that a rule reads, at one point. */
 interface Ground {
@@ -361,6 +399,8 @@ interface Ground {
 	readonly rim: number;
 	/** The ground's height over the water, in meters: the hill rises to about 5. */
 	readonly height: number;
+	/** How far the point lies in front of the creek's middle, on the opening camera's side, in meters. */
+	readonly front: number;
 }
 
 /**
@@ -393,12 +433,22 @@ interface Rule {
 const RULES: readonly Rule[] = [
 	{
 		kind: 'rim-conifer',
-		spacing: 4,
+		spacing: 5.4,
 		scale: [1.05, 1.45],
 		clump: [1, 1.4],
 		tolerances: [
 			['rim', 0.4, 0.8, 3, 4.5],
 			['patch', 0.4, 0.5, 1, 1.01],
+		],
+	},
+	{
+		kind: 'autumn-clump',
+		spacing: 3.5,
+		scale: [0.8, 1.1],
+		clump: [1, 1.8],
+		tolerances: [
+			['front', 2.6, 3.4, 40, 41],
+			['patch', 0.25, 0.4, 1, 1.01],
 		],
 	},
 	{
@@ -432,6 +482,26 @@ const RULES: readonly Rule[] = [
 		],
 	},
 	{
+		kind: 'low-shrub',
+		spacing: 0.95,
+		scale: [0.7, 1.7],
+		clump: [3, 0.9],
+		tolerances: [
+			['front', 2.2, 2.8, 40, 41],
+			['rim', 0, 0.05, 40, 41],
+		],
+	},
+	{
+		kind: 'low-shrub',
+		spacing: 1.7,
+		scale: [0.6, 1.4],
+		clump: [4, 0.9],
+		tolerances: [
+			['water', 0.3, 0.8, 40, 41],
+			['patch', 0.42, 0.55, 1, 1.01],
+		],
+	},
+	{
 		kind: 'hosta',
 		spacing: 1.15,
 		scale: [0.9, 1.3],
@@ -443,15 +513,15 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'fern',
-		spacing: 1.7,
-		scale: [0.9, 1.4],
+		spacing: 2.1,
+		scale: [0.5, 1.4],
 		clump: [4, 1.3],
 		tolerances: [['shade', 0.1, 0.35, 1, 1.01]],
 	},
 	{
 		kind: 'fern',
-		spacing: 1.6,
-		scale: [0.9, 1.3],
+		spacing: 2.2,
+		scale: [0.5, 1.3],
 		clump: [4, 1.2],
 		tolerances: [
 			['water', 0.2, 0.8, 3.5, 6],
@@ -460,9 +530,9 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'fern',
-		spacing: 1.9,
-		scale: [1, 1.5],
-		clump: [3, 1.3],
+		spacing: 4,
+		scale: [0.45, 1.4],
+		clump: [5, 1.1],
 		tolerances: [
 			['height', 0.5, 1, 8, 9],
 			['patch', 0.3, 0.4, 0.75, 0.85],
@@ -470,8 +540,8 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'moss-cushion',
-		spacing: 0.68,
-		scale: [0.8, 1.6],
+		spacing: 1,
+		scale: [0.6, 1.7],
 		clump: [3, 1.4],
 		tolerances: [
 			['water', 0.2, 0.5, 20, 30],
@@ -553,6 +623,7 @@ function groundAt(x: number, z: number, trees: readonly Spot[]): Ground {
 		patch: 0.5 + 0.5 * PATCHES.fbm2(x * 0.18, z * 0.18, 3),
 		rim: rimRadius(bearingOf(x, z)) - Math.hypot(x, z),
 		height: groundHeight(x, z) - WATER,
+		front: z - streamZ(x),
 	};
 }
 
@@ -696,6 +767,7 @@ export function placeValley(): Valley {
 			z,
 			yaw: broadSideToCamera(x, z) + turn,
 			size,
+			lean: leanAt(x, z),
 			...(width !== undefined && { width }),
 		}),
 	);
@@ -712,6 +784,7 @@ export function placeValley(): Valley {
 				z,
 				yaw,
 				size,
+				lean: leanAt(x, z),
 				color,
 			});
 			const found = growingNear(mx, mz, TRUNK * size, (x, z) => clearOfRoute(at(x, z)));
@@ -732,8 +805,15 @@ export function placeValley(): Valley {
 		return score;
 	};
 	/** Places a copy of a rule's kind where it keeps its room and misses the view and the route. */
-	const place = (rule: Rule, x: number, z: number, yaw: number, size: number): boolean => {
-		const r = SIZES[rule.kind].reach * size * 0.8;
+	const place = (
+		rule: Pick<Rule, 'kind'>,
+		x: number,
+		z: number,
+		yaw: number,
+		size: number,
+		room = 0.8,
+	): boolean => {
+		const r = SIZES[rule.kind].reach * size * room;
 		if (taken.some((t) => (x - t.x) ** 2 + (z - t.z) ** 2 < (r + t.r) ** 2)) return false;
 		const spot = { kind: rule.kind, x, y: groundHeight(x, z), z, yaw, size };
 		if (blocksStatue(spot) || !clearOfRoute(spot)) return false;
@@ -741,7 +821,28 @@ export function placeValley(): Valley {
 		plants.push(spot);
 		return true;
 	};
+	const grow = random(SEED + 41);
 	for (const rule of RULES) {
+		if (rule.kind === 'moss-cushion') {
+			// The beds: ferns and hostas that crowd one side of a trunk, a rock or a shrub, the largest close
+			// in, so the ground is thick there and stays thin in the open.
+			for (const { x, z, r } of anchorsOf(trees, plants)) {
+				const chance = grow();
+				const middle = grow() * Math.PI * 2;
+				if (chance > BEDS.share) continue;
+				const count = BEDS.count[0] + Math.floor(grow() * (BEDS.count[1] - BEDS.count[0] + 1));
+				const kind = grow() < BEDS.hostas ? 'hosta' : 'fern';
+				for (let k = 0; k < count; k++) {
+					const turn = middle + (grow() - 0.5) * BEDS.arc;
+					const out = grow();
+					const size = BEDS.scale[1] - (BEDS.scale[1] - BEDS.scale[0]) * (0.7 * out + 0.3 * grow());
+					const away = r + SIZES[kind].reach * size * BEDS.room + BEDS.depth * out * out;
+					const [px, pz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
+					const yaw = grow() * Math.PI * 2;
+					if (!bare(px, pz)) place({ kind }, px, pz, yaw, size, BEDS.room);
+				}
+			}
+		}
 		for (let gx = -REACH; gx < REACH; gx += rule.spacing)
 			for (let gz = -REACH; gz < REACH; gz += rule.spacing) {
 				const x = gx + next() * rule.spacing;
@@ -764,7 +865,55 @@ export function placeValley(): Valley {
 				}
 			}
 	}
-	return { trees, plants };
+	return { trees, plants: plants.filter((plant) => sheltered(plant, plants, trees)) };
+}
+
+/**
+ * The beds of ferns and hostas: the share of trunks, rocks and shrubs that have one, its plants, the
+ * share of beds that hold hostas, the turn that it covers round its trunk or rock in radians, how far
+ * out it runs in meters, its plants' sizes, and the room that each keeps, as a share of its reach.
+ */
+const BEDS = {
+	share: 0.55,
+	count: [9, 17],
+	hostas: 0.36,
+	arc: 3.4,
+	depth: 1.6,
+	scale: [0.8, 1.75],
+	room: 0.5,
+} as const;
+/** The least reach of a rock that a bed or a patch of low grass gathers at, in meters. */
+const ANCHOR_ROCK = 0.4;
+
+/** What the low growth gathers at: the trunks, the larger rocks and the shrubs, each with its reach. */
+export function anchorsOf(
+	trees: readonly Spot[],
+	plants: readonly Spot[],
+): { x: number; z: number; r: number }[] {
+	return [
+		...trees.map(({ x, z, size }) => ({ x, z, r: TRUNK * size })),
+		...rockPlaces()
+			.map(({ x, z, size }) => ({ x, z, r: size * ROCK_REACH }))
+			.filter(({ r }) => r > ANCHOR_ROCK),
+		...plants
+			.filter(({ kind }) => kind === 'rim-conifer' || kind === 'clipped-shrub')
+			.map(({ kind, x, z, size }) => ({ x, z, r: SIZES[kind as PlantKind].reach * size * 0.8 })),
+	];
+}
+
+/** How near a fern or a hosta needs another plant, a tree or a stone, in meters. */
+const SHELTER = 1.2;
+
+/** True for a plant that may stand here: a fern or a hosta grows beside others, never alone. */
+function sheltered(plant: Spot, plants: readonly Spot[], trees: readonly Spot[]): boolean {
+	if (plant.kind !== 'fern' && plant.kind !== 'hosta') return true;
+	const near = ({ x, z }: { x: number; z: number }, reach: number) =>
+		Math.hypot(plant.x - x, plant.z - z) < reach + SHELTER;
+	return (
+		plants.some((other) => other !== plant && near(other, 0)) ||
+		trees.some((tree) => near(tree, SIZES[tree.kind as TreeKind].reach * tree.size * 0.5)) ||
+		rockPlaces().some((stone) => near(stone, stone.size * ROCK_REACH))
+	);
 }
 
 /**

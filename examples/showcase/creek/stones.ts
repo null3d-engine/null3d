@@ -10,8 +10,8 @@ import {
 	quat,
 	type SketchContext,
 } from '@null3d/engine';
-import { type Part, placedTurned, tintedPart } from '../../lib/blender-models';
-import { Noise, random, rock, type TexelSample, textureSet, within } from '../../lib/procedural';
+import { type Part, placedTurned } from '../../lib/blender-models';
+import { Noise, random, rock, within } from '../../lib/procedural';
 import {
 	bearingOf,
 	fromStream,
@@ -25,12 +25,15 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
+import { boulderRock, mossyRock, type Scans } from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
 export interface Obstacle {
 	x: number;
 	z: number;
 	r: number;
+	/** How thick its foam is, from 0 to 1. */
+	strength: number;
 }
 
 /** Pebbles at each preset, over all their batches. */
@@ -41,15 +44,17 @@ const WET = 1.25;
 const IN_STREAM = 1.0;
 /** How far under the surface a stone's top may lie and still break the water white, in meters. */
 const SHALLOW = 0.32;
-/** The foam's trail behind a stone in the current: its links, the meters between them, and its width. */
-const TRAIL = { links: 18, step: 0.4, width: 2.6 } as const;
 /**
- * The share of a mark's radius that each arm's foam takes. The drawn round took the east from 30.4
- * to 11.5 per cent against the concept's 14, so its marks take 0.5; the west overshot from 19.8 to
- * 26.1 against 24, so its marks take 1.25. The east's fall shows the arm is its foam marks, not the
- * water's reflection. The arm's side is the stone's x against the pool's.
+ * The foam's trail behind a stone in the current: its links, the meters between them, its width, and
+ * how thick the foam is near the stone and at the trail's end, where it breaks up into clear water.
  */
-export const FOAM_ARM = { east: 0.5, west: 1.25 } as const;
+const TRAIL = { links: 18, step: 0.4, width: 2.6, near: 0.82, far: 0.3 } as const;
+/**
+ * The share of a mark's radius that each arm's foam takes, by the stone's x against the pool's: the
+ * creek breaks white along most of its length, a little thinner on the east arm, which the opening
+ * view looks down on.
+ */
+export const FOAM_ARM = { east: 0.95, west: 1.25 } as const;
 /** The share that a foam mark takes on its arm: west before the pool, east past it. */
 export const foamArmFactor = (x: number) => (x < POOL.x ? FOAM_ARM.west : FOAM_ARM.east);
 /**
@@ -66,28 +71,13 @@ const WAKE = {
 	shortest: 0.45,
 	still: 0.015,
 	full: 0.25,
-	riffle: 0.55,
+	riffle: 0.75,
 	current: 0.85,
 } as const;
 /** The shapes of rock, each one batch. */
 const ROCK_SHAPES = 4;
 
-const noise = new Noise(31);
 const { smoothstep } = math;
-
-/** The rock's texel: gray stone with darker cracks and light grains, in a near-white tone. */
-function rockTexel(u: number, v: number, out: TexelSample): void {
-	const broad = noise.fbm2(u * 8, v * 8, 5, 8);
-	const crack = 1 - smoothstep(Math.abs(noise.value2(u * 12, v * 12, 12)), 0, 0.06);
-	const grain = noise.value2(u * 96, v * 96, 96);
-	out.height = broad * 8 - crack * 3 + grain;
-	const tone = 0.8 + 0.2 * broad - 0.35 * crack + 0.06 * grain;
-	out.r = tone;
-	out.g = tone * 0.98;
-	out.b = tone * 0.95;
-	out.roughness = 0.75 + 0.2 * broad;
-	out.occlusion = 1 - 0.5 * crack;
-}
 
 /** The linear colors of a mossy stone: its bare stone, and the moss that caps it. */
 export interface MossTones {
@@ -95,13 +85,13 @@ export interface MossTones {
 	readonly moss: readonly [number, number, number];
 }
 
-/** Linear colors of the stones: a warm grey-brown, and the yellow-olive moss that caps them. */
-const STONE_TONES: MossTones = { stone: [0.2, 0.17, 0.125], moss: [0.13, 0.115, 0.04] };
+/** Linear colors of the stones: dark, wet volcanic rock, and the yellow-olive moss that caps them. */
+const STONE_TONES: MossTones = { stone: [0.09, 0.084, 0.074], moss: [0.09, 0.1, 0.022] };
 /**
  * The linear color of moss on a mesh that wears the rock texture, which darkens and warms it: it
  * stands lighter and greener than it draws, so it draws as light as the ground's moss.
  */
-export const TEXTURED_MOSS = [0.2, 0.2, 0.07] as const;
+export const TEXTURED_MOSS = [0.135, 0.125, 0.04] as const;
 
 /**
  * Gives a rock's vertices colors: flecked stone, and moss where the rock faces up, in the creek's
@@ -137,9 +127,6 @@ export function mossy(
 	return { ...arrays, colors };
 }
 
-/** The warm tint that mutes the finished rock models' golden moss to the concept's olive, seen from afar. */
-export const MOSS_MUTE = '#bab6a2';
-
 /** A turn about y by an angle, as the four numbers of a quaternion. */
 const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
 
@@ -156,7 +143,8 @@ const DIP_REACH = [2.5, 19] as const;
  * so each overlaps the last; how far each sinks into the bank, as a share of its size, from least
  * to most, so their tops stand uneven; how far each tips, in radians at the most; the half width
  * of each finished rock model at its own size, largest boulder first, which sets its scale; and
- * the shares of the row that the largest and the middle boulder take, the rest being bank stones.
+ * the shares of the row that the largest and the middle boulder take, the rest being bank stones; and
+ * the size of the near bank's row beside the far one's.
  */
 const BANK = {
 	size: [0.32, 0.95],
@@ -165,14 +153,15 @@ const BANK = {
 	tilt: 0.35,
 	modelHalf: [2.7, 1.8, 0.9],
 	mix: [0.08, 0.2],
+	near: 0.65,
 } as const;
 /**
  * The riffles, where rocks stand across the current and break it into foam: the x of each, how far
  * along the creek its rocks spread, how many stand in it, and the share of the creek's width they
  * span, from one side to the other (-1 to 1). Four lie on the west arm, sparse enough that its
  * wakes break up with clear water between them; and one just past each end of the pool, where its
- * water runs out into an arm shallow enough to break white, so the pool itself lies calm. The east
- * sill lies on the camera's dip and stays clear.
+ * water runs out into an arm shallow enough to break white, so the pool itself lies calm. The three
+ * on the east arm keep to its near side, since the camera's dip runs along the far one.
  */
 const RIFFLES: readonly (readonly [number, number, number, number, number])[] = [
 	[-14, 1.2, 5, -0.8, 0.8],
@@ -181,6 +170,12 @@ const RIFFLES: readonly (readonly [number, number, number, number, number])[] = 
 	[-6.5, 1.4, 6, -0.8, 0.8],
 	[-5.6, 0.7, 6, -0.7, 0.7],
 	[1.8, 0.7, 6, -0.7, 0.7],
+	[4.4, 1, 4, 0.35, 0.85],
+	[7, 1.4, 6, 0.05, 0.85],
+	[9.1, 1, 5, 0.05, 0.85],
+	[11, 1.2, 6, 0.05, 0.85],
+	[12.9, 1, 5, 0.05, 0.85],
+	[14.8, 1.2, 6, 0.05, 0.85],
 ];
 
 /** True for a point that lies inside the rim by at least `margin` meters. */
@@ -220,7 +215,9 @@ export function rockPlaces(): StonePlace[] {
 		let x = from + next() * 0.3;
 		while (x < to) {
 			const size = BANK.size[0] + (BANK.size[1] - BANK.size[0]) * next();
-			add(x, side * (1.06 + 0.12 * (next() - 0.5)), size, 'bank');
+			// The near row is lower, so the opening view sees the water over it.
+			const low = side > 0 ? BANK.near : 1;
+			add(x, side * (1.06 + 0.12 * (next() - 0.5)), size * low, 'bank');
 			x += size * BANK.spacing;
 		}
 	}
@@ -235,7 +232,7 @@ export function rockPlaces(): StonePlace[] {
 		for (let k = 0; k < count; k++) {
 			const x = middle + (next() * 2 - 1) * spread;
 			const across = near + ((k + 0.5) / count) * (far - near) + (next() - 0.5) * 0.15;
-			add(x, across, 0.42 + 0.25 * next(), 'broken', WAKE.riffle);
+			add(x, across, 0.48 + 0.34 * next(), 'broken', WAKE.riffle);
 		}
 	// The lips: broken shoulders either side, and stones in the narrowed creek before the edge. Each
 	// stands back from the lip by its own foot's reach, so it stays wholly on the cliff.
@@ -270,6 +267,53 @@ export function pebblePlaces(
 }
 
 /**
+ * The rapids: the white streaks that the current draws along the creek between its stones. How far
+ * apart they start along the creek and how far from the pool, in meters; the shares of the half width
+ * that they keep within; the links of a streak and the meters between them; the radius of its foam,
+ * from least to most, in meters; and how thick the foam is at its start and its end.
+ */
+const RAPIDS = {
+	spacing: 0.2,
+	pool: 1.6,
+	across: 0.86,
+	links: [4, 13],
+	step: 0.3,
+	radius: [0.03, 0.12],
+	near: 0.95,
+	far: 0.35,
+} as const;
+
+/** The marks of the rapids' foam, which gather in bands across the creek with clear water between. */
+export function rapids(): Obstacle[] {
+	const next = random(67);
+	const marks: Obstacle[] = [];
+	const bands = new Noise(71);
+	for (let x = LIPS.west + 0.6; x < LIPS.east - 0.6; x += RAPIDS.spacing) {
+		const away = Math.abs(x - POOL.x);
+		const across = (next() * 2 - 1) * RAPIDS.across;
+		const links = Math.round(math.lerp(RAPIDS.links[0], RAPIDS.links[1], next()));
+		const radius = math.lerp(RAPIDS.radius[0], RAPIDS.radius[1], next() ** 1.5);
+		const drift = (next() - 0.5) * 0.03;
+		if (away < RAPIDS.pool || bands.value2(x * 0.55, across * 1.1) < -0.25) continue;
+		const down = Math.sign(x - POOL.x);
+		for (let k = 0; k < links; k++) {
+			const t = k / (links - 1);
+			const px = x + down * k * RAPIDS.step;
+			if (px < LIPS.west || px > LIPS.east) break;
+			const share = across + drift * k + 0.05 * bands.value2(px * 1.7, across * 5);
+			marks.push({
+				x: px,
+				z: streamZ(px) + share * streamHalf(px),
+				// A streak swells and then thins away.
+				r: radius * (0.35 + Math.sin(Math.PI * Math.min(1, t * 1.1 + 0.05))),
+				strength: math.lerp(RAPIDS.near, RAPIDS.far, t),
+			});
+		}
+	}
+	return marks;
+}
+
+/**
  * A test of whether a stone covers a point of the ground, where nothing grows.
  *
  * @param places The rocks' places, which `rockPlaces` gives.
@@ -290,28 +334,26 @@ export type BankModels = readonly [Part, Part, Part];
 export function createStones(
 	ctx: SketchContext,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 	bankModels: BankModels | Promise<BankModels>,
 ): {
 	clear(x: number, z: number): boolean;
 	fit(preset: QualityPreset): void;
 	obstacles: Obstacle[];
 } {
-	const { scene, geometry, materials, textures } = ctx;
-	const maps = textureSet(textures, textureSize, rockTexel);
-	const look = { vertexColors: true, ...maps, uvTransform: { repeat: [2, 1] } } as const;
-	const dry = materials.standard({ ...look, roughness: 1 });
-	// Stones in the stream and at its edge are wet: a little darker, and with a faint sheen.
-	const wet = materials.standard({ ...look, color: '#c2baa8', roughness: 0.8 });
+	const { scene, geometry, materials } = ctx;
+	const dry = mossyRock(materials, scans, { rockTile: 1.1 });
+	// Stones in the stream and at its edge are wet: darker, and with a sheen.
+	const wet = mossyRock(materials, scans, { rockTile: 1.1, wet: 0.7 });
 	const next = random(43);
 	const places = rockPlaces();
-	const obstacles: Obstacle[] = [];
+	const obstacles: Obstacle[] = rapids();
 	// The broken rock takes the second half of the shapes' seeds; the bank row's places take the
 	// boulder models below.
 	for (let shape = ROCK_SHAPES / 2; shape < ROCK_SHAPES; shape++) {
 		const squash = [1, 0.55 + 0.25 * next(), 0.8 + 0.3 * next()] as const;
 		const arrays = rock(300 + shape, detail, squash, 0.12);
-		const mesh = geometry.fromArrays(mossy(arrays, 50 + shape, 0.1));
+		const mesh = geometry.fromArrays(mossy(arrays, 50 + shape, 0.3));
 		const mine = places
 			.filter(
 				(place, k) =>
@@ -372,6 +414,7 @@ export function createStones(
 								x: px,
 								z: pz,
 								r: r * TRAIL.width * wake * spread * foamArmFactor(x),
+								strength: TRAIL.near + (TRAIL.far - TRAIL.near) * (k / links),
 							});
 						}
 					}
@@ -383,8 +426,8 @@ export function createStones(
 
 	// The bank row from the finished rock models: mostly the bank stone, with now and then a small copy
 	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
-	// stands for, tipped a little and sunk unevenly into the bank. A warm, muted copy of each model's
-	// material keeps its moss olive rather than golden from afar. The row takes its draws after the
+	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned
+	// rock and moss of the stream's stones, so both read as one stone. The row takes its draws after the
 	// rock's from the one seeded sequence, so it stands in the same places whenever the models land.
 	const standBank = (models: BankModels): void => {
 		const bank = places
@@ -393,12 +436,13 @@ export function createStones(
 				const pick = next();
 				return { ...place, model: pick < BANK.mix[0] ? 0 : pick < BANK.mix[1] ? 1 : 2 };
 			});
+		const coarse = boulderRock(materials, scans);
 		for (const model of [0, 1, 2] as const) {
 			const part = models[model];
 			const mine = bank.filter((place) => place.model === model);
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
-				material: tintedPart(materials, part, MOSS_MUTE, 0.95),
+				material: coarse,
 				castShadows: true,
 				receiveShadows: true,
 			});
@@ -435,10 +479,10 @@ export function createStones(
 	const capacity = Math.ceil(PEBBLES.ultra / 6);
 	const pebbles = pebblePlaces(capacity * 6);
 	const pebbleBatches = pebbleShapes.flatMap((mesh, shape) =>
-		tints.map((color, tint) => {
+		tints.map((tone, tint) => {
 			const batch = scene.createInstances(mesh, capacity, {
-				// Pebbles at the water's edge and under it: warm and matte, as the bank's stones are.
-				material: materials.standard({ color, roughness: 0.85, ...maps }),
+				// The bare scanned rock, in warm tones, a little darkened by the water at the shore.
+				material: mossyRock(materials, scans, { rockTile: 0.5, tone, growth: 0, wet: 0.2 }),
 				receiveShadows: true,
 				layers: UNREFLECTED_LAYER,
 			});
