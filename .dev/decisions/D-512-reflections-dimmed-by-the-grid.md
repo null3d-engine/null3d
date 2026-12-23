@@ -82,7 +82,7 @@ The rule is met.
 3. **The probes' own light along the reflection takes the closed share's place,** with the frame's sun, moon and sky. Without it, a metal in a street would turn black.
 4. **It uses the four reads that the diffuse light already makes.**
 5. **Other reflections stay as they are:** the light in a reflection probe's box, mirrors, wet and glossy decals, and the coat of a clear-coated material. Screen-space reflections stay where they find an object. Where they find none, the dimmed sky shows.
-6. **`environmentWeight` fades it in,** with the grid's diffuse light.
+6. **`environmentWeight` fades it in,** with the grid's diffuse light. Past the grid's box, the dimming fades out with that light ([D-507](D-507-live-bounce-light.md)), so nothing outside is dimmed.
 
 Rejected:
 

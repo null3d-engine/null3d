@@ -501,7 +501,7 @@ The light of a live grid is an approximation. In the two demos measured, the lig
 - **Upright rock with probes 2 m apart.** Its shade takes too much sky light. In a rocky garden, probes 1 m apart cut the average error from 45% to 31%, and the grid held seven times as many probes.
 - **A closed room inside an outdoor grid.** A little sky light leaks in, also through thick walls. Give the room's surfaces `environmentDiffuse: false`, or leave the room outside the box.
 - **Mirror images in shade.** A live grid takes the sky out of reflections where walls close it off, and puts the surroundings' light there. A probe holds soft light in four numbers per color, so it cannot tell a dark wall from a bright road close by. Closer probes do not change that. A puddle seen from above keeps a part of the sky that it mirrors, and one seen along a narrow lane comes out too dark. Use a [reflection probe](#reflection-probes) where the image matters. A clear coat and wet or glossy decals keep the whole reflection.
-- **Surfaces outside the box.** They read the probes at its edge.
+- **Surfaces outside the box.** The grid's light holds for one probe spacing past its last probes, fades out over the next spacing, and the environment lights what lies beyond. So let the box reach the ground and the walls, or they take light from a sky that they do not see. A grid without a live bounce fades out in the same way where any of its probes sees the sky. In a closed room, no probe does, and the probes at the box's edge light everything outside it.
 
 [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) says how the live bounce works.
 
