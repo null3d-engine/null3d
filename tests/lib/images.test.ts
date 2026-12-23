@@ -20,7 +20,6 @@ import {
 	DEVICE_TOLERANCE,
 	digestProblems,
 	environmentNamed,
-	FREE_GROUPING,
 	freeGroupingOf,
 	type HarnessDirs,
 	type ImageRun,
@@ -832,23 +831,22 @@ describe('comparing an image with its reference', () => {
 		expect(ciRunOf({ GITHUB_ACTIONS: 'true' })).toBeUndefined();
 	});
 
-	it('passes a reference within the bound of free pixel grouping only on an Apple GPU without multisampling', () => {
+	it("passes a reference within the test's bound of free pixel grouping only on an Apple GPU without multisampling", () => {
 		const square = (step: number) => {
 			const data = new Uint8Array(4 * 10 * 10).fill(100);
 			for (let k = 0; k < 5; k++) data[k * 4 * 7] = 100 + step;
 			return { width: 10, height: 10, data };
 		};
 		writePng(join(dirs.references, 'chrome-real-gpu/webgpu/boxes.png'), square(0));
-		const drawn = (antialias: string) =>
-			compareWithReference(boxes(), REAL, square(40), dirs, { gpuVendor: 'apple', antialias });
-		expect(drawn('none')).toEqual([]);
-		expect(drawn('msaa')).not.toEqual([]);
-		expect(
-			compareWithReference(boxes(), REAL, square(FREE_GROUPING.fxaa.levels + 1), dirs, {
-				gpuVendor: 'apple',
-				antialias: 'fxaa',
-			}),
-		).not.toEqual([]);
+		const grouped: ImageRun = { ...boxes(), freeGrouping: { none: { pixels: 5, levels: 40 } } };
+		const drawn = (step: number, antialias: string, test: ImageRun = grouped) =>
+			compareWithReference(test, REAL, square(step), dirs, { gpuVendor: 'apple', antialias });
+		expect(drawn(40, 'none')).toEqual([]);
+		expect(drawn(41, 'none')).not.toEqual([]);
+		// Only the mode that the test measured, and only for a test that measured one.
+		expect(drawn(40, 'fxaa')).not.toEqual([]);
+		expect(drawn(40, 'msaa')).not.toEqual([]);
+		expect(drawn(40, 'none', boxes())).not.toEqual([]);
 	});
 
 	it('passes an image within the tolerance, and saves nothing', () => {
@@ -1217,43 +1215,53 @@ describe("judging a run's result", () => {
 			...engineFacts('webgpu', ENGINE_MODES[1]),
 			...apple,
 		});
-		// One pixel of eight is past 6 per cent of the image.
-		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
-			'1 pixels differ from the image of the first thread mode, by up to 1 levels, and an Apple GPU drawing with none anti-aliasing may differ at 6% of pixels by up to 48 levels',
+		const grouped = (levels: number) => ({
+			...run('boxes-webgpu-low-latency'),
+			freeGrouping: { none: { pixels: 1, levels } },
+		});
+		expect(imageProblems(grouped(1), later, REAL, first, dirs)).toEqual([]);
+		expect(imageProblems(grouped(0), later, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, by up to 1 levels, and the test lets an Apple GPU drawing with none anti-aliasing differ at 1 pixels by up to 0 levels',
 		]);
-		// A mode that drew with other anti-aliasing has no common bound, so it must match exactly.
+		// A test without a bound, and a mode that drew with other anti-aliasing, must match exactly.
+		expect(imageProblems(run('boxes-webgpu-low-latency'), later, REAL, first, dirs)).toEqual([
+			'1 pixels differ from the image of the first thread mode, which every mode must draw',
+		]);
 		const fxaa = { ...later, antialias: 'fxaa' };
-		expect(imageProblems(run('boxes-webgpu-low-latency'), fxaa, REAL, first, dirs)).toEqual([
+		expect(imageProblems(grouped(1), fxaa, REAL, first, dirs)).toEqual([
 			'1 pixels differ from the image of the first thread mode, which every mode must draw',
 		]);
 	});
 
-	it('lets pixels group freely only on an Apple GPU that draws without multisampling', () => {
-		expect(freeGroupingOf({ gpuVendor: 'apple', antialias: 'none' })).toBe(FREE_GROUPING.none);
-		expect(freeGroupingOf({ gpuVendor: 'apple', antialias: 'fxaa' })).toBe(FREE_GROUPING.fxaa);
-		expect(freeGroupingOf({ gpuVendor: 'apple', antialias: 'msaa' })).toBeUndefined();
+	it("uses a test's bound only on an Apple GPU, for the anti-aliasing that the frames drew with", () => {
+		const none = { pixels: 250, levels: 24 };
+		const test = { freeGrouping: { none } };
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'none' })).toBe(none);
 		expect(
-			freeGroupingOf({
+			freeGroupingOf(test, {
 				gpuVendor: 'angle (apple, angle metal renderer: apple m3 max)',
-				antialias: 'fxaa',
+				antialias: 'none',
 			}),
-		).toBe(FREE_GROUPING.fxaa);
-		expect(freeGroupingOf({ gpuVendor: 'nvidia', antialias: 'none' })).toBeUndefined();
-		expect(freeGroupingOf({ antialias: 'none' })).toBeUndefined();
-		const pixels = 640 * 360;
-		for (const bound of Object.values(FREE_GROUPING)) {
-			const most = Math.floor(bound.share * pixels);
-			expect(withinFreeGrouping({ count: most, levels: bound.levels }, bound, pixels)).toBe(true);
-			expect(withinFreeGrouping({ count: most + 1, levels: 1 }, bound, pixels)).toBe(false);
-			expect(withinFreeGrouping({ count: 1, levels: bound.levels + 1 }, bound, pixels)).toBe(false);
-		}
-		// The states that S5 settled on in compatibility mode with FXAA.
-		expect(withinFreeGrouping({ count: 27_393, levels: 38 }, FREE_GROUPING.fxaa, pixels)).toBe(
-			true,
-		);
-		expect(withinFreeGrouping({ count: 27_393, levels: 38 }, FREE_GROUPING.none, pixels)).toBe(
-			false,
-		);
+		).toBe(none);
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'fxaa' })).toBeUndefined();
+		expect(freeGroupingOf(test, { gpuVendor: 'apple', antialias: 'msaa' })).toBeUndefined();
+		expect(freeGroupingOf(test, { gpuVendor: 'nvidia', antialias: 'none' })).toBeUndefined();
+		expect(freeGroupingOf({}, { gpuVendor: 'apple', antialias: 'none' })).toBeUndefined();
+		expect(withinFreeGrouping({ count: 250, levels: 24 }, none)).toBe(true);
+		expect(withinFreeGrouping({ count: 251, levels: 1 }, none)).toBe(false);
+		expect(withinFreeGrouping({ count: 1, levels: 25 }, none)).toBe(false);
+	});
+
+	it('gives a bound only to the tiers and modes that a test measured', () => {
+		const bounded = IMAGE_RUNS.filter((r) => r.freeGrouping !== undefined);
+		expect(bounded.map((r) => `${r.id} ${JSON.stringify(r.freeGrouping)}`).sort()).toEqual([
+			's5-compat-low-latency {"fxaa":{"pixels":30000,"levels":44}}',
+			's5-compat-pipelined {"fxaa":{"pixels":30000,"levels":44}}',
+			's5-single-sample-compat-low-latency {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-compat-pipelined {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-webgpu-low-latency {"none":{"pixels":250,"levels":24}}',
+			's5-single-sample-webgpu-pipelined {"none":{"pixels":250,"levels":24}}',
+		]);
 	});
 
 	it('fails a mode that handed the GPU other commands or bytes than the first mode', () => {

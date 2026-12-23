@@ -76,7 +76,15 @@ High on WebGL2 and in compatibility mode draws High's shadows, occlusion, contac
 6. The upward trial to Ultra on a desktop that holds High comfortably runs on every path. This item is the builder's reading of the ruling, not the owner's words: the ruling makes Ultra a real preset on every path, and the trial is how a desktop reaches it.
 
 7. Every image run publishes the digests of what the engine handed the GPU (`?digest=on`): each drawn frame's commands with the bytes that their addresses point at, the load frames' uploads summed without order, and the capture's list. Each thread mode must match the first mode's digests exactly, on every path and GPU. `?digest=fault` changes one byte of one upload, and a test shows that the check then fails.
-8. Pictures are compared exactly as before, except on an Apple GPU that draws without multisampling, as the page reports the GPU's maker and the anti-aliasing that the frames drew with: Low with FXAA, and anti-aliasing none or FXAA. There, a thread mode and a reference may differ, each pixel by up to 48 levels, at up to 6 per cent of pixels without anti-aliasing and 13 per cent with FXAA, which holds the measured states with a margin. Two thread modes share a bound only when both drew with the same anti-aliasing. The rule reads the GPU and the frame, never a scene's name.
+8. Pictures are compared exactly as before, except where a test measured free pixel grouping. A test may name a bound for a tier and an anti-aliasing mode without multisampling: at most so many pixels, each off by at most so many levels, its own measured worst case with a small margin. The bound applies only when the page reports an Apple GPU and that anti-aliasing for the frames, between thread modes and against a reference, and two thread modes share it only when both drew with the same anti-aliasing. Every other test, tier and mode matches exactly. The bounds:
+
+| Test | Tier and anti-aliasing | Measured on an M3 Max | Bound |
+| --- | --- | --- | --- |
+| `s5` | compatibility mode, FXAA (High) | 3 of 27 runs differed, each by 27,393 pixels, up to 38 levels | 30,000 pixels, 44 levels |
+| `s5-single-sample` | WebGPU, none | 9 of 12 runs differed, up to 219 pixels and 20 levels | 250 pixels, 24 levels |
+| `s5-single-sample` | compatibility mode, none | 7 of 12 runs differed, up to 219 pixels and 20 levels | 250 pixels, 24 levels |
+
+S5 on WebGPU and WebGL2 draws with MSAA at High and matched in every run, as did the small crowd on WebGL2 (12 of 12) and S5 on WebGPU with FXAA (26 of 26). Every other picture test matched across thread modes in the full run on this Mac.
 
 Rejected:
 
@@ -95,5 +103,5 @@ Rejected:
 - Image tests ask High on every path, so the WebGL2 and compatibility references are drawn again in both reference sets.
 - The bounce light's records ([D-284](D-284-screen-space-bounce-light.md)) and the skin blur's ([D-153](D-153-subsurface-and-translucency.md)) state the new rule.
 - Redrawing the references showed that S4 and S5 drew differently in each thread mode on a Mac's GPU without multisampling, which main does too. The culling's order of copies changes the texture slopes there. An order pass now puts the copies of the views that shade with textures in the order of their sources ([The order of culled copies](../implementation-notes.md#the-order-of-culled-copies)). S4 now repeats, and S5 lands on one of a few exact pictures ([Thread modes on Apple's GPU](#thread-modes-on-apples-gpu)).
-- `render/frame-digest.ts` makes the digests, which the frame replay of both paths takes under the `DigestLists` control slot, and hold mode publishes them with the GPU's maker and the anti-aliasing as `window.__null3dHeldFacts`. `tests/lib/images.ts` compares the digests and holds the bound of free pixel grouping, and `tests/image/digest-fault.spec.ts` plants the fault. The `s5-single-sample` image test draws a small S5 crowd without multisampling under the same rule.
+- `render/frame-digest.ts` makes the digests, which the frame replay of both paths takes under the `DigestLists` control slot, and hold mode publishes them with the GPU's maker and the anti-aliasing as `window.__null3dHeldFacts`. `tests/lib/images.ts` compares the digests and holds the bound of free pixel grouping, and `tests/image/digest-fault.spec.ts` plants the fault. Each test's bound sits in `tests/image/manifest.ts` beside its measurements. The `s5-single-sample` image test draws a small S5 crowd without multisampling.
 - Three WebGPU pictures that also fail on main stay as they are: demo-replay, demo-translucency and demo-vertex-updates.

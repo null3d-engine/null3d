@@ -1094,6 +1094,23 @@ const S5_SWIFTSHADER_COUNT = 100;
 const S5_REPEAT_COUNT = 24;
 
 /**
+ * S5's bound of free pixel grouping in compatibility mode, where High draws with FXAA. Its thread
+ * modes differed in 3 of 27 runs on an M3 Max, each time by the same 27,393 pixels, by up to 38
+ * levels; WebGPU and WebGL2 draw it with MSAA and match exactly (D-499).
+ */
+const S5_FREE_GROUPING = { compat: { fxaa: { pixels: 30_000, levels: 44 } } };
+
+/**
+ * The small S5 crowd's bound of free pixel grouping without anti-aliasing. Its thread modes
+ * differed in 9 of 12 runs on WebGPU and 7 of 12 in compatibility mode on an M3 Max, by up to 219
+ * pixels and 20 levels; WebGL2 matched in 12 of 12 (D-499).
+ */
+const S5_SINGLE_SAMPLE_FREE_GROUPING = {
+	webgpu: { none: { pixels: 250, levels: 24 } },
+	compat: { none: { pixels: 250, levels: 24 } },
+};
+
+/**
  * S6's objects on SwiftShader: the ones nearest the camera's start, which fill the held view's
  * street. The whole city's 3.85 million triangles would take the software GPU minutes per frame.
  */
@@ -4117,6 +4134,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(scene === 's5' && {
 				switches: ['anim=every'],
 				swiftShaderSwitches: [`n=${S5_SWIFTSHADER_COUNT}`],
+				freeGrouping: S5_FREE_GROUPING,
 			}),
 			...(scene === 's6' && { swiftShaderSwitches: [`n=${S6_SWIFTSHADER_COUNT}`] }),
 			...(scene === 's2' && { deviceTolerance: { maxDiffRatio: 0.002 } }),
@@ -4127,8 +4145,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// draw alike. The culling on the GPU claims each draw's copies in a new order every frame, and a
 	// GPU may pack the fragments of neighboring triangles into one 2x2 group in the order the copies
 	// arrive, so without the order pass the texture slopes, and the mip levels they pick, move. On
-	// Apple's GPU the pictures still fall into a few exact states, which the bound of free pixel
-	// grouping holds; every other GPU must draw the modes exactly alike.
+	// Apple's GPU the pictures still fall into a few exact states, which the test's bound of free
+	// pixel grouping holds; every other GPU must draw the modes exactly alike.
 	{
 		name: 's5-single-sample',
 		page: 'bench/pages/null3d/s5.html',
@@ -4137,6 +4155,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		modes: ['pipelined', 'low latency'],
 		switches: ['anim=every', 'aa=none', `n=${S5_REPEAT_COUNT}`],
 		timeoutSeconds: 90,
+		freeGrouping: S5_SINGLE_SAMPLE_FREE_GROUPING,
 	},
 	// S1-cells culled without grid cells, which must draw what skipping whole cells draws.
 	{
