@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import { coreUrls } from '../shared/core';
@@ -206,7 +206,7 @@ describe('loadCore', () => {
 
 	async function failure(): Promise<EngineError> {
 		try {
-			await loadCore('threaded');
+			await loadCore('threaded', 'webgpu');
 		} catch (e) {
 			return e as EngineError;
 		}
@@ -230,12 +230,12 @@ describe('loadCore', () => {
 		expect(error).toBeInstanceOf(EngineError);
 		expect(error.code).toBe('E1406');
 		expect(error.message).toStartWith('E1406: the threaded engine core did not download from /');
-		expect(error.message).toContain('/dist/wasm/threaded/null3d_bg.wasm: HTTP 404.');
+		expect(error.message).toContain('/dist/wasm/threaded/null3d_bg-webgpu.wasm: HTTP 404.');
 	});
 
 	it('names a core file that arrives cut short', async () => {
 		serve({
-			'null3d_bg.wasm': () =>
+			'null3d_bg-webgpu.wasm': () =>
 				new Response(
 					new ReadableStream<Uint8Array>({
 						start(controller) {
@@ -251,14 +251,14 @@ describe('loadCore', () => {
 	});
 
 	it('names a core file that is not WebAssembly, such as a page that a host sends instead', async () => {
-		serve({ 'null3d_bg.wasm': () => new Response('<!doctype html><title>Home</title>') });
+		serve({ 'null3d_bg-webgpu.wasm': () => new Response('<!doctype html><title>Home</title>') });
 		const error = await failure();
 		expect(error.code).toBe('E1406');
-		expect(error.message).toContain('null3d_bg.wasm is not a WebAssembly module:');
+		expect(error.message).toContain('null3d_bg-webgpu.wasm is not a WebAssembly module:');
 	});
 
 	it("blames the page's Content-Security-Policy, with E1418, when it blocks WebAssembly", async () => {
-		serve({ 'null3d_bg.wasm': wasm });
+		serve({ 'null3d_bg-webgpu.wasm': wasm });
 		const { Module, compileStreaming } = WebAssembly;
 		const blocked = () => {
 			throw new WebAssembly.CompileError("Refused to compile: 'wasm-unsafe-eval' is not allowed");
@@ -280,33 +280,33 @@ describe('loadCore', () => {
 	});
 
 	it('fails with E1402 when the threaded core imports no shared memory', async () => {
-		serve({ 'null3d_bg.wasm': () => new Response(EMPTY_MODULE) });
+		serve({ 'null3d_bg-webgpu.wasm': () => new Response(EMPTY_MODULE) });
 		const error = await failure();
 		expect(error.code).toBe('E1402');
 	});
 
 	it('downloads only the WebAssembly file, with no file of memory limits', async () => {
 		const asked: string[] = [];
-		serve({ 'null3d_bg.wasm': wasm });
+		serve({ 'null3d_bg-webgpu.wasm': wasm });
 		const served = globalThis.fetch;
 		globalThis.fetch = ((input: string | URL | Request) => {
 			asked.push(String(input));
 			return served(input);
 		}) as typeof fetch;
-		await loadCore('threaded');
+		await loadCore('threaded', 'webgpu');
 		expect(asked).toHaveLength(1);
-		expect(asked[0]).toEndWith('/threaded/null3d_bg.wasm');
+		expect(asked[0]).toEndWith('/threaded/null3d_bg-webgpu.wasm');
 	});
 
 	it('reports the bytes that arrive, against the length the server announced', async () => {
 		const seen: [number, number][] = [];
 		serve({
-			'null3d_bg.wasm': () =>
+			'null3d_bg-webgpu.wasm': () =>
 				new Response(SHARED_MEMORY_MODULE, {
 					headers: { 'content-length': String(SHARED_MEMORY_MODULE.byteLength) },
 				}),
 		});
-		await loadCore('single', 1_024, undefined, (done, total) => seen.push([done, total]));
+		await loadCore('single', 'webgpu', 1_024, undefined, (done, total) => seen.push([done, total]));
 		const size = SHARED_MEMORY_MODULE.byteLength;
 		expect(seen[0]).toEqual([0, size]);
 		expect(seen[seen.length - 1]).toEqual([size, size]);
@@ -317,14 +317,14 @@ describe('loadCore', () => {
 
 	it('reports a download that announced no length as counting to no total', async () => {
 		const seen: [number, number][] = [];
-		serve({ 'null3d_bg.wasm': wasm });
-		await loadCore('single', 1_024, undefined, (done, total) => seen.push([done, total]));
+		serve({ 'null3d_bg-webgpu.wasm': wasm });
+		await loadCore('single', 'webgpu', 1_024, undefined, (done, total) => seen.push([done, total]));
 		expect(seen[0]).toEqual([0, 0]);
 		expect(seen.every(([, total]) => total === 0)).toBe(true);
 	});
 
 	it('creates the shared memory with the maximum it is asked for', async () => {
-		serve({ 'null3d_bg.wasm': wasm });
+		serve({ 'null3d_bg-webgpu.wasm': wasm });
 		const BrowserMemory = WebAssembly.Memory;
 		const descriptors: WebAssembly.MemoryDescriptor[] = [];
 		// biome-ignore lint/complexity/useArrowFunction: the loader calls it with new, which an arrow function refuses.
@@ -333,8 +333,8 @@ describe('loadCore', () => {
 			return new BrowserMemory(descriptor);
 		} as unknown as typeof WebAssembly.Memory;
 		try {
-			await loadCore('threaded', 2_048);
-			await loadCore('threaded');
+			await loadCore('threaded', 'webgpu', 2_048);
+			await loadCore('threaded', 'webgpu');
 		} finally {
 			WebAssembly.Memory = BrowserMemory;
 		}
@@ -345,7 +345,7 @@ describe('loadCore', () => {
 	});
 
 	it('creates the shared memory after the browser refused it once', async () => {
-		serve({ 'null3d_bg.wasm': wasm });
+		serve({ 'null3d_bg-webgpu.wasm': wasm });
 		const BrowserMemory = WebAssembly.Memory;
 		let refusals = 1;
 		// biome-ignore lint/complexity/useArrowFunction: the loader calls it with new, which an arrow function refuses.
@@ -354,7 +354,7 @@ describe('loadCore', () => {
 			return new BrowserMemory(descriptor);
 		} as unknown as typeof WebAssembly.Memory;
 		try {
-			const core = await loadCore('threaded');
+			const core = await loadCore('threaded', 'webgpu');
 			expect(core.memory?.buffer.byteLength).toBe(LIMITS.initial * 65_536);
 			expect(refusals).toBe(-1);
 		} finally {
@@ -382,7 +382,8 @@ describe("the page's early core download", () => {
 	}
 
 	const early = (url: URL) => ({
-		url: url.href,
+		url: Promise.resolve(url.href),
+		stop: new AbortController(),
 		response: Promise.resolve(
 			new Response(EMPTY_MODULE, { headers: { 'Content-Type': 'application/wasm' } }),
 		),
@@ -390,30 +391,56 @@ describe("the page's early core download", () => {
 
 	it("compiles the early script's response once, and downloads afresh for a later start", async () => {
 		const fetches = countFetches();
-		slots[EARLY_CORE_SLOT] = early(coreUrls('single').wasm);
-		await loadCore('single');
+		slots[EARLY_CORE_SLOT] = early(coreUrls('single').wasm.webgpu);
+		await loadCore('single', 'webgpu');
 		expect(fetches.count).toBe(0);
-		expect(slots[EARLY_CORE_SLOT]).toBeUndefined();
-		await loadCore('single');
+		expect(slots[EARLY_CORE_SLOT]).toBeNull();
+		await loadCore('single', 'webgpu');
 		expect(fetches.count).toBe(1);
 	});
 
-	it("leaves a response for the other build's core, and downloads its own", async () => {
+	it('stops the early download of another core, and downloads its own', async () => {
 		const fetches = countFetches();
-		const threaded = early(coreUrls('threaded').wasm);
-		slots[EARLY_CORE_SLOT] = threaded;
-		await loadCore('single');
-		expect(fetches.count).toBe(1);
-		expect(slots[EARLY_CORE_SLOT]).toBe(threaded);
+		for (const other of [coreUrls('threaded').wasm.webgpu, coreUrls('single').wasm.webgl2]) {
+			const download = early(other);
+			slots[EARLY_CORE_SLOT] = download;
+			fetches.count = 0;
+			await loadCore('single', 'webgpu');
+			expect(fetches.count).toBe(1);
+			expect(download.stop.signal.aborted).toBe(true);
+			expect(slots[EARLY_CORE_SLOT]).toBeNull();
+		}
+	});
+
+	it('makes no shared memory for a load that the start stopped', async () => {
+		slots[EARLY_CORE_SLOT] = {
+			...early(coreUrls('threaded').wasm.webgpu),
+			response: Promise.resolve(new Response(SHARED_MEMORY_MODULE)),
+		};
+		const memory = spyOn(WebAssembly, 'Memory');
+		try {
+			const load = loadCore(
+				'threaded',
+				'webgpu',
+				undefined,
+				undefined,
+				undefined,
+				AbortSignal.abort(),
+			);
+			await expect(load).rejects.toThrow('abort');
+			expect(memory).not.toHaveBeenCalled();
+		} finally {
+			memory.mockRestore();
+		}
 	});
 
 	it("reads the threaded core's memory limits from the early script's response", async () => {
 		const fetches = countFetches();
 		slots[EARLY_CORE_SLOT] = {
-			url: coreUrls('threaded').wasm.href,
+			...early(coreUrls('threaded').wasm.webgpu),
 			response: Promise.resolve(new Response(SHARED_MEMORY_MODULE)),
 		};
-		const core = await loadCore('threaded');
+		const core = await loadCore('threaded', 'webgpu');
 		expect(fetches.count).toBe(0);
 		expect(core.memory?.buffer.byteLength).toBe(LIMITS.initial * 65_536);
 	});
@@ -422,8 +449,8 @@ describe("the page's early core download", () => {
 		const fetches = countFetches();
 		const response = Promise.reject(new TypeError('network connection lost'));
 		response.catch(() => {});
-		slots[EARLY_CORE_SLOT] = { url: coreUrls('single').wasm.href, response };
-		const error = await loadCore('single').then(
+		slots[EARLY_CORE_SLOT] = { ...early(coreUrls('single').wasm.webgpu), response };
+		const error = await loadCore('single', 'webgpu').then(
 			() => undefined,
 			(e: EngineError) => e,
 		);
@@ -433,26 +460,67 @@ describe("the page's early core download", () => {
 		expect(fetches.count).toBe(0);
 	});
 
-	it('picks the build as createEngine does, and leaves the response in the slot the loader reads', async () => {
+	/** Runs the early script afresh in a page, and gives the address that it asked for. */
+	async function runEarlyScript(
+		isolated: boolean,
+		search: string,
+		requestAdapter?: () => Promise<unknown>,
+	): Promise<string> {
+		delete slots[EARLY_CORE_SLOT];
 		const requested: string[] = [];
 		globalThis.fetch = (async (input: string | URL | Request) => {
 			requested.push(String(input));
 			return new Response(EMPTY_MODULE);
 		}) as unknown as typeof fetch;
-		const page = globalThis as { crossOriginIsolated?: boolean; location?: unknown };
-		const saved = { isolated: page.crossOriginIsolated, location: page.location };
-		// An isolated page that asks for the single-threaded build with ?threads=off.
-		page.crossOriginIsolated = true;
-		page.location = { search: '?gpu=webgl2&threads=off' };
+		const page = globalThis as Record<string, unknown>;
+		const stand = {
+			crossOriginIsolated: isolated,
+			location: { search },
+			navigator: requestAdapter ? { gpu: { requestAdapter } } : {},
+		};
+		const saved = Object.keys(stand).map(
+			(name) => [name, Object.getOwnPropertyDescriptor(page, name)] as const,
+		);
+		for (const [name, value] of Object.entries(stand))
+			Object.defineProperty(page, name, { value, configurable: true, writable: true });
 		try {
-			await import('./early-core');
+			await import(`./early-core?${scripts++}`);
+			await (slots[EARLY_CORE_SLOT] as { response: Promise<Response> }).response;
 		} finally {
-			page.crossOriginIsolated = saved.isolated;
-			page.location = saved.location;
+			for (const [name, descriptor] of saved)
+				if (descriptor) Object.defineProperty(page, name, descriptor);
+				else delete page[name];
 		}
-		const url = coreUrls('single').wasm.href;
-		expect(requested).toEqual([url]);
-		expect((slots[EARLY_CORE_SLOT] as { url: string }).url).toBe(url);
+		expect(await (slots[EARLY_CORE_SLOT] as { url: Promise<string> }).url).toBe(
+			requested[0] as string,
+		);
+		expect(requested).toHaveLength(1);
+		return requested[0] as string;
+	}
+	let scripts = 0;
+
+	it('picks the build and the GPU path as createEngine does', async () => {
+		const adapter = async () => ({});
+		const { wasm: single } = coreUrls('single');
+		const { wasm: threaded } = coreUrls('threaded');
+		expect(await runEarlyScript(true, '', adapter)).toBe(threaded.webgpu.href);
+		expect(await runEarlyScript(false, '', adapter)).toBe(single.webgpu.href);
+		expect(await runEarlyScript(true, '?threads=off', adapter)).toBe(single.webgpu.href);
+		// A page asks for WebGL2, or the browser has no WebGPU, no adapter, or fails to give one.
+		expect(await runEarlyScript(true, '?gpu=webgl2', adapter)).toBe(threaded.webgl2.href);
+		expect(await runEarlyScript(false, '')).toBe(single.webgl2.href);
+		expect(await runEarlyScript(false, '', async () => null)).toBe(single.webgl2.href);
+		const refused = () => Promise.reject(new Error('the GPU process is gone'));
+		expect(await runEarlyScript(false, '', refused)).toBe(single.webgl2.href);
+	});
+
+	it('downloads no second core when the early script runs after the engine started', async () => {
+		const fetches = countFetches();
+		await loadCore('single', 'webgpu');
+		expect(fetches.count).toBe(1);
+		await import(`./early-core?${scripts++}`);
+		expect(slots[EARLY_CORE_SLOT]).toBeNull();
+		expect(fetches.count).toBe(1);
 	});
 });
 

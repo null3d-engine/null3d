@@ -215,7 +215,7 @@ The core's WebAssembly file is the start's largest file. Many servers compress o
 bunx @null3d/cli bench start --url https://example.com/ --profile desktop
 ```
 
-The command downloads the core from the page's host, and prints both sizes ([bench start](../cli/null3d.md#bench-start)). In the browser's network panel, a core at Brotli's best level shows about 640 kB transferred. A live Cloudflare Pages site sent the core of version 0.3.5 as 816 kB, 27% more. On a link of 1.44 Mbit/s, those 176 kB take about 1 second.
+The command downloads the core from the page's host, and prints both sizes ([bench start](../cli/null3d.md#bench-start)). In the browser's network panel, a core at Brotli's best level shows about 500 kB transferred. A live Cloudflare Pages site sent the core of version 0.3.5 as 816 kB, where Brotli's best level gives 640 kB. On a link of 1.44 Mbit/s, those 176 kB take about 1 second.
 
 Netlify, Cloudflare Pages and Vercel send Brotli to browsers that accept it, at a level that they choose. GitHub Pages sends gzip only. nginx sends gzip with its own module, and Brotli with the `ngx_brotli` module.
 

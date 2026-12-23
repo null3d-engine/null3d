@@ -1,6 +1,6 @@
-# D-499: A phone's first visit waits less for its shaders
+# D-500: A phone's first visit waits less for its shaders
 
-Status: decided and built in part. Open: the phone runs of the held builds, of a list shipped with the app, of the warm-up order and of a new release; and the size of the engine core.
+Status: decided and built in part. Open: the phone runs of the left-out lighting on Android, of the single core download, of the warm-up order, and of a new release on Android and WebGL2.
 
 Summary: A production site on 0.3.5 waited 12 s on an iPhone 17 Pro Max and 23 to 24 s on an iPhone 13 between its setup's end and its first frame, on a first visit. A test scene of the same kind showed the causes on an iPhone 13. The engine compiled 91 WebGL2 programs where the scene drew with 31, and one question about a finished compile held the page for 17 s. With both fixed, the wait fell from 20 to 21 s to 8 to 9 s, and the page stays free meanwhile.
 
@@ -47,7 +47,46 @@ Neither the text's size nor the count alone sets the time. It is the code that a
 
 ### iPhone 17 Pro Max, iOS 26, WebGPU, one thread
 
-A first visit waited 9.3 s on the build before this work, and 8.4 s on the next. Repeat visits waited 0.1 to 0.9 s. The timeline of the 8.4 s shows 17 pipelines done at 6.4 s. Safari then built 6 pipelines of the second frame from 6.6 to 8.4 s, and only then reported the first frame. The engine now holds the builds of later frames until the GPU has finished the first one. A phone has not timed this yet.
+A first visit waited 9.3 s on the build before this work, and 8.4 s on the next. Repeat visits waited 0.1 to 0.9 s. The timeline of the 8.4 s shows 17 pipelines done at 6.4 s. Safari then built 6 pipelines of the second frame from 6.6 to 8.4 s, and only then reported the first frame. The engine now holds the builds of later frames until the GPU has finished the first one.
+
+**Safari builds one pipeline at a time, and draws nothing meanwhile.** The scene's 13 lit materials took 0.42 to 0.55 s each. Built one at a time after the first frame, they left 15 frames in 6.6 s. Built all at once, they froze the picture for 6.7 s. Each way ran twice.
+
+**The time is the code that the shader can reach.** One custom material's pipeline, built fresh, several rounds on the same phone:
+
+| Shader | Time |
+| --- | --- |
+| Whole | 400 to 435 ms |
+| Without area lights | 410 to 425 ms |
+| Without the environment and the probes | 345 to 370 ms |
+| Without the screen's light | 425 to 440 ms |
+| Without area lights, the environment, the screen's light and the shadow catcher | 325 to 358 ms |
+| And without point and spot lights | 260 to 300 ms |
+| Almost nothing | 200 to 215 ms |
+
+A `const` that is false, a pipeline constant that turns a branch off, and removing functions that nothing calls saved nothing. A vertex module shared by the materials saved nothing.
+
+**Lighting left out.** Each visit changed a constant of every material shader, so no stored compile could match, and then timed one fixed shader to compare the phones' speeds. That shader took 0.50 to 0.58 s on all ten visits. The setup's end to the first frame, on first visits:
+
+| Run | Whole lighting | `leaveOut` with all four kinds |
+| --- | --- | --- |
+| 1 | 8.98 s | 6.70 s |
+| 2 | 8.99 s | 7.28 s |
+| 3 | 8.69 s | 6.86 s |
+| 4 | 8.77 s | 7.16 s |
+| 5 | 8.51 s | |
+| 6 | 8.44 s | |
+
+The mean falls from 8.73 to 7.00 s, by 20%. The first frame came 9.4 to 10.5 s after the navigation, so the target of 8 s is not met on this scene. Each lit material still costs about 0.35 to 0.55 s, so a scene reaches 8 s with fewer materials.
+
+**The first draw.** Between the last lit material and the end of the first frame, 1.6 to 1.9 s pass with whole shaders, and 0.9 to 1.1 s with the lighting left out. The draw path is not the cause. The engine's probe already picks direct draws on this phone, and runs 5 and 6 forced them on. With indirect draws forced on, the wait was 9.22 s on a phone of the same speed.
+
+**A stored list that comes with the app** gave waits of 9.00, 8.59 and 8.82 s, no shorter than without it. The custom materials do not exist until the setup makes them, and by then the setup is nearly over.
+
+**A release keeps Safari's compiled shaders.** After a new site build, and after a new engine build, the wait was 0.12 to 0.16 s.
+
+### The core downloaded twice
+
+71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first.
 
 ### Slow 4G, on a Mac
 
@@ -70,6 +109,17 @@ The stored pipeline list ([D-391](D-391-early-pipeline-builds.md)) held the engi
 
 Cloudflare Pages sent the 0.3.5 core as 816 KB. Brotli's best level makes it 640 KB.
 
+### The core's size
+
+Bytes at Brotli's best level, on a Mac, from `bun run build`:
+
+| Core | One core for both GPU paths | A core for each path, WebGPU | A core for each path, WebGL2 |
+| --- | --- | --- | --- |
+| One thread, as on an iPhone | 639,165 | 499,349 | 494,244 |
+| Several threads | 640,621 | 500,452 | 495,469 |
+
+Three changes make the difference. Each core holds the draw recorder of one GPU path. The compiler optimizes at level 2 in place of 3. A panic stops the core at once, with no message, so the texts of the panics leave the file.
+
 ## Look
 
 No picture changes: each change moves or removes a compile or a download.
@@ -88,7 +138,14 @@ Built:
 - **`bench start` shows the wait**: from the setup's end to the first frame, the WebGL2 programs and their text, and, with `--url`, a deployed core against Brotli's best level.
 - **A development build names the slowest shaders** when the first frame waited 3 s or longer. It stays silent on a software renderer, whose times say nothing about a phone.
 
+- **`createEngine`'s `leaveOut` option** names kinds of lighting that the scene never uses. The WebGPU material shaders then hold each kind's answer when it is off, in place of its code. The engine cannot know at the start what a sketch uses later, and Safari would freeze while it built the whole shaders in the background. So the page decides, and a development build throws [E1449](../../docs/errors/E1449.md) when the sketch uses a kind that the list names. A held scene drew the same picture with and without the option: 0 of 1,316,640 color values differed.
+- **A core for each GPU path**, at optimization level 2, whose panics stop at once. `CORE_CARGO_ARGS` in `tools/build-wasm.ts` holds the compiler's switches. The page guesses the path from the browser's WebGPU adapter, and loads the other core when the probe decides otherwise. The budget falls from 640 KB to 500 KB after Brotli for each file.
+
 Not built:
+
+- **Whole shaders built in the background after a first frame with cut ones.** Safari freezes the picture while it builds.
+- **A core split into a part for the start and a part for later.** The start's part would be 443 KB and the other 206 KB. The one-thread core cannot wait for a second file on the page's own thread, so an iPhone would gain nothing.
+- **Optimizing the core for size.** It saves more bytes, but a frame's work takes 80% longer.
 
 - **Stripping the GLSL text.** It does not shorten the compile on the phone, as the table shows.
 - **Drawing each program once ahead of the first frame.** The cost comes once in a session.
@@ -97,4 +154,5 @@ Not built:
 
 - `docs/guides/start-time.md`, `loading-screens.md`, `custom-shaders.md`, `phones.md`, `existing-websites.md`, `deploying.md` and `getting-started/hosting.md` carry the lessons.
 - `null3d-develop` has a checklist for a phone's first visit, `null3d-port-threejs` takes the original's start before the port, and the three project templates carry the short list.
+- A crash report of a shipped core holds a stack with no panic text. A build with `bun tools/build-wasm.ts --names` keeps the messages and the function names.
 - `.dev/implementation-notes.md` gives the rules for the queue, the held builds and the early script's lists.

@@ -46,7 +46,7 @@ function headFiles(): string[] {
 function headTags(address: string): string {
 	const [early, ...modules] = headFiles();
 	return [
-		`<script type="module" async src="${address}${early}"></script>`,
+		`<script type="module" src="${address}${early}"></script>`,
 		...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
 	].join('\n');
 }

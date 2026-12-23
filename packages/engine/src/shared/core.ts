@@ -7,6 +7,7 @@ import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { CORE_SOURCES } from './core-sources';
+import type { GpuPath } from './tier';
 
 export type Build = 'threaded' | 'single';
 
@@ -1865,12 +1866,12 @@ export const JOB_LOOP_YIELDED = 2;
 export interface CoreFiles {
 	/** The generated JavaScript that binds the core. */
 	glue: URL;
-	/** The compiled core. */
-	wasm: URL;
+	/** The compiled core of each GPU path, which holds the frame builder of that path alone. */
+	wasm: Readonly<Record<GpuPath, URL>>;
 }
 
 /**
- * Each build's files. Every path is written out in full in the standard form, `new URL('<file>',
+ * Each build's files. The cores of both GPU paths share the build's glue. Every path is written out in full in the standard form, `new URL('<file>',
  * import.meta.url)`, so a bundler finds the files, ships them with the app and rewrites the
  * addresses to the shipped copies. The null3D Vite plugin keeps Vite from turning an engine file
  * into a data: address: a Content-Security-Policy that allows only the page's origin blocks the
@@ -1880,11 +1881,17 @@ export function coreUrls(build: Build): CoreFiles {
 	return build === 'threaded'
 		? {
 				glue: new URL('../../dist/wasm/threaded/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/threaded/null3d_bg.wasm', import.meta.url),
+				wasm: {
+					webgpu: new URL('../../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url),
+					webgl2: new URL('../../dist/wasm/threaded/null3d_bg-webgl2.wasm', import.meta.url),
+				},
 			}
 		: {
 				glue: new URL('../../dist/wasm/single/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/single/null3d_bg.wasm', import.meta.url),
+				wasm: {
+					webgpu: new URL('../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url),
+					webgl2: new URL('../../dist/wasm/single/null3d_bg-webgl2.wasm', import.meta.url),
+				},
 			};
 }
 

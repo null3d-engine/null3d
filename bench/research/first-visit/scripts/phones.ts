@@ -86,6 +86,9 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 		...capabilities(phone as CloudDevice, names),
 		timeouts: { pageLoad: PAGE_LOAD_MS },
 	});
+	// The account runs one session at a time, so a run that is stopped gives its phone back.
+	const release = () => void driver.deleteSession(session).finally(() => process.exit(1));
+	process.once('SIGTERM', release);
 	const visits: Visit[] = [];
 	try {
 		const base = `https://bs-local.com:${option('port', '6480')}`;
@@ -131,6 +134,7 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 			);
 		}
 	} finally {
+		process.off('SIGTERM', release);
 		await answer(driver.deleteSession(session)).catch(() => {});
 		writeFileSync(join(out, `${label}-${s}.json`), JSON.stringify(visits));
 	}

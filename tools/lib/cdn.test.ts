@@ -191,7 +191,7 @@ const FIXTURE: Readonly<Record<string, string>> = {
 		"import { add } from '../math/vec.js';",
 		"import { table } from '../generated/gpu.js';",
 		"const worker = new URL('../workers/worker.js', import.meta.url);",
-		"const wasm = new URL('../../dist/wasm/single/null3d_bg.wasm', import.meta.url);",
+		"const wasm = new URL('../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url);",
 		'export { DEV, URL_SWITCHES, add, table, worker, wasm };',
 	].join('\n'),
 	'lib/shared/dev.js': [
@@ -203,7 +203,7 @@ const FIXTURE: Readonly<Record<string, string>> = {
 	'lib/stats.js': "export { add } from './math/vec.js';\n",
 	'lib/generated/gpu.js': "import { p } from './paragraphs.js';\nexport const table = p;\n",
 	'lib/generated/paragraphs.js': 'export const p = 1;\n',
-	'dist/wasm/single/null3d_bg.wasm': 'wasm',
+	'dist/wasm/single/null3d_bg-webgpu.wasm': 'wasm',
 	'addons/terrain/lib/index.js': [
 		"import { DEV } from '../../../lib/index.js';",
 		"import { material } from './terrain.wgsl-material-0.js';",
@@ -285,7 +285,9 @@ describe('the two entries', () => {
 		expect(engine).toContain("from '../../lib/math/vec.js'");
 		expect(engine).toContain("from '../../lib/generated/gpu.js'");
 		expect(engine).toContain("new URL('../workers/worker.js', import.meta.url)");
-		expect(engine).toContain("new URL('../../dist/wasm/single/null3d_bg.wasm', import.meta.url)");
+		expect(engine).toContain(
+			"new URL('../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url)",
+		);
 		const addon = read('addons/terrain/lib-dev/index.js');
 		expect(addon).toContain("from '../../../lib-dev/index.js'");
 		expect(addon).toContain("from '../lib/terrain.wgsl-material-0.js'");

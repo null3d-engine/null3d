@@ -151,7 +151,7 @@ describe('FrameReplay', () => {
 			});
 			const lists = {
 				...(listed && { listBuilds: () => {} }),
-				device: { softwareRenderer: software },
+				device: { softwareRenderer: software, leaveOut: [] },
 			};
 			const replay = new FrameReplay(backend, memory, createControlBuffer(false), lists);
 			clock.mockReturnValue(1000);

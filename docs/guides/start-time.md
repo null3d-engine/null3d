@@ -44,7 +44,7 @@ The engine's demos were timed as a production build over a simulated phone conne
 | Step | Cost when skipped | What shortens it |
 | --- | --- | --- |
 | The HTML page | 0.5 s | Three round trips on a new connection: TCP, TLS and the request. [Serve over HTTP/2](#serve-over-http2) |
-| The engine core | 2.3 s | 2.0 MB of WebAssembly with no compression. [Compress every file](#compress-every-file) makes it about 0.6 MB |
+| The engine core | 2.3 s | 2.0 MB of WebAssembly with no compression. [Compress every file](#compress-every-file) makes it about 0.5 MB |
 | The sketch module's imports | 0.6 to 1.0 s | Three or four rounds of imports, one after another. [The import chain, asked for at once](#what-the-engine-does-while-the-core-downloads) |
 | The sketch module's top-level code | 1.2 s in one scene | Terrain built as the module loaded. [Start the first view's downloads early](#start-the-first-views-downloads-at-the-top-of-the-setup) |
 | The scene's own files | 22 s in one scene | 18 MB of models in two batches. [Draw the first frame before the large models](#draw-the-first-frame-before-the-large-models) |
@@ -201,7 +201,7 @@ The host's compression decides the size of the start's largest downloads. Send e
 | The largest WebGL2 start shader file | 1.4 MB | 0.21 MB | 0.06 MB |
 | The largest WebGPU start shader file | 0.47 MB | 0.09 MB | 0.04 MB |
 
-The engine core's `.wasm` file takes about 0.6 MB with Brotli ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
+The engine core's `.wasm` file takes about 0.5 MB with Brotli ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
 
 The null3D Vite plugin compresses in both of its servers ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). `vite preview` compresses the build's files and models with Brotli, `.wasm` included, for every visitor. The dev server compresses its answers to other devices, such as a phone on the network, and leaves `localhost` as it is.
 
@@ -235,8 +235,8 @@ Over the simulated phone connection, HTTP/2 cut a small demo's first visit from 
 
 A production build with the null3D Vite plugin adds a small script to the head of each page that starts the engine ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts), [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). The script starts the core's download as soon as the HTML arrives, before the page's own scripts have downloaded and run. It picks the build that `createEngine` will pick, and the engine takes its download. In the engine's startup benchmark on Slow 4G, the first frame came 0.2 seconds sooner on a MacBook Pro. On a Galaxy S24+ it came about 0.3 seconds sooner.
 
-- Keep the script as the first tag in the page's head. A step that rewrites the built HTML must keep its `<script type="module" async>` tag.
-- Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.6 MB more. Safari can also download the core twice.
+- Keep the script as the first tag in the page's head. A step that rewrites the built HTML must keep its `<script type="module">` tag as it is. With `async` added, Safari can run it after the page's own scripts.
+- Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.5 MB more. Safari can also download the core twice.
 - Create the engine as soon as the page can. A page that waits for something else first, such as a framework's hydration, delays every step that the engine takes while the core downloads.
 - The dev server's pages have no early script.
 - Vite adds the script only to the HTML pages that it builds. [Start the downloads from the page's head](existing-websites.md#start-the-downloads-from-the-pages-head) shows how a page of Gatsby, Next.js or a CMS adds it.
@@ -391,6 +391,30 @@ A light that comes while they still build lights nothing until they are built. A
 The engine keeps a list of the pipelines that a sketch's first frame needed, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
 
 The list holds each pipeline that the GPU built up to and including the first frame that draws. That includes the pipelines of the frames before it, which only upload the setup's textures. `load.firstFramePipelines` and the `first-frame` progress report count the same pipelines, and the list holds up to 512 of them. A start stores one list. After a lost GPU device, or when the page comes back from the browser's back and forward cache, the engine draws again and keeps the list that the start stored. A GPU lost before the first frame leaves the list to the new device.
+
+### Leave out lighting that the scene never uses
+
+Each lit material's shader holds the code of every kind of light, and the phone compiles all of it, used or not. Name the kinds that the scene never uses in `createEngine`'s `leaveOut` option ([left-out.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/left-out.ts)):
+
+```ts
+const engine = await createEngine({
+	canvas,
+	sketch,
+	leaveOut: ['area_lights', 'environment', 'screen_light', 'shadow_catcher'],
+});
+```
+
+| Name | What the scene then cannot use |
+| --- | --- |
+| `'area_lights'` | Rectangular area lights and tube lights |
+| `'environment'` | The environment's light, reflection probes and light probe grids |
+| `'screen_light'` | Ambient occlusion, screen-space reflections, contact shadows and bounce light |
+| `'shadow_catcher'` | The shadow catcher material |
+
+- A scene that uses none of the kinds it names draws the same picture. The quality preset's own contact shadows and bounce light turn off with `'screen_light'`, so compare the picture at each preset.
+- A development build throws [E1449](../errors/E1449.md) when the sketch uses a kind that the list names. A production build draws without that light and gives no error.
+- The list holds for the engine's whole life. Name only what no part of the app turns on later.
+- The option works on WebGPU, and does nothing on WebGL2.
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>

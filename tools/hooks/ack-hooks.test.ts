@@ -214,8 +214,8 @@ describe('the Size-Growth trailer', () => {
 	const files = [
 		'js/page.js',
 		'js/page-renderer.js',
-		'threaded/null3d_bg.wasm',
-		'single/null3d_bg.wasm',
+		'threaded/null3d_bg-webgpu.wasm',
+		'single/null3d_bg-webgpu.wasm',
 	];
 
 	it('names a file only by its whole name', () => {
@@ -238,7 +238,7 @@ describe('the Size-Growth trailer', () => {
 		const ring = 'feat: x\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table';
 		expect(sizeGrowthProblems(ring, files)).toEqual([]);
 		const both =
-			'feat: x\n\nsize-growth: threaded/null3d_bg.wasm and single/null3d_bg.wasm +6%, meshes from arrays';
+			'feat: x\n\nsize-growth: threaded/null3d_bg-webgpu.wasm and single/null3d_bg-webgpu.wasm +6%, meshes from arrays';
 		expect(sizeGrowthProblems(both, files)).toEqual([]);
 		expect(sizeGrowthProblems('feat: x\n\nDocs-Checked: re-read docs/api/scene.md', files)).toEqual(
 			[],
@@ -279,7 +279,7 @@ describe('the Size-Growth trailer', () => {
 			{
 				sha: 'c2',
 				message:
-					'feat: b\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table\nSize-Growth: threaded/null3d_bg.wasm, meshes from arrays',
+					'feat: b\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table\nSize-Growth: threaded/null3d_bg-webgpu.wasm, meshes from arrays',
 			},
 			{
 				sha: 'c3',
@@ -289,7 +289,7 @@ describe('the Size-Growth trailer', () => {
 		expect(explainedFiles(commits, files)).toEqual(
 			new Map([
 				['js/page.js', 'c2'],
-				['threaded/null3d_bg.wasm', 'c2'],
+				['threaded/null3d_bg-webgpu.wasm', 'c2'],
 				['js/page-renderer.js', 'c3'],
 			]),
 		);

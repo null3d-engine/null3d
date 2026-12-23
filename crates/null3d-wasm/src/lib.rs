@@ -1,6 +1,6 @@
-//! The WebAssembly entry point. The same source builds twice: the threaded build uses shared
-//! memory and atomics, and the single-threaded build runs where the page is not cross-origin
-//! isolated.
+//! The WebAssembly entry point. The threaded build uses shared memory and atomics, and the
+//! single-threaded build runs where the page is not cross-origin isolated. Each builds once for each
+//! GPU path, with the frame builder of that path alone.
 //!
 //! The sketch thread (the sketch worker, or the page in single-threaded mode) owns the engine: the
 //! scene, the instance batches, meshes, materials and the frame builder. TypeScript reads and
@@ -11,7 +11,7 @@
 //! Functions that can fail return an error code (0 for success), or 0 in place of a handle or an
 //! address; `lastErrorCode` and `lastErrorDetail` then describe the failure with the codes of the
 //! engine's error table.
-#![feature(alloc_error_hook)]
+#![cfg_attr(not(panic = "immediate-abort"), feature(alloc_error_hook))]
 
 use std::alloc::Layout;
 use std::cell::{Cell, UnsafeCell};
@@ -133,6 +133,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = globalThis, js_name = __null3dWantJobWorkers)]
     fn want_job_workers();
     /// The browser's console, for the message of a panic, which a trap would otherwise lose.
+    #[cfg(not(panic = "immediate-abort"))]
     #[wasm_bindgen(js_namespace = console, js_name = error)]
     fn console_error(text: &str);
 }
@@ -694,6 +695,30 @@ pub fn set_memory_maximum(mib: u32) {
     null3d_core::alloc::set_memory_maximum(mib);
 }
 
+/// Prints the message of each panic and of each failed allocation to the console, since both stop the
+/// core with a bare trap. A shipped core is built to stop at once, with no message in it: the messages
+/// and the code that writes them would take a tenth of the download.
+#[cfg(not(panic = "immediate-abort"))]
+fn print_traps() {
+    std::panic::set_hook(Box::new(|info| {
+        console_error(&format!("null3D core: {info}"))
+    }));
+    // A failed allocation stops with a trap and no panic, so the panic hook never sees it. The heap
+    // has just refused a request here, so the message is written on the stack.
+    std::alloc::set_alloc_error_hook(|layout| {
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        let mut left = layout.size();
+        while left > 0 || at == digits.len() {
+            at -= 1;
+            digits[at] = b'0' + (left % 10) as u8;
+            left /= 10;
+        }
+        console_error("null3D core: the heap refused a request of this many bytes:");
+        console_error(std::str::from_utf8(&digits[at..]).unwrap_or("?"));
+    });
+}
+
 #[wasm_bindgen(js_name = initEngine)]
 #[allow(clippy::too_many_arguments)]
 pub fn init_engine(
@@ -724,24 +749,13 @@ pub fn init_engine(
     if let Err(bytes) = heap::take_reserve() {
         return out_of_memory(bytes as u64);
     }
-    // A panic stops the core with a bare trap, so its message and place go to the console first.
-    std::panic::set_hook(Box::new(|info| {
-        console_error(&format!("null3D core: {info}"))
-    }));
-    // A failed allocation stops with a trap and no panic, so the hook above never sees it. The heap
-    // has just refused a request here, so the message is written on the stack.
-    std::alloc::set_alloc_error_hook(|layout| {
-        let mut digits = [0u8; 20];
-        let mut at = digits.len();
-        let mut left = layout.size();
-        while left > 0 || at == digits.len() {
-            at -= 1;
-            digits[at] = b'0' + (left % 10) as u8;
-            left /= 10;
-        }
-        console_error("null3D core: the heap refused a request of this many bytes:");
-        console_error(std::str::from_utf8(&digits[at..]).unwrap_or("?"));
-    });
+    #[cfg(not(panic = "immediate-abort"))]
+    print_traps();
+    // A core holds the frame builder of its own GPU path, and none of the other's code.
+    let builds = [cfg!(feature = "webgpu"), cfg!(feature = "webgl2")];
+    if !builds[usize::from(webgl2)] {
+        return fail(codes::NOT_READY, [1, 0]);
+    }
     // SAFETY: as in `with_engine`; no other call on the sketch thread runs while this one does.
     let cell = unsafe { &mut *ENGINE.0.get() };
     if cell.is_some() {

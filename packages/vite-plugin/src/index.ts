@@ -302,9 +302,11 @@ const WORKER_BEFORE = /new\s+(?:Shared)?Worker\(\s*$/;
 /** The engine core's files, which every production build ships. */
 export const CORE_FILES = [
 	'threaded/null3d.js',
-	'threaded/null3d_bg.wasm',
+	'threaded/null3d_bg-webgpu.wasm',
+	'threaded/null3d_bg-webgl2.wasm',
 	'single/null3d.js',
-	'single/null3d_bg.wasm',
+	'single/null3d_bg-webgpu.wasm',
+	'single/null3d_bg-webgl2.wasm',
 ];
 
 /**
@@ -335,7 +337,8 @@ function reportShaderSource(message: string): void {
 /**
  * The script tag of the early script for a built page, or undefined when the page's scripts do not
  * load the engine core. `htmlFile` is the page's path in the build, and `base` the build's public
- * base.
+ * base. The tag is not `async`: Safari can run an async module after the page's own scripts, while a
+ * module without it runs in its place in the page, before them.
  */
 export function earlyCoreTag(
 	early: Rollup.OutputChunk,
@@ -354,7 +357,7 @@ export function earlyCoreTag(
 		: `${base}${early.fileName}`;
 	return {
 		tag: 'script',
-		attrs: { type: 'module', async: true, src },
+		attrs: { type: 'module', src },
 		injectTo: 'head-prepend',
 	};
 }

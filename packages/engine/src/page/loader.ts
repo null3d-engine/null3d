@@ -6,6 +6,7 @@ import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
 import { QUALITY_SETTINGS } from '../quality/presets';
 import { type Build, coreUrls } from '../shared/core';
+import type { GpuPath } from '../shared/tier';
 import { compileWasm, type MemoryLimits, readMemoryLimits, type WasmError } from '../shared/wasm';
 import { type MemoryKey, releaseMemories, takeMemory } from './memory-pool';
 import { endParkedWorkers } from './ownership';
@@ -51,20 +52,29 @@ const coreError: WasmError = (code, message) => new EngineError(code, message);
 export const EARLY_CORE_SLOT = Symbol.for('null3d.early-core');
 
 interface EarlyCore {
-	url: string;
+	/** The address of the core that the script picked, once it knows the GPU path. */
+	url: Promise<string>;
 	response: Promise<Response>;
+	/** Ends the download, for a start that needs another core. */
+	stop: AbortController;
 }
 
 /**
  * The core's response that the page's early script started, when it is for `url`. The loader takes
- * it once, so a later start downloads afresh, as its response is already read.
+ * it once, so a later start downloads afresh, as its response is already read. A download of another
+ * core stops, so that it takes no bandwidth from the one that the start needs.
  */
-export function takeEarlyCore(url: URL): Promise<Response> | undefined {
-	const slots = globalThis as Record<symbol, EarlyCore | undefined>;
+export async function takeEarlyCore(
+	url: URL,
+): Promise<{ response: Promise<Response> } | undefined> {
+	const slots = globalThis as Record<symbol, EarlyCore | null | undefined>;
 	const early = slots[EARLY_CORE_SLOT];
-	if (early?.url !== url.href) return undefined;
-	delete slots[EARLY_CORE_SLOT];
-	return early.response;
+	// The empty slot tells an early script that runs only now to download nothing.
+	slots[EARLY_CORE_SLOT] = null;
+	if (!early) return undefined;
+	if ((await early.url) === url.href) return early;
+	early.stop.abort();
+	return undefined;
 }
 
 /**
@@ -163,37 +173,45 @@ export async function createSharedMemory(
 }
 
 /**
- * Downloads and compiles a core build. For the threaded build it also gets the shared memory: one
+ * Downloads and compiles the core of a build and a GPU path. For the threaded build it also gets the shared memory: one
  * that an engine before kept with the same core and maximum, or a new one with the initial size and
  * the maximum that the module's import declares. The loader reads those from the start of the
  * download while the browser compiles the rest. The limits need no file of their own, so a strict
  * Content-Security-Policy has no inline address to block. `memoryWait` hears when the browser has
  * refused a new memory for 10 seconds and the loader still tries. `downloaded` hears the file's
- * bytes as they arrive, with the length that the server announced.
+ * bytes as they arrive, with the length that the server announced. `stopped` ends a load whose core
+ * the start no longer needs, before the load asks for a shared memory.
  */
 export async function loadCore(
 	build: Build,
+	path: GpuPath,
 	maximumMiB = DEFAULT_MAXIMUM_MIB,
 	memoryWait?: () => void,
 	downloaded?: (loaded: number, total: number) => void,
+	stopped?: AbortSignal,
 ): Promise<LoadedCore> {
 	const threaded = build === 'threaded';
-	const url = coreUrls(build).wasm;
+	const { glue, wasm } = coreUrls(build);
+	const url = wasm[path];
+	const early = await takeEarlyCore(url);
 	const { module, head: limits } = await compileWasm(
 		url,
 		`the ${build} engine core`,
 		coreError,
 		threaded ? readMemoryLimits : undefined,
-		takeEarlyCore(url),
+		early?.response,
 		downloaded,
+		stopped,
 	);
+	stopped?.throwIfAborted();
 	if (!threaded) return { build, module };
 	if (!limits)
 		throw new EngineError(
 			'E1402',
 			'the threaded engine core imports no shared memory, so it comes from another build.',
 		);
-	const memoryKey = { core: url.href, maximum: maximumPages(limits, maximumMiB) };
+	// The cores of both paths lay out their memory alike, so either can take over the other's.
+	const memoryKey = { core: glue.href, maximum: maximumPages(limits, maximumMiB) };
 	return {
 		build,
 		module,

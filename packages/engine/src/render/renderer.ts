@@ -156,7 +156,7 @@ export interface RendererOptions {
 /** What a scene's renderer does with pipeline lists, as `RendererOptions` gives it. */
 export type PipelineLists = Pick<RendererOptions, 'earlyBuilds' | 'listBuilds'> & {
 	/** In development builds, no warning of slow builds comes from a software renderer. */
-	device?: Pick<CoreDevice, 'softwareRenderer'>;
+	device?: Pick<CoreDevice, 'softwareRenderer' | 'leaveOut'>;
 };
 
 /**

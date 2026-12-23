@@ -9,6 +9,7 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../../render/loss';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { BuildTimes } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
@@ -442,10 +443,11 @@ export class WebGPUBackend {
 		shaders: DeviceShaders,
 		private readonly routes = new UploadRoutes(),
 		images?: ImageTable,
+		leaveOut?: readonly LeftOutPart[],
 	) {
 		this.lossState = new DeviceLossState(device);
 		this.canvasFormat = canvasFormat;
-		this.pipelines = new Pipelines(device, shaders);
+		this.pipelines = new Pipelines(device, shaders, leaveOut);
 		this.pipelines.prebuildMipmaps((error) =>
 			this.failedAhead("the textures' smaller copies", error),
 		);

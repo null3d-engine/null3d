@@ -1054,6 +1054,7 @@ export class Post implements ViewHolder {
 
 	/** Turns ambient occlusion on with the settings that `ao` gives, or off with `false`. */
 	private setAo(ao: AoSettings | false, values: Float32Array): void {
+		if (DEV && ao !== false) this.core.checkLeftOut('screen_light', 'post.set');
 		this.ao = ao !== false;
 		if (ao !== false) {
 			const { radius, thickness, distanceExponent, distanceFalloff, scale, samples, intensity } =
@@ -1079,6 +1080,7 @@ export class Post implements ViewHolder {
 
 	/** Turns screen-space reflections on with the settings that `ssr` gives, or off with `false`. */
 	private setSsr(ssr: SsrSettings | false, values: Float32Array): void {
+		if (DEV && ssr !== false) this.core.checkLeftOut('screen_light', 'post.set');
 		this.ssr = ssr !== false;
 		if (ssr !== false) {
 			const { intensity, maxDistance, thickness, maxRoughness } = ssr;

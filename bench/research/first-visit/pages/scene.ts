@@ -27,6 +27,10 @@ async function start(): Promise<void> {
 		maxPixelRatio: 1,
 		antialias: 'msaa',
 		preload: ['bump', 'row_values', 'sprites'],
+		// `?leave` leaves out the lighting that the scene never uses.
+		leaveOut: new URLSearchParams(location.search).has('leave')
+			? ['area_lights', 'environment', 'screen_light', 'shadow_catcher']
+			: undefined,
 		onProgress: (stage, progress) =>
 			probe.mark(`progress ${stage}`, progress && [progress.done, progress.total]),
 		onSketchMessage: (name) => probe.mark(`sketch ${name}`),

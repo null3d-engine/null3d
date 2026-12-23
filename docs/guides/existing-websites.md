@@ -152,7 +152,7 @@ The build names the files for the head in `null3d-files.json`. Its `head` field 
 }
 ```
 
-1. Add the first file as `<script type="module" async src="...">`. This is the early core script, the only one that runs early.
+1. Add the first file as `<script type="module" src="...">`, before the page's other scripts. This is the early core script, the only one that runs early. Do not add `async`: Safari can then run it after the page's own scripts, too late to help.
 2. Add each other file as `<link rel="modulepreload" href="...">`. The browser downloads the entry and its imports at once, and runs them when the page imports the entry.
 
 Put the folder's address in front of each path, because the paths are relative to the folder. The file names change with each build, so read the list when the site builds. This helper writes the tags for a site whose build runs JavaScript:
@@ -168,7 +168,7 @@ export function sceneHead(folder, address) {
   if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
   const [early, ...modules] = list;
   return [
-    `<script type="module" async src="${address}${early}"></script>`,
+    `<script type="module" src="${address}${early}"></script>`,
     ...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
   ].join('\n');
 }
@@ -187,7 +187,7 @@ exports.onRenderBody = ({ pathname, setHeadComponents }) => {
   if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
   const [early, ...modules] = list;
   setHeadComponents([
-    <script key={early} type="module" async src={`/scene/${early}`} />,
+    <script key={early} type="module" src={`/scene/${early}`} />,
     ...modules.map((file) => <link key={file} rel="modulepreload" href={`/scene/${file}`} />),
   ]);
 };
@@ -209,6 +209,8 @@ export function SceneHead() {
   return null;
 }
 ```
+
+React writes the script's tag with `async`. So in Safari it can run after the page's own scripts, and it then downloads nothing.
 
 Use the calls, not `<script>` and `<link>` elements. React also moves such elements into the head, but in Next.js each `modulepreload` link then appears there twice.
 

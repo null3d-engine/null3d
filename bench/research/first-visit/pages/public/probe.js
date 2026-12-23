@@ -200,6 +200,11 @@
 
 	const device = window.GPUDevice?.prototype;
 	if (device) {
+		const chars = new WeakMap();
+		// `?serial` builds one pipeline at a time, so each record holds the time of its own build. A
+		// browser that builds them one after another settles all their promises together otherwise.
+		const serial = new URLSearchParams(location.search).has('serial');
+		let last = Promise.resolve();
 		wrap(
 			device,
 			'createShaderModule',
@@ -208,6 +213,7 @@
 					const from = now();
 					const made = own.call(this, descriptor);
 					probe.modules.push({ from, ms: now() - from, chars: descriptor.code.length });
+					chars.set(made, descriptor.code.length);
 					return made;
 				},
 		);
@@ -221,8 +227,16 @@
 				(own) =>
 					function (descriptor) {
 						const record = { kind, from: now(), done: null, label: descriptor.label ?? '' };
+						record.chars = [descriptor.vertex, descriptor.fragment, descriptor.compute].map(
+							(stage) => (stage ? chars.get(stage.module) : 0),
+						);
 						probe.pipelines.push(record);
-						const made = own.call(this, descriptor);
+						const build = () => {
+							record.began = now();
+							return own.call(this, descriptor);
+						};
+						const made = serial ? last.then(build) : build();
+						if (serial) last = made.catch(() => undefined);
 						made.then(
 							() => (record.done = now()),
 							() => (record.done = -1),
