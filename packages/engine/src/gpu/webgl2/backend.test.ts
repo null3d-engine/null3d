@@ -18,7 +18,7 @@ import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
-import { COMPILES_AT_ONCE } from './programs';
+import { COMPILES_AT_ONCE, type Program } from './programs';
 
 /**
  * A WebGL2 context that lists the calls made on it, with their arguments in `log`. Its constants
@@ -738,6 +738,33 @@ describe('WebGL2Backend', () => {
 		const compiled = log.filter(([call]) => call === 'shaderSource').map(([, , text]) => text);
 		expect(compiled).toContain('soft edited;');
 		expect(compiled).not.toContain('hard edited;');
+		backend.destroy();
+	});
+
+	it('drops the edited shader that waits for a program once that program is deleted', async () => {
+		const images = new ImageTable();
+		const { backend, done, count, permutation } = await backendWithWaitingPrograms(images);
+		const last = G.TEMPLATE_CUSTOM_FIRST + count - 1;
+		const edit = (text: string) => {
+			const glsl = { main: { vertex: stage('vertex'), fragment: stage(text) } };
+			const variants: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+			images.shaders.set(last, { variants, locations: [], textures: 0 });
+			images.setShader(last, { variants, locations: [], textures: 0 });
+			return backend.building;
+		};
+		expect(edit('first edit;')).toBe(true);
+		// No pipeline took the program, so the first drawn frame deletes it.
+		backend.takeListing();
+		edit('second edit;');
+		const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
+		const words = [G.OP_CREATE_RENDER_PIPELINE | (11 << 8), 4, last, permutation, ...target];
+		backend.prepare(Uint32Array.from(words), 0, words.length);
+		done.now = true;
+		for (let frame = 0; backend.building && frame < 20; frame++);
+		expect(backend.building).toBe(false);
+		const { programs } = backend as unknown as { programs: Map<string, Program> };
+		const drawn = programs.get(`${last} ${permutation}`);
+		expect(drawn?.source?.fragment.source).toBe('second edit;');
 		backend.destroy();
 	});
 
