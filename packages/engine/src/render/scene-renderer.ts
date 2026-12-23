@@ -31,6 +31,11 @@ interface SceneBackend {
 	/** Where a list's draw section begins, after the pipelines it creates, starting no build. */
 	restStart(words: Uint32Array, start: number, end: number): number;
 	readonly building: boolean;
+	/**
+	 * True while a build that the frames wait for runs. Read it after `building`, which starts
+	 * the builds that wait.
+	 */
+	readonly holding: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
 	replay(
@@ -225,7 +230,7 @@ export class FrameReplay {
 			this.held = hold;
 			this.complete = false;
 		}
-		return this.complete || !this.backend.building;
+		return this.complete || !(this.backend.building && this.backend.holding);
 	}
 
 	/**
@@ -243,7 +248,7 @@ export class FrameReplay {
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
-		if (!this.backend.building) this.complete = true;
+		if (!(this.backend.building && this.backend.holding)) this.complete = true;
 		if (this.listing && draws) this.endListing();
 	}
 
@@ -333,7 +338,7 @@ export class FrameReplay {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
-			if (!this.backend.building) {
+			if (!(this.backend.building && this.backend.holding)) {
 				const list = this.captureRange(frame);
 				if (list) return list;
 			}

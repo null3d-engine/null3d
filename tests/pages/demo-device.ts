@@ -10,6 +10,12 @@
 import { createEngine } from '@null3d/engine';
 import { DEMOS } from '../../examples/demos';
 import { startDemo } from '../../examples/lib/run';
+import {
+	PROGRAM_TIMING_CHANNEL,
+	PROGRAM_TIMING_REQUEST,
+	type ProgramTime,
+	type ProgramTimingReport,
+} from '../../packages/engine/src/gpu/webgl2/call-timing';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -350,6 +356,7 @@ run('demo-device', async () => {
 	const mode = { ...engine.mode };
 	// What the frames drew with at the end, such as the anti-aliasing mode that the engine chose.
 	const quality = { ...engine.quality };
+	const programTimes = params.get('gl-timing') === 'programs' ? await programTiming() : undefined;
 	if (OVERLAY) engine.stats(false);
 	await engine.destroy();
 	// The overlay's own frame rate, for a page that measures nothing.
@@ -373,6 +380,7 @@ run('demo-device', async () => {
 		tier,
 		mode,
 		quality,
+		...(programTimes && { programTimes }),
 		viewport,
 		drawingBuffer,
 		demo: demo.name,
@@ -413,3 +421,86 @@ run('demo-device', async () => {
 		failures,
 	};
 });
+
+/**
+ * The thread that draws's program times, for ?gl-timing=programs, summed for each phase, with the
+ * programs that held the most and the slow replays. Undefined when no answer comes.
+ */
+async function programTiming(): Promise<Record<string, unknown> | undefined> {
+	const channel = new BroadcastChannel(PROGRAM_TIMING_CHANNEL);
+	const report = await new Promise<ProgramTimingReport | undefined>((resolve) => {
+		const timeout = setTimeout(() => resolve(undefined), 2000);
+		channel.onmessage = (event: MessageEvent<ProgramTimingReport>) => {
+			if (event.data?.type !== 'program-timing') return;
+			clearTimeout(timeout);
+			resolve(event.data);
+		};
+		channel.postMessage(PROGRAM_TIMING_REQUEST);
+	}).finally(() => channel.close());
+	if (!report) return undefined;
+	const round = (ms: number) => Math.round(ms * 10) / 10;
+	const held = (time: ProgramTime) =>
+		time.linkMs + time.statusMs + time.prepareMs + Math.max(0, time.firstDrawMs);
+	const phases: Record<string, unknown> = {};
+	for (const phase of ['first', 'queued', 'now'] as const) {
+		const times = report.programs.filter((time) => time.phase === phase);
+		const sum = (pick: (time: ProgramTime) => number) =>
+			round(times.reduce((s, t) => s + pick(t), 0));
+		const drawn = times.filter((time) => time.firstDrawMs >= 0);
+		phases[phase] = {
+			programs: times.length,
+			drawn: drawn.length,
+			linkMs: sum((t) => t.linkMs),
+			statusMs: sum((t) => t.statusMs),
+			prepareMs: sum((t) => t.prepareMs),
+			firstDrawMs: round(drawn.reduce((s, t) => s + t.firstDrawMs, 0)),
+			longestFirstDrawMs: round(Math.max(0, ...drawn.map((t) => t.firstDrawMs))),
+			longestPrepareMs: round(Math.max(0, ...times.map((t) => t.prepareMs))),
+		};
+	}
+	const slowest = [...report.programs]
+		.sort((a, b) => held(b) - held(a))
+		.slice(0, 30)
+		.map((time) => ({
+			name: time.name,
+			phase: time.phase,
+			at: round(time.at),
+			frame: time.frame,
+			linkMs: round(time.linkMs),
+			statusMs: round(time.statusMs),
+			prepareMs: round(time.prepareMs),
+			firstDrawMs: round(time.firstDrawMs),
+		}));
+	// Each frame's first draws, for the frames whose first draws waited longest.
+	const frames = new Map<number, { frame: number; firstDraws: number; firstDrawMs: number }>();
+	for (const time of report.programs) {
+		if (time.firstDrawMs < 0) continue;
+		const entry = frames.get(time.frame) ?? { frame: time.frame, firstDraws: 0, firstDrawMs: 0 };
+		entry.firstDraws++;
+		entry.firstDrawMs = round(entry.firstDrawMs + time.firstDrawMs);
+		frames.set(time.frame, entry);
+	}
+	// For each template, its programs' permutation words, and how many of them drew.
+	const templates = new Map<number, { programs: number; drawn: number; words: string[] }>();
+	for (const time of report.programs) {
+		const entry = templates.get(time.template) ?? { programs: 0, drawn: 0, words: [] };
+		entry.programs++;
+		if (time.firstDrawMs >= 0) entry.drawn++;
+		entry.words.push(
+			`${time.permutation.toString(16).padStart(8, '0')}${time.firstDrawMs >= 0 ? ' drawn' : ''}`,
+		);
+		templates.set(time.template, entry);
+	}
+	return {
+		phases,
+		slowest,
+		templates: Object.fromEntries([...templates].sort((a, b) => b[1].programs - a[1].programs)),
+		frames: [...frames.values()].sort((a, b) => b.firstDrawMs - a.firstDrawMs).slice(0, 20),
+		slowReplays: report.slowReplays.slice(0, 80).map((replay) => ({
+			at: round(replay.at),
+			ms: round(replay.ms),
+			frame: replay.frame,
+			firstDraws: replay.firstDraws,
+		})),
+	};
+}

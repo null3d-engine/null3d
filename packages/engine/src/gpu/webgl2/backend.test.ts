@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
-import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import {
+	type DeviceShaders,
+	type FirstUseShaders,
+	loadGlslShaders,
+	type ShaderVariants,
+} from '../../generated/shaders';
 import { FrameReplay } from '../../render/scene-renderer';
 import { webgl2Renderer } from '../../render/webgl2-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
@@ -608,6 +613,48 @@ describe('WebGL2Backend', () => {
 		]);
 	});
 
+	it('compiles no preloaded build of a shader of the scene’s objects, and every build of a sprite and of a pass', async () => {
+		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
+		const builds = (name: string, count: number): ShaderVariants =>
+			Object.fromEntries(
+				Array.from({ length: count }, (_, permutation) => [
+					`build${permutation}`,
+					{
+						permutation,
+						wgsl: null,
+						glsl: { main: { vertex: stage(name), fragment: stage(name) } },
+					},
+				]),
+			);
+		const module = {
+			standard_maps: builds('maps', 8),
+			unlit: builds('unlit', 2),
+			shadow_cutout: builds('cutout', 4),
+			sprite: builds('sprite', 2),
+			moment_smaa_edges: builds('pass', 3),
+		};
+		const loaded = await loadGlslShaders(0);
+		const { gl, log } = fakeContext(false, (name, args) =>
+			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+				? { COMPLETION_STATUS_KHR: 0x91b1 }
+				: undefined,
+		);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const shaders = { ...loaded, ...module } as unknown as DeviceShaders;
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed');
+		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
+		log.length = 0;
+		backend.precompile(['bump'], module as unknown as FirstUseShaders);
+		const compiled = (name: string) =>
+			log.filter(([call, , text]) => call === 'shaderSource' && String(text).startsWith(name))
+				.length;
+		expect(compiled('maps')).toBe(0);
+		expect(compiled('unlit')).toBe(0);
+		expect(compiled('cutout')).toBe(0);
+		expect(compiled('sprite')).toBe(4);
+		expect(compiled('pass')).toBe(6);
+	});
+
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
 		let linked = false;
 		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
@@ -698,7 +745,8 @@ describe('WebGL2Backend', () => {
 			expect(backend.pendingBuilds).toBe(2);
 			expect(backend.building).toBe(true);
 			expect(links()).toBe(before + 1);
-			// A second ask within a frame's time of the step compiles nothing more.
+			// Once a frame drew, a second ask within a frame's time of the step compiles nothing more.
+			backend.replay(drawn, new Float32Array(0), 0, 0, new ArrayBuffer(64));
 			expect(backend.building).toBe(true);
 			expect(links()).toBe(before + 1);
 			backend.resetCounts();
@@ -712,6 +760,149 @@ describe('WebGL2Backend', () => {
 			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
 			expect(backend.counts.skippedDraws).toBe(0);
 			expect(backend.counts.drawCalls).toBe(2);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('makes the first frame wait only for the programs that it draws with, without background compiles', async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const [drawn, spare] = [G.TEMPLATE_CUSTOM_FIRST, G.TEMPLATE_CUSTOM_FIRST + 1];
+		backend.defineTemplate(drawn, { shader, pipeline: 'main' });
+		backend.defineTemplate(spare, { shader, pipeline: 'main' });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		for (const [id, template] of [
+			[4, drawn],
+			[5, spare],
+		] as const)
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[id, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [4]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		let now = 1000;
+		// Each compile takes longer than a step's share of a frame that draws.
+		const clock = spyOn(performance, 'now').mockImplementation(() => (now += 3));
+		try {
+			const before = links();
+			const from = backend.prepare(list, 0, list.length);
+			// Only the first frame's own program compiles before that frame, which waits for no other.
+			expect(backend.building).toBe(true);
+			expect(backend.holding).toBe(false);
+			expect(links()).toBe(before + 1);
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect(backend.counts.skippedDraws).toBe(0);
+			expect(backend.counts.drawCalls).toBe(1);
+			// The program that no frame draws with compiles after it.
+			now += 100;
+			expect(backend.building).toBe(false);
+			expect(links()).toBe(before + 2);
+			expect(backend.pendingBuilds).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('starts the links of every program that a held frame draws with before it waits for one', async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const templates = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k);
+		for (const template of templates)
+			backend.defineTemplate(template, { shader, pipeline: 'main' });
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		templates.forEach((template, k) => {
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[4 + k, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+		});
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		for (const id of [4, 5]) {
+			push(G.OP_SET_PIPELINE, [id]);
+			push(G.OP_DRAW, [3, 1, 0, 0]);
+		}
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const from = calls.length;
+		backend.prepare(list, 0, list.length);
+		expect(backend.building).toBe(true);
+		expect(backend.holding).toBe(false);
+		const step = calls
+			.slice(from)
+			.filter((n) => n === 'linkProgram' || n === 'getProgramParameter');
+		// Both drawn programs link before the step reads a result, and the third waits its turn.
+		expect(step.slice(0, 2)).toEqual(['linkProgram', 'linkProgram']);
+		expect(step.filter((n) => n === 'linkProgram')).toHaveLength(2);
+	});
+
+	it('compiles the steps of the queue back to back while no frame draws', async () => {
+		let now = 1000;
+		// Each compile takes longer than a step's share of a frame that draws.
+		const { gl, calls } = fakeContext(false, (name) => {
+			if (name === 'getProgramParameter') now += 5;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const templates = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k);
+		for (const template of templates)
+			backend.defineTemplate(template, { shader, pipeline: 'main' });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words = templates.flatMap((template, k) => [
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[4 + k, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		const list = new Uint32Array(words);
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const before = links();
+			backend.prepare(list, 0, list.length);
+			// The first step follows a frame that drew, so it compiles one program. No frame draws
+			// with these, so none waits for them, while a warm-up still does.
+			expect(backend.building).toBe(true);
+			expect(backend.holding).toBe(false);
+			expect(links()).toBe(before + 1);
+			expect(backend.pendingBuilds).toBe(2);
+			// The step's own frame has not drawn yet, so an ask at once compiles nothing more.
+			expect(backend.building).toBe(true);
+			expect(links()).toBe(before + 1);
+			// A held frame draws nothing, so once it has held for a while, the next step waits for
+			// no frame's time and compiles the rest at once.
+			backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64), false);
+			now += 100;
+			expect(backend.building).toBe(false);
+			expect(links()).toBe(before + 3);
+			expect(backend.pendingBuilds).toBe(0);
 		} finally {
 			clock.mockRestore();
 		}

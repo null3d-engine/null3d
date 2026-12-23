@@ -455,16 +455,23 @@ export class Presenter {
 
 	/**
 	 * True when a frame may draw. The first call for a frame starts to build the pipelines that its
-	 * list creates, and the frame waits for them until the renderer has drawn a frame with every
-	 * pipeline built. A stale frame never waits, since it draws nothing. Once no pipeline is building,
-	 * the frame's number goes to the sketch thread, whose warm-ups wait for it. A caller that judges
-	 * the frame's staleness itself passes that answer, so that a wake inside the call cannot change it.
+	 * list creates, and the frame waits for those that it draws with until the renderer has drawn a
+	 * frame with them built. A stale frame never waits, since it draws nothing. Once no pipeline is
+	 * building, the frame's number goes to the sketch thread, whose warm-ups wait for it. Until the
+	 * first frame is on screen, only the pipelines that the frames wait for count, so a setup's
+	 * warm-up waits for what the first frame draws with, and the rest build behind that frame. A
+	 * caller that judges the frame's staleness itself passes that answer, so that a wake inside the
+	 * call cannot change it.
 	 */
 	ready(frame: number, stale = this.deviceStale(frame)): boolean {
 		if (stale) return true;
 		const ready = this.renderer.prepare(frame);
-		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(this.renderer.building);
-		if (!this.renderer.building && frameAfter(frame, this.builtFrame)) {
+		let building = this.renderer.building;
+		if ((this.lastPresented[0] as number) < 0) {
+			building &&= this.renderer.holding;
+			this.record.markWarmUp(building);
+		}
+		if (!building && frameAfter(frame, this.builtFrame)) {
 			this.builtFrame = frame;
 			Atomics.store(this.slots, Slot.PipelinesBuilt, frame);
 			notifySlot(this.slots, Slot.PipelinesBuilt, this.wake);

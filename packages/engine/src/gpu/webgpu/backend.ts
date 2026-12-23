@@ -1198,6 +1198,11 @@ export class WebGPUBackend {
 		return this.builds;
 	}
 
+	/** True while a pipeline builds, as `building` last found it: the frames wait for every one. */
+	get holding(): boolean {
+		return this.builds > 0;
+	}
+
 	/**
 	 * Builds each pipeline of a custom material whose shader a hot update replaced again, in the
 	 * background. The old pipeline draws until the new one is built, so no frame loses the

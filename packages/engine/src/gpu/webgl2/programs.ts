@@ -234,6 +234,12 @@ export interface GlslTemplate {
 	 * shader that writes nothing.
 	 */
 	readonly meshPrepass?: boolean;
+	/**
+	 * True for a template that draws the scene's objects, whose builds vary with each material's
+	 * features, so a scene draws with a few of the builds that a shader's files hold. Sprites have a
+	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
+	 */
+	readonly objects?: boolean;
 }
 
 /**
@@ -339,7 +345,7 @@ export interface Pipeline {
  */
 export function customTemplate(shader: CustomShader): GlslTemplate {
 	return shader.kind === undefined
-		? { shader: shader.variants, pipeline: 'main', meshPrepass: true }
+		? { shader: shader.variants, pipeline: 'main', meshPrepass: true, objects: true }
 		: { shader: shader.variants, pipeline: 'main' };
 }
 
@@ -350,6 +356,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader,
 		pipeline: 'main',
 		meshPrepass: true,
+		objects: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
@@ -361,30 +368,56 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_FINAL] = { shader: shaders.final, pipeline: 'main' };
 	templates[TEMPLATE_FINAL_BLOOM] = { shader: shaders.final, pipeline: 'main' };
 	templates[TEMPLATE_BLOOM] = { shader: shaders.bloom, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_DEPTH] = { shader: shaders.shadow_depth, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_CUTOUT] = { shader: shaders.shadow_cutout, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = { shader: shaders.shadow_cutout_map, pipeline: 'main' };
-	templates[TEMPLATE_OUTLINE_MASK] = { shader: shaders.outline_mask, pipeline: 'main' };
+	templates[TEMPLATE_SHADOW_DEPTH] = {
+		shader: shaders.shadow_depth,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_CUTOUT] = {
+		shader: shaders.shadow_cutout,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = {
+		shader: shaders.shadow_cutout_map,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_OUTLINE_MASK] = {
+		shader: shaders.outline_mask,
+		pipeline: 'main',
+		objects: true,
+	};
 	templates[TEMPLATE_TONE_MASK] = { shader: shaders.tone_mask, pipeline: 'main' };
-	templates[TEMPLATE_MOTION] = { shader: shaders.motion, pipeline: 'main' };
-	templates[TEMPLATE_PICK] = { shader: shaders.pick, pipeline: 'main' };
-	templates[TEMPLATE_PICK_MAPS] = { shader: shaders.pick_maps, pipeline: 'main' };
-	templates[TEMPLATE_PICK_TEXTURE_MAPS] = { shader: shaders.pick_texture_maps, pipeline: 'main' };
+	templates[TEMPLATE_MOTION] = { shader: shaders.motion, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK] = { shader: shaders.pick, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK_MAPS] = { shader: shaders.pick_maps, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK_TEXTURE_MAPS] = {
+		shader: shaders.pick_texture_maps,
+		pipeline: 'main',
+		objects: true,
+	};
 	templates[TEMPLATE_PICK_RESOLVE] = { shader: shaders.pick_resolve, pipeline: 'main' };
 	// Sprites turn their quads to face the camera, so their prepass draws with their own vertex
 	// shader too.
-	templates[TEMPLATE_SPRITE] = mesh(shaders.sprite);
-	templates[TEMPLATE_SPRITE_MAP] = mesh(shaders.sprite_map);
+	templates[TEMPLATE_SPRITE] = { shader: shaders.sprite, pipeline: 'main', meshPrepass: true };
+	templates[TEMPLATE_SPRITE_MAP] = {
+		shader: shaders.sprite_map,
+		pipeline: 'main',
+		meshPrepass: true,
+	};
 	// Particles read their system's records, one for each instance.
 	templates[TEMPLATE_PARTICLE] = {
 		shader: shaders.particle,
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
+		objects: true,
 	};
 	templates[TEMPLATE_PARTICLE_MAP] = {
 		shader: shaders.particle_map,
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
+		objects: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };

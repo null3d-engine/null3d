@@ -14,14 +14,17 @@ import {
 import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
- * A backend whose pipelines build while `building` is true. Each list it prepares is seen with one
- * pipeline op at its front, and each list it scans holds three, so a list that the sketch records
- * again after a prepare moves its draw section. It lists where each list it prepared starts, and
- * where each replay started.
+ * A backend whose pipelines build while `building` is true, and the frames wait for all of them.
+ * Each list it prepares is seen with one pipeline op at its front, and each list it scans holds
+ * three, so a list that the sketch records again after a prepare moves its draw section. It lists
+ * where each list it prepared starts, and where each replay started.
  */
 function fakeBackend() {
 	return {
 		building: false,
+		get holding(): boolean {
+			return this.building;
+		},
 		pendingBuilds: 0,
 		replayed: 0,
 		prepared: [] as number[],

@@ -50,6 +50,7 @@ import {
 	type VertexAttribute,
 	vertexStride,
 } from '../vertex-format';
+import type { ProgramTimes } from './call-timing';
 import { type DepthSetup, setDepthMode } from './depth';
 import type { CubeGenerator } from './environment';
 import type { Generators, ProbeTexture } from './probes';
@@ -111,6 +112,16 @@ const DISCARD_BOTH = [COLOR_ATTACHMENT0, DEPTH_ATTACHMENT];
 const QUEUED_COMPILE_GAP_MS = 16;
 /** The time in ms after which one step of that queue starts no further compile. */
 const QUEUED_COMPILE_BUDGET_MS = 4;
+/**
+ * The same while frames are held, as during a warm-up or a held frame: the compiles then run back
+ * to back, and the thread still answers its messages between steps.
+ */
+const HELD_COMPILE_BUDGET_MS = 100;
+/**
+ * How long in ms after the queue's last step no frame may have drawn before the frames count as
+ * held. It is longer than the time from a step to the draw of the frame that follows it.
+ */
+const HELD_AFTER_MS = 100;
 /** The color that a cleared texture's layer takes: black, fully transparent. */
 const CLEAR_ZERO = new Float32Array([0, 0, 0, 0]);
 /** GL's `BACK`, the faces that a context culls until it is told otherwise. */
@@ -557,11 +568,19 @@ export class WebGL2Backend {
 	private readonly compiling: Program[] = [];
 	/**
 	 * Programs that wait to compile one at a time, in the order their pipelines came, where the
-	 * context has no background compiles and a frame has drawn.
+	 * context has no background compiles. No prepared frame has drawn with them yet, so no frame
+	 * waits for them.
 	 */
 	private readonly queued: Program[] = [];
+	/**
+	 * Programs of the queue that a prepared frame draws with. They compile before the rest, and the
+	 * frames wait for them.
+	 */
+	private readonly wanted: Program[] = [];
 	/** When the last program from the queue finished its compile, from `performance.now()`. */
 	private queuedAt = -Infinity;
+	/** True once a frame drew since the queue's last step. */
+	private drewSinceStep = false;
 	/** True once a list has replayed with its draws. */
 	private drawn = false;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
@@ -744,6 +763,9 @@ export class WebGL2Backend {
 	private passFlags = 0;
 	private passToCanvas = false;
 
+	/** Times each program's compile, first use and first draw, for ?gl-timing=programs. */
+	programTimes: ProgramTimes | undefined;
+
 	/**
 	 * `shaders` are the GLSL builds that the device loaded (`loadGlslShaders`), with the bits
 	 * that it fixes. `sharedUploads` is false where WebGL refuses views on shared memory, so uploads
@@ -853,7 +875,31 @@ export class WebGL2Backend {
 			i += (words[i] as number) >>> 8;
 		}
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
+		if (this.queued.length > 0) this.wantDrawn(words, i, end);
 		return i;
+	}
+
+	/**
+	 * Moves each queued program that the list in `words[start, end)` draws with to the programs
+	 * that compile first, which the frame waits for. The rest of the queue compiles after them.
+	 */
+	private wantDrawn(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return;
+			if ((header & 0xff) === G.OP_SET_PIPELINE) {
+				const program = this.pipelines[words[i + 1] as number]?.program;
+				if (program?.waiting) {
+					const at = this.queued.indexOf(program);
+					if (at >= 0) {
+						this.queued.splice(at, 1);
+						this.wanted.push(program);
+					}
+				}
+			}
+			i += length;
+		}
 	}
 
 	/**
@@ -892,9 +938,12 @@ export class WebGL2Backend {
 		return i;
 	}
 
-	/** The programs that may still be compiling in the background, for the two-step probe. */
+	/**
+	 * The programs that may still compile, for the two-step probe: those compiling in the
+	 * background, and those that wait in the queue of a context without background compiles.
+	 */
 	get compilingCount(): number {
-		return this.compiling.length;
+		return this.compiling.length + this.wanted.length + this.queued.length;
 	}
 
 	/** True when the context has `KHR_parallel_shader_compile` and the device compiles with it. */
@@ -903,13 +952,13 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * True while a program is compiling in the background, or a pipeline waits for its custom
-	 * material's shader. Pipelines whose shaders arrived are created first.
+	 * True while a program is compiling in the background or waits in the queue, or a pipeline
+	 * waits for its custom material's shader. Pipelines whose shaders arrived are created first.
 	 */
 	get building(): boolean {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
 		if (this.parked.size > 0) this.unpark();
-		if (this.queued.length > 0) this.compileQueued();
+		if (this.wanted.length > 0 || this.queued.length > 0) this.compileQueued();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
 			const program = compiling[k] as Program;
@@ -919,9 +968,17 @@ export class WebGL2Backend {
 				compiling.pop();
 			}
 		}
+		return this.holding || this.queued.length > 0;
+	}
+
+	/**
+	 * True while a build that a prepared frame draws with runs, as `building` last found it: the
+	 * frames wait for these, and not for the queued programs that no frame has drawn with yet.
+	 */
+	get holding(): boolean {
 		return (
-			compiling.length > 0 ||
-			this.queued.length > 0 ||
+			this.compiling.length > 0 ||
+			this.wanted.length > 0 ||
 			this.parked.size > 0 ||
 			this.swapping.size > 0
 		);
@@ -929,7 +986,13 @@ export class WebGL2Backend {
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
-		return this.compiling.length + this.queued.length + this.parked.size + this.swapping.size;
+		return (
+			this.compiling.length +
+			this.wanted.length +
+			this.queued.length +
+			this.parked.size +
+			this.swapping.size
+		);
 	}
 
 	/**
@@ -937,19 +1000,55 @@ export class WebGL2Backend {
 	 * finished, and waits for each: the first, and more while their time stays within a small share
 	 * of a frame. Without background compiles, the context compiles each program in the foreground,
 	 * so a frame that meets many new programs at once would wait for all of them. In small steps, a
-	 * slow compile holds at most one frame, and the frames draw on between them.
+	 * slow compile holds at most one frame, and the frames draw on between them. While no frame
+	 * has drawn for a while since the last step, as during a warm-up or a held frame, a step waits
+	 * for no frame's time and compiles for longer, so the compiles run back to back. Until a frame has drawn, a
+	 * step compiles only the programs that a prepared frame draws with, so the first frame waits
+	 * for no other, and while the frames are held, those start together.
 	 */
 	private compileQueued(): void {
 		const start = performance.now();
-		if (start - this.queuedAt < QUEUED_COMPILE_GAP_MS) return;
+		const held = !this.drewSinceStep && start - this.queuedAt >= HELD_AFTER_MS;
+		if (!held && start - this.queuedAt < QUEUED_COMPILE_GAP_MS) return;
+		if (held && this.wanted.length > 0) {
+			this.compileWanted();
+			return;
+		}
+		const budget = held ? HELD_COMPILE_BUDGET_MS : QUEUED_COMPILE_BUDGET_MS;
+		let compiled = false;
 		do {
-			const program = this.queued.shift();
+			const program = this.wanted.shift() ?? (this.drawn ? this.queued.shift() : undefined);
 			if (!program) break;
+			compiled = true;
+			const linking = performance.now();
 			startProgram(this.gl, program);
+			const linked = performance.now();
 			// The link's result waits for the compile, so its time falls here, between two frames.
 			this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
-		} while (performance.now() - start < QUEUED_COMPILE_BUDGET_MS);
+			this.programTimes?.started(program, linked - linking, performance.now() - linked);
+		} while (performance.now() - start < budget);
+		if (!compiled) return;
 		this.queuedAt = performance.now();
+		this.drewSinceStep = false;
+	}
+
+	/**
+	 * Compiles every program that a held frame draws with at once: the frame waits for all of them,
+	 * so their links start together, and the driver may overlap their compiles, before the step
+	 * waits for each link's result.
+	 */
+	private compileWanted(): void {
+		const programs = this.wanted.splice(0);
+		const linking = performance.now();
+		for (const program of programs) startProgram(this.gl, program);
+		const linkMs = (performance.now() - linking) / programs.length;
+		for (const program of programs) {
+			const waiting = performance.now();
+			this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
+			this.programTimes?.started(program, linkMs, performance.now() - waiting);
+		}
+		this.queuedAt = performance.now();
+		this.drewSinceStep = false;
 	}
 
 	/**
@@ -1029,8 +1128,12 @@ export class WebGL2Backend {
 	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
 	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
 	 * They compile in the background where the browser can, and the first frame waits for them.
-	 * Skinning's and morph targets' builds vary in every material bit, and a scene's materials draw
-	 * with a few of them, so `scene.warmUp()` builds those, as for any material.
+	 *
+	 * A shader of the scene's objects stays uncompiled, whether it shades the objects, casts their
+	 * shadows or marks them. It has a build for each mix of a material's features, spread over the
+	 * files of features and of their mixes, a scene draws with a few of them, and the first frame
+	 * would wait for all of them. The frame that first draws one starts it, or `scene.warmUp()` before
+	 * that, as for any material. Sprites' builds compile ahead, so the first sprites draw at once.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -1038,9 +1141,10 @@ export class WebGL2Backend {
 		for (const [name, builds] of Object.entries(module)) {
 			const variants = held?.[name];
 			if (!variants) continue;
+			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
-				if (template?.shader !== variants) return;
-				for (const build of Object.values(builds as ShaderVariants))
+				if (template?.shader !== variants || template.objects) return;
+				for (const build of list)
 					if (build.glsl?.[template.pipeline]) this.programOf(id, build.permutation, true);
 			});
 		}
@@ -1237,8 +1341,10 @@ export class WebGL2Backend {
 		this.floats = floats;
 		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
 		this.unpackUsed = 0;
+		this.programTimes?.replayStarted();
 		try {
 			this.replayOps(words, floats, start, end, draws);
+			this.programTimes?.replayEnded();
 		} catch (error) {
 			if (!(error instanceof WebGL2TargetRefused)) throw error;
 			// A live context refused a target. The driver can answer a lost context's check this
@@ -1264,7 +1370,10 @@ export class WebGL2Backend {
 		this.refusedTarget = '';
 		this.flushReads();
 		this.replayed = true;
-		if (draws) this.drawn = true;
+		if (draws) {
+			this.drawn = true;
+			this.drewSinceStep = true;
+		}
 	}
 
 	/**
@@ -1457,6 +1566,7 @@ export class WebGL2Backend {
 						words[a + 1] as number,
 					);
 					this.countDraw(words[a] as number, words[a + 1] as number);
+					this.programTimes?.drew(gl, (this.current as Pipeline).program);
 					break;
 				case G.OP_DRAW_INDEXED: {
 					if (!draws) break;
@@ -1475,6 +1585,7 @@ export class WebGL2Backend {
 						words[a + 1] as number,
 					);
 					this.countDraw(words[a] as number, words[a + 1] as number);
+					this.programTimes?.drew(gl, (this.current as Pipeline).program);
 					break;
 				}
 				case G.OP_MULTI_DRAW_INDEXED:
@@ -1588,7 +1699,9 @@ export class WebGL2Backend {
 	/** Puts a program in use, first checking its link and binding its slots at its first use. */
 	private useProgram(program: Program): void {
 		if (!program.ready) {
+			const start = performance.now();
 			prepareProgram(this.gl, program, this.depth);
+			this.programTimes?.prepared(program, performance.now() - start);
 			this.program = program.program;
 		}
 		if (this.program !== program.program) {
@@ -1614,8 +1727,10 @@ export class WebGL2Backend {
 		for (const [key, held] of this.programs) if (held === program) this.programs.delete(key);
 		const compiling = this.compiling.indexOf(program);
 		if (compiling >= 0) this.compiling.splice(compiling, 1);
-		const queued = this.queued.indexOf(program);
-		if (queued >= 0) this.queued.splice(queued, 1);
+		for (const queue of [this.queued, this.wanted]) {
+			const at = queue.indexOf(program);
+			if (at >= 0) queue.splice(at, 1);
+		}
 		for (const shader of program.shaders) this.gl.deleteShader(shader);
 		this.gl.deleteProgram(program.program);
 	}
@@ -1635,8 +1750,10 @@ export class WebGL2Backend {
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
-			// Without background compiles, a program of a frame after the first waits its turn.
-			const queue = background && !this.parallel && this.drawn && !this.joins.joined(template);
+			// Without background compiles, a program waits its turn, and compiles once a frame draws
+			// with it, so a frame waits only for the programs that it draws with.
+			const queue = background && !this.parallel && !this.joins.joined(template);
+			const linking = performance.now();
 			try {
 				program = createProgram(this.gl, glsl, permutation, mask, !queue);
 			} catch (error) {
@@ -1654,6 +1771,13 @@ export class WebGL2Backend {
 				return program;
 			}
 			this.programs.set(key, program);
+			this.programTimes?.created(
+				program,
+				template,
+				permutation,
+				queue ? (this.drawn ? 'queued' : 'first') : 'now',
+				performance.now() - linking,
+			);
 			const joined = this.joins.joined(template)
 				? { template, start: performance.now(), failed: false }
 				: undefined;
@@ -3531,6 +3655,7 @@ export class WebGL2Backend {
 			count,
 		);
 		this.counts.drawCalls += count;
+		this.programTimes?.drew(this.gl, (this.current as Pipeline).program);
 	}
 
 	destroy(): void {

@@ -441,7 +441,7 @@ else void engine.firstFrame.then(addForest).catch((error) => console.error(error
 
 The sketch's `engine.firstFrame` resolves once the GPU has finished the first frame. It never rejects, and stays pending when the engine stops first. The page's `engine.firstFrame` rejects then. Never await it in the setup, which the first frame waits for. Never use a frame number in its place either. The thread that draws can still be drawing the first frame while the sketch runs the second.
 
-Both GPU paths take the pipelines that a frame after the first adds. On a device without `KHR_parallel_shader_compile`, such as Chrome on some Android phones, each new WebGL2 program holds the frame of its first draw.
+Both GPU paths take the pipelines that a frame after the first adds. On a device without `KHR_parallel_shader_compile`, such as Chrome on some Android phones, WebGL2 programs compile one at a time between frames, the drawn ones first, and each compile can hold a frame for most of a second.
 
 A check that the viewer leaves early is not lost. The check stores its rounds at each step down, and the next start begins at the lowered preset and goes on from there (`concepts/quality-presets`, "Repeat visits").
 

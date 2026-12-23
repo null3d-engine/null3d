@@ -2538,6 +2538,8 @@ export function creekCostPlan(): PlanItem<Check>[] {
 		['live-prod-long', ['settle=600', 'windows=2']],
 		['live-prod-trail', ['windows=40', 'slow=3000']],
 		['live-prod-trail-np', ['windows=40', 'slow=3000', 'without=plants']],
+		['live-trail-programs', ['windows=40', 'slow=3000', 'gl-timing=programs']],
+		['live-prod-programs', ['windows=40', 'slow=3000', 'gl-timing=programs']],
 		['rule-a', []],
 		['msaa-a', ['antialias=msaa']],
 		['msaa-b', ['antialias=msaa']],
