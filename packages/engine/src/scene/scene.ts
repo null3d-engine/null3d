@@ -2574,7 +2574,6 @@ export class Light extends Object3D {
 					`${call}() got the shadow distance ${value} on ${this.describe()}, which must be above 0 or 'auto'.`,
 				);
 			this.writeValue(call, which, value === 'auto' ? 0 : value);
-			if (which === C.LIGHT_VALUE_SHADOW_ANGULAR_SIZE && value !== 0) this.scene.needSoftSun();
 		}
 	}
 
@@ -2643,6 +2642,8 @@ export class Light extends Object3D {
 export class DirectionalLight extends Light {
 	/** The light's own choice of cast shadows, which the quality setting may hold off. */
 	private cast = false;
+	/** True while the light's shadow has an angular size, so its edges draw soft. */
+	private soft = false;
 
 	/** @internal */
 	override get lightingRole(): number {
@@ -2663,6 +2664,7 @@ export class DirectionalLight extends Light {
 	setCastShadows(cast: boolean): void {
 		this.cast = cast;
 		this.applyQualityShadows();
+		this.askSoftEdges();
 	}
 
 	/**
@@ -2673,14 +2675,20 @@ export class DirectionalLight extends Light {
 		this.cast = cast;
 	}
 
+	/** @internal Takes over the shadow choices of the light that this one is a copy of. */
+	copyShadowChoices(source: DirectionalLight): void {
+		this.cast = source.cast;
+		this.soft = source.soft;
+	}
+
+	/** Asks for the code of soft edges, when the light casts shadows that need it. */
+	private askSoftEdges(): void {
+		if (this.cast && this.soft) this.scene.needSoftSun();
+	}
+
 	/** @internal Sets the core's flag from the light's own choice and the quality setting's hold. */
 	applyQualityShadows(): void {
 		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, this.cast && this.scene.qualityShadows);
-	}
-
-	/** @internal The light's own cast-shadows choice, before the quality setting's hold. */
-	get castShadowsWanted(): boolean {
-		return this.cast;
 	}
 
 	/**
@@ -2722,7 +2730,9 @@ export class DirectionalLight extends Light {
 	/** @internal Sets each of the shadow settings that `shadow` gives, the hero among them. */
 	override shadow(call: string, shadow: DirectionalShadowOptions | LightShadowOptions): void {
 		super.shadow(call, shadow);
-		const hero = (shadow as DirectionalShadowOptions).hero;
+		const { hero, angularSize } = shadow as DirectionalShadowOptions;
+		if (angularSize !== undefined) this.soft = angularSize > 0;
+		this.askSoftEdges();
 		if (hero !== undefined) this.setHeroShadow(hero);
 	}
 }
@@ -5095,7 +5105,7 @@ export class Scene implements ViewHolder {
 		// copies.
 		for (const [source, made] of copies)
 			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
-				made.rememberCastShadows(source.castShadowsWanted);
+				made.copyShadowChoices(source);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {

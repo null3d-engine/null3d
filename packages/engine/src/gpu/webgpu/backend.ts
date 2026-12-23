@@ -1391,7 +1391,7 @@ export class WebGPUBackend {
 		// Modules prepared for pipelines that did not come are not kept once the first frame has
 		// drawn: each live module costs Safari's GPU process memory.
 		this.pipelines.releasePrepared();
-		return this.listing.take(this.sunJoin.wanted);
+		return this.listing.take(this.sunJoin.asked);
 	}
 
 	/** The shader modules that the pipelines being built still hold, for tests. */
