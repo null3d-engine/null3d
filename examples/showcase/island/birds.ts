@@ -15,11 +15,10 @@
 // the bodies bank into their turns. The birds cast no shadows.
 import { type Camera, type MeshArrays, quat, type SketchContext, vec3 } from '@null3d/engine';
 import { random } from '../../lib/procedural';
-import { TOWN, townShare, VILLAGES } from './island';
+import { TOWN, VILLAGES } from './island';
 import { HOUSE_KINDS } from './kit';
-import { fillSpots, KEEPS, LOTS, type Lot, ROADS, SQUARE, treeSpots } from './plan';
-import { LANE } from './routes';
-import { mooringSpots, parkPlans, squareFloor } from './town';
+import { fillSpots, KEEPS, LOTS, type Lot, SQUARE, treeSpots } from './plan';
+import { mooringSpots, parkPlans, squareFloor, streetLampPlaces } from './town';
 
 /** The birds that fly unless the page asks for another count. */
 export const BIRD_COUNT = 50;
@@ -268,23 +267,8 @@ export function islandPerches(): Perch[] {
 		for (const [k, lamp] of plan.lamps.entries())
 			if (k % 3 === 0) add({ x: lamp.x, y: lamp.y + 4.2, z: lamp.z, yaw: 0 });
 	}
-	// The street lamps, as the town's own lamps stand: on the shoulder of every road through the town.
-	for (const { points, half } of ROADS) {
-		if (half < LANE) continue;
-		for (let k = 14; k < points.length; k += 14) {
-			const p = points[k];
-			const q = points[k - 1];
-			if (!p || !q || townShare(p.x, p.z) < 0.5 || Math.hypot(p.x - TOWN.x, p.z - TOWN.z) > 260)
-				continue;
-			const length = Math.hypot(p.x - q.x, p.z - q.z) || 1;
-			add({
-				x: p.x - ((p.z - q.z) / length) * (half + 0.5),
-				y: p.y + 3.75,
-				z: p.z + ((p.x - q.x) / length) * (half + 0.5),
-				yaw: Math.atan2(p.x - q.x, p.z - q.z),
-			});
-		}
-	}
+	// The street lamps.
+	for (const lamp of streetLampPlaces()) add({ ...lamp, y: lamp.y + 3.5 });
 	// The square's fountain: four places on the stone rim of its basin.
 	const floor = squareFloor();
 	for (let k = 0; k < 4; k++) {

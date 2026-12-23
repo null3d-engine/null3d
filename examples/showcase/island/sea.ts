@@ -427,14 +427,9 @@ function shoreFoam(ocean: Ocean): ShoreFoam {
 }
 
 /**
- * Makes the sea, and returns the call that keeps its surface and its surf up to date. A tint
- * multiplies the bed's, the foam's and the surf's own colours, so open water and white water
- * darken with the hour as the open ground does.
+ * Makes the sea, and returns the call that keeps its surface and its surf up to date.
  */
-export function createSea(
-	ctx: SketchContext,
-	camera: Camera,
-): { update(tint?: readonly [number, number, number]): void } {
+export function createSea(ctx: SketchContext, camera: Camera): { update(): void } {
 	// Deep water scatters blue light up from within. The bed fades into that colour as it falls away, so
 	// clear water shows no rock or empty space in the deep, and no line where the fade ends.
 	const bed = ctx.materials.standard({
@@ -486,8 +481,8 @@ export function createSea(
 			// The clear water lets the bed through; the attenuation gives the sea its own colour.
 			color: '#ffffff',
 			// Clear Mediterranean water: the shelf's bed shows through as teal, and the deep lifts to navy.
-			attenuationColor: '#3fa3c0',
-			attenuationDistance: 12,
+			attenuationColor: '#27a2cb',
+			attenuationDistance: 30,
 		},
 	});
 	const foam = shoreFoam(ocean);
@@ -535,20 +530,8 @@ export function createSea(
 	foamMesh.setBounds(centre, radius);
 	surfMesh.setBounds(centre, radius);
 	let read = 0;
-	/** The night multiplier that the bed, the foam and the surf hold, or undefined before the first frame. */
-	let dimmedAt: readonly [number, number, number] | undefined;
 	return {
-		update(tint) {
-			// The sand under the bay and the white water darken with the hour, as the open ground does.
-			if (
-				tint &&
-				(!dimmedAt || dimmedAt[0] !== tint[0] || dimmedAt[1] !== tint[1] || dimmedAt[2] !== tint[2])
-			) {
-				dimmedAt = [tint[0], tint[1], tint[2]];
-				bed.set({ color: dimmedAt });
-				foamMaterial.set({ color: dimmedAt });
-				surfMaterial.set({ color: dimmedAt });
-			}
+		update() {
 			ocean.update();
 			const t = ctx.time.now;
 			// The crests cross the bay at a few meters a second, so their places follow every frame. The

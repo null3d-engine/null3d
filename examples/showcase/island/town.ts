@@ -16,7 +16,7 @@ import {
 import { type Part, standPart } from '../../lib/blender-models';
 import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
-import { NIGHT_HOURS, nightAlbedo } from '../../lib/stage';
+import { NIGHT_HOURS } from '../../lib/stage';
 import { ROOST_LAMPS } from './birds';
 import { FOUNTAIN_WATER, STAIR_HALF, WAY_HALF } from './ground';
 import { HOUSES_MODEL, type HouseLot, loadHouses, standHouse, standsByKind } from './houses';
@@ -2341,12 +2341,11 @@ export function parasolClubs(): ParasolSpot[] {
 	return kept;
 }
 
-function createBeach(ctx: SketchContext, night: Nightwork): InstanceBatch {
+function createBeach(ctx: SketchContext): InstanceBatch {
 	const next = random(421);
 	const { scene, geometry, materials } = ctx;
 	const spots = parasolClubs();
 	const canvas = materials.standard({ vertexColors: true, roughness: 0.8, doubleSided: true });
-	night.dim(canvas);
 	const set = scene.createInstances(geometry.fromArrays(finish(parasol())), spots.length, {
 		material: canvas,
 		colors: true,
@@ -2402,7 +2401,7 @@ export function holeOnTop(stations: readonly (readonly [number, number, number])
  * each fairway winds as a ribbon with crisp edges and mown bands, ending at a round green with its
  * flag. Kidney bunkers with raised grass lips lie along the fairways and around the greens.
  */
-function createGolf(ctx: SketchContext, night: Nightwork): void {
+function createGolf(ctx: SketchContext): void {
 	const { scene, geometry, materials } = ctx;
 	const b = build();
 	const flags = build();
@@ -2577,8 +2576,6 @@ function createGolf(ctx: SketchContext, night: Nightwork): void {
 		vertexColors: true,
 		roughness: 0.95,
 	});
-	night.dim(material);
-	night.dim(grain);
 	scene.createMesh({
 		mesh: geometry.fromArrays(finish(onGroundUvs(b, TURF_GRAIN_TILE))),
 		material: grain,
@@ -3379,8 +3376,8 @@ export function windowsLit(lit: boolean, hours: number): boolean {
 }
 /** The point lights that follow the view, the range of each in meters, and the light of one. */
 const POOL_COUNT = 32;
-const POOL_RANGE = 10;
-const POOL_LUMEN = 700;
+const POOL_RANGE = 14;
+const POOL_LUMEN = 240;
 /** How far the camera may move, in meters, before the pool takes the lamps nearest it again. */
 const POOL_STEP = 4;
 /** The names of a model's parts that hold lit panes, such as a house's glass. */
@@ -3405,8 +3402,6 @@ interface Nightwork {
 	head(batch: InstanceBatch): void;
 	/** Takes a batch of glowing panes as one of the town's own. */
 	window(batch: InstanceBatch): void;
-	/** Takes a material whose surface darkens with the hour, such as the golf turf or the parasols. */
-	dim(material: Material): void;
 }
 
 /** What a caller may ask of the town, such as a cost run with a smaller pool of lights. */
@@ -3437,9 +3432,6 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 	});
 	const heads: InstanceBatch[] = [];
 	const windows: InstanceBatch[] = [];
-	const dimmed: Material[] = [];
-	/** The share of the lights that the dimmed materials hold, or undefined before the first frame. */
-	let dimmedAt: number | undefined;
 	const places: number[] = [];
 	const lights = Array.from({ length: pool }, () =>
 		scene.createPointLight({
@@ -3475,16 +3467,7 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		window(batch) {
 			windows.push(batch);
 		},
-		dim(material) {
-			dimmed.push(material);
-		},
 		update(eye, lamps, hours) {
-			// Open ground darkens with the hour: the day's own albedo gives way to the night multiplier.
-			if (lamps !== dimmedAt) {
-				dimmedAt = lamps;
-				const tint = nightAlbedo(lamps);
-				for (const material of dimmed) material.set({ color: tint });
-			}
 			// The town's own switch: the crows roost at the same share, so dusk reads as one moment.
 			const lit = lamps >= ROOST_LAMPS;
 			headMaterial.set({ color: lit ? [...LAMP_GLOW] : [0, 0, 0] });
@@ -3539,20 +3522,23 @@ function standHeads(
 	night.head(heads);
 }
 
-/** Street lamps along the town's streets and around the square. */
 /** How far a street lamp stands outside every road's edge, in meters: on its own road's shoulder. */
 const LAMP_ROAD_CLEAR = 0.2;
+/** The road points between two lamps, in the town's streets and on the open road. */
+const LAMP_STEP = { town: 14, open: 10 } as const;
 
-function createLamps(ctx: SketchContext, night: Nightwork): void {
-	const { scene, geometry, materials } = ctx;
-	const places: { x: number; y: number; z: number }[] = [];
+/** Where the street lamps stand: along the town's streets, along the open roads and around the square. */
+export function streetLampPlaces(): { x: number; y: number; z: number; yaw: number }[] {
+	const places: { x: number; y: number; z: number; yaw: number }[] = [];
 	for (const { points, half } of ROADS) {
 		if (half < LANE) continue;
-		for (let k = 14; k < points.length; k += 14) {
-			const p = points[k];
-			const q = points[k - 1];
-			if (!p || !q || townShare(p.x, p.z) < 0.5 || hypot(p.x - TOWN.x, p.z - TOWN.z) > 260)
-				continue;
+		let since = 0;
+		for (let k = 1; k < points.length; k++) {
+			const p = points[k] as RoadPoint;
+			const q = points[k - 1] as RoadPoint;
+			const inTown = townShare(p.x, p.z) >= 0.5 && hypot(p.x - TOWN.x, p.z - TOWN.z) <= 260;
+			if (++since < (inTown ? LAMP_STEP.town : LAMP_STEP.open)) continue;
+			since = 0;
 			const length = hypot(p.x - q.x, p.z - q.z) || 1;
 			const x = p.x - ((p.z - q.z) / length) * (half + 0.5);
 			const z = p.z + ((p.x - q.x) / length) * (half + 0.5);
@@ -3560,7 +3546,7 @@ function createLamps(ctx: SketchContext, night: Nightwork): void {
 			if (roadEdge(x, z) < LAMP_ROAD_CLEAR) continue;
 			// A lamp stands on the drawn shoulder, whose surface sits below the road's own line over
 			// the cut ground, rather than on that cut ground.
-			places.push({ x, y: p.y + ROAD_LIFT - 0.05, z });
+			places.push({ x, y: p.y + ROAD_LIFT - 0.05, z, yaw: Math.atan2(p.x - q.x, p.z - q.z) });
 		}
 	}
 	const { x, z, hx, hz } = SQUARE;
@@ -3573,8 +3559,14 @@ function createLamps(ctx: SketchContext, night: Nightwork): void {
 		[0.3, 0.95],
 	] as const) {
 		const [lx, lz] = [x + dx * hx, z + dz * hz];
-		places.push({ x: lx, y: squarePavingHeight(lx, lz), z: lz });
+		places.push({ x: lx, y: squarePavingHeight(lx, lz), z: lz, yaw: 0 });
 	}
+	return places;
+}
+
+function createLamps(ctx: SketchContext, night: Nightwork): void {
+	const { scene, geometry, materials } = ctx;
+	const places = streetLampPlaces();
 	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
 		material: materials.standard({ vertexColors: true, roughness: 0.6 }),
 		castShadows: true,
@@ -3659,8 +3651,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
 	const night = createTownNight(ctx, options.lights ?? POOL_COUNT);
-	const parasols = createBeach(ctx, night);
-	createGolf(ctx, night);
+	const parasols = createBeach(ctx);
+	createGolf(ctx);
 	const benches = createParks(ctx, surfaces, night);
 	const keeps = createKeeps(ctx, surfaces);
 	const coast = createRocks(ctx);

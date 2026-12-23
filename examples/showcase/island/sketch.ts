@@ -27,7 +27,7 @@ import {
 } from '../../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
-import { createMoods, isMood, nightAlbedo } from '../../lib/stage';
+import { createMoods, isMood } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { GOLF, SEA_LEVEL } from './island';
 import { createLand } from './land';
@@ -281,7 +281,7 @@ export const SHOTS: readonly Shot[] = [
  * night: the day's warm light lifts the shadows' undersides, and the night's keeps a faint, cool
  * glow so nothing reads as black.
  */
-const AMBIENT_DAY = { sky: '#b9a890', ground: '#c2965c', intensity: 0.8 } as const;
+const AMBIENT_DAY = { sky: '#b9a890', ground: '#c2965c', intensity: 0.35 } as const;
 const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.06 } as const;
 
 /**
@@ -443,20 +443,22 @@ export default defineSketch(
 		// visitor gets the controls while the island is still rising.
 		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
 			heading: HEADING,
-			fogDensity: 0.000045,
+			fogDensity: 0.0001,
 			// The haze lies low over the sea and thins above the hills, so the far water fades into the
 			// sky that it meets and the crowns stay clear.
-			fogHeight: { height: 0, falloff: 0.004 },
+			fogHeight: { height: 0, falloff: 0.0005 },
 			// The studio's own haze would hide the island from an opening view hundreds of meters out.
 			studioFog: 0.00006,
 			backgroundFog: Number(params.get('background-fog') ?? 1),
 			exposureScale: 5,
-			environmentScale: 1.4,
+			environmentScale: 1.3,
+			sunScale: 1.2,
+			aerialPerspective: 1.5,
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
-				Golden: 1.8,
-				Night: 1.7,
+				Golden: 2.4,
+				Night: 1,
 			},
 			haze: { Golden: 0.7 },
 			volumetric: SHAFTS,
@@ -672,8 +674,6 @@ export default defineSketch(
 		}
 
 		const eye: [number, number, number] = [0, 0, 0];
-		/** The day-to-night colour of the open ground, the water and the white water, written each frame. */
-		const tint: [number, number, number] = [1, 1, 1];
 		return {
 			onUpdate(dt) {
 				const t = time.now;
@@ -692,11 +692,8 @@ export default defineSketch(
 				// the trees sway with it and the pools' ripples and surface take it next.
 				wind.update();
 				night?.update(eye, stage.lamps, stage.hours);
-				// Open ground and open water darken with the hour, so neither outshines the town.
-				nightAlbedo(stage.lamps, tint);
-				land.setTint(tint);
 				land.update(eye);
-				sea.update(tint);
+				sea.update();
 				traffic.update(time.now);
 				birds.update();
 				trees?.update();
