@@ -48,6 +48,8 @@ export default defineConfig({
 
 The entry exports `createEngine` and `SKETCH`. The sketch is an address that the plugin compiles for its worker. `base: './'` makes every file in the folder load from where the folder sits. The fixed name `entry.js` gives the page one address to import, and it is the entry's key in `null3d-files.json` too.
 
+A site that checks its TypeScript as it builds, as `next build` does, also checks this folder. Name the folder in the `exclude` list of the site's `tsconfig.json`, since it has a config of its own.
+
 Run `bunx vite build` in the folder. Build the folder before the site builds, so its static folder holds the files at publish time. `outDir` is relative to the folder's root. Gatsby serves `static/scene`, and Next.js serves `public/scene`. A webpack or other site copies the folder into its output, or into the folder that its server serves. A site with no bundler copies the folder to its web server.
 
 The plugin also writes `null3d-files.json` into the folder. It names the files for the page's head, which [Start the downloads from the page's head](#start-the-downloads-from-the-pages-head) uses. It also lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
@@ -127,6 +129,9 @@ export function Scene() {
 
 - The engine writes attributes to its canvas, so the canvas has `suppressHydrationWarning`. React then keeps the canvas as it is.
 - After a client-side navigation, the browser does not run a script that the framework adds. The component's own call then starts the engine. It does the same where a Content-Security-Policy blocks inline scripts.
+- A loader that moves before hydration must be in the server's HTML too, as a constant string in `dangerouslySetInnerHTML`. React then leaves it to `startScene`, which moves it from `onProgress`. [Keep a stage for the wait after the setup](loading-screens.md#keep-a-stage-for-the-wait-after-the-setup) says which stages it needs.
+- A page that shows stills of the scene in place of a loader starts the engine after its first still, and checks the device first ([Start the engine after the first still](content-pages.md#start-the-engine-after-the-first-still)). There, call `startScene` from the page's own check, and leave out the script above and the tags in the page's head.
+- React's strict mode mounts a component twice in development. So do not stop the engine in the effect's cleanup at once: wait a moment, and keep it when the same canvas starts again.
 - When the visitor leaves the route, detach or destroy the engine ([Handle navigation in a single-page app](#handle-navigation-in-a-single-page-app)). A destroyed engine cannot start again, so `startScene` must then forget its canvas.
 - Listen for start progress inside `startScene`, with `onProgress`, because the start is under way before the component exists.
 - To check it, record a load in the browser's performance panel. The engine's workers must start before the framework hydrates the page.

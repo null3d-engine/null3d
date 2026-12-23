@@ -37,10 +37,11 @@ const option = (name: string, fallback: string) => {
 	return at < 0 ? fallback : (args[at + 1] as string);
 };
 const name = option('device', 'iphone13');
-const build = option('build', 'base');
+/** The builds that each session visits, one after another: a second one stands for a new release. */
+const builds = option('build', 'base').split(',');
 const query = option('query', '');
 const page = option('page', 'scene.html');
-const label = option('label', `${name}-${build}`);
+const label = option('label', `${name}-${builds.join('-')}`);
 const phone = DEVICES[name];
 if (!phone) throw new Error(`--device: use ${Object.keys(DEVICES).join(', ')}`);
 const out = join(import.meta.dirname, '../results');
@@ -105,9 +106,10 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 		await open('blank.html');
 		// A file that the tunnel loses fails the start before any shader compiles. So a failed load is
 		// kept and loaded again, and the first whole load after it still meets a cold compiler.
-		const planned = Number(option('repeats', '2')) + 1;
+		const planned = (Number(option('repeats', '2')) + 1) * builds.length;
 		let whole = 0;
 		for (let load = 0; whole < planned && load < planned + TRIES; load++) {
+			const build = builds[Math.floor((whole * builds.length) / planned)] as string;
 			await open(`${build}/${page}?${query}`).catch((error: Error) => console.log(error.message));
 			let text: unknown = null;
 			for (const until = Date.now() + 150_000; text === null && Date.now() < until; ) {
@@ -125,7 +127,7 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 			const after = whole === 0 && load > 0 && !failed ? ` after ${load} failed` : '';
 			if (!failed) whole++;
 			console.log(
-				`${label} session ${s} ${kind}${after}: ${visit.marks ? summary(visit) : JSON.stringify(visit.result)}`,
+				`${label} session ${s} ${builds.length > 1 ? `${build} ` : ''}${kind}${after}: ${visit.marks ? summary(visit) : JSON.stringify(visit.result)}`,
 			);
 		}
 	} finally {

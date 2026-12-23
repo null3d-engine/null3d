@@ -265,6 +265,8 @@ export async function onRequestGet({ request, env, next }) {
 }
 ```
 
+An engine folder that a site of another build serves, such as `/scene/`, needs the function at that path: `functions/scene/[[path]].js`, with `/scene/*` below.
+
 Then limit the function to the build's files, with a `_routes.json` at the root of the folder that you deploy:
 
 ```json
