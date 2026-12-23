@@ -3,10 +3,12 @@
 // `?mode=physical` draws the physical sky and its map. `?mode=layers` draws the physical sky's
 // layered clouds from the ground: a cumulus layer with towers, a storm tower's layer and a cirrus
 // sheet. `?mode=sea` draws them from 3 km up, over a deck of stratocumulus, with the map on the
-// spheres. `?fog=full` adds fog that hides the background. The step count comes from the page's
+// spheres. `?fog=full` adds fog that hides the background, and
+// `?layer=cover` an add-on's sky layer that covers the whole sky. The step count comes from the page's
 // `?cloudSteps=` switch, which the manifest sets for each tier, so a GPU path whose preset stops at
 // Medium draws the tier too.
-import { defineSketch, timeOfDay } from '@null3d/engine';
+import { defineFeature, defineSketch, timeOfDay } from '@null3d/engine';
+import cover from './sky-layer-light.wgsl';
 
 const params = new URL(import.meta.url).searchParams;
 const mode = params.get('mode') ?? 'sky';
@@ -85,6 +87,17 @@ export default defineSketch(async ({ scene, geometry, materials, assets, post })
 	// Fog that hides the whole background, whose color every cloud must then take.
 	if (params.get('fog') === 'full')
 		scene.setFog({ color: '#8fa3b8', density: 1, background: 1, sunGlow: 0 });
+	if (params.get('layer') === 'cover')
+		scene.setSkyLayer(
+			defineFeature({
+				name: 'test-cover',
+				frame: 'background',
+				kind: 'draw',
+				provides: ['sky'],
+				views: ['main', 'scenePass', 'reflection'],
+			}),
+			{ wgsl: cover, refresh: 0 },
+		);
 	if (day) {
 		post.set({ exposure: day.exposure });
 		scene.createDirectionalLight({

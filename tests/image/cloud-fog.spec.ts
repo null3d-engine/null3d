@@ -2,7 +2,8 @@
 // haze near the horizon fades into the haze. In fog that hides the whole background, a cloud must
 // therefore draw the fog's own color. A cloud that only loses its light to the fog draws dark there,
 // and a band of far cloud then stands black over the horizon. This spec draws each sky's march in
-// full fog and holds the sky to one color. It needs no reference picture.
+// full fog and holds the sky to one color. An add-on's sky layer that covers the whole sky follows the
+// same rule. The spec needs no reference picture.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 import { IMAGE_RUNS } from './manifest.ts';
@@ -23,12 +24,22 @@ const BLOCK = 16;
 /** The most that two blocks of the fogged sky may differ, in levels of 255. */
 const SPREAD = 1.5;
 
-for (const name of ['clouds-volume', 'clouds-physical', 'clouds-layers'])
-	for (const run of IMAGE_RUNS.filter((other) => other.test === name))
-		test(`${name}: clouds in full fog draw the fog's color on ${run.tier}`, async ({ page }) => {
+/** Each sky's name, the manifest's test that draws it, and the switches that the test adds. */
+const SKIES = [
+	{ name: 'clouds-volume', test: 'clouds-volume', switches: '&fog=full' },
+	{ name: 'clouds-physical', test: 'clouds-physical', switches: '&fog=full' },
+	{ name: 'clouds-layers', test: 'clouds-layers', switches: '&fog=full' },
+	{ name: 'sky-layer', test: 'clouds-volume', switches: '&fog=full&layer=cover' },
+];
+
+for (const { name, test: drawn, switches } of SKIES)
+	for (const run of IMAGE_RUNS.filter((other) => other.test === drawn))
+		test(`${name}: full fog hides the sky's clouds and layers on ${run.tier}`, async ({ page }) => {
 			test.setTimeout(PAGE_MS);
 			const url = run.path.replace(/(mode(?:%3D|=)\w+)/, (mode) =>
-				mode.includes('%3D') ? `${mode}%26fog%3Dfull` : `${mode}&fog=full`,
+				mode.includes('%3D')
+					? `${mode}${switches.replaceAll('&', '%26').replaceAll('=', '%3D')}`
+					: `${mode}${switches}`,
 			);
 			expect(url).toContain('full');
 			await page.goto(url);

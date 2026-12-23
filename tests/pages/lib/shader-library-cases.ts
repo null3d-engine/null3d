@@ -2102,11 +2102,6 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => scalar(backgroundShare(i)),
 	},
 	{
-		name: 'fog::background_clear',
-		cases: (random) => backgroundCases(random),
-		expected: (i) => scalar(1 - backgroundShare(i)),
-	},
-	{
 		name: 'fog::fogged_background',
 		cases: (random) =>
 			[0, 0.5, 1].flatMap((share) =>

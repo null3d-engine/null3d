@@ -143,14 +143,6 @@ fn fogged_background(
     return mix(color, fogged, share);
 }
 
-/// How much of a background's own light survives the fog along `direction`, `far` from the
-/// camera: 1 where the background takes no fog, and 0 where the fog hides everything. A light that
-/// a pass adds over the sky, such as a cloud's, dims by this, so it sits in the fog that the sky
-/// behind it takes instead of standing out of it.
-fn background_clear(fog: Fog, direction: vec3f, far: f32) -> f32 {
-    return 1.0 - background_share(fog, direction, far);
-}
-
 /// A cloud over the background, after the fog that the background takes: the cloud's own exposed
 /// linear color in `xyz` and the opacity to blend it with in `w`. `cloud` holds the cloud's light
 /// premultiplied by its opacity, and its opacity. `exposure` is the factor of that light. Apply the

@@ -390,9 +390,6 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
             return scalar(null3d::fog::background_share(test_fog(u, f), f[4].xyz, f[5].x));
         }
         case 123u: {
-            return scalar(null3d::fog::background_clear(test_fog(u, f), f[4].xyz, f[5].x));
-        }
-        case 124u: {
             // The surface's color takes the far texel's spare values: texel 1 holds the fog's curve
             // as whole numbers, whose bits would otherwise be the color's.
             return triple(null3d::fog::fogged_background(
@@ -400,22 +397,22 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         }
 #endif
 #ifdef WRAP
-        case 125u: {
+        case 124u: {
             return triple(null3d::wrap::wrap_relative(f[0].xyz, f[1].xyz));
         }
-        case 126u: {
+        case 125u: {
             return triple(null3d::wrap::wrap_around(f[0].xyz, f[1].xyz, f[2].xyz));
         }
 #endif
 #ifdef NOISE
-        case 127u: { return whole(vec4u(null3d::noise::pixel_hash(u[0].xy), 0u, 0u, 0u)); }
+        case 126u: { return whole(vec4u(null3d::noise::pixel_hash(u[0].xy), 0u, 0u, 0u)); }
 #endif
 #ifdef VERTEX
-        case 128u: { return quad(null3d::vertex::mesh_record(f[0])); }
-        case 129u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
+        case 127u: { return quad(null3d::vertex::mesh_record(f[0])); }
+        case 128u: { return triple(null3d::vertex::card_place(f[0].xyz, f[1], f[2].x)); }
 #endif
 #ifdef FOG
-        case 130u: {
+        case 129u: {
             // The cloud's color, its opacity and the exposure take the spare values of the direction,
             // the far texel and the light's direction.
             return quad(null3d::fog::fogged_cloud(
