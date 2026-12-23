@@ -166,7 +166,10 @@ export declare const KNOWN_FEATURES: Set<string>;
  * Throws when a file names a required feature that this reader does not understand, as glTF's
  * `extensionsRequired` refuses an extension that a reader lacks.
  */
-export declare function requireFeatures(file: Record<string, unknown>): void;
+export declare function requireFeatures(
+	file: Record<string, unknown>,
+	known?: ReadonlySet<string>,
+): void;
 
 /**
  * Reads a light map's metadata from its file's text, as the engine's `assets.loadLightMap` reads

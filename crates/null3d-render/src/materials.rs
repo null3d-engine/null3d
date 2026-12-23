@@ -2817,9 +2817,8 @@ mod tests {
     #[test]
     fn features_are_kept_and_flat_shading_no_fog_and_both_faces_are_flags_in_the_row() {
         let mut table = MaterialTable::with_capacity(4);
-        // Every bit of the word but one names a feature, so a material keeps the bits it gives.
-        // The free bit is left for a new feature.
-        assert_eq!(feature::ALL.count_zeros(), 1);
+        // Every bit of the word names a feature, so a material keeps the bits it gives.
+        assert_eq!(feature::ALL.count_zeros(), 0);
         let flat = feature::FLAT_SHADING | feature::DOUBLE_SIDED;
         table.create(Shading::Lit, flat, [1.0; 4]).unwrap();
         table

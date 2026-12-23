@@ -41,6 +41,12 @@ const MAX_LEVELS: u32 = 15;
 /// The deepest level whose height boxes a caller may keep, as the add-on keeps them.
 const MAX_BOUND_LEVEL: u32 = 8;
 
+/// How far the skirt's lower edge stands in from the block's own edge, as a share of the skirt's
+/// depth. Two blocks that meet then hold their skirts apart, so a camera below the ground sees one of
+/// them in front of the other, whichever draws first. The corners stay on the block's own, so walls
+/// that meet at one leave no slit.
+const SKIRT_LEAN: f64 = 1.0 / 512.0;
+
 /// The number of leaves a level holds along each side: `2 ** level`.
 #[inline]
 fn leaves_per_side(level: u32) -> u32 {
@@ -436,16 +442,29 @@ impl Build {
                 at += 3;
             }
         }
-        // The skirt: a copy of each ring vertex, dropped by the skirt's depth.
+        // The skirt: a copy of each ring vertex, dropped by the skirt's depth, a little inward.
         let ring_len = quads * 4;
+        let lean = skirt * SKIRT_LEAN;
         for k in 0..ring_len {
             let source = unsafe { *self.ring.add(k) } as usize;
             let target = grid + k;
+            let column = source % (quads + 1);
+            let row = source / (quads + 1);
+            let corner = column.is_multiple_of(quads) && row.is_multiple_of(quads);
+            let inward = |place: usize| match place {
+                _ if corner => 0.0,
+                0 => lean,
+                _ if place == quads => -lean,
+                _ => 0.0,
+            };
+            let (in_x, in_z) = (inward(column), inward(row));
             unsafe {
-                *positions.add(target * 3) = *positions.add(source * 3);
+                let x = *positions.add(source * 3) as f64;
+                let z = *positions.add(source * 3 + 2) as f64;
+                *positions.add(target * 3) = (x + in_x) as f32;
                 *positions.add(target * 3 + 1) =
                     (*positions.add(source * 3 + 1) as f64 - skirt) as f32;
-                *positions.add(target * 3 + 2) = *positions.add(source * 3 + 2);
+                *positions.add(target * 3 + 2) = (z + in_z) as f32;
                 *normals.add(target * 3) = *normals.add(source * 3);
                 *normals.add(target * 3 + 1) = *normals.add(source * 3 + 1);
                 *normals.add(target * 3 + 2) = *normals.add(source * 3 + 2);
