@@ -959,6 +959,24 @@ impl UploadArena {
         Ok(result)
     }
 
+    /// Copies `len` bytes, given as runs in order, into the arena as one copy, as
+    /// [`UploadArena::push`] does.
+    pub(crate) fn push_runs<'a>(
+        &mut self,
+        len: usize,
+        runs: impl Iterator<Item = &'a [u8]>,
+    ) -> Result<(u32, u32), RecordError> {
+        let (at, bytes) = self.push_zeroed(len)?;
+        let padded = bytes.len() as u32;
+        let mut filled = 0;
+        for run in runs {
+            bytes[filled..filled + run.len()].copy_from_slice(run);
+            filled += run.len();
+        }
+        debug_assert_eq!(filled, len);
+        Ok((at, padded))
+    }
+
     /// Adds `len` zero bytes, padded to four bytes, for the caller to fill in place, and returns
     /// their address and the bytes.
     pub(crate) fn push_zeroed(&mut self, len: usize) -> Result<(u32, &mut [u8]), RecordError> {
@@ -5059,20 +5077,22 @@ impl MeshBuffers {
             let (first, end) = std::mem::take(&mut buffers.changed);
             let end = end.min(buffers.vertices);
             if first < end {
-                let (at, bytes) = arena.push(&page.vertices[first..end])?;
+                let (at, bytes) = arena.push_runs(end - first, page.vertices.slices(first..end))?;
                 list.push(Op::WriteBuffer, &[vertex_id, first as u32, at, bytes])?;
             }
-            let new_vertices = &page.vertices[buffers.vertices..];
-            if !new_vertices.is_empty() {
-                let offset = buffers.vertices as u32;
-                let (at, bytes) = arena.push(new_vertices)?;
+            let (held, len) = (buffers.vertices, page.vertices.len());
+            if held < len {
+                let offset = held as u32;
+                let (at, bytes) = arena.push_runs(len - held, page.vertices.slices(held..len))?;
                 list.push(Op::WriteBuffer, &[vertex_id, offset, at, bytes])?;
                 buffers.vertices = page.vertices.len();
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
                 let offset = (first * 2) as u32;
-                let (at, bytes) = arena.push(indices_as_bytes(&page.indices[first..]))?;
+                let len = page.indices.len();
+                let runs = page.indices.slices(first..len).map(indices_as_bytes);
+                let (at, bytes) = arena.push_runs((len - first) * 2, runs)?;
                 list.push(Op::WriteBuffer, &[index_id, offset, at, bytes])?;
                 buffers.indices = page.indices.len();
             }

@@ -3979,7 +3979,7 @@ mod tests {
         let stride = null3d_gpu::drawlist::vertex::stride(0) as usize;
         for (k, &index) in layout.cluster_indices.iter().enumerate() {
             let at = (index + cluster.base_vertex) as usize * stride;
-            let own = u32::from_le_bytes(page.vertices[at..at + 4].try_into().unwrap());
+            let own = u32::from_le_bytes(page.vertices.bytes::<4>(at));
             assert_eq!(own, 90_000 - 3 + k as u32, "index {k}");
         }
     }

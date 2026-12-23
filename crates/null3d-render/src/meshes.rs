@@ -33,6 +33,7 @@ use null3d_core::bvh::heap_sort_by;
 use null3d_core::bvh::mesh::Triangles;
 use null3d_gpu::drawlist::vertex;
 
+use crate::chunk_list::ChunkList;
 use crate::geometry::Geometry;
 use crate::morph::{MORPH_LOCATION, MorphError, MorphTargets, with_ranges};
 use crate::piece_check::PieceCheck;
@@ -112,12 +113,13 @@ pub struct MeshSlot {
 }
 
 /// One shared buffer or page: interleaved vertices of one format, as the GPU reads their bytes,
-/// and 16-bit indices.
+/// and 16-bit indices. Both lists keep their entries in fixed blocks, so a page that grows never
+/// copies what it holds, and a vertex's bytes may span two blocks.
 #[derive(Debug, Default)]
 pub struct Page {
     pub format: u32,
-    pub vertices: Vec<u8>,
-    pub indices: Vec<u16>,
+    pub vertices: ChunkList<u8>,
+    pub indices: ChunkList<u16>,
 }
 
 impl Page {
@@ -131,7 +133,7 @@ impl Page {
         let at = v as usize * vertex::stride(self.format) as usize;
         let ty = vertex::type_of(self.format, vertex::POSITION).unwrap_or(vertex::Type::F32);
         let size = ty.bytes() as usize;
-        [0, 1, 2].map(|c| ty.decode(&self.vertices[at + c * size..]))
+        [0, 1, 2].map(|c| self.decode(ty, at + c * size))
     }
 
     /// The first texture coordinates of vertex `v`, as shaders read them, or `None` for a format
@@ -140,7 +142,7 @@ impl Page {
     pub fn uv(&self, v: u32) -> Option<[f32; 2]> {
         let (ty, at) = self.attribute(v, vertex::UV0_LOCATION)?;
         let size = ty.bytes() as usize;
-        Some([0, 1].map(|c| ty.decode(&self.vertices[at + c * size..])))
+        Some([0, 1].map(|c| self.decode(ty, at + c * size)))
     }
 
     /// The second texture coordinates of vertex `v`, as shaders read them, or `None` for a format
@@ -149,7 +151,7 @@ impl Page {
     pub fn uv1(&self, v: u32) -> Option<[f32; 2]> {
         let (ty, at) = self.attribute(v, vertex::UV0_LOCATION + 1)?;
         let size = ty.bytes() as usize;
-        Some([0, 1].map(|c| ty.decode(&self.vertices[at + c * size..])))
+        Some([0, 1].map(|c| self.decode(ty, at + c * size)))
     }
 
     /// The vertex record of vertex `v`, as shaders read it, or `None` for a format without one.
@@ -157,7 +159,7 @@ impl Page {
     pub fn record(&self, v: u32) -> Option<[f32; 4]> {
         let (ty, at) = self.attribute(v, vertex::RECORD_LOCATION)?;
         let size = ty.bytes() as usize;
-        Some([0, 1, 2, 3].map(|c| ty.decode(&self.vertices[at + c * size..])))
+        Some([0, 1, 2, 3].map(|c| self.decode(ty, at + c * size)))
     }
 
     /// The normal of vertex `v`, as shaders read it, or `None` for a format without one.
@@ -165,7 +167,17 @@ impl Page {
     pub fn normal(&self, v: u32) -> Option<[f32; 3]> {
         let (ty, at) = self.attribute(v, vertex::NORMAL)?;
         let size = ty.bytes() as usize;
-        Some([0, 1, 2].map(|c| ty.decode(&self.vertices[at + c * size..])))
+        Some([0, 1, 2].map(|c| self.decode(ty, at + c * size)))
+    }
+
+    /// The value of one component of type `ty` whose bytes start at `at` in `vertices`.
+    #[inline(always)]
+    fn decode(&self, ty: vertex::Type, at: usize) -> f32 {
+        match ty.bytes() {
+            4 => ty.decode(&self.vertices.bytes::<4>(at)),
+            2 => ty.decode(&self.vertices.bytes::<2>(at)),
+            _ => ty.decode(&self.vertices.bytes::<1>(at)),
+        }
     }
 
     /// The type and the byte offset in `vertices` of vertex `v`'s attribute at `location`, or
@@ -216,10 +228,11 @@ pub enum MeshError {
 /// Room for `more` values in `v`, or the bytes they need when memory cannot grow.
 ///
 /// A list grows by a quarter of its length at a time, where `Vec` would double it: a growth copies
-/// the list into a new block while the old one still lives, so doubling a page's indices of a
-/// hundred megabytes asks for two hundred more at once. Growing by a quarter asks for a little
-/// over the list's own size, and where even that does not fit, for `more` values alone. So a scene
-/// whose meshes fill most of the memory's maximum still takes its levels.
+/// the list into a new block while the old one still lives, so doubling a long list asks for twice
+/// its size at once. Growing by a quarter asks for a little over the list's own size, and where
+/// even that does not fit, for `more` values alone. The pages keep their vertices and indices in
+/// blocks instead ([`ChunkList`]), which never copy, so a scene whose meshes fill most of the
+/// memory's maximum still takes its levels.
 fn reserve<T>(v: &mut Vec<T>, more: usize) -> Result<(), MeshError> {
     if v.capacity() - v.len() >= more {
         return Ok(());
@@ -230,6 +243,13 @@ fn reserve<T>(v: &mut Vec<T>, more: usize) -> Result<(), MeshError> {
         .map_err(|_| MeshError::OutOfMemory {
             bytes: (more as u64).saturating_mul(size_of::<T>() as u64),
         })
+}
+
+/// Room for `more` values in a page's list, or the bytes they need when memory cannot grow.
+fn reserve_page<T: Copy>(v: &mut ChunkList<T>, more: usize) -> Result<(), MeshError> {
+    v.try_reserve(more).map_err(|_| MeshError::OutOfMemory {
+        bytes: (more as u64).saturating_mul(size_of::<T>() as u64),
+    })
 }
 
 /// The fewest values that a list grows by, so a small list does not grow one value at a time.
@@ -661,7 +681,7 @@ impl MeshStorage {
             let mut write = |local: usize, v: u32| {
                 let from = (v - start) as usize * size;
                 let at = base + local * stride;
-                page.vertices[at..at + size].copy_from_slice(&bytes[from..from + size]);
+                page.vertices.write(at, &bytes[from..from + size]);
             };
             // The part's vertices that changed: the first and one past the last.
             let (low, high) = if mesh.sources == 0 {
@@ -770,14 +790,26 @@ impl MeshStorage {
         mesh.sources
     }
 
-    /// The vertex bytes of each part of a mesh's triangles, in part order: the vertices that
-    /// [`MeshStorage::to_part_order`]'s indices name, read from their pages.
-    pub fn part_vertices<'a>(&'a self, mesh: &MeshSlot) -> impl Iterator<Item = &'a [u8]> + 'a {
+    /// Where the vertex bytes of each part of a mesh's triangles lie, in part order: the page's
+    /// vertex list and the part's byte range in it. They are the vertices that
+    /// [`MeshStorage::to_part_order`]'s indices name.
+    pub fn part_vertex_ranges<'a>(
+        &'a self,
+        mesh: &MeshSlot,
+    ) -> impl Iterator<Item = (&'a ChunkList<u8>, std::ops::Range<usize>)> + 'a {
         let stride = vertex::stride(mesh.format) as usize;
         self.parts(mesh, false).iter().map(move |part| {
             let at = part.first_vertex as usize * stride;
-            &self.pages[part.page as usize].vertices[at..at + part.vertex_count as usize * stride]
+            let end = at + part.vertex_count as usize * stride;
+            (&self.pages[part.page as usize].vertices, at..end)
         })
+    }
+
+    /// The vertex bytes of a mesh's triangles, part by part as [`MeshStorage::part_vertex_ranges`]
+    /// gives them, as runs of whole four-byte words.
+    pub fn part_vertices<'a>(&'a self, mesh: &MeshSlot) -> impl Iterator<Item = &'a [u8]> + 'a {
+        self.part_vertex_ranges(mesh)
+            .flat_map(|(vertices, range)| vertices.slices(range))
     }
 
     /// Makes every part's edge list, which the pages upload as new indices, and from now on each
@@ -948,7 +980,7 @@ impl MeshStorage {
             return Err(MeshError::PageFull);
         }
         let page = &mut self.pages[page_index];
-        reserve(&mut page.indices, indices.len())?;
+        reserve_page(&mut page.indices, indices.len())?;
         let first_index = page.indices.len() as u32;
         page.indices
             .extend(indices.iter().map(|&index| (index + shift) as u16));
@@ -1041,7 +1073,7 @@ impl MeshStorage {
             return Err(MeshError::PageFull);
         }
         let page = &mut self.pages[page_index];
-        reserve(&mut page.indices, indices.len())?;
+        reserve_page(&mut page.indices, indices.len())?;
         let first_index = page.indices.len() as u32;
         page.indices
             .extend(indices.iter().map(|&index| (index + shift) as u16));
@@ -1232,9 +1264,11 @@ impl MeshStorage {
                     let (k, local) = home[v as usize];
                     let part = parts[k as usize];
                     let from = (part.first_vertex + local) as usize * stride;
-                    let bytes = &self.pages[part.page as usize].vertices[from..from + stride];
                     reserve(&mut copies.vertices, stride)?;
-                    copies.vertices.extend_from_slice(bytes);
+                    let page = &self.pages[part.page as usize].vertices;
+                    for run in page.slices(from..from + stride) {
+                        copies.vertices.extend_from_slice(run);
+                    }
                     reserve(&mut copied, 1)?;
                     copied.push(v);
                     renumber[v as usize] = copied.len() as u32 - 1;
@@ -1263,7 +1297,7 @@ impl MeshStorage {
                 Packing::SharedBuffers => 0,
             };
             let page = &mut self.pages[part.page as usize];
-            reserve(&mut page.indices, list.len())?;
+            reserve_page(&mut page.indices, list.len())?;
             let first_index = page.indices.len() as u32;
             page.indices
                 .extend(list.iter().map(|&index| (index + shift) as u16));
@@ -1341,8 +1375,9 @@ impl MeshStorage {
         };
         let page = &self.pages[part.page as usize];
         let first = part.first_index as usize;
-        page.indices[first..first + part.index_count as usize]
-            .iter()
+        page.indices
+            .slices(first..first + part.index_count as usize)
+            .flatten()
             .map(move |&index| {
                 let local = u32::from(index) - shift;
                 let own = sources.map_or(local, |sources| sources[local as usize]);
@@ -1416,7 +1451,7 @@ impl MeshStorage {
             for local in 0..vertices {
                 let from = (part.first_vertex as usize + local) * stride + offset;
                 for c in 0..components {
-                    out.push(ty.decode(&page.vertices[from + c * size..]).to_bits());
+                    out.push(page.decode(ty, from + c * size).to_bits());
                 }
             }
         }
@@ -1623,9 +1658,8 @@ impl MeshStorage {
             let start = part.first_vertex as usize * stride;
             for v in 0..part.vertex_count as usize {
                 let at = start + v * stride + offset as usize;
-                let bytes: [u8; 4] = page.vertices[at..at + 4].try_into().expect("four bytes");
-                let entry = f32::from_le_bytes(bytes) - shift as f32;
-                page.vertices[at..at + 4].copy_from_slice(&entry.to_le_bytes());
+                let entry = f32::from_le_bytes(page.vertices.bytes::<4>(at)) - shift as f32;
+                page.vertices.write(at, &entry.to_le_bytes());
             }
             let first_changed = &mut changed[part.page as usize].0;
             *first_changed = (*first_changed).min(start);
@@ -1677,8 +1711,8 @@ impl MeshStorage {
         match room {
             Some(first) => {
                 let page = &mut self.pages[first];
-                reserve(&mut page.vertices, vertex_bytes)?;
-                reserve(&mut page.indices, indices)?;
+                reserve_page(&mut page.vertices, vertex_bytes)?;
+                reserve_page(&mut page.indices, indices)?;
                 Ok(first)
             }
             None => {
@@ -1686,8 +1720,8 @@ impl MeshStorage {
                     format,
                     ..Page::default()
                 };
-                reserve(&mut page.vertices, vertex_bytes)?;
-                reserve(&mut page.indices, indices)?;
+                reserve_page(&mut page.vertices, vertex_bytes)?;
+                reserve_page(&mut page.indices, indices)?;
                 reserve(&mut self.pages, 1)?;
                 self.pages.push(page);
                 Ok(self.pages.len() - 1)
@@ -1725,8 +1759,8 @@ impl MeshStorage {
         reserve(&mut self.parts, 1)?;
         let placed = self.placed_indices(indices.len());
         let page = &mut self.pages[page_index];
-        reserve(&mut page.vertices, vertices.len())?;
-        reserve(&mut page.indices, placed)?;
+        reserve_page(&mut page.vertices, vertices.len())?;
+        reserve_page(&mut page.indices, placed)?;
         let first_vertex = page.vertex_count();
         let first_index = page.indices.len() as u32;
         let (rebase, base_vertex) = match self.packing {
@@ -1997,7 +2031,7 @@ impl Gaps {
 
     /// Takes the runs out of `list`, whose entries each hold `unit` values, and keeps the other
     /// entries in their order.
-    fn squeeze<T: Copy>(&self, list: &mut Vec<T>, unit: usize) {
+    fn squeeze<T: Copy>(&self, list: &mut impl Compact<T>, unit: usize) {
         let Some(&(first, _)) = self.runs.first() else {
             return;
         };
@@ -2012,6 +2046,37 @@ impl Gaps {
             to += end - from;
         }
         list.truncate(to);
+    }
+}
+
+/// A list that a removal compacts: a `Vec` of the storage's own records, or a page's list.
+trait Compact<T> {
+    fn len(&self) -> usize;
+    fn copy_within(&mut self, from: std::ops::Range<usize>, to: usize);
+    fn truncate(&mut self, len: usize);
+}
+
+impl<T: Copy> Compact<T> for Vec<T> {
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+    fn copy_within(&mut self, from: std::ops::Range<usize>, to: usize) {
+        self.as_mut_slice().copy_within(from, to);
+    }
+    fn truncate(&mut self, len: usize) {
+        Vec::truncate(self, len);
+    }
+}
+
+impl<T: Copy> Compact<T> for ChunkList<T> {
+    fn len(&self) -> usize {
+        ChunkList::len(self)
+    }
+    fn copy_within(&mut self, from: std::ops::Range<usize>, to: usize) {
+        ChunkList::copy_within(self, from, to);
+    }
+    fn truncate(&mut self, len: usize) {
+        ChunkList::truncate(self, len);
     }
 }
 
@@ -2098,9 +2163,9 @@ mod tests {
                 assert_eq!(page.format, slot.format);
                 let range =
                     part.first_index as usize..(part.first_index + part.index_count) as usize;
-                page.indices[range].iter().map(move |&i| {
+                page.indices.copied(range).into_iter().map(move |i| {
                     let v = (i as u32 + part.base_vertex) as usize * stride;
-                    page.vertices[v..v + stride].to_vec()
+                    page.vertices.copied(v..v + stride)
                 })
             })
             .collect()
@@ -2659,7 +2724,7 @@ mod tests {
                 let page = &storage.pages()[part.page as usize];
                 let range =
                     part.first_index as usize..(part.first_index + part.index_count) as usize;
-                let highest = page.indices[range].iter().copied().max().unwrap();
+                let highest = page.indices.copied(range).into_iter().max().unwrap();
                 assert!(
                     highest < u16::MAX,
                     "a part uses the primitive restart index"
@@ -2718,7 +2783,7 @@ mod tests {
                     let page = &storage.pages()[first.page as usize];
                     for (k, &index) in indices.iter().enumerate() {
                         let at = (index + first.base_vertex) as usize * stride;
-                        assert_eq!(&page.vertices[at..at + stride], want[k], "index {k}");
+                        assert_eq!(page.vertices.copied(at..at + stride), want[k], "index {k}");
                     }
                 }
                 Packing::Pages => assert_eq!(storage.joined_parts(&slot), None),
@@ -2979,13 +3044,11 @@ mod tests {
                     part.first_index as usize..(part.first_index + part.index_count) as usize;
                 let vertex = move |i: u16| {
                     let v = (i as u32 + part.base_vertex) as usize * stride;
-                    page.vertices[v..v + stride].to_vec()
+                    page.vertices.copied(v..v + stride)
                 };
-                page.indices[range]
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(move |&[a, b]| [vertex(a), vertex(b)])
+                let indices = page.indices.copied(range);
+                let pairs: Vec<[u16; 2]> = indices.as_chunks::<2>().0.to_vec();
+                pairs.into_iter().map(move |[a, b]| [vertex(a), vertex(b)])
             })
             .collect()
     }
@@ -3406,9 +3469,9 @@ mod tests {
         let stride = mesh.stride();
         let page = &storage.pages()[0];
         let at = stride + vertex::offset(mesh.format, 5).unwrap() as usize;
-        assert_eq!(page.vertices[at..at + 12], bytes);
+        assert_eq!(page.vertices.copied(at..at + 12), bytes);
         assert_eq!(
-            page.vertices[at + 12..at + 16],
+            page.vertices.copied(at + 12..at + 16),
             mesh.vertices[at + 12..at + 16]
         );
     }
@@ -3427,7 +3490,10 @@ mod tests {
         let at = vertex::offset(mesh.format, 8).unwrap() as usize;
         for v in 0..4 {
             let start = v * stride + at;
-            assert_eq!(page.vertices[start..start + 16], bytes[v * 16..v * 16 + 16]);
+            assert_eq!(
+                page.vertices.copied(start..start + 16),
+                bytes[v * 16..v * 16 + 16]
+            );
         }
     }
 

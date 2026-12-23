@@ -3721,8 +3721,8 @@ fn patch_upload_bytes(
         .map(|(cluster, tree, slot)| {
             let vertices: usize = if cluster.own_vertices {
                 meshes
-                    .part_vertices(slot)
-                    .map(|bytes| bytes.len() + 4)
+                    .part_vertex_ranges(slot)
+                    .map(|(_, range)| range.len() + 4)
                     .sum()
             } else {
                 0
@@ -3805,13 +3805,14 @@ fn upload_patches(
         if new_vertices || rebuilt || made.updates != slot.updates {
             made.updates = slot.updates;
             let mut offset = 0;
-            for part in meshes.part_vertices(slot) {
-                let (at, length) = arena.push(part)?;
+            for (vertices, range) in meshes.part_vertex_ranges(slot) {
+                let len = range.len();
+                let (at, length) = arena.push_runs(len, vertices.slices(range))?;
                 list.push(
                     Op::WriteBuffer,
                     &[ids::patch_vertices(mesh), offset, at, length],
                 )?;
-                offset += part.len() as u32;
+                offset += len as u32;
             }
         }
     }
