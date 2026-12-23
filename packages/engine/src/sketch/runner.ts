@@ -2550,7 +2550,7 @@ export class SketchRunner {
 		const target = this.setUp
 			? nextFrame(this.recorded.frame)
 			: await this.setupFrameBuilt(await this.queueSetupFrame());
-		await reached(slots, Slot.PipelinesBuilt, target);
+		await reached(slots, Slot.FramePipelinesBuilt, target);
 		// Rebuilds can follow the frame that the warm-up recorded, each asking for pipelines that
 		// the one before it opened: a skin's pipelines finishing open its buckets, and a hidden
 		// caster's shadow keys can be asked for then. The warm-up waits through them until a built
@@ -2561,7 +2561,7 @@ export class SketchRunner {
 			let started = Atomics.load(slots, Slot.PipelinesStarted);
 			for (let k = 0; k < WARM_QUIET_FRAMES; k++) {
 				frame = nextFrame(frame);
-				await reached(slots, Slot.PipelinesBuilt, frame);
+				await reached(slots, Slot.FramePipelinesBuilt, frame);
 				const builds = Atomics.load(slots, Slot.PipelinesStarted);
 				const building = Atomics.load(slots, Slot.PipelinesBuilding) !== 0;
 				if (!building && builds === started) break;
@@ -2581,9 +2581,9 @@ export class SketchRunner {
 		const { slots } = this.sketch.control;
 		for (let target = frame; ; target = await this.queueSetupFrame()) {
 			const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (target & 1));
-			await reached(slots, Slot.PipelinesBuilt, target, epoch);
+			await reached(slots, Slot.FramePipelinesBuilt, target, epoch);
 			if (
-				frameReached(Atomics.load(slots, Slot.PipelinesBuilt), target) ||
+				frameReached(Atomics.load(slots, Slot.FramePipelinesBuilt), target) ||
 				Atomics.load(slots, Slot.Running) === 0
 			)
 				return target;

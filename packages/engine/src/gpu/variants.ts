@@ -126,12 +126,14 @@ export function reportPermutations(report: (word: number) => void): void {
  * undefined when the shader has none. The word never holds the half precision bit, which the
  * device fixes by the shader module it loads: only the module of a device that draws at half
  * precision holds builds with that bit, and only of the shaders that do color math. So a shader's
- * build with the bit wins where it has one, and the others draw as on any device.
+ * build with the bit wins where it has one, and the others draw as on any device. A recording lists
+ * `listed`, the word that the pipeline asked for, where a backend draws it with another variant.
  */
 export function variantFor<Pipeline extends string>(
 	shader: ShaderVariants<Pipeline>,
 	permutation: number,
 	target: 'wgsl' | 'glsl',
+	listed = permutation,
 ): ShaderVariant<Pipeline> | undefined {
 	// The word's top bit makes JavaScript's `|` negative, so the result turns back to unsigned.
 	const half = (permutation | PERMUTATION_HALF) >>> 0;
@@ -140,7 +142,7 @@ export function variantFor<Pipeline extends string>(
 	// bits a device fixes are left out, so one list holds the words of every device module.
 	// A development build reports the same words to the dev server.
 	if (found !== undefined) {
-		const word = listedWord(permutation);
+		const word = listedWord(listed);
 		if (recorded !== undefined && !recorded.has(word)) {
 			recorded.add(word);
 			recordedSink?.(word);
@@ -151,6 +153,18 @@ export function variantFor<Pipeline extends string>(
 		}
 	}
 	return found;
+}
+
+/** True when a loaded module holds the variant that `variantFor` finds, which it does not record. */
+export function holdsVariant(
+	shader: ShaderVariants,
+	permutation: number,
+	target: 'wgsl' | 'glsl',
+): boolean {
+	return (
+		exactly(shader, (permutation | PERMUTATION_HALF) >>> 0, target) !== undefined ||
+		exactly(shader, permutation, target) !== undefined
+	);
 }
 
 /**

@@ -240,6 +240,12 @@ export interface GlslTemplate {
 	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
 	 */
 	readonly objects?: boolean;
+	/**
+	 * True for an engine template whose vertex color builds draw a mesh without colors as its
+	 * builds without them do: the color input then reads white, which multiplies nothing, so one
+	 * program serves both.
+	 */
+	readonly whiteColor?: boolean;
 }
 
 /**
@@ -334,6 +340,12 @@ export interface Pipeline {
 	readonly vertexFormat: number;
 	/** The primitive that its draws make: GL's `TRIANGLES`, or `LINES`. */
 	readonly mode: number;
+	/**
+	 * The permutation bits that its program has and its own permutation lacks: the vertex color
+	 * build's, whose meshes without colors read white, and the row values build's, whose draws
+	 * without row values read the values of the builds without them.
+	 */
+	readonly folded: number;
 	/** The layout of its template's own vertex buffer, for a template that draws no mesh. */
 	readonly vertices: GPUVertexBufferLayout | undefined;
 }
@@ -357,6 +369,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		meshPrepass: true,
 		objects: true,
+		whiteColor: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
@@ -590,9 +603,10 @@ export function createProgram(
 	permutation: number,
 	mask = false,
 	start = true,
+	listed = permutation,
 ): Program {
 	const build = buildPermutation(template, permutation);
-	const variant = variantFor(template.shader, build, 'glsl');
+	const variant = variantFor(template.shader, build, 'glsl', buildPermutation(template, listed));
 	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
 	const shading = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
 	const source =

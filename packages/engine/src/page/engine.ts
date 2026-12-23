@@ -3732,6 +3732,7 @@ async function startEngine(
 				Slot.Paused,
 				Slot.JobsReady,
 				Slot.PipelinesBuilt,
+				Slot.FramePipelinesBuilt,
 			])
 				notifySlot(slots, slot, threads?.sketch?.handle);
 			await localDrawing?.stop();
@@ -4944,6 +4945,7 @@ async function startEngine(
 						warmUpMs: reader.warmUpMs,
 						firstDrawMs: reader.firstDrawMs,
 						firstFramePipelines: reader.firstFramePipelines,
+						firstFrameSkippedDraws: reader.firstFrameSkippedDraws,
 						firstFramePreset,
 						drawingStart: drawingStartFigures(reader),
 					},

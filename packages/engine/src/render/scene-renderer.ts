@@ -38,6 +38,11 @@ interface SceneBackend {
 	readonly holding: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/**
+	 * Set while the frames wait for builds: a backend that would skip a draw for a program that has
+	 * not started to build then builds it before the frame draws.
+	 */
+	waitForPrograms?: boolean;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -224,12 +229,13 @@ export class FrameReplay {
 
 	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */
 	prepare(frame: number): boolean {
-		this.restOf(frame);
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
 		if (frameAfter(hold, this.held) && frameReached(frame, hold)) {
 			this.held = hold;
 			this.complete = false;
 		}
+		this.backend.waitForPrograms = !this.complete;
+		this.restOf(frame);
 		return this.complete || !(this.backend.building && this.backend.holding);
 	}
 
@@ -247,8 +253,11 @@ export class FrameReplay {
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
+		// Until no build runs, each frame waits for the programs that it draws with, so no frame
+		// skips a draw whose result a cache keeps, as a shadow map's that nothing redraws.
+		this.backend.waitForPrograms = !this.complete;
 		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
-		if (!(this.backend.building && this.backend.holding)) this.complete = true;
+		if (!this.backend.building) this.complete = true;
 		if (this.listing && draws) this.endListing();
 	}
 
@@ -338,9 +347,11 @@ export class FrameReplay {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
-			if (!(this.backend.building && this.backend.holding)) {
+			if (!this.backend.building) {
 				const list = this.captureRange(frame);
-				if (list) return list;
+				// Finding the list prepares it when no frame prepared it yet, and its pipelines then
+				// start to build: the capture waits for those too, or their draws would draw nothing.
+				if (list && !this.backend.building) return list;
 			}
 			if (performance.now() >= deadline)
 				throw new Error(

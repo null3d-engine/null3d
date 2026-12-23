@@ -251,12 +251,18 @@ struct InstanceBucket {
 /// What a vertex shader invocation learns of its instance. On WebGPU: the three rows of the
 /// instance's world matrix that give x, y and z, then its ids, or in the INSTANCE_INDEX builds its
 /// source's index. On WebGL2: the instance's number in its draw, and with DRAW_INDEX, the draw's
-/// number in its multi-draw call.
+/// number in its multi-draw call. In the ROW_VALUES builds on WebGL2, also whether the draw's
+/// instances bring no row values: a draw without them then shares its program with the draws that
+/// have them. The backend gives it as the value of an attribute that no vertex array holds, the
+/// same for the whole draw, so the draw takes one side of the branch.
 struct InstanceIn {
 #ifdef WEBGL2
     @builtin(instance_index) instance: u32,
 #ifdef DRAW_INDEX
     @builtin(draw_index) draw: u32,
+#endif
+#ifdef ROW_VALUES
+    @location(15) no_rows: f32,
 #endif
 #else ifdef INSTANCE_INDEX
     @location(9) source: u32,
@@ -283,6 +289,12 @@ struct Instance {
     drawn: bool,
     source: u32,
     streamed: bool,
+#ifdef WEBGL2
+#ifdef ROW_VALUES
+    /// True when the draw's instances bring no row values.
+    no_rows: bool,
+#endif
+#endif
 }
 
 /// What a row of an instance batch brings of its own: a linear color, and four values of the
@@ -354,11 +366,16 @@ fn object_ids(found: Instance) -> vec2u {
 #endif
 
 #ifdef ROW_VALUES
-/// The row values of an instance's source.
+/// The row values of an instance's source. On WebGL2, a draw whose instances bring none takes
+/// the values that the builds without ROW_VALUES draw with: white, which multiplies nothing, and
+/// zeros.
 fn row_values_of(found: Instance) -> RowValues {
     let row = (1u << VALUES_ROW_SHIFT) - 1u;
     let at = vec2u((found.source & row) * 2u, found.source >> VALUES_ROW_SHIFT);
 #ifdef WEBGL2
+    if found.no_rows {
+        return RowValues(vec4f(1.0), vec4f(0.0));
+    }
     if found.streamed {
         return RowValues(
             textureLoad(streamed_values, at, 0),
@@ -788,7 +805,13 @@ fn draw_record(i: InstanceIn) -> vec4u {
 /// The instance that a vertex shader invocation draws.
 fn find_instance(i: InstanceIn) -> Instance {
 #ifdef WEBGL2
+#ifdef ROW_VALUES
+    var found = instance_of(draw_record(i), i.instance);
+    found.no_rows = i.no_rows != 0.0;
+    return found;
+#else
     return instance_of(draw_record(i), i.instance);
+#endif
 #else ifdef INSTANCE_INDEX
     return instance_by_index(i.source);
 #else

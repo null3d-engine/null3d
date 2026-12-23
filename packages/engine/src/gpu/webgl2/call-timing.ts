@@ -11,7 +11,6 @@
 
 import type { GlTimingMode } from '../../page/switches';
 import { FrameRecorder, Role } from '../../shared/metrics';
-import { pipelineName } from '../pipeline-name';
 
 /** The broadcast channel on which the thread that draws answers requests for its call times. */
 export const GL_TIMING_CHANNEL = 'null3d-gl-timing';
@@ -254,16 +253,17 @@ export class ProgramTimes {
 		};
 	}
 
-	/** Notes a new program, and the time that its link calls took. */
+	/** Notes a new program, by its pipeline's name, and the time that its link calls took. */
 	created(
 		program: object,
+		name: string,
 		template: number,
 		permutation: number,
 		phase: ProgramPhase,
 		linkMs: number,
 	): void {
 		const time: ProgramTime = {
-			name: pipelineName(template, permutation),
+			name,
 			template,
 			permutation,
 			phase,

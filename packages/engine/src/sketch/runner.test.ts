@@ -551,12 +551,15 @@ function drawFrames(
 		if (drawing.losses) {
 			drawing.losses--;
 			Atomics.store(slots, Slot.PipelinesBuilt, 0);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
 			Atomics.add(slots, Slot.GpuEpoch, 1);
 		}
 		// A frame that was recorded for a device that is gone is taken, and reports nothing.
 		const epoch = Atomics.load(slots, Slot.FrameEpoch0 + (published & 1));
-		if (epoch === Atomics.load(slots, Slot.GpuEpoch))
+		if (epoch === Atomics.load(slots, Slot.GpuEpoch)) {
 			Atomics.store(slots, Slot.PipelinesBuilt, published);
+			Atomics.store(slots, Slot.FramePipelinesBuilt, published);
+		}
 		Atomics.store(slots, Slot.FramesTaken, published);
 		if (slots.buffer instanceof SharedArrayBuffer) Atomics.notify(slots, Slot.FramesTaken);
 		if (drawing.loadedHz) render.setRefreshHz(drawing.loadedHz);

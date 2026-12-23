@@ -529,8 +529,10 @@ describe('WebGPUBackend', () => {
 		const builtOrDispatched = () =>
 			log.filter((entry) => entry.includes('build') || entry.startsWith('dispatch'));
 		expect(builtOrDispatched()).toEqual(['background build compute', 'dispatch 2 x 1 x 1']);
-		// After the first frame, such a command builds its pipeline at once, as the replay needs it.
+		// Once the frames no longer wait for builds, such a command builds its pipeline at once, as
+		// the replay needs it.
 		backend.takeListing();
+		backend.waitForPrograms = false;
 		log.length = 0;
 		const later = drawList(
 			[G.OP_BEGIN_COMPUTE_PASS],
@@ -539,6 +541,40 @@ describe('WebGPUBackend', () => {
 		);
 		replayFrom(backend, later, backend.prepare(later, 0, later.length));
 		expect(builtOrDispatched()).toEqual(['build compute']);
+	});
+
+	it('holds a waiting frame for the shader of a pipeline that its list creates after other commands', async () => {
+		const { device, log } = fakeDevice();
+		const images = new ImageTable();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		await settle();
+		log.length = 0;
+		const words = drawList(
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, SHADING_CUSTOM_FIRST, 0],
+			[G.OP_SET_COMPUTE_PIPELINE, 1],
+			[G.OP_DISPATCH, 2, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		// The add-on's shader has not arrived, so the frame waits for it rather than skip its pass.
+		expect(backend.building).toBe(true);
+		expect(backend.holding).toBe(true);
+		images.setShader(SHADING_CUSTOM_FIRST, {
+			kind: 'compute',
+			variants: {
+				compute: {
+					permutation: 0,
+					wgsl: { source: '@compute @workgroup_size(1) fn main() {}', pipelines: {} },
+					glsl: null,
+				},
+			},
+			locations: [],
+			textures: 0,
+		});
+		expect(backend.building).toBe(false);
+		replayFrom(backend, words, from);
+		expect(log.filter((entry) => entry.startsWith('dispatch'))).toEqual(['dispatch 2 x 1 x 1']);
 	});
 
 	it('builds equal pipelines that a list creates after other commands once, for every id', async () => {

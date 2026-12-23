@@ -232,13 +232,18 @@ describe('the render loop', () => {
 		Atomics.store(slots, Slot.FramesPublished, 1);
 		refresh(DISPLAY_HZ, 2);
 		expect(drawn).toEqual([1]);
-		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
+		// The frame builder hears of no frame drawn with every pipeline while any still builds, so
+		// it draws again what that frame's skipped draws left out, as a cached shadow map.
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
 		// Once the first frame is on screen, the pipelines behind it count until they are built.
 		refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, 2));
 		expect(drawn).toEqual([1, 2]);
-		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(1);
+		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(0);
 		builds.behind = false;
 		refresh(DISPLAY_HZ, 1, () => Atomics.store(slots, Slot.FramesPublished, 3));
+		expect(Atomics.load(slots, Slot.FramePipelinesBuilt)).toBe(3);
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(3);
 	});
 

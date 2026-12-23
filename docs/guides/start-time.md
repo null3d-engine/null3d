@@ -456,6 +456,7 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 | `load.engineStartMs` | How long `createEngine` took, with the setup, and with the preset check before play |
 | `load.firstFrameMs` and `load.firstFrameDoneMs` | From the page's navigation until the first frame was submitted, and until the GPU finished it |
 | `load.warmUpMs` and `load.firstFramePipelines` | How long the first frame's pipelines took to build, and how many distinct pipelines the GPU built up to and including the first frame |
+| `load.firstFrameSkippedDraws` | How many draws the first frame skipped because their pipelines were still building. Each one is an object missing from the first picture. The engine holds the first frame until its pipelines are built, so the figure is 0 |
 
 A timing tool that cannot call `engine.measure()` reads the start from the canvas instead. At each step of the start, the engine writes a [readiness mark](testing.md#readiness-marks). A mark is a data attribute with a fixed name, such as `data-null3d-first-frame`, and a performance mark of the same name.
 

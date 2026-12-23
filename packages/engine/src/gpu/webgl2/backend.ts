@@ -38,6 +38,7 @@ import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
 import {
+	holdsVariant,
 	MissingVariantError,
 	reportMissingVariant,
 	reportUnavailableShader,
@@ -47,6 +48,7 @@ import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
 	isNormalized,
+	locationOfAttribute,
 	type VertexAttribute,
 	vertexStride,
 } from '../vertex-format';
@@ -92,6 +94,15 @@ const SCALE_PROGRAM = 'mipmap scale';
  * scale pipeline reads both.
  */
 const SCALE_SIZE_BITS = 10;
+
+/** The shader location of a mesh's vertex colors. */
+const COLOR_LOCATION = locationOfAttribute(G.VERTEX_COLOR);
+/**
+ * The shader location where a row values build reads whether the draw's instances bring no row
+ * values: an attribute that no vertex array holds, so the draw reads the value that the backend
+ * gives it.
+ */
+const NO_ROWS_LOCATION = 15;
 
 // Attachment names, for invalidating what a pass does not store.
 const COLOR_ATTACHMENT0 = 0x8ce0;
@@ -583,6 +594,17 @@ export class WebGL2Backend {
 	private drewSinceStep = false;
 	/** True once a list has replayed with its draws. */
 	private drawn = false;
+	/**
+	 * True while the frames wait for builds, as from the start or in a hold, so that no frame skips
+	 * a draw: a prepared list's later pipelines start to build before it draws, and a draw whose
+	 * program waits in the queue compiles it at once.
+	 */
+	waitForPrograms = true;
+	/**
+	 * The shaders, by template and permutation, that pipelines which a prepared list creates after
+	 * other commands wait for while the frames wait for builds. The frames wait for them too.
+	 */
+	private readonly awaited = new Map<string, readonly [number, number]>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -734,6 +756,11 @@ export class WebGL2Backend {
 	private colorMask = true;
 	private blend = 0;
 	private alphaToCoverage = false;
+	/**
+	 * The permutation bits that the current pipeline's program adds to its own (see
+	 * `drawnPermutation`), which set the values that the attributes without a vertex array give.
+	 */
+	private folded = 0;
 	private offsetFactor = 0;
 	private offsetUnits = 0;
 	// Fractions passed to WebGL become new number objects, so the clear values and the depth range
@@ -874,7 +901,7 @@ export class WebGL2Backend {
 			this.createPipeline(words, i + 1, true);
 			i += (words[i] as number) >>> 8;
 		}
-		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
+		if (this.waitForPrograms) this.compileAhead(words, i, end);
 		if (this.queued.length > 0) this.wantDrawn(words, i, end);
 		return i;
 	}
@@ -903,10 +930,10 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * Starts to compile, in the background, the program of each pipeline that the list in
-	 * `words[start, end)` creates after other commands. The frame before the first one then waits
-	 * for them, as for the programs of the pipelines at the list's front, instead of its first draw
-	 * with each waiting for its compile.
+	 * Starts to build the program of each pipeline that the list in `words[start, end)` creates
+	 * after other commands, in the background where the context can, and otherwise in the queue. The
+	 * frame then waits for them, as for the programs of the pipelines at the list's front, and for
+	 * the shaders that they still wait for, rather than skip their draws.
 	 */
 	private compileAhead(words: Uint32Array, start: number, end: number): void {
 		for (let i = start; i < end; ) {
@@ -917,8 +944,12 @@ export class WebGL2Backend {
 				const template = words[i + 2] as number;
 				const permutation = words[i + 3] as number;
 				try {
-					if (!this.joins.joined(template) && this.templateReady(template, permutation))
-						this.programOf(template, permutation, true);
+					if (this.joins.joined(template)) {
+						// A joined shader's program compiles when its pipeline comes.
+					} else if (this.templateReady(template, permutation)) {
+						const drawn = this.drawnPermutation(template, permutation, words[i + 8] as number);
+						this.programOf(template, drawn, true, false, permutation);
+					} else this.awaited.set(`${template} ${permutation}`, [template, permutation]);
 				} catch {
 					// The pipeline's own command meets the error.
 				}
@@ -958,6 +989,7 @@ export class WebGL2Backend {
 	get building(): boolean {
 		if (DEV && (this.images.replaced.length > 0 || this.swapping.size > 0)) this.swapReplaced();
 		if (this.parked.size > 0) this.unpark();
+		if (this.awaited.size > 0) this.checkAwaited();
 		if (this.wanted.length > 0 || this.queued.length > 0) this.compileQueued();
 		const compiling = this.compiling;
 		for (let k = compiling.length - 1; k >= 0; k--) {
@@ -980,6 +1012,7 @@ export class WebGL2Backend {
 			this.compiling.length > 0 ||
 			this.wanted.length > 0 ||
 			this.parked.size > 0 ||
+			this.awaited.size > 0 ||
 			this.swapping.size > 0
 		);
 	}
@@ -991,6 +1024,7 @@ export class WebGL2Backend {
 			this.wanted.length +
 			this.queued.length +
 			this.parked.size +
+			this.awaited.size +
 			this.swapping.size
 		);
 	}
@@ -1020,16 +1054,29 @@ export class WebGL2Backend {
 			const program = this.wanted.shift() ?? (this.drawn ? this.queued.shift() : undefined);
 			if (!program) break;
 			compiled = true;
-			const linking = performance.now();
-			startProgram(this.gl, program);
-			const linked = performance.now();
-			// The link's result waits for the compile, so its time falls here, between two frames.
-			this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
-			this.programTimes?.started(program, linked - linking, performance.now() - linked);
+			this.compile(program);
 		} while (performance.now() - start < budget);
 		if (!compiled) return;
 		this.queuedAt = performance.now();
 		this.drewSinceStep = false;
+	}
+
+	/** Takes a program out of the queue and compiles it now. */
+	private compileNow(program: Program): void {
+		for (const queue of [this.wanted, this.queued]) {
+			const at = queue.indexOf(program);
+			if (at >= 0) queue.splice(at, 1);
+		}
+		this.compile(program);
+	}
+
+	/** Compiles a program of the queue and waits for its link, whose result waits for the compile. */
+	private compile(program: Program): void {
+		const linking = performance.now();
+		startProgram(this.gl, program);
+		const linked = performance.now();
+		this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
+		this.programTimes?.started(program, linked - linking, performance.now() - linked);
 	}
 
 	/**
@@ -1164,10 +1211,11 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			const key = `${template} ${permutation}`;
+			const drawn = this.drawnPermutation(template, permutation, operands[7] as number);
+			const key = `${template} ${drawn}`;
 			if (this.programs.has(key)) return null;
 			const glsl = this.need(this.templates, template, 'render pipeline template');
-			const program = createProgram(this.gl, glsl, permutation);
+			const program = createProgram(this.gl, glsl, drawn, false, true, permutation);
 			program.early = true;
 			this.programs.set(key, program);
 			return null;
@@ -1212,6 +1260,21 @@ export class WebGL2Backend {
 	}
 
 	/**
+	 * Forgets each awaited shader that has arrived, or whose file failed to load: the pipeline's
+	 * own command meets that error.
+	 */
+	private checkAwaited(): void {
+		for (const [key, [template, permutation]] of this.awaited) {
+			try {
+				if (!this.templateReady(template, permutation)) continue;
+			} catch (error) {
+				if (!(error instanceof ShaderLoadError)) throw error;
+			}
+			this.awaited.delete(key);
+		}
+	}
+
+	/**
 	 * True once a program may be used without waiting: it has compiled and linked, or failed to, or
 	 * its first draw waits for its compile.
 	 */
@@ -1247,15 +1310,38 @@ export class WebGL2Backend {
 				this.counts.pipelines++;
 				return;
 			}
-			this.installPipeline(words, a, this.programOf(template, permutation, background, mask));
+			const drawn = this.drawnPermutation(template, permutation, words[a + 7] as number);
+			const program = this.programOf(template, drawn, background, mask, permutation);
+			this.installPipeline(words, a, program, (drawn & ~permutation) >>> 0);
 		} catch (error) {
 			if (!(error instanceof ShaderLoadError)) throw error;
 			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
 		}
 	}
 
+	/**
+	 * The permutation whose program draws a pipeline, so that pipelines which draw alike share one
+	 * program, one compile fewer. A pipeline without row values draws with the row values build,
+	 * where the loaded set holds it: the backend tells it that the draw brings none, and it takes
+	 * the values that the build without them draws with. A pipeline of an engine template without
+	 * vertex colors, whose meshes have none, draws with the vertex color build: the mesh's color
+	 * input then reads white.
+	 */
+	private drawnPermutation(template: number, permutation: number, format: number): number {
+		const glsl = this.templates[template];
+		if (!glsl) return permutation;
+		const holds = (word: number) => holdsVariant(glsl.shader, buildPermutation(glsl, word), 'glsl');
+		let drawn = permutation;
+		const rows = (drawn | G.PERMUTATION_ROW_VALUES) >>> 0;
+		if (rows !== drawn && holds(rows)) drawn = rows;
+		const colored = (drawn | G.PERMUTATION_VERTEX_COLOR) >>> 0;
+		if (glsl.whiteColor && colored !== drawn && (format & G.VERTEX_COLOR) === 0 && holds(colored))
+			drawn = colored;
+		return drawn;
+	}
+
 	/** Stores the pipeline of a create command that draws with `program`. */
-	private installPipeline(words: Uint32Array, a: number, program: Program): void {
+	private installPipeline(words: Uint32Array, a: number, program: Program, folded = 0): void {
 		const template = words[a + 1] as number;
 		const flags = words[a + 6] as number;
 		const depth = words[a + 4] !== G.FORMAT_NONE;
@@ -1276,6 +1362,7 @@ export class WebGL2Backend {
 			vertexFormat: words[a + 7] as number,
 			mode: flags & G.STATE_LINE_LIST ? this.gl.LINES : this.gl.TRIANGLES,
 			vertices: this.templates[template]?.vertices,
+			folded,
 		};
 		this.counts.pipelines++;
 	}
@@ -1745,17 +1832,21 @@ export class WebGL2Backend {
 		permutation: number,
 		background: boolean,
 		mask = false,
+		listed = permutation,
 	): Program {
 		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
-			// Without background compiles, a program waits its turn, and compiles once a frame draws
-			// with it, so a frame waits only for the programs that it draws with.
-			const queue = background && !this.parallel && !this.joins.joined(template);
+			// Without background compiles, a program of the scene's objects waits its turn, and
+			// compiles once a frame draws with it, so a frame waits only for the programs that it
+			// draws with. A program of a pass or a sprite compiles at once: a frame that skipped a
+			// full-screen pass would show no picture at all.
+			const queue =
+				background && !this.parallel && glsl.objects === true && !this.joins.joined(template);
 			const linking = performance.now();
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask, !queue);
+				program = createProgram(this.gl, glsl, permutation, mask, !queue, listed);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.
@@ -1773,6 +1864,7 @@ export class WebGL2Backend {
 			this.programs.set(key, program);
 			this.programTimes?.created(
 				program,
+				pipelineName(template, permutation),
 				template,
 				permutation,
 				queue ? (this.drawn ? 'queued' : 'first') : 'now',
@@ -3257,6 +3349,7 @@ export class WebGL2Backend {
 
 	private setPipeline(p: Pipeline): void {
 		const program = p.program;
+		if (program.waiting && this.waitForPrograms) this.compileNow(program);
 		this.skipDraws =
 			program.joined?.failed === true ||
 			program.objects?.refused === true ||
@@ -3293,6 +3386,24 @@ export class WebGL2Backend {
 		this.setPolygonOffset(p.offsetFactor, p.offsetUnits);
 		if (p.blend !== this.blend) this.setBlend(p.blend);
 		this.setAlphaToCoverage(p.alphaToCoverage);
+		if (p.folded !== this.folded) this.setFolded(p.folded);
+	}
+
+	/**
+	 * Sets the values that the attributes without a vertex array give a pipeline whose program adds
+	 * the permutation bits `folded`: white at the color location for the vertex color build, and
+	 * 1 at the no-rows location for the row values build. Otherwise they give GL's default, black
+	 * with full alpha and 0, which a draw with row values reads as rows.
+	 */
+	private setFolded(folded: number): void {
+		const changed = folded ^ this.folded;
+		if (changed & G.PERMUTATION_VERTEX_COLOR) {
+			const white = folded & G.PERMUTATION_VERTEX_COLOR ? 1 : 0;
+			this.gl.vertexAttrib4f(COLOR_LOCATION, white, white, white, 1);
+		}
+		if (changed & G.PERMUTATION_ROW_VALUES)
+			this.gl.vertexAttrib4f(NO_ROWS_LOCATION, folded & G.PERMUTATION_ROW_VALUES ? 1 : 0, 0, 0, 1);
+		this.folded = folded;
 	}
 
 	/** GL's depth function that passes nearer surfaces in the backend's depth mode. */

@@ -103,6 +103,20 @@ test('no scene draws one picture for two of its tests', () => {
 	expect(sharedReferenceProblems(IMAGE_RUNS, referenceDigest)).toEqual([]);
 });
 
+// Without background compiles, as on a Pixel 9 or on CI's software GPU, WebGL2 compiles programs
+// in a queue between frames. A Mac compiles in the background and never takes that path, so these
+// tests take it with ?compile=wait, in every thread mode, and must draw the usual references.
+for (const name of ['scene', 'skinning', 'custom-textures', 'row-values', 'fog-volume-8-bit']) {
+	const queueRuns = IMAGE_RUNS.filter((run) => run.test === name && run.tier === 'webgl2').map(
+		(run) => withExtraSwitches({ ...run, path: `${run.path}&compile=wait` }),
+	);
+	test(`${name} on webgl2 with ?compile=wait`, async ({ page }, testInfo) => {
+		test.setTimeout(timeoutOf(queueRuns));
+		expect(queueRuns.length).toBeGreaterThan(0);
+		expect(await runProblems(page, queueRuns, testInfo.project.name)).toEqual([]);
+	});
+}
+
 // Hold mode waits until the thread that draws holds every texture image. Where the threads wake
 // each other with messages, as in a browser without Atomics.waitAsync, that thread's wake messages
 // end the wait, and every threaded mode draws the same image.
