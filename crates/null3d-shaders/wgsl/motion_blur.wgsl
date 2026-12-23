@@ -23,6 +23,7 @@
 // the texel under the fragment on both.
 #import null3d::fullscreen::{triangle}
 #import null3d::color::{limit_hdr}
+#import null3d::motion_math::{JUMPED}
 
 /// The shortest streak that blurs, in pixels.
 const LEAST: f32 = 0.5;
@@ -54,7 +55,7 @@ struct Step {
     /// The matrix from this frame's clip space to the last frame's.
     reproject: mat4x4f,
     /// The values that follow the frame's time. x: the share of the frame's motion that the open
-    /// shutter sees. y: the longest own motion that a streak follows, in image heights. zw: unused.
+    /// shutter sees. yzw: unused.
     shutter: vec4f,
 }
 
@@ -121,11 +122,10 @@ fn beside(here: f32, next: f32) -> bool {
     return abs(next - here) * DEPTH_STEPS < here;
 }
 
-/// True for a motion that crosses too much of the image in one frame. Such a surface was put there
-/// and did not move.
+/// True for the mark that the motion pass writes on an object that jumped, also where a texel
+/// averages it with other samples.
 fn jumps(motion: vec2f) -> bool {
-    let render = settings.render;
-    return length(motion * vec2f(render.x / render.y, 1.0)) > settings.shutter.y;
+    return motion.x > JUMPED / 16.0;
 }
 
 @fragment

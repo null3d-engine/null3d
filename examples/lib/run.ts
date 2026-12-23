@@ -941,7 +941,7 @@ function startingPicks(
  * Shows each of the demo's choices as a group of buttons, and sends each pick to the sketch as a
  * message named by the choice. Each group is a `div` with the class `choice`, which holds a label
  * and a button for each option. The picked button has `aria-pressed="true"`. The option that
- * `started` names starts picked, or else the first, as the sketch starts with it.
+ * `started` names starts picked, or else the one the sketch itself starts with.
  */
 function showChoices(
 	engine: Engine,
@@ -949,8 +949,10 @@ function showChoices(
 	element: HTMLElement,
 	started: Readonly<Record<string, string>> | undefined,
 ): void {
+	const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	for (const choice of demo.choices ?? []) {
-		const first = started?.[choice.name] ?? choice.options[0];
+		const own = (calm && choice.reducedMotion) || choice.options[0];
+		const first = started?.[choice.name] ?? own;
 		const group = document.createElement('div');
 		group.className = 'choice';
 		group.setAttribute('role', 'group');

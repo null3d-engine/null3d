@@ -227,6 +227,7 @@ post.set({ motionBlur: { shutter: 0.5, maxBlur: 0.05 } });
 </details>
 
 - A still object in front of a moving background keeps its edges. A moving object spreads over the still background behind it.
+- An object that jumps to a new place draws no streak of its own. The motion pass judges the whole object by its origin, as the camera sees it. So an object that the camera follows stays sharp, and the tips of a fast rotor blur as its hub does.
 - A pixel whose neighborhood does not move reads its color once and keeps it exactly.
 - The samples start at a different offset in each pixel, so a few samples draw a fine grain and not separate ghosts. More samples make the grain finer.
 - It runs after depth of field and before bloom, on linear HDR color. A bright light therefore draws a bright streak, and bloom glows from the streak.

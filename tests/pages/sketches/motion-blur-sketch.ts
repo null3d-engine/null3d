@@ -2,9 +2,12 @@
 // turns at the right, and a still white post stands in front of them all. ?blur turns motion blur
 // on, with ?shutter=, ?max= and ?samples= for its settings. With ?pan the camera turns, with ?dolly
 // it drives forward, and with ?chase it follows the ball, so the ball stays sharp and the wall
-// streaks. With ?still nothing moves. ?jump moves the ball to its place in the held frame alone, and
+// streaks. ?chase= flies both at that speed in meters per second, with the camera close to the ball.
+// ?spin= makes the bar a long rotor that turns at that speed in radians per second. With ?still
+// nothing moves. ?jump moves the ball to its place in the held frame alone, and
 // ?cut the camera, each from far away, so neither may leave a streak; ?nudge moves the camera by a
-// step too small to tell from a move, and calls post.cut(). ?taa turns temporal anti-aliasing on.
+// step too small to tell from a move, and calls post.cut(). ?swap draws the held frame with another
+// camera a short step from the first. ?taa turns temporal anti-aliasing on.
 // ?scale= draws at that render scale, with a range that reaches down to 0.5. With ?fixed the range
 // holds that scale alone, the governor is off and the motion repeats for ever, for timing.
 //
@@ -21,6 +24,10 @@ const on = (name = '') => params.has(name);
 const number = (name = '', other = 0) => Number(params.get(name) ?? other);
 const STILL = on('still');
 const FIXED = on('fixed');
+// The ball's speed, the camera's distance as it follows, and the bar's turning speed.
+const SPEED = number('chase') || 14;
+const FOLLOW_Z = number('chase') ? 3.4 : 7;
+const SPIN = number('spin') || 16;
 
 export default defineSketch(({ scene, materials, geometry, post, quality, time, page }) => {
 	const camera = scene.createPerspectiveCamera({
@@ -31,6 +38,14 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 		far: 80,
 	});
 	scene.setActiveCamera(camera);
+	const beside = scene.createPerspectiveCamera({
+		position: [0.4, 1.6, 7],
+		target: [0.4, 1.4, 0],
+		fov: 45,
+		near: 0.1,
+		far: 80,
+	});
+	if (on('swap')) scene.setActiveCamera(beside);
 	scene.setBackground('#26324a');
 	scene.createDirectionalLight({ direction: [-0.5, -1, -0.6], color: '#fff2dd', intensity: 2.6 });
 	scene.createAmbientLight({ color: '#a8bbdd', intensity: 0.7 });
@@ -76,9 +91,10 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 	const bar = scene.createMesh({
 		mesh: box,
 		material: paint('#48c77a'),
-		scale: [2.2, 0.24, 0.24],
+		scale: [on('spin') ? 4.4 : 2.2, 0.24, 0.24],
 	});
-	bar.setPosition(2.9, 1.7, 0);
+	if (on('spin')) bar.setPosition(1.5, 2, 0);
+	else bar.setPosition(2.9, 1.7, 0);
 
 	const blur = { shutter: number('shutter', 0.5), maxBlur: number('max', 0.05) };
 	if (on('blur')) post.set({ motionBlur: blur });
@@ -106,19 +122,20 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 			// The held frame shows time 1, where each thing stands at its middle.
 			const held = time.now > 0.999;
 			const t = STILL ? 0 : FIXED ? 0.3 * Math.sin(time.now * 2) : time.now - 1;
-			ball.setPosition(on('jump') && !held ? 4 : -0.2 + 14 * t, 1.5, 0.4);
+			ball.setPosition(on('jump') && !held ? 4 : -0.2 + SPEED * t, 1.5, 0.4);
 			lamp.setPosition(0.6 + 20 * t, 2.9 - 9 * t, 0);
-			bar.setRotationEuler(0, 0, 0.5 + 16 * t);
+			bar.setRotationEuler(0, 0, 0.5 + SPIN * t);
 			if (on('pan')) camera.lookAt(9 * t, 1.4 + t, 0);
 			if (on('dolly')) camera.setPosition(0, 1.6, 7 - 25 * t);
 			if (on('chase')) {
-				camera.setPosition(14 * t, 1.6, 7);
-				camera.lookAt(14 * t, 1.4, 0);
+				camera.setPosition(SPEED * t, 1.6, FOLLOW_Z);
+				camera.lookAt(SPEED * t, 1.4, 0);
 			}
 			if (on('cut')) {
 				camera.setPosition(held ? 0 : 6, 1.6, held ? 7 : 3);
 				camera.lookAt(0, 1.4, 0);
 			}
+			if (on('swap') && held) scene.setActiveCamera(camera);
 			if (on('nudge') && held) post.cut();
 			if (on('nudge')) camera.setPosition(held ? 0 : 0.4, 1.6, 7);
 		},

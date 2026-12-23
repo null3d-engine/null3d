@@ -155,6 +155,8 @@ export interface DemoChoice {
 	 * page's start data names another.
 	 */
 	options: readonly string[];
+	/** The sketch's own option at its start for a visitor who asks for less motion. */
+	reducedMotion?: string;
 }
 
 /** The demo's sketch module, from the examples folder. */
@@ -588,7 +590,12 @@ export const DEMOS: readonly Demo[] = [
 		summary:
 			"A chair swing turns at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The choice sets how long the camera's shutter stays open. The blur starts off for a visitor who asks for less motion.",
 		choices: [
-			{ name: 'shutter', label: 'Shutter', options: ['1/60 s', '1/30 s', '1/120 s', 'Off'] },
+			{
+				name: 'shutter',
+				label: 'Shutter',
+				options: ['1/60 s', '1/30 s', '1/120 s', 'Off'],
+				reducedMotion: 'Off',
+			},
 		],
 		hold: 3,
 		timeoutSeconds: 60,

@@ -2279,7 +2279,7 @@ impl GpuDrivenRenderer {
         );
         self.graph.set_transmission(self.sorted.transmits());
         let motion_frame = match (motion, camera.as_ref()) {
-            (true, Some(frame)) => Some(self.motion.advance(frame)),
+            (true, Some(frame)) => Some(self.motion.advance(frame, self.graph.jump_test())),
             _ => {
                 if !motion {
                     self.motion.stop();

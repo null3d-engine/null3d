@@ -815,10 +815,10 @@ impl UploadArena {
             self.make_room(0)?;
         }
         // Each view's uniform carries the frame's volatile ranges, the clock and a still view's
-        // jitter, so the list holds at most two for each view id: room for them here keeps a frame
+        // jitter, the motion block two more, and each step of motion blur one: room for them here keeps a frame
         // from growing the list while it records.
         self.volatile
-            .try_reserve_exact(2 * crate::view::MAX_VIEW_IDS)
+            .try_reserve_exact(2 * (crate::view::MAX_VIEW_IDS + 1) + motion_blur::STEPS)
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
     }
 
@@ -2270,19 +2270,22 @@ impl SceneSettings {
         };
         let (_, inverse_projection) = self.camera_projection(canvas)?;
         let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
-        let camera = self.views.first()?.transform(scene, parity, aspect)?;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
         let seconds = self.clock[1];
         let reproject = self.blur_history.advance(
+            object,
             &camera.view_proj,
             camera.cell.absolute(),
             [2, 6, 10].map(|k| -camera.view[k]),
-            camera.projection[5],
+            [camera.projection[0], camera.projection[5]],
             seconds,
         );
         Some(MotionBlurFrame::new(
             blur,
             self.motion_blur_samples,
-            canvas.1,
+            canvas,
             inverse_projection,
             reproject,
             seconds,

@@ -629,6 +629,16 @@ test('a demo starts at the choice that the address names, in its sketch and on i
 	expect(errors).toEqual([]);
 });
 
+test('the motion blur demo starts with the blur off, on its button too, for less motion', async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const errors = await open(page, 'motion-blur');
+	const picked = page.locator('.choice button[aria-pressed="true"]');
+	await expect(picked).toHaveText(['Off']);
+	expect(errors).toEqual([]);
+});
+
 test('a page part that does not load fails the demo start, says why, and takes the controls away', async ({
 	page,
 }) => {

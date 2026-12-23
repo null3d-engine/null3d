@@ -2035,7 +2035,7 @@ impl CpuCulledRenderer {
         self.graph.set_transmission(self.sorted.transmits());
         let motion = self.settings.motion_wanted();
         let motion_frame = match (motion, self.culling.frame(ViewId::CAMERA)) {
-            (true, Some(camera)) => Some(self.motion.advance(camera)),
+            (true, Some(camera)) => Some(self.motion.advance(camera, self.graph.jump_test())),
             _ => {
                 if !motion {
                     self.motion.stop();

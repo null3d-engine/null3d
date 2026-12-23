@@ -191,7 +191,7 @@ use crate::graph::{
     RenderScale, ResourceId, Size, Step, StepKind, StoreOp, Surface, Target,
 };
 use crate::moment::{self, MomentIds, MomentLayer};
-use crate::motion::{self, MotionFrame, MotionIds, MotionView};
+use crate::motion::{self, JumpTest, MotionFrame, MotionIds, MotionView};
 use crate::motion_blur::{self, MotionBlurFrame, MotionBlurIds, MotionBlurPass, MotionBlurSources};
 use crate::outline::{self, Outline};
 use crate::output::{Antialias, Output, SceneColor};
@@ -2747,6 +2747,12 @@ impl FrameGraph {
     /// built. Until then the frames draw without it.
     fn motion_blur_draws(&self) -> bool {
         self.motion_blur.is_some() && self.motion_blur_built
+    }
+
+    /// The motion pass's test for objects that jumped, which only motion blur asks for.
+    pub(crate) fn jump_test(&self) -> JumpTest {
+        self.motion_blur
+            .map_or(JumpTest::default(), |frame| frame.jump)
     }
 
     /// Motion blur's steps, made for the scene's samples when first asked for. WebGL2 has no
@@ -10500,7 +10506,7 @@ mod tests {
                 ..motion_blur::MotionBlur::default()
             },
             10,
-            720,
+            (1280, 720),
             motion::IDENTITY,
             Some(motion::IDENTITY),
             1.0 / 60.0,

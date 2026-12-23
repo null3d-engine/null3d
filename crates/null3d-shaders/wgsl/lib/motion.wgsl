@@ -1,7 +1,7 @@
 #define_import_path null3d::motion
 #import null3d::motion_math::surface_motion
-#import null3d::mesh::{Instance}
-#import null3d::vertex::{Transform}
+#import null3d::mesh::{Instance, frame, transform_of}
+#import null3d::vertex::{Transform, transform_point}
 #ifdef WEBGL2
 #import null3d::mesh::{resident_rows, streamed_rows}
 #ifdef MORPH
@@ -17,7 +17,8 @@
 // this frame's point would have shown in the last frame had it stayed still, less where the
 // surface's point of the last frame did show. Both come from the last frame's view-projection
 // matrix, so the camera's part cancels. A still surface writes 0, which the target clears to, so
-// only moving objects draw. A reader adds the camera's part of any pixel from its depth.
+// only moving objects draw. A reader adds the camera's part of any pixel from its depth. While motion
+// blur draws, an object that jumped writes a mark in place of its motion.
 //
 // The motion counts in texture coordinates of the image, across the render size: x to the right
 // and y down, as effects count them, on both GPU paths.
@@ -30,12 +31,17 @@
 
 /// The motion pass's values of the frame: the last frame's view-projection matrix for positions
 /// relative to this frame's camera, then the last frame's clock in the shape that the frame
-/// block's clock has: its time, its step and its number's bits. On WebGL2 it ends with the texel
-/// row of the last frame's morph weights in the texture of its joints.
+/// block's clock has: its time, its step and its number's bits. On WebGL2 the weights' row is the
+/// texel row of the last frame's morph weights in the texture of its joints. The jump limit is how
+/// far an object's origin may cross the view in the frame before the object counts as one that
+/// jumped, or 0 while nothing asks. It is in the view's own measure, where the image is two high.
 struct MotionBlock {
     last_view_proj: mat4x4f,
     last_clock: vec4f,
     last_weights_row: u32,
+    jump_limit: f32,
+    /// The image's width over its height.
+    aspect: f32,
 }
 
 @group(0) @binding(4) var<uniform> motion_block: MotionBlock;
@@ -106,6 +112,48 @@ fn last_transform(found: Instance) -> Transform {
     );
 }
 #endif
+
+/// Where a surface's point shows in the last frame's clip space, for `surface_motion`.
+struct LastPlaces {
+    /// This frame's point.
+    still: vec4f,
+    /// The last frame's.
+    last: vec4f,
+}
+
+/// The direction from the camera to a point of clip space, with both sides of the image to one
+/// scale and its half height at 1.
+fn direction_of(clip: vec4f) -> vec3f {
+    return vec3f(clip.x * motion_block.aspect, clip.y, clip.w);
+}
+
+/// True for an object that was put where it is and did not move there: its origin turned too far
+/// around the camera in one frame. An origin that the camera follows does not turn, however fast the
+/// two travel, and the hub of a wheel stays while its rim races.
+fn jumped(found: Instance, before: Transform) -> bool {
+    let limit = motion_block.jump_limit;
+    if limit <= 0.0 {
+        return false;
+    }
+    let origin = transform_point(transform_of(found), vec3f(0.0));
+    let last_origin = transform_point(before, vec3f(0.0));
+    let now = direction_of(frame.view_proj * vec4f(origin, 1.0));
+    let then = direction_of(motion_block.last_view_proj * vec4f(last_origin, 1.0));
+    return length(cross(now, then)) > limit * dot(now, then);
+}
+
+/// The places in the last frame of the point `now` of the instance `found`, relative to the camera,
+/// which lay at `then` in the space of the last frame's matrix `before`. They are all zeros on an
+/// object that jumped.
+fn last_places(found: Instance, before: Transform, now: vec3f, then: vec3f) -> LastPlaces {
+    if jumped(found, before) {
+        return LastPlaces(vec4f(0.0), vec4f(0.0));
+    }
+    return LastPlaces(
+        motion_block.last_view_proj * vec4f(now, 1.0),
+        motion_block.last_view_proj * vec4f(transform_point(before, then), 1.0),
+    );
+}
 
 #ifdef SKIN
 /// Joints per row of the joint texture.

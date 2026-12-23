@@ -55,7 +55,8 @@ The gather differs from the papers in three ways, each for a fault that long str
 
 The color behind a moving object is not in the picture. Its soft edge fills in with the background beside the object, so an outline can show faintly over a busy background at a long shutter.
 
-- **Cuts.** A frame draws no streaks after a new active camera, or a jump, a turn or a zoom that is much faster than the frame before. An object that crosses a quarter of the image's height in 1/60 of a second drops its own streak. `post.cut()` tells the engine of a smaller jump, and also starts the history of temporal anti-aliasing again.
+- **Cuts.** A frame draws no streaks after a new active camera, a new shape of the canvas, or a jump, a turn or a zoom that is much faster than the frame before. `post.cut()` tells the engine of a smaller jump, and also starts the history of temporal anti-aliasing again.
+- **Objects that jump.** An object whose origin crosses a quarter of the image's height in 1/60 of a second drops its own streak. The motion pass's vertex shader judges it, from the origin in this frame's view and in the last. It writes a mark into the motion target in place of a motion, and only while motion blur draws. A test of each pixel's motion cannot do this: it takes the tips of a fast rotor for a jump, and the motion of an object that the camera follows. While both run, temporal anti-aliasing reads the mark as a history off the screen, so an object that jumped starts its history again.
 - **Pause.** A frame in which no time passes has a closed shutter. A stopped engine keeps its last picture on the screen.
 - **Without the motion target.** Some WebGL2 devices cannot draw it. The setup then reads a blank texture, so the camera's motion blurs and an object's own motion does not.
 - **Presets.** The samples scale, and the length of the streaks does not, so each preset shows the same picture with a different grain. Low draws 6 samples.
@@ -95,4 +96,5 @@ Three limits stay visible:
 
 - `post.set({ motionBlur })`, `post.cut()` and the quality setting `motionBlurSamples` are public.
 - The engine does not turn the blur off for a visitor who prefers reduced motion. A sketch reads `preferences.reducedMotion`, and the documentation shows how.
+- An object that jumps by its joints or by a turn alone, with its origin in place, gets a streak in that frame, up to `maxBlur`.
 - An object that a sketch moves in fixed steps, with no interpolation, gets a streak only in the frames that move it.

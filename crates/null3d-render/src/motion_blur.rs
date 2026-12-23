@@ -18,11 +18,13 @@
 //!
 //! [`BlurHistory`] keeps what the camera saw in the frame before. It tells a cut from a move: a
 //! camera that jumped, turned around at once or changed its lens in one frame draws that frame with
-//! no blur.
+//! no blur, and so do another camera and a canvas of another shape. An object that jumped has no
+//! streak of its own: the motion pass finds it by [`MotionBlurFrame::jump`].
 //!
 //! The steps' settings live in one uniform buffer, a block per step, which each frame uploads. The
 //! still-camera accumulation's comparison leaves out the values that follow the frame's time.
 
+use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{
     DrawList, Op, address, buffer_usage as usage, compare, format, layout as bind_layout,
     resource_kind, state_flags, template,
@@ -32,7 +34,7 @@ use crate::bloom::bytes_of;
 use crate::camera::Mat4;
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::graph::{RenderScale, Size};
-use crate::motion::IDENTITY;
+use crate::motion::{IDENTITY, JumpTest};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 use crate::taa::{self, LastView};
 
@@ -58,7 +60,7 @@ const FIRST_HALVINGS: u8 = 3;
 /// The halvings from the render size to the tiles, at the fewest and the most.
 const TILE_HALVINGS: std::ops::RangeInclusive<u8> = 4..=8;
 
-/// A surface's own motion past this many image heights per 1/60 of a second is a jump.
+/// An object whose origin crosses this many image heights of the view per 1/60 of a second jumped.
 const JUMP_HEIGHTS: f32 = 0.25;
 
 /// A camera that moves faster than this, in meters per second, and [`CUT_GROWTH`] times as fast as
@@ -69,6 +71,8 @@ const CUT_TURN: f32 = 20.0;
 const CUT_GROWTH: f32 = 6.0;
 /// The largest change of the lens in one frame that is a zoom, as a ratio of its magnification.
 const CUT_ZOOM: f32 = 1.2;
+/// The largest change of the image's shape in one frame that leaves no visible streak, as a share.
+const CUT_ASPECT: f32 = 1e-3;
 
 /// Bytes between two steps' blocks in the uniform buffer, a multiple of the offset alignment that
 /// bind groups need for a buffer range.
@@ -107,8 +111,8 @@ pub struct MotionBlurFrame {
     pub reproject: Mat4,
     /// The share of the motion since the last frame that the shutter sees, or 0 for no blur.
     pub open: f32,
-    /// The frame's step in seconds.
-    pub seconds: f32,
+    /// The motion pass's test for objects that jumped, which have no streak of their own.
+    pub jump: JumpTest,
     /// The halvings from the render size to the tiles.
     pub(crate) halvings: u8,
 }
@@ -136,11 +140,13 @@ pub(crate) const fn target_size(step: usize, halvings: u8) -> Size {
 /// The camera of a frame, as motion blur's cut test sees it.
 #[derive(Clone, Copy, Debug)]
 struct Seen {
+    camera: Handle,
     view: LastView,
     /// The direction that the camera looks in.
     ahead: [f32; 3],
-    /// The projection's scale from top to bottom, which a zoom changes.
-    lens: f32,
+    /// The projection's scales from side to side and from top to bottom. A zoom changes both, and a
+    /// new shape of the image their ratio.
+    lens: [f32; 2],
 }
 
 /// What the camera saw in the frame before, and how fast it moved, which gives each frame the
@@ -154,19 +160,22 @@ pub(crate) struct BlurHistory {
 
 impl BlurHistory {
     /// The matrix from the clip space of a frame to that of the frame before it, or `None` when no
-    /// streak can follow the camera between them: at the first frame, over a cut, and in a frame
-    /// that took no time. The camera draws the frame with `view_proj` from `at` in the world, looks
-    /// along `ahead` with a projection whose scale from top to bottom is `lens`, and `seconds`
-    /// passed since the frame before.
+    /// streak can follow the camera between them: at the first frame, over a cut, for another
+    /// camera or another shape of the image, and in a frame that took no time. `camera` draws the
+    /// frame with `view_proj` from `at` in the world, looks along `ahead` with a projection whose
+    /// scales from side to side and from top to bottom are `lens`, and `seconds` passed since the
+    /// frame before.
     pub(crate) fn advance(
         &mut self,
+        camera: Handle,
         view_proj: &Mat4,
         at: [f64; 3],
         ahead: [f32; 3],
-        lens: f32,
+        lens: [f32; 2],
         seconds: f32,
     ) -> Option<Mat4> {
         let seen = Seen {
+            camera,
             view: LastView {
                 view_proj: *view_proj,
                 at,
@@ -175,6 +184,11 @@ impl BlurHistory {
             lens,
         };
         let last = self.last.replace(seen)?;
+        if camera != last.camera {
+            // The speeds of one camera say nothing about another's.
+            self.rates = [0.0; 2];
+            return None;
+        }
         if seconds <= 0.0 {
             return None;
         }
@@ -199,8 +213,10 @@ impl BlurHistory {
             .into_iter()
             .zip(rates.into_iter().zip(before))
             .any(|(floor, (rate, before))| rate > floor.max(before * CUT_GROWTH));
-        let zoom = lens / last.lens;
-        if jumped || !(1.0 / CUT_ZOOM..=CUT_ZOOM).contains(&zoom) {
+        let zoom = lens[1] / last.lens[1];
+        let widened = lens[0] / last.lens[0] / zoom;
+        let reshaped = (widened - 1.0).abs() > CUT_ASPECT;
+        if jumped || reshaped || !(1.0 / CUT_ZOOM..=CUT_ZOOM).contains(&zoom) {
             return None;
         }
         taa::reprojection(view_proj, at, &last.view)
@@ -222,12 +238,12 @@ pub(crate) fn open_share(shutter: f32, seconds: f32) -> f32 {
 }
 
 impl MotionBlurFrame {
-    /// The frame of `blur` with `samples` taps on a canvas of `height` pixels, whose step took
+    /// The frame of `blur` with `samples` taps on a canvas of `canvas` pixels, whose step took
     /// `seconds`. `reproject` is the camera's move, or `None` for a frame that draws no streak.
     pub(crate) fn new(
         blur: MotionBlur,
         samples: u32,
-        height: u32,
+        canvas: (u32, u32),
         inverse_projection: Mat4,
         reproject: Option<Mat4>,
         seconds: f32,
@@ -238,8 +254,12 @@ impl MotionBlurFrame {
             inverse_projection,
             reproject: reproject.unwrap_or(IDENTITY),
             open: reproject.map_or(0.0, |_| open_share(blur.shutter, seconds)),
-            seconds,
-            halvings: tile_halvings(blur.max_blur, height),
+            // The view's own measure counts from the image's middle to its edge as 1.
+            jump: JumpTest {
+                limit: 2.0 * JUMP_HEIGHTS * seconds.max(0.0) / EXPOSURE_SECONDS,
+                aspect: canvas.0 as f32 / canvas.1.max(1) as f32,
+            },
+            halvings: tile_halvings(blur.max_blur, canvas.1),
         }
     }
 }
@@ -525,12 +545,7 @@ fn block(
         ],
         depth: crate::dof::depth_terms(&frame.inverse_projection),
         reproject: frame.reproject,
-        shutter: [
-            frame.open,
-            JUMP_HEIGHTS * frame.seconds / EXPOSURE_SECONDS,
-            0.0,
-            0.0,
-        ],
+        shutter: [frame.open, 0.0, 0.0, 0.0],
     }
 }
 
@@ -540,6 +555,7 @@ mod tests {
     use crate::camera::perspective_reversed;
 
     const STEP: f32 = 1.0 / 60.0;
+    const CAMERA: Handle = Handle::new(3, 1);
 
     fn projection() -> Mat4 {
         perspective_reversed(1.0, 16.0 / 9.0, 0.1, 100.0)
@@ -548,8 +564,8 @@ mod tests {
     /// A camera at `x` meters along x that looks `turn` radians off its first direction.
     fn see(history: &mut BlurHistory, x: f64, turn: f32, seconds: f32) -> Option<Mat4> {
         let ahead = [turn.sin(), 0.0, -turn.cos()];
-        let projection = projection();
-        history.advance(&projection, [x, 0.0, 0.0], ahead, projection[5], seconds)
+        let p = projection();
+        history.advance(CAMERA, &p, [x, 0.0, 0.0], ahead, [p[0], p[5]], seconds)
     }
 
     #[test]
@@ -619,7 +635,14 @@ mod tests {
         let mut history = BlurHistory::default();
         let mut zoom = |lens: f32| {
             history
-                .advance(&projection(), [0.0; 3], [0.0, 0.0, -1.0], lens, STEP)
+                .advance(
+                    CAMERA,
+                    &projection(),
+                    [0.0; 3],
+                    [0.0, 0.0, -1.0],
+                    [lens / 2.0, lens],
+                    STEP,
+                )
                 .is_some()
         };
         assert!(!zoom(2.0));
@@ -629,11 +652,37 @@ mod tests {
         assert!(!zoom(2.0));
     }
 
+    #[test]
+    fn a_new_shape_of_the_canvas_and_another_camera_close_by_draw_no_streak() {
+        let mut history = BlurHistory::default();
+        let mut see = |camera: Handle, x: f64, aspect: f32| {
+            let p = perspective_reversed(1.0, aspect, 0.1, 100.0);
+            history
+                .advance(
+                    camera,
+                    &p,
+                    [x, 0.0, 0.0],
+                    [0.0, 0.0, -1.0],
+                    [p[0], p[5]],
+                    STEP,
+                )
+                .is_some()
+        };
+        assert!(!see(CAMERA, 0.0, 1.5));
+        assert!(see(CAMERA, 0.0, 1.5));
+        assert!(!see(CAMERA, 0.0, 1.4), "a narrower canvas");
+        assert!(see(CAMERA, 0.0, 1.4));
+        let other = Handle::new(CAMERA.slot() + 1, 1);
+        assert!(!see(other, 0.1, 1.4), "another camera a short step away");
+        assert!(see(other, 0.2, 1.4));
+        assert!(!see(CAMERA, 0.2, 1.4), "and back to the first");
+    }
+
     fn frame() -> MotionBlurFrame {
         MotionBlurFrame::new(
             MotionBlur::default(),
             16,
-            1080,
+            (1920, 1080),
             IDENTITY,
             Some(IDENTITY),
             STEP,
