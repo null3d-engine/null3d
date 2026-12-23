@@ -5,16 +5,20 @@ import type { Material, ShaderValues, SketchContext, Texture } from '@null3d/eng
 import terrainShader from './terrain.wgsl';
 
 /**
- * One layer of the ground's surface: a tiled color map, and how rough it is.
+ * One layer of the ground's surface: a tiled color map, and how rough it is. A ground with the
+ * `maps` option takes the layer's maps from there, and the layer says how they show.
  *
  * @category api/terrain
  */
 export interface TerrainLayer {
-	/** The layer's color map, in sRGB, which repeats across the ground. */
-	map: Texture;
+	/**
+	 * The layer's color map, in sRGB, which repeats across the ground. Every layer needs one, but on
+	 * a ground with the `maps` option, which reads none of them.
+	 */
+	map?: Texture;
 	/** The meters that one repeat of the map covers. The default is 8. */
 	tile?: number;
-	/** The layer's roughness, from 0 to 1. The default is 1. */
+	/** The layer's roughness, from 0 to 1, which multiplies its roughness map. The default is 1. */
 	roughness?: number;
 	/**
 	 * How strongly the layer's own height scales its weight, from 0 to 1: rocks show through the
@@ -25,9 +29,30 @@ export interface TerrainLayer {
 	/**
 	 * Where the layer's height comes from at each texel: its map's brightness, the default, or the
 	 * map's alpha channel for a map that keeps a height there. The maps that `terrainTextures`
-	 * makes keep one in alpha.
+	 * makes keep one in alpha. A ground with the `maps` option always reads the alpha channel.
 	 */
 	heightFrom?: 'brightness' | 'alpha';
+	/**
+	 * How strongly the layer's normals tilt the light, from 0 to 2. The default is 1. It needs the
+	 * `maps` option.
+	 */
+	normalStrength?: number;
+	/**
+	 * True reads the layer's maps from shifted places, patch by patch, so the eye finds no repeat.
+	 * Pixels where two patches meet read the maps twice. The default is true. It needs the `maps`
+	 * option.
+	 */
+	hideRepeat?: boolean;
+	/**
+	 * How much the ground's `variation` changes the layer, from 0 to 1. The default is 1. It needs
+	 * the `maps` option.
+	 */
+	variation?: number;
+	/**
+	 * How much water darkens the layer where the ground is wet, from 0 for a dense rock to 1 for soil
+	 * and sand. The default is 1. It needs the `maps` option.
+	 */
+	porosity?: number;
 }
 
 /** What `splatMaterial` needs: the layers, the splat map, and the ground's size. */
@@ -89,7 +114,12 @@ export function splatMaterial(
 	let white: Texture | undefined;
 	const mapAt = (k: number): Texture => {
 		const layer = layers[k];
-		if (layer) return layer.map;
+		if (layer) {
+			if (layer.map) return layer.map;
+			throw new Error(
+				`a terrain's layer ${k} has no map. Give each layer a \`map\`, or give the ground packed \`maps\` from terrainMaps().`,
+			);
+		}
 		white ??= ctx.textures.fromData({
 			width: 1,
 			height: 1,
