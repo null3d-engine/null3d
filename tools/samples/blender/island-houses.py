@@ -21,8 +21,8 @@
 # Every face has its own vertices and its own normals, so edges stay crisp while a pot's rings and a
 # chimney's pot keep a smooth curve. Vertex colors carry the paint, the shutter and door colors and
 # the grounding shade, which the glTF material multiplies into the texture. Every texture is painted
-# here: lime whitewash, rubble stone, ashlar trim, terracotta roof tiles, painted timber, dark glazing
-# and a cutout ivy card for the pergolas' and verandas' vines.
+# here: lime whitewash, rubble stone, ashlar trim, terracotta roof tiles, painted timber and dark
+# glazing. The plants on the houses are the scene's own.
 
 import math
 import os
@@ -37,7 +37,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import (  # noqa: E402
     Builder, arguments, at_distance, export, fbm, half, image, material, normal_map, occlusion_of,
-    orm, smoothstep, sprig_atlas, stage,
+    orm, smoothstep, stage,
 )
 
 SEED = 20261122
@@ -172,17 +172,8 @@ def glazing_texture(size, rng):
     return np.clip(colour * (0.85 + 0.3 * grime[..., None]), 0, 1)
 
 
-def vine_texture(size, rng):
-    """Four ivy sprigs in a 2 x 2 atlas, near white, which each card's color tints."""
-    tones = [(0.92, 0.96, 0.86), (0.84, 0.92, 0.78), (0.96, 0.94, 0.82)]
-    return sprig_atlas(
-        size, rng, leaves=7, length=0.5, width=0.2, tones=tones, underside=0.22,
-        twig=(0.34, 0.34, 0.24), taper=0.6, spread=(0.45, 1.05), twigs=2,
-    )
-
-
 def make_materials(rng):
-    """The seven materials that the houses share, each with the maps it needs."""
+    """The materials that the houses share, each with the maps it needs."""
     colour, height, rough = rubble_texture(512, rng)
     stone = material(
         'houses-stone',
@@ -222,9 +213,6 @@ def make_materials(rng):
         ),
         'glass': material(
             'houses-glass', image('houses-glass', glazing_texture(256, rng)), roughness=0.16
-        ),
-        'vine': material(
-            'houses-vine', image('houses-vine', vine_texture(256, rng)), cutout=True, roughness=0.72
         ),
     }
 
@@ -362,9 +350,6 @@ TEAL = (0.09, 0.33, 0.31)
 DOOR_GREEN = (0.1, 0.28, 0.18)
 TERRACOTTA = (1.0, 0.9, 0.84)
 CAP = (0.86, 0.7, 0.62)
-LEAF = (0.14, 0.34, 0.1)
-BLOOM = (0.6, 0.06, 0.3)
-BLOOM_PALE = (0.72, 0.24, 0.46)
 
 
 def wall_at(cx, cy, cz, dx, dz):
@@ -474,14 +459,24 @@ def door(model, origin, normal, color, detail, arched=False, painted=False, widt
     [hw, top] = [width / 2, height]
     wood.face([w(-hw, 0, 0.03), w(hw, 0, 0.03), w(hw, top, 0.03), w(-hw, top, 0.03)], color, 1.0, full)
     if fine:
-        panel = tuple(c * 0.65 for c in color)
-        for [u0, u1] in ((0.25, 1.0), (1.2, 2.0)):
-            for side in (-1, 1):
-                [a0, a1] = (-hw + 0.12, -0.07) if side < 0 else (0.07, hw - 0.12)
-                wood.face(
-                    [w(a0, u0, 0.045), w(a1, u0, 0.045), w(a1, u1, 0.045), w(a0, u1, 0.045)],
-                    panel, 1.0, full,
-                )
+        # Two boarded leaves of stiles and rails, each with a low panel and a tall one between them.
+        for side in (-1, 1):
+            [a0, a1] = (-hw, -0.008) if side < 0 else (0.008, hw)
+            [b0, b1] = [a0 + 0.11, a1 - 0.11]
+            for [u0, u1, v0, v1] in (
+                (a0, b0, 0, top), (b1, a1, 0, top),
+                (b0, b1, 0, 0.22), (b0, b1, 0.98, 1.12), (b0, b1, top - 0.13, top),
+            ):
+                wall_box(wood, w, u0, u1, v0, v1, 0.03, 0.085, color)
+            for [v0, v1] in ((0.22, 0.98), (1.12, top - 0.13)):
+                # Each panel rises from its groove by a sloped border to a flat field.
+                [p, q] = [(b0, b1, v0, v1, 0.034), (b0 + 0.075, b1 - 0.075, v0 + 0.075, v1 - 0.075, 0.066)]
+                [outer, field] = [[w(m[0], m[2], m[4]), w(m[1], m[2], m[4]), w(m[1], m[3], m[4]), w(m[0], m[3], m[4])]
+                                  for m in (p, q)]
+                wood.face(field, color, 1.0, full)
+                for k in range(4):
+                    n = (k + 1) % 4
+                    wood.face([outer[k], outer[n], field[n], field[k]], color, 1.0)
     if not mid:
         return
     depth = 0.24
@@ -568,6 +563,48 @@ def storeys(
                 window(model, (x0, y, at), (-1, 0), shutter, detail)
 
 
+def eave_tiles(roof, a, b, inward, pitch, fine):
+    """
+    The front row of a slope's barrel tiles, from one end of an eave to the other: round cover tiles
+    that lap the board, over the flat ends of the channel tiles between them. `inward` points from the
+    eave to the ridge, level. The farther levels close the eave with one lip.
+    """
+    [length, along] = [math.dist(a, b), _unit(_sub(b, a))]
+    down = _unit((-inward[0], -pitch, -inward[2]))
+    up = _unit((-inward[0] * pitch, 1, -inward[2] * pitch))
+
+    def at(t, slide, lift):
+        return tuple(a[k] + along[k] * t + down[k] * slide + up[k] * lift for k in range(3))
+
+    out = _unit((-inward[0], 0.15, -inward[2]))
+    lip = 0.05 if fine else 0.07
+    roof.face([at(0, 0.06, -0.035), at(length, 0.06, -0.035), at(length, 0.06, lip - 0.035), at(0, 0.06, lip - 0.035)],
+              CAP, 0.6, out)
+    roof.face([at(0, 0.06, lip - 0.035), at(length, 0.06, lip - 0.035), at(length, -0.1, 0.02), at(0, -0.1, 0.02)],
+              WHITE, ROOF_TILE, up)
+    if not fine:
+        return
+    count = max(1, round(length / 0.24))
+    [radius, sides] = [0.085, 5]
+    for k in range(count):
+        t = (k + 0.5) / count * length
+        # Every old tile sits a little out of line.
+        slip = 0.018 * math.sin(k * 7.3 + a[0] * 3 + a[2])
+        rows = []
+        for slide, size in ((-0.36, 0.86), (0.095 + slip, 1.0)):
+            rows.append([(t + math.cos(math.pi * j / sides) * radius * size, slide,
+                          math.sin(math.pi * j / sides) * radius * size) for j in range(sides + 1)])
+        for j in range(sides):
+            angle = math.pi * (j + 0.5) / sides
+            normal = _unit(tuple(along[i] * math.cos(angle) + up[i] * math.sin(angle) for i in range(3)))
+            roof.face([at(*rows[0][j]), at(*rows[1][j]), at(*rows[1][j + 1]), at(*rows[0][j + 1])], WHITE, ROOF_TILE, normal)
+            # The tile's thick end, and the dark hollow under it.
+            [p, q] = [rows[1][j], rows[1][j + 1]]
+            [pi, qi] = [(t + (x[0] - t) * 0.78, x[1], x[2] * 0.78) for x in (p, q)]
+            roof.face([at(*p), at(*q), at(*qi), at(*pi)], CAP, 0.6, down)
+            roof.face([at(*pi), at(*qi), at(t, p[1] - 0.012, 0)], SHADE, 0.6, down)
+
+
 def hip_roof(model, x0, z0, x1, z1, y, detail, pitch=0.42, overhang=0.6):
     """A hip roof over a block, with deep eaves on rafters, ridge and hip tiles."""
     fine = detail == 0
@@ -612,15 +649,23 @@ def hip_roof(model, x0, z0, x1, z1, y, detail, pitch=0.42, overhang=0.6):
     # The soffit under the eaves, and the timber fascia along the two long edges.
     trim.face([(ax, y - 0.02, az), (bx, y - 0.02, az), (bx, y - 0.02, bz), (ax, y - 0.02, bz)],
               PALE, 1.2, (0, -1, 0))
-    timber.box(ax, y - 0.2, bz - 0.06, bx, y - 0.02, bz, WOOD, 0.8)
-    timber.box(ax, y - 0.2, az, bx, y - 0.02, az + 0.06, WOOD, 0.8)
+    # The boards stand up into the tiles' underside, so no light passes between them.
+    for z in (bz - 0.06, az):
+        timber.box(ax, y - 0.2, z, bx, y + 0.015, z + 0.06, WOOD, 0.8)
+    for x in (bx - 0.06, ax):
+        timber.box(x, y - 0.2, az + 0.06, x + 0.06, y + 0.015, bz - 0.06, WOOD, 0.8)
+    for a, b, inward in (
+        ((ax, y, bz), (bx, y, bz), (0, 0, -1)), ((bx, y, az), (ax, y, az), (0, 0, 1)),
+        ((bx, y, bz), (bx, y, az), (-1, 0, 0)), ((ax, y, az), (ax, y, bz), (1, 0, 0)),
+    ):
+        eave_tiles(roof, a, b, inward, pitch, fine)
     if not fine:
         return
     # The rafter ends along the front eave, one every so often, which shadow the wall below.
     count = max(2, int((bx - ax) / 1.15))
     for k in range(1, count):
         at = ax + ((k + 0.5) / count) * (bx - ax)
-        timber.box(at - 0.045, y - 0.16, bz - 0.02, at + 0.045, y - 0.01, bz + 0.16, WOOD, 0.5)
+        timber.box(at - 0.045, y - 0.17, bz - 0.02, at + 0.045, y - 0.06, bz + 0.12, WOOD, 0.5)
 
 
 def chimney(trim, x, z, y0, y1, detail):
@@ -639,68 +684,8 @@ def parapet(geo, x0, z0, x1, z1, y, height=0.9, color=WHITE, thickness=0.18):
     geo.box(x0, y, z0, x0 + thickness, y + height, z1, color, 1.2)
 
 
-def vine_card(cards, cx, cy, cz, half_w, half_h, facing, seed, tint):
-    """
-    A cutout ivy card at a point: a folded quad that faces `facing`, its middle pushed out a little
-    so the leaves shade as a soft mass. The atlas cell is picked by the seed.
-    """
-    [fx, fz] = facing
-    [ax, az] = [-fz, fx]
-    [u0, v0] = [(seed % 2) * 0.5, ((seed // 2) % 2) * 0.5]
-    out = 0.2 * half_w
-
-    def at(across, up, lift=0.0):
-        return (cx + ax * across + fx * lift, cy + up, cz + az * across + fz * lift)
-
-    [bl, br, tl, tr] = [at(-half_w, -half_h), at(half_w, -half_h), at(-half_w, half_h), at(half_w, half_h)]
-    [bm, tm] = [at(0, -half_h, out), at(0, half_h, out)]
-    full = (fx, 0, fz)
-    cards.face([bl, bm, tm, tl], tint, 1.0, full, [(u0, v0), (u0 + 0.25, v0), (u0 + 0.25, v0 + 0.5), (u0, v0 + 0.5)])
-    cards.face([bm, br, tr, tm], tint, 1.0, full, [(u0 + 0.25, v0), (u0 + 0.5, v0), (u0 + 0.5, v0 + 0.5), (u0 + 0.25, v0 + 0.5)])
-
-
-def vine_row(model, x0, x1, y0, y1, z, count, seed, size, flower=True, detail=0):
-    """Leaf cards hanging along a beam or a rail, facing +z, thinning with distance."""
-    count = count if detail == 0 else max(1, count // 3) if detail == 1 else 1
-    cards = model.shape('vine')
-    rng = np.random.default_rng(seed)
-    for k in range(count):
-        x = x0 + ((k + 0.5) / count) * (x1 - x0)
-        y = y0 + rng.random() * (y1 - y0)
-        s = size * (0.7 + 0.5 * rng.random())
-        tint = BLOOM if flower and rng.random() < 0.2 else (BLOOM_PALE if flower and rng.random() < 0.3 else LEAF)
-        vine_card(cards, x, y, z, s, s, (0, 1), seed + k, tint)
-
-
-def vine_top(model, x0, x1, z0, z1, y, count, seed, size, flower=True, detail=0):
-    """Leaf cards lying over a pergola's top, facing up, thinning with distance."""
-    count = count if detail == 0 else max(1, count // 3) if detail == 1 else 1
-    cards = model.shape('vine')
-    rng = np.random.default_rng(seed)
-    for k in range(count):
-        x = x0 + rng.random() * (x1 - x0)
-        z = z0 + rng.random() * (z1 - z0)
-        s = size * (0.7 + 0.5 * rng.random())
-        tint = BLOOM if flower and rng.random() < 0.22 else (BLOOM_PALE if flower and rng.random() < 0.3 else LEAF)
-        vine_card(cards, x, y + rng.random() * 0.12, z, s, s, (0, -1), seed + k, tint)
-
-
-def vine_pot(model, x, y, z, radius, height, count, seed, size, flower=False, detail=0):
-    """Leaf cards standing out of a pot, each facing a direction of its own, thinning with distance."""
-    count = count if detail == 0 else max(1, count // 2)
-    cards = model.shape('vine')
-    rng = np.random.default_rng(seed)
-    for k in range(count):
-        a = math.tau * (k / count) + rng.random() * 0.4
-        [dx, dz] = [math.sin(a), math.cos(a)]
-        s = size * (0.7 + 0.5 * rng.random())
-        tint = BLOOM if flower and rng.random() < 0.28 else LEAF
-        vine_card(cards, x + dx * radius * 0.5, y + rng.random() * height, z + dz * radius * 0.5,
-                  s, s, (dx, dz), seed + k, tint)
-
-
-def pergola(model, x0, x1, z0, z1, y, detail, height=2.4, seed=1, flower=True):
-    """A timber pergola over a terrace, with climbing leaves and flowers on it."""
+def pergola(model, x0, x1, z0, z1, y, detail, height=2.4):
+    """A timber pergola over a terrace."""
     fine, mid = detail == 0, detail <= 1
     timber = model.shape('timber')
     for x in (x0, x1 - 0.14):
@@ -718,7 +703,6 @@ def pergola(model, x0, x1, z0, z1, y, detail, height=2.4, seed=1, flower=True):
         timber.face([(x0, y + height + 0.22, z0 - 0.2), (x1, y + height + 0.22, z0 - 0.2),
                      (x1, y + height + 0.22, z1 + 0.2), (x0, y + height + 0.22, z1 + 0.2)],
                     WHITE, 1.0, (0, 1, 0))
-    vine_top(model, x0 + 0.2, x1 - 0.2, z0 - 0.1, z1 + 0.1, y + height + 0.24, 14, seed, 0.3, flower, detail)
 
 
 def arcade(model, x0, x1, z, height, bays, detail):
@@ -775,9 +759,8 @@ def balcony(model, x0, x1, y, z, detail):
     else:
         paint.face([(x0, y, z + 0.97), (x1, y, z + 0.97), (x1, y + 0.9, z + 0.97),
                     (x0, y + 0.9, z + 0.97)], IRON, 1.0, (0, 0, 1))
-    # The flower box hangs on the rail, and its plants spill over it.
+    # The flower box hangs on the rail.
     paint.box(x0 + 0.3, y + 0.95, z + 0.88, x1 - 0.3, y + 1.08, z + 1.06, TERRACOTTA, 0.7)
-    vine_row(model, x0 + 0.3, x1 - 0.3, y + 1.05, y + 1.32, z + 1.05, 7, 17, 0.42, True, detail)
 
 
 def awning(model, x0, x1, z, y, detail):
@@ -798,31 +781,19 @@ def awning(model, x0, x1, z, y, detail):
                     (a, y + 0.55, z + 1.5)], tint, 0.8, (0, 0, 1))
 
 
-def pot(model, x, y, z, detail, size=0.32, flower=False):
-    """A round terracotta pot with a leafy plant in it, at a place on the ground."""
-    paint = model.shape('paint')
-    paint.revolve(x, z, [(y, size * 0.62), (y + size * 1.1, size * 0.95), (y + size * 1.25, size * 1.02)],
-                  8, TERRACOTTA, 0.5, cap_top=True)
-    if detail <= 1:
-        seed = int(abs(x) * 31 + abs(z) * 7)
-        vine_pot(model, x, y + size * 1.2, z, size, size * 2.2, 7, seed, size * 0.55, flower, detail)
-
-
 # ---------------------------------------------------------------------------------------------
 # The thirteen house forms, in the order that the town plan's house kinds number them
 # ---------------------------------------------------------------------------------------------
 
 
 def house_farm(model, detail):
-    """A country farmhouse of bare stone: one floor, a plain door, a chimney and two pots."""
+    """A country farmhouse of bare stone: one floor, a plain door and a chimney."""
     ceiling = 1 * FLOOR
     storeys(model, -5.5, -3.8, 5.5, 3.8, 1, detail, GREEN, WHITE, wall_mat='stone',
             front_skip=(0.0,))
     door(model, (0, 0, 3.8), (0, 1), DOOR_GREEN, detail, painted=True)
     hip_roof(model, -5.5, -3.8, 5.5, 3.8, ceiling, detail)
     chimney(model.shape('trim'), 2.6, -1, ceiling, ceiling + 2.1, detail)
-    pot(model, -1.5, 0, 4.3, detail)
-    pot(model, 1.5, 0, 4.3, detail, flower=True)
 
 
 def house_villa(model, detail):
@@ -850,7 +821,7 @@ def house_wing(model, detail):
     for k in range(steps):
         x = 1.6 + (steps - 1 - k) * (3.5 / (steps - 1))
         stone.box(x, -0.3, 0.9, x + 3.5 / (steps - 1) + 0.02, FLOOR * (k + 1) / steps, 1.95, STONE, 0.9)
-    pergola(model, 2.0, 6.2, 1.0, 3.9, 0.0, detail, 2.3, 5)
+    pergola(model, 2.0, 6.2, 1.0, 3.9, 0.0, detail, 2.3)
     chimney(model.shape('trim'), -3, -1, ceiling, ceiling + 2.0, detail)
 
 
@@ -864,8 +835,7 @@ def house_terrace(model, detail):
     model.shape('walls').box(-4.4, ceiling, -3.2, -1.2, ceiling + 2.3, -0.2, ROSE, WALL_TILE)
     window(model, (-2.8, ceiling + 1.5, -0.2), (0, 1), BLUE, detail)
     hip_roof(model, -4.4, -3.2, -1.2, -0.2, ceiling + 2.3, detail, 0.3)
-    pergola(model, 0.2, 4.4, -2.8, 3.0, ceiling, detail, 2.2, 9)
-    pot(model, -3.8, ceiling, 2.9, detail, 0.28, True)
+    pergola(model, 0.2, 4.4, -2.8, 3.0, ceiling, detail, 2.2)
 
 
 def house_arcade(model, detail):
@@ -878,11 +848,10 @@ def house_arcade(model, detail):
     trim = model.shape('trim')
     chimney(trim, 4.5, -1.8, ceiling, ceiling + 2.2, detail)
     chimney(trim, -4.5, -1.8, ceiling, ceiling + 2.2, detail)
-    pot(model, -1.5, 0, 4.6, detail, 0.36, True)
 
 
 def house_veranda(model, detail):
-    """A stone country house with a veranda on posts, its roof of its own and vines over it."""
+    """A stone country house with a veranda on posts, its roof of its own."""
     fine, mid = detail == 0, detail <= 1
     ceiling = 2 * FLOOR
     storeys(model, -5.6, -4, 5.6, 4, 2, detail, TEAL, WHITE, wall_mat='stone',
@@ -901,14 +870,12 @@ def house_veranda(model, detail):
     timber.box(-5.6, FLOOR - 0.26, 6.3, 5.6, FLOOR - 0.14, 6.5, WOOD, 0.8)
     roof.roof_plane([(-5.8, FLOOR - 0.14, 6.8), (5.8, FLOOR - 0.14, 6.8),
                      (5.8, FLOOR + 0.45, 4), (-5.8, FLOOR + 0.45, 4)], WHITE, ROOF_TILE)
-    if mid:
-        vine_row(model, -5.4, 5.4, FLOOR - 0.24, FLOOR + 0.08, 6.56, 13, 23, 0.26, True, detail)
     hip_roof(model, -5.6, -4, 5.6, 4, ceiling, detail)
     chimney(model.shape('trim'), -2.5, -1.2, ceiling, ceiling + 2.2, detail)
 
 
 def house_courtyard(model, detail):
-    """A country house of two wings around a court: an arched door, a balcony and two pots."""
+    """A country house of two wings around a court: an arched door, and a balcony."""
     ceiling = 2 * FLOOR
     storeys(model, -6.5, -4, 6.5, 1.5, 2, detail, TEAL, OCHRE, front_skip=(0.0,))
     storeys(model, -6.5, 1.5, -2.5, 5, 1, detail, TEAL, OCHRE, ground_front=False)
@@ -919,8 +886,6 @@ def house_courtyard(model, detail):
     hip_roof(model, 2.5, 1.5, 6.5, 5, FLOOR, detail)
     balcony(model, -2.2, 2.2, FLOOR, 1.5, detail)
     chimney(model.shape('trim'), 0, -2, ceiling, ceiling + 2.4, detail)
-    pot(model, -1.5, 0, 3.5, detail, 0.4, True)
-    pot(model, 1.5, 0, 3.5, detail, 0.4)
 
 
 def house_balcony(model, detail):
@@ -980,12 +945,11 @@ def house_block(model, detail):
 
 
 def house_cottage(model, detail):
-    """A low town cottage of bare stone, one floor, a plain door and a pot by the wall."""
+    """A low town cottage of bare stone, one floor, with a plain door."""
     ceiling = 1 * FLOOR
     storeys(model, -4.6, -3.6, 4.6, 3.6, 1, detail, GREEN, WHITE, wall_mat='stone', front_skip=(0.0,))
     door(model, (0, 0, 3.6), (0, 1), DOOR_GREEN, detail, painted=True)
     hip_roof(model, -4.6, -3.6, 4.6, 3.6, ceiling, detail, 0.46)
-    pot(model, 1.8, 0, 4.1, detail, 0.28, True)
 
 
 def house_roof_terrace(model, detail):
@@ -998,8 +962,7 @@ def house_roof_terrace(model, detail):
     model.shape('walls').box(-3.8, ceiling, -3.4, -0.6, ceiling + 2.3, -0.6, WHITE, WALL_TILE)
     window(model, (-2.2, ceiling + 1.5, -0.6), (0, 1), GREEN, detail)
     hip_roof(model, -3.8, -3.4, -0.6, -0.6, ceiling + 2.3, detail, 0.3)
-    pergola(model, 0.3, 3.8, 0.0, 3.4, ceiling, detail, 2.2, 13)
-    pot(model, 3.6, ceiling, -3.3, detail, 0.25, True)
+    pergola(model, 0.3, 3.8, 0.0, 3.4, ceiling, detail, 2.2)
 
 
 FORMS = (
@@ -1138,14 +1101,12 @@ def _furthest(objects, surface, limit=200):
 def measured_error(fine, coarse):
     """
     The greatest distance in either direction between the two levels' surfaces, in meters, and the
-    part that sets it. The leaf cards thin out on their own, so the house's fabric is what is judged.
+    part that sets it.
     """
-    high = [o for o in fine if '-vine' not in o.name]
-    low = [o for o in coarse if '-vine' not in o.name]
-    high_surface = np.concatenate([_triangles_of(o) for o in high])
-    low_surface = np.concatenate([_triangles_of(o) for o in low])
-    up = _furthest(high, low_surface)
-    down = _furthest(low, high_surface)
+    fine_surface = np.concatenate([_triangles_of(o) for o in fine])
+    coarse_surface = np.concatenate([_triangles_of(o) for o in coarse])
+    up = _furthest(fine, coarse_surface)
+    down = _furthest(coarse, fine_surface)
     return up if up[0] >= down[0] else down
 
 
@@ -1263,7 +1224,7 @@ def main():
         errors = [max(a, b) for a, b in zip(errors, measured)]
     errors = [math.ceil(value * 20) / 20 for value in errors]
     print(f'ISLAND-HOUSES level errors: {errors[0]:.2f} m, {errors[1]:.2f} m')
-    report = export(os.path.join(out, 'houses.glb'), everything, {'houses-vine'}, errors)
+    report = export(os.path.join(out, 'houses.glb'), everything, set(), errors)
     for form, _ in FORMS:
         parts = sorted(k for k in report if k.startswith(f'house-{form}-'))
         print(f'ISLAND-HOUSES {form}: ' + ', '.join(f'{k} {report[k]}' for k in parts))

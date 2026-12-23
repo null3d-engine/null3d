@@ -131,7 +131,7 @@ import {
 	type TownSurface,
 	townSurface,
 } from './surfaces';
-import { bougainvillea } from './vine';
+import { climberOf } from './vines';
 
 /** How far a road's surface lies above the ground it cuts, in meters. */
 /** How far past a road's edge a retaining wall stands, how far behind it the cut is read, and its limits. */
@@ -1376,6 +1376,8 @@ export function waterfrontLots(): Lot[] {
 
 /** The lots that the waterfront houses stand on. */
 const WATERFRONT_LOTS = waterfrontLots();
+/** The lots whose houses come from the common forms, which is every one behind the harbour's front. */
+export const HOUSE_LOTS: readonly Lot[] = LOTS.filter((lot) => !WATERFRONT_LOTS.includes(lot));
 
 /** Stands one kind's walls and roofs over the lots given, and returns their two batches. */
 function standKitHouses(
@@ -1460,44 +1462,6 @@ function createHouses(ctx: SketchContext, surfaces: Surfaces): KitHouses {
 		batch.markDirty();
 	});
 	return { byKind, waterfront };
-}
-
-/** The climbing flowers on some of the plots' walls. */
-function createClimbers(ctx: SketchContext): void {
-	const { scene, geometry, materials } = ctx;
-	// Bougainvillea climbs in magenta sheets on the sunny fronts of some of the houses.
-	const climbers = LOTS.filter((lot, k) => k % 3 === 0 && !WATERFRONT_LOTS.includes(lot));
-	const mesh = geometry.fromArrays(finish(bougainvillea(2600)));
-	mesh.setLevels([
-		{ mesh: geometry.fromArrays(finish(bougainvillea(800, 1.8))), error: 0.03 },
-		{ mesh: geometry.fromArrays(finish(bougainvillea(220, 3.4))), error: 0.09 },
-	]);
-	const flowers = scene.createInstances(mesh, climbers.length, {
-		material: materials.standard({
-			vertexColors: true,
-			roughness: 0.75,
-			doubleSided: true,
-			diffuseTransmission: 0.25,
-		}),
-		castShadows: true,
-		receiveShadows: true,
-	});
-	climbers.forEach((lot, k) => {
-		const [hw, hd] = (HOUSE_KINDS[lot.kind] as (typeof HOUSE_KINDS)[number]).half;
-		const u = (k % 2 ? 1 : -1) * (hw - 1.2);
-		const [c, s] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
-		row(
-			flowers,
-			k,
-			lot.x + u * c + hd * s,
-			lot.y,
-			lot.z - u * s + hd * c,
-			lot.yaw,
-			undefined,
-			1.12,
-		);
-	});
-	flowers.markDirty();
 }
 
 /** The square: stone laid in fans around a stepped fountain, plane trees' beds, cafes and flowers. */
@@ -3827,7 +3791,6 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 		WALL_STONE,
 	);
 	const houses = createHouses(ctx, surfaces);
-	createClimbers(ctx);
 	const square = createSquare(ctx, surfaces);
 	const harbour = createHarbour(ctx, surfaces);
 	const night = createTownNight(ctx, options.lights ?? POOL_COUNT);
@@ -3943,9 +3906,16 @@ const LAMP_SIZE = 1.15;
 
 /** The cafes' sets on the square, each at its place on the paving. */
 export function squareCafes(): CafeSet[] {
-	const { covered, open } = squarePropPlaces();
-	const set = ([x, z]: readonly [number, number], shaded: boolean) =>
-		cafeSet({ x, y: squarePavingHeight(x, z), z }, shaded);
+	const { covered, open, awnings } = squarePropPlaces();
+	// An awning shades the tables under it, and an umbrella there would stand in its canvas.
+	const underAwning = ([x, z]: readonly [number, number]) =>
+		awnings.some((a) => Math.abs(x - a.x) < 4.6 && Math.abs(z - a.z) < 4.6);
+	const set = (spot: readonly [number, number], shaded: boolean) =>
+		cafeSet(
+			{ x: spot[0], y: squarePavingHeight(...spot), z: spot[1] },
+			shaded,
+			shaded && !underAwning(spot),
+		);
 	return [...covered.map((spot) => set(spot, true)), ...open.map((spot) => set(spot, false))];
 }
 
@@ -3970,8 +3940,7 @@ export function objectPlaces(): ObjectPlaces {
 		},
 	];
 	const clear = (x: number, z: number) => roadEdge(x, z) > 0.15 && !inWater(x, z);
-	for (const lot of LOTS)
-		if (!WATERFRONT_LOTS.includes(lot)) dressDoorstep(places, lot, drawnGround, clear);
+	for (const lot of HOUSE_LOTS) dressDoorstep(places, lot, drawnGround, clear, climberOf(lot));
 	return places;
 }
 
@@ -4083,7 +4052,7 @@ async function settleLandmarks(
 	}
 	// The houses stand over every lot but the harbour front, which the landmark file owns.
 	if (houseModels) {
-		const lots: HouseLot[] = LOTS.filter((lot) => !WATERFRONT_LOTS.includes(lot)).map((lot) => ({
+		const lots: HouseLot[] = HOUSE_LOTS.map((lot) => ({
 			x: lot.x,
 			y: lot.y,
 			z: lot.z,

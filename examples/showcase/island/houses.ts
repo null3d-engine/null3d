@@ -14,7 +14,7 @@ import { sampleUrl } from '../../lib/samples';
 import { type TownScans, townSurface, windowGlass } from './surfaces';
 
 /** The parts that a house's file may hold. The walls and the roof are always there. */
-export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint', 'vine'] as const;
+export const HOUSE_PARTS = ['walls', 'trim', 'roof', 'timber', 'glass', 'paint'] as const;
 export type HousePartName = (typeof HOUSE_PARTS)[number];
 
 /** A house's parts. A form that has no shutters, trim or leaves leaves them out. */
@@ -25,7 +25,6 @@ export interface HouseParts {
 	readonly timber: Part | undefined;
 	readonly glass: Part | undefined;
 	readonly paint: Part | undefined;
-	readonly vine: Part | undefined;
 }
 
 /** The meters that one repeat of the walls' texture coordinates covers, as the script lays them. */
@@ -47,7 +46,7 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 	return {
 		plaster: townSurface(ctx, scans, 'plaster', {
 			foot: WALL_TILE,
-			stains: 0.65,
+			stains: 0.35,
 			bare: 0.1,
 			// The floors' string courses and the eaves, which most of the houses share.
 			ledges: [3.05, 6.1, 9.15, 12.2],
@@ -181,7 +180,6 @@ export async function loadHouses(
 				timber: optionalPart(part, partName(form, 'timber')),
 				glass: optionalPart(part, partName(form, 'glass')),
 				paint: optionalPart(part, partName(form, 'paint')),
-				vine: optionalPart(part, partName(form, 'vine')),
 			},
 		};
 	});

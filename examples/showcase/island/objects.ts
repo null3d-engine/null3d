@@ -150,6 +150,9 @@ const DOORS: readonly (readonly [across: number, forward: number])[] = [
 /** The most that the ground may rise or fall under a long piece from its middle to its end, in meters. */
 const LEVEL = 0.05;
 
+/** The room that a climbing plant's foot keeps to each side, in meters. */
+const CLIMBER_ROOM = 0.6;
+
 /** The size that brings the scan's tall chair to a common one, about a meter to the top of its back. */
 const DOOR_CHAIR = 0.8;
 
@@ -165,13 +168,14 @@ export interface Doorstep {
 /**
  * Furnishes a house's front beside its door: pots at the door's sides, and by some doors a chair, a
  * bench, a planter box, a barrel or a crate, close to the wall. `ground` gives the height at a place.
- * `free` refuses a place, such as one on a road.
+ * `free` refuses a place, such as one on a road, and nothing stands in front of the house's `climber`.
  */
 export function dressDoorstep(
 	places: ObjectPlaces,
 	lot: Doorstep,
 	ground: (x: number, z: number) => number,
 	free: (x: number, z: number) => boolean,
+	climber?: { readonly across: number },
 ): void {
 	const [across, forward] = DOORS[lot.kind] ?? [0, 4];
 	const [cos, sin] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
@@ -188,6 +192,7 @@ export function dressDoorstep(
 		stand: (p: { x: number; y: number; z: number }) => void,
 		reach = 0,
 	) => {
+		if (climber && Math.abs(across + u - climber.across) < CLIMBER_ROOM + reach) return;
 		const p = at(u, out);
 		if (!free(p.x, p.z)) return;
 		const ends = [at(u - reach, out), at(u + reach, out)];
