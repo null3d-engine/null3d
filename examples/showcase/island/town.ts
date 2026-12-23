@@ -20,6 +20,7 @@ import { Noise, random } from '../../lib/procedural';
 import { NIGHT_HOURS } from '../../lib/stage';
 import { ROOST_LAMPS } from './birds';
 import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
+import { createFountain, STREAMS, stainStreams } from './fountain';
 import { FOUNTAIN_WATER, STAIR_HALF, WAY_HALF } from './ground';
 import {
 	HOUSES_MODEL,
@@ -67,7 +68,6 @@ import {
 	pavilion,
 	planter,
 	quad,
-	ring,
 	sailboat,
 	shrub,
 	streetLamp,
@@ -1581,6 +1581,8 @@ export function squareFloor(): { x: number; z: number; halfX: number; halfZ: num
 
 /** The sides of the square's turned stone, enough that its rims read round at two meters. */
 const TURNED_SIDES = 72;
+/** The sides of the fountain's bowl, enough around each stream to carry its stain. */
+const BOWL_SIDES = STREAMS * 12;
 /** The beds of the square's shade trees: each one's offset from the square's middle, and their radius. */
 const SQUARE_BEDS = [
 	[-13, -5],
@@ -1593,7 +1595,12 @@ const BED_RADIUS = 2.6;
 function createSquare(
 	ctx: SketchContext,
 	surfaces: Surfaces,
-): { church: Object3D[]; churchY: number; furniture: InstanceBatch[] } {
+): {
+	church: Object3D[];
+	churchY: number;
+	furniture: InstanceBatch[];
+	fountain: ReturnType<typeof createFountain>;
+} {
 	const { scene, geometry, materials } = ctx;
 	const { x, z, hx, hz } = SQUARE;
 	const y = groundHeight(x, z);
@@ -1639,7 +1646,7 @@ function createSquare(
 	// The fountain: two round steps, a basin with a rounded lip, and a column that bears a smaller bowl.
 	const stone: Color = [0.62, 0.54, 0.42];
 	const masonry = build();
-	const { basin, bowl, basinAbove, bowlAbove } = FOUNTAIN_WATER;
+	const { basin, bowl, basinAbove } = FOUNTAIN_WATER;
 	const steps = [
 		[6.4, 0.22],
 		[5.4, 0.44],
@@ -1678,12 +1685,29 @@ function createSquare(
 			[wall + 0.08, top + 1.08],
 			[basin + 0.06, top + 1.08],
 			[basin, top + 1.04],
-			[basin, top + 0.5],
-			[0.4, top + 0.5],
+			[basin, top + 1.02],
 		],
 		TURNED_SIDES,
 		stone,
 	);
+	// The splashes keep the wall damp over the water, and algae darken it green at the waterline.
+	for (const [from, to, tone] of [
+		[1.02, 0.98, [0.42, 0.37, 0.28]],
+		[0.98, 0.94, [0.27, 0.26, 0.17]],
+		[0.94, 0.9, [0.15, 0.17, 0.09]],
+		[0.9, basinAbove - 0.05, [0.07, 0.1, 0.045]],
+	] as const)
+		turned(
+			masonry,
+			x,
+			z,
+			[
+				[basin, top + from],
+				[basin, top + to],
+			],
+			TURNED_SIDES,
+			[...tone],
+		);
 	turned(
 		masonry,
 		x,
@@ -1711,8 +1735,12 @@ function createSquare(
 			[0.14, top + 4.08],
 			[0, top + 4.16],
 		],
-		TURNED_SIDES,
+		BOWL_SIDES,
 		stone,
+	);
+	stainStreams(
+		masonry,
+		(radius, height) => radius > 0.85 && radius < 1.6 && height > top + 2.5 && height < top + 2.95,
 	);
 	// The beds of the shade trees, each a low curb around soil.
 	const beds = build();
@@ -1762,15 +1790,7 @@ function createSquare(
 			name,
 			look,
 		);
-	const pools = build();
-	ring(pools, x, z, basin, top + basinAbove, 0, top + basinAbove, TURNED_SIDES, [0.03, 0.1, 0.1]);
-	ring(pools, x, z, bowl, top + bowlAbove, 0, top + bowlAbove, TURNED_SIDES, [0.03, 0.1, 0.1]);
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(pools)),
-		material: materials.standard({ vertexColors: true, roughness: 0.06 }),
-		receiveShadows: true,
-		castShadows: false,
-	});
+	const fountain = createFountain(ctx, top, TURNED_SIDES);
 	const hall = church();
 	const place = [CHURCH_AT.x, y - 0.1, CHURCH_AT.z] as [number, number, number];
 	const hallStone = scene.createMesh({
@@ -1817,7 +1837,7 @@ function createSquare(
 		row(shades, k, awning.x, top, awning.z, awning.yaw);
 	});
 	shades.markDirty();
-	return { church: [hallStone, hallRoof], churchY: place[1], furniture };
+	return { church: [hallStone, hallRoof], churchY: place[1], furniture, fountain };
 }
 
 /** A rock that darkens where the sea wets it, so the pale stone under the water reads as one with the deep. */
@@ -3693,6 +3713,8 @@ export interface Town {
 	 * answers the same promise.
 	 */
 	settle(): Promise<SettledTown>;
+	/** Moves the fountain's water to a time in seconds. */
+	update(time: number): void;
 }
 
 /** The town once its model files have ended their loads. */
@@ -3820,6 +3842,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	};
 	let settled: Promise<SettledTown> | undefined;
 	return {
+		update: square.fountain.update,
 		settle: () =>
 			(settled ??= settleLandmarks(ctx, kit, night, waiting, options.load).then((failure) => ({
 				night,
@@ -3887,6 +3910,13 @@ function landmarkSurfaces(
 		tile: 1.9,
 		unwrapped: 1,
 	});
+	// The landmarks' roofs carry no tone of their own, so this gives them the town's terracotta.
+	const roof = townSurface(ctx, scans, 'tile', {
+		color: '#c98a68',
+		hue: 0.75,
+		drift: 0.7,
+		relief: 1.2,
+	});
 	return (part) => {
 		if (part === 'keep-stone') return keep;
 		if (part.endsWith('-glass') && part !== 'lighthouse-glass') return houses.glass;
@@ -3894,7 +3924,7 @@ function landmarkSurfaces(
 		if (part === 'church-dome') return dome;
 		if (part.endsWith('-stone')) return dressed;
 		if (part.endsWith('-walls')) return walls;
-		if (part.endsWith('-roof')) return houses.roof;
+		if (part.endsWith('-roof')) return roof;
 		return part.endsWith('-wood') ? houses.timber : undefined;
 	};
 }

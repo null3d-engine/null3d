@@ -709,6 +709,7 @@ export default defineSketch(
 				wind.update();
 				night?.update(eye, stage.lamps, stage.hours);
 				land.update(eye);
+				town.update(t);
 				sea.update();
 				traffic.update(time.now);
 				birds.update();
