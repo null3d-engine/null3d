@@ -7,6 +7,7 @@
 	},
 	"devDependencies": {
 		"@needle-tools/three-animation-pointer": "1.1.3",
+		"@null3d/cloth": "workspace:*",
 		"@null3d/controls": "workspace:*",
 		"@null3d/engine": "workspace:*",
 		"@null3d/geometry": "workspace:*",
