@@ -1,0 +1,44 @@
+12-23 08:21:50.614 13471 13471 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:21:50.626 13471 13471 I AndroidRuntime: Using default boot image
+12-23 08:21:50.626 13471 13471 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:21:50.627 13471 13471 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:21:51.025 13471 13471 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 08:21:51.028 13471 13471 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:21:51.471 13624 13624 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 08:21:54.419 13718 13718 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:21:54.427 13718 13718 I AndroidRuntime: Using default boot image
+12-23 08:21:54.427 13718 13718 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:21:54.428 13718 13718 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:21:54.752 13718 13718 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 08:21:54.767 13718 13718 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:21:54.780 13718 13718 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:21:54.780 13718 13718 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:21:54.956 13737 13737 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:21:54.965 13737 13737 I AndroidRuntime: Using default boot image
+12-23 08:21:54.965 13737 13737 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:21:54.965 13737 13737 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:21:55.320 13737 13737 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 08:21:55.337 13737 13737 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:21:55.354 13737 13737 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:21:55.354 13737 13737 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:21:55.592   659 13755 W libc    : Access denied finding property "wfd.mbaff.enable"
+12-23 08:21:56.049 13812 13812 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 08:21:56.198 13812 13812 I Null3DCreek: NULL3D_CREEK_START
+12-23 08:21:56.859 13812 13855 I null3d  : shader store: off, as the app asks
+12-23 08:21:56.891 13812 13851 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 08:21:57.676 13812 13855 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 08:21:57.907 13812 13855 W libc    : Access denied finding property "vendor.debug.forcibly_enable_mtk_ray_tracing"
+12-23 08:21:58.126 13812 13855 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 08:21:58.512 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 08:22:07.124 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 08:22:08.133 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the stones"
+12-23 08:22:08.137 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE growing {"done":0,"total":2}
+12-23 08:22:09.931 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 08:22:11.408 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 08:22:11.430 13812 13855 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","fraction":1,"group":"first-view"}
+12-23 08:22:11.449 13812 13855 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 08:22:11.466 13812 13855 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":412,"deviceMemoryGB":4,"coarsePointer":true}}
+12-23 08:22:11.674 13812 13855 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 08:22:41.439 13812 13855 I null3d  : [warn] The texture load reported nothing for 30 seconds. The thread that loads may be blocked: check the console of the sketch's worker.
+12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live)
+12-23 08:22:46.165 13947 13947 E DEBUG   : failed to read /proc/uptime: Permission denied

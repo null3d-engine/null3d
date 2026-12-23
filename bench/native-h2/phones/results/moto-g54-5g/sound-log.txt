@@ -1,0 +1,106 @@
+12-23 08:42:42.751 16136 16136 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:42:42.757 16136 16136 I AndroidRuntime: Using default boot image
+12-23 08:42:42.757 16136 16136 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:42:42.885 16136 16136 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 08:42:43.826  4995 16198 W libc    : Access denied finding property "ro.hardware.chipname"
+12-23 08:42:44.239 16207 16207 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 08:42:45.121  1557 16322 W libc    : Access denied finding property "vendor.debug.sf.dynamic_duration.sf.decouple"
+12-23 08:42:45.206  1288  2175 W libc    : Access denied finding property "vendor.audio.deep_buffer.ringtone"
+12-23 08:42:45.239  1288  3815 W libc    : Access denied finding property "vendor.audio.deep_buffer.ringtone"
+12-23 08:42:45.242  1288  3815 W libc    : Access denied finding property "vendor.audio.qos"
+12-23 08:42:45.788  1500  1527 W libc    : Access denied finding property "ro.logsystem.usertype"
+12-23 08:42:46.886 16392 16400 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:42:46.887 16392 16400 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:42:47.514 16470 16470 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:42:47.520 16470 16470 I AndroidRuntime: Using default boot image
+12-23 08:42:47.520 16470 16470 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:42:47.672 16470 16470 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 08:42:47.681 16470 16470 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:42:47.855 16523 16523 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:42:47.866 16523 16523 I AndroidRuntime: Using default boot image
+12-23 08:42:47.866 16523 16523 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:42:47.992 16523 16523 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 08:42:47.996 16523 16523 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:42:47.996 16523 16523 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:42:48.076  1288 16062 W libc    : Access denied finding property "ro.vendor.mtk.audio.spatializer_enable_stereo"
+12-23 08:42:48.076  1288 16062 W libc    : Access denied finding property "ro.vendor.mbrain.mode"
+12-23 08:42:48.201  1587  1703 W libc    : Access denied finding property "gce.test"
+12-23 08:42:48.201  1587  1703 W libc    : Access denied finding property "vilte.test"
+12-23 08:42:48.201  1587  1703 W libc    : Access denied finding property "prepend.test"
+12-23 08:42:48.238  1288 17940 W libc    : Access denied finding property "vendor.audio.qos"
+12-23 08:42:49.127 16631 16631 I Null3DSound: NULL3D_SOUND_DEVICE moto g54 5G, API 35
+12-23 08:42:49.180 16631 16631 W null3d-sound-st: type=1400 audit(0.0:26540): avc:  denied  { read } for  name="mmap_min_addr" dev="proc" ino=14606566 scontext=u:r:untrusted_app:s0:c204,c290,c512,c768 tcontext=u:object_r:proc_security:s0 tclass=file permissive=0 app=dev.null3d.nativehost.live
+12-23 08:42:49.264 16631 16655 I null3d  : shader store: on and empty
+12-23 08:42:49.891 16631 16655 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:42:49.892 16631 16655 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:42:51.899 16631 16655 W libc    : Access denied finding property "persist.vendor.debug.gpud.init"
+12-23 08:42:51.948 16631 16631 I Null3DSound: NULL3D_SOUND_READY
+12-23 08:42:53.084 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":1,"silent":false,"frames":48896,"silentFrames":31,"peak":0.7663659453392029,"underruns":0,"running":true}
+12-23 08:42:54.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":2,"silent":false,"frames":48000,"silentFrames":6,"peak":0.7575889229774475,"underruns":0,"running":true}
+12-23 08:42:54.907 16392 16427 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:42:54.909 16392 16427 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:42:55.076 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":3,"silent":false,"frames":47488,"silentFrames":8,"peak":0.5152785778045654,"underruns":0,"running":true}
+12-23 08:42:56.088 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":4,"silent":false,"frames":48512,"silentFrames":4,"peak":1.1526274681091309,"underruns":0,"running":true}
+12-23 08:42:57.083 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":5,"silent":false,"frames":47744,"silentFrames":1,"peak":1.1118286848068237,"underruns":0,"running":true}
+12-23 08:42:57.822 16392 16403 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:42:57.822 16392 16403 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:42:58.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":6,"silent":false,"frames":48128,"silentFrames":31,"peak":0.9842233061790466,"underruns":0,"running":true}
+12-23 08:42:59.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":7,"silent":false,"frames":48128,"silentFrames":90,"peak":0.2130623459815979,"underruns":0,"running":true}
+12-23 08:43:00.087 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":8,"silent":false,"frames":48128,"silentFrames":109,"peak":0.33897915482521057,"underruns":0,"running":true}
+12-23 08:43:01.083 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":9,"silent":false,"frames":47872,"silentFrames":116,"peak":0.13798990845680237,"underruns":0,"running":true}
+12-23 08:43:02.078 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":10,"silent":false,"frames":47360,"silentFrames":95,"peak":0.1471872627735138,"underruns":0,"running":true}
+12-23 08:43:02.534 16631 16655 I null3d  : shader store: at rest: 5 pieces read, 67 new
+12-23 08:43:02.548 16631 16661 I null3d  : shader store: wrote 67 pieces, 593542 bytes, in 13 ms on thread 16661, as the scene came to rest
+12-23 08:43:03.074 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":11,"silent":false,"frames":48128,"silentFrames":42,"peak":0.18355534970760345,"underruns":0,"running":true}
+12-23 08:43:03.292 16392 16712 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:43:03.293 16392 16712 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:43:04.086 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":12,"silent":false,"frames":48512,"silentFrames":61,"peak":0.3103913366794586,"underruns":0,"running":true}
+12-23 08:43:05.081 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":13,"silent":false,"frames":47744,"silentFrames":8,"peak":0.5116691589355469,"underruns":0,"running":true}
+12-23 08:43:06.077 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":14,"silent":false,"frames":48128,"silentFrames":527,"peak":0.5761469006538391,"underruns":0,"running":true}
+12-23 08:43:07.073 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":15,"silent":false,"frames":48128,"silentFrames":6,"peak":0.8678561449050903,"underruns":0,"running":true}
+12-23 08:43:08.085 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":16,"silent":false,"frames":48128,"silentFrames":6,"peak":0.6289749145507812,"underruns":0,"running":true}
+12-23 08:43:09.081 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":17,"silent":false,"frames":47872,"silentFrames":12,"peak":0.5521592497825623,"underruns":0,"running":true}
+12-23 08:43:10.076 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":18,"silent":false,"frames":47360,"silentFrames":4,"peak":1.2330985069274902,"underruns":0,"running":true}
+12-23 08:43:11.089 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":19,"silent":false,"frames":48640,"silentFrames":1,"peak":1.1448918581008911,"underruns":0,"running":true}
+12-23 08:43:12.085 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":20,"silent":false,"frames":48000,"silentFrames":30,"peak":1.0100345611572266,"underruns":0,"running":true}
+12-23 08:43:13.080 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":21,"silent":false,"frames":47744,"silentFrames":120,"peak":0.23820342123508453,"underruns":0,"running":true}
+12-23 08:43:14.077 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":22,"silent":false,"frames":48128,"silentFrames":149,"peak":0.3280610144138336,"underruns":0,"running":true}
+12-23 08:43:15.088 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":23,"silent":false,"frames":48128,"silentFrames":163,"peak":0.1436353623867035,"underruns":0,"running":true}
+12-23 08:43:16.084 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":24,"silent":false,"frames":48000,"silentFrames":121,"peak":0.1296549290418625,"underruns":0,"running":true}
+12-23 08:43:17.080 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":25,"silent":false,"frames":48000,"silentFrames":55,"peak":0.16265912353992462,"underruns":0,"running":true}
+12-23 08:43:18.076 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":26,"silent":false,"frames":47360,"silentFrames":91,"peak":0.34516242146492004,"underruns":0,"running":true}
+12-23 08:43:19.088 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":27,"silent":false,"frames":48640,"silentFrames":13,"peak":0.4995041489601135,"underruns":0,"running":true}
+12-23 08:43:20.084 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":28,"silent":false,"frames":47616,"silentFrames":643,"peak":0.5476807355880737,"underruns":0,"running":true}
+12-23 08:43:21.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":29,"silent":false,"frames":48128,"silentFrames":4,"peak":0.8628525137901306,"underruns":0,"running":true}
+12-23 08:43:22.075 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":30,"silent":false,"frames":48128,"silentFrames":2,"peak":0.6584103107452393,"underruns":0,"running":true}
+12-23 08:43:23.091 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":31,"silent":false,"frames":48128,"silentFrames":11,"peak":0.5300237536430359,"underruns":0,"running":true}
+12-23 08:43:24.083 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":32,"silent":false,"frames":48000,"silentFrames":5,"peak":1.1390471458435059,"underruns":0,"running":true}
+12-23 08:43:25.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":33,"silent":false,"frames":48000,"silentFrames":1,"peak":1.1455219984054565,"underruns":0,"running":true}
+12-23 08:43:26.076 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":34,"silent":false,"frames":47360,"silentFrames":25,"peak":1.02120041847229,"underruns":0,"running":true}
+12-23 08:43:27.087 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":35,"silent":false,"frames":48640,"silentFrames":87,"peak":0.23587091267108917,"underruns":0,"running":true}
+12-23 08:43:28.082 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":36,"silent":false,"frames":47616,"silentFrames":126,"peak":0.3175046145915985,"underruns":0,"running":true}
+12-23 08:43:29.078 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":37,"silent":false,"frames":48128,"silentFrames":160,"peak":0.15177008509635925,"underruns":0,"running":true}
+12-23 08:43:30.074 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":38,"silent":false,"frames":48128,"silentFrames":97,"peak":0.1314622461795807,"underruns":0,"running":true}
+12-23 08:43:31.086 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":39,"silent":false,"frames":48128,"silentFrames":46,"peak":0.16368265450000763,"underruns":0,"running":true}
+12-23 08:43:32.081 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":40,"silent":false,"frames":48000,"silentFrames":111,"peak":0.33120620250701904,"underruns":0,"running":true}
+12-23 08:43:33.077 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":41,"silent":false,"frames":48000,"silentFrames":19,"peak":0.475172221660614,"underruns":0,"running":true}
+12-23 08:43:34.073 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":42,"silent":false,"frames":47360,"silentFrames":138,"peak":0.6466922760009766,"underruns":0,"running":true}
+12-23 08:43:35.085 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":43,"silent":false,"frames":48640,"silentFrames":2,"peak":0.8806384205818176,"underruns":0,"running":true}
+12-23 08:43:36.081 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":44,"silent":false,"frames":47616,"silentFrames":9,"peak":0.8012414574623108,"underruns":0,"running":true}
+12-23 08:43:37.077 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":45,"silent":false,"frames":48128,"silentFrames":7,"peak":0.5185858011245728,"underruns":0,"running":true}
+12-23 08:43:38.089 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":46,"silent":false,"frames":48256,"silentFrames":2,"peak":1.1274659633636475,"underruns":0,"running":true}
+12-23 08:43:39.084 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":47,"silent":false,"frames":48000,"silentFrames":0,"peak":1.1600109338760376,"underruns":0,"running":true}
+12-23 08:43:40.080 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":48,"silent":false,"frames":48000,"silentFrames":31,"peak":0.9734326601028442,"underruns":0,"running":true}
+12-23 08:43:41.076 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":49,"silent":false,"frames":48000,"silentFrames":114,"peak":0.2098335325717926,"underruns":0,"running":true}
+12-23 08:43:42.088 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":50,"silent":false,"frames":48000,"silentFrames":159,"peak":0.3224371373653412,"underruns":0,"running":true}
+12-23 08:43:43.084 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":51,"silent":false,"frames":48000,"silentFrames":171,"peak":0.1653388887643814,"underruns":0,"running":true}
+12-23 08:43:44.080 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":52,"silent":false,"frames":47616,"silentFrames":111,"peak":0.12523992359638214,"underruns":0,"running":true}
+12-23 08:43:45.075 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":53,"silent":false,"frames":48128,"silentFrames":42,"peak":0.17225033044815063,"underruns":0,"running":true}
+12-23 08:43:46.073 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":54,"silent":false,"frames":48128,"silentFrames":101,"peak":0.36886462569236755,"underruns":0,"running":true}
+12-23 08:43:47.083 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":55,"silent":false,"frames":48128,"silentFrames":23,"peak":0.4616093635559082,"underruns":0,"running":true}
+12-23 08:43:48.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":56,"silent":false,"frames":48000,"silentFrames":1032,"peak":0.75758296251297,"underruns":0,"running":true}
+12-23 08:43:49.079 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":57,"silent":false,"frames":48000,"silentFrames":4,"peak":0.8982263803482056,"underruns":0,"running":true}
+12-23 08:43:50.087 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":58,"silent":false,"frames":48000,"silentFrames":7,"peak":0.7368466258049011,"underruns":0,"running":true}
+12-23 08:43:51.083 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":59,"silent":false,"frames":48000,"silentFrames":3,"peak":0.562507152557373,"underruns":0,"running":true}
+12-23 08:43:52.078 16631 16655 I null3d  : [info] NULL3D_SOUND {"second":60,"silent":false,"frames":47616,"silentFrames":7,"peak":1.19140625,"underruns":0,"running":true}
+12-23 08:43:52.078 16631 16655 I null3d  : [info] NULL3D_SOUND_END

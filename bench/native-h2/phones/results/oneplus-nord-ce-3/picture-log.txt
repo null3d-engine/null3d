@@ -1,0 +1,125 @@
+12-23 09:44:55.565 21037 21037 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:55.614 21037 21037 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:55.699 21098 21098 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:55.891 21098 21098 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:56.381 21182 21182 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:56.525 21182 21182 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:57.545 15839 15914 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 09:44:58.118 21335 21335 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:58.256 21335 21335 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:58.265 21363 21363 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:58.528 21363 21363 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:58.943 21417 21417 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:44:58.948 21417 21417 I AndroidRuntime: Using default boot image
+12-23 09:44:58.948 21417 21417 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:44:59.080 21417 21417 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:44:59.080 21417 21417 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:44:59.081 21417 21417 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:44:59.081 21417 21417 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:44:59.081 21417 21417 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:44:59.082 21417 21417 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:44:59.102 21417 21417 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 09:44:59.109 21417 21417 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:44:59.161 21363 21450 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-23 09:44:59.223 21459 21459 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:59.333 21459 21459 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:59.530 21459 21459 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 09:44:59.554 21514 21514 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:59.705 21514 21514 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:44:59.828 21574 21574 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:44:59.857 21574 21574 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:00.060 21640 21640 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:00.141 21640 21640 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:02.874 21747 21747 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:45:02.882 21747 21747 I AndroidRuntime: Using default boot image
+12-23 09:45:02.882 21747 21747 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:45:03.004 21747 21747 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:45:03.004 21747 21747 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:45:03.004 21747 21747 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:45:03.005 21747 21747 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:45:03.005 21747 21747 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:45:03.005 21747 21747 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:45:03.017 21747 21747 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 09:45:03.018 21747 21747 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:45:03.021 21747 21747 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:03.021 21747 21747 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:45:03.022 21747 21747 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:45:03.134 21758 21758 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 09:45:03.138 21758 21758 I AndroidRuntime: Using default boot image
+12-23 09:45:03.138 21758 21758 I AndroidRuntime: Leaving lock profiling enabled
+12-23 09:45:03.162 21747 21747 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.product.name_for_attestation"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.product.brand_for_attestation"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.product.model_for_attestation"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.vendor.mtk.hbt_binfmt_misc_support"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.vendor.mtk.app32_boost_support"
+12-23 09:45:03.253 21758 21758 W libc    : Access denied finding property "ro.vendor.oplus.tango_binfmt_misc_support"
+12-23 09:45:03.269 21758 21758 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 09:45:03.271 21758 21758 W libc    : Access denied finding property "ro.vendor.mtk.hbt_dyn_type"
+12-23 09:45:03.272 21758 21758 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:03.274 21758 21758 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:45:03.274 21758 21758 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 09:45:03.290 21747 21765 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:45:03.291 21747 21765 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.291 21747 21765 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.292 21747 21765 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:45:03.292 21747 21766 W libc    : Access denied finding property "vendor.debug.stagefright.mediacodec.trace"
+12-23 09:45:03.292 21747 21765 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.292 21747 21765 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.294 21747 21766 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.294 21747 21766 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.296 21747 21766 W libc    : Access denied finding property "vendor.oplus.media.vpp.stutter"
+12-23 09:45:03.296 21747 21766 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.296 21747 21766 W libc    : Access denied finding property "vendor.debug.stagefright.BufferCount"
+12-23 09:45:03.319 21758 21758 W libc    : Access denied finding property "vendor.display.disable_rounded_corner"
+12-23 09:45:04.324 21747 21747 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:04.670 21844 21844 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:04.690 21844 21844 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:07.230 18548 18548 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:07.372 18548 18548 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:07.540 18548 18548 I Null3DCi: NULL3D_CI_CAPTURE hold=1 width=320 height=180
+12-23 09:45:07.540 18548 18548 I Null3DCi: NULL3D_CI_DEVICE: {"manufacturer":"OnePlus","model":"CPH2569","device":"OP5953L1","hardware":"qcom","release":"14","apiLevel":34}
+12-23 09:45:07.850 18548 21967 I Null3DCi: NULL3D_CI_RUN_START
+12-23 09:45:07.892 18548 21971 I null3d  : shader store: off, as the app asks
+12-23 09:45:13.585 18548 21971 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-23 09:45:13.589 18548 21971 I null3d  : [info] NULL3D_CI_GPU {"vendor":"qualcomm","architecture":"adreno-6xx","device":"Adreno (TM) 642L","description":"Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: af2a560751, I0a72a06d46, 1683039091\nDate: 05/02/23\nCompiler Version: EV031.35.01.12\nDriver Branch: \n 512.530.0"}
+12-23 09:45:13.589 18548 21971 I null3d  : [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:45:13.591 18548 21967 I Null3DCi: NULL3D_CI_FRAME_OK ms=5741
+12-23 09:45:13.821 18548 21967 I Null3DCi: NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"c98cc7379c412ae61a76ab60f1203db0836338ec3944693c2e368e468c7cc75c","pngSha256":"035e7310247115c2781ec7877242eaaf791a66d6c834a3839e1f7e14f4a52bf2","colors":4441}
+12-23 09:45:13.832 18548 21967 I null3d  : close: the script heard of its end after 1 ms, and its save had ended after 11 ms
+12-23 09:45:13.832 18548 21967 I null3d  : close: 11 ms for the script to save, work 6 ms, at 11 ms
+12-23 09:45:13.832 18548 21971 I null3d  : close: 0 ms for the script that runs, work 0 ms, at 11 ms
+12-23 09:45:13.855 18548 21971 I null3d  : close: 22 ms for the worker scripts, work 36 ms, at 33 ms
+12-23 09:45:13.855 18548 21971 I null3d  : close: 0 ms for the GPU to give the window back, work 0 ms, at 33 ms
+12-23 09:45:13.855 18548 21971 I null3d  : close: 0 ms for the GPU device, work 0 ms, at 33 ms
+12-23 09:45:13.855 18548 21971 I null3d  : close: 0 ms for the job threads of the engine, work 0 ms, at 33 ms
+12-23 09:45:13.855 18548 21971 I null3d  : close: 0 ms for the memory of the engine, work 0 ms, at 34 ms
+12-23 09:45:13.885 18548 21967 I null3d  : close: 29 ms for the script context and its GPU objects, work 29 ms, at 63 ms
+12-23 09:45:13.885 18548 21967 I null3d  : close: 0 ms for the sound, work 0 ms, at 63 ms
+12-23 09:45:13.885 18548 21967 I null3d  : close: 0 ms for the threads of the platform, work 0 ms, at 64 ms
+12-23 09:45:13.885 18548 21967 I null3d  : close: ended after 64 ms, work 74 ms
+12-23 09:45:17.001 20133 20133 W libc    : Access denied finding property "persist.vendor.sys.activitylog"
+12-23 09:45:17.118 20133 20133 W libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 09:45:17.241 20133 20133 I Null3DCi: NULL3D_CI_CAPTURE hold=1 width=320 height=180 invalid_call=invalid-gpu-call
+12-23 09:45:17.241 20133 20133 I Null3DCi: NULL3D_CI_DEVICE: {"manufacturer":"OnePlus","model":"CPH2569","device":"OP5953L1","hardware":"qcom","release":"14","apiLevel":34}
+12-23 09:45:17.569 20133 22090 I Null3DCi: NULL3D_CI_RUN_START
+12-23 09:45:17.613 20133 22094 I null3d  : shader store: off, as the app asks
+12-23 09:45:23.293 20133 22094 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-23 09:45:23.349 20133 22094 I null3d  : [info] NULL3D_CI_GPU {"vendor":"qualcomm","architecture":"adreno-6xx","device":"Adreno (TM) 642L","description":"Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: af2a560751, I0a72a06d46, 1683039091\nDate: 05/02/23\nCompiler Version: EV031.35.01.12\nDriver Branch: \n 512.530.0"}
+12-23 09:45:23.349 20133 22094 I null3d  : [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","subgroup-size-control","subgroups","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":32768,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":30,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 09:45:23.351 20133 22090 I Null3DCi: NULL3D_CI_FRAME_OK ms=5782
+12-23 09:45:23.575 20133 22090 I Null3DCi: NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"c98cc7379c412ae61a76ab60f1203db0836338ec3944693c2e368e468c7cc75c","pngSha256":"035e7310247115c2781ec7877242eaaf791a66d6c834a3839e1f7e14f4a52bf2","colors":4441}
+12-23 09:45:23.581 20133 22094 I null3d  : [info] NULL3D_CI_CONTROL {"control":"invalid-gpu-call","validationErrors":1,"detected":true,"errorName":"GPUValidationError","error":"Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"}
+12-23 09:45:23.581 20133 22090 I Null3DCi: NULL3D_CI_CONTROL_OK control=invalid-gpu-call
+12-23 09:45:23.592 20133 22090 I null3d  : close: the script heard of its end after 0 ms, and its save had ended after 10 ms
+12-23 09:45:23.593 20133 22090 I null3d  : close: 11 ms for the script to save, work 8 ms, at 11 ms
+12-23 09:45:23.594 20133 22094 I null3d  : close: 0 ms for the script that runs, work 0 ms, at 12 ms
+12-23 09:45:23.627 20133 22094 I null3d  : close: 32 ms for the worker scripts, work 41 ms, at 45 ms
+12-23 09:45:23.627 20133 22094 I null3d  : close: 0 ms for the GPU to give the window back, work 0 ms, at 45 ms
+12-23 09:45:23.627 20133 22094 I null3d  : close: 0 ms for the GPU device, work 0 ms, at 45 ms
+12-23 09:45:23.627 20133 22094 I null3d  : close: 0 ms for the job threads of the engine, work 0 ms, at 45 ms
+12-23 09:45:23.628 20133 22094 I null3d  : close: 0 ms for the memory of the engine, work 0 ms, at 46 ms
+12-23 09:45:23.655 20133 22090 I null3d  : close: 27 ms for the script context and its GPU objects, work 30 ms, at 73 ms
+12-23 09:45:23.655 20133 22090 I null3d  : close: 0 ms for the sound, work 0 ms, at 73 ms
+12-23 09:45:23.655 20133 22090 I null3d  : close: 0 ms for the threads of the platform, work 0 ms, at 73 ms
+12-23 09:45:23.655 20133 22090 I null3d  : close: ended after 73 ms, work 83 ms
