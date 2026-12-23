@@ -941,7 +941,8 @@ function runShaderBuild(root: string, extra: readonly string[] = [], cache?: Com
 
 /**
  * Stops the build when the soft edges of the sun's shadow do not fit a shader that it wrote
- * (`sun-join-check.ts`). It runs apart, because it loads every module that the build wrote.
+ * (`sun-join-check.ts`). It runs apart, because what it
+ * reads of the modules stays in memory until its process ends.
  */
 function checkSunJoin(root: string): void {
 	const check = join(import.meta.dirname, 'sun-join-check.ts');

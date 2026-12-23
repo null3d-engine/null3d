@@ -2211,6 +2211,36 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		switches: ['shadowTiles=12', 'shadowTileSize=1024', 'pointLightShadows'],
 	},
+	// Sun shadows whose edges soften with the distance to the caster. The first scene holds posts,
+	// slabs and leaves at rising heights, whose edges must widen and stay free of specks. The second
+	// draws one shadow across every kind of material, whose shaders each join the soft edges in turn,
+	// so a kind that misses them breaks the shadow at its seam. The third is terrain under a low sun,
+	// where neither stripes nor sunlit triangles may show in the shade.
+	{
+		name: 'soft-shadows',
+		sketch: 'tests/pages/sketches/soft-shadows-sketch.ts?angle=0.02',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'soft-shadow-materials',
+		sketch: 'tests/pages/sketches/soft-shadow-materials-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'low-sun',
+		sketch: 'tests/pages/sketches/low-sun-sketch.ts?sun=8&angle=0.0093',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The skinned characters' own shadows, with soft edges.
+	{
+		name: 'skinning-soft-shadows',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?shadows&soft',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+	},
 	// Skinning: three characters skinned to chains of joints, each in another pose of one clip. The
 	// parity test compares the image with three.js's SkinnedMesh. Every tier skins them in the
 	// vertex shader of each pass. ?shadows stands them on a ground under a sun whose shadows must

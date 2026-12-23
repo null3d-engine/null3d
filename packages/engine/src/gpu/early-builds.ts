@@ -26,9 +26,26 @@ export const PIPELINE_LIST_LIMIT = 512;
  */
 const SOFT_SUN = 0xff;
 
+/**
+ * The place in `list` after its last whole create command. A list that a thread wrote ends there, or
+ * one word later when its sun drew soft edges.
+ */
+export function commandsEnd(list: ArrayLike<number>): number {
+	let end = 0;
+	while (end < list.length) {
+		const op = list[end] as number;
+		if (op !== OP_CREATE_RENDER_PIPELINE && op !== OP_CREATE_COMPUTE_PIPELINE) break;
+		const next = end + 1 + operandsAfterId(op);
+		if (next > list.length) break;
+		end = next;
+	}
+	return end;
+}
+
 /** True when `list` comes from a start whose sun drew soft edges. */
-export function listsSoftSun(list: Uint32Array): boolean {
-	return list[list.length - 1] === SOFT_SUN;
+export function listsSoftSun(list: ArrayLike<number>): boolean {
+	const end = commandsEnd(list);
+	return end > 0 && end === list.length - 1 && list[end] === SOFT_SUN;
 }
 
 /** The pipelines that a device built up to and including the first frame that it drew. */

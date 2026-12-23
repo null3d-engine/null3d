@@ -1045,7 +1045,8 @@ fn sun_soft_light(receiver: SunSoftReceiver) -> f32 {
         let far_hero = sun_soft_hero(receiver, 0.0);
         return select(far_hero, 1.0, far_hero < 0.0);
     }
-    let found = sun_soft_edge(place.cascade, place.clip, receiver);
+    let clip = sun_soft_clip(place.cascade, receiver);
+    let found = sun_soft_edge(place.cascade, clip, receiver);
     let edge = found.radius;
     if edge == SUN_SOFT_UMBRA {
         return place.fade;
@@ -1063,17 +1064,18 @@ fn sun_soft_light(receiver: SunSoftReceiver) -> f32 {
     }
     var lit = 1.0;
     if edge > 0.0 {
-        lit = mix(1.0, sun_soft_blend(place, receiver, edge), found.sure);
+        lit = mix(1.0, sun_soft_blend(place, clip, receiver, edge), found.sure);
     }
     lit = mix(lit, 1.0, place.fade);
     return select(lit, mix(lit, hero, hero_share), hero >= 0.0);
 }
 
-/// The share of the light at a receiver whose soft edge has a radius of `edge` meters: from its own
-/// cascade while the taps fill the edge there, and from a coarser one past that. The two blend
+/// The share of the light at a receiver whose soft edge has a radius of `edge` meters, and which
+/// lies at `own_clip` in its own cascade: from that cascade while the taps fill the edge there, and from a coarser one past that. The two blend
 /// over the widths just before the change, and over the band between two cascades.
 fn sun_soft_blend(
     place: SunSoftPlace,
+    own_clip: vec4f,
     receiver: SunSoftReceiver,
     edge: f32,
 ) -> f32 {
@@ -1085,12 +1087,12 @@ fn sun_soft_blend(
             cascade = k;
         }
     }
-    var clip = place.clip;
+    var clip = own_clip;
     if cascade != place.cascade {
         clip = sun_soft_clip(cascade, receiver);
         if !sun_holds(clip) {
             cascade = place.cascade;
-            clip = place.clip;
+            clip = own_clip;
         }
     }
     let lit = sun_soft_disc(cascade, clip, receiver, edge);
@@ -1110,13 +1112,12 @@ fn sun_soft_blend(
     return mix(lit, sun_soft_disc(next, at, receiver, edge), share);
 }
 
-/// Where a receiver reads the cascades.
+/// Where a receiver reads the cascades. Its place in the cascade's clip space stays out of the struct:
+/// some Adreno drivers keep a struct's floats at half precision, which rounds the place by a texel.
 struct SunSoftPlace {
     /// The nearest cascade that holds the receiver, or `MAX_CASCADES` where none does, which leaves
     /// it in full light.
     cascade: u32,
-    /// The receiver's place in that cascade's clip space (`sun_clip`).
-    clip: vec4f,
     /// The share of the next cascade's shadow in the receiver's, from 0 to 1: above 0 in the band
     /// where one cascade blends into the next.
     band: f32,
@@ -1131,7 +1132,7 @@ fn sun_soft_place(receiver: SunSoftReceiver) -> SunSoftPlace {
     let along = dot(seen, shadows.cascades.forward.xyz);
     let end = shadows.cascades.ends[max(count, 1u) - 1u];
     if count == 0u || along >= end {
-        return SunSoftPlace(MAX_CASCADES, vec4f(0.0), 0.0, 1.0);
+        return SunSoftPlace(MAX_CASCADES, 0.0, 1.0);
     }
     // Behind a perspective camera, a receiver's cascade comes from its distance from the camera,
     // which turning the camera leaves alone, so its shadow stays the same as the view turns. Behind
@@ -1155,13 +1156,10 @@ fn sun_soft_place(receiver: SunSoftReceiver) -> SunSoftPlace {
     // A box that kept its place while the camera turned can miss the point; the next cascade's
     // box is larger.
     var cascade = MAX_CASCADES;
-    var clip = vec4f(0.0);
     for (var k = 0u; k < count; k++) {
         if cascade == MAX_CASCADES && k >= first {
-            let at = sun_soft_clip(k, receiver);
-            if sun_holds(at) {
+            if sun_holds(sun_soft_clip(k, receiver)) {
                 cascade = k;
-                clip = at;
             }
         }
     }
@@ -1172,7 +1170,7 @@ fn sun_soft_place(receiver: SunSoftReceiver) -> SunSoftPlace {
         let band = shadows.cascades.bands[cascade];
         weight = saturate((distance - band) / max(shadows.cascades.ends[cascade] - band, 1e-6));
     }
-    return SunSoftPlace(cascade, clip, weight, smoothstep(end * (1.0 - FADE_SHARE), end, along));
+    return SunSoftPlace(cascade, weight, smoothstep(end * (1.0 - FADE_SHARE), end, along));
 }
 
 /// How much of the main directional light reaches a point through the light's hero tile, or -1
