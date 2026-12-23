@@ -31,6 +31,7 @@ const SUN: SunShadow = SunShadow {
     cascades: 3,
     map_size: 1024,
     bias: 0.5,
+    angular_size: 0.0,
     normal_bias: 1.0,
     intensity: 1.0,
     distance: 60.0,
@@ -558,6 +559,39 @@ fn masked_casters_cut_their_holes_and_custom_ones_cast_their_whole_shape() {
         (key.template, key.permutation, group),
         (template::SHADOW_DEPTH, offset, 0)
     );
+}
+
+/// A material that casts both its faces draws them into the shadow maps moved away from the light,
+/// whichever faces the camera sees, and its view keeps its own faces and bias.
+#[test]
+fn a_material_that_casts_both_faces_moves_them_away_from_the_light() {
+    let mut world = World::new();
+    let table = world.renderer.settings_mut().materials_mut();
+    let both = feature::CASTS_BOTH_FACES;
+    let mut make = |features| table.create(Shading::Lit, features, [1.0; 4]).unwrap() + 1;
+    let (plain, one, two, lines) = (
+        make(0),
+        make(both),
+        make(both | feature::DOUBLE_SIDED),
+        make(both | feature::WIREFRAME),
+    );
+    let view = |state| DrawKey {
+        template: template::INSTANCED_LIT,
+        permutation: 0,
+        vertex_format: 0,
+        state,
+        bias: DepthBias::NONE,
+    };
+    let settings = world.renderer.settings();
+    let caster = |state, material| settings.caster_of(view(state), material).0;
+    assert_eq!(caster(0, plain).bias, DepthBias::NONE);
+    let cast = caster(0, one);
+    assert_eq!((cast.state, cast.permutation), (state_flags::CULL_NONE, 0));
+    // Depth is reversed, so a negative bias moves a face away from the light.
+    assert!(cast.bias.constant < 0 && f32::from_bits(cast.bias.slope_bits) < 0.0);
+    assert_eq!(caster(state_flags::CULL_NONE, two), cast);
+    // WebGPU takes no depth bias in a pipeline that draws lines.
+    assert_eq!(caster(0, lines).bias, DepthBias::NONE);
 }
 
 /// A masked material with a base color map casts with the cutout template that reads the map's

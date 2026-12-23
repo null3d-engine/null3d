@@ -43,7 +43,9 @@ flat keys. Its horizon holds streaks of cirrus a pixel or two tall. The layers a
 own heights and change shape, so the history cannot reproject them exactly.
 
 These are the layered clouds' figures; the flat keys measure 0.515 and 0.328 against their
-two-level bound.
+two-level bound. The table and the edge figures below it predate the single blend of
+[D-506](D-506-cloud-light-over-the-sky.md). With it, the settled difference is 1.57 levels on WebGPU
+and 1.53 on WebGL2.
 
 | Measure | WebGPU | WebGL2 | Limit |
 | --- | --- | --- | --- |
@@ -61,9 +63,8 @@ settled difference above the flat keys'. The edge detail itself tracks the refer
 against 7.167 levels on WebGPU, and 7.305 against 7.101 on WebGL2, within 3%. The picture's fine
 detail at soft edges correlates -0.074 two pixels down and 0.772 across on WebGPU, against the
 reference's -0.052 and 0.760. On WebGL2 it is -0.068 and 0.755, against -0.056 and 0.792. The
-grain, the picture less the reference, correlates 0.023 down and 0.119 across on WebGPU, and 0.032
-and 0.161 on WebGL2, so its residual runs along the horizon, along the march's steps, by less
-than the 0.15 the layered kind allows.
+grain, the picture less the reference, runs along the horizon. Its sideways figure is 0.38 on WebGPU
+and 0.40 on WebGL2, over the 0.15 that the layered kind allows ([gaps](../gaps.md)).
 
 The clouds' cost, in ms per frame, on WebGPU's High at 1280 x 720. It is a state's GPU time less the
 clear sky's.
@@ -134,14 +135,19 @@ few frames while the clouds evolve as a turn keeps, since a long average trails 
 Against the reference's several times finer march the layered sky differs by up to three levels,
 which its edge detail matches, where the flat keys keep their two. The small residual that remains
 runs along the horizon, along the march's step boundaries, because the deterministic march's error
-is axial; the grain test allows the layered kind that direction, up to a measured bound, where the
-flat keys' dithered error stays directionless.
+is axial, where the flat keys' dithered error stays directionless. It is larger than the grain test
+allows, and it draws thin streaks at the edges of far clouds ([gaps](../gaps.md)).
+
+One set of distances that every ray shares was tried and removed: a layer thinner than the gap
+between two distances vanishes for a whole ring of rays, which draws rings overhead and contour
+lines on nearer clouds. `tests/image/cloud-thin-layer.spec.ts` holds a thin sheet overhead whole.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
 1-minute load under 8, as the benchmarks guide asks. The sea view from three kilometers up has no
 band of open sky, so the grain test compares its whole frame after a drift: it differs from the
-settled view by 0.401 levels on WebGPU and 0.369 on WebGL2.
+settled view by 2.04 levels on WebGPU and 1.99 on WebGL2, against a limit of 2. The deck itself
+differs by under 0.6 levels, and the rest lies in the cirrus sheet near the horizon.
 
 ## Look
 
@@ -151,7 +157,7 @@ last with a new tower, the tower's surface breaks into lobes that pulse over a f
 old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
 and the air hazes each cloud toward the sky's own color. The edge's style follows `definition`:
 the soft end sprays as its detail moves, and the crisp end holds a firm, solid edge. Neither end
-dithers, and neither shows its march's steps.
+dithers, and the layered march shows its steps only as streaks at the edges of far clouds.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
