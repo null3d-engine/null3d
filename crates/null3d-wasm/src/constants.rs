@@ -397,9 +397,13 @@ pub mod background_value {
     pub const CLOUD_WIND_OFFSET: u32 = 44;
     /// The layers, [`cloud_layer_value::COUNT`] values each, in order.
     pub const CLOUD_LAYERS: u32 = 45;
-    /// The values in the block.
-    pub const COUNT: u32 =
+    /// How the clouds shade the scene: the share of their shade that it draws, 0 for no shadows, how
+    /// far from the camera the shadows reach, the height in metres of the clouds that the sky draws
+    /// without one, and the time in seconds of the layers that cast shadows in the sky's place.
+    pub const SHADE: u32 =
         CLOUD_LAYERS + super::cloud_layer_value::COUNT * super::cloud_layer_value::MOST;
+    /// The values in the block.
+    pub const COUNT: u32 = SHADE + 4;
 }
 
 /// The places of one cloud layer's values among the background's layered cloud values, from the
@@ -1601,6 +1605,7 @@ pub fn typescript() -> String {
                 ("CLOUD_DEFINITION", background_value::CLOUD_DEFINITION),
                 ("CLOUD_WIND_OFFSET", background_value::CLOUD_WIND_OFFSET),
                 ("CLOUD_LAYERS", background_value::CLOUD_LAYERS),
+                ("SHADE", background_value::SHADE),
                 ("COUNT", background_value::COUNT),
             ],
         ),

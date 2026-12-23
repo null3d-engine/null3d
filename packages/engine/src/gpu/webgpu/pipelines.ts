@@ -130,6 +130,7 @@ import {
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
+	TEMPLATE_CLOUD_SHADOW_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
 	TEMPLATE_DEBUG_LINES,
@@ -249,7 +250,7 @@ import type { CustomShader } from '../../shared/images';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
-import type { SunJoin } from '../sun-join';
+import { cloudsOnly, type SunJoin } from '../sun-join';
 import {
 	listedWord,
 	MissingVariantError,
@@ -1854,6 +1855,13 @@ export class Pipelines {
 			layouts: [LAYOUT_ATMOSPHERE],
 			vertexBuffers: [],
 		});
+		this.defineTemplate(TEMPLATE_CLOUD_SHADOW_LAYERS, {
+			label: 'cloud shadow layers',
+			shader: shaders.sky_volume_layers,
+			pipeline: 'shadow',
+			layouts: [LAYOUT_BACKGROUND_LAYER, LAYOUT_CLOUDS_ATMOSPHERE],
+			vertexBuffers: [],
+		});
 		this.defineTemplate(TEMPLATE_BACKGROUND_ATMOSPHERE, {
 			label: 'background atmosphere',
 			shader: shaders.sky_physical,
@@ -2330,15 +2338,16 @@ export class Pipelines {
 		// build, which returns the surface's alpha; every other pair draws the empty fragment.
 		const cutoutPrepass =
 			ownPrepass && t.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
-		const build =
-			ownPrepass && !cutoutPrepass ? (permutation & ~PERMUTATION_PREPASS) >>> 0 : permutation;
+		const clouds = cloudsOnly(permutation, stateFlags);
+		const shaded = this.sunJoin?.buildOf(permutation, clouds) ?? permutation;
+		const build = ownPrepass && !cutoutPrepass ? (shaded & ~PERMUTATION_PREPASS) >>> 0 : shaded;
 		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
 		if (!picked)
 			throw new MissingVariantError(
 				listedWord(build),
 				`render template ${template}: ${missingVariant(build)}`,
 			);
-		const shader = this.sunJoin?.wgsl(picked) ?? picked;
+		const shader = this.sunJoin?.wgsl(picked, clouds) ?? picked;
 		const module = this.module(t.label, shader);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair

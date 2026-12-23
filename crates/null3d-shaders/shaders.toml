@@ -1254,6 +1254,7 @@ by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 pipelines.accumulate = { vertex = "vs_accumulate", fragment = "fs_accumulate" }
 pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
+pipelines.shadow = { vertex = "vs_accumulate", fragment = "fs_shadow" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 

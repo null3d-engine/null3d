@@ -320,6 +320,32 @@ impl DrawKey {
         }
     }
 
+    /// The key of the pipeline that draws the pair's object in the frame's shadows. `receives` says
+    /// whether the objects' shadows fall on it, and `clouds` whether the sky's clouds cast shadows,
+    /// which fall on everything that the lights shade. A pair that the lights leave alone keeps its
+    /// key.
+    pub const fn shadowed(self, receives: bool, clouds: bool) -> DrawKey {
+        if !(receives || clouds) || !crate::debug_view::shades_with_lights(self.template) {
+            return self;
+        }
+        let state = if receives {
+            self.state
+        } else {
+            self.state | state_flags::CLOUD_SHADOWS_ONLY
+        };
+        DrawKey {
+            permutation: self.permutation | permutation::RECEIVE_SHADOWS,
+            state,
+            ..self
+        }
+    }
+
+    /// True for a pair that the objects' shadows fall on.
+    pub const fn receives_objects(self) -> bool {
+        self.permutation & permutation::RECEIVE_SHADOWS != 0
+            && self.state & state_flags::CLOUD_SHADOWS_ONLY == 0
+    }
+
     /// The permutation bits that the moment layer's builds carry for a pair of `template`, or 0
     /// for a template that has none. A pair whose key holds any other bit keeps the transparent
     /// pass's sort: the moment layer has no build for it, and a shader build cannot be asked for
@@ -1195,6 +1221,37 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn cloud_shadows_reach_every_lit_pair_and_leave_unlit_pairs_alone() {
+        let key = |template| DrawKey {
+            template,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::CULL_NONE,
+            bias: DepthBias::NONE,
+        };
+        for template in [
+            template::INSTANCED_LIT,
+            template::INSTANCED_STANDARD_MAPS,
+            template::CUSTOM_FIRST,
+        ] {
+            let lit = key(template);
+            assert_eq!(
+                lit.shadowed(false, false),
+                lit,
+                "without shadows, no key changes"
+            );
+            assert!(lit.shadowed(true, false).receives_objects());
+            assert_eq!(lit.shadowed(true, true), lit.shadowed(true, false));
+            let clouded = lit.shadowed(false, true);
+            assert!(!clouded.receives_objects());
+            assert_eq!(clouded.permutation, permutation::RECEIVE_SHADOWS);
+            assert_eq!(clouded.state, lit.state | state_flags::CLOUD_SHADOWS_ONLY);
+        }
+        let unlit = key(template::INSTANCED_UNLIT);
+        assert_eq!(unlit.shadowed(true, true), unlit);
     }
 
     #[test]

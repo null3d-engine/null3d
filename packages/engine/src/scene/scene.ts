@@ -43,7 +43,9 @@ import type { AreaLightTables } from './area-light-tables';
 import {
 	type BackgroundOptions,
 	type BackgroundSource,
+	type CloudLayers,
 	Cubemap,
+	checkNumber as checkInRange,
 	isAtmosphereBackground,
 	isSkyBackground,
 	SceneBackground,
@@ -767,6 +769,40 @@ export interface DirectionalShadowOptions {
 	 * keeps every edge at the fixed width of `shadowFilter`. The default is 0, which costs nothing.
 	 */
 	angularSize?: number;
+}
+
+/**
+ * Options for `scene.setCloudShadows`.
+ *
+ * @category api/environment
+ */
+export interface CloudShadowOptions {
+	/**
+	 * How much of the clouds' shade the scene draws, from 0 for none to 1, the default, for the shade
+	 * of real clouds: a thin one takes a small part of the sun's light, and a thick one leaves about
+	 * a quarter. The light of the sky and of other lights stays.
+	 */
+	intensity?: number;
+	/**
+	 * How far from the camera the shadows reach, in the scene's units, from 1 to 1,000,000. They
+	 * fade out before it. The default is 4,000. A shorter distance gives the shadows finer edges.
+	 */
+	distance?: number;
+	/**
+	 * The height of the clouds above the ground, in meters, from 1 to 50,000, for a sky that draws
+	 * them from `cloudCoverage`, which has no height for them. The default is 1,500. The layers of
+	 * the sky's `clouds` block have heights of their own, and leave it out.
+	 */
+	height?: number;
+	/**
+	 * Layers of clouds that cast the shadows in the place of the sky's, for a scene that draws clouds
+	 * of its own or whose background is not the physical sky. Nothing draws these layers, so give
+	 * them the heights, the pattern size and the drift of the clouds that the scene shows. The
+	 * default is none: the shadows come from the physical sky's clouds.
+	 */
+	clouds?: CloudLayers;
+	/** The time in seconds that moves the layers of `clouds`, such as the sketch's `time`. The default is 0. */
+	time?: number;
 }
 
 /**
@@ -3996,6 +4032,8 @@ export class Scene implements ViewHolder {
 	readonly checks: SceneChecks = SCENE_CHECKS;
 	/** @internal Asks for the code of the soft edges of the sun's shadow. */
 	needSoftSun: () => void = () => {};
+	/** @internal Asks for the code that reads the shadows of the sky's clouds. */
+	needCloudShadows: () => void = () => {};
 	private viewsGeneration = -1;
 	private currentViews: SceneViews | undefined;
 	private activeCamera: Camera | undefined;
@@ -6213,6 +6251,37 @@ export class Scene implements ViewHolder {
 		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
+	}
+
+	/**
+	 * Lets the clouds of the physical sky shade the scene, or stops them for `null`. Each shadow has
+	 * the shape of its cloud, drifts with it, and falls along the rays of the main directional light,
+	 * so point the light as the sky's sun. The clouds shade everything that light reaches, also a mesh
+	 * whose `receiveShadows` is off and a scene whose light casts no shadows. They leave unlit
+	 * materials, the other lights and the light of the sky as they are, and a place above a cloud
+	 * stays in the sun. The shadows fade out toward `distance`, and while the sun sinks from 12 to 5
+	 * degrees above the horizon.
+	 *
+	 * The clouds of the five flat keys, such as `cloudCoverage`, stand at `height`. The sky draws
+	 * them round the camera, and their shadows stay on the ground, so the two match near the scene's
+	 * origin alone. A scene that already dims its light for the clouds by hand should stop, or set a
+	 * lower `intensity`, or its ground darkens twice.
+	 *
+	 * A call may come every frame. Options that it leaves out take their defaults. Throws E1203 for a
+	 * number that is not finite, E1108 for a number out of its range and E1213 for `clouds` of a wrong
+	 * form.
+	 */
+	setCloudShadows(options: CloudShadowOptions | null): void {
+		const { intensity = 1, distance = 4000, height = 1500, time = 0 } = options ?? { intensity: 0 };
+		if (DEV) {
+			checkInRange('intensity', intensity, 0, 1, 'setCloudShadows');
+			checkInRange('distance', distance, 1, 1e6, 'setCloudShadows');
+			checkInRange('height', height, 1, 5e4, 'setCloudShadows');
+			checkInRange('time', time, -Infinity, Infinity, 'setCloudShadows');
+		}
+		if (intensity > 0) this.needCloudShadows();
+		this.sceneBackground ??= new SceneBackground(this.core, this.makers?.materials.shaders);
+		this.sceneBackground.shade(intensity, distance, height, options?.clouds, time);
 	}
 
 	/**

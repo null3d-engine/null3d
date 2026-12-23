@@ -2234,6 +2234,25 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 	},
+	// The shadows of the sky's clouds: of a layer that the sky marches, of one that it draws as a
+	// plane, of the five flat keys' clouds, and of layers that a scene names under a plain color.
+	...(
+		[
+			['layers', 32],
+			['layers', 0],
+			['flat', 0],
+			['own', 0],
+		] as const
+	).map(
+		([mode, steps]): ImageTest => ({
+			name: mode === 'layers' && steps === 0 ? 'cloud-shadows-planes' : `cloud-shadows-${mode}`,
+			sketch: `tests/pages/sketches/cloud-shadows-sketch.ts?mode=${mode}`,
+			hold: 0,
+			switches: [`cloudSteps=${steps}`],
+			size: [640, 360],
+			timeoutSeconds: 180,
+		}),
+	),
 	// The skinned characters' own shadows, with soft edges.
 	{
 		name: 'skinning-soft-shadows',

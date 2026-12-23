@@ -169,6 +169,7 @@ use crate::bounce::BounceIds;
 use crate::cells::CellCulling;
 use crate::cloud_history::CloudHistoryIds;
 use crate::cloud_noise;
+use crate::cloud_shadow::{CloudShadowIds, CloudShadowPass};
 use crate::compute::ComputePassIds;
 use crate::data_texture::DataTexture;
 use crate::debug_lines::LinesPass;
@@ -464,8 +465,10 @@ mod ids {
     pub const SUBSURFACE: u32 = TONE_RECORDS + 1;
     /// The uniform buffer of the physical sky's values.
     pub const PHYSICAL_SKY: u32 = SUBSURFACE + 1;
+    /// The uniform buffers of the map of the clouds' shadows: its own, then its sky's values.
+    pub const CLOUD_SHADOW: u32 = PHYSICAL_SKY + 1;
     /// The uniform buffer of the full-screen passes' blocks.
-    pub const FULLSCREEN: u32 = PHYSICAL_SKY + 1;
+    pub const FULLSCREEN: u32 = CLOUD_SHADOW + 2;
     /// The uniform buffer of screen-space reflections' steps.
     pub const SSR: u32 = FULLSCREEN + 1;
     /// The uniform buffer of screen-space bounce light's steps.
@@ -556,9 +559,13 @@ mod ids {
     pub const MOMENT_SEARCH: u32 = MOMENT_AREA + 1;
     /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
     pub const CLOUD_NOISE: u32 = MOMENT_SEARCH + 1;
+    /// The view of the layer that holds the map of the clouds' shadows.
+    pub const CLOUD_SHADOW_VIEW: u32 = CLOUD_NOISE + 1;
+    /// The texels that the map binds in the place of the noise field and of the sky's tables.
+    pub const CLOUD_SHADOW_FIELD: u32 = CLOUD_SHADOW_VIEW + 1;
     /// The texel that a full-screen pass without an input image reads, and the one that it binds
     /// in place of the scene's depth when it reads none.
-    pub const BLANK_PASS_COLOR: u32 = CLOUD_NOISE + 1;
+    pub const BLANK_PASS_COLOR: u32 = CLOUD_SHADOW_FIELD + 2;
     pub const BLANK_PASS_DEPTH: u32 = BLANK_PASS_COLOR + 1;
     /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
     /// culling pass copies into the instances of buckets that such objects share.
@@ -667,8 +674,10 @@ mod ids {
     pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
     /// The sampler of the texel that particle systems without a wind field bind.
     pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
+    /// The sampler of the texels that the map of the clouds' shadows binds in others' places.
+    pub const CLOUD_SHADOW_SAMPLER: u32 = PARTICLE_WIND_SAMPLER + 1;
     /// The samplers of materials' maps.
-    pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
+    pub const SAMPLERS: u32 = CLOUD_SHADOW_SAMPLER + 1;
 
     pub const CULL: u32 = 1;
     /// The light clustering pass's pipelines, in the order it dispatches them.
@@ -766,8 +775,10 @@ mod ids {
     pub const PARTICLE_DEPTH_COPY_GROUP: u32 = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32;
     /// The physical sky's bind groups, after the particles'.
     pub const SKY_GROUPS: u32 = PARTICLE_DEPTH_COPY_GROUP + 1;
+    /// The bind group of the map of the clouds' shadows.
+    pub const CLOUD_SHADOW_GROUP: u32 = SKY_GROUPS + crate::physical_sky::GROUPS;
     /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-    pub const FULLSCREEN_GROUPS: u32 = SKY_GROUPS + crate::physical_sky::GROUPS;
+    pub const FULLSCREEN_GROUPS: u32 = CLOUD_SHADOW_GROUP + 3;
     /// The bind group of each step of screen-space reflections, after the full-screen passes'.
     pub const SSR_GROUPS: u32 = FULLSCREEN_GROUPS + MAX_VIEWS as u32;
     /// The bind group of each step of screen-space bounce light, after screen-space reflections'.
@@ -1097,6 +1108,7 @@ pub struct GpuDrivenRenderer {
     particles: ParticlePass,
     /// The physical sky's tables.
     physical_sky: PhysicalSkyPass,
+    cloud_shadow: CloudShadowPass,
     /// True once the volumetric cloud tier's noise field is on the GPU.
     cloud_noise_made: bool,
     /// The point and spot lights of each camera view.
@@ -1433,6 +1445,16 @@ impl GpuDrivenRenderer {
                 groups: ids::SKY_GROUPS,
                 noise: ids::CLOUD_NOISE,
                 noise_sampler: ids::CLOUD_SAMPLER,
+            }),
+            cloud_shadow: CloudShadowPass::new(CloudShadowIds {
+                buffers: ids::CLOUD_SHADOW,
+                view: ids::CLOUD_SHADOW_VIEW,
+                blanks: ids::CLOUD_SHADOW_FIELD,
+                blank_sampler: ids::CLOUD_SHADOW_SAMPLER,
+                noise: [ids::CLOUD_NOISE, ids::CLOUD_SAMPLER],
+                groups: ids::CLOUD_SHADOW_GROUP,
+                settings: ids::SHADOWS,
+                offset: sizes::SHADOW_CLOUDS_OFFSET,
             }),
             cloud_noise_made: false,
             lights: LightGrids::new(config.light_limits, true),
@@ -1901,7 +1923,9 @@ impl GpuDrivenRenderer {
             .settings
             .update_area_shading(&mut self.pipelines, input.pipelines_built);
         let particles_changed = self.settings.particles_mut().take_changed();
+        let clouds_switched = self.settings.take_cloud_shadows_switched();
         let upload_everything = particles_changed
+            || clouds_switched
             || std::mem::take(&mut self.pieces_switched)
             || input.structure_changed
             || !self.layout.built
@@ -2304,6 +2328,8 @@ impl GpuDrivenRenderer {
         );
         self.physical_sky
             .request_pipeline(&mut self.pipelines, self.settings.physical_sky().is_some());
+        self.cloud_shadow
+            .request_pipeline(&mut self.pipelines, self.settings.cloud_shadows().is_some());
         created_pipelines |= self.skinning.create_pipeline(list, input.frame)?;
         // Occlusion culling's shaders load on first use: its pipelines wait for the scene's first
         // marked occluder.
@@ -2667,6 +2693,14 @@ impl GpuDrivenRenderer {
         let probe_layers = self.settings.probes().probe_layers();
         self.settings
             .record_light_images(list, array, probe_layers)?;
+        self.cloud_shadow.record(
+            list,
+            arena,
+            &self.settings,
+            &self.physical_sky,
+            sky_camera,
+            |id| input.draws && self.pipelines.built(id, input.pipelines_built),
+        )?;
         self.graph.set_probe_filter(self.settings.probes().filter());
         // The frame's texture work made the passes' targets and uploads ready, so the textures
         // of the effects and the full-screen passes sample from this frame on.
@@ -4380,7 +4414,7 @@ impl GpuDrivenRenderer {
             + self.moving.upload_bound();
 
         let lights = self.lights.upload_room() + LightDepths::UPLOAD_BYTES;
-        let shadows = (sizes::SHADOW_UNIFORM_BYTES + sizes::SHADOW_TILES_UNIFORM_BYTES) as usize;
+        let shadows = sizes::SHADOW_SETTINGS_BYTES as usize + CloudShadowPass::UPLOAD_BYTES;
         let sorted = Transparent::upload_bound(&self.sorted, camera_views)
             + Transparent::upload_bound(&self.decal_layout, 1)
             + Transparent::upload_bound(&self.redraw_layout, 1);
@@ -4646,6 +4680,7 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.background.reset_gpu();
         self.particles.reset_gpu();
         self.physical_sky.reset_gpu();
+        self.cloud_shadow.reset_gpu();
         self.cloud_noise_made = false;
         self.graph.reset_gpu();
         self.settings.forget_shadow_maps();

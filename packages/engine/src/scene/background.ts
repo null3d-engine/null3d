@@ -45,6 +45,7 @@ import {
 	BACKGROUND_VALUE_ROTATION,
 	BACKGROUND_VALUE_SECOND_SKY_WEIGHT,
 	BACKGROUND_VALUE_SECOND_SUN_POSITION,
+	BACKGROUND_VALUE_SHADE,
 	BACKGROUND_VALUE_STARS,
 	BACKGROUND_VALUE_SUN_DISC,
 	BACKGROUND_VALUE_SUN_INTENSITY,
@@ -802,6 +803,24 @@ export class SceneBackground implements ViewHolder {
 		this.values = undefined;
 	}
 
+	/** Lets the clouds shade the scene from the next frame on: the sky's, or `clouds` in their place. */
+	shade(
+		intensity: number,
+		distance: number,
+		height: number,
+		clouds: CloudLayers | undefined,
+		time: number,
+	): void {
+		if (DEV && clouds) checkCloudLayers(clouds, 'clouds', 'setCloudShadows');
+		const values = this.block();
+		values[BACKGROUND_VALUE_SHADE] = intensity;
+		values[BACKGROUND_VALUE_SHADE + 1] = distance;
+		values[BACKGROUND_VALUE_SHADE + 2] = height;
+		values[BACKGROUND_VALUE_SHADE + 3] = time;
+		if (clouds) writeCloudLayers(values, clouds);
+		this.core.glue.setCloudShadows(clouds !== undefined);
+	}
+
 	/**
 	 * Draws `source` behind every object from the next frame on, with `options`. Throws E1203 for
 	 * a number that is not finite, E1108 for a number out of its range, E1213 for an option that
@@ -1067,52 +1086,52 @@ function checkAtmosphere(settings: AtmosphereOptions): void {
 		const [low, high] = ATMOSPHERE_RANGES[name];
 		checkNumber(`atmosphere.${name}`, value, low, high);
 	}
-	if (settings.clouds !== undefined) checkCloudLayers(settings.clouds);
+	if (settings.clouds !== undefined) checkCloudLayers(settings.clouds, 'atmosphere.clouds', CALL);
 }
 
-/** Throws the errors that `SceneBackground.set` names for the layered clouds. */
-function checkCloudLayers(clouds: CloudLayers): void {
+/** Throws the errors that `SceneBackground.set` names for the layered clouds, as `block` of `call`. */
+function checkCloudLayers(clouds: CloudLayers, block: string, call: string): void {
 	if (typeof clouds !== 'object' || clouds === null)
 		throw new EngineError(
 			'E1213',
-			`${CALL}() got ${String(clouds)} for atmosphere.clouds, which takes an object of the layered clouds' settings.`,
+			`${call}() got ${String(clouds)} for ${block}, which takes an object of the layered clouds' settings.`,
 		);
 	for (const name of Object.keys(CLOUD_RANGES) as (keyof typeof CLOUD_RANGES)[]) {
 		const value = clouds[name];
 		if (value === undefined) continue;
 		const [low, high] = CLOUD_RANGES[name];
-		checkNumber(`atmosphere.clouds.${name}`, value, low, high);
+		checkNumber(`${block}.${name}`, value, low, high, call);
 	}
 	if (clouds.seed !== undefined && !Number.isInteger(clouds.seed))
 		throw new EngineError(
 			'E1108',
-			`${CALL}() got ${clouds.seed} for atmosphere.clouds.seed, which takes a whole number from 0 to 4095.`,
+			`${call}() got ${clouds.seed} for ${block}.seed, which takes a whole number from 0 to 4095.`,
 		);
 	const layers = clouds.layers;
 	if (layers === undefined) return;
 	if (!Array.isArray(layers) || layers.length > CLOUD_LAYER_VALUE_MOST)
 		throw new EngineError(
 			'E1213',
-			`${CALL}() got ${Array.isArray(layers) ? `${layers.length} layers` : String(layers)} for atmosphere.clouds.layers, which takes a list of at most ${CLOUD_LAYER_VALUE_MOST} layers.`,
+			`${call}() got ${Array.isArray(layers) ? `${layers.length} layers` : String(layers)} for ${block}.layers, which takes a list of at most ${CLOUD_LAYER_VALUE_MOST} layers.`,
 		);
 	for (let k = 0; k < layers.length; k++) {
 		const layer = layers[k] as CloudLayer;
-		const name = `atmosphere.clouds.layers[${k}]`;
+		const name = `${block}.layers[${k}]`;
 		if (typeof layer !== 'object' || layer === null)
 			throw new EngineError(
 				'E1213',
-				`${CALL}() got ${String(layer)} for ${name}, which takes an object of a layer's settings.`,
+				`${call}() got ${String(layer)} for ${name}, which takes an object of a layer's settings.`,
 			);
 		if (layer.kind !== undefined && !CLOUD_KINDS.includes(layer.kind))
 			throw new EngineError(
 				'E1213',
-				`${CALL}() got ${JSON.stringify(layer.kind)} for ${name}.kind, which takes one of ${CLOUD_KINDS.map((kind) => `'${kind}'`).join(', ')}.`,
+				`${call}() got ${JSON.stringify(layer.kind)} for ${name}.kind, which takes one of ${CLOUD_KINDS.map((kind) => `'${kind}'`).join(', ')}.`,
 			);
 		for (const option of Object.keys(CLOUD_LAYER_RANGES) as (keyof typeof CLOUD_LAYER_RANGES)[]) {
 			const value = layer[option];
 			if (value === undefined) continue;
 			const [low, high] = CLOUD_LAYER_RANGES[option];
-			checkNumber(`${name}.${option}`, value, low, high);
+			checkNumber(`${name}.${option}`, value, low, high, call);
 		}
 	}
 }
@@ -1121,7 +1140,13 @@ function checkCloudLayers(clouds: CloudLayers): void {
  * Throws E1203 for a number that is not finite, and E1108 for one outside `low` to `high`, naming
  * the call that `call` gives.
  */
-function checkNumber(name: string, value: number, low: number, high: number, call = CALL): void {
+export function checkNumber(
+	name: string,
+	value: number,
+	low: number,
+	high: number,
+	call = CALL,
+): void {
 	if (typeof value !== 'number' || !Number.isFinite(value))
 		throw new EngineError('E1203', `${call}() got ${value} for ${name}.`);
 	if (value < low || value > high) {

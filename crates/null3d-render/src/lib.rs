@@ -75,6 +75,7 @@ mod cells;
 mod cloud_history;
 pub mod cloud_layers;
 pub mod cloud_noise;
+pub mod cloud_shadow;
 pub mod compute;
 pub mod cpu_culled;
 mod data_texture;

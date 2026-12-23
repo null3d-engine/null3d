@@ -53,6 +53,8 @@ export default defineSketch(async (ctx) => {
 		castShadows: true,
 		shadow: { distance: 320 },
 	});
+	// The sky's clouds shade the hills and the lake in patches.
+	scene.setCloudShadows({ distance: 1200, height: 150 });
 	const camera = scene.createPerspectiveCamera({ fov: 52, near: 0.3, far: 4000 });
 	scene.setActiveCamera(camera);
 	const view = interact(ctx, camera, { target: [0, 6, 0], groundY: 0 });

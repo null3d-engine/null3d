@@ -204,7 +204,7 @@ pub struct Air {
 /// The physical sky's uniform block, laid out as the shaders' `SkyValues`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct SkyUniform {
+pub(crate) struct SkyUniform {
     air: Air,
     /// The camera's distance from the planet's center, the top of the air, the background's
     /// intensity, and the cloud march's step count, 0 for the flat layer.
@@ -219,13 +219,13 @@ struct SkyUniform {
     layers: LayersUniform,
 }
 
-const UNIFORM_BYTES: u32 = std::mem::size_of::<SkyUniform>() as u32;
+pub(crate) const UNIFORM_BYTES: u32 = std::mem::size_of::<SkyUniform>() as u32;
 const _: () = assert!(UNIFORM_BYTES == 160 + std::mem::size_of::<LayersUniform>() as u32);
 
 impl SkyUniform {
     /// The block of `atmosphere`, its tables seen from `radius` kilometres from the planet's
     /// center, for a camera at `camera` in the scene.
-    fn of(
+    pub(crate) fn of(
         atmosphere: &Atmosphere,
         radius: f32,
         intensity: f32,
@@ -257,6 +257,17 @@ impl SkyUniform {
             ],
             cloud_place: [a.cloud_elevation, a.time, a.clouds.definition, 0.0],
             layers: LayersUniform::of(&a.clouds, a.time, a.aerial_perspective, a.place_of(camera)),
+        }
+    }
+}
+
+impl SkyUniform {
+    /// The block for the map of the clouds' shadows, which draws no sky: the factors of the four
+    /// layers' depths take the place of the discs' values.
+    pub(crate) fn with_depths(self, factors: [f32; 4]) -> Self {
+        Self {
+            discs: factors,
+            ..self
         }
     }
 }
@@ -390,6 +401,36 @@ impl Step {
             Step::Panorama => PANORAMA_SIZE,
         }
     }
+}
+
+/// The words that create `group`, a bind group of the layered clouds' shaders: the sky's values in
+/// `buffer`, its three `tables` with their two `samplers`, and the noise field with its sampler.
+pub(crate) fn cloud_group(
+    group: u32,
+    buffer: u32,
+    tables: [u32; 3],
+    samplers: [u32; 2],
+    noise: [u32; 2],
+) -> [u32; 3 + 5 * 8] {
+    let mut words = [0u32; 3 + 5 * 8];
+    words[..3].copy_from_slice(&[group, bind_layout::CLOUDS_ATMOSPHERE, 8]);
+    words[3..8].copy_from_slice(&[0, resource_kind::BUFFER, buffer, 0, UNIFORM_BYTES]);
+    let texture = resource_kind::TEXTURE;
+    let sampler = resource_kind::SAMPLER;
+    let bound = [
+        (texture, tables[0]),
+        (texture, tables[1]),
+        (texture, tables[2]),
+        (sampler, samplers[0]),
+        (sampler, samplers[1]),
+        (texture, noise[0]),
+        (sampler, noise[1]),
+    ];
+    for (k, (kind, id)) in bound.into_iter().enumerate() {
+        let binding = 1 + k as u32;
+        words[3 + 5 * (1 + k)..][..5].copy_from_slice(&[binding, kind, id, 0, 0]);
+    }
+    words
 }
 
 /// The GPU ids of the pass's objects.
@@ -695,36 +736,16 @@ impl PhysicalSkyPass {
             texture(Step::Multiscatter),
             texture(Step::SkyView),
         );
-        let mut words = [0u32; 3 + 5 * 8];
-        words[..3].copy_from_slice(&[ids.groups + 4, bind_layout::CLOUDS_ATMOSPHERE, 8]);
-        words[3..8].copy_from_slice(&[0, resource_kind::BUFFER, ids.buffer, 0, UNIFORM_BYTES]);
-        for (place, table) in [t, m, v].into_iter().enumerate() {
-            words[3 + 5 * (1 + place)..][..5].copy_from_slice(&[
-                1 + place as u32,
-                resource_kind::TEXTURE,
-                table,
-                0,
-                0,
-            ]);
-        }
-        for s in 0..2u32 {
-            words[3 + 5 * (4 + s) as usize..][..5].copy_from_slice(&[
-                4 + s,
-                resource_kind::SAMPLER,
-                ids.samplers + s,
-                0,
-                0,
-            ]);
-        }
-        words[3 + 5 * 6..][..5].copy_from_slice(&[6, resource_kind::TEXTURE, ids.noise, 0, 0]);
-        words[3 + 5 * 7..][..5].copy_from_slice(&[
-            7,
-            resource_kind::SAMPLER,
-            ids.noise_sampler,
-            0,
-            0,
-        ]);
-        list.push(Op::CreateBindGroup, &words)?;
+        list.push(
+            Op::CreateBindGroup,
+            &cloud_group(
+                ids.groups + 4,
+                ids.buffer,
+                [t, m, v],
+                [ids.samplers, ids.samplers + 1],
+                [ids.noise, ids.noise_sampler],
+            ),
+        )?;
         self.cloud_group_made = true;
         Ok(())
     }

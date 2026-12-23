@@ -778,6 +778,11 @@ export interface CoreGlue extends CoreErrors {
 	/** Sets the texels across each reflection probe map's largest level, 128, 256 or 512. */
 	setProbeSize(size: number): number;
 	/**
+	 * Lets the clouds shade the scene from the next frame on, as the background's block says. With
+	 * `own`, the cloud layers in the block cast the shadows, in the place of the sky's.
+	 */
+	setCloudShadows(own: boolean): number;
+	/**
 	 * 1 while a reflection probe waits for its first capture or for one that a recapture asked
 	 * for, and 0 otherwise.
 	 */
@@ -1684,6 +1689,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'removeReflectionProbe',
 	'captureReflectionProbe',
 	'setProbeSize',
+	'setCloudShadows',
 	'probesWaiting',
 	'lightImagesWaiting',
 	'probeGenerator',

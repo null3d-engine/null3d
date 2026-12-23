@@ -474,7 +474,7 @@ describe("WebGL2 links that Safari's Metal translator broke", () => {
 			meshPrepass: true,
 		};
 		const context = fakeContext(['']);
-		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, true);
+		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, 'mask');
 		expect(program.source.fragment.source).toContain('precision highp float;');
 		expect(program.source.fragment.source).toContain('surface_mask = vec4(1.0);');
 	});

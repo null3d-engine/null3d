@@ -81,6 +81,23 @@ impl CloudKind {
         }
     }
 
+    /// How many times the extinction of the kind's drawn cloud a real one has. The sky draws a water
+    /// cloud thin, so that a march finds its edges, and a cloud that thin would shade the ground too
+    /// little. The real figures, at a wavelength of 0.55 micrometres, come from Hess, Koepke and
+    /// Schult, "Optical Properties of Aerosols and Clouds", 1998: the mean of the clean continental
+    /// and the maritime cloud for stratus and cumulus, and the paper's own variant for
+    /// stratocumulus. It lists no altocumulus and no storm cloud, which take the figures of the kind
+    /// that they resemble. A sheet of ice draws as thin as it is.
+    pub(crate) fn real_depth(self) -> f32 {
+        let per_kilometre = match self {
+            Self::Stratus => 50.7,
+            Self::Stratocumulus | Self::Altocumulus => 37.5,
+            Self::Cumulus | Self::Cumulonimbus => 63.1,
+            Self::Cirrus => return 1.0,
+        };
+        per_kilometre / EXTINCTION_PER_DENSITY
+    }
+
     /// The shape of the kind's body: the share of its depth over which its base fades in, the
     /// share at which its top starts to fade, how much the detail erodes its edge, and how far an
     /// old tower's top spreads into an anvil.
@@ -433,6 +450,16 @@ mod tests {
             std::mem::size_of::<LayersUniform>(),
             2 * 16 + MOST_LAYERS * 6 * 16
         );
+    }
+
+    #[test]
+    fn real_water_clouds_hold_back_more_light_than_the_drawn_ones() {
+        // The published range of clean water clouds, per kilometre.
+        for kind in (0..5).map(CloudKind::of) {
+            let real = kind.real_depth() * EXTINCTION_PER_DENSITY;
+            assert!((37.0..73.0).contains(&real), "{kind:?}: {real}");
+        }
+        assert_eq!(CloudKind::Cirrus.real_depth(), 1.0);
     }
 
     #[test]

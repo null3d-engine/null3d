@@ -1399,6 +1399,10 @@ pub struct SceneSettings {
     mirror_halvings: u8,
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
+    /// How the sky's clouds shade the scene, or none while they cast no shadows.
+    cloud_shadows: Option<crate::cloud_shadow::CloudShadows>,
+    /// True when the clouds' shadows went on or off since the layouts last asked.
+    cloud_shadows_switched: bool,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1597,6 +1601,8 @@ impl SceneSettings {
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
             light_tables: LightTables::default(),
+            cloud_shadows: None,
+            cloud_shadows_switched: false,
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1647,6 +1653,31 @@ impl SceneSettings {
     /// Takes the read that a frame recorded, once its copy is on that frame's list.
     pub fn take_pass_read(&mut self) -> Option<crate::readback::PassRead> {
         self.pass_read.take()
+    }
+
+    /// Sets how the sky's clouds shade the scene, from the next frame on, or `None` for no shadows.
+    pub fn set_cloud_shadows(&mut self, shadows: Option<crate::cloud_shadow::CloudShadows>) {
+        self.cloud_shadows_switched |= shadows.is_some() != self.cloud_shadows.is_some();
+        self.cloud_shadows = shadows;
+        if shadows.is_some() {
+            self.light_tables.keep_cloud_map();
+        }
+    }
+
+    /// True once after the clouds' shadows went on or off, which changes the pipelines of the objects
+    /// that receive no other shadows.
+    pub(crate) fn take_cloud_shadows_switched(&mut self) -> bool {
+        std::mem::take(&mut self.cloud_shadows_switched)
+    }
+
+    /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
+    pub fn cloud_shadows(&self) -> Option<&crate::cloud_shadow::CloudShadows> {
+        self.cloud_shadows.as_ref()
+    }
+
+    /// The direction that the main directional light's rays travel in.
+    pub(crate) fn sun_direction(&self) -> [f32; 4] {
+        self.lighting.sun_direction
     }
 
     /// The area lights' tables and the lights' images.
@@ -3343,6 +3374,24 @@ impl SceneSettings {
         }
     }
 
+    /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic
+    /// sky has the clouds of the five flat keys alone.
+    pub(crate) fn clouded_sky(&self) -> Option<Atmosphere> {
+        match self.background?.source {
+            BackgroundSource::Atmosphere(atmosphere) => Some(atmosphere),
+            BackgroundSource::Sky(sky) => Some(Atmosphere {
+                cloud_scale: sky.cloud_scale,
+                cloud_speed: sky.cloud_speed,
+                cloud_coverage: sky.cloud_coverage,
+                cloud_density: sky.cloud_density,
+                cloud_elevation: sky.cloud_elevation,
+                time: sky.time,
+                ..Atmosphere::default()
+            }),
+            _ => None,
+        }
+    }
+
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
@@ -4411,17 +4460,14 @@ impl SceneSettings {
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
     /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
     /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too.
+    /// standard material does, so they receive shadows too. While the sky's clouds cast shadows,
+    /// they fall on everything that the sun lights, so an object that receives no shadows takes the
+    /// clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
-        } else if receives && debug_view::shades_with_lights(pipeline.template) {
-            DrawKey {
-                permutation: pipeline.permutation | permutation::RECEIVE_SHADOWS,
-                ..pipeline
-            }
         } else {
-            pipeline
+            pipeline.shadowed(receives, self.cloud_shadows.is_some())
         }
     }
 
