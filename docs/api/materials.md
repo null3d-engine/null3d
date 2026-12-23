@@ -280,6 +280,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `depthTest` | Both | true | False draws the surface whatever lies in front of it. It then writes no depth either |
 | `colorWrite` | Both | true | False writes no color, so the surface shows nothing itself and hides what lies behind it. See [Invisible surfaces that hide](#invisible-surfaces-that-hide) |
 | `depthBias` | Both | No bias | Moves the surface's depth before the depth test. See [Depth bias](#depth-bias) |
+| `shadowSide` | Both | `'auto'` | Which faces cast shadows. `'both'` suits ground that is an open sheet. See [Ground that casts shadows](../concepts/shadows.md#ground-that-casts-shadows) |
 | `forceSinglePass` | Both | false | With the `blend` alpha mode and `doubleSided`, draws both faces in one draw. See [Double-sided blended surfaces](#double-sided-blended-surfaces) |
 | `transmission` | Standard | None | Given at all, even as 0, lets light through the surface, and `set` can then change its value. See [Transmission](material-layers.md#transmission) |
 | `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |

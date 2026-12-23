@@ -334,8 +334,11 @@ pub mod light_probe_value {
     pub const INTENSITY: u32 = 9;
     /// The share of the environment's diffuse light that the grid takes over.
     pub const ENVIRONMENT_WEIGHT: u32 = 10;
+    /// 1 where the frame's sky and sun light the bounce of a grid that a white sky lit in its bake,
+    /// and 0 where the probes hold the bounce itself.
+    pub const LIVE_BOUNCE: u32 = 11;
     /// The values in the block.
-    pub const COUNT: u32 = 11;
+    pub const COUNT: u32 = 12;
 }
 
 /// The places of the background's values in the block that `backgroundValues` gives: 32-bit floats
@@ -949,6 +952,7 @@ pub fn typescript() -> String {
                 ("IMAGE", light_value::IMAGE),
                 ("HERO_SIZE", light_value::HERO_SIZE),
                 ("SHADOW_INTENSITY", light_value::SHADOW_INTENSITY),
+                ("SHADOW_ANGULAR_SIZE", light_value::SHADOW_ANGULAR_SIZE),
             ],
         ),
         (
@@ -1254,6 +1258,7 @@ pub fn typescript() -> String {
                 ("SCENE_DEPTH", feature::SCENE_DEPTH),
                 ("IRIDESCENCE", feature::IRIDESCENCE),
                 ("ANISOTROPY", feature::ANISOTROPY),
+                ("CASTS_BOTH_FACES", feature::CASTS_BOTH_FACES),
                 ("MOVING_VERTICES", feature::MOVING_VERTICES),
                 ("STILL_CASTER", feature::STILL_CASTER),
                 ("CASTER_COVERAGE", feature::CASTER_COVERAGE),
@@ -1552,6 +1557,7 @@ pub fn typescript() -> String {
                 ("COUNTS", light_probe_value::COUNTS),
                 ("INTENSITY", light_probe_value::INTENSITY),
                 ("ENVIRONMENT_WEIGHT", light_probe_value::ENVIRONMENT_WEIGHT),
+                ("LIVE_BOUNCE", light_probe_value::LIVE_BOUNCE),
                 ("COUNT", light_probe_value::COUNT),
             ],
         ),

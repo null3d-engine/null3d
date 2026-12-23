@@ -263,9 +263,9 @@ export function mapsMaterial(
 			water: [wetness?.height ?? 0, 1 / band],
 		},
 		roughness: 1,
-		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so a
-		// face that the sun lights does not shadow itself. The skirts face outward, the one side that a gap shows.
-		doubleSided: false,
+		// Both faces cast, so the sun does not shine through the ground from above or under a hill.
+		doubleSided: true,
+		shadowSide: 'both',
 	});
 	return {
 		material,

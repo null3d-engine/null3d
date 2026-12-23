@@ -92,6 +92,7 @@ fn shadow_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         cascades: 4,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 60.0,
@@ -208,6 +209,7 @@ fn skinning_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         cascades: 2,
         map_size: 1024,
         bias: 0.5,
+        angular_size: 0.0,
         normal_bias: 1.0,
         intensity: 1.0,
         distance: 40.0,
@@ -1673,6 +1675,7 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         counts: [4, 4, 4],
         intensity: 1.0,
         environment_weight: 1.0,
+        live_bounce: true,
     };
     world.renderer.settings_mut().set_probe_grid(Some(grid));
     feature_allocations(

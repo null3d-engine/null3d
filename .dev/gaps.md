@@ -11,7 +11,6 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Particles: cast no shadows, lights do not light them, no back-to-front sort inside a system. docs/api/particles.md. No workaround.
 - `materials.shader` and custom materials take no standard texture maps. docs/api/materials.md, docs/concepts/materials.md. They take up to 6 textures of their own.
 - The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. docs/api/quality.md, docs/concepts/quality-presets.md, docs/concepts/lighting.md. The generated preset table leaves out the two rows.
-- Terrain that faces the sun casts no shadow on what lies under it, so a cellar, a tunnel or a cave below it is sunlit. docs/api/terrain.md. Close the space with a mesh of its own that has `castShadows: true`.
 - Ground blending takes one height for each place, so a cave's roof or a bridge does not take part, and the object brings two maps at most. docs/api/ground.md. Pack the normal, the roughness and the occlusion into one `surfaceMap`.
 - Terrain has no collision. docs/api/terrain.md. Read `heightAt` and `normalAt` to place things on the ground.
 - Materials cannot sample a cube map. docs/api/textures.md. A cube map can be a background (`assets.loadCubemap`).
@@ -34,6 +33,28 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.
 - The canvas is 8-bit sRGB, with no Display P3 or HDR display output. docs/concepts/color-management.md. No workaround.
 - Layered clouds: no light shafts through their gaps, no shadow on the ground or on objects, and no shade that a tower casts on a layer beside it. The history finds each pixel's last value by direction alone, so a camera that flies through a layer smears it for a few frames. The march runs at the full render size, and the sky's environment map draws each layer as a plane. A still camera whose clouds drift costs about the turning figure, because the kept pixels pay the layered shader's cost. docs/api/environment.md. No workaround.
+- Depth of field draws a faint dark edge beside a blurred object in front, at most 5% darker on single pixels in a 480 x 270 image. The gather reads its taps filtered, and a tap between a near and a far texel mixes their colors and their blur sizes apart. docs/concepts/post-processing.md. No workaround.
+- Depth of field draws a faint line where the edge of a sharp object passes behind the soft edge of a blurred object in front, before a blurred background. In a 480 x 270 image with a near-white post and edges at 20, 45 and 90 degrees, pixels are at most 7%, 9% and 7% of white too light on WebGPU, in compatibility mode and on WebGL2, and at most 14%, 15% and 14% too dark. That is up to 26 of 255 levels on WebGPU and 28 in compatibility mode. The blurred image has half the size and holds one mix of the near and the far color in each texel. A pixel on the blurred side needs all of the far color in it and a pixel on the sharp side none, so the gather takes half. A second half-size image, with the far color apart, would remove the line. docs/concepts/post-processing.md. No workaround.
+- Depth of field spreads a thin object close to the camera too wide and too strong. A post 1 cm wide at 3 m, with the focus at 8 m, changes the image's light by about 3.5 times what it does when sharp: 3.4 times for a white post and 3.7 for a black one. A lens gives 1. The gather counts the near taps and multiplies their share by pi. docs/concepts/post-processing.md. No workaround.
+- In WebGPU's compatibility mode, depth of field keeps 90% of the light of lamps a few pixels wide, against 98% on WebGPU and 99% on WebGL2. The likely cause, not tested, is FXAA, which takes MSAA's place there while depth of field is on. docs/concepts/post-processing.md. No workaround.
+- Layered clouds: thin streaks along the horizon at the edges of far clouds. Each ray divides its own path into steps, so one row of pixels finds a thin cloud and the next row misses it. The Sea of Cloud demo shows it. At 960 x 540, with the clouds stopped, 575 pixels stand out from their neighbors along the rows and 376 along the columns on WebGPU, and 1,240 and 436 on WebGL2. No workaround. Distances that every ray shares remove the streaks but draw rings ([D-468](decisions/D-468-layered-clouds.md)).
+- Layered clouds: the small error of the settled march runs along the horizon. The layered case of `tests/image/cloud-grain.spec.ts` fails for it, with 0.38 on WebGPU and 0.40 on WebGL2 against a limit of 0.15. Its other settled checks pass, and the difference from the reference march is 1.6 levels. The spec runs only with `NULL3D_CLOUD_COST=1`, so no CI run shows the failure. Its case of a drifting sea fails on WebGPU too, with 2.04 levels against a limit of 2, for the cirrus near the horizon. Both faults are older than the fix that blends the clouds once ([D-506](decisions/D-506-cloud-light-over-the-sky.md)): without it the sideways error is 0.37 and 0.40, and the sea reads 2.98 on WebGPU and 2.93 on WebGL2.
+- Terrain takes up to four layers, and no object's foot blends into the ground. docs/api/terrain.md. No workaround.
+- Decals cannot change one property alone, such as roughness. docs/api/scene.md. No workaround.
+- Light probe grid: one grid for each scene. `bakeProbes` counts no lamps. With `liveBounce`, the sun, the moon and the sky light its bounce, with the limits that [D-507](decisions/D-507-live-bounce-light.md) lists: a low sun in a street, upright rock with probes 2 m apart, and closed rooms. docs/api/environment.md.
+- Fog: one color and one height layer. Volumetric fog has no local volumes and no light from the probe grid. docs/api/environment.md. The physical sky's aerial perspective colors far land by direction.
+- Directional lights take no light picture, and lamps take no IES profile. docs/api/lights.md. Draw the profile into a spot light's `map`.
+- A shadow starts a little away from the foot of its caster. The gap grows with the shadow map's texel, and no bias setting removes it. docs/concepts/shadows.md. A shorter `distance` or a larger `mapSize` narrows it.
+- Soft sun shadows pass a surface point's position through a struct, whose numbers some Adreno drivers on WebGL2 keep at half precision ([Driver bugs](driver-bugs.md)). An edge far from the camera could then show steps. Not seen on a device. docs/concepts/shadows.md. No workaround.
+- Spot and point lights: no shadow edges that soften with distance. docs/concepts/shadows.md. No workaround.
+- No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
+- Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
+- Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
+- No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
+- No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
+- No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
+- Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.
 - glTF points and lines: the loader leaves them out, and development builds warn. docs/guides/assets-pipeline.md. Read a PLY point cloud's positions and colors in code and pass them to `scene.createPoints`.
 
 ## Gaps in the skills
@@ -45,7 +66,6 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - MSDF text add-on (troika-three-text, drei `<Text>` and `<Text3D>`); null3d-develop/SKILL.md add-on table, null3d-port-threejs/references/api-mapping.md, architecture-and-loop.md, react-three-fiber.md; HTML labels (ui.trackLabel), a text texture, or a text mesh baked into glTF
 - Shared poses between identical skinned characters; null3d-develop/references/performance.md; longer pose interval for far characters
 - Post effects of @react-three/postprocessing beyond tone mapping, autoExposure, bloom, ao, dof, outline, lut, vignette; react-three-fiber.md; points to references/post-processing.md
-- TAA of a moving view; null3d-port-threejs/references/post-processing.md; keep MSAA
 - Blurred, distance-faded contact shadows of drei `<ContactShadows />`; react-three-fiber.md; `materials.shadowCatcher`
 - Surface functions cannot read the scene's lights; null3d-port-threejs/references/materials.md; pass the light's direction as a uniform
 - The presets do not apply the light caps maxLights and maxLightsPerCluster; null3d-develop/references/performance.md; none

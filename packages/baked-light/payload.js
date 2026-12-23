@@ -34,8 +34,9 @@ export const LIGHT_MAP_VERSION = 2;
 
 /**
  * The features that a file may require a reader to understand. A feature joins this set only when
- * a reader is built with it. Today the format has no required feature: every member of a file is
- * either read by every reader of its version, or informational, such as `generator` and `extras`.
+ * a reader is built with it. A light map requires none today: every member of its file is either
+ * read by every reader of its version, or informational, such as `generator` and `extras`. The
+ * reader of another kind names its own features to `requireFeatures`.
  */
 /** @type {Set<string>} */
 export const KNOWN_FEATURES = new Set();
@@ -133,12 +134,13 @@ function versionWindow(current, oldest) {
  * Throws when a file names a required feature that this reader does not understand, as glTF's
  * `extensionsRequired` refuses an extension that a reader lacks. A file without `requires`, or
  * with an empty list, requires no feature. Every entry is a name, and every name must be one that
- * [`KNOWN_FEATURES`] holds. A member that only adds information does not belong here: it travels
+ * `known` holds. A member that only adds information does not belong here: it travels
  * under `generator` or `extras`, which every reader ignores.
  *
  * @param {Record<string, unknown>} file
+ * @param {ReadonlySet<string>} [known]
  */
-export function requireFeatures(file) {
+export function requireFeatures(file, known = KNOWN_FEATURES) {
 	const requires = file.requires;
 	if (requires === undefined) return;
 	if (!Array.isArray(requires))
@@ -146,7 +148,7 @@ export function requireFeatures(file) {
 	for (const feature of requires) {
 		if (typeof feature !== 'string')
 			throw new Error(`its requires holds ${quote(feature)}, and every feature is a name`);
-		if (!KNOWN_FEATURES.has(feature))
+		if (!known.has(feature))
 			throw new Error(
 				`it requires the "${feature}" feature, which this reader does not understand`,
 			);

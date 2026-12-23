@@ -121,6 +121,7 @@ import {
 import type { CustomShader } from '../../shared/images';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
+import type { SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 
@@ -542,18 +543,21 @@ function link(
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
  * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
  * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one.
+ * has one, else the prepass fragment that writes one. `sunJoin` gives a shader that reads the sun's
+ * shadow its soft edges.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
 	mask = false,
+	sunJoin?: SunJoin,
 ): Program {
 	const build = buildPermutation(template, permutation);
 	const variant = variantFor(template.shader, build, 'glsl');
 	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
-	const shading = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
+	const picked = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
+	const shading = picked && (sunJoin?.glsl(picked) ?? picked);
 	const source =
 		shading && build !== permutation && !maskPipeline
 			? { ...shading, fragment: PREPASS_FRAGMENT }
