@@ -2,7 +2,8 @@
 // it. A sun near the horizon grazes the ground, where a surface that shadows itself draws stripes.
 // ?sun= sets the sun's height above the horizon in degrees, ?angle= its angular size in radians and
 // ?filter= the filter's square of texels. ?normalBias= sets the light's bias and ?cast=off stops the
-// ground's own shadows, for a frame to compare with. ?skirt= sets the depth of the blocks' skirts.
+// ground's own shadows, for a frame to compare with. ?view=near looks at thin posts and small stones,
+// whose shadows must start at their feet. ?skirt= sets the depth of the blocks' skirts.
 import { defineSketch, math } from '@null3d/engine';
 import { createTerrain, terrainTextures } from '@null3d/terrain';
 
@@ -42,13 +43,14 @@ export default defineSketch((ctx) => {
 		},
 	});
 	scene.createAmbientLight({ intensity: 0.35 });
-	const eye = [-20, 11, 60] as const;
+	const near = params.get('view') === 'near';
+	const eye = near ? ([12, ground(12, 48) + 1.8, 48] as const) : ([-20, 11, 60] as const);
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,
 		near: 0.3,
 		far: 1500,
 		position: [...eye],
-		target: [0, 0, 0],
+		target: near ? [14, ground(14, 42) + 0.2, 42] : [0, 0, 0],
 	});
 	scene.setActiveCamera(camera);
 	const layers = terrainTextures(ctx.textures, { size: 96, seed: 3 });
@@ -71,6 +73,20 @@ export default defineSketch((ctx) => {
 			mesh: box,
 			material: grey,
 			position: [x, ground(x, z) + 1.3, z],
+			castShadows: true,
+			receiveShadows: true,
+		});
+	}
+	const post = ctx.geometry.box({ width: 0.05, height: 1.2, depth: 0.05 });
+	const pebble = ctx.geometry.sphere({ radius: 0.12, widthSegments: 16, heightSegments: 10 });
+	for (let k = 0; k < 8; k++) {
+		const x = 11.6 + (k % 4) * 1.1;
+		const z = 44 - Math.floor(k / 4) * 1.6;
+		const stone = k % 2 === 1;
+		scene.createMesh({
+			mesh: stone ? pebble : post,
+			material: grey,
+			position: [x, ground(x, z) + (stone ? 0.06 : 0.55), z],
 			castShadows: true,
 			receiveShadows: true,
 		});
