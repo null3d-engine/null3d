@@ -271,6 +271,6 @@ for (const [name, shape] of Object.entries(SHAPES)) {
 		expect(switches).toBe(2);
 		// The limit is the piece's own ripple in the bend, the smaller of its two motions, and a quarter
 		// more: the solver's share of the last blended step. A rope has no ripple, so it gets a millimeter.
-		expect(own.switched).toBeLessThan(Math.max(own.bend * 1.25, 0.001));
+		expect(own.switched).toBeLessThan(Math.max(own.bend * 1.0, 0.001));
 	});
 }

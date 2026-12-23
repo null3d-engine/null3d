@@ -46,6 +46,8 @@ export interface Shape extends Stuff {
 	size: readonly [number, number];
 	/** Each vertex's point, its way out from a rope's middle and its place at rest. */
 	vertices: Float32Array;
+	/** Each vertex's normal at rest, or nothing where the triangles give it. */
+	normals: Float32Array;
 	uvs: Float32Array;
 	indices: Uint16Array;
 	/** The length that the ripples run along, and their turns across and along the cloth. */
@@ -89,6 +91,7 @@ export class Cutter {
 	private readonly links: number[] = [];
 	private readonly vertices: number[] = [];
 	private readonly looks: number[] = [];
+	private readonly normals: number[] = [];
 	private readonly uvs: number[] = [];
 	private readonly indices: number[] = [];
 	private readonly ropeMass: number[] = [];
@@ -148,7 +151,9 @@ export class Cutter {
 	/**
 	 * Cuts a grid of cloth in rows that run away from its pins. `at` gives the place of each share
 	 * along a row and down the rows, and `bend` where it lies in the bend. `drawn` and `drawnBend` give
-	 * the same for the mesh where it differs from the grid. A piece that is solved is drawn finer than its points, on the curves through them.
+	 * the same for the mesh where it differs from the grid. A piece that is solved is drawn
+	 * finer than its points, on the curves through them. `curved` cloth folds between its columns, so
+	 * its normals come from the curve of `at` and not from the flat triangles of a far mesh.
 	 */
 	grid(cut: {
 		columns: number;
@@ -161,6 +166,7 @@ export class Cutter {
 		uv?: (u: number, v: number) => readonly [number, number];
 		/** How often the mesh doubles the columns, or undefined for a piece that is never solved. */
 		doubles: number | undefined;
+		curved?: boolean;
 	}): void {
 		const { columns, rows, at, bend, pinned, doubles } = cut;
 		const drawn = cut.drawn ?? at;
@@ -184,6 +190,7 @@ export class Cutter {
 				this.vertices.push(this.vertices.length / VERTEX, 0, 0, ...drawn(u, v));
 				this.uvs.push(...uv(u, v));
 				this.looks.push(...drawnBend(u, v));
+				if (cut.curved) this.normals.push(...normalOf(drawn, u, v, 0.5 / columns, 0.5 / rows));
 			}
 		checker(wide, rows * share, (a, b, c) => this.indices.push(a, b, c));
 	}
@@ -306,6 +313,7 @@ export class Cutter {
 			looks: Float32Array.from(this.looks),
 			size: waves.size ?? [0, 0],
 			vertices: Float32Array.from(this.vertices),
+			normals: Float32Array.from(this.normals),
 			uvs: Float32Array.from(this.uvs),
 			indices: Uint16Array.from(this.indices),
 			span: waves.span,
@@ -320,6 +328,24 @@ export class Cutter {
 			swing: Math.max(swing, 1e-3),
 		};
 	}
+}
+
+/** The direction out of a curved cloth at a share across and down it, not of length one. */
+function normalOf(
+	at: (u: number, v: number) => Point,
+	u: number,
+	v: number,
+	du: number,
+	dv: number,
+): Point {
+	const between = (from: Point, to: Point): Point => [
+		to[0] - from[0],
+		to[1] - from[1],
+		to[2] - from[2],
+	];
+	const x = between(at(Math.max(u - du, 0), v), at(Math.min(u + du, 1), v));
+	const y = between(at(u, Math.min(v + dv, 1)), at(u, Math.max(v - dv, 0)));
+	return [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
 }
 
 /** Splits each cell of a grid in two. The diagonals turn over in a checker, so no fold prefers one
@@ -642,7 +668,7 @@ export function cutSheet(
 	// Whole cells between two pegs put a point of the cloth at each peg.
 	const columns = both
 		? cells(width, cell, 18)
-		: Math.max(2, Math.min(6, Math.floor(36 / (pegs - 1)))) * (pegs - 1);
+		: Math.max(2, Math.min(6, Math.floor(36 / (pegs - 1)))) * (pegs - 1) * (fine ? 1 : 2);
 	const rows = cells(height, cell, 16);
 	const mid = (p: number, q: number, t: number) => p + (q - p) * t;
 	const at = (u: number, v: number): Point =>
@@ -666,6 +692,11 @@ export function cutSheet(
 		(ex[0] as number) * (ey[1] as number) - (ex[1] as number) * (ey[0] as number),
 	];
 	const area = Math.hypot(...out) || 1;
+	/** How far the cloth sags between two pegs, which fades toward the hem. */
+	const dip = (u: number, v: number) =>
+		size.pins === 'top'
+			? PEG_GAP * 0.13 * Math.sin(Math.PI * u * (pegs - 1)) ** 2 * (1 - v) ** 2
+			: 0;
 	const fold = (u: number, v: number): Point => {
 		const p = at(u, v);
 		if (both) return p;
@@ -676,12 +707,11 @@ export function cutSheet(
 		const wander = 0.5 * v * Math.sin(1.7 * turn + 0.6);
 		const swell =
 			PEG_GAP * SLACK * own * (Math.sin(turn + wander) + 0.25 * v * Math.sin(2.3 * turn + 1.1));
-		const dip = size.pins === 'top' ? PEG_GAP * 0.13 * Math.sin(turn) ** 2 * (1 - v) ** 2 : 0;
 		return [0, 1, 2].map(
 			(k) =>
 				(p[k] as number) +
 				((out[k] as number) / area) * swell -
-				((ey[k] as number) / (height || 1)) * dip,
+				((ey[k] as number) / (height || 1)) * dip(u, v),
 		) as unknown as Point;
 	};
 	cutter.gap = cell * 0.45;
@@ -693,9 +723,9 @@ export function cutSheet(
 		at: fold,
 		bend: (u, v) => {
 			const x = (u - 0.5) * width;
-			return both
-				? [x, 0, 0.25 * height * Math.sin(Math.PI * v), 0.5 * Math.sin(Math.PI * v)]
-				: [x, v * height, 0, v];
+			if (both) return [x, 0, 0.25 * height * Math.sin(Math.PI * v), 0.5 * Math.sin(Math.PI * v)];
+			const down = v * height + dip(u, v);
+			return [x, down, 0, down / height];
 		},
 		pinned: (column, row) => {
 			const corner = column === 0 || column === columns;
@@ -709,6 +739,7 @@ export function cutSheet(
 			return size.pins === 'topBottom' || corner;
 		},
 		doubles: fine ? 1 : undefined,
+		curved: true,
 	});
 	const wave = (2 * Math.PI) / height;
 	return cutter.finish({

@@ -477,7 +477,8 @@ function meshOf(ctx: SketchContext, shape: Shape): MeshGeometry {
 	const positions = new Float32Array(count * 3);
 	const uvs1 = new Float32Array(count * 2);
 	const colors = new Uint8Array(count * 4);
-	const normals = new Float32Array(count * 3);
+	const curved = shape.normals.length > 0;
+	const normals = curved ? shape.normals.slice() : new Float32Array(count * 3);
 	for (let v = 0; v < count; v++) {
 		const bend = shape.looks.subarray(v * L.BEND, v * L.BEND + L.BEND);
 		for (let c = 0; c < 3; c++)
@@ -503,7 +504,7 @@ function meshOf(ctx: SketchContext, shape: Shape): MeshGeometry {
 	}
 	// The triangles of cloth give their points the rest of the normals.
 	const { indices } = shape;
-	for (let t = 0; t < indices.length; t += 3) {
+	for (let t = 0; t < indices.length && !curved; t += 3) {
 		const at = [indices[t], indices[t + 1], indices[t + 2]].map((v) => (v as number) * 3) as [
 			number,
 			number,

@@ -424,7 +424,14 @@ fn choose<'a>(
         let shape = pattern(moving[from + C_PATTERN]);
         let waves = waves(shape);
         let swung: [f32; PIECE] = std::array::from_fn(|k| moving[from + k]);
-        let mut sway = sway_of(&swung);
+        let now = sway_of(&swung);
+        let before = Sway {
+            x: swung[C_LEAN_BEFORE],
+            z: swung[C_LEAN_BEFORE + 1],
+            phase: now.phase - bend::ripple_rate(now.speed, waves.length) / RATE,
+            ..now
+        };
+        let mut sway = now;
         if waves.flies {
             // A flag that hangs limp in the bend has no width, and cloth with no width never opens.
             let lean = sway.x.hypot(sway.z);
@@ -441,9 +448,13 @@ fn choose<'a>(
             let local = add(rest, bend::bend(&waves, &sway, bend));
             let world = sub(place.out(local), place.at);
             let to = &mut moving[state + k * POINT..][..POINT];
+            // The solver goes on from the bend at the bend's own speed, and the first curve that an
+            // answer draws starts a step back in the bend.
+            let was = add(rest, bend::bend(&waves, &before, bend));
+            let is = add(rest, bend::bend(&waves, &now, bend));
             to[..3].copy_from_slice(&world);
-            to[3..6].fill(0.0);
-            to[6..].copy_from_slice(&add(rest, bend::bend(&waves, &sway_of(&swung), bend)));
+            to[3..6].copy_from_slice(&scale(sub(place.out(is), place.out(was)), RATE));
+            to[6..].copy_from_slice(&was);
         }
     }
 }

@@ -103,8 +103,9 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     return bend(sway_at(row, ahead), ahead - 1.5, input.uv1.x, input.uv1.y, input.colors.g * material.swing, input.colors.r);
 }
 
-/// The normal of a bent piece, from the slope of the bend at the pixel's place on the cloth.
-fn bent_normal(values: vec4f, at: vec2f) -> vec3f {
+/// The normal of a bent piece whose cloth has the normal `rest` before the bend. The bend moves the
+/// cloth's two directions at the pixel, and the normal stands on both.
+fn bent_normal(values: vec4f, at: vec2f, rest: vec3f) -> vec3f {
     let e = 0.01 * material.span;
     let row = sway_at(values, material.alpha);
     let ahead = material.alpha - 1.5;
@@ -122,8 +123,10 @@ fn bent_normal(values: vec4f, at: vec2f) -> vec3f {
         across = bend(row, ahead, at.x + e, at.y, 0.0, at.y * s);
         down = bend(row, ahead, at.x, at.y + e, 0.0, (at.y + e) * s);
     }
-    let x = vec3f(e, 0.0, 0.0) + across - here;
-    let y = vec3f(0.0, e, 0.0) - down + here;
+    // The slope of the cloth's own folds. The limit keeps a fold's steepest side finite.
+    let slope = rest.xy / (select(-1.0, 1.0, rest.z >= 0.0) * max(abs(rest.z), 0.1));
+    let x = vec3f(e, 0.0, -slope.x * e) + across - here;
+    let y = vec3f(0.0, e, -slope.y * e) - down + here;
     return normalize(cross(x, y));
 }
 
@@ -139,10 +142,8 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor *= ink.rgb;
     let row = object.values;
     if (row.w >= 0.0 && (material.flies > 0.5 || input.uv1.y > 0.001)) {
-        let local = bent_normal(row, input.uv1);
-        // The bend tilts the normal that the cloth's own folds give it at rest.
-        let world = object.normalMatrix * (local - vec3f(0.0, 0.0, 1.0));
-        s.normal = normalize(s.normal + select(-world, world, input.frontFacing));
+        let rest = normalize(s.normal * object.normalMatrix);
+        s.normal = normalize(object.normalMatrix * bent_normal(row, input.uv1, rest));
     }
     // The smooth surface picks the side that the camera sees. A flat triangle at a fold's edge can
     // face the other way from the cloth around it, and would show as a patch of the other side.
