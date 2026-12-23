@@ -10,7 +10,10 @@
 // the floor. ?wall puts a partition in the room, thick enough to hold a row of probes, whose light
 // the validity mask stops; ?wall-leak draws the same bake with every probe valid, which shows the
 // leak beside it; and ?wall-night turns the environment after the bake, which must light the grid
-// again with no new bake.
+// again with no new bake. ?live lights the room with a sun through its open top as well, and bakes a
+// bounce that the sun lights: the sunlit red wall sends red light into the shade. ?live-low bakes the
+// same grid and draws it under a low sun from the other side, with no new bake. ?live-file draws
+// ?live from the grid's file, which must give the same picture.
 import { bakeProbes, defineSketch, LightProbeGridData, type QueryTarget } from '@null3d/engine';
 import { applySketchSwitches } from '../lib/sketch-switches';
 
@@ -42,6 +45,9 @@ export default defineSketch(async (context) => {
 		scene.createPerspectiveCamera({ fov: 50, position: [0, 2.2, 6.5], target: [0, 1, 0] }),
 	);
 
+	const live = params.has('live') || params.has('live-low') || params.has('live-file');
+	const shadows = live ? { castShadows: true, receiveShadows: true } : {};
+
 	// Each surface's colour, which the bake's bounce takes from the object that a ray hits.
 	const colours = new Map<QueryTarget, Colour>();
 	const surface = (
@@ -53,6 +59,7 @@ export default defineSketch(async (context) => {
 			mesh: geometry.box({ width: size[0], height: size[1], depth: size[2] }),
 			material: materials.standard({ color: colour, roughness: 0.9 }),
 			position,
+			...shadows,
 		});
 		colours.set(object, colour);
 	};
@@ -67,6 +74,7 @@ export default defineSketch(async (context) => {
 			mesh: geometry.sphere({ radius: 0.6 }),
 			material: materials.standard({ color: grey, roughness: 0.7 }),
 			position: [x, 0.6, -1],
+			...shadows,
 		});
 		colours.set(sphere, grey);
 	}
@@ -91,6 +99,17 @@ export default defineSketch(async (context) => {
 		floor.setRotationEuler(-Math.PI / 2, 0, 0);
 	}
 
+	if (live) {
+		const low = params.has('live-low');
+		scene.createDirectionalLight({
+			direction: low ? [1, -0.5, -0.4] : [-1, -1.2, -0.4],
+			intensity: low ? 2 : 4,
+			color: low ? '#ffc890' : '#ffffff',
+			castShadows: true,
+		});
+		scene.setEnvironment(environment, { intensity: 0.2 });
+	}
+
 	if (params.has('off')) return {};
 	// A wall thick enough to hold the row of probes along z, whose light the validity mask stops:
 	// ?wall draws it, and ?wall-night turns the environment after the bake to show that the sky
@@ -111,9 +130,17 @@ export default defineSketch(async (context) => {
 		box: { min: [-2.9, 0.1, -2.9], max: [2.9, 2.9, 2.9] },
 		spacing: 1,
 		environment,
+		liveBounce: live,
 		albedo: (object) => (object ? colours.get(object) : undefined),
 	}).finish();
 	// ?wall-leak draws the same bake with every probe valid, which is the leak that the mask stops.
+	if (params.has('live-file')) {
+		const bytes = await assets.lightProbeGridFile(baked);
+		const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+		scene.setLightProbeGrid(await assets.loadLightProbeGrid(url));
+		URL.revokeObjectURL(url);
+		return {};
+	}
 	const grid = params.has('wall-leak')
 		? new LightProbeGridData(
 				baked.origin,
@@ -131,6 +158,7 @@ export default defineSketch(async (context) => {
 		origin: grid.origin,
 		spacing: grid.spacing,
 		counts: grid.counts,
+		liveBounce: grid.liveBounce,
 	});
 	return {};
 });

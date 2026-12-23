@@ -2524,6 +2524,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 60,
 		}),
 	),
+	// The same room with a sun through its open top and a bounce that follows it. The high sun lights
+	// the red wall, which sends red light into the shade. ?live-low draws the same bake under a low
+	// sun from the other side, and ?live-file draws the grid from its file, as the same picture.
+	...(['live', 'live-low', 'live-file'] as const).map(
+		(variant): ImageTest => ({
+			name: `probe-grid-${variant}`,
+			sketch: `tests/pages/sketches/probe-grid-sketch.ts?${variant}`,
+			hold: 0,
+			size: [320, 180],
+			timeoutSeconds: 60,
+			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
+		}),
+	),
 	// Screen-space bounce light in the room that the light probe grid's tests use (D-284): the
 	// neutral floor takes red light at the red wall and green at the green one, which the
 	// environment's uniform light cannot show. ?bounce draws the bounce light from the camera's view,
