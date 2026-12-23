@@ -961,12 +961,12 @@ async function main(): Promise<void> {
 		if (!existsSync(join(project, 'public/models/scene.glb')) || textures.length !== 3)
 			throw new Error(`the asset tool wrote ${textures.length} textures, not 3, or no model`);
 		step('Production build', project, join(project, 'node_modules/.bin/vite'), ['build']);
-		// The threaded core and the single-threaded one.
+		// The threaded core and the single-threaded one, each for WebGPU and for WebGL2.
 		const cores = readdirSync(join(project, 'dist/assets')).filter((file) =>
 			/^null3d_bg-[\w-]+\.wasm$/.test(file),
 		);
-		if (cores.length !== 2)
-			throw new Error(`the production build holds ${cores.length} engine cores, not 2`);
+		if (cores.length !== 4)
+			throw new Error(`the production build holds ${cores.length} engine cores, not 4`);
 		// The notices of every package that a page ships, the engine's first and each add-on's by
 		// name after it. The tools' notices stay out, since a page ships none of their code.
 		const notices = join(project, 'dist', NOTICES_FILE);
