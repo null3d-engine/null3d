@@ -10,6 +10,8 @@ import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../.
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
+import { softwareRendererName } from '../../shared/software';
+import { BuildTimes } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
@@ -309,6 +311,8 @@ export class WebGPUBackend {
 	 * otherwise build a later frame's before it shows the first one.
 	 */
 	holdBuilds = false;
+	/** In development builds, how long each shader's render pipelines took to build. */
+	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
@@ -1201,6 +1205,18 @@ export class WebGPUBackend {
 		return this.builds > 0;
 	}
 
+	/** In development builds, the shaders whose pipelines took longest, with their times. */
+	slowestBuilds(): string[] | undefined {
+		if (!DEV) return undefined;
+		const info = this.device.adapterInfo;
+		if (softwareRendererName(info?.vendor, info?.architecture, info?.device, info?.description))
+			return undefined;
+		return this.buildTimes?.slowest(
+			(template) =>
+				this.images.shaders.get(template)?.label ?? this.pipelines.describe(template, 0),
+		);
+	}
+
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
 	get pendingBuilds(): number {
 		return this.builds;
@@ -1566,6 +1582,7 @@ export class WebGPUBackend {
 				this.pipelines.release(descriptor);
 				this.running--;
 				if (joined) this.joins.built(template, performance.now() - start);
+				if (DEV) this.buildTimes?.note(template, performance.now() - start);
 				this.built(this.renderPipelines, id, pipeline);
 			},
 			(error: unknown) => {

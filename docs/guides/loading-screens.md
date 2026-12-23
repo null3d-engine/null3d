@@ -129,6 +129,29 @@ A development build warns once when a load started its download only after anoth
 
 A start can also wait for memory. When the browser has refused the engine's memory for 10 seconds, `onProgress` reports `memory-wait`. The engine then tries for about 35 seconds more, so tell the user that the start takes longer than usual.
 
+### Keep a stage for the wait after the setup
+
+On a phone's first visit, the longest wait can come after the setup's last message, while the GPU builds the first frame's pipelines. A loader that says "ready" there looks broken. Measured on first visits, from the setup's end to the first frame:
+
+| Device | GPU path | Engine | Wait |
+| --- | --- | --- | --- |
+| iPhone 17 Pro Max, a production site | WebGPU | 0.3.5 | 12 s |
+| iPhone 13, the same site | WebGL2 | 0.3.5 | 23 to 24 s |
+| iPhone 13, a test scene with 12 custom materials | WebGL2 | 0.3.5 | 20 to 21 s |
+| iPhone 13, the same test scene | WebGL2 | after 0.3.5 | 8 to 9 s |
+
+So give the bar one stage more than the setup has, and never fill it before `engine.firstFrame`. When the setup's last message arrives, name that stage, such as "Preparing the graphics". Then move it from the `pipelines` reports, whose `done` and `total` count the pipelines:
+
+```ts
+// page.ts, in the options of createEngine
+onProgress: (stage, progress) => {
+  if (stage === 'pipelines' && setupDone && progress)
+    show('Preparing the graphics', progress.total ? progress.done / progress.total : undefined);
+},
+```
+
+`setupDone` is a flag of the page, which it sets at the setup's last message. The total can grow while the count runs, so do not let the bar move back.
+
 ### Draw the bar on the page
 
 The page passes `onSketchMessage` to `createEngine`, so it hears the messages that the sketch sends during its setup. It sets `aria-valuenow` only on a determinate phase. On an indeterminate phase, it removes the attribute, and the bar shows its moving form.

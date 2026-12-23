@@ -402,7 +402,7 @@ Keep the network clear for the engine. Profile the whole page first, because the
 - Ship only the data and translations that the page shows. A page bundle that carries more delays the engine's own downloads.
 - Turn off route prefetching on the page with the scene, and on connections that report `saveData`. Prefetches compete with the engine for the connection.
 - Add a `<link rel="preconnect">` for each other origin that the start contacts, such as a CDN for models.
-- Start no engine on pages without a scene. In a framework app, check in the network panel when the core's `.wasm` download starts and when `createEngine` runs. Code that waits for hydration starts both late. The engine starts the chosen GPU path's renderer and shader files after its probe, while the core downloads.
+- Start no engine on pages without a scene. In a framework app, check in the network panel when the core's `.wasm` download starts and when `createEngine` runs. Code that waits for hydration, such as a `useEffect` alone, starts both late: start from a script in the server's HTML (`guides/existing-websites#start-before-hydration`). The engine starts the chosen GPU path's renderer and shader files after its probe, while the core downloads.
 
 ### A slow first load
 
@@ -411,6 +411,7 @@ For "the app is slow to load" or "make it start faster on phones", measure first
 | What you see | Cause | Fix |
 | --- | --- | --- |
 | The core's `.wasm` transfers about 2 MB | The host sends `.wasm` uncompressed | Brotli or gzip for every file, `.wasm` and the shader files included: 0.6 MB with Brotli (`getting-started/hosting`). The plugin's own `vite preview` and dev server already compress |
+| The core's `.wasm` arrives with `br` and transfers well over 640 kB | The host compresses on the fly at a quicker level, as Cloudflare Pages does | Measure it with `bench start --url`. Write copies at the best level with the plugin's `precompress` option, and have the host send them (`getting-started/hosting#compress-the-files-in-the-build`) |
 | A repeat visit asks for build files again, with `304` answers | `no-cache` on hashed files, or `Vary: Origin` on same-origin files | `immutable` for `assets/` and for hashed or versioned addresses of your own, `no-cache` for the HTML and every other address |
 | In Chrome, a repeat visit's `load.coreMs` stays as long as a first visit's | No compiled core kept: a `.wasm` type other than plain `application/wasm`, `no-store`, a first visit of under a few seconds, or Chrome 156 or earlier | `Content-Type: application/wasm` with nothing after it, and cacheable headers (`references/testing-and-debugging.md`, section 8) |
 | Protocol `http/1.1`, with long Queueing or Stalled times | Six connections shared by the page, every worker and every download | A host or CDN with HTTP/2 or HTTP/3. The plugin's `http2: true` option serves the dev server and `vite preview` over HTTP/2, off by default because Safari on an iPad can stall on it |

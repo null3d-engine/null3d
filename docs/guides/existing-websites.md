@@ -70,7 +70,66 @@ The address is in a constant for TypeScript. TypeScript looks for a module at an
 
 A site with no bundler uses the same `import()` without the comment. A site that another bundler builds uses its own syntax for an address it must leave alone, or imports from a variable. The folder can sit at a sub-path, such as `/app/scene/entry.js`.
 
-Call `createEngine` as soon as the page has its canvas, not after hydration. It starts the rest of the downloads: the workers, the sketch, and the renderer and shader files for the GPU path that its probe picks. With the tags of the next section in the page's head, those downloads overlap the core's.
+`createEngine` starts the rest of the downloads: the workers, the sketch, and the renderer and shader files for the GPU path that its probe picks. With the tags of [the page's head](#start-the-downloads-from-the-pages-head), those downloads overlap the core's. So call it as soon as the page has its canvas.
+
+## Start before hydration
+
+On a site that React or another framework draws, do not start the engine from `useEffect`, `onMounted` or a similar hook alone. Those run after hydration: after the browser has downloaded the framework and the page's code, and run both. On a phone's first visit, that can take seconds, and the engine's shader builds wait behind them.
+
+Start it from a small script in the HTML that the server sends, right after the canvas. Give the folder's entry one function that starts each canvas once, so the script and the component share one engine:
+
+```ts
+// scene/engine-entry.ts
+import { createEngine, type Engine } from '@null3d/engine';
+
+const SKETCH = new URL('./sketch.ts', import.meta.url);
+const started = new WeakMap<HTMLCanvasElement, Promise<Engine>>();
+
+/** The engine of a canvas, which the first call starts. */
+export function startScene(canvas: HTMLCanvasElement): Promise<Engine> {
+  let engine = started.get(canvas);
+  if (!engine) {
+    engine = createEngine({ canvas, sketch: SKETCH });
+    started.set(canvas, engine);
+  }
+  return engine;
+}
+```
+
+The component renders the canvas and the script, and takes the same engine once it has hydrated:
+
+```jsx
+// scene.jsx
+import { useEffect, useRef } from 'react';
+
+const ENTRY = '/scene/entry.js';
+// The browser runs this as it reads the server's HTML, before the framework arrives. The component
+// reports a failed start, so the script leaves the error to it.
+const START = `import('${ENTRY}').then((entry) =>
+  entry.startScene(document.getElementById('scene'))).catch(() => {});`;
+
+export function Scene() {
+  const canvas = useRef(null);
+  useEffect(() => {
+    import(/* webpackIgnore: true */ ENTRY)
+      .then((entry) => entry.startScene(canvas.current))
+      .then((engine) => engine.postToSketch('page', 'ready')) // the page's state goes here
+      .catch((error) => console.error(error)); // show the fallback here
+  }, []);
+  return (
+    <>
+      <canvas id="scene" ref={canvas} suppressHydrationWarning />
+      <script dangerouslySetInnerHTML={{ __html: START }} />
+    </>
+  );
+}
+```
+
+- The engine writes attributes to its canvas, so the canvas has `suppressHydrationWarning`. React then keeps the canvas as it is.
+- After a client-side navigation, the browser does not run a script that the framework adds. The component's own call then starts the engine. It does the same where a Content-Security-Policy blocks inline scripts.
+- When the visitor leaves the route, detach or destroy the engine ([Handle navigation in a single-page app](#handle-navigation-in-a-single-page-app)). A destroyed engine cannot start again, so `startScene` must then forget its canvas.
+- Listen for start progress inside `startScene`, with `onProgress`, because the start is under way before the component exists.
+- To check it, record a load in the browser's performance panel. The engine's workers must start before the framework hydrates the page.
 
 ## Start the downloads from the page's head
 

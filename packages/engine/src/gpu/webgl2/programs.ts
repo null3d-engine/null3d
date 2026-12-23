@@ -119,6 +119,7 @@ import {
 	type ShaderVariants,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { BuildTimes } from '../build-times';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
@@ -295,6 +296,8 @@ export interface Program {
 	 * (see `ProgramQueue`).
 	 */
 	waiting?: boolean;
+	/** In development builds, when a program of the queue started to compile. */
+	startedAt?: number;
 	/**
 	 * For a program of a template that draws the scene's meshes: its template and permutation, which
 	 * name it, and whether the driver refused to link it twice, which leaves its draws drawing
@@ -593,6 +596,7 @@ export function createProgram(
 export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
 	if (!p.waiting) return;
 	p.waiting = undefined;
+	if (DEV) p.startedAt = performance.now();
 	p.shaders = link(gl, p.source, '', p.program).shaders;
 }
 
@@ -619,6 +623,7 @@ export class ProgramQueue {
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
 		private readonly completed: number,
+		private readonly times?: BuildTimes,
 	) {}
 
 	/** Adds a program made with `waits`, and starts it when there is room. */
@@ -654,6 +659,8 @@ export class ProgramQueue {
 		for (const p of running)
 			if (!p.ready && gl.getProgramParameter(p.program, this.completed) !== true)
 				running[kept++] = p;
+			else if (DEV && this.times && p.objects && p.startedAt !== undefined)
+				this.times.note(p.objects.template, performance.now() - p.startedAt);
 		if (kept === running.length) return;
 		running.length = kept;
 		this.fill();

@@ -5,11 +5,13 @@
 // first prepared. Each path's renderers are in a file of their own, which a thread downloads only
 // for the path that it draws with.
 
+import { longWaitWarning } from '../gpu/build-times';
 import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
 import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
 import type { PipelineLists } from './renderer';
@@ -66,6 +68,11 @@ interface SceneBackend {
 	readSink: ReadSink | undefined;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
+	/**
+	 * In development builds, the shaders whose pipelines took longest to build, each with its time.
+	 * Undefined on a software renderer, whose times say nothing about a device.
+	 */
+	slowestBuilds?(): string[] | undefined;
 	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
 	takeListing(): ListedPipelines | undefined;
 }
@@ -160,6 +167,8 @@ export class FrameReplay {
 	private builtFirst = 0;
 	/** The pipelines that this replay saw start to build since it was made. */
 	private builds = 0;
+	/** In development builds, when a frame first waited for its pipelines. */
+	private waitingSince: number | undefined;
 	/** The joined shaders that failed to build and that the sketch thread has not heard of yet. */
 	private readonly failedJoins: number[] = [];
 
@@ -237,6 +246,7 @@ export class FrameReplay {
 		}
 		if (this.complete) return true;
 		const building = this.backend.building;
+		if (DEV && building) this.waitingSince ??= performance.now();
 		this.publishState(building, this.builds + this.backend.counts.pipelines);
 		return !building;
 	}
@@ -269,6 +279,13 @@ export class FrameReplay {
 		this.listing = false;
 		const listed = this.backend.takeListing();
 		this.builtFirst = listed?.pipelines ?? 0;
+		// Hold mode, a replay and a recording ask for no list, and nobody waits for their frames.
+		if (DEV && this.listBuilds && this.waitingSince !== undefined) {
+			const slowest = this.backend.slowestBuilds?.();
+			const warning =
+				slowest && longWaitWarning(performance.now() - this.waitingSince, this.builtFirst, slowest);
+			if (warning) console.warn(warning);
+		}
 		if (this.listBuilds && listed?.list) this.listBuilds(listed.list);
 		this.listBuilds = undefined;
 		if (!this.finished) return;

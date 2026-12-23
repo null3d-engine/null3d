@@ -24,6 +24,8 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
+import { softwareRendererName } from '../../shared/software';
+import { BuildTimes } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -582,6 +584,8 @@ export class WebGL2Backend {
 	 * otherwise build a later frame's before it shows the first one.
 	 */
 	holdBuilds = false;
+	/** In development builds, how long each shader's programs took to build. */
+	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */
@@ -772,7 +776,8 @@ export class WebGL2Backend {
 		this.joins = new JoinedBuilds(this.images.shaders);
 		this.multiDraw = multiDraw ? gl.getExtension('WEBGL_multi_draw') : null;
 		this.parallel = parallelCompile ? gl.getExtension('KHR_parallel_shader_compile') : null;
-		if (this.parallel) this.queue = new ProgramQueue(gl, this.parallel.COMPLETION_STATUS_KHR);
+		if (this.parallel)
+			this.queue = new ProgramQueue(gl, this.parallel.COMPLETION_STATUS_KHR, this.buildTimes);
 		// Float render targets, for HDR color, where the device draws them: WebGL turns them on only
 		// when the extensions are asked for by name.
 		gl.getExtension('EXT_color_buffer_float');
@@ -919,6 +924,18 @@ export class WebGL2Backend {
 			}
 		}
 		return compiling.length > 0 || this.parked.size > 0 || this.swapping.size > 0;
+	}
+
+	/** In development builds, the shaders whose programs took longest, with their times. */
+	slowestBuilds(): string[] | undefined {
+		if (!DEV) return undefined;
+		const { gl } = this;
+		const names = gl.getExtension('WEBGL_debug_renderer_info');
+		if (names && softwareRendererName(gl.getParameter(names.UNMASKED_RENDERER_WEBGL)))
+			return undefined;
+		return this.buildTimes?.slowest((template) =>
+			pipelineName(template, 0, this.images.shaders.get(template)?.label),
+		);
 	}
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */

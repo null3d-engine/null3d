@@ -94,6 +94,7 @@ import {
 	type TableModuleFile,
 	tableImportsOfFile,
 } from './paragraphs.ts';
+import { writePackedCopies } from './precompress.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
 import {
 	builtWords,
@@ -193,6 +194,14 @@ export interface Null3dPluginOptions {
 	 * WGSL that the project's own shaders share and import from.
 	 */
 	shaders?: ShaderOptions;
+	/**
+	 * Write a copy of each of the build's files, compressed at Brotli's best quality, beside the file
+	 * with `.br` after its name, for a host that sends such copies. Many hosts compress on the fly at
+	 * a quicker level, which makes the engine's core about a quarter larger to download. Give the
+	 * build a shader list too: without one, the copies leave out the engine's own shader files, whose
+	 * whole set would take very long to compress.
+	 */
+	precompress?: boolean;
 }
 
 /** Sets the isolation headers on every response, including `.wasm` files and worker scripts. */
@@ -685,6 +694,7 @@ export function missingCoreFiles(root: string): string[] | null {
  * from each page that loads it.
  */
 export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
+	const { precompress = false } = options;
 	let building = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
@@ -1776,7 +1786,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// and its list of files for offline play take it as they take the others.
 		writeBundle: {
 			order: 'post',
-			handler(options, bundle) {
+			async handler(options, bundle) {
 				const outDir = options.dir;
 				if (!outDir) return;
 				// The generated shader files are copied one at a time, so the build never holds the
@@ -1800,7 +1810,24 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const recovered = missingWorkerAssets(bundle, workerFiles)
 					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
 					.filter(({ source }) => existsSync(source));
-				if (recovered.length === 0) return;
+				const pack = async () => {
+					if (!precompress || !buildingPages) return;
+					const names = [...Object.keys(bundle), ...recovered.map(({ fileName }) => fileName)];
+					let left = 0;
+					for (const [name, copy] of copiedShaders)
+						if (listedWords() || copy.custom) names.push(posix.join(assetsDir, name));
+						else left++;
+					const { files, bytes, packed } = await writePackedCopies(outDir, names);
+					const mb = (size: number) => (size / 1e6).toFixed(2);
+					this.info(
+						`null3D: compressed ${files} files with Brotli, from ${mb(bytes)} MB to ${mb(packed)} MB`,
+					);
+					if (left > 0)
+						this.warn(
+							`null3D: ${left} engine shader files got no compressed copy, because this build holds the whole shader set. Name a shader list with the plugin's shaders.list option, which bunx @null3d/cli shaders record writes`,
+						);
+				};
+				if (recovered.length === 0) return pack();
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
 					mkdirSync(dirname(path), { recursive: true });
@@ -1809,7 +1836,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					listDigests.set(fileName, fileDigest(bytes));
 				}
 				const listPath = join(outDir, FILES_LIST);
-				if (!buildingPages || !existsSync(listPath)) return;
+				if (!buildingPages || !existsSync(listPath)) return pack();
 				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
@@ -1825,6 +1852,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 				list.start.sort();
 				writeFileSync(listPath, `${JSON.stringify(offlineList(list, listDigests), null, '\t')}\n`);
+				return pack();
 			},
 		},
 		configureServer(server) {

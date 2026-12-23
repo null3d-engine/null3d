@@ -455,11 +455,13 @@ A start waits up to 30 s for a request that has not answered. A request that nev
 ```sh
 bunx @null3d/cli bench start --profile phone-20,desktop
 bunx @null3d/cli bench start --page '/?level=2' --budget start-budget.json
+bunx @null3d/cli bench start --url https://example.com/ --profile desktop
 ```
 
 | Option | Effect | Without it |
 | --- | --- | --- |
 | `--page <path>` | The page to open, from the server's root, with any query of its own | `/` |
+| `--url <address>` | The whole address of a deployed page to time, in place of a build. The command then also compares the core's download with Brotli's best level. It takes no `--page` and no `--config` | A production build of your project |
 | `--profile <names>` | The profiles to time, joined by commas | `phone-20` |
 | `--runs <count>` | Cold starts under each profile | 3 |
 | `--budget <file.json>` | A budget file with a [start section](#limits-of-a-start). The command exits with 1 when a limit fails | Nothing is checked |
@@ -506,6 +508,7 @@ Median time of each mark from navigation, over 2 starts after the first:
   textures-resident  6650.4 ms
   first-frame        6669.5 ms
 The first start, which can build its shaders cold: first frame at 6555.9 ms, 173.4 ms from the setup's end to its pipelines.
+From the setup's end to the first frame: 747.8 ms. A phone takes many times longer to build pipelines than this computer, so time this step on a real one.
 Pipelines of the first frame: 23 on the canvas and 23 in the stored list: 14 render and 9 compute, on webgpu at low.
 Requests: 52, 11.8 MB over the network and 14.9 MB after decompression; 11.8 MB over the network before the first frame.
 Protocols: http/1.1 52. Compression: br 42, none 9, gzip 1.
@@ -521,6 +524,9 @@ The page logged no errors or warnings.
 ```
 
 - The marks are in the order of the last run that drew, and each time is the median from the page's navigation. The median leaves out the profile's first run when a later run drew, and the first run gets a line of its own ([Time a start fairly](#time-a-start-fairly)). A mark that no run reached says so.
+- `From the setup's end to the first frame` is the median wait after your setup's last loading message. On a phone's first visit, this can be the longest wait of the start, and your computer cannot show it ([Pipelines on phones](../guides/start-time.md#pipelines-on-phones)).
+- `Shaders of the whole start` counts the shader text that the page and its workers gave the browser until the run ended: the WebGL2 programs and their GLSL, or the WebGPU shader modules and their WGSL. On WebGL2, each program compiles on its own, and a phone takes about a quarter of a second for each lit one. A page with 12 custom materials prints `Shaders of the whole start: 44 WebGL2 programs from 2.0 MB of GLSL.`
+- With `--url`, a last line compares the core's download with Brotli's best level, such as `The engine core came as 641 KB with br. Brotli at level 11 makes it 641 KB.` Above 5% more, it says how much more the host sends ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
 - The pipelines are the first frame's count, from the canvas's `data-null3d-pipelines-count`, beside the pipeline list that the engine stored in the page's `localStorage` for the next start, with its GPU path and preset. Both hold every pipeline that the GPU built up to and including the first frame that draws, so they are equal. When a run's two counts differ, `bench start` prints a `FAULT` line for it, since the engine counts them wrong. Report it to null3D.
 - The requests count every request of the page and its workers. A request before the first frame ended no later than the `first-frame` mark.
 - The protocols and the compression come from the last run that drew. They count each answer's HTTP protocol, such as `h2` or `http/1.1`, and its `Content-Encoding`, such as `br` or `none`. The plugin's preview serves HTTPS over HTTP/1.1 unless your Vite config sets the plugin's `http2: true` option ([During development](../getting-started/hosting.md#during-development)).
@@ -534,6 +540,7 @@ When a run fails, `bench start` says why after the figures of its profile, and e
 | `ok` | `true` when every run drew its first frame and every limit passed |
 | `page`, `environment`, `browser` | As for `bench frames` |
 | `profiles` | One entry for each profile: its `name`, the `profile` itself, its `network` limits, the `medians` of its runs, and the `runs`. The `medians` give how many `runs` they take, and `withoutFirst` is `true` when they leave out the first run |
+| `core` | With `--url`: the core's `url`, the `encoding` that the host sent, its `transferBytes`, and the `bestBytes` that Brotli's best level gives |
 | `budget` | With `--budget`: the `file`, `ok`, and the `checks`, each with its `profile`, `limit`, median `value`, `max` and `ok`. The `maxPipelines` check also gives both counts in `pipelines` |
 | `error` | What stopped `bench start` before its runs, such as a production build that failed |
 | `errors`, `warnings` | What the pages and the server logged, each entry once |
@@ -549,6 +556,7 @@ Each run holds these fields:
 | `pipelines` | The first frame's pipeline count from the canvas |
 | `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its length in `words`, and its `render` and `compute` pipelines |
 | `listedPipelines`, `pipelinesAgree` | The stored list's pipelines, and `true` when they equal the canvas's count. `false` is a fault in the engine |
+| `shaderText` | The shader text of the page and its workers: `glslBytes` and `programs` on WebGL2, `wgslBytes` and `modules` on WebGPU |
 | `mayReuseShaders` | `true` for each run after the first under its profile, which can take its compiled shaders from your GPU driver's cache. `false` does not make a run cold: an earlier command or another tool can have left the same shaders in that cache |
 | `navigation` | When the page's HTML arrived, and its `DOMContentLoaded` and `load` events ended |
 | `device` | What the page saw: a coarse pointer, the screen, the pixel ratio, the processors, the memory, and the compressed texture families that the GPU offers in `textureCompression` |

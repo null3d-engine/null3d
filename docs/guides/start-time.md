@@ -371,6 +371,7 @@ Building the first frame's pipelines is the largest processor cost of a start on
 - Keep the first view's pipelines few. A pipeline serves every object of one shading model, vertex format and set of material features, as the [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists. A new feature on one material, such as a normal map, makes a new pipeline.
 - Warm up behind the loading screen, so play builds no pipeline ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
 - Time the start on the phones and tablets of your audience. A desktop browser that emulates a phone builds pipelines at the computer's speed.
+- Read the development build's console on the phone. When a first frame waits 3 seconds or longer for its pipelines, the engine warns, and names the shaders that took longest by the file that holds them ([build-times.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/build-times.ts)).
 
 A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with Samsung's Xclipse GPU, Chrome has no WebGPU, so a page draws with WebGL2. There, a city stage of a content page took 5.3 seconds to warm up, on a repeat visit too.
 

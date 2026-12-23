@@ -1,6 +1,7 @@
 // The production build of the first-visit page, as a site builds: a list of the permutation words
 // that it draws with, so the build copies no other shader. `NULL3D_FIRST_VISIT_OUT` names another
-// output folder, so two builds of the engine can be compared.
+// output folder, so two builds of the engine can be compared. `NULL3D_FIRST_VISIT_PACKED=1` writes
+// Brotli copies beside the files.
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig } from 'vite';
@@ -18,6 +19,7 @@ export default defineConfig({
 	plugins: [
 		null3d({
 			urlSwitches: true,
+			precompress: process.env.NULL3D_FIRST_VISIT_PACKED === '1',
 			shaders: existsSync(join(root, list)) ? { list: join(root, list) } : {},
 		}),
 	],

@@ -2854,6 +2854,7 @@ function customShader(compiled: CompiledMaterial): CustomShader {
 		variants: compiled.variants,
 		locations: compiled.locations,
 		textures: compiled.textures.length,
+		...(DEV && compiled.hot !== undefined && { label: compiled.hot }),
 		...(compiled.meshless === true && { meshless: true }),
 		...(compiled.sceneDepth === true && { sceneDepth: true }),
 		...(compiled.functions.includes('coverage') && { coverage: true }),

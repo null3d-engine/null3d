@@ -94,6 +94,7 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 			},
 		],
 		listedPipelines: 25,
+		shaderText: null,
 		pipelinesAgree: true,
 		mayReuseShaders: false,
 		navigation: { responseEnd: 40, domContentLoaded: 80, load: 90 },
@@ -154,6 +155,16 @@ describe('parseStartArgs', () => {
 			timeoutMs: 600_000,
 			help: false,
 		});
+	});
+
+	it('takes the whole address of a deployed site in place of a page of the project', () => {
+		const read = parseStartArgs(['--url', 'https://example.com/product/']);
+		expect(read).toMatchObject({
+			page: 'https://example.com/product/',
+			url: 'https://example.com/product/',
+		});
+		expect(mistake(['--url', '/product/'])).toContain('--url takes a whole address');
+		expect(mistake(['--url', 'https://example.com/', '--page', '/a'])).toContain('takes no --page');
 	});
 
 	it('takes several profiles, a budget file, a Vite config and a page with a query', () => {
@@ -348,6 +359,7 @@ describe('startSummary', () => {
 				'  textures-resident  1950.0 ms',
 				'  first-frame        2000.0 ms',
 				"The first start, which can build its shaders cold: first frame at 3000.0 ms, 1400.0 ms from the setup's end to its pipelines.",
+				"From the setup's end to the first frame: 250.0 ms. A phone takes many times longer to build pipelines than this computer, so time this step on a real one.",
 				'Pipelines of the first frame: 0 on the canvas and 25 in the stored list: 23 render and 2 compute, on webgpu at low.',
 				'FAULT  start 2 under phone-20: the canvas counts 0 pipelines and the stored list 25. The engine counts the same pipelines in both, so report this to null3D.',
 				'Requests: 2, 2.0 MB over the network and 2.0 MB after decompression; 1.0 KB over the network before the first frame.',

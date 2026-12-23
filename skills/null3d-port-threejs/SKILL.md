@@ -60,6 +60,10 @@ These decide the scope. Settling them first avoids a half-done port that fails o
 
 Capture reference images and timings from the running three.js app at fixed camera views, at a fixed canvas size and pixel ratio (`references/verification.md`). Without a baseline, "looks the same" cannot be checked. If the app cannot run, say so, and ask for screenshots or accept a port without parity checks.
 
+Time the original's start too, before you write any code, on the phones that the port must serve. Record when the nearby scene shows and when the scene is complete, on a first visit and on a repeat visit, and once more on Slow 4G. Matching pictures and frame rates do not show a slower start. Desktop phone emulation cannot show it either, since it builds shaders at the computer's speed (`references/verification.md`, section 5).
+
+If the original draws in an `OffscreenCanvas` worker, check how the port gets its threads. Safari ignores `Document-Isolation-Policy`, so on a page that relies on that header alone, null3D runs on the page's own thread in Safari. The page then holds still while the setup runs, where the original's page kept moving. Tell the user before the port (`guides/existing-websites#choose-the-isolation-header`).
+
 ### Phase 3: Split the architecture
 
 In null3D, a 3D scene is called a sketch, and it lives in `sketch.ts`. Decide what stays on the page: DOM, HTML UI, GUI panels, the start of the audio, video elements and storage. The rest moves to `sketch.ts`: the scene, the loop, input handling, controls, and state such as scores or selections. Design the few messages between them. Read `references/architecture-and-loop.md`; for React Three Fiber apps, `references/react-three-fiber.md`. For a scene on a product or marketing page, follow `guides/content-pages` for stills, the fallback page, scroll-driven cameras and pausing off screen; when the site has its own build, `guides/existing-websites` shows how its static folder holds the engine and the sketch.
@@ -95,7 +99,7 @@ This phase is where most of the speed comes from. Measure before and after it.
 
 ### Phase 6: Verify
 
-Compare parity images for every camera view on WebGPU and on WebGL2 (`?gpu=webgl2`). Compare performance with the baseline on the same device and browser. Test on phones if the original targets them. Details: `references/verification.md`.
+Compare parity images for every camera view on WebGPU and on WebGL2 (`?gpu=webgl2`). Compare performance with the baseline on the same device and browser. Compare the start with its baseline on the same phones, first and repeat visits apart. Test on phones if the original targets them. Details: `references/verification.md`.
 
 ### Phase 7: Report
 
@@ -237,6 +241,7 @@ The resize handler, the pixel-ratio call, `scene.add` and the render call disapp
 - The inventory was confirmed against the code, and the user agreed on how to handle every `manual` and `unsupported` item.
 - Every camera view passes its parity test on WebGPU and WebGL2, or its difference is explained and accepted.
 - Performance was measured against the baseline on the same device and browser, with a production build of each app (`references/verification.md`, section 5).
+- The start was timed against the original's on the same phones, for a first and a repeat visit, or the report says that it was not.
 - Per-frame code allocates nothing, and many similar objects use instance batches.
 - DOM and storage code sits in `page.ts`. three.js audio becomes `@null3d/sound`: sounds made in the sketch, started on the page.
 - `PORTING-REPORT.md` lists results, visual changes and omissions.

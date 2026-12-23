@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
@@ -136,6 +136,40 @@ describe('FrameReplay', () => {
 			await Promise.resolve();
 			await Promise.resolve();
 			expect(backend.holdBuilds).toBe(false);
+		}
+	});
+
+	it('names the slowest shaders when the first frame of a start waits long for them', () => {
+		const warned: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((text) => void warned.push(text));
+		const clock = spyOn(performance, 'now');
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const start = (waited: number, slowest: string[] | undefined, listed = true) => {
+			const backend = Object.assign(fakeBackend(), {
+				building: true,
+				slowestBuilds: () => slowest,
+			});
+			const lists = listed ? { listBuilds: () => {} } : {};
+			const replay = new FrameReplay(backend, memory, createControlBuffer(false), lists);
+			clock.mockReturnValue(1000);
+			replay.prepare(1);
+			clock.mockReturnValue(1000 + waited);
+			backend.building = false;
+			replay.prepare(1);
+			replay.replay(1);
+			return warned.splice(0);
+		};
+		try {
+			const [text] = start(8000, ['src/sketch.ts#2 (2.5 s)']);
+			expect(text).toContain('waited 8.0 s');
+			expect(text).toContain('src/sketch.ts#2 (2.5 s)');
+			expect(start(500, ['src/sketch.ts#2 (0.1 s)'])).toEqual([]);
+			// A software renderer gives no names, and a recording keeps no list.
+			expect(start(8000, undefined)).toEqual([]);
+			expect(start(8000, [], false)).toEqual([]);
+		} finally {
+			clock.mockRestore();
+			warn.mockRestore();
 		}
 	});
 

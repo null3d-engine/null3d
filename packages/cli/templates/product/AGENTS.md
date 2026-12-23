@@ -77,6 +77,23 @@ Settle its state before you design the scene.
 | Sound placed in the scene: loops, groups of many sources and one-shots | `@null3d/sound` | see the docs page api/sound |
 | three.js look modes for a port | `@null3d/three-compat` | |
 
+## Before a phone opens the page for the first time
+
+A phone builds the scene's pipelines many times more slowly than a computer, and only a phone shows
+it. The docs pages are in `node_modules/@null3d/engine/docs/`.
+
+1. Call `createEngine` as soon as the page has its canvas. On a site that a framework draws, start it
+   from a script in the server's HTML, before hydration (`guides/existing-websites`).
+2. Create the first view's materials, and one mesh for each, before the setup's long work
+   (`guides/loading-screens`).
+3. Keep the first view's custom materials few. Merge those that differ only in values
+   (`guides/custom-shaders`).
+4. Keep a loading stage after the setup's last one, and hide the loader at `engine.firstFrame`. The
+   wait for pipelines comes between the two (`guides/loading-screens`).
+5. After you deploy, compare the core's download with its best size:
+   `bunx @null3d/cli bench start --url <address> --profile desktop` (`getting-started/hosting`).
+6. Time a first and a repeat visit on a real iPhone and a real Android phone. If you cannot, say so.
+
 ## Rules
 
 1. Read the docs page before you call an API. Use only the calls that the page shows.

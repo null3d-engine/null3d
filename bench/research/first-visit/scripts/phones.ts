@@ -29,6 +29,8 @@ const DEVICES: Record<string, Omit<CloudDevice, 'tier'>> = {
 };
 /** How long a page may take to load before the certificate warning is taken to hold it. */
 const PAGE_LOAD_MS = 20_000;
+/** How many failed loads of a session are made up for with another load. */
+const TRIES = 4;
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string) => {
 	const at = args.indexOf(`--${name}`);
@@ -43,6 +45,17 @@ const phone = DEVICES[name];
 if (!phone) throw new Error(`--device: use ${Object.keys(DEVICES).join(', ')}`);
 const out = join(import.meta.dirname, '../results');
 mkdirSync(out, { recursive: true });
+
+/** How long one answer of the device cloud may take before the load counts as failed. */
+const ANSWER_MS = 60_000;
+/** The answer of `call`, or an error when a weak link loses it. */
+const answer = <T>(call: Promise<T>): Promise<T> =>
+	Promise.race([
+		call,
+		Bun.sleep(ANSWER_MS).then(() => {
+			throw new Error('the device cloud did not answer');
+		}),
+	]);
 
 const credentials = readCredentials();
 const driver = webDriver(HUB_URL, authHeaders(credentials), redactor(credentials));
@@ -79,35 +92,44 @@ for (let s = 1; s <= Number(option('sessions', '1')); s++) {
 		// report as a failed load. The first page of the session is an empty one, so the first scene
 		// load is still a cold visit.
 		const open = async (path: string) => {
-			const failed = await driver.navigate(session, `${base}/${path}`).then(
+			const failed = await answer(driver.navigate(session, `${base}/${path}`)).then(
 				() => undefined,
 				(error: Error) => error,
 			);
-			if (await driver.execute(session, LOADED).catch(() => false)) return;
+			if (await answer(driver.execute(session, LOADED)).catch(() => false)) return;
 			const pass = certificateScript(phone as CloudDevice);
 			if (!pass) throw failed ?? new Error(`${path} did not load`);
 			console.log(`passing the certificate warning at ${path}`);
-			await driver.execute(session, pass);
+			await answer(driver.execute(session, pass));
 		};
 		await open('blank.html');
-		for (let k = 0; k <= Number(option('repeats', '2')); k++) {
-			await open(`${build}/${page}?${query}`);
+		// A file that the tunnel loses fails the start before any shader compiles. So a failed load is
+		// kept and loaded again, and the first whole load after it still meets a cold compiler.
+		const planned = Number(option('repeats', '2')) + 1;
+		let whole = 0;
+		for (let load = 0; whole < planned && load < planned + TRIES; load++) {
+			await open(`${build}/${page}?${query}`).catch((error: Error) => console.log(error.message));
 			let text: unknown = null;
 			for (const until = Date.now() + 150_000; text === null && Date.now() < until; ) {
 				await Bun.sleep(1000);
-				text = await driver.execute(session, READ);
+				text = await answer(driver.execute(session, READ)).catch(() => null);
 			}
-			const state = text ?? (await driver.execute(session, STATE));
+			const state =
+				text ?? (await answer(driver.execute(session, STATE)).catch((e: Error) => e.message));
 			const visit = (
 				text ? JSON.parse(text as string) : { result: { error: `no result in 150 s: ${state}` } }
 			) as Visit;
 			visits.push(visit);
+			const failed = !visit.marks || visit.result?.error !== undefined;
+			const kind = failed ? 'failed load' : whole === 0 ? 'cold' : `repeat ${whole}`;
+			const after = whole === 0 && load > 0 && !failed ? ` after ${load} failed` : '';
+			if (!failed) whole++;
 			console.log(
-				`${label} session ${s} ${k === 0 ? 'cold' : `repeat ${k}`}: ${visit.marks ? summary(visit) : JSON.stringify(visit.result)}`,
+				`${label} session ${s} ${kind}${after}: ${visit.marks ? summary(visit) : JSON.stringify(visit.result)}`,
 			);
 		}
 	} finally {
-		await driver.deleteSession(session);
+		await answer(driver.deleteSession(session)).catch(() => {});
 		writeFileSync(join(out, `${label}-${s}.json`), JSON.stringify(visits));
 	}
 }
