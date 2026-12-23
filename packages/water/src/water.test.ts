@@ -6,7 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PerspectiveCamera, SketchContext } from '@null3d/engine';
-import { createUnderwater } from './underwater';
+import { createUnderwater, type UnderwaterOptions } from './underwater';
 import { CARRY_CYCLE, LONG_WAVES, type Water, waveHeight } from './water';
 
 const read = (name: string) => readFileSync(join(import.meta.dirname, name), 'utf8');
@@ -342,7 +342,7 @@ describe('the water’s tint', () => {
 
 describe('the view from under the water', () => {
 	/** An underwater view over still water at a level, with a camera at a height turned about +y. */
-	function viewAt(start: number, turn = 0) {
+	function viewAt(start: number, turn = 0, options: UnderwaterOptions = {}) {
 		let height = start;
 		let removed = 0;
 		const asked: number[] = [];
@@ -387,7 +387,12 @@ describe('the view from under the water', () => {
 			},
 		};
 		const time = { now: 0, dt: 0, frame: 0, held: false, drawn: true };
-		const view = createUnderwater({ post, time } as unknown as SketchContext, camera, water);
+		const view = createUnderwater(
+			{ post, time } as unknown as SketchContext,
+			camera,
+			water,
+			options,
+		);
 		return {
 			view,
 			time,
@@ -401,6 +406,17 @@ describe('the view from under the water', () => {
 			removed: () => removed,
 		};
 	}
+
+	it('swallows each color as the options say, mirrors the bed, and leaves the bed its own caustics', () => {
+		const plain = viewAt(0.5);
+		plain.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
+		expect(plain.effects[0]?.uniforms).toMatchObject({ red: 1, green: 1, blue: 1, mirror: 0 });
+		expect(plain.effects[0]?.uniforms.caustics).not.toEqual([0, 0, 0]);
+		const deep = viewAt(0.5, 0, { absorption: [2, 0.8, 0.7], mirror: 1, bedCaustics: 0 });
+		deep.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
+		expect(deep.effects[0]?.uniforms).toMatchObject({ red: 2, green: 0.8, blue: 0.7, mirror: 1 });
+		expect(deep.effects[0]?.uniforms.caustics).toEqual([0, 0, 0]);
+	});
 
 	it('adds its effect only near or under the surface, where it asks for the surface’s height', () => {
 		const high = viewAt(8);

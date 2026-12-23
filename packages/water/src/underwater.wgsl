@@ -17,19 +17,26 @@ struct Uniforms {
     level: f32,
     // The height of the surface's long waves, as a factor of their base height.
     waveAmplitude: f32,
+    // How fast the water swallows red, as a factor of the density. Green and blue follow below, each
+    // in a slot that the vectors leave free.
+    red: f32,
     // The camera's lens shift, as twice its fractions of the view's width and height: where the
     // middle of the view lies, in the view's half sizes.
     shift: vec2f,
     // The camera's position, and the world directions of its right, up and back axes.
     eye: vec3f,
+    green: f32,
     // The current at the camera, in meters a second.
     current: vec2f,
     // The tangent of half the camera's field of view.
     lens: f32,
+    blue: f32,
     up: vec3f,
     // The camera's near plane, in meters.
     near: f32,
     back: vec3f,
+    // How strongly the underside of the surface mirrors the bed outside the window overhead, from 0.
+    mirror: f32,
     right: vec3f,
 }
 
@@ -121,6 +128,105 @@ fn sight(uv: vec2f, aspect: f32) -> vec4f {
     return vec4f(uniforms.right * ahead.x + uniforms.up * ahead.y + uniforms.back * ahead.z, -ahead.z);
 }
 
+/// The upward share of a line of sight at the edge of the window overhead. A flatter line meets the
+/// surface from below at too low an angle to leave the water, so the surface mirrors the bed there.
+const WINDOW: f32 = 0.66;
+/// The steps of the search along a mirrored line of sight, and how much longer each is than the last.
+const MIRROR_STEPS: i32 = 12;
+const MIRROR_GROWTH: f32 = 1.5;
+
+/// The slope of the surface's small ripples at a point, for the light that they bend from below.
+fn ripple_slope(p: vec2f, t: f32) -> vec2f {
+    let q = p - uniforms.current * t * 0.5;
+    let a = vec2f(value2(q * 5.0 + vec2f(t * 0.7, 0.0)), value2(q * 5.0 + vec2f(17.3, t * 0.6)));
+    let b = vec2f(value2(q * 13.0 - vec2f(t * 0.9, 4.0)), value2(q * 13.0 + vec2f(3.7, 9.1 - t)));
+    return (a - 0.5) * 0.1 + (b - 0.5) * 0.05;
+}
+
+/// The place in the picture of a point in the world, and its distance along the view in z.
+fn picture_place(at: vec3f, aspect: f32) -> vec3f {
+    let from_eye = at - uniforms.eye;
+    let ahead = max(-dot(from_eye, uniforms.back), 1e-3);
+    let side = dot(from_eye, uniforms.right) / (uniforms.lens * aspect * ahead) - uniforms.shift.x;
+    let height = dot(from_eye, uniforms.up) / (uniforms.lens * ahead) - uniforms.shift.y;
+    return vec3f((side + 1.0) * 0.5, (1.0 - height) * 0.5, ahead);
+}
+
+/// How far under the water's level a thing lies before the mirror shows it, in meters: past the
+/// height of the surface's own waves, which the mirrored line leaves from.
+const MIRROR_CLEAR: f32 = 0.05;
+
+/// Whether what the picture shows at the place of `point`, `shown` meters off, lies under the water.
+fn under_surface(point: vec3f, place: vec3f, shown: f32) -> bool {
+    return uniforms.eye.y + (point.y - uniforms.eye.y) * shown / place.z < uniforms.level - MIRROR_CLEAR;
+}
+
+/// Whether a place lies outside the picture or behind the camera.
+fn leaves_picture(place: vec3f) -> bool {
+    return place.z < 0.02 || any(place.xy != saturate(place.xy));
+}
+
+/// Whether a mirrored line ends at a point: it leaves the picture there, or goes behind the bed or a
+/// stone. The surface itself does not stop it.
+fn stops_mirror(point: vec3f, place: vec3f) -> bool {
+    if leaves_picture(place) {
+        return true;
+    }
+    let shown = effectDistance(place.xy);
+    return shown < place.z && under_surface(point, place, shown);
+}
+
+/// The bed and the stones that the surface's underside mirrors at a point `at`, along `ray`, and the
+/// meters from the surface to them in alpha. A search along the mirrored line reads the picture's own
+/// depth, so it finds only what the view shows. Past the picture's edge, the bed at that edge stands
+/// in, half lost in the water's color.
+fn mirrored(at: vec3f, ray: vec3f, aspect: f32) -> vec4f {
+    var low = 0.0;
+    var high = 0.08;
+    for (var k = 0; k < MIRROR_STEPS; k++) {
+        let point = at + ray * high;
+        if stops_mirror(point, picture_place(point, aspect)) {
+            break;
+        }
+        low = high;
+        high *= MIRROR_GROWTH;
+    }
+    for (var k = 0; k < 5; k++) {
+        let middle = 0.5 * (low + high);
+        let point = at + ray * middle;
+        if stops_mirror(point, picture_place(point, aspect)) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    // Where the line leaves the picture, its last place inside stands for it: past that, it can run
+    // behind the camera, where it has no place.
+    let left = leaves_picture(picture_place(at + ray * high, aspect));
+    let place = picture_place(at + ray * select(high, low, left), aspect);
+    let uv = clamp(place.xy, vec2f(0.01), vec2f(0.99));
+    // The place at the picture's edge shows its own thing, which must lie under the water too.
+    let line = sight(uv, aspect);
+    let shown = min(effectDistance(uv), 1e4);
+    let found = uniforms.eye.y + line.y * shown / line.w < uniforms.level - MIRROR_CLEAR;
+    if !found {
+        return vec4f(uniforms.tint, low);
+    }
+    // The picture holds only the near faces of things. Where the line passes far behind one, or
+    // leaves the picture, a wide blur of what is there stands in, half lost in the water's color. At
+    // the picture's sides that color alone stands.
+    let behind = smoothstep(0.1, 0.6, place.z - shown);
+    let edge = 1.0 - smoothstep(0.0, 0.15, min(uv.y, 1.0 - uv.y));
+    let lost = max(behind, edge);
+    let kept = smoothstep(0.0, 0.1, min(uv.x, 1.0 - uv.x)) * (1.0 - 0.45 * lost);
+    // The ripples blur what lies further below the surface.
+    let spread = vec2f(1.0 / aspect, 1.0) * (clamp(0.012 * low / place.z, 0.0008, 0.008) + 0.035 * lost);
+    var image = effectColor(uv).rgb * 2.0;
+    image += effectColor(uv + spread).rgb + effectColor(uv - spread).rgb;
+    image += effectColor(uv + vec2f(spread.x, -spread.y)).rgb + effectColor(uv + vec2f(-spread.x, spread.y)).rgb;
+    return vec4f(mix(uniforms.tint, image / 6.0, kept), low);
+}
+
 fn effect(input: EffectInput) -> vec4f {
     let t = input.time;
     let aspect = input.size.x / input.size.y;
@@ -157,8 +263,26 @@ fn effect(input: EffectInput) -> vec4f {
     // The water swallows the light only along the part of the ray under the surface: what lies above
     // it, the trees, the banks and the sky, shows through as clear as the water between allows.
     let surface = select(1e6, (uniforms.level - uniforms.eye.y) / ray.y, ray.y > 1e-4);
-    let wet = min(reach, surface);
-    let fade = 1.0 - exp(-min(wet, 1e4) * uniforms.density);
+    var wet = min(reach, surface);
+    // Seen from below, the surface lets the sky in through a window overhead alone. Flatter lines of
+    // sight meet a mirror of the bed, bent by the ripples, so the window's edge breaks up in them.
+    // What stands just under the surface fades into its own mirror image, so no edge cuts it.
+    let met = smoothstep(-0.06, -0.015, uniforms.eye.y + ray.y * min(reach, 1e4) - uniforms.level);
+    if uniforms.mirror * met > 0.0 && ray.y > 1e-4 && surface < 60.0 {
+        let at = uniforms.eye + ray * surface;
+        // Far off a pixel covers many ripples, whose slopes even out.
+        let slope = ripple_slope(at.xz, t) / (1.0 + surface * 0.25);
+        let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
+        let share = uniforms.mirror * met * (1.0 - smoothstep(WINDOW - 0.06, WINDOW + 0.06, dot(ray, normal)));
+        if share > 0.0 {
+            var down = reflect(ray, normal);
+            down.y = min(down.y, -0.01);
+            let bed = mirrored(at, down, aspect);
+            color = vec4f(mix(color.rgb, bed.rgb, share), color.a);
+            wet += bed.a * share;
+        }
+    }
+    let fade = 1.0 - exp(-min(wet, 1e4) * uniforms.density * vec3f(uniforms.red, uniforms.green, uniforms.blue));
     let filtered = color.rgb * vec3f(0.86, 0.97, 0.95);
     // A thin dark line where the waterline crosses the lens.
     let meniscus = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.004, gap));

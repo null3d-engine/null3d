@@ -24,6 +24,8 @@ struct Uniforms {
     // The world point and the size in meters that the foam map covers.
     foamOrigin: vec2f,
     foamSize: vec2f,
+    // How much of the water a full fleck of foam covers, from 0 to 1.
+    foamOpacity: f32,
     // The world point and the size in meters that the junction map covers, and no size without one.
     junctionOrigin: vec2f,
     junctionSize: vec2f,
@@ -718,6 +720,26 @@ fn distance_of(depth: f32) -> f32 {
     return far - depth * (far - near);
 }
 
+/// The meters that a pixel covers where thin foam's lace has given way to its mean.
+const LACE_FAR: f32 = 0.06;
+
+/// One net of thin foam's lace at a point, from 0 in its holes to 1 on its lines.
+fn lace_net(p: vec2f) -> f32 {
+    let bend = vec2f(value2(p * 9.0), value2(p * 9.0 + vec2f(4.7, 8.3))) - vec2f(0.5);
+    let q = p + bend * 0.09;
+    let wide = 1.0 - abs(2.0 * value2(q * 15.0) - 1.0);
+    let small = 1.0 - abs(2.0 * value2(mat2x2f(0.8, -0.6, 0.6, 0.8) * q * 37.0 + vec2f(2.9, 7.1)) - 1.0);
+    return smoothstep(0.45, 0.95, 0.62 * wide + 0.38 * small);
+}
+
+/// Thin foam's lace, which the current carries as it does the flecks, about a mean of one.
+fn foam_lace(p: vec2f, flow: vec2f, t: f32) -> f32 {
+    let copies = carried(t);
+    let a = lace_net(p - flow * copies.x + vec2f(cycle_seed(t, 0.0) * 37.0, 0.0));
+    let b = lace_net(p - flow * copies.y + vec2f(0.0, cycle_seed(t, 0.5) * 41.0 + 11.0));
+    return min(1.9 * (a * copies.z + b * copies.w), 1.5);
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let p = input.worldPosition.xz;
@@ -790,7 +812,12 @@ fn surface(input: SurfaceInput) -> Surface {
     // breaks up at its edges rather than ending in a hard line; the share of foam stays the same.
     let foamEdge = mix(0.24, 0.14, smoothstep(0.004, 0.03, footprint));
     let stoneFoam = smoothstep(0.71 - foamEdge, 0.71 + foamEdge, near * (0.205 + 0.95 * flecks));
-    let foam = max(edgeFoam, stoneFoam);
+    var foam = max(edgeFoam, stoneFoam) * material.foamOpacity;
+    // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
+    if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
+        let lace = foam_lace(p, current.xy * current.z, frame.time);
+        foam *= mix(lace, 1.0, smoothstep(0.35 * LACE_FAR, LACE_FAR, footprint));
+    }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
     s.baseColor = mix(s.baseColor, vec3f(1.0), foam);
     s.roughness = mix(s.roughness, 0.6, foam);
