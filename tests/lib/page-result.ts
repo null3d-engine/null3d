@@ -158,7 +158,8 @@ function scriptLoads(page: Page): ScriptLoads {
  */
 export async function loadResult(page: Page, path: string, timeoutMs: number): Promise<ItemResult> {
 	const loads = scriptLoads(page);
-	const giveUpAt = Date.now() + SCRIPT_WAIT_MS;
+	const openedAt = Date.now();
+	const giveUpAt = openedAt + SCRIPT_WAIT_MS;
 	await page.goto(path);
 	let wait = timeoutMs;
 	for (;;) {
@@ -167,9 +168,16 @@ export async function loadResult(page: Page, path: string, timeoutMs: number): P
 		} catch (e) {
 			if (!(e instanceof errors.TimeoutError)) throw e;
 			const now = Date.now();
-			wait = loads.open.size > 0 ? timeoutMs : loads.arrivedAt + timeoutMs - now;
-			if (wait > 0 && now < giveUpAt) {
-				test.info().setTimeout(test.info().timeout + wait);
+			// A script that still loads may take the time that is left to the scripts. Once all are
+			// here, the page has its whole limit from the last one that came within that time.
+			wait =
+				loads.open.size > 0
+					? Math.min(timeoutMs, giveUpAt - now)
+					: Math.min(loads.arrivedAt, giveUpAt) + timeoutMs - now;
+			if (wait > 0) {
+				// A test that runs without a limit has none to extend.
+				const { timeout } = test.info();
+				if (timeout > 0) test.info().setTimeout(timeout + wait);
 				continue;
 			}
 			const waitsFor = [...loads.open].map((request) => new URL(request.url()).pathname);
@@ -177,7 +185,7 @@ export async function loadResult(page: Page, path: string, timeoutMs: number): P
 				ok: false,
 				error:
 					waitsFor.length > 0
-						? `the server did not send ${waitsFor.join(', ')} within ${SCRIPT_WAIT_MS / 1000} s`
+						? `the server did not send ${waitsFor.join(', ')} within ${Math.round((now - openedAt) / 1000)} s`
 						: `no result within ${timeoutMs / 1000} s`,
 				trail: await pageTrail(page),
 				// Zero, not undefined: the page ran the instrument, and the reading is missing.
