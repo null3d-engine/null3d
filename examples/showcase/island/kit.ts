@@ -1076,6 +1076,40 @@ export function ring(
 	}
 }
 
+/**
+ * A turned form, such as a basin or a column: its profile's points, each a radius and a height, swept
+ * about a vertical axis from the foot up. It shades smooth around and crisp between its points. Its
+ * texture coordinates run in meters, around it and along the profile.
+ */
+export function turned(
+	b: Build,
+	cx: number,
+	cz: number,
+	profile: readonly (readonly [radius: number, height: number])[],
+	sides: number,
+	color: Color,
+): void {
+	let along = 0;
+	for (let i = 0; i + 1 < profile.length; i++) {
+		const [r0, y0] = profile[i] as readonly [number, number];
+		const [r1, y1] = profile[i + 1] as readonly [number, number];
+		const next = along + Math.hypot(r1 - r0, y1 - y0);
+		const at = b.positions.length / 3;
+		const around = Math.max(r0, r1);
+		for (let k = 0; k <= sides; k++) {
+			const a = (k / sides) * Math.PI * 2;
+			const [sin, cos] = [Math.sin(a), Math.cos(a)];
+			b.positions.push(cx + sin * r0, y0, cz + cos * r0, cx + sin * r1, y1, cz + cos * r1);
+			b.colors.push(...color, ...color);
+			b.uvs.push(a * around, along, a * around, next);
+			if (k === sides) break;
+			const p = at + k * 2;
+			b.indices.push(p, p + 2, p + 3, p, p + 3, p + 1);
+		}
+		along = next;
+	}
+}
+
 /** An arched opening on a wall: dark inside a stone surround that stands proud of the wall. */
 function arch(
 	b: Build,

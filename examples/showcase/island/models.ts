@@ -222,6 +222,29 @@ async function optionalPlant(
 	return wood && leaves && card ? { wood, leaves, card } : undefined;
 }
 
+/** The old tree that shades the square: its trunk, its limbs and its leaves. */
+export interface ShadeTree {
+	readonly trunk: Part;
+	readonly limbs: Part;
+	readonly leaves: Part;
+}
+
+/** The file that holds the square's old shade tree. */
+export const SHADE_TREE_MODEL = sampleUrl('sources/showcase/island-shade-tree/shade-tree.glb');
+
+/** Loads the square's old shade tree. */
+export async function loadShadeTree(
+	{ assets }: SketchContext,
+	load?: LoadGltfOptions,
+): Promise<ShadeTree> {
+	const part = partsOf(await assets.loadGltf(SHADE_TREE_MODEL, load));
+	return {
+		trunk: part('shade-tree-trunk'),
+		limbs: part('shade-tree-limbs'),
+		leaves: part('shade-tree-leaves'),
+	};
+}
+
 /** The two plant model files. */
 const TREES_MODEL = sampleUrl('sources/showcase/island/trees.glb');
 const SHRUBS_MODEL = sampleUrl('sources/showcase/island/shrubs.glb');
@@ -234,6 +257,7 @@ export function plantFiles(): readonly string[] {
 	return [
 		TREES_MODEL,
 		SHRUBS_MODEL,
+		SHADE_TREE_MODEL,
 		...Object.values(CARD_ATLASES).flatMap(({ color, surface }) => [color, surface]),
 	];
 }

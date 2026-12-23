@@ -19,7 +19,16 @@ import { Noise, random } from '../../lib/procedural';
 import { NIGHT_HOURS } from '../../lib/stage';
 import { ROOST_LAMPS } from './birds';
 import { FOUNTAIN_WATER, STAIR_HALF, WAY_HALF } from './ground';
-import { HOUSES_MODEL, type HouseLot, loadHouses, standHouse, standsByKind } from './houses';
+import {
+	HOUSES_MODEL,
+	type HouseLook,
+	type HouseLot,
+	houseLook,
+	loadHouses,
+	standHouse,
+	standsByKind,
+	WALL_TILE,
+} from './houses';
 import {
 	BAY,
 	formHeight,
@@ -60,8 +69,18 @@ import {
 	sailboat,
 	shrub,
 	streetLamp,
+	turned,
 } from './kit';
 import { loadLandmarks, TOWN_MODEL } from './landmarks';
+import {
+	dressDoorstep,
+	loadObjects,
+	OBJECTS_MODEL,
+	type ObjectPlaces,
+	potGroup,
+	setTable,
+	standObjects,
+} from './objects';
 import {
 	bunkerSpots,
 	CHURCH_AT,
@@ -96,6 +115,14 @@ import {
 	standsOf,
 } from './props';
 import { CLIMB, LANE, MAIN, PARKS, type Road, type RoadPoint, SIDE_LANE, STREET } from './routes';
+import {
+	loadTownScans,
+	SCAN_FILES,
+	type ScanName,
+	type TownScans,
+	type TownSurface,
+	townSurface,
+} from './surfaces';
 
 /** How far a road's surface lies above the ground it cuts, in meters. */
 /** How far past a road's edge a retaining wall stands, how far behind it the cut is read, and its limits. */
@@ -601,8 +628,10 @@ function retainingRun(
 }
 
 /** The roads as one mesh, worn and warm with a pale edge, and each house's graded drive. */
-function roadMesh(): Build {
-	const b = build();
+function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
+	const tarmac = build();
+	const kerbs = build();
+	const verges = build();
 	/** How a road's mouth tilts across its width to lie on the slope of the road it meets there. */
 	const mouthSlope = (road: Road, end: RoadPoint, next: RoadPoint): number => {
 		let [parent, at, least] = [undefined as Road | undefined, 0, 2];
@@ -626,7 +655,9 @@ function roadMesh(): Build {
 		const { points, half, end } = road;
 		const last = points.length - 1;
 		// A hill road's edge is worn earth, and only the town's streets have a pale kerb.
-		const dust: Color = half >= MAIN && half < 2.8 ? [0.42, 0.36, 0.27] : [0.27, 0.235, 0.18];
+		const paved = half >= MAIN && half < 2.8;
+		const b = paved ? kerbs : verges;
+		const dust: Color = paved ? [0.42, 0.36, 0.27] : [0.27, 0.235, 0.18];
 		const startSlope =
 			end === 'loop' ? 0 : mouthSlope(road, points[0] as RoadPoint, points[1] as RoadPoint);
 		// A far end's stretch runs the other way along the road, so its normal is the other way round.
@@ -694,20 +725,20 @@ function roadMesh(): Build {
 				b.indices.push(at + 2, at + 3, at + 6, at + 3, at + 7, at + 6);
 			}
 		});
-		crownStrip(b, points, (k) => half * flare(k), tone, under, cross);
+		crownStrip(tarmac, points, (k) => half * flare(k), tone, under, cross);
 		if (end === 'circle') {
 			const tail = points[last] as RoadPoint;
 			const flat = () => tail.y;
 			patch(b, tail.x, tail.z, () => circleRadius(half) + ROAD_VERGE, dust, ROAD_LIFT - 0.04, flat);
-			patch(b, tail.x, tail.z, () => circleRadius(half), tone(last), ROAD_LIFT + 0.01, flat);
+			patch(tarmac, tail.x, tail.z, () => circleRadius(half), tone(last), ROAD_LIFT + 0.01, flat);
 		}
 	}
 	// A house set back from its road has its own graded strip, from the road's edge to its front door.
 	for (const lot of LOTS) {
 		const way = wayOf(lot);
-		if (way) strip(b, way, WAY_HALF, [0.34, 0.3, 0.24], ROAD_LIFT - 0.02);
+		if (way) strip(kerbs, way, WAY_HALF, [0.34, 0.3, 0.24], ROAD_LIFT - 0.02);
 	}
-	return b;
+	return { tar: tarmac, kerbs, verges };
 }
 
 /** One straight piece of a house's way, widened a little on each side where a wall must leave a gap. */
@@ -1291,10 +1322,23 @@ function roadGrainMap({ textures }: SketchContext) {
 
 /** The surfaces that the kit's meshes read: their maps, each as a material. */
 interface Surfaces {
-	plaster: ReturnType<SketchContext['materials']['standard']>;
-	rubble: ReturnType<SketchContext['materials']['standard']>;
-	ashlar: ReturnType<SketchContext['materials']['standard']>;
-	tile: ReturnType<SketchContext['materials']['standard']>;
+	plaster: Material;
+	rubble: Material;
+	ashlar: Material;
+	tile: Material;
+	/**
+	 * Dresses a code-built mesh or batch in one of the town's scanned surfaces once the scans land.
+	 * Its vertex colors go on setting its tone.
+	 */
+	readonly later: (dressed: Dressed, name: ScanName, look?: TownSurface) => void;
+}
+
+/** The rubble of the town's field walls, steps and terraces, whose own colors set its tone. */
+const WALL_STONE: TownSurface = { hue: 0.6, drift: 0.4 };
+
+/** What a scanned surface dresses: a mesh or an instance batch. */
+interface Dressed {
+	setMaterial(material: Material): void;
 }
 
 /**
@@ -1599,14 +1643,24 @@ export function squareFloor(): { x: number; z: number; halfX: number; halfZ: num
 	return { x, z, halfX: hx + 3, halfZ: hz + 6, top: squarePavingHeight(x, z) };
 }
 
+/** The sides of the square's turned stone, enough that its rims read round at two meters. */
+const TURNED_SIDES = 72;
+/** The beds of the square's shade trees: each one's offset from the square's middle, and their radius. */
+const SQUARE_BEDS = [
+	[-13, -5],
+	[13, -6],
+	[-14, 11],
+	[14, 11],
+] as const;
+const BED_RADIUS = 2.6;
+
 function createSquare(
 	ctx: SketchContext,
 	surfaces: Surfaces,
-): { church: Object3D[]; churchY: number } {
+): { church: Object3D[]; churchY: number; furniture: InstanceBatch[] } {
 	const { scene, geometry, materials } = ctx;
 	const { x, z, hx, hz } = SQUARE;
 	const y = groundHeight(x, z);
-	const b = build();
 	const top = y + DRAPE;
 	// The fans of small stones cover the square's whole floor, out to the streets on its sides. They lie in
 	// a map, whose finer levels fade with distance, so they never shimmer into rings.
@@ -1629,45 +1683,157 @@ function createSquare(
 			const at = j * (cols + 1) + i;
 			floor.indices.push(at, at + cols + 1, at + 1, at + 1, at + cols + 1, at + cols + 2);
 		}
-	scene.createMesh({
-		mesh: geometry.fromArrays({ ...floor, computeNormals: true }),
-		material: materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
-		castShadows: false,
-		receiveShadows: true,
-	});
-	// The fountain: round steps with flowers, a basin, water, and a column with a smaller bowl.
-	const stone: Color = [0.76, 0.71, 0.62];
-	const water: Color = [0.1, 0.42, 0.5];
-	ring(b, x, z, 6.4, top, 6.4, top + 0.22, 28, [0.62, 0.56, 0.47]);
-	ring(b, x, z, 6.4, top + 0.22, 5.4, top + 0.22, 28, [0.66, 0.6, 0.5]);
-	ring(b, x, z, 5.4, top + 0.22, 5.4, top + 0.44, 28, [0.66, 0.6, 0.5]);
-	ring(b, x, z, 5.4, top + 0.44, 4.2, top + 0.44, 28, stone);
-	ring(b, x, z, 4.2, top + 0.44, 4.2, top + 1.05, 28, stone);
-	ring(b, x, z, 4.3, top + 1.05, FOUNTAIN_WATER.basin, top + 1.05, 28, stone);
-	const basinTop = top + FOUNTAIN_WATER.basinAbove;
-	ring(b, x, z, FOUNTAIN_WATER.basin, basinTop, 0, basinTop, 28, water);
-	ring(b, x, z, 0.5, top + 0.95, 0.34, top + 2.5, 12, stone);
-	ring(b, x, z, 0.34, top + 2.5, 1.5, top + 2.75, 18, stone);
-	ring(b, x, z, 1.5, top + 2.75, 1.5, top + 2.95, 18, stone);
-	const bowlTop = top + FOUNTAIN_WATER.bowlAbove;
-	ring(b, x, z, FOUNTAIN_WATER.bowl, bowlTop, 0, bowlTop, 18, water);
-	ring(b, x, z, 0.22, top + 2.9, 0.12, top + 3.9, 8, stone);
-	ring(b, x, z, 0.3, top + 3.9, 0, top + 4.2, 8, stone);
-	// The beds of stone around the shade trees.
-	for (const [ox, oz] of [
-		[-13, -5],
-		[13, -6],
-		[-14, 11],
-		[14, 11],
-	] as const) {
-		ring(b, x + ox, z + oz, 2.6, top, 2.6, top + 0.5, 16, stone);
-		ring(b, x + ox, z + oz, 2.6, top + 0.5, 0, top + 0.5, 16, [0.15, 0.22, 0.07]);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays({ ...floor, computeNormals: true }),
+			material: materials.standard({ map: fanMap(ctx), roughness: 0.82, metalness: 0 }),
+			castShadows: false,
+			receiveShadows: true,
+		}),
+		'cobble',
+		{
+			vertexColors: false,
+			color: '#a09786',
+			unwrapped: FAN_PERIOD,
+			drift: 0.9,
+			hue: 0.8,
+			relief: 1.4,
+		},
+	);
+	// The fountain: two round steps, a basin with a rounded lip, and a column that bears a smaller bowl.
+	const stone: Color = [0.62, 0.54, 0.42];
+	const masonry = build();
+	const { basin, bowl, basinAbove, bowlAbove } = FOUNTAIN_WATER;
+	const steps = [
+		[6.4, 0.22],
+		[5.4, 0.44],
+	] as const;
+	const wall = 4.2;
+	for (const [k, [radius, height]] of steps.entries()) {
+		const foot = k === 0 ? -0.1 : (steps[k - 1] as readonly [number, number])[1];
+		const inner = steps[k + 1]?.[0] ?? wall;
+		turned(
+			masonry,
+			x,
+			z,
+			[
+				[radius - 0.05, top + foot],
+				[radius - 0.05, top + height - 0.08],
+				[radius, top + height - 0.06],
+				[radius + 0.01, top + height - 0.025],
+				[radius - 0.025, top + height],
+				[inner - 0.1, top + height],
+			],
+			TURNED_SIDES,
+			stone,
+		);
 	}
+	turned(
+		masonry,
+		x,
+		z,
+		[
+			[wall + 0.08, top + 0.44],
+			[wall + 0.08, top + 0.52],
+			[wall, top + 0.56],
+			[wall, top + 0.9],
+			[wall + 0.12, top + 0.97],
+			[wall + 0.14, top + 1.03],
+			[wall + 0.08, top + 1.08],
+			[basin + 0.06, top + 1.08],
+			[basin, top + 1.04],
+			[basin, top + 0.5],
+			[0.4, top + 0.5],
+		],
+		TURNED_SIDES,
+		stone,
+	);
+	turned(
+		masonry,
+		x,
+		z,
+		[
+			[0.62, top + 0.5],
+			[0.62, top + 1.1],
+			[0.5, top + 1.18],
+			[0.34, top + 1.3],
+			[0.28, top + 1.7],
+			[0.32, top + 2.2],
+			[0.44, top + 2.34],
+			[0.44, top + 2.42],
+			[0.9, top + 2.56],
+			[bowl + 0.1, top + 2.78],
+			[bowl + 0.16, top + 2.94],
+			[bowl + 0.1, top + 3],
+			[bowl, top + 2.98],
+			[bowl * 0.8, top + 2.7],
+			[0.2, top + 2.66],
+			[0.2, top + 3.1],
+			[0.12, top + 3.6],
+			[0.24, top + 3.78],
+			[0.26, top + 3.92],
+			[0.14, top + 4.08],
+			[0, top + 4.16],
+		],
+		TURNED_SIDES,
+		stone,
+	);
+	// The beds of the shade trees, each a low curb around soil.
+	const beds = build();
+	for (const [ox, oz] of SQUARE_BEDS) {
+		turned(
+			masonry,
+			x + ox,
+			z + oz,
+			[
+				[BED_RADIUS, top - 0.1],
+				[BED_RADIUS, top + 0.38],
+				[BED_RADIUS + 0.05, top + 0.42],
+				[BED_RADIUS + 0.05, top + 0.48],
+				[BED_RADIUS + 0.01, top + 0.52],
+				[BED_RADIUS - 0.3, top + 0.52],
+				[BED_RADIUS - 0.34, top + 0.48],
+				[BED_RADIUS - 0.34, top + 0.3],
+			],
+			TURNED_SIDES,
+			stone,
+		);
+		// The soil heaps up a little toward the trunk.
+		turned(
+			beds,
+			x + ox,
+			z + oz,
+			[
+				[BED_RADIUS - 0.3, top + 0.42],
+				[BED_RADIUS * 0.55, top + 0.5],
+				[0, top + 0.56],
+			],
+			TURNED_SIDES,
+			[0.17, 0.14, 0.08],
+		);
+	}
+	for (const [mesh, name, look] of [
+		[masonry, 'limestone', { unwrapped: 1, hue: 0.5, drift: 0.6, tile: 2 }],
+		[beds, 'soil', { unwrapped: 1, hue: 0.7, drift: 0.6 }],
+	] as const)
+		surfaces.later(
+			scene.createMesh({
+				mesh: geometry.fromArrays(finish(mesh)),
+				material: materials.standard({ vertexColors: true, roughness: 0.85 }),
+				receiveShadows: true,
+				castShadows: true,
+			}),
+			name,
+			look,
+		);
+	const pools = build();
+	ring(pools, x, z, basin, top + basinAbove, 0, top + basinAbove, TURNED_SIDES, [0.03, 0.1, 0.1]);
+	ring(pools, x, z, bowl, top + bowlAbove, 0, top + bowlAbove, TURNED_SIDES, [0.03, 0.1, 0.1]);
 	scene.createMesh({
-		mesh: geometry.fromArrays(finish(b)),
-		material: materials.standard({ vertexColors: true, roughness: 0.85 }),
+		mesh: geometry.fromArrays(finish(pools)),
+		material: materials.standard({ vertexColors: true, roughness: 0.06 }),
 		receiveShadows: true,
-		castShadows: true,
+		castShadows: false,
 	});
 	const hall = church();
 	const place = [CHURCH_AT.x, y - 0.1, CHURCH_AT.z] as [number, number, number];
@@ -1687,7 +1853,7 @@ function createSquare(
 	});
 	// The cafe tables stand along the square's fringes, under canvas in some places and open in others.
 	const places = squarePropPlaces();
-	const put = (arrays: Build, spots: readonly (readonly [number, number])[]) => {
+	const put = (arrays: Build, spots: readonly (readonly [number, number])[]): InstanceBatch => {
 		const batch = scene.createInstances(geometry.fromArrays(finish(arrays)), spots.length, {
 			material: materials.standard({ vertexColors: true, roughness: 0.85, doubleSided: true }),
 			castShadows: true,
@@ -1698,10 +1864,13 @@ function createSquare(
 			row(batch, k, px, squarePavingHeight(px, pz), pz, k * 0.37);
 		});
 		batch.markDirty();
+		return batch;
 	};
-	put(cafeTable(), places.covered);
-	put(bareTable(), places.open);
-	put(planter(), places.pots);
+	const furniture = [
+		put(cafeTable(), places.covered),
+		put(bareTable(), places.open),
+		put(planter(), places.pots),
+	];
 	// Canvas awnings hang from the fronts of the houses at the square's southern corners.
 	const shades = scene.createInstances(geometry.fromArrays(finish(awning())), 4, {
 		material: materials.standard({ vertexColors: true, roughness: 0.9, doubleSided: true }),
@@ -1712,7 +1881,7 @@ function createSquare(
 		row(shades, k, awning.x, top, awning.z, awning.yaw);
 	});
 	shades.markDirty();
-	return { church: [hallStone, hallRoof], churchY: place[1] };
+	return { church: [hallStone, hallRoof], churchY: place[1], furniture };
 }
 
 /** A rock that darkens where the sea wets it, so the pale stone under the water reads as one with the deep. */
@@ -3564,7 +3733,7 @@ export function streetLampPlaces(): { x: number; y: number; z: number; yaw: numb
 	return places;
 }
 
-function createLamps(ctx: SketchContext, night: Nightwork): void {
+function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 	const { scene, geometry, materials } = ctx;
 	const places = streetLampPlaces();
 	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
@@ -3576,6 +3745,7 @@ function createLamps(ctx: SketchContext, night: Nightwork): void {
 	});
 	lamps.markDirty();
 	standHeads(ctx, night, places);
+	return lamps;
 }
 
 /** The town that the plan places, drawn in its code-built kit until its model files land. */
@@ -3597,12 +3767,20 @@ export interface SettledTown {
 }
 
 /** The town's model files, which a page that waits for the town downloads ahead of their loads. */
-export const TOWN_FILES: readonly string[] = [TOWN_MODEL, HOUSES_MODEL, PROPS_MODEL];
+export const TOWN_FILES: readonly string[] = [
+	TOWN_MODEL,
+	HOUSES_MODEL,
+	PROPS_MODEL,
+	OBJECTS_MODEL,
+	...SCAN_FILES,
+];
 
 /** Draws everything that the town plan places, apart from its trees. */
 export function createTown(ctx: SketchContext, options: TownOptions = {}): Town {
 	const { scene, geometry, materials } = ctx;
+	const waiting: Parameters<Surfaces['later']>[] = [];
 	const surfaces: Surfaces = {
+		later: (...dressing) => waiting.push(dressing),
 		plaster: materials.standard({
 			map: plasterMap(ctx),
 			vertexColors: true,
@@ -3629,23 +3807,39 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 			uvTransform: { repeat: [0.5, 0.5] },
 		}),
 	};
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(onGroundUvs(roadMesh(), ROAD_GRAIN_TILE))),
-		material: materials.standard({
-			map: roadGrainMap(ctx),
-			vertexColors: true,
-			roughness: 1,
-			specularIntensity: 0.12,
+	const roads = roadMesh();
+	const roadGrain = materials.standard({
+		map: roadGrainMap(ctx),
+		vertexColors: true,
+		roughness: 1,
+		specularIntensity: 0.12,
+	});
+	const onGround = { unwrapped: ROAD_GRAIN_TILE } as const;
+	for (const [mesh, name, look] of [
+		[roads.tar, 'asphalt', { ...onGround, drift: 0.5, relief: 0.8 }],
+		[roads.kerbs, 'flags', { ...onGround, drift: 0.4, hue: 0.7 }],
+		[roads.verges, 'soil', { ...onGround, drift: 0.5, hue: 0.5 }],
+	] as const)
+		surfaces.later(
+			scene.createMesh({
+				mesh: geometry.fromArrays(finish(onGroundUvs(mesh, ROAD_GRAIN_TILE))),
+				material: roadGrain,
+				receiveShadows: true,
+				castShadows: false,
+			}),
+			name,
+			look,
+		);
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(stoneWalls().mesh)),
+			material: surfaces.rubble,
+			receiveShadows: true,
+			castShadows: true,
 		}),
-		receiveShadows: true,
-		castShadows: false,
-	});
-	scene.createMesh({
-		mesh: geometry.fromArrays(finish(stoneWalls().mesh)),
-		material: surfaces.rubble,
-		receiveShadows: true,
-		castShadows: true,
-	});
+		'rubble',
+		WALL_STONE,
+	);
 	const houses = createHouses(ctx, surfaces);
 	createClimbers(ctx);
 	const square = createSquare(ctx, surfaces);
@@ -3657,10 +3851,11 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	const keeps = createKeeps(ctx, surfaces);
 	const coast = createRocks(ctx);
 	createKnob(ctx);
-	createLamps(ctx, night);
+	const lamps = createLamps(ctx, night);
 	const kit: KitLandmarks = {
 		church: square.church,
 		churchY: square.churchY,
+		furniture: [...square.furniture, lamps],
 		lighthouse: harbour.lighthouse,
 		lighthouseAt: harbour.at,
 		keeps,
@@ -3677,7 +3872,7 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	let settled: Promise<SettledTown> | undefined;
 	return {
 		settle: () =>
-			(settled ??= settleLandmarks(ctx, kit, night, options.load).then((failure) => ({
+			(settled ??= settleLandmarks(ctx, kit, night, waiting, options.load).then((failure) => ({
 				night,
 				failure,
 			}))),
@@ -3688,6 +3883,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 interface KitLandmarks {
 	readonly church: readonly Object3D[];
 	readonly churchY: number;
+	/** The square's tables and pots, and the street lamps, which the scanned objects replace. */
+	readonly furniture: readonly InstanceBatch[];
 	readonly lighthouse: readonly Object3D[];
 	readonly lighthouseAt: readonly [number, number, number];
 	readonly keeps: readonly Object3D[];
@@ -3703,6 +3900,73 @@ interface KitLandmarks {
 }
 
 /**
+ * The material of each landmark part that a scanned surface draws, by the part's name. The glazed
+ * dome and the glass keep their file's own.
+ */
+function landmarkSurfaces(
+	ctx: SketchContext,
+	scans: TownScans,
+	houses: HouseLook,
+): (part: string) => Material | undefined {
+	// The drum, the apse and the lighthouse are round, so their stone lies by the mesh's own
+	// coordinates, whose unit covers a little over a meter.
+	const dressed = townSurface(ctx, scans, 'limestone', {
+		color: '#cdbfa6',
+		hue: 0.6,
+		drift: 0.5,
+		unwrapped: 1.3,
+	});
+	const shaft = townSurface(ctx, scans, 'plaster', { unwrapped: 1.6, drift: 0.3 });
+	const walls = townSurface(ctx, scans, 'plaster', {
+		color: '#dcd6cb',
+		foot: WALL_TILE,
+		stains: 1,
+		relief: 1.4,
+		drift: 0.35,
+	});
+	const keep = townSurface(ctx, scans, 'rubble', { ...WALL_STONE, color: '#c9b48f' });
+	return (part) => {
+		if (part === 'keep-stone') return keep;
+		if (part === 'lighthouse-walls') return shaft;
+		if (part.endsWith('-stone')) return dressed;
+		if (part.endsWith('-walls')) return walls;
+		if (part.endsWith('-roof')) return houses.roof;
+		return part.endsWith('-wood') ? houses.timber : undefined;
+	};
+}
+
+/** The church door's place in the portal, from the church's own origin, and its size. */
+const CHURCH_DOOR = { x: 0.07, y: 1.2, z: 12.14, size: 1.5 } as const;
+/** The street lamp model's size, which brings its lantern to the height of the night's lamp heads. */
+const LAMP_SIZE = 1.15;
+
+/**
+ * The places of the town's scanned objects: the square's tables, pots and flowers, the street lamps,
+ * and what stands beside each house's door.
+ */
+export function objectPlaces(): ObjectPlaces {
+	const places: ObjectPlaces = {};
+	const square = squarePropPlaces();
+	const paved = ([x, z]: readonly [number, number]) => ({ x, y: squarePavingHeight(x, z), z });
+	for (const spot of [...square.covered, ...square.open]) setTable(places, paved(spot));
+	for (const spot of square.pots) potGroup(places, paved(spot));
+	places.lamp = streetLampPlaces().map((lamp) => ({ ...lamp, size: LAMP_SIZE }));
+	places['church-door'] = [
+		{
+			x: CHURCH_AT.x + CHURCH_DOOR.x,
+			y: groundHeight(SQUARE.x, SQUARE.z) - 0.1 + CHURCH_DOOR.y,
+			z: CHURCH_AT.z + CHURCH_DOOR.z,
+			yaw: 0,
+			size: CHURCH_DOOR.size,
+		},
+	];
+	const clear = (x: number, z: number) => roadEdge(x, z) > 0.15 && !inWater(x, z);
+	for (const lot of LOTS)
+		if (!WATERFRONT_LOTS.includes(lot)) dressDoorstep(places, lot, groundHeight, clear);
+	return places;
+}
+
+/**
  * Replaces the code-built landmarks with the model file's parts once it lands. A page without the
  * sample file keeps the kit, so the demo runs before the asset is published. Resolves with the first
  * error that kept a code-built form in place, or with undefined.
@@ -3711,6 +3975,7 @@ async function settleLandmarks(
 	ctx: SketchContext,
 	kit: KitLandmarks,
 	night: Nightwork,
+	waiting: readonly Parameters<Surfaces['later']>[],
 	load?: LoadGltfOptions,
 ): Promise<unknown> {
 	let failure: unknown;
@@ -3720,7 +3985,10 @@ async function settleLandmarks(
 		failure ??= error;
 	};
 	// The model files load together. Each may fail without losing the others' models.
-	const [models, houseModels, props] = await Promise.all([
+	const [scans, models, houseModels, props, objects] = await Promise.all([
+		loadTownScans(ctx, load).catch((error: unknown) =>
+			missed('the scanned surfaces are unavailable, so the painted ones stand', error),
+		),
 		loadLandmarks(ctx, load).catch((error: unknown) =>
 			missed('the landmark models are unavailable, so the code-built landmarks stand', error),
 		),
@@ -3730,10 +3998,19 @@ async function settleLandmarks(
 		loadProps(ctx, load).catch((error: unknown) =>
 			missed('the prop models are unavailable, so the code-built props stand', error),
 		),
+		loadObjects(ctx, load).catch((error: unknown) =>
+			missed('the object models are unavailable, so the code-built furniture stands', error),
+		),
 	]);
+	if (scans)
+		for (const [dressed, name, look] of waiting)
+			dressed.setMaterial(townSurface(ctx, scans, name, look));
+	const dressing = scans && houseLook(ctx, scans);
+	const landmarkLook = scans && dressing && landmarkSurfaces(ctx, scans, dressing);
 	const placed: InstanceBatch[] = [];
 	const stand = (part: Part, x: number, y: number, z: number, yaw = 0): void => {
-		placed.push(standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], part.material));
+		const material = landmarkLook?.(part.name) ?? part.material;
+		placed.push(standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], material));
 		if (GLASS_PART.test(part.name)) {
 			const panes = standPart(ctx, part, [{ x, y, z, yaw, size: 1 }], night.windowMaterial);
 			panes.setActiveCount(0);
@@ -3810,7 +4087,7 @@ async function settleLandmarks(
 			const where = stands[kind] ?? [];
 			if (where.length === 0) return;
 			try {
-				standHouse(ctx, model, where);
+				standHouse(ctx, model, where, dressing);
 				if (model.parts.glass) {
 					const panes = standPart(ctx, model.parts.glass, where, night.windowMaterial);
 					panes.setActiveCount(0);
@@ -3824,6 +4101,10 @@ async function settleLandmarks(
 				);
 			}
 		});
+	}
+	if (objects) {
+		standObjects(ctx, objects, objectPlaces());
+		for (const batch of kit.furniture) batch.destroy();
 	}
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
 	if (props) {
