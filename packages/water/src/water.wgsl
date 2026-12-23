@@ -677,20 +677,79 @@ fn mirror_tap(color: vec3f, brightness: f32, level: f32) -> vec3f {
     return color * share;
 }
 
-/// The color of the mirror at `uv`, gathered over a cone of `radius` in texture coordinates. The five
+/// The share of the way from a pixel to the horizon that a lookup of the mirror may move.
+const MIRROR_RISE: f32 = 0.25;
+
+/// The mirror's texels that a lookup at the horizon moves away from it, and the texels from the
+/// horizon over which that move fades to nothing.
+const MIRROR_LIFT: f32 = 3.0;
+const MIRROR_LIFT_SPAN: f32 = 64.0;
+
+/// The least fall from the camera to a point that the mirror is read for, for each meter away.
+const MIRROR_FALL: f32 = 0.0005;
+
+/// The place at which to read the mirror for a surface point at `relative` to the camera. A crest
+/// that stands above the camera would lie past the horizon in the mirror, so its place is held just
+/// below the horizon.
+fn below_eye(relative: vec3f) -> vec3f {
+    let fall = MIRROR_FALL * length(relative.xz);
+    return vec3f(relative.x, min(relative.y, -fall), relative.z);
+}
+
+/// The offset from a pixel to the horizon straight ahead of it, in the mirror's texture coordinates,
+/// for a surface point at `relative` to the camera whose own place in the mirror is `uv`. It is zero
+/// where the camera looks so steeply down that the horizon lies beside or behind it.
+fn to_horizon(relative: vec3f, uv: vec2f) -> vec2f {
+    let ahead = camera.viewProjection * vec4f(relative.x, 0.0, relative.z, 0.0);
+    if ahead.w <= 0.001 * length(relative.xz) {
+        return vec2f(0.0);
+    }
+    return reflection_uv(ahead, vec2f(0.0)) - uv;
+}
+
+/// An offset of the mirror's lookup, folded back where it nears the horizon. A wave that tilts away
+/// from a low camera hides behind the wave before it, so the water shows the tilts that send the view
+/// up, and none that send it below the horizon. The mirror holds no scene there either: past the far
+/// shore it shows bare sky, which would draw a pale band along the shore. `rise` is the offset to the
+/// horizon (`to_horizon`).
+fn hold_below(offset: vec2f, rise: vec2f) -> vec2f {
+    let reach = dot(rise, rise);
+    if reach <= 0.0 {
+        return offset;
+    }
+    // The offset's own share of the way to the horizon, and how far it passes the line that it may
+    // reach.
+    let past = max(dot(offset, rise) / reach - MIRROR_RISE, 0.0);
+    return offset - rise * (2.0 * past);
+}
+
+/// The small move that keeps the last rows of far water off the bare sky that the mirror holds past
+/// the shore, whose texels a filtered read of the shore's own row would blend in. `rise` is the
+/// offset to the horizon (`to_horizon`).
+fn off_the_shore(rise: vec2f) -> vec2f {
+    let size = vec2f(textureDimensions(mirror));
+    let texels = length(rise * size);
+    if texels <= 0.0 {
+        return vec2f(0.0);
+    }
+    return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
+}
+
+/// The color of the mirror `offset` from `uv`, gathered over a cone of `radius` in texture coordinates. The five
 /// taps sit on the center and two diagonals, and the center weighs twice, so the gather keeps a flat
 /// image flat. At a radius of nothing every tap reads the center, so water that resolves every wave
 /// keeps a glassy, sharp mirror. The four diagonal taps are held to a level that their own middle
 /// sets, raised to the center: a compact bright source then draws at the pixel whose center tap holds
 /// it, rather than once at each tap. Without the hold, a wide cone repeats the sun in five spots.
-fn mirror_at(uv: vec2f, radius: f32) -> vec3f {
+/// Every tap stays below the horizon, `rise` away (`hold_below`).
+fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f) -> vec3f {
     let a = vec2f(0.70710678, 0.70710678) * radius;
     let b = vec2f(0.70710678, -0.70710678) * radius;
-    let center = textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb;
-    let p = textureSampleLevel(mirror, mirrorSampler, uv + a, 0.0).rgb;
-    let n = textureSampleLevel(mirror, mirrorSampler, uv - a, 0.0).rgb;
-    let q = textureSampleLevel(mirror, mirrorSampler, uv + b, 0.0).rgb;
-    let r = textureSampleLevel(mirror, mirrorSampler, uv - b, 0.0).rgb;
+    let center = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset, rise), 0.0).rgb;
+    let p = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset + a, rise), 0.0).rgb;
+    let n = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset - a, rise), 0.0).rgb;
+    let q = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset + b, rise), 0.0).rgb;
+    let r = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset - b, rise), 0.0).rgb;
     let lp = luminance(p);
     let ln = luminance(n);
     let lq = luminance(q);
@@ -750,14 +809,19 @@ fn surface(input: SurfaceInput) -> Surface {
         slope += (heading * cos(along) + across * 0.6 * cos(cross)) * (material.windRipple * 0.07 * gust);
     }
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let mirrorUv = reflection_uv(clip, slope * MIRROR_SLOPE);
+    let seen = below_eye(input.relativePosition);
+    let clip = camera.viewProjection * vec4f(seen, 1.0);
+    let mirrorUv = reflection_uv(clip, vec2f(0.0));
+    let rise = to_horizon(seen, mirrorUv);
     // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
     // that it cannot resolve still scatters the light, and the surface's roughness spreads it
     // further: their spread widens the gather, so a reflected bank seen through ripples meets the
     // sheet on a soft edge rather than on a cut one.
     let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
-    s.reflection = vec4f(mirror_at(mirrorUv, cone), 1.0);
+    s.reflection = vec4f(
+        mirror_at(mirrorUv + off_the_shore(rise), slope * MIRROR_SLOPE, cone, rise),
+        1.0,
+    );
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.

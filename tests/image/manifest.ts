@@ -1681,6 +1681,17 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 	},
+	// A lake and the open sea among dark hills, seen from just above the water. The waves bend the
+	// mirror by more rows than the far water covers, so a lookup that passes the horizon finds the sky
+	// past the shore and draws it as a pale band along the water's edge. Every tier must keep it dark.
+	...['', '?sea'].map(
+		(search): ImageTest => ({
+			name: search === '' ? 'water-edge' : 'water-edge-sea',
+			sketch: `tests/pages/sketches/water-edge-sketch.ts${search}`,
+			hold: 1,
+			size: [480, 270],
+		}),
+	),
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy
 	// at the lip, then white ropes of streaks with ragged edges that thin into mist, with spray at the
 	// lip, mist down the fall and a plume at its foot. The sheet's material moves its streaks from
