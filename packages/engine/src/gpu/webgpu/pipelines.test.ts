@@ -182,6 +182,35 @@ function custom(kind: CustomShader['kind'], textures: number, bits: number): Cus
 	return { kind, variants: customShaders(`custom ${kind}`, bits), locations: [0, 1, 2], textures };
 }
 
+/**
+ * Defines a custom shader of each kind that a sketch or an add-on can write, after the engine's
+ * templates, and returns their ids. A custom material's builds never read their instances by index:
+ * the material compiler leaves that permutation out, and the renderer pairs it only with the
+ * engine's own mesh templates. Skinning and the caster builds are the combinations that add a group.
+ */
+function defineEveryCustomKind(pipelines: Pipelines): number[] {
+	const meshBits = G.PERMUTATION_SKIN | G.PERMUTATION_CASTER;
+	const shaders = [
+		custom(undefined, 0, meshBits),
+		custom(undefined, G.SIZE_MAP_SLOTS, meshBits),
+		// A material that reads the scene's depth takes the group after the frame's and a maps'
+		// group with one slot fewer, which `materials.shader` matches by refusing an eighth texture,
+		// so its fragment stage stays within the default limit.
+		{ ...custom(undefined, 0, meshBits), sceneDepth: true },
+		{ ...custom(undefined, G.SIZE_MAP_SLOTS - 1, meshBits), sceneDepth: true },
+		custom('effect', G.SIZE_MAP_SLOTS, G.PERMUTATION_DEPTH_MULTISAMPLED),
+		custom('effectGroup', 0, G.PERMUTATION_DEPTH_MULTISAMPLED),
+		custom('effectFold', 0, G.PERMUTATION_DEPTH_MULTISAMPLED),
+		custom('final', 0, 0),
+		custom('finalBloom', 0, 0),
+	];
+	return shaders.map((shader, k) => {
+		const id = G.TEMPLATE_CUSTOM_FIRST + k;
+		pipelines.defineCustom(id, shader);
+		return id;
+	});
+}
+
 describe('the WebGPU pipeline layouts', () => {
 	// Every template's every build, which is a few thousand pipelines, so this takes seconds.
 	it(
@@ -294,30 +323,8 @@ describe('the WebGPU pipeline layouts', () => {
 
 	it('keep custom materials and effects with textures within the default limits', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
-		// A custom material's builds never read their instances by index: the material compiler
-		// leaves that permutation out, and the renderer pairs it only with the engine's own mesh
-		// templates. Skinning and the caster builds are the combinations that add a group here.
-		const meshBits = G.PERMUTATION_SKIN | G.PERMUTATION_CASTER;
-		const shaders = [
-			custom(undefined, 0, meshBits),
-			custom(undefined, G.SIZE_MAP_SLOTS, meshBits),
-			// A material that reads the scene's depth takes the group after the frame's and a maps'
-			// group with one slot fewer, which `materials.shader` matches by refusing an eighth
-			// texture, so its fragment stage stays within the default limit.
-			{ ...custom(undefined, 0, meshBits), sceneDepth: true },
-			{ ...custom(undefined, G.SIZE_MAP_SLOTS - 1, meshBits), sceneDepth: true },
-			custom('effect', G.SIZE_MAP_SLOTS, G.PERMUTATION_DEPTH_MULTISAMPLED),
-			custom('effectGroup', 0, G.PERMUTATION_DEPTH_MULTISAMPLED),
-			custom('effectFold', 0, G.PERMUTATION_DEPTH_MULTISAMPLED),
-			custom('final', 0, 0),
-			custom('finalBloom', 0, 0),
-		];
 		const found: string[] = [];
-		for (const [k, shader] of shaders.entries()) {
-			const id = G.TEMPLATE_CUSTOM_FIRST + k;
-			pipelines.defineCustom(id, shader);
-			found.push(...templateFaults(pipelines, id));
-		}
+		for (const id of defineEveryCustomKind(pipelines)) found.push(...templateFaults(pipelines, id));
 		expect(found).toEqual([]);
 	});
 
@@ -461,4 +468,57 @@ describe('the two backends’ render templates', () => {
 			WEBGPU_ONLY.map(([id, why]) => [id, why]),
 		);
 	});
+});
+
+/**
+ * Compatibility mode's defaults for the storage bindings of each stage, which a device that asks
+ * for no higher limit gets: none in the vertex stage, and 4 of each kind in the fragment stage.
+ */
+const COMPAT_STAGE_STORAGE = {
+	vertex: { storageBuffers: 0, storageTextures: 0 },
+	fragment: { storageBuffers: 4, storageTextures: 4 },
+} as const;
+
+/**
+ * The storage bindings of each stage of render template `id`'s builds that compatibility mode can
+ * run, past that mode's defaults, by build and stage. The builds that read their instances by index
+ * run on core WebGPU alone (`coreDevice` in `page/limits.ts`), so the check leaves them out.
+ */
+function compatStorageFaults(pipelines: Pipelines, id: number): string[] {
+	const found: string[] = [];
+	for (const { permutation, wgsl } of Object.values(pipelines.variants(id))) {
+		if (!wgsl || permutation & G.PERMUTATION_INSTANCE_INDEX) continue;
+		const descriptor = renderDescriptor(pipelines, id, permutation);
+		const groups = [
+			...layoutOf(descriptor).bindGroupLayouts,
+		] as unknown as GPUBindGroupLayoutDescriptor[];
+		const entries = groups.flatMap((group) => [...group.entries]);
+		for (const [stage, limits] of Object.entries(COMPAT_STAGE_STORAGE)) {
+			const counts = stageCounts(entries, STAGES[stage as keyof typeof COMPAT_STAGE_STORAGE]);
+			for (const [kind, limit] of Object.entries(limits)) {
+				const count = counts[kind as keyof typeof limits];
+				if (count > limit)
+					found.push(
+						`${descriptor.label} (permutation ${permutation}): ${stage} ${kind}: ${count} of ${limit}`,
+					);
+			}
+		}
+	}
+	return found;
+}
+
+describe('the storage bindings per stage in compatibility mode', () => {
+	// The device requests no per-stage storage limit, so compatibility mode's defaults hold: a
+	// storage read in a vertex shader fails the pipeline's layout there, as Chrome validates it.
+	// The instance-index builds read 3 storage buffers in the vertex stage, and only core WebGPU
+	// runs them, which `limits.test.ts` checks.
+	it(
+		"keep every build that compatibility mode runs within that mode's defaults",
+		() => {
+			const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+			const ids = [...renderTemplates(pipelines), ...defineEveryCustomKind(pipelines)];
+			expect(ids.flatMap((id) => compatStorageFaults(pipelines, id))).toEqual([]);
+		},
+		scaledBudget(120_000),
+	);
 });
