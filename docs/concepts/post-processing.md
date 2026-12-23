@@ -207,7 +207,7 @@ The engine's effect cost test timed its scene on a MacBook Pro in Chrome, at 192
 
 ## Motion blur
 
-Motion blur draws the streaks that things leave on film while the shutter is open. It reads how far each pixel moved since the last frame, from the camera's move and the object's own, and blurs the picture along that line.
+Motion blur draws the streaks that things leave on film while the shutter is open. It reads how far each pixel moved since the last frame, from the camera's move and the object's own, and blurs the picture along that line. It suits fast scenes only. A calm scene looks better sharp.
 
 [The post-processing API](../api/post.md#motion-blur) lists the settings, and shows how a page honors a visitor's wish for reduced motion. The [`motion_blur.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs) module draws the passes, and [`motion_blur.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion_blur.wgsl) gathers the blur.
 

@@ -2,9 +2,9 @@
 // sketch draws the motion debug view in hold mode, whose held frame has a last frame one step
 // before it, and the pixels' colors decode back into motion: the camera's part, which the view
 // takes from the depth, plus each surface's own, which the motion pass draws. Moving boxes, the
-// rows of a dynamic batch, a custom material's vertex offset, a masked pane's holes, a skinned tube
-// and a morphed sphere must each show the motion that the sketch gives them, and still surfaces
-// none. tests/pages/lib/motion-vectors.ts holds the figures.
+// rows of a dynamic batch, a custom material's vertex offset, a box that tasks on the job workers
+// move, a masked pane's holes, a skinned tube and a morphed sphere must each show the motion that the
+// sketch gives them, and still surfaces none. tests/pages/lib/motion-vectors.ts holds the figures.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -12,6 +12,7 @@ import { failureText } from '../lib/runs.ts';
 import {
 	decodeMotion,
 	FAST,
+	FRAME_STEP,
 	MOTION_HOLD,
 	pixelOf,
 	pixelsPerFrame,
@@ -100,6 +101,15 @@ for (const tier of TIERS) {
 		const motion = await drawCase(page, tier, 'case=sway');
 		expect([
 			...near('the swaying quad', motion(0, 0), [pixelsPerFrame(SWAY), 0]),
+			...near('the wall', motion(3, 3), STILL),
+		]).toEqual([]);
+	});
+
+	test(`a box that tasks on the job workers move shows its motion on ${tier}`, async ({ page }) => {
+		// The box draws the last frame's answer, so it stands one step behind its place at the hold.
+		const motion = await drawCase(page, tier, 'case=tasks');
+		expect([
+			...near('the box', motion(-FAST * FRAME_STEP, 0), [fast, 0]),
 			...near('the wall', motion(3, 3), STILL),
 		]).toEqual([]);
 	});

@@ -310,7 +310,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 
 ## Motion blur
 
-Motion blur draws the streaks that moving things leave while a camera's shutter is open. It blurs the camera's own moves and each object that moves. It is off by default. Its passes are in [motion_blur.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs):
+Motion blur draws the streaks that moving things leave while a camera's shutter is open. It blurs the camera's own moves and each object that moves. It is off by default. Use it for fast scenes only, such as a race or a ride. Give the player a switch for it, and keep it off for a visitor who asks for [less motion](#reduced-motion). Its passes are in [motion_blur.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion_blur.rs):
 
 ```ts
 import { defineSketch } from '@null3d/engine';
