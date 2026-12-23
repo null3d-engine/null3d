@@ -1,0 +1,265 @@
+// The garden's finest cover: short sedge in tufts along the creek's banks, where the camera runs
+// low, and the leaves that the maples have dropped, in loose carpets on the ground under their
+// crowns. The sedge is the grass add-on's, in the garden's own wind. The leaves are decals: one
+// scatter of leaves, made in code, that each maple lays down in its own color.
+import { math, type PerspectiveCamera, type Quat, type SketchContext } from '@null3d/engine';
+import { createGrass, swayDistanceFor } from '@null3d/grass';
+import type { Wind } from '@null3d/wind';
+import { Noise, random } from '../../lib/procedural';
+import { groundHeight, onTop, streamHalf, streamZ } from './land';
+import {
+	bare,
+	type MapleColor,
+	SEED,
+	SIZES,
+	type Spot,
+	type TreeKind,
+	type Valley,
+} from './valley';
+
+/** The colors of a maple that has leaves. */
+export type LeafColor = Exclude<MapleColor, 'bare'>;
+
+/**
+ * The maples' leaf colors over their pale map, in linear shares, which read hue about 15, 26 and
+ * 31 on the screen, the concept's red, orange and yellow maples, close together as its are.
+ */
+export const MAPLE_TINTS: Record<LeafColor, readonly [number, number, number]> = {
+	red: [0.9, 0.135, 0.04],
+	orange: [0.9, 0.305, 0.05],
+	yellow: [0.9, 0.375, 0.05],
+};
+
+/**
+ * The sedge: the tufts at High on each half of the creek, their color, the reach of their patches
+ * from the water's edge in meters, how large a patch is, and the least of the patches' slow wave
+ * that grows them.
+ */
+const SEDGE = {
+	tufts: 2600,
+	color: '#5c6f26',
+	from: 0.7,
+	to: 3.6,
+	patch: 2.6,
+	least: -0.12,
+	sway: 0.01,
+} as const;
+/** The squares that the sedge fills, one for each half of the creek. */
+const SEDGE_SQUARES = [-10, 10].map((x) => ({ x, z: streamZ(x), size: 21 }));
+
+const patches = new Noise(SEED + 3);
+
+/** True where sedge grows: on the banks' open ground near the water, in patches. */
+export function sedgeGrows(x: number, z: number): boolean {
+	const edge = Math.abs(z - streamZ(x)) - streamHalf(x);
+	if (edge < SEDGE.from || edge > SEDGE.to) return false;
+	// The patches thin out away from the water.
+	const thin = 0.7 * math.smoothstep(edge, SEDGE.to * 0.45, SEDGE.to);
+	if (patches.value2(x / SEDGE.patch, z / SEDGE.patch) < SEDGE.least + thin) return false;
+	return onTop(x, z) && !bare(x, z);
+}
+
+/** The sedge, and what a frame changes on it. */
+export interface Sedge {
+	/** Gives the blades the wind's newest state, once the camera stands. */
+	update(): void;
+	/** Draws the quality preset's share. */
+	fit(): void;
+}
+
+/** Grows the sedge on the creek's banks. */
+export async function createSedge(
+	ctx: SketchContext,
+	wind: Wind,
+	camera: PerspectiveCamera,
+): Promise<Sedge> {
+	const beds = await Promise.all(
+		SEDGE_SQUARES.map((area, k) =>
+			createGrass(ctx, {
+				height: groundHeight,
+				area,
+				count: SEDGE.tufts,
+				seed: 61 + k,
+				blades: 11,
+				segments: 3,
+				mask: sedgeGrows,
+				// A sedge's blade keeps its width over most of its length, then tapers to a point.
+				blade: { widthAt: (t) => 0.011 * Math.sqrt(1 - t ** 3), fold: 20 },
+				color: SEDGE.color,
+				wind: wind.field,
+				sway: SEDGE.sway,
+				swayDistance: swayDistanceFor(ctx.quality.preset),
+				camera,
+			}),
+		),
+	);
+	return {
+		update() {
+			for (const bed of beds) bed.setWindLayer(wind.field);
+		},
+		fit() {
+			for (const bed of beds) {
+				bed.fit(ctx.quality.preset);
+				bed.setSwayDistance(swayDistanceFor(ctx.quality.preset));
+			}
+		},
+	};
+}
+
+/**
+ * The fallen leaves: the side of one scatter in meters, how deep its box reaches through the
+ * ground's slope, the crown's ground that each scatter serves in square meters, how far past the
+ * crown leaves blow as a share of its reach, and the texels and leaves of the scatter's image.
+ */
+const LITTER = {
+	size: 2.6,
+	depth: 1.4,
+	area: 5.5,
+	blown: 1.25,
+	texels: 512,
+	leaves: 1000,
+} as const;
+
+/** One scatter of leaves: its middle, its turn about up, its size and its maple's color. */
+export interface Scatter {
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+	readonly turn: number;
+	readonly size: number;
+	readonly color: LeafColor;
+	/** How much brighter or darker its leaves are than its maple's. */
+	readonly shade: number;
+}
+
+/**
+ * Places the scatters under the maples that have leaves: denser near the trunk, and none in the
+ * creek or past the rim.
+ */
+export function leafFall(trees: readonly Spot<TreeKind>[]): Scatter[] {
+	const next = random(SEED + 11);
+	const fallen: Scatter[] = [];
+	for (const { kind, x, z, size, color } of trees) {
+		if (kind !== 'maple' || !color || color === 'bare') continue;
+		const reach = SIZES.maple.reach * size;
+		const count = Math.max(2, Math.round((Math.PI * reach * reach) / LITTER.area));
+		for (let k = 0; k < count; k++) {
+			const turn = next() * Math.PI * 2;
+			const away = LITTER.blown * reach * next() ** 0.65;
+			const side = LITTER.size * (0.75 + 0.5 * next());
+			const [px, pz] = [x + Math.cos(turn) * away, z + Math.sin(turn) * away];
+			const spin = next() * Math.PI * 2;
+			const shade = 0.55 + 0.4 * next();
+			const half = side / 2;
+			if (Math.abs(pz - streamZ(px)) < streamHalf(px) + half * 0.7) continue;
+			if (!onTop(px * (1 + half / 26), pz * (1 + half / 26))) continue;
+			fallen.push({ x: px, y: groundHeight(px, pz), z: pz, turn: spin, size: side, color, shade });
+		}
+	}
+	return fallen;
+}
+
+/** The angles of a maple leaf's lobes from its tip, in radians, with each one's length. */
+const LOBES = [
+	[0, 1],
+	[0.82, 0.88],
+	[-0.82, 0.88],
+	[1.62, 0.62],
+	[-1.62, 0.62],
+	[2.4, 0.34],
+	[-2.4, 0.34],
+] as const;
+
+/** How far a maple leaf reaches at an angle from its tip, as a share of its length. */
+function leafReach(angle: number): number {
+	let reach = 0.36;
+	for (const [at, length] of LOBES) {
+		const off = Math.abs(Math.atan2(Math.sin(angle - at), Math.cos(angle - at)));
+		reach = Math.max(reach, length * (1 - (off / 0.5) ** 1.4));
+	}
+	return reach;
+}
+
+/**
+ * The scatter's image: small leaves at every turn, thick in the middle and none at the edge, so no
+ * box shows. The color is pale, each leaf a little different and some of them browned, and the
+ * maple's own color goes over it.
+ */
+export function scatterTexels(): Uint8Array {
+	const n = LITTER.texels;
+	const data = new Uint8Array(n * n * 4);
+	// The clear texels keep the leaves' mean color, so a leaf's edge takes no dark line.
+	for (let k = 0; k < n * n; k++) data.set([190, 180, 168, 0], k * 4);
+	const next = random(SEED + 12);
+	const texels = n / LITTER.size;
+	for (let leaf = 0; leaf < LITTER.leaves; leaf++) {
+		const length = (0.04 + 0.03 * next()) * texels;
+		const away = (n / 2 - length - 1) * next() ** 0.6;
+		const turn = next() * Math.PI * 2;
+		const [cx, cy] = [n / 2 + Math.cos(turn) * away, n / 2 + Math.sin(turn) * away];
+		const tip = next() * Math.PI * 2;
+		// A leaf that lies tilted shows narrower.
+		const narrow = 0.55 + 0.45 * next();
+		const tone = 0.62 + 0.38 * next();
+		const brown = next() < 0.25 ? 0.75 : 1;
+		const box = Math.ceil(length);
+		for (let j = -box; j <= box; j++)
+			for (let i = -box; i <= box; i++) {
+				const px = Math.floor(cx + i);
+				const py = Math.floor(cy + j);
+				if (px < 0 || py < 0 || px >= n || py >= n) continue;
+				const along = i * Math.cos(tip) + j * Math.sin(tip);
+				const across = (j * Math.cos(tip) - i * Math.sin(tip)) / narrow;
+				const angle = Math.atan2(across, along);
+				const reach = leafReach(angle) * length;
+				const cover = Math.min(1, Math.max(0, reach - Math.hypot(along, across) + 0.5));
+				const k = (py * n + px) * 4;
+				if (cover * 255 <= (data[k + 3] as number)) continue;
+				// The veins run pale from the leaf's foot out along the lobes.
+				const vein = Math.min(...LOBES.map(([at]) => Math.abs(angle - at))) < 0.05 ? 1.12 : 1;
+				const light = 235 * tone * vein;
+				data[k] = Math.min(255, light * brown);
+				data[k + 1] = Math.min(255, light * 0.97);
+				data[k + 2] = Math.min(255, light * 0.92);
+				data[k + 3] = cover * 255;
+			}
+	}
+	return data;
+}
+
+/** Lays the fallen leaves on the ground under the maples, in one draw. */
+export function createLeafFall(
+	{ geometry, materials, scene, textures }: SketchContext,
+	trees: Valley['trees'],
+): void {
+	const fallen = leafFall(trees);
+	if (fallen.length === 0) return;
+	const batch = scene.createInstances(geometry.box(), fallen.length, {
+		material: materials.decal({
+			map: textures.fromData({
+				width: LITTER.texels,
+				height: LITTER.texels,
+				data: scatterTexels(),
+				colorSpace: 'srgb',
+				mipmaps: true,
+				anisotropy: 8,
+			}),
+			roughness: 0.8,
+			specularIntensity: 0.4,
+		}),
+		colors: true,
+	});
+	fallen.forEach(({ x, y, z, turn, size, color, shade }, row) => {
+		batch.positions.set([x, y, z], row * 3);
+		batch.rotations.set(downward(turn), row * 4);
+		batch.scales.set([size, size, LITTER.depth], row * 3);
+		batch.colors?.set([...MAPLE_TINTS[color].map((share) => share * shade), 1], row * 4);
+	});
+	batch.markDirty();
+}
+
+/** The turn that points a box's +z axis up, so it lays its picture on the ground, spun by `turn`. */
+function downward(turn: number): Quat {
+	const [c, s] = [Math.SQRT1_2 * Math.cos(turn / 2), Math.SQRT1_2 * Math.sin(turn / 2)];
+	return [-c, s, s, c];
+}

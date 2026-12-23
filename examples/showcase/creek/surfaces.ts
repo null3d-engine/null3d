@@ -34,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -55,7 +55,11 @@ fn surface(input: SurfaceInput) -> Surface {
     let dx = dpdx(p);
     let dy = dpdy(p);
     // The faces of the world's axes that the surface looks along, sharpened so few pixels mix them.
-    var axes = pow(abs(n), vec3f(6.0));
+    // Where the mesh turns sharply, its smooth normal leaves the true face. A scan laid along an axis
+    // that the face stands beside would smear down it, so that axis gives way.
+    let face = abs(cross(dx, dy));
+    let facing = face / max(length(face), 1e-20);
+    var axes = pow(abs(n) + 0.05, vec3f(6.0)) * (smoothstep(vec3f(0.12), vec3f(0.4), facing) + 1e-4);
     axes /= axes.x + axes.y + axes.z;
 
     var rock = vec4f(0.0);
@@ -123,13 +127,21 @@ fn surface(input: SurfaceInput) -> Surface {
         let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
         bump = mix(bump, along * 1.7, w);
     }
+    // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
+    var wet = material.wet;
+    if (material.seeps > 0.0) {
+        let run = value3(vec3f(p.x * 0.5, p.y * 0.035, p.z * 0.5) + 3.0);
+        let ragged = value3(vec3f(p.x * 3.3, p.y * 0.14, p.z * 3.3));
+        let steep = 1.0 - smoothstep(0.35, 0.7, n.y);
+        wet = max(wet, material.seeps * steep * smoothstep(0.6, 0.74, run + 0.22 * (ragged - 0.5)));
+    }
     let bent = normalize(n + bump - n * dot(bump, n));
     s.normal = bent;
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
-    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - 0.45 * material.wet);
+    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - 0.45 * wet);
     // Wet rock shines above the water alone.
-    s.roughness = mix(roughness, 0.3, material.wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    s.roughness = mix(roughness, 0.3, wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
     return s;
 }
@@ -148,6 +160,8 @@ export interface MossyRock {
 	readonly cracks?: number;
 	/** How wet the rock is, from 0 to 1: wet rock is darker and smoother. */
 	readonly wet?: number;
+	/** How wet the streaks are where water seeps down a steep face, from 0, for none, to 1. */
+	readonly seeps?: number;
 	/** How much of the moss that the colors paint grows, from 0 to 1. */
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
@@ -167,6 +181,7 @@ export const mossyRock = (
 		moss = 0,
 		cracks = 0,
 		wet = 0,
+		seeps = 0,
 		growth = 1,
 		ledges = 0,
 		tone,
@@ -175,7 +190,18 @@ export const mossyRock = (
 	materials.shader({
 		wgsl: mossyRockWgsl,
 		...(tone === undefined ? { vertexColors: true } : { color: tone }),
-		uniforms: { rockTile, mossTile, relief, moss, cracks, wet, growth, ledges, water: WATER },
+		uniforms: {
+			rockTile,
+			mossTile,
+			relief,
+			moss,
+			cracks,
+			wet,
+			growth,
+			ledges,
+			water: WATER,
+			seeps,
+		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
 

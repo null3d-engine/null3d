@@ -469,7 +469,14 @@ function rimFringe(
 }
 
 /** The walls wear the rock scan large, so its strata read from afar, with thin cracks down them. */
-const WALL_SURFACE = { rockTile: 5.5, mossTile: 1.6, relief: 1.3, cracks: 0.5, ledges: 1 } as const;
+const WALL_SURFACE = {
+	rockTile: 5.5,
+	mossTile: 1.6,
+	relief: 1.3,
+	cracks: 0.5,
+	ledges: 1,
+	seeps: 0.8,
+} as const;
 
 /** Makes the cliff's walls under the land's rim. */
 export function createCliff(

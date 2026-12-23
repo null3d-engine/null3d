@@ -18,15 +18,9 @@ import {
 import { random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
 import { createSway } from '../../lib/sway';
+import { createLeafFall, type LeafColor, MAPLE_TINTS } from './cover';
 import { mossyRock, type Scans } from './surfaces';
-import {
-	type MapleColor,
-	PLANT_KINDS,
-	type PlantKind,
-	type Spot,
-	type TreeKind,
-	type Valley,
-} from './valley';
+import { PLANT_KINDS, type PlantKind, type Spot, type TreeKind, type Valley } from './valley';
 
 /**
  * How far each part's freest tips move in a wind of one meter a second, in meters, how stiff it is
@@ -98,16 +92,6 @@ const GROUND_TINTS: readonly (readonly [number, number, number])[] = [
 	[1.9, 0.85, 0.5],
 	[1.15, 0.7, 0.5],
 ];
-
-/**
- * The maples' leaf colors over their pale map, in linear shares, which read hue about 15, 26 and
- * 31 on the screen, the concept's red, orange and yellow maples, close together as its are.
- */
-const MAPLE_TINTS: Record<Exclude<MapleColor, 'bare'>, readonly [number, number, number]> = {
-	red: [0.9, 0.135, 0.04],
-	orange: [0.9, 0.305, 0.05],
-	yellow: [0.9, 0.375, 0.05],
-};
 
 /**
  * The moss mounds: their linear olive, how many shapes they come in, how far each reaches at a size
@@ -305,11 +289,10 @@ export function createPlants(
 		const crowned = spots.filter((spot) => spot.color !== 'bare');
 		tinted(leaves, crowned, leafy(leaves, SWAY.leaves, GLOW.maple), (spot) => {
 			const shade = 0.9 + 0.2 * next();
-			return MAPLE_TINTS[(spot.color ?? 'red') as Exclude<MapleColor, 'bare'>].map(
-				(share) => share * shade,
-			);
+			return MAPLE_TINTS[(spot.color ?? 'red') as LeafColor].map((share) => share * shade);
 		});
 	}
+	createLeafFall(ctx, valley.trees);
 	for (const kind of PLANT_KINDS) {
 		const spots = valley.plants.filter((spot) => spot.kind === kind);
 		const parts = models.plants[kind];
