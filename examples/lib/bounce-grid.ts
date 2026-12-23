@@ -2,7 +2,7 @@
 // beside the demo. The file loads after the first picture, and the grid's light fades in, so the
 // start downloads nothing for it and no frame waits. `?bake-grid` in the page's address bakes the
 // grid from the scene instead and hands the file's bytes to `bun tools/bake-grid.ts`, which saves them.
-import { type BakeProbesOptions, bakeProbes, type SketchContext } from '@null3d/engine';
+import type { BakeProbesOptions, SketchContext } from '@null3d/engine';
 import { BAKED_END, BAKED_PART } from './bounce-grid-words';
 
 /** The characters of one part, which one console message carries. */
@@ -34,8 +34,10 @@ export function bounceGrid(
 ): BounceGrid {
 	const { file, ...bake } = options;
 	if (params.has('bake-grid')) {
-		const ready = assets
-			.lightProbeGridFile(bakeProbes(scene, { ...bake, liveBounce: true }).finish())
+		const ready = import('@null3d/engine')
+			.then(({ bakeProbes }) =>
+				assets.lightProbeGridFile(bakeProbes(scene, { ...bake, liveBounce: true }).finish()),
+			)
 			.then((bytes) => {
 				const text = new TextDecoder().decode(bytes);
 				for (let at = 0; at < text.length; at += PART)

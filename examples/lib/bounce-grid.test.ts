@@ -1,8 +1,6 @@
-import { expect, mock, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import type { SketchContext } from '@null3d/engine';
-
-mock.module('@null3d/engine', () => ({ bakeProbes: () => ({ finish: () => ({}) }) }));
-const { bounceGrid } = await import('./bounce-grid');
+import { bounceGrid } from './bounce-grid';
 
 const OPTIONS = { box: { min: [0, 0, 0], max: [1, 1, 1] }, file: 'grid.json' } as const;
 

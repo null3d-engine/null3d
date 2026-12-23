@@ -1,6 +1,6 @@
 # D-507: The probe grid's bounce follows the sun, the moon and the sky
 
-Status: decided. The owner approved the feature, and it is built on WebGPU, in compatibility mode and on WebGL2. A second, coarse grid level is not built. The frame's cost is not measured yet.
+Status: decided. The owner approved the feature, and it is built on WebGPU, in compatibility mode and on WebGL2. A second, coarse grid level is not built. The cost of a frame is not measured yet, so nothing here says that it is free.
 
 Summary: `bakeProbes` with `liveBounce` lights the surroundings with a plain white sky, and stores what they send back and the sky by direction. Each frame multiplies that by the live sky and the directional lights, so one bake serves every hour. Against exact rays, the average error of the light in shade fell in Creek from 96% to 45% in the early morning and from 66% to 34% later. In Island, with the town's own colors, it rose a little: from 31% to 35% in the square and from 41% to 44% in a lane. The option is off by default, and a grid without it draws as before.
 
@@ -71,6 +71,7 @@ Rejected:
 ## Figures
 
 - **Bake:** 2.7 to 3.0 s for Creek's 7,569 probes, and 7.1 to 8.4 s for Island's 16,731, in a development build on a busy Mac. The first step took 106 to 111 ms in Creek, because it builds the ray search. The steps after it took about 5 ms each.
+- **Not measured:** the frame's cost, on any device. `bun run bench:gpu-check` has not run on this feature.
 - **Files after gzip:** 217 KB for Creek and 354 KB for Island's square.
 - **Unchanged pictures:** nine sketches of plain grids drew the same bytes before and after the feature, on all three paths.
 
