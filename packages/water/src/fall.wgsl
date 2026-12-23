@@ -141,7 +141,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The glassy tongue over the lip is one smooth body; the ropes part out of it as it turns white,
     // some sooner than others, so no line crosses the fall where it turns.
     let soon = streak_layer(lip, crossed, vec2f(1.6, 0.8), 2.9);
-    let white = smoothstep(0.0, material.clear, fallen * mix(0.4, 1.8, soon));
+    let white = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon));
     // Seen from the side, the ropes stand one behind another with no gap between them, so the
     // column's sides show white froth rather than the shade between the ropes.
     let frontal = smoothstep(0.1, 0.7, abs(facing));
@@ -151,12 +151,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let streaks = streak_layer(lip + warp * 2.0, crossed, vec2f(3.7, 0.6), 1.9);
     let patches = streak_layer(lip, crossed, vec2f(1.1, 0.3), 2.3);
     let lines = smoothstep(0.5, 0.8, streaks) * smoothstep(0.15, 0.6, patches);
-    // On the apron the water breaks into froth as it nears the brink, as white water piles up
-    // before an edge.
-    // The froth there is small and loose, so the glassy water shows through it.
+    // On the apron the water breaks into froth before the brink, as white water piles up before an
+    // edge. The froth there is small and loose, so the glassy water shows through it.
     let loose = smoothstep(0.3, 0.75, 0.55 * fine + 0.45 * streak_layer(lip, crossed, vec2f(14.0, 5.0), 7.9));
-    let piled = smoothstep(-0.8 * material.apron, 0.0, t) * smoothstep(0.3, 0.7, froth) * loose;
-    let foam = max(white, max(lines * 0.9, piled * 0.85) * (1.0 - white));
+    let piled = smoothstep(-0.8 * material.apron, -0.5 * material.apron, t) * smoothstep(0.3, 0.7, froth) * loose;
+    // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
+    let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
+    let foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, 0.12, turned) * (1.0 - white));
     // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
     // white reads as streaked rather than mottled.
     let streaked = streak_layer(lip * 1.6, crossed, vec2f(5.0, 1.4), 3.3);
@@ -187,7 +188,10 @@ fn surface(input: SurfaceInput) -> Surface {
     // show as shade, not as gaps. Lower down the column breaks up: long upright gaps open in the
     // shade between the ropes first, until only the ropes' cores are left, torn into clumps.
     // Between the strands the sheet is thin, and the wall behind it shows.
-    var alpha = mix(0.9, mix(0.45, 1.0, smoothstep(0.18, 0.5, strands)), white);
+    // The glassy water before the turn is a thin film over the river, so only its froth shows there;
+    // it gains body as it bends down.
+    let glassy = max(mix(0.12, 0.72, smoothstep(0.02, 0.35, fallen)), foam);
+    var alpha = mix(glassy, mix(0.45, 1.0, smoothstep(0.18, 0.5, strands)), white);
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
     let breakup = smoothstep(0.4, 0.9, share);
@@ -217,6 +221,10 @@ fn surface(input: SurfaceInput) -> Surface {
     let edge = mix(1.05, 0.3, smoothstep(0.0, 1.4, fallen)) + 1.2 * smoothstep(1.0, 6.0, fallen)
         + (side_lobes - 0.5) * 0.2;
     alpha *= mix(1.0, 1.0 - smoothstep(edge - 0.06, edge + 0.04, across_place), frontal_view);
+    // At the lip the outermost water runs thin over the rock, so its edge is ragged from every side.
+    let torn = 0.86 + (value2(vec2f(sign(input.uv.x) * 3.0 + 5.0, crossed * 3.1)) - 0.5) * 0.3 + (fine - 0.5) * 0.2;
+    let at_lip = 1.0 - smoothstep(0.3, 1.0, fallen);
+    alpha *= mix(1.0, 1.0 - smoothstep(torn - 0.16, torn + 0.06, across_place), at_lip);
     // The water gives way to the mist over the lower half of the drop, so it never lands. Each
     // clump ends at its own height, so no line runs across the fall.
     let ending = share + (froth - 0.5) * 0.3 + (core - 0.5) * 0.12;

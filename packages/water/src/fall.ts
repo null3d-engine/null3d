@@ -222,6 +222,25 @@ export function columnDepth(halfWidth: number, fallen: number): number {
 	return TONGUE + (COLUMN_DEPTH * halfWidth - TONGUE) * grown;
 }
 
+/** How far below the lip the water has turned from level to straight down at its front, in meters. */
+export const ROLL = 0.45;
+
+/**
+ * The share of its reach out from the lip that the water has after it has fallen `fallen` meters: a
+ * quarter of an ellipse, so it leaves level and turns down with no corner. It writes the share and
+ * its rate for each meter fallen into `out`.
+ */
+export function rollAt(fallen: number, out: [share: number, rate: number]): void {
+	if (fallen >= ROLL) {
+		out[0] = 1;
+		out[1] = 0;
+		return;
+	}
+	const left = 1 - Math.max(fallen, 0) / ROLL;
+	out[0] = Math.sqrt(1 - left * left);
+	out[1] = out[0] > 0 ? left / (ROLL * out[0]) : 0;
+}
+
 /** The rate at which the column's half depth grows for each meter that the water falls. */
 function columnDepthSlope(halfWidth: number, fallen: number): number {
 	if (fallen <= 0) return 0;
@@ -260,6 +279,7 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 	const indices = new Uint32Array((rows - 1) * around * 6);
 	const place: [number, number] = [0, 0];
 	const brink: [number, number] = [0, 0];
+	const roll: [number, number] = [0, 0];
 	const right: [number, number] = [0, 0];
 	const left: [number, number] = [0, 0];
 	let v = 0;
@@ -280,6 +300,10 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 		sideAt(halfWidth, spread, fallen, -1, left);
 		const depth = columnDepth(halfWidth, fallen);
 		const deepen = columnDepthSlope(halfWidth, fallen) * fallSpeed;
+		rollAt(fallen, roll);
+		// On the apron the water runs level, so the turn over the lip does not shorten it.
+		const reach = falling ? roll[0] : 1;
+		const turning = roll[1] * fallSpeed;
 		for (let column = 0; column < columns; column++, v++) {
 			const share = column / around;
 			const angle = share * Math.PI * 2;
@@ -292,16 +316,17 @@ export function fallSheet(sheet: FallSheet): MeshArrays {
 			// Each side of the column has its own width as it falls.
 			const half = sn >= 0 ? right[0] : left[0];
 			const widen = (sn >= 0 ? right[1] : left[1]) * fallSpeed;
-			const outward = forward + depth * (1 + c) + brink[0];
+			const stands = forward + depth * (1 + c);
+			const outward = stands * reach + brink[0];
 			positions[v * 3] = sheet.lip[0] + dx * outward + rx * half * sn;
 			positions[v * 3 + 1] = level + APRON_LIFT - fallen;
 			positions[v * 3 + 2] = sheet.lip[1] + dz * outward + rz * half * sn;
 			// The tangent round the section and the tangent down the column; their cross product is
 			// the normal that looks out from the column's middle.
-			const ra = -depth * sn + brink[1] * c;
+			const ra = -depth * reach * sn + brink[1] * c;
 			const ax = dx * ra + rx * half * c;
 			const az = dz * ra + rz * half * c;
-			const along = out + deepen * (1 + c);
+			const along = (out + deepen * (1 + c)) * reach + stands * turning;
 			const bx = dx * along + rx * widen * sn;
 			const by = -fallSpeed;
 			const bz = dz * along + rz * widen * sn;
