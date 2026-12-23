@@ -22,22 +22,35 @@
 //!
 //! # Mesh trees
 //!
-//! A sync builds the tree of each mesh that has none yet, on the job workers, so the first query
-//! after a mesh is created pays for its tree. A removed mesh's tree goes with it
-//! ([`SceneQueries::forget_meshes`]), and the next mesh with its id gets a tree of its own. A mesh
-//! from a model file can bring the tree that the asset tool stored
-//! ([`SceneQueries::store_mesh_bvh`]), which the sync then uses instead of building one. A mesh
-//! whose vertices change loses its tree too ([`SceneQueries::mesh_changed`]), and the next sync
-//! builds a new one.
+//! A mesh's tree is built when a query first reaches an item that draws the mesh, so a scene pays
+//! only for the trees of the meshes that its queries meet. A scene of many meshes would otherwise
+//! build every tree at its first query, meshes that no ray reaches and meshes on layers that no
+//! query tests among them, and hold them all at once.
+//!
+//! A sync takes each new mesh's box in one pass over its triangles, the box that its tree's root
+//! would have, to the bit ([`MeshBvh::bounds_of`]). The scene's trees bound items by it, so they
+//! need no mesh tree. A query that reaches a mesh with no tree notes the mesh and treats it as a
+//! miss. When the query ends with meshes noted, the job workers build their trees, and the query
+//! runs again. The second walk finds at least the hits of the first, so its ray narrows at least as
+//! soon, and it reaches only items that the first walk reached: every tree it needs is built. A
+//! query therefore gives the answer of testing every triangle, whichever trees were built before
+//! it.
+//!
+//! A removed mesh's tree goes with it ([`SceneQueries::forget_meshes`]), and the next mesh with its
+//! id gets a tree of its own. A mesh from a model file can bring the tree that the asset tool
+//! stored ([`SceneQueries::store_mesh_bvh`]), which the next sync places at once. A mesh whose
+//! vertices change loses its tree too ([`SceneQueries::mesh_changed`]), and the next query that
+//! reaches it builds a new one.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use super::mesh::{MeshBvh, Side, Triangles};
 use super::rows::{RowQuery, RowShape, row_raycast};
-use super::scene::{NO_MESH, SceneBvh, Source};
+use super::scene::{SceneBvh, Source};
 use super::top::{WorldRay, cell_centre};
 use super::{Aabb, Ray, Reach};
 use crate::CoreError;
+use crate::bitset::Bitset;
 use crate::instances::{BatchTable, InstanceBatch};
 use crate::jobs::JobSystem;
 use crate::math::{Affine, invert64};
@@ -172,8 +185,20 @@ struct RawHit {
 #[derive(Debug, Default)]
 pub struct SceneQueries {
     bvh: SceneBvh,
-    /// Each mesh's tree, by mesh id less one.
+    /// Each mesh's tree, by mesh id less one: an empty tree until a query reaches the mesh.
     trees: Vec<MeshBvh>,
+    /// Each mesh's box, by mesh id less one: the box that its tree has or will have.
+    bounds: Vec<Aabb>,
+    /// The meshes, by id less one, whose trees are built.
+    built: Bitset,
+    /// The meshes, by id less one, that a query reached before their trees were built, one bit
+    /// each. Queries on the job workers set them, so each word is atomic.
+    wanted: Vec<AtomicU64>,
+    /// True when the last walk reached a mesh whose tree is not built.
+    missing: AtomicBool,
+    /// The mesh ids that a step works through: those whose boxes a sync takes, or whose trees a
+    /// query builds.
+    listed: Vec<u32>,
     /// Stored trees of meshes that have no tree in `trees` yet, by mesh id.
     stored: Vec<(u32, MeshBvh)>,
     /// The ids of removed meshes whose places in `trees` wait for the next mesh with the id.
@@ -359,6 +384,14 @@ fn blend_normal(m: &Affine, corners: [[f32; 3]; 3], weights: [f32; 2]) -> [f32; 
     }
 }
 
+/// The failure of a request of `bytes` that memory could not give. A size past 32 bits reads as
+/// the largest.
+fn out_of_memory(bytes: u64) -> CoreError {
+    CoreError::OutOfMemory {
+        bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
+    }
+}
+
 impl SceneQueries {
     /// Empty trees and lists. They allocate nothing until the first sync.
     pub fn new() -> Self {
@@ -395,9 +428,25 @@ impl SceneQueries {
         &self.bvh
     }
 
-    /// The tree of mesh `id`, once a sync built it.
+    /// The tree of mesh `id`, once a query that reached the mesh built it, or a sync placed the
+    /// tree that a model file stored.
     pub fn mesh_bvh(&self, id: u32) -> Option<&MeshBvh> {
-        self.trees.get(id.checked_sub(1)? as usize)
+        let index = id.checked_sub(1)?;
+        self.built.get(index).then(|| &self.trees[index as usize])
+    }
+
+    /// The box of mesh `id` in its own space, once a sync has seen the mesh: the box of its tree,
+    /// whether the tree is built or not. The empty box for a mesh with no triangles.
+    pub fn mesh_bounds(&self, id: u32) -> Option<Aabb> {
+        self.bounds.get(id.checked_sub(1)? as usize).copied()
+    }
+
+    /// The bytes that the mesh trees built so far hold.
+    pub fn tree_bytes(&self) -> usize {
+        self.built
+            .iter_ones()
+            .map(|index| self.trees[index as usize].memory_bytes())
+            .sum()
     }
 
     /// Gives mesh `id` a tree that was built before, such as one that a model file stores, which
@@ -429,13 +478,15 @@ impl SceneQueries {
     pub fn forget_meshes(&mut self, ids: &[u32]) {
         for &id in ids {
             self.stored.retain(|(m, _)| *m != id);
-            let Some(tree) = id
+            let Some(index) = id
                 .checked_sub(1)
-                .and_then(|index| self.trees.get_mut(index as usize))
+                .filter(|&index| (index as usize) < self.trees.len())
             else {
                 continue;
             };
-            *tree = MeshBvh::default();
+            self.trees[index as usize] = MeshBvh::default();
+            self.bounds[index as usize] = Aabb::EMPTY;
+            self.built.clear(index);
             if !self.forgotten.contains(&id) {
                 self.forgotten.push(id);
             }
@@ -443,108 +494,230 @@ impl SceneQueries {
     }
 
     /// Drops the tree of the live mesh with id `id`, which counts from 1, after its vertices
-    /// changed. The next sync builds it again from the new vertices, and takes the boxes of the
-    /// objects that draw the mesh again, and of no others, so the boxes follow it without listing
-    /// the scene. A frame without queries pays for neither.
+    /// changed. The next sync takes the mesh's box again from the new vertices, and the boxes of
+    /// the objects that draw the mesh, and of no others, so the boxes follow it without listing
+    /// the scene. The next query that reaches the mesh builds its tree again. A frame without
+    /// queries pays for neither.
     pub fn mesh_changed(&mut self, id: u32) {
         self.forget_meshes(&[id]);
         self.bvh.mesh_changed(id);
     }
 
-    /// Builds the trees of the meshes that have none, on the job workers, and brings the
-    /// scene's trees up to date (see [`SceneBvh::sync`]). Call it before the queries of a frame.
+    /// Takes the box of each mesh that is new since the last sync, and brings the scene's trees up
+    /// to date (see [`SceneBvh::sync`]). Call it before the queries of a frame. It builds no mesh
+    /// tree: a query builds the trees of the meshes that it reaches.
     ///
     /// # Errors
-    /// [`CoreError::OutOfMemory`] when a tree cannot grow. Queries then find nothing until a
-    /// sync succeeds.
+    /// [`CoreError::OutOfMemory`] when a list cannot grow. Queries then find nothing until a sync
+    /// succeeds.
     pub fn sync<M: QueryMeshes>(
         &mut self,
         view: &QueryScene<'_, M>,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
-        self.build_mesh_trees(view.meshes, jobs)?;
-        let trees = &self.trees;
-        let bounds = |mesh: u32| match mesh.checked_sub(1) {
-            Some(i) => trees.get(i as usize).map_or(Aabb::EMPTY, MeshBvh::bounds),
-            None => Aabb::EMPTY,
+        self.note_meshes(view.meshes, jobs)?;
+        let bounds = &self.bounds;
+        let mesh_box = |mesh: u32| {
+            mesh.checked_sub(1)
+                .and_then(|i| bounds.get(i as usize))
+                .copied()
+                .unwrap_or(Aabb::EMPTY)
         };
-        self.bvh.sync(view.scene, view.batches, jobs, &bounds)
+        self.bvh.sync(view.scene, view.batches, jobs, &mesh_box)
     }
 
-    fn build_mesh_trees<M: QueryMeshes>(
+    /// Gives each new mesh, and each removed mesh's id that a new mesh took, its box: the box of
+    /// the tree that the asset tool stored for it, or one pass over its triangles on the job
+    /// workers.
+    fn note_meshes<M: QueryMeshes>(
         &mut self,
         meshes: &M,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
         let first = self.trees.len() as u32;
         let count = meshes.count().max(first);
-        // The ids to build: those of removed meshes that new meshes took, then the new ones.
-        let mut ids: Vec<u32> = self
-            .forgotten
-            .iter()
-            .copied()
-            .filter(|&id| meshes.mesh(id).is_some())
-            .collect();
-        let reused = ids.len();
-        if reused == 0 && count == first {
+        let reused = self.forgotten.iter().any(|&id| meshes.mesh(id).is_some());
+        if !reused && count == first {
             return Ok(());
         }
         let more = (count - first) as usize;
-        let oom = |items: usize| CoreError::OutOfMemory {
-            bytes: u32::try_from(items * std::mem::size_of::<MeshBvh>()).unwrap_or(u32::MAX),
-        };
-        self.trees.try_reserve_exact(more).map_err(|_| oom(more))?;
-        ids.try_reserve_exact(more).map_err(|_| oom(more))?;
+        let words = count.div_ceil(64) as usize;
+        let oom = |error: std::collections::TryReserveError| CoreError::refused(&error);
+        self.trees.try_reserve_exact(more).map_err(oom)?;
+        self.bounds.try_reserve_exact(more).map_err(oom)?;
+        self.built.try_reserve(count).map_err(oom)?;
+        self.wanted
+            .try_reserve_exact(words.saturating_sub(self.wanted.len()))
+            .map_err(oom)?;
+        let listed = self.forgotten.len() + more;
+        self.listed
+            .try_reserve(listed.saturating_sub(self.listed.len()))
+            .map_err(oom)?;
         self.trees.resize_with(count as usize, MeshBvh::default);
-        ids.extend(first + 1..=count);
-        // Stored trees take their places, and the jobs build the others.
-        let mut built = vec![false; ids.len()];
+        self.bounds.resize(count as usize, Aabb::EMPTY);
+        self.built.grow(count);
+        self.wanted.resize_with(words, || AtomicU64::new(0));
+        // The ids to take boxes for: those of removed meshes that new meshes took, then the new
+        // ones.
+        self.listed.clear();
+        self.listed.extend(
+            self.forgotten
+                .iter()
+                .copied()
+                .filter(|&id| meshes.mesh(id).is_some()),
+        );
+        self.forgotten.retain(|&id| meshes.mesh(id).is_none());
+        self.listed.extend(first + 1..=count);
+        // Stored trees take their places, with their own boxes.
         for (id, tree) in self.stored.drain(..) {
-            let k = match id.checked_sub(first + 1) {
-                Some(new) => Some(reused + new as usize),
-                None => ids[..reused].iter().position(|&i| i == id),
-            };
-            if let Some(done) = k.and_then(|k| built.get_mut(k)) {
-                self.trees[id as usize - 1] = tree;
-                *done = true;
+            if self.listed.contains(&id) {
+                let index = id - 1;
+                self.bounds[index as usize] = tree.bounds();
+                self.trees[index as usize] = tree;
+                self.built.set(index);
             }
         }
-        let failed = AtomicBool::new(false);
-        let out = SharedMut::new(&mut self.trees[..]);
-        let (ids, built) = (&ids, &built);
-        let triangles = ids
+        let (built, listed) = (&self.built, &self.listed);
+        let bounds = SharedMut::new(&mut self.bounds[..]);
+        let triangles = listed
             .iter()
-            .zip(built)
-            .filter(|&(_, &done)| !done)
-            .filter_map(|(&id, _)| meshes.mesh(id).map(|mesh| u64::from(mesh.count())))
+            .filter_map(|&id| meshes.mesh(id).map(|mesh| u64::from(mesh.count())))
             .sum::<u64>();
         let triangles = u32::try_from(triangles).unwrap_or(u32::MAX);
-        jobs.parallel_for_work(ids.len() as u32, 1, triangles, &|range, _| {
-            for k in range {
-                if built[k as usize] {
+        jobs.parallel_for_work(listed.len() as u32, 1, triangles, &|range, _| {
+            for &id in &listed[range.start as usize..range.end as usize] {
+                let index = id - 1;
+                if built.get(index) {
                     continue;
                 }
-                let id = ids[k as usize];
-                let tree = meshes
+                let b = meshes
                     .mesh(id)
+                    .map_or(Aabb::EMPTY, |mesh| MeshBvh::bounds_of(&mesh));
+                // SAFETY: each id appears once in the list, so each chunk writes only its own
+                // meshes' boxes.
+                unsafe { bounds.write(index as usize, b) };
+            }
+        });
+        Ok(())
+    }
+
+    /// Notes that a query reached mesh `index`, an id less one, whose tree is not built.
+    fn want(&self, index: u32) {
+        self.wanted[(index / 64) as usize].fetch_or(1 << (index % 64), Ordering::Relaxed);
+        self.missing.store(true, Ordering::Relaxed);
+    }
+
+    /// Runs `walk` until it reaches no mesh whose tree is missing, building the trees of the
+    /// meshes that it reached between the runs. Each build adds at least one tree, so the runs
+    /// end.
+    fn answer<T>(
+        &mut self,
+        meshes: &impl QueryMeshes,
+        jobs: &JobSystem,
+        mut walk: impl FnMut(&Self) -> T,
+    ) -> Result<T, CoreError> {
+        loop {
+            self.missing.store(false, Ordering::Relaxed);
+            let found = walk(self);
+            if !self.missing.load(Ordering::Relaxed) {
+                return Ok(found);
+            }
+            self.build_wanted(meshes, jobs)?;
+        }
+    }
+
+    /// Builds the trees of the meshes that the last walk noted, on the job workers, one mesh per
+    /// job. A tree that is built stays when another fails, and so does every tree that a model
+    /// file stored, so a query that runs again needs no more memory than this one.
+    ///
+    /// # Errors
+    /// [`CoreError::OutOfMemory`] with the size of the largest request that the heap refused, and
+    /// [`CoreError::OutOfRange`] for a mesh of more triangles than a tree holds.
+    fn build_wanted(
+        &mut self,
+        meshes: &impl QueryMeshes,
+        jobs: &JobSystem,
+    ) -> Result<(), CoreError> {
+        let noted: u32 = self
+            .wanted
+            .iter()
+            .map(|word| word.load(Ordering::Relaxed).count_ones())
+            .sum();
+        if let Err(error) = self
+            .listed
+            .try_reserve((noted as usize).saturating_sub(self.listed.len()))
+        {
+            self.clear_wanted();
+            return Err(CoreError::refused(&error));
+        }
+        self.listed.clear();
+        for (w, word) in self.wanted.iter().enumerate() {
+            let mut bits = word.load(Ordering::Relaxed);
+            while bits != 0 {
+                self.listed.push(w as u32 * 64 + bits.trailing_zeros());
+                bits &= bits - 1;
+            }
+        }
+        let refused = AtomicU64::new(0);
+        let too_many = AtomicU32::new(0);
+        let (listed, wanted) = (&self.listed, &self.wanted);
+        let out = SharedMut::new(&mut self.trees[..]);
+        let triangles = listed
+            .iter()
+            .filter_map(|&index| meshes.mesh(index + 1).map(|mesh| u64::from(mesh.count())))
+            .sum::<u64>();
+        let triangles = u32::try_from(triangles).unwrap_or(u32::MAX);
+        jobs.parallel_for_work(listed.len() as u32, 1, triangles, &|range, _| {
+            for &index in &listed[range.start as usize..range.end as usize] {
+                let tree = meshes
+                    .mesh(index + 1)
                     .map_or(Ok(MeshBvh::default()), |mesh| MeshBvh::build(&mesh));
                 match tree {
-                    // SAFETY: each chunk writes only the trees of its own meshes. New ids and the
-                    // ids of removed meshes hold empty trees, with no memory to drop.
-                    Ok(tree) => unsafe { out.write(id as usize - 1, tree) },
-                    Err(_) => failed.store(true, Ordering::Relaxed),
+                    Ok(tree) => {
+                        // SAFETY: each index appears once in the list, so each chunk writes only
+                        // its own meshes' trees, which hold no tree before the build.
+                        unsafe { out.write(index as usize, tree) };
+                        wanted[(index / 64) as usize]
+                            .fetch_and(!(1 << (index % 64)), Ordering::Relaxed);
+                    }
+                    Err(CoreError::OutOfRange { value, .. }) => {
+                        too_many.store(value, Ordering::Relaxed);
+                    }
+                    Err(CoreError::OutOfMemory { bytes }) => {
+                        refused.fetch_max(u64::from(bytes), Ordering::Relaxed);
+                    }
+                    Err(_) => {
+                        refused.fetch_max(u64::MAX, Ordering::Relaxed);
+                    }
                 }
             }
         });
-        if failed.into_inner() {
-            self.trees.truncate(first as usize);
-            for &id in &ids[..reused] {
-                self.trees[id as usize - 1] = MeshBvh::default();
+        // A mesh whose bit the build cleared has its tree now.
+        for &index in &self.listed {
+            let word = self.wanted[(index / 64) as usize].load(Ordering::Relaxed);
+            if word & (1 << (index % 64)) == 0 {
+                self.built.set(index);
             }
-            return Err(CoreError::OutOfMemory { bytes: u32::MAX });
         }
-        self.forgotten.retain(|id| !ids[..reused].contains(id));
-        Ok(())
+        self.clear_wanted();
+        let too_many = too_many.into_inner();
+        if too_many != 0 {
+            return Err(CoreError::OutOfRange {
+                value: too_many,
+                limit: super::child::MAX_PRIMITIVES,
+            });
+        }
+        match refused.into_inner() {
+            0 => Ok(()),
+            bytes => Err(out_of_memory(bytes)),
+        }
+    }
+
+    /// Clears every mesh that a walk noted.
+    fn clear_wanted(&mut self) {
+        for word in &mut self.wanted {
+            *word.get_mut() = 0;
+        }
     }
 
     /// The item with id `id`, when its layer mask shares a bit with `layers` and it is shown.
@@ -611,7 +784,7 @@ impl SceneQueries {
             {
                 return Some(RowShape::Near(threshold));
             }
-            let quad = self.mesh_bvh(batch.mesh())?.bounds();
+            let quad = self.mesh_bounds(batch.mesh())?;
             return Some(RowShape::Quad {
                 quad,
                 screen: look.screen_size,
@@ -639,16 +812,22 @@ impl SceneQueries {
             .map_or([0.0; 3], |c| std::array::from_fn(|k| c.eye[k] - centre[k]))
     }
 
-    /// The mesh tree and triangles of an item's mesh.
+    /// The mesh tree and triangles of an item's mesh. A mesh whose tree is not built gives
+    /// `None`, and the walk notes it, so the query builds its tree and runs again.
     fn mesh_of<'m, M: QueryMeshes>(
         &self,
         meshes: &'m M,
         mesh: u32,
     ) -> Option<(&MeshBvh, M::Mesh<'m>)> {
-        if mesh == NO_MESH {
+        let index = mesh.checked_sub(1)?;
+        if index as usize >= self.trees.len() {
             return None;
         }
-        Some((self.mesh_bvh(mesh)?, meshes.mesh(mesh)?))
+        if !self.built.get(index) {
+            self.want(index);
+            return None;
+        }
+        Some((&self.trees[index as usize], meshes.mesh(mesh)?))
     }
 
     /// The ray's closest hit on an item, within the ray's limits: its distance, its triangle and
@@ -738,15 +917,22 @@ impl SceneQueries {
     }
 
     /// The ray's closest hit on the items on `layers`, or `None`. Of hits at the same distance,
-    /// the one the walk reaches last counts.
+    /// the one the walk reaches last counts. The job workers build the trees of the meshes that
+    /// the ray reaches first.
+    ///
+    /// # Errors
+    /// As [`SceneQueries::raycast_all`].
     pub fn raycast<M: QueryMeshes>(
-        &self,
+        &mut self,
         view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
         ray: &WorldRay,
         layers: u32,
-    ) -> Option<QueryHit> {
+    ) -> Result<Option<QueryHit>, CoreError> {
         let reach = self.bvh.reach(view.batches, &view.rows, layers);
-        self.raycast_reaching(view, ray, layers, &reach)
+        self.answer(view.meshes, jobs, |queries| {
+            queries.raycast_reaching(view, ray, layers, &reach)
+        })
     }
 
     /// The closest hit as [`SceneQueries::raycast`] finds it, with the trees' boxes grown by
@@ -773,15 +959,36 @@ impl SceneQueries {
     }
 
     /// True when the ray hits any item on `layers`. It stops at the first hit it finds.
+    ///
+    /// # Errors
+    /// As [`SceneQueries::raycast_all`].
     pub fn raycast_any<M: QueryMeshes>(
+        &mut self,
+        view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
+        ray: &WorldRay,
+        layers: u32,
+    ) -> Result<bool, CoreError> {
+        let reach = self.bvh.reach(view.batches, &view.rows, layers);
+        // A hit on a built tree answers the query, so only a walk that found none runs again.
+        self.answer(view.meshes, jobs, |queries| {
+            let found = queries.raycast_any_reaching(view, ray, layers, &reach);
+            if found {
+                queries.missing.store(false, Ordering::Relaxed);
+            }
+            found
+        })
+    }
+
+    fn raycast_any_reaching<M: QueryMeshes>(
         &self,
         view: &QueryScene<'_, M>,
         ray: &WorldRay,
         layers: u32,
+        reach: &Reach,
     ) -> bool {
-        let reach = self.bvh.reach(view.batches, &view.rows, layers);
         self.bvh
-            .raycast_any(ray, &reach, |id, ray| match self.item(view, id, layers) {
+            .raycast_any(ray, reach, |id, ray| match self.item(view, id, layers) {
                 Some(Target::Mesh(item)) => {
                     let Some((tree, mesh)) = self.mesh_of(view.meshes, item.mesh) else {
                         return false;
@@ -803,51 +1010,64 @@ impl SceneQueries {
 
     /// Every hit of the ray on the items on `layers`, one per triangle it crosses, nearest
     /// first. Hits at the same distance come in the order of their items' ids, then of their
-    /// triangles.
+    /// triangles. The job workers build the trees of the meshes that the ray reaches first.
+    ///
+    /// # Errors
+    /// [`CoreError::OutOfMemory`] when a mesh's tree cannot be built for memory, with the size of
+    /// the request that the heap refused, and [`CoreError::OutOfRange`] for a mesh of more
+    /// triangles than a tree holds.
     pub fn raycast_all<M: QueryMeshes>(
         &mut self,
         view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
         ray: &WorldRay,
         layers: u32,
-    ) -> &[QueryHit] {
+    ) -> Result<&[QueryHit], CoreError> {
         let mut raw = std::mem::take(&mut self.raw);
-        raw.clear();
         let reach = self.bvh.reach(view.batches, &view.rows, layers);
-        self.bvh.raycast_all(ray, &reach, |id, cell_ray| {
-            match self.item(view, id, layers) {
-                Some(Target::Mesh(item)) => {
-                    let Some((tree, mesh)) = self.mesh_of(view.meshes, item.mesh) else {
-                        return;
-                    };
-                    if let Some(local) = cell_ray.to_local(item.matrix) {
-                        tree.raycast_all(&mesh, &local, item.side, |hit| {
+        let walked = self.answer(view.meshes, jobs, |queries| {
+            raw.clear();
+            queries.bvh.raycast_all(ray, &reach, |id, cell_ray| {
+                match queries.item(view, id, layers) {
+                    Some(Target::Mesh(item)) => {
+                        let Some((tree, mesh)) = queries.mesh_of(view.meshes, item.mesh) else {
+                            return;
+                        };
+                        if let Some(local) = cell_ray.to_local(item.matrix) {
+                            tree.raycast_all(&mesh, &local, item.side, |hit| {
+                                raw.push(RawHit {
+                                    id,
+                                    t: hit.t,
+                                    triangle: hit.triangle,
+                                    barycentric: Some([hit.u, hit.v]),
+                                });
+                            });
+                        }
+                    }
+                    Some(Target::Row {
+                        matrix,
+                        shape,
+                        centre,
+                    }) => {
+                        let eye = Self::eye_in(&view.rows, centre);
+                        if let Some(t) = row_raycast(&shape, matrix, cell_ray, &view.rows, eye) {
                             raw.push(RawHit {
                                 id,
-                                t: hit.t,
-                                triangle: hit.triangle,
-                                barycentric: Some([hit.u, hit.v]),
+                                t,
+                                triangle: NO_TRIANGLE,
+                                barycentric: None,
                             });
-                        });
+                        }
                     }
+                    None => {}
                 }
-                Some(Target::Row {
-                    matrix,
-                    shape,
-                    centre,
-                }) => {
-                    let eye = Self::eye_in(&view.rows, centre);
-                    if let Some(t) = row_raycast(&shape, matrix, cell_ray, &view.rows, eye) {
-                        raw.push(RawHit {
-                            id,
-                            t,
-                            triangle: NO_TRIANGLE,
-                            barycentric: None,
-                        });
-                    }
-                }
-                None => {}
-            }
+            });
         });
+        if let Err(error) = walked {
+            raw.clear();
+            self.raw = raw;
+            return Err(error);
+        }
         super::heap_sort_by(&mut raw, |a, b| {
             a.t.total_cmp(&b.t)
                 .then(a.id.cmp(&b.id))
@@ -859,12 +1079,13 @@ impl SceneQueries {
         hits.extend(raw.iter().map(|&hit| self.finish(view, ray, hit)));
         self.raw = raw;
         self.hits = hits;
-        &self.hits
+        Ok(&self.hits)
     }
 
     /// The closest hit of each of `count` rays, which `ray` gives by index, on the items on
     /// `layers`, on the job workers. The result of ray `i` is entry `i`, and a miss where `ray`
-    /// gives `None`.
+    /// gives `None`. The job workers build the trees of the meshes that the rays reach first, and
+    /// the rays run again.
     pub fn raycast_batch<M: QueryMeshes>(
         &mut self,
         view: &QueryScene<'_, M>,
@@ -882,10 +1103,9 @@ impl SceneQueries {
                 })?;
         }
         out.resize(count as usize, None);
-        {
+        let reach = self.bvh.reach(view.batches, &view.rows, layers);
+        let walked = self.answer(view.meshes, jobs, |queries| {
             let shared = SharedMut::new(&mut out);
-            let queries = &*self;
-            let reach = self.bvh.reach(view.batches, &view.rows, layers);
             jobs.parallel_for_work(
                 count,
                 RAY_CHUNK,
@@ -899,53 +1119,83 @@ impl SceneQueries {
                     }
                 },
             );
+        });
+        if let Err(error) = walked {
+            self.batch = out;
+            return Err(error);
         }
         self.batch = out;
         Ok(&self.batch)
     }
 
-    /// Every item on `layers` with a triangle within `radius` of `center`, in no set order.
+    /// Every item on `layers` with a triangle within `radius` of `center`, in no set order. The
+    /// job workers build the trees of the meshes that the sphere reaches first.
+    ///
+    /// # Errors
+    /// As [`SceneQueries::raycast_all`].
     pub fn overlap_sphere<M: QueryMeshes>(
         &mut self,
         view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
         center: [f64; 3],
         radius: f32,
         layers: u32,
-    ) -> &[QueryHit] {
-        let mut hits = std::mem::take(&mut self.hits);
-        hits.clear();
-        self.bvh.overlap_sphere(center, radius, |id, c| {
-            let around = Aabb::of_sphere(c, radius);
-            let c = c.map(f64::from);
-            let r = f64::from(radius);
-            if self.item_overlaps(view, id, layers, &around, |v| {
-                sphere_touches_triangle(c, r, v)
-            }) {
-                hits.push(QueryHit::overlap(self.bvh.source(id)));
-            }
-        });
-        self.hits = hits;
-        &self.hits
+    ) -> Result<&[QueryHit], CoreError> {
+        self.overlap(view, jobs, |queries, hits| {
+            queries.bvh.overlap_sphere(center, radius, |id, c| {
+                let around = Aabb::of_sphere(c, radius);
+                let c = c.map(f64::from);
+                let r = f64::from(radius);
+                if queries.item_overlaps(view, id, layers, &around, |v| {
+                    sphere_touches_triangle(c, r, v)
+                }) {
+                    hits.push(QueryHit::overlap(queries.bvh.source(id)));
+                }
+            });
+        })
     }
 
     /// Every item on `layers` with a triangle inside the box from `min` to `max`, or crossing
-    /// it, in no set order.
+    /// it, in no set order. The job workers build the trees of the meshes that the box reaches
+    /// first.
+    ///
+    /// # Errors
+    /// As [`SceneQueries::raycast_all`].
     pub fn overlap_box<M: QueryMeshes>(
         &mut self,
         view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
         min: [f64; 3],
         max: [f64; 3],
         layers: u32,
-    ) -> &[QueryHit] {
+    ) -> Result<&[QueryHit], CoreError> {
+        self.overlap(view, jobs, |queries, hits| {
+            queries.bvh.overlap_box(min, max, |id, b| {
+                if queries.item_overlaps(view, id, layers, b, |v| box_touches_triangle(b, v)) {
+                    hits.push(QueryHit::overlap(queries.bvh.source(id)));
+                }
+            });
+        })
+    }
+
+    /// Runs an overlap query's `walk`, which fills the list of hits, until every tree it reaches
+    /// is built.
+    fn overlap<M: QueryMeshes>(
+        &mut self,
+        view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
+        mut walk: impl FnMut(&Self, &mut Vec<QueryHit>),
+    ) -> Result<&[QueryHit], CoreError> {
         let mut hits = std::mem::take(&mut self.hits);
-        hits.clear();
-        self.bvh.overlap_box(min, max, |id, b| {
-            if self.item_overlaps(view, id, layers, b, |v| box_touches_triangle(b, v)) {
-                hits.push(QueryHit::overlap(self.bvh.source(id)));
-            }
+        let walked = self.answer(view.meshes, jobs, |queries| {
+            hits.clear();
+            walk(queries, &mut hits);
         });
+        if walked.is_err() {
+            hits.clear();
+        }
         self.hits = hits;
-        &self.hits
+        walked.map(|()| &self.hits[..])
     }
 
     /// True when `touches` passes a triangle of the item, moved into its cell's frame, among the

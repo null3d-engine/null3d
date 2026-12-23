@@ -7293,10 +7293,23 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
             return Ok(0);
         };
         match kind {
-            query::ANY => Ok(u32::from(q.queries.raycast_any(&q.view, &ray, layers))),
-            query::ALL => write_hits(q.hits, q.queries.raycast_all(&q.view, &ray, layers)),
+            query::ANY => q
+                .queries
+                .raycast_any(&q.view, q.jobs, &ray, layers)
+                .map(u32::from)
+                .map_err(core_failure),
+            query::ALL => {
+                let hits = q
+                    .queries
+                    .raycast_all(&q.view, q.jobs, &ray, layers)
+                    .map_err(core_failure)?;
+                write_hits(q.hits, hits)
+            }
             _ => {
-                let hit = q.queries.raycast(&q.view, &ray, layers);
+                let hit = q
+                    .queries
+                    .raycast(&q.view, q.jobs, &ray, layers)
+                    .map_err(core_failure)?;
                 write_hit(&mut q.hits[..query::HIT_FLOATS as usize], hit.as_ref());
                 Ok(u32::from(hit.is_some()))
             }
@@ -7339,12 +7352,12 @@ pub fn overlap(kind: u32, layers: u32) -> u32 {
         let a = [input[0], input[1], input[2]];
         let found = if kind == query::BOX {
             q.queries
-                .overlap_box(&q.view, a, [input[3], input[4], input[5]], layers)
+                .overlap_box(&q.view, q.jobs, a, [input[3], input[4], input[5]], layers)
         } else {
             let radius = input[query::INPUT_LIMIT as usize] as f32;
-            q.queries.overlap_sphere(&q.view, a, radius, layers)
+            q.queries.overlap_sphere(&q.view, q.jobs, a, radius, layers)
         };
-        write_hits(q.hits, found)
+        write_hits(q.hits, found.map_err(core_failure)?)
     })
 }
 

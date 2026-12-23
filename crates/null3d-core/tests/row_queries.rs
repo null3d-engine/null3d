@@ -362,7 +362,8 @@ fn rows_give_brute_force_hits_through_the_trees() {
                                 .collect();
                             want.sort();
                             let mut all: Vec<(u32, String, u32)> = queries
-                                .raycast_all(&view, ray, layers)
+                                .raycast_all(&view, jobs, ray, layers)
+                                .unwrap()
                                 .iter()
                                 .map(|h| {
                                     (h.distance.to_bits(), format!("{:?}", h.source), h.triangle)
@@ -370,14 +371,14 @@ fn rows_give_brute_force_hits_through_the_trees() {
                                 .collect();
                             all.sort();
                             assert_eq!(all, want, "{what}");
-                            let closest = queries.raycast(&view, ray, layers);
+                            let closest = queries.raycast(&view, jobs, ray, layers).unwrap();
                             assert_eq!(
                                 closest.map(|h| h.distance.to_bits()),
                                 want.first().map(|w| w.0),
                                 "{what}"
                             );
                             assert_eq!(
-                                queries.raycast_any(&view, ray, layers),
+                                queries.raycast_any(&view, jobs, ray, layers).unwrap(),
                                 !want.is_empty(),
                                 "{what}"
                             );
@@ -392,7 +393,7 @@ fn rows_give_brute_force_hits_through_the_trees() {
                         }
                         let singles: Vec<_> = rays
                             .iter()
-                            .map(|ray| queries.raycast(&view, ray, layers))
+                            .map(|ray| queries.raycast(&view, jobs, ray, layers).unwrap())
                             .collect();
                         let batch = queries
                             .raycast_batch(
@@ -450,10 +451,14 @@ fn rows_need_a_camera_and_overlaps_skip_them() {
             rows,
         };
         queries.sync(&view, jobs).unwrap();
-        let hit = queries.raycast(&view, &ray, u32::MAX).map(|h| h.source);
+        let hit = queries
+            .raycast(&view, jobs, &ray, u32::MAX)
+            .unwrap()
+            .map(|h| h.source);
         assert!(
             queries
-                .overlap_sphere(&view, [0.0, 0.0, -10.0], 30.0, u32::MAX)
+                .overlap_sphere(&view, jobs, [0.0, 0.0, -10.0], 30.0, u32::MAX)
+                .unwrap()
                 .is_empty()
         );
         hit

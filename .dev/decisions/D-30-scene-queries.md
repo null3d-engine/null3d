@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and mesh trees build on the first query. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first reaches the mesh. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -105,9 +105,21 @@ The moved box grows by 2^-20 of its size and position and by 0.24 mm, four float
 
 Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch, a destroyed batch or a new active count lists every item again.
 
-### Mesh trees build on the first query
+### Mesh trees build when a query reaches the mesh
 
-The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. The first sync after new meshes builds their trees on the job workers, one mesh per job. A sketch that never queries never builds them. Loaded models bring stored trees for large meshes, as D-27 says.
+The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. Loaded models bring stored trees for large meshes, as D-27 says, and a sync puts each one in its place.
+
+A sync does not build the other meshes' trees. It takes each new mesh's box in one pass over its triangles, on the job workers, and the scene's trees use that box. The box is the box that the mesh's tree will have, to the bit, so the trees find the same items with the tree built or not. A query that reaches a mesh with no tree notes the mesh. When the walk ends, the query builds the noted trees on the job workers and walks again. The second walk visits the same items in the same order, and now every item it reaches has its tree, so the query gives the hits that it would give with every tree built. A query that stops at its first hit walks again only when it found no hit. A sketch that never queries builds no tree, and a query builds only the trees of the meshes it reaches.
+
+The island showcase shows why. Its 668 meshes hold 1.3 million triangles, and its camera's clearance check casts one short ray per frame. Built at the first sync, every tree took 27 MB, and the island then passed its 320 MB memory test's cap at frame 44. The first query at that frame now builds the trees of a few meshes near the camera, about 50 KB.
+
+A build that memory refuses throws E1109 with the size refused and the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first.
+
+### The static tree holds its own nodes
+
+The static tree's SAH build splits the upper levels on one thread and hands the smaller parts to the job workers. A part's node count is known only after its splits. Room for any split takes one node per item, 112 bytes each, which for the island's 155,000 static objects was 17 MB, most of it empty. The workers therefore split each part twice: once on a copy of its boxes and ids to count its nodes, and once more into exactly that many slots after the parts before it. Each split depends only on its input, so the second split makes the nodes that the first counted, and the tree is the same for any number of threads. Indexing past a part's slots fails in every build, never only in debug builds. The tree then holds about a third of a node per item.
+
+A list that must grow drops its old buffer first when its old entries do not matter, so a sync that lists one more object does not hold two copies of the tree's lists at once. Before, one more static object at 61 seconds into the island's camera route moved the whole node room and passed the cap.
 
 ### Positions of the last update
 

@@ -14,14 +14,16 @@
 //!
 //! [`TopTree::build_sah`] suits items that rarely change, and [`TopTree::refit`] follows their
 //! moves. [`TopTree::build_morton`] suits items that move every frame: it runs on the job
-//! workers. After [`TopTree::try_reserve`] neither build allocates for as many items as were
-//! reserved.
+//! workers. A build allocates only the first time it meets more items, or for the SAH build a
+//! larger tree, than any build before it. The SAH build holds exactly the nodes that its tree
+//! has, so a tree over many items holds about a third of a node per item, not the node per item
+//! that room for any split would take.
 
 use std::collections::TryReserveError;
 use std::ops::Range;
 
-use super::build::{SahScratch, build_sah_parallel};
-use super::morton::{MortonInput, MortonScratch, build_morton, node_room};
+use super::build::{SahScratch, build_sah_parallel, room_for};
+use super::morton::{MortonInput, MortonScratch, build_morton};
 use super::{
     Aabb, BoxQuery, Node, Ray, RayBoxes, Reach, SphereQuery, refit_nodes, walk_boxes_any,
     walk_boxes_near_first, walk_overlap,
@@ -128,6 +130,29 @@ pub struct CellRoot {
     pub bounds: Aabb,
 }
 
+/// Makes room in `v` for `n` items in all, with the slack of [`room_for`] when it must grow. An
+/// empty list's buffer goes before the larger one comes, so the two are never held at once.
+fn room<T>(v: &mut Vec<T>, n: usize) -> Result<(), TryReserveError> {
+    if v.capacity() < n {
+        if v.is_empty() {
+            *v = Vec::new();
+        }
+        v.try_reserve_exact(room_for(n) - v.len())?;
+    }
+    Ok(())
+}
+
+/// Lengthens `v`, a working list that each build writes before it reads, to at least `n` items.
+/// Its old items do not matter, so a list that must move starts afresh: the old buffer goes
+/// before the new one comes.
+fn fresh<T: Copy>(v: &mut Vec<T>, n: usize, fill: T) -> Result<(), TryReserveError> {
+    if v.capacity() < n {
+        *v = Vec::new();
+        v.try_reserve_exact(room_for(n))?;
+    }
+    grow(v, n, fill)
+}
+
 /// A tree over items in cells. See the module documentation.
 #[derive(Clone, Debug, Default)]
 pub struct TopTree {
@@ -161,34 +186,21 @@ impl TopTree {
         Self::default()
     }
 
-    /// Makes room for `items` items, and for the trees over them. Room only grows. Each build
-    /// makes room for its own working space the first time it runs.
+    /// Makes room for `items` items. Room only grows. Each build makes room for its own nodes and
+    /// working space the first time it runs.
     pub fn try_reserve(&mut self, items: u32) -> Result<(), TryReserveError> {
         let n = items as usize;
-        for v in [&mut self.ids, &mut self.cells] {
-            if v.capacity() < n {
-                v.try_reserve_exact(n - v.len())?;
-            }
-        }
-        if self.boxes.capacity() < n {
-            self.boxes.try_reserve_exact(n - self.boxes.len())?;
-        }
-        grow(&mut self.order, n, 0)?;
+        room(&mut self.ids, n)?;
+        room(&mut self.cells, n)?;
+        room(&mut self.boxes, n)?;
+        fresh(&mut self.order, n, 0)?;
         grow(&mut self.ends, MAX_CELLS as usize, 0)?;
         let groups = n.min(MAX_CELLS as usize);
         for v in [&mut self.group_cells, &mut self.group_roots] {
             grow(v, groups, 0)?;
         }
-        if self.groups.capacity() < groups {
-            self.groups.try_reserve_exact(groups - self.groups.len())?;
-        }
-        if self.roots.capacity() < groups {
-            self.roots.try_reserve_exact(groups - self.roots.len())?;
-        }
-        let nodes = node_room(items, groups as u32);
-        if self.nodes.capacity() < nodes {
-            self.nodes.try_reserve_exact(nodes - self.nodes.len())?;
-        }
+        room(&mut self.groups, groups)?;
+        room(&mut self.roots, groups)?;
         Ok(())
     }
 
@@ -196,7 +208,7 @@ impl TopTree {
     fn reserve_morton(&mut self) -> Result<(), TryReserveError> {
         let n = self.ids.len();
         for v in &mut self.centres {
-            grow(v, n, 0.0)?;
+            fresh(v, n, 0.0)?;
         }
         for v in [
             &mut self.grouped,
@@ -204,7 +216,7 @@ impl TopTree {
             &mut self.codes_back,
             &mut self.order_back,
         ] {
-            grow(v, n, 0)?;
+            fresh(v, n, 0)?;
         }
         self.morton.try_reserve(n as u32)
     }
@@ -366,6 +378,9 @@ impl TopTree {
             &mut self.nodes,
             &mut self.sah,
         );
+        // The working space holds a box of 32 bytes per item, and the tree builds again only when
+        // the scene lists its items again, so the space goes once the tree is built.
+        self.sah = SahScratch::default();
         self.finish(table, built)
     }
 

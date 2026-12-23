@@ -538,6 +538,8 @@ fn push_view_runs(
 }
 
 /// A growth that failed: the culling output asked for more memory than the engine has.
-fn out_of_memory(_: TryReserveError) -> RecordError {
-    RecordError::OutOfMemory { bytes: u32::MAX }
+fn out_of_memory(error: TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
 }

@@ -123,7 +123,7 @@ fn down_at(world: &World, queries: &mut SceneQueries, x: f64, y: f64) -> Option<
     };
     queries.sync(&view, &world.jobs).unwrap();
     let ray = WorldRay::new([x, y, FROM], [0.0, 0.0, -1.0]);
-    queries.raycast(&view, &ray, LAYER)
+    queries.raycast(&view, &world.jobs, &ray, LAYER).unwrap()
 }
 
 /// The texture coordinates that a hit reports, or a panic that names the place on the quad.

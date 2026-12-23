@@ -195,13 +195,10 @@ impl MeshBvh {
                 limit: child::MAX_PRIMITIVES,
             });
         }
-        let oom = |bytes: usize| CoreError::OutOfMemory {
-            bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
-        };
         let mut order = Vec::new();
         order
             .try_reserve_exact(n as usize)
-            .map_err(|_| oom(n as usize * 4))?;
+            .map_err(|error| CoreError::refused(&error))?;
         order.extend(0..n);
         let mut nodes = Vec::new();
         build_sah(
@@ -212,7 +209,7 @@ impl MeshBvh {
             &mut nodes,
             &mut SahScratch::default(),
         )
-        .map_err(|_| oom(n as usize * 32))?;
+        .map_err(|error| CoreError::refused(&error))?;
         nodes.shrink_to_fit();
         let bounds = nodes.first().map_or(Aabb::EMPTY, Node::bounds);
         Ok(MeshBvh {
@@ -220,6 +217,13 @@ impl MeshBvh {
             order,
             bounds,
         })
+    }
+
+    /// The box that [`MeshBvh::build`] gives the mesh's tree, to the bit, without building the
+    /// tree: one pass over the triangles that allocates nothing. A mesh with no triangles gives the
+    /// empty box.
+    pub fn bounds_of(mesh: &impl Triangles) -> Aabb {
+        super::build::tree_bounds(mesh.count(), |tri| Aabb::of_triangle(&mesh.triangle(tri)))
     }
 
     /// The nodes; node 0 is the root.
@@ -380,6 +384,32 @@ mod tests {
         assert!(!ray_triangle(&up, &tri, Side::Back).unwrap().3);
         assert!(ray_triangle(&up, &tri, Side::Double).is_some());
         assert!(ray_triangle(&down.with_max(0.5), &tri, Side::Front).is_none());
+    }
+
+    #[test]
+    fn the_box_without_a_tree_is_the_tree_box_to_the_bit() {
+        // Coordinates with no short binary form, far from the origin and on both sides of it,
+        // so any change in the order or the rounding of the union would show.
+        let mut positions = Vec::new();
+        let mut x = 0.1f32;
+        for i in 0..3 * 3 * 500 {
+            x = (x * 1.713 + 0.337).fract();
+            positions.push((x - 0.5) * if i % 7 == 0 { 9.0e4 } else { 3.3 });
+        }
+        for count in [0, 1, 2, 4, 5, 17, 500] {
+            let mesh = TriangleSoup {
+                positions: &positions[..count * 9],
+            };
+            let (tree, boxed) = (
+                MeshBvh::build(&mesh).unwrap().bounds(),
+                MeshBvh::bounds_of(&mesh),
+            );
+            assert_eq!(
+                (tree.min.map(f32::to_bits), tree.max.map(f32::to_bits)),
+                (boxed.min.map(f32::to_bits), boxed.max.map(f32::to_bits)),
+                "{count} triangles"
+            );
+        }
     }
 
     #[test]

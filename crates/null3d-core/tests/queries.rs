@@ -316,7 +316,7 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
             }
             for (r, ray) in rays.iter().enumerate() {
                 let want = brute_closest(&items, &meshes, ray);
-                let got = queries.raycast(&view, ray, layers);
+                let got = queries.raycast(&view, jobs, ray, layers).unwrap();
                 assert_eq!(
                     got.map(|h| h.distance.to_bits()),
                     want.map(f32::to_bits),
@@ -333,9 +333,13 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
                     let facing: f32 = (0..3).map(|k| hit.normal[k] * ray.direction[k]).sum();
                     assert!(facing <= 0.0, "the normal faces away: {facing}");
                 }
-                assert_eq!(queries.raycast_any(&view, ray, layers), want.is_some());
+                assert_eq!(
+                    queries.raycast_any(&view, jobs, ray, layers).unwrap(),
+                    want.is_some()
+                );
                 let all: Vec<(u32, String, u32)> = queries
-                    .raycast_all(&view, ray, layers)
+                    .raycast_all(&view, jobs, ray, layers)
+                    .unwrap()
                     .iter()
                     .map(|h| (h.distance.to_bits(), format!("{:?}", h.source), h.triangle))
                     .collect();
@@ -356,7 +360,7 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
             // The batch on the job workers gives each ray's closest hit, as one call does.
             let singles: Vec<Option<QueryHit>> = rays
                 .iter()
-                .map(|ray| queries.raycast(&view, ray, layers))
+                .map(|ray| queries.raycast(&view, jobs, ray, layers).unwrap())
                 .collect();
             let batch = queries
                 .raycast_batch(
@@ -374,7 +378,11 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
                 let center: [f64; 3] =
                     std::array::from_fn(|k| goal[k] + f64::from(rng.range(-20.0, 20.0)));
                 let radius = rng.range(0.0, 25.0);
-                let got = sources(queries.overlap_sphere(&view, center, radius, layers));
+                let got = sources(
+                    queries
+                        .overlap_sphere(&view, jobs, center, radius, layers)
+                        .unwrap(),
+                );
                 let want = brute_overlaps(&items, &meshes, |item, v| {
                     let c = in_cell(center, item.coords).map(f64::from);
                     sphere_touches_triangle(c, f64::from(radius), v)
@@ -384,7 +392,7 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
                 let half: [f64; 3] = std::array::from_fn(|_| f64::from(rng.range(0.0, 20.0)));
                 let min: [f64; 3] = std::array::from_fn(|k| center[k] - half[k]);
                 let max: [f64; 3] = std::array::from_fn(|k| center[k] + half[k]);
-                let got = sources(queries.overlap_box(&view, min, max, layers));
+                let got = sources(queries.overlap_box(&view, jobs, min, max, layers).unwrap());
                 let want = brute_overlaps(&items, &meshes, |item, v| {
                     let b = Aabb {
                         min: in_cell(min, item.coords),
@@ -431,7 +439,10 @@ fn queries_follow_late_updates_and_batch_updates() {
             rows: Default::default(),
         };
         queries.sync(&view, jobs).unwrap();
-        queries.raycast(&view, &ray, u32::MAX).map(|h| h.distance)
+        queries
+            .raycast(&view, jobs, &ray, u32::MAX)
+            .unwrap()
+            .map(|h| h.distance)
     };
     // The batch has not updated yet, so its row is not in the trees.
     assert_eq!(distance(&mut queries, &scene, &batches, forward), Some(9.0));
@@ -496,18 +507,25 @@ fn a_query_that_tests_every_face_finds_the_inside_of_a_box() {
     queries.sync(&view, jobs).unwrap();
     let inside = WorldRay::new([0.0; 3], [0.0, 0.0, 1.0]);
     // The material draws front faces only, so a ray that starts inside the box meets nothing.
-    assert!(queries.raycast(&view, &inside, u32::MAX).is_none());
+    assert!(
+        queries
+            .raycast(&view, jobs, &inside, u32::MAX)
+            .unwrap()
+            .is_none()
+    );
     // A query that tests every face meets the inside of the box, whose back faces it.
     queries.set_all_faces(true);
     let hit = queries
-        .raycast(&view, &inside, u32::MAX)
+        .raycast(&view, jobs, &inside, u32::MAX)
+        .unwrap()
         .expect("the box encloses the ray's origin");
     assert!(hit.back_facing);
     assert_eq!(hit.distance, 1.0);
     // A ray from outside meets the front of the same box, with or without both faces.
     let outside = WorldRay::new([0.0, 0.0, -10.0], [0.0, 0.0, 1.0]);
     let hit = queries
-        .raycast(&view, &outside, u32::MAX)
+        .raycast(&view, jobs, &outside, u32::MAX)
+        .unwrap()
         .expect("the ray reaches the box");
     assert!(!hit.back_facing);
     assert_eq!(hit.distance, 9.0);
@@ -541,7 +559,8 @@ fn a_late_move_after_a_query_counts_in_later_frames() {
         queries.sync(&view, jobs).unwrap();
         let forward = WorldRay::new([0.0, height, 0.0], [0.0, 0.0, -1.0]);
         queries
-            .raycast(&view, &forward, u32::MAX)
+            .raycast(&view, jobs, &forward, u32::MAX)
+            .unwrap()
             .map(|h| h.distance)
     };
     // In frame 1's late update: a query, then the move up, out of the box the trees held.
@@ -622,10 +641,16 @@ fn queries_before_the_first_frame_find_nothing() {
     };
     queries.sync(&view, &jobs).unwrap();
     let ray = WorldRay::new([0.0; 3], [0.0, 0.0, -1.0]);
-    assert!(queries.raycast(&view, &ray, u32::MAX).is_none());
     assert!(
         queries
-            .overlap_sphere(&view, [0.0; 3], 100.0, u32::MAX)
+            .raycast(&view, &jobs, &ray, u32::MAX)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        queries
+            .overlap_sphere(&view, &jobs, [0.0; 3], 100.0, u32::MAX)
+            .unwrap()
             .is_empty()
     );
 }
@@ -691,10 +716,22 @@ fn stored_trees_take_the_place_of_builds() {
         rows: Default::default(),
     };
     queries.sync(&view, jobs).unwrap();
+    // The stored tree takes its place at the sync. The sphere's tree waits for a query that
+    // reaches it, and its box is the box that its tree will have.
     assert_eq!(queries.mesh_bvh(2).unwrap().to_bytes(), stored);
-    let sphere = MeshBvh::build(&meshes.mesh(1).unwrap()).unwrap().to_bytes();
+    assert!(queries.mesh_bvh(1).is_none());
+    let sphere = MeshBvh::build(&meshes.mesh(1).unwrap()).unwrap();
+    assert_eq!(queries.mesh_bounds(1), Some(sphere.bounds()));
+    let sphere = sphere.to_bytes();
+    let down = WorldRay::toward([-6.0, 10.0, 0.0], [0.0, -1.0, 0.0]).unwrap();
+    assert!(
+        queries
+            .raycast(&view, jobs, &down, u32::MAX)
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), sphere);
-    // A tree stored after the sync built one leaves the built tree in place.
+    // A tree stored after a query built one leaves the built tree in place.
     let late = MeshBvh::from_bytes(&grown_tree(&sphere, 0.5), &meshes.mesh(1).unwrap()).unwrap();
     queries.store_mesh_bvh(1, late).unwrap();
     queries.sync(&view, jobs).unwrap();
@@ -714,15 +751,18 @@ fn stored_trees_take_the_place_of_builds() {
         ];
         let d: [f32; 3] = std::array::from_fn(|k| target[k] - origin[k] as f32);
         let ray = WorldRay::new(origin, d);
-        let found = queries.raycast(&view, &ray, u32::MAX).map(|h| h.distance);
+        let found = queries
+            .raycast(&view, jobs, &ray, u32::MAX)
+            .unwrap()
+            .map(|h| h.distance);
         assert_eq!(found, brute_closest(&items, &meshes, &ray));
         hits += u32::from(found.is_some());
     }
     assert!(hits > 200, "{hits} of 400 rays hit");
 }
 
-/// A removed mesh's tree goes, and the next mesh with its id gets a tree of its own at the next
-/// sync: a stored one when it brings one, or one built for it.
+/// A removed mesh's tree goes, and the next mesh with its id gets a tree of its own: a stored one
+/// at the next sync when it brings one, or one built for it when a query reaches it.
 #[test]
 fn a_removed_mesh_gives_its_tree_to_the_next_mesh_with_its_id() {
     let workers = Workers::start(2);
@@ -738,6 +778,7 @@ fn a_removed_mesh_gives_its_tree_to_the_next_mesh_with_its_id() {
     let create = [Command::create(h, Handle::NONE, 1, flags::VISIBLE)];
     scene.apply_commands(&create, 1).unwrap();
     scene.update_transforms(jobs);
+    // A sync, then a ray down onto the object, which reaches its mesh.
     let sync = |queries: &mut SceneQueries, meshes: &Meshes| {
         let view = QueryScene {
             scene: &scene,
@@ -746,18 +787,17 @@ fn a_removed_mesh_gives_its_tree_to_the_next_mesh_with_its_id() {
             rows: Default::default(),
         };
         queries.sync(&view, jobs).unwrap();
+        let down = WorldRay::toward([0.1, 10.0, 0.1], [0.0, -1.0, 0.0]).unwrap();
+        queries.raycast(&view, jobs, &down, u32::MAX).unwrap()
     };
-    sync(&mut queries, &meshes);
+    assert!(sync(&mut queries, &meshes).is_some());
     let sphere = build(&meshes, 1).to_bytes();
     assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), sphere);
     // Mesh 1 goes, and the box takes its id.
     queries.forget_meshes(&[1, 99]);
-    assert_eq!(
-        queries.mesh_bvh(1).unwrap().to_bytes(),
-        MeshBvh::default().to_bytes()
-    );
+    assert!(queries.mesh_bvh(1).is_none());
     meshes.meshes.swap(0, 2);
-    sync(&mut queries, &meshes);
+    assert!(sync(&mut queries, &meshes).is_some());
     assert_eq!(
         queries.mesh_bvh(1).unwrap().to_bytes(),
         build(&meshes, 1).to_bytes()
@@ -799,6 +839,10 @@ fn a_ray_batch_hands_out_each_ray_as_370_rows() {
     };
     queries.sync(&view, jobs).unwrap();
     let ray = |_: u32| WorldRay::toward([0.0; 3], [0.0, 0.0, -1.0]);
+    // The first ray builds the box's tree, which a batch would count as work of its own.
+    queries
+        .raycast(&view, jobs, &ray(0).unwrap(), u32::MAX)
+        .unwrap();
     jobs.take_handed_work();
     queries
         .raycast_batch(&view, jobs, RAYS, &ray, u32::MAX)

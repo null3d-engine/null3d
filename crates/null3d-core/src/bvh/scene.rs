@@ -233,8 +233,8 @@ fn changed_after(stamp: u32, since: Option<u32>, now: u32) -> bool {
     since.is_none_or(|since| stamp.wrapping_sub(since).wrapping_sub(1) < now.wrapping_sub(since))
 }
 
-fn out_of_memory(_: TryReserveError) -> CoreError {
-    CoreError::OutOfMemory { bytes: u32::MAX }
+fn out_of_memory(error: TryReserveError) -> CoreError {
+    CoreError::refused(&error)
 }
 
 impl SceneBvh {

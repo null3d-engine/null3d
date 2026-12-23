@@ -271,8 +271,10 @@ fn probe_array(probes: Option<(u32, u32)>) -> u32 {
 }
 
 /// The error of a table that memory could not grow for.
-fn out_of_memory(_: std::collections::TryReserveError) -> RecordError {
-    RecordError::OutOfMemory { bytes: u32::MAX }
+fn out_of_memory(error: std::collections::TryReserveError) -> RecordError {
+    RecordError::OutOfMemory {
+        bytes: u32::try_from(null3d_core::alloc::refused_bytes(&error)).unwrap_or(u32::MAX),
+    }
 }
 
 /// The builder's GPU objects. It owns every id it uses; each view has a range of its own, the
