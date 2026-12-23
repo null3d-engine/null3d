@@ -16,6 +16,7 @@ import {
 	START_SETTINGS,
 } from '../quality/presets';
 import {
+	BUILD_AHEAD,
 	LIVE_CHANGE,
 	NO_CHANGE,
 	type QualityBudgetOptions,
@@ -602,5 +603,17 @@ describe('SketchQuality.setBudget', () => {
 		for (const options of bad)
 			expect(() => quality.setBudget(options as unknown as QualityBudgetOptions)).toThrow('E1213');
 		expect(quality.budgets.steps).toBe(0);
+	});
+});
+
+describe('the key of the presets built ahead', () => {
+	it('is the same in a second copy of the module, as a built page holds beside its sketch worker', async () => {
+		const copy = (await import(`./quality.ts?copy=${Date.now()}`)) as { BUILD_AHEAD: symbol };
+		expect(copy.BUILD_AHEAD).toBe(BUILD_AHEAD);
+		// A quality object of one copy carries its hosts under the key that the other copy reads.
+		const { quality } = medium();
+		expect((quality as unknown as Record<symbol, unknown>)[copy.BUILD_AHEAD]).toBe(
+			quality[BUILD_AHEAD],
+		);
 	});
 });

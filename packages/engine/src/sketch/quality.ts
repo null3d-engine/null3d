@@ -455,9 +455,11 @@ export class GameBudgets {
 /**
  * The key of the preset that add-on features follow while the engine builds another preset's
  * shaders ahead, apart from the preset that runs. The sketch's own change handlers never hear of
- * it, and nothing draws with it: the frames that build ahead draw nothing.
+ * it, and nothing draws with it: the frames that build ahead draw nothing. The key is a registered
+ * symbol, so every copy of this module that a bundle holds gives the same key: a built page's
+ * sketch worker and the code that its add-ons import can each hold one.
  */
-export const BUILD_AHEAD = Symbol('build ahead');
+export const BUILD_AHEAD = Symbol.for('null3d.buildAhead');
 
 /**
  * The preset that add-on features build ahead for, and the feature hosts that follow it and each
