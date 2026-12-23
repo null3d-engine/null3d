@@ -68,6 +68,7 @@ The plugin warns if another setting builds workers in another format.
 | `certDir` | `target/dev-cert` | [During development](hosting.md#during-development) |
 | `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
 | `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
+| `precompress` | Off | [Compress the files in the build](hosting.md#compress-the-files-in-the-build) |
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths) |

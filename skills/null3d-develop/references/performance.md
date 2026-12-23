@@ -402,7 +402,7 @@ Keep the network clear for the engine. Profile the whole page first, because the
 - Ship only the data and translations that the page shows. A page bundle that carries more delays the engine's own downloads.
 - Turn off route prefetching on the page with the scene, and on connections that report `saveData`. Prefetches compete with the engine for the connection.
 - Add a `<link rel="preconnect">` for each other origin that the start contacts, such as a CDN for models.
-- Start no engine on pages without a scene. In a framework app, check in the network panel when the core's `.wasm` download starts and when `createEngine` runs. Code that waits for hydration starts both late. The engine starts the chosen GPU path's renderer and shader files after its probe, while the core downloads.
+- Start no engine on pages without a scene. In a framework app, check in the network panel when the core's `.wasm` download starts and when `createEngine` runs. Code that waits for hydration, such as a `useEffect` alone, starts both late: start from a script in the server's HTML (`guides/existing-websites#start-before-hydration`). The engine starts the chosen GPU path's renderer and shader files after its probe, while the core downloads.
 
 ### A slow first load
 
@@ -410,7 +410,8 @@ For "the app is slow to load" or "make it start faster on phones", measure first
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| The core's `.wasm` transfers about 2 MB | The host sends `.wasm` uncompressed | Brotli or gzip for every file, `.wasm` and the shader files included: 0.6 MB with Brotli (`getting-started/hosting`). The plugin's own `vite preview` and dev server already compress |
+| The core's `.wasm` transfers about 1.6 MB | The host sends `.wasm` uncompressed | Brotli or gzip for every file, `.wasm` and the shader files included: 0.5 MB with Brotli (`getting-started/hosting`). The plugin's own `vite preview` and dev server already compress |
+| The core's `.wasm` arrives with `br` and transfers well over 500 kB | The host compresses on the fly at a quicker level, as Cloudflare Pages does | Measure it with `bench start --url`. Write copies at the best level with the plugin's `precompress` option, and have the host send them (`getting-started/hosting#compress-the-files-in-the-build`) |
 | A repeat visit asks for build files again, with `304` answers | `no-cache` on hashed files, or `Vary: Origin` on same-origin files | `immutable` for `assets/` and for hashed or versioned addresses of your own, `no-cache` for the HTML and every other address |
 | In Chrome, a repeat visit's `load.coreMs` stays as long as a first visit's | No compiled core kept: a `.wasm` type other than plain `application/wasm`, `no-store`, a first visit of under a few seconds, or Chrome 156 or earlier | `Content-Type: application/wasm` with nothing after it, and cacheable headers (`references/testing-and-debugging.md`, section 8) |
 | Protocol `http/1.1`, with long Queueing or Stalled times | Six connections shared by the page, every worker and every download | A host or CDN with HTTP/2 or HTTP/3. The plugin's `http2: true` option serves the dev server and `vite preview` over HTTP/2, off by default because Safari on an iPad can stall on it |
@@ -419,7 +420,7 @@ For "the app is slow to load" or "make it start faster on phones", measure first
 | The first frame's shader files wait behind model downloads | Large files started in the setup hold all six HTTP/1.1 connections. A lower fetch priority does not help | Start the files that the first view does not need when the sketch's `engine.firstFrame` resolves. Await them in the setup only when `engine.held` is true |
 | The loading screen waits for large models | The setup awaits files that the first view does not need | Build the first view, and add the models as they land after the first frame |
 | A long task in the sketch worker before the setup starts | Work at the sketch module's top level that outlasts the core's download, or that runs after it in hold mode | Keep its result in `assets.cache`, make it at build time, or move the loop to `runTask`. Top-level code must not call the engine (E1403) |
-| A long gap from the setup's end to the first frame on a phone | The first frame's pipelines: 1.8 to 5.4 s for 46 to 62 pipelines on a Galaxy S25, 10.9 s for 55 on a Galaxy Tab A9 Plus | Fewer distinct shading models, vertex formats and material features in the first view, and a warm-up behind the loading screen. A first view without point, spot or area lights skips the light clustering's 4 to 8 pipelines on WebGPU, and one at the whole render scale skips the upscale's pipeline: both build behind the first frame (`guides/start-time`, "Pipelines on phones"). A repeat visit builds them early from the engine's stored list, since Chrome on Android keeps only about 2 MB of a site's compiled pipelines. Safari reuses its compiled shaders |
+| A long gap from the setup's end to the first frame on a phone | The first frame's pipelines: 1.8 to 5.4 s for 46 to 62 pipelines on a Galaxy S25, 10.9 s for 55 on a Galaxy Tab A9 Plus | Fewer distinct shading models, vertex formats and material features in the first view, and a warm-up behind the loading screen. A first view without point, spot or area lights skips the light clustering's 4 to 8 pipelines on WebGPU, and one at the whole render scale skips the upscale's pipeline: both build behind the first frame (`guides/start-time`, "Pipelines on phones"). A repeat visit builds them early from the engine's stored list, since Chrome on Android keeps only about 2 MB of a site's compiled pipelines. Safari reuses its compiled shaders. Name the kinds of lighting that the scene never uses in `createEngine`'s `leaveOut`: on WebGPU it cut this gap from 8.7 to 7.0 s on an iPhone 17 Pro Max, and from 2.1 to 1.5 s on a Pixel 9, on first visits (`guides/start-time#leave-out-lighting-that-the-scene-never-uses`) |
 | The preset changes in front of the viewer after the loading screen left | The calibration of a first run, in a scene that names later work with `settleAfter`, behind a loading screen that left early | Keep the loading screen until `engine.settled`, or start the calibration yourself with `calibrateOnCall` and `quality.calibrate()` at a busy view; a background scene sets `calibrationScreen: false` and keeps its still picture until `engine.presetChecked` |
 | The offline cache slows the first visit, and each visit after until it is complete | The service worker downloads its list during the start | Register it after `engine.firstFrame`, and cache only what the game needs |
 
@@ -466,7 +467,7 @@ Each layer keeps something different, and most are in place already:
 | Chrome's code cache | The machine code that Chrome compiled from the engine core, written once a visit has run a few seconds past its start (Chrome 157 and later) | The host: `.wasm` files sent as `Content-Type: application/wasm`, with nothing after it, and kept by the HTTP cache (`getting-started/hosting`, "Let Chrome keep the compiled core") |
 | The stored calibration | The preset that the calibration chose, and the player's pick | The engine, in the page's `localStorage` (`concepts/quality-presets`) |
 | The cache of derived data | Data that the engine and add-ons make from files, such as each KTX2 file's transcoded texels, and the arrays that your sketch makes | The engine, with no setup. `assets.cache(name, version)` gives your sketch a namespace of its own (`api/assets`, "The cache of derived data") |
-| Compiled shaders | Shaders that the browser compiled before | The browser alone: no page can store or read them |
+| Compiled shaders | Shaders that the browser compiled before, also after a site release or an engine update that leaves their text the same | The browser alone: no page can store or read them (`guides/start-time#a-visit-after-a-release`) |
 | Offline files | The build and your own files | Your service worker (`guides/offline-play`) |
 | A view of a single-page app | The running engine | `engine.detach()` and `engine.attach()` (`references/content-pages.md`) |
 | A scene change in one page | The running engine: its workers, WebAssembly core, GPU device, texture decoder and shared pipelines | `engine.swapScene` (`api/engine`, "Change the scene without a cold start") |
@@ -518,6 +519,31 @@ What browsers keep, and for how long (MDN, "Storage quotas and eviction criteria
 - Do not call `navigator.storage.persist()` for a cache. Firefox asks the visitor, and losing a cache costs only one slower visit.
 
 ## 13. Reviewing a scene
+
+An optimization pass covers the load, the frames and the content. The content is how the scene is made and set up: its meshes, materials, textures, instances, levels, lights and effects. Content often holds the larger gain, so do not stop at the code. `guides/performance#an-optimization-pass` lists each check, the figure that shows the fault and the change that fixes it.
+
+1. Run the development build and read the whole console. It names faults that a production build hides, such as a first frame that waits long for its pipelines, and one shader that is built many times.
+2. Measure a production build on the slowest phone in scope. Without a phone, say that the phone's figures are missing.
+3. Take the checks of the load, then those of the frames. Change one thing, measure again, and keep the change only when the figure moved and the picture still looks right.
+4. Report the figure before and after for each change, those that did not help too.
+
+### Content that costs builds
+
+A phone compiles a custom shader once for each mix of material options, instance colors, vertex layout and pass. One plant shader needed 18 builds, and an iPhone 17 drew nothing for 8 seconds. The console warns from 12 (`guides/start-time#one-shader-many-builds`).
+
+```ts
+// WRONG: two builds of one shader, for a tint that only one batch uses.
+scene.createInstances(fern, 200, { material: plant, colors: true });
+scene.createInstances(shrub, 80, { material: plant });
+
+// RIGHT: one build. The rows of `shrub` stay white, which changes no color.
+scene.createInstances(fern, 200, { material: plant, colors: true });
+scene.createInstances(shrub, 80, { material: plant, colors: true });
+```
+
+Export models that share a shader with the same vertex attributes too. Keep cut-out leaves and solid parts in separate materials, because the cut-out test slows solid parts on every frame.
+
+### Questions for the review
 
 Ask these in order, because each answer changes what the next one means.
 

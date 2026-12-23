@@ -69,6 +69,7 @@ import { encodeFrame } from '../shared/frame-image';
 import { type GpuLoss, type GpuState, GpuWatch, type LossFacts } from '../shared/gpu-state';
 import { drawingSenders, ImageTable } from '../shared/images';
 import { KEY_CODES } from '../shared/key-codes';
+import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
 import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
@@ -132,6 +133,7 @@ import {
 	probeCapabilities,
 	type WorkerProbeFailure,
 } from './capabilities';
+import { expectedPath } from './core-path';
 import { watchDisplay } from './display';
 import {
 	FirstFrame,
@@ -161,7 +163,7 @@ import {
 	maxInstances,
 } from './limits';
 import { LiveLoading, writesLiveLoading } from './live-loading';
-import { expectedObjectCount, loadCore, memoryMaximumMiB } from './loader';
+import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
 import {
@@ -173,7 +175,7 @@ import {
 	takeParkedWorker,
 	takeWhenFree,
 } from './ownership';
-import { PathStore, pathConditions } from './path-store';
+import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
@@ -182,7 +184,13 @@ import { type PointerLockOptions, requestPointerLock } from './pointer-lock';
 import { watchPreferences } from './preferences';
 import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
 import { ReadinessMarks } from './readiness-marks';
-import { prefetchStartFiles, type StartFileRole, startFilesFor } from './start-files';
+import {
+	materialFilesFor,
+	prefetchStartFiles,
+	type StartFileRole,
+	sketchKey,
+	startFilesFor,
+} from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import {
@@ -595,6 +603,18 @@ export interface EngineOptions {
 	 * draw. Throws E1421 for a name it does not know.
 	 */
 	preload?: readonly ShaderFeature[];
+	/**
+	 * The lighting that the scene never uses, whose code the materials' shaders then leave out, so
+	 * they compile sooner on a visitor's first visit: `'area_lights'` for rectangle and tube lights,
+	 * `'environment'` for environment lighting, reflection probes and the light probe grid,
+	 * `'screen_light'` for ambient occlusion, contact shadows, and screen-space bounce light and
+	 * reflections, and `'shadow_catcher'` for `materials.shadowCatcher`. It holds for the engine's
+	 * whole life, and the preset then draws no contact shadows and no bounce light of its own when
+	 * it lists `'screen_light'`. Development builds throw E1449 where the sketch uses lighting that
+	 * this list names, and other builds draw without it. It has no effect on WebGL2. The default
+	 * leaves nothing out.
+	 */
+	leaveOut?: readonly LeftOutPart[];
 	/**
 	 * True or options show the stats overlay over the canvas from the first frame, as
 	 * `engine.stats` does with the same value. The default is false. The `?stats` or `?stats=on`
@@ -2629,6 +2649,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	};
 	try {
 		checkPreload(options.preload);
+		checkLeaveOut(options.leaveOut);
 		const sketchData = sketchDataText(options.sketchData);
 		const hold = holdSeconds(options.hold, switches.hold);
 		// A test tool may set a timed script before the page loads. Only hold mode performs it, so a
@@ -2693,6 +2714,17 @@ function checkPreload(preload: readonly string[] | undefined): void {
 			throw new EngineError(
 				'E1421',
 				`createEngine() got '${feature}' in preload. The features are ${known.join(', ')}.`,
+			);
+}
+
+/** Throws E1213 for a name in `leaveOut` that names no lighting that a page can leave out. */
+function checkLeaveOut(leaveOut: readonly string[] | undefined): void {
+	const known: readonly string[] = LEFT_OUT_PARTS;
+	for (const part of leaveOut ?? [])
+		if (!known.includes(part))
+			throw new EngineError(
+				'E1213',
+				`createEngine() got '${part}' in leaveOut, which takes ${known.join(', ')}.`,
 			);
 }
 
@@ -2878,21 +2910,38 @@ async function startEngine(
 		: 'single';
 	const sketchOnPage = sketchThread === 'main';
 	let coreMs = 0;
-	const coreLoad = awaitLater(
+	const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
+	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
+	const loadCoreFor = (path: GpuPath, stopped?: AbortSignal) =>
 		loadCore(
 			build,
+			path,
 			maximumMiB,
 			() => onProgress('memory-wait'),
 			// The core's bytes are a stage of their own, so a page's bar measures them apart from
 			// the scene's files and names what it counts.
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
+			stopped,
 		).then((loaded) => {
 			const ready = performance.now();
 			coreMs = ready - startedAt;
 			marks.mark('core-ready', ready);
 			return loaded;
-		}),
-	);
+		});
+	// The core's download starts on the path that the page expects, long before the probe worker has
+	// answered. A start that then draws with the other path stops it and loads the other core.
+	const otherCore = new AbortController();
+	const firstPath = expectedPath({
+		wanted: requested,
+		webgl2First:
+			refusedInPage() ||
+			(requested === 'auto' &&
+				(crashTier(history.crashed, history.lastTier) === 'webgl2' ||
+					(!DEV && hold === undefined && replay === undefined && refusedBefore()))),
+		ships: shipsPath,
+		powerPreference,
+	});
+	let coreLoad = awaitLater(firstPath.then((path) => loadCoreFor(path, otherCore.signal)));
 	// A page that runs the sketch itself needs the core's loader, the sketch runner and the sketch
 	// module right after the core, so they download while the core does: each later start delays the
 	// first frame by a round trip on a slow network. A live sketch module's top-level code then runs
@@ -2920,7 +2969,6 @@ async function startEngine(
 			([sketch, runner]) => runner.startListedFiles(listed, sketch, pageUrl ?? sketchUrl),
 			() => {},
 		);
-	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
 
 	const messageHandlers = new Set<(name: string, data: unknown) => void>();
 	if (options.onSketchMessage) messageHandlers.add(options.onSketchMessage);
@@ -3767,13 +3815,17 @@ async function startEngine(
 			// and the browser can free the engine's memory once the page lets go of the core and of the
 			// loader's call into it.
 			clearJobTasks(jobTaskHost);
-			localCore?.releaseInstance?.();
+			if (threaded) localCore?.releaseInstance();
 			release();
 			keepCoreMemory();
 		})();
 		// The stop has begun, its slots written, before the stop handlers hear of it.
 		endDrawing();
 		return stopping;
+	};
+	/** Keeps the memory of a loaded core that no thread got. */
+	const keepLoadedMemory = ({ memory, memoryKey }: LoadedCore) => {
+		if (memory && memoryKey) keepMemory(memory, memoryKey);
 	};
 	/**
 	 * Keeps the threaded core's memory for the page's next engine once no thread of this engine can
@@ -3782,10 +3834,7 @@ async function startEngine(
 	 */
 	const keepCoreMemory = () => {
 		if (!coreMemory) {
-			void coreLoad.then(
-				(core) => core.memory && core.memoryKey && keepMemory(core.memory, core.memoryKey),
-				() => undefined,
-			);
+			void coreLoad.then(keepLoadedMemory, () => undefined);
 			return;
 		}
 		const left = [...jobsWithCore, ...withCore].every((worker) => worker.cleanStop);
@@ -3823,7 +3872,6 @@ async function startEngine(
 			signal,
 		);
 		const probeMs = performance.now() - startedAt;
-		const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
 		// A path that the engine chooses by itself gives way to WebGL2 after a start where the GPU
 		// refused a shader of the engine. A held frame and a replay keep to the engine's first choice. A
 		// development build keeps nothing beyond the page: a shader that its author is repairing gets
@@ -3877,6 +3925,12 @@ async function startEngine(
 		if (!choice) throw noTierError(report, requested, renderThread !== 'main');
 		tier = choice.tier;
 		announceGpuPath(tier);
+		const path = pathOfTier(tier);
+		if ((await firstPath) !== path) {
+			otherCore.abort();
+			void coreLoad.then(keepLoadedMemory, () => undefined);
+			coreLoad = awaitLater(loadCoreFor(path));
+		}
 		if (tier !== 'webgl2') {
 			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
@@ -4101,6 +4155,7 @@ async function startEngine(
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
+			leaveOut: options.leaveOut,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
@@ -4109,7 +4164,7 @@ async function startEngine(
 		// recording of permutation words draw what they hold, so they neither read nor keep one.
 		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
 			pipelineStore = new PipelineStore(
-				sketchUrl,
+				sketchKey(sketchUrl),
 				pipelineConditions(
 					tier,
 					device.shaderBits,
@@ -4138,7 +4193,12 @@ async function startEngine(
 				: renderThread === 'sketch-worker'
 					? 'sketch'
 					: 'page') satisfies StartFileRole,
+			options.preload,
 		);
+		// The setup asks for its custom materials' shaders only once it runs, after the core.
+		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
+		if (sketchOnPage) prefetchStartFiles(materialFiles);
+		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
 		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
 		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);
@@ -4355,7 +4415,7 @@ async function startEngine(
 			// The page starts its core before the workers get theirs. The first core in a new shared
 			// memory fills it with the core's data, and a core that starts while another fills it
 			// waits, which the page's thread must never do.
-			const coreStart = startCore(build, core.module, core.memory);
+			const coreStart = startCore(build, core.module, core.memory, undefined, core.path);
 			pageCoreStarting = true;
 			void coreStart
 				.catch(() => undefined)
@@ -4366,7 +4426,7 @@ async function startEngine(
 				// A start that ends while the page's core starts lets go of that core once it has
 				// started, or the core would keep the engine's memory.
 				void coreStart.then(
-					({ glue }) => glue.releaseInstance?.(),
+					({ glue }) => threaded && glue.releaseInstance(),
 					() => undefined,
 				);
 				throw error;
