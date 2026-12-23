@@ -208,6 +208,7 @@ export interface WaterfallOptions {
 	readonly direction: WaterPoint;
 	readonly drop: number;
 	readonly fadeBelow?: number;
+	readonly fadeDepth?: number;
 	readonly halfWidth: number;
 	readonly layers?: number;
 	readonly level?: number;

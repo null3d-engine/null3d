@@ -44,15 +44,16 @@ export const LIPS = { west: -20.3, east: 20 } as const;
  * creek its water starts, in meters, so it covers the river's square end and piles froth toward the
  * brink; and the speed at which it leaves the lip, in meters a second: slower than the creek's
  * current there, so it drops near upright, close to the rock under the lip, as the concept's falls
- * do.
+ * do; and the meters above the cloud's tops over which it melts into the spray.
  */
 export const FALL = {
 	drop: 21,
 	spread: 0.05,
 	narrow: 0.12,
-	width: 1.05,
+	width: 0.98,
 	apron: 2.5,
 	speed: 0.3,
+	melt: 4.5,
 } as const;
 /**
  * A bay in the rim beside the west lip, on the side toward the opening view: its bearing, its depth
@@ -68,7 +69,7 @@ const WEST_BAY = { bearing: (121 * Math.PI) / 180, depth: 2.5, width: 0.22 } as 
  */
 const HEADLAND = { bearing: (156 * Math.PI) / 180, reach: 9.5, width: 0.13 } as const;
 /** How far the rim's straight edge at a lip reaches past the creek's banks, in meters. */
-const LIP_MARGIN = 0.1;
+const LIP_MARGIN = 0.4;
 /** The spring pool near the middle that feeds the creek: its x and how far along it widens. */
 export const POOL = { x: -2, length: 2.8, widening: 1.2, depth: 0.45 } as const;
 /**
@@ -217,7 +218,7 @@ export function channelDepth(x: number): number {
 
 /** The depth of the creek's water at a point, in meters: its middle's depth, shoaling to the banks. */
 export const streamDepth = (x: number, z: number) =>
-	channelDepth(x) * (1 - smoothstep(fromStream(x, z), 0.72, 1.32));
+	channelDepth(x) * (1 - smoothstep(fromStream(x, z), bankAt(x).from, bankAt(x).to));
 
 /**
  * The creek's current at a point, as a velocity in meters a second along its middle line. It runs
@@ -685,41 +686,35 @@ function slopeHeight(x: number, z: number): number {
 	return top + (level - top) * gravel;
 }
 
+/** How near x lies to either lip: 1 at the lip, 0 some meters up the creek. */
+const nearLip = (x: number) =>
+	1 - smoothstep(Math.min(Math.abs(x - LIPS.west), Math.abs(LIPS.east - x)), 0.5, 2.5);
+
+/**
+ * Where the creek's bank rises out of the bed, in half widths from the middle. At a lip it stands
+ * steep and outside the fall's width, so the water leaves over the edge from side to side.
+ */
+const BANK = { from: 0.72, to: 1.32, lipFrom: 1, lipTo: 1.3 } as const;
+function bankAt(x: number): { from: number; to: number } {
+	const near = nearLip(x);
+	return {
+		from: BANK.from + (BANK.lipFrom - BANK.from) * near,
+		to: BANK.to + (BANK.lipTo - BANK.to) * near,
+	};
+}
+
+/** The least depth of the water over the bed at a lip, in meters. */
+const LIP_BED = { under: 0.2 } as const;
+
 /** The height of the ground at a point, on the cliff's top. */
 export function groundHeight(x: number, z: number): number {
 	const d = fromStream(x, z);
 	const cobbles = 0.07 * noise.fbm2(x * 0.9, z * 0.9, 3);
-	const bed = -channelDepth(x) + cobbles;
-	const top = landHeight(x, z);
-	const ground = bed + (top - bed) * smoothstep(d, 0.72, 1.32);
-	return ground + Math.max(0, lipSill(x, z) - ground);
-}
-
-/**
- * The broken rock along each lip's very edge: a sill whose height wanders across the water, so in
- * places it stands out of the water and in others the water runs over it. The water's end at the
- * lip then shows only in short pieces between rocks, as the concept picture's uneven rims do. The
- * sill's band in meters back from the edge, its height at the water's level and how far it wanders,
- * and how many rocks it has to the meter across.
- */
-const LIP_SILL = { band: [0.3, 0.75], level: 0.02, wander: 0.5, rocks: 2.2 } as const;
-
-/** The sill's height at a point, or far below the ground away from the lips. */
-function lipSill(x: number, z: number): number {
-	let height = -Infinity;
-	for (const lip of [LIPS.west, LIPS.east]) {
-		const along = Math.hypot(1, streamSlope(lip));
-		const [nx, nz] = [Math.sign(lip) / along, (Math.sign(lip) * streamSlope(lip)) / along];
-		const [dx, dz] = [x - lip, z - streamZ(lip)];
-		// How far back from the lip's line the point lies, and how far across the creek.
-		const back = -(dx * nx + dz * nz);
-		const across = dx * nz - dz * nx;
-		if (back < 0 || back > LIP_SILL.band[1] || Math.abs(across) > streamHalf(lip) * 1.1) continue;
-		const share = 1 - smoothstep(back, LIP_SILL.band[0], LIP_SILL.band[1]);
-		const jag = noise.fbm2(across * LIP_SILL.rocks + lip, back * 3 + lip * 0.37, 2);
-		height = Math.max(height, LIP_SILL.level + LIP_SILL.wander * jag - (1 - share) * 0.6);
-	}
-	return height;
+	const cut = -channelDepth(x) + cobbles;
+	// At a lip no stone of the bed stands out of the water, so the sheet passes the edge whole.
+	const bed = cut + Math.min(0, -LIP_BED.under - cut) * nearLip(x);
+	const { from, to } = bankAt(x);
+	return bed + (landHeight(x, z) - bed) * smoothstep(d, from, to);
 }
 
 /** The bearing of a point about the cliff's middle, from +x toward +z. */
@@ -818,6 +813,8 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	// The bed's cobbles: soft pale and dark shapes that show through the clear water, with no edge
 	// sharp enough to read as a line.
 	const pool = poolShare(x);
+	// At a lip the current has swept the gravel off the dark rock.
+	const brink = 0.85 * nearLip(x);
 	const cobble =
 		0.78 +
 		(0.3 + 0.5 * pool) * noise.fbm2(x * 2.1 + 41, z * 2.1, 2) -
@@ -828,7 +825,8 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 		const patchy = browned + ((MOSS_LIGHT[c] as number) - browned) * light * 0.35;
 		const bright = patchy + ((MOSS_BRIGHT[c] as number) - patchy) * band;
 		const shore = bright + ((MUD[c] as number) - bright) * wet;
-		const bed = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
+		const gravel = (BED[c] as number) + ((BED_POOL[c] as number) - (BED[c] as number)) * pool;
+		const bed = gravel + ((STONE[c] as number) - gravel) * brink;
 		const ground = shore + (bed * cobble - shore) * under;
 		const rockyHigh = Math.max(rocky, high * 0.25);
 		const stone = ground + ((STONE[c] as number) - ground) * rockyHigh;

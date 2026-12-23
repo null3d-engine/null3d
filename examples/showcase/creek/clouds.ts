@@ -587,7 +587,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 spraylit = mix(spraylit, 1.05 * mix(0.84, 1.08, grain) * (1.0 - 0.25 * wallward), glow);
             }
             let greyed = form * shaded;
-            let tone = cloud_color(mix(greyed, spraylit, misty), sunlit * (1.0 - misty)) * mix(0.72, 1.0, deep);
+            // Spray is thin and white, so the main light reaches all of it.
+            let spraysun = 0.8 * glow * misty * spraylit;
+            let tone = cloud_color(mix(greyed, spraylit, misty), sunlit * (1.0 - misty) + spraysun) * mix(0.72, 1.0, deep);
             var dAlpha = density;
             if probe(1024u) {
                 let tm = t + 0.5 * stride;

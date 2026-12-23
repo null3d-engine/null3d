@@ -480,7 +480,7 @@ const RULES: readonly Rule[] = [
 	},
 	{
 		kind: 'autumn-clump',
-		spacing: 5.4,
+		spacing: 5.2,
 		scale: [0.8, 1.1],
 		clump: [2, 1.8],
 		tolerances: [

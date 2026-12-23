@@ -116,12 +116,14 @@ describe('a waterfall’s fade into a cloud', () => {
 	it('vanishes below the height it is given, and never without one', async () => {
 		const into = await fallWith({ fadeBelow: -9.5, spray: 0 });
 		expect(into.shaders[0]?.uniforms.fadeBelow).toBe(-9.5);
+		const slow = await fallWith({ fadeBelow: -9.5, fadeDepth: 6, spray: 0 });
+		expect(slow.shaders[0]?.uniforms.sinkDepth).toBe(6);
 		// The shader takes the depth it fades over from the add-on's one constant, which is the
 		// 2.5 m that the docs give.
 		expect(into.shaders[0]?.uniforms.sinkDepth).toBe(SINK_DEPTH);
 		expect(SINK_DEPTH).toBe(2.5);
 		const docs = readFileSync(join(import.meta.dirname, '../../../docs/api/water.md'), 'utf8');
-		expect(docs).toContain(`vanishes itself over ${SINK_DEPTH} m`);
+		expect(docs).toContain(`| \`fadeDepth\` | A number above 0, in meters | ${SINK_DEPTH} |`);
 		const open = await fallWith({ spray: 0 });
 		expect(open.shaders[0]?.uniforms.fadeBelow as number).toBeLessThan(-1e6);
 	});
@@ -160,6 +162,7 @@ describe('a waterfall’s fade into a cloud', () => {
 
 	it('refuses a height that is not a number', async () => {
 		await expect(fallWith({ fadeBelow: Number.NaN, spray: 0 })).rejects.toThrow(/fadeBelow/);
+		await expect(fallWith({ fadeDepth: 0, spray: 0 })).rejects.toThrow(/fadeDepth/);
 	});
 });
 

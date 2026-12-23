@@ -86,6 +86,12 @@ const FLARE = 0.06;
  * than past the wall at the cloud.
  */
 const LOWER = { out: 0, from: 3.5, to: 10 } as const;
+/**
+ * How far the wall may step back under the rock that stands above it, in meters, and the depths below
+ * the rim over which that holds: past the soil and the teeth, the wall never hangs over open air, so
+ * no crag shows an underside where it meets the cloud.
+ */
+const HANG = { most: 0.6, from: 0.8, to: 2.6 } as const;
 /** The meters that one repeat of the rock's detail covers, about: a whole number go round the rim. */
 const TILE = 2.2;
 
@@ -158,7 +164,7 @@ export function aroundNoise(
 
 /**
  * How far the rock stands out from the rim's line at a place along the rim and a depth below it, in
- * meters; how deep in a crack the place lies, from 0 on a face to 1 in a crack's back; and how light
+ * meters; the part of that which its small crags and fissures make; how deep in a crack the place lies, from 0 on a face to 1 in a crack's back; and how light
  * the block there reads.
  */
 export function relief(
@@ -166,7 +172,7 @@ export function relief(
 	length: number,
 	along: number,
 	depth: number,
-): { offset: number; crack: number; tone: number } {
+): { offset: number; fine: number; crack: number; tone: number } {
 	// The cracks wander a little down the wall, so no pillar is ruled straight.
 	const wander = 0.9 * aroundNoise(along, length, 0.05, depth * 0.06 + 3, 3);
 	const at = (((along + wander) % length) + length) % length;
@@ -231,16 +237,17 @@ export function relief(
 	// The lowest wall's fine relief fades, so its columns meet the cloud as broad blocks, not as a
 	// fringe of narrow spikes. The pillars and their blocks still stand.
 	const deep = 1 - 0.5 * smoothstep(depth, 8, 14);
+	const fine = deep * (crags + crest - 0.2 * fissure);
 	return {
+		fine,
 		offset:
 			pillar.out +
 			step +
-			deep * (crags + crest) +
+			fine +
 			bulge +
 			RIM_TEETH.out * tooth -
 			pillar.crack * crack -
 			CHIMNEY.depth * chimney -
-			0.2 * fissure * deep -
 			UNDERCUT,
 		crack: Math.max(crack, 0.9 * chimney, 0.9 * fissure),
 		tone,
@@ -277,6 +284,8 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 	const positions = new Float32Array(vertices * 3);
 	const colors = new Float32Array(vertices * 3);
 	const uvs = new Float32Array(vertices * 2);
+	// How far out the wall has stood so far down each column.
+	const furthest = new Float32Array(columns).fill(-Infinity);
 	for (let row = 0; row <= ROWS; row++) {
 		const share = (row / ROWS) ** ROW_SPREAD;
 		for (let column = 0; column < columns; column++) {
@@ -285,7 +294,7 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			const y = top + (WALL_FOOT - top) * share;
 			const depth = top - y;
 			const run = along[column % count] as number;
-			const { offset, crack, tone } = relief(list, length, run, depth);
+			const { offset, fine, crack, tone } = relief(list, length, run, depth);
 			// Under each lip the rock follows the falling water down. Beside it, under the banks, where
 			// the water's sheet runs on under the ground, the rock stands flush, so the sheet stays
 			// inside it; and on round, no buttress stands proud enough to hide the fall.
@@ -312,7 +321,15 @@ export function wallArrays(rim: Float32Array): MeshArrays {
 			// just below the land's edge.
 			const grow = smoothstep(depth, 0, 0.55);
 			const lower = LOWER.out * smoothstep(depth, LOWER.from, LOWER.to);
-			const grown = (shaped + (FLARE * depth + lower) * (1 - clear)) * grow;
+			const flared = shaped + (FLARE * depth + lower) * (1 - clear);
+			// Away from the falls a crag's foot runs on down in place of an overhang, with the small crags
+			// still on it.
+			const holds = smoothstep(depth, HANG.from, HANG.to) * (1 - Math.max(sheet, clear));
+			const broad = flared - fine;
+			const held = Math.max(broad, (furthest[column] as number) - HANG.most);
+			const settled = broad + (held - broad) * holds;
+			furthest[column] = Math.max(furthest[column] as number, settled * grow);
+			const grown = (settled + fine) * grow;
 			// Where the camera may stand past the rim, the rock stays inside the reach it keeps clear.
 			const limit = WALL_REACH - 0.2;
 			const high = smoothstep(y, 0.2, 1);

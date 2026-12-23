@@ -153,7 +153,8 @@ STATUE = dict(
 # times, so the pits read; its moss keeps `moss_darken` of its lightness, white specks fade
 # to pale gray-green, and its foot darkens below `foot` of its height. `flatten` lowers moss that
 # Tripo3D built as spikes to that share of its height above its rim, after smoothing it, and
-# `wide` keeps the boulder's width within that many times its height.
+# `wide` keeps the boulder's width within that many times its height. Its shape is rebuilt as one
+# closed skin of squares, `skin` of its height wide, so no triangle folds over when it is reduced.
 MODELS = {
     'lantern': dict(file='model.glb', turn=-90.0, height=2.8, sink=0.03, triangles=1500, levels=(0.6, 0.3),
                     texture=512, darken=0.6, stone_vivid=1.5, moss_edge=(0.35, 0.75), moss=(0.99, 1.0, 0.82),
@@ -168,12 +169,12 @@ MODELS = {
                    texture=512, base_cut=0.02, base=(0.16, 0.16), darken=0.8, joints=1.5, glaze=0.4,
                    teeth=1.25, glaze_rgb=(0.07, 0.30, 0.28), glaze_mix=0.95),
     'boulder-1': dict(file='model.glb', turn=0.0, height=4.0, sink=0.12, triangles=1500, levels=(0.6, 0.3),
-                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=1.0, foot=0.08, specks=True),
+                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=1.0, foot=0.08, specks=True, skin=0.015),
     'boulder-2': dict(file='model.glb', turn=0.0, height=2.4, sink=0.08, triangles=1500, levels=(0.6, 0.3),
-                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.72, foot=0.08, specks=True),
+                      texture=1024, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.72, foot=0.08, specks=True, skin=0.015),
     'boulder-3': dict(file='model.glb', turn=0.0, height=0.9, sink=0.04, triangles=1500, levels=(0.6, 0.4),
                       texture=512, darken=0.85, vivid=1.5, contrast=1.8, moss_darken=0.62, foot=0.08, specks=False,
-                      flatten=0.35, wide=(1.6, 2.0)),
+                      flatten=0.35, wide=(1.6, 2.0), skin=0.02),
 }
 
 # The weathered bronze. The raw color is the base: its hue and color strength stay, cyan on the
@@ -512,6 +513,45 @@ def decimated(obj, triangles, name):
     mesh.name = name
     mesh.shade_smooth()
     return copy
+
+
+def closed_skin(obj, voxel):
+    """
+    A copy of the mesh rebuilt as one closed skin of even squares, `voxel` meters wide. The raw mesh of
+    a rock crosses itself in its cracks, and a reduction turns those places into folded triangles.
+    """
+    copy = link(bpy.data.objects.new(f'{obj.name}-skin', obj.data.copy()))
+    mod = copy.modifiers.new('remesh', 'REMESH')
+    mod.mode = 'VOXEL'
+    mod.voxel_size = voxel
+    mesh = bpy.data.meshes.new_from_object(copy.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    old = copy.data
+    copy.modifiers.clear()
+    copy.data = mesh
+    bpy.data.meshes.remove(old)
+    return copy
+
+
+def unfold(obj, rounds=40):
+    """
+    Relaxes the corners of every triangle that faces away from the surface round it, until none is
+    left. The build stops when the rounds run out first, since such a triangle shows as a sharp dent.
+    """
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    folded = []
+    for _ in range(rounds):
+        bm.normal_update()
+        folded = [f for f in bm.faces if f.normal.dot(sum((v.normal for v in f.verts), Vector()).normalized()) < 0.5]
+        if not folded:
+            break
+        corners = list({v for f in folded for v in f.verts})
+        bmesh.ops.smooth_vert(bm, verts=corners, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.shade_smooth()
+    if folded:
+        raise SystemExit(f'{obj.name} keeps {len(folded)} folded triangles')
 
 
 def unwrap(obj):
@@ -1690,7 +1730,13 @@ def finish_model(name, spec, raw, rng):
         on_cap, _, _, out, apothem = cap_shape(spec, vertices_of(high))
         smooth_where(high, (on_cap > 0.5) & (out > apothem - spec['rim']), spec['smooth'])
     figures['pits_filled'] = fill_pits(high)
-    model = decimated(high, spec['triangles'], name)
+    if 'skin' in spec:
+        skin = closed_skin(high, spec['skin'] * spec['height'])
+        model = decimated(skin, spec['triangles'], name)
+        bpy.data.objects.remove(skin)
+        unfold(model)
+    else:
+        model = decimated(high, spec['triangles'], name)
     unwrap(model)
     maps = bake_maps(high, model, color, normal, spec['texture'], bake_color=True)
     painted, roughness, metal, occlusion = repaint_model(name, spec, maps, rng)
@@ -1704,8 +1750,14 @@ def finish_model(name, spec, raw, rng):
         roughness=0.9,
         tint=False,
     ))
-    levels, errors = levels_of(name, model, lambda k: decimated(
-        model, round(spec['triangles'] * spec['levels'][k - 1]), f'{name}-{k}'), spec['height'], LEVEL_ERROR_LIMIT, 0.0)
+
+    def level(k):
+        made = decimated(model, round(spec['triangles'] * spec['levels'][k - 1]), f'{name}-{k}')
+        if 'skin' in spec:
+            unfold(made)
+        return made
+
+    levels, errors = levels_of(name, model, level, spec['height'], LEVEL_ERROR_LIMIT, 0.0)
     bpy.data.objects.remove(high)
     extent = vertices_of(model).max(axis=0) - vertices_of(model).min(axis=0)
     figures['size'] = ' x '.join(f'{v:.2f}' for v in extent)

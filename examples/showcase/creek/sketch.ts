@@ -626,9 +626,10 @@ export default defineSketch(async (ctx) => {
 						apron: FALL.apron,
 						// Fine enough that the water turns over the lip as a curve.
 						mesh: { across: 48, down: 64 },
-						// The cloud draws before the falls, so each fall thins out into it below the
-						// cloud's tops, in front of the spray that climbs round its foot.
-						fadeBelow: CLOUD_TOP,
+						// The cloud draws before the falls, so each fall melts over its last third into the
+						// spray that climbs round its foot.
+						fadeBelow: CLOUD_TOP + FALL.melt,
+						fadeDepth: FALL.melt,
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,

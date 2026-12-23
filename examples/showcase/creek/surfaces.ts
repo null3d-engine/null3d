@@ -34,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, silt: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -45,6 +45,8 @@ const ROCK: i32 = 2;
 const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
 /// The olive of moss that grows where the mesh's own colors name bare rock.
 const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
+/// The pale silt and algae that settle on stone under the water.
+const SILT: vec3f = vec3f(0.27, 0.25, 0.2);
 const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -148,6 +150,10 @@ fn surface(input: SurfaceInput) -> Surface {
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(0.45, 0.62, material.weeps) * wet);
+    // Under the water silt lies on the stone, so its sunken sides read through the surface as the bed
+    // does, with the rock's own relief in it.
+    let sunk = material.silt * smoothstep(0.02, 0.3, material.water - p.y);
+    s.baseColor = mix(s.baseColor, SILT * mix(vec3f(1.0), rock.rgb / ROCK_MEAN, 0.6) * (0.7 + 0.6 * broad), sunk);
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
@@ -190,6 +196,8 @@ export interface MossyRock {
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
 	readonly ledges?: number;
+	/** How much silt covers the rock under the water, from 0 to 1. */
+	readonly silt?: number;
 	/** A color that multiplies the mesh's own, for a mesh with plain white ones. */
 	readonly tone?: string;
 }
@@ -214,6 +222,7 @@ export const mossyRock = (
 		damp = { share: 0, from: 1, to: 0 },
 		growth = 1,
 		ledges = 0,
+		silt = 0,
 		tone,
 	}: MossyRock = {},
 ): Material =>
@@ -237,6 +246,7 @@ export const mossyRock = (
 			dampTo: damp.to,
 			weeps,
 			crevices,
+			silt,
 		},
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
@@ -255,7 +265,8 @@ export const boulderRock = (
 	materials: SketchContext['materials'],
 	scans: Scans,
 	wet = 0,
-): Material => mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3, wet });
+): Material =>
+	mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3, silt: 0.7, wet });
 
 /**
  * Stands one mesh of rock at the scene's origin. It draws as a batch of one copy, so it shares the GPU

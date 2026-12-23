@@ -279,17 +279,18 @@ export function rockPlaces(): StonePlace[] {
 			add(x, across, 0.48 + 0.34 * next(), 'broken', WAKE.riffle);
 		}
 	// The lips: broken shoulders either side, and stones in the narrowed creek before the edge. Each
-	// stands back from the lip by its own foot's reach, so it stays wholly on the cliff.
+	// stands back from the lip by its own foot's reach, so it stays wholly on the cliff, and the shoulders
+	// stand outside the water, so it passes the edge at its full width.
 	for (const lip of [LIPS.west, LIPS.east]) {
 		const inward = -Math.sign(lip);
 		const atLip = (back: number, across: number, size: number) =>
 			add(lip + inward * (size * ROCK_REACH + 0.08 + back), across, size, 'broken');
 		for (const side of [-1, 1]) {
-			atLip(0.3 * next(), side * (1.0 + 0.1 * next()), 0.6 + 0.2 * next());
-			atLip(1.0 + 0.5 * next(), side * (1.0 + 0.1 * next()), 0.45 + 0.15 * next());
+			atLip(0.3 * next(), side * (1.24 + 0.1 * next()), 0.6 + 0.2 * next());
+			atLip(1.0 + 0.5 * next(), side * (1.16 + 0.1 * next()), 0.45 + 0.15 * next());
 		}
 		for (const across of [-0.45, 0.1, 0.55])
-			atLip(1.0 * next(), across + (next() - 0.5) * 0.15, 0.4 + 0.15 * next());
+			atLip(1.2 + 1.0 * next(), across + (next() - 0.5) * 0.15, 0.4 + 0.15 * next());
 	}
 	return places;
 }

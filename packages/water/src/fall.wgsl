@@ -144,7 +144,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // The glassy tongue over the lip is one smooth body; the ropes part out of it as it turns white,
     // some sooner than others, so no line crosses the fall where it turns.
     let soon = streak_layer(lip, crossed, vec2f(1.6, 0.8), 2.9);
-    let white = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon));
+    // A sheet breaks at the edge itself, so it turns white sooner than a stream.
+    let white = smoothstep(0.1, 0.1 + material.clear, fallen * mix(0.4, 1.8, soon) * mix(3.0, 1.0, material.gather));
     // Seen from the side, the ropes stand one behind another with no gap between them, so the
     // column's sides show white froth rather than the shade between the ropes.
     let frontal = smoothstep(0.1, 0.7, abs(facing));
@@ -160,7 +161,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let piled = smoothstep(-0.8 * material.apron, -0.5 * material.apron, t) * smoothstep(0.3, 0.7, froth) * loose;
     // The froth sinks as the water draws thin and fast over the brink, so the turn itself is clear.
     let turned = smoothstep(-0.45 * material.apron, -0.05 * material.apron, t);
-    let foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, 0.12, turned) * (1.0 - white));
+    let foam = max(white, max(lines * 0.9, piled * 0.85) * mix(1.0, mix(0.7, 0.12, material.gather), turned) * (1.0 - white));
     // Fine bright streaks run down the ropes, and the froth shades them only a little, so the
     // white reads as streaked rather than mottled.
     let streaked = streak_layer(lip * 1.6, crossed, vec2f(5.0, 1.4), 3.3);
@@ -194,7 +195,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // Between the strands the sheet is thin, and the wall behind it shows.
     // The glassy water before the turn is a thin film over the river, so only its froth shows there;
     // it gains body as it bends down.
-    let glassy = max(mix(0.12, 0.72, smoothstep(0.02, 0.35, fallen)), foam);
+    let glassy = max(mix(mix(0.3, 0.12, material.gather), mix(0.9, 0.72, material.gather), smoothstep(0.02, 0.35, fallen)), foam);
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
