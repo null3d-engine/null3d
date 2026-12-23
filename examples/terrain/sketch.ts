@@ -8,6 +8,7 @@
 // the shore is dark and wet at the water's edge. `?maps=plain` draws the ground from color maps
 // alone, for a comparison.
 import { defineSketch, timeOfDay, vec3 } from '@null3d/engine';
+import { groundedMaterial, groundPicture } from '@null3d/engine/ground';
 import { createTerrain, terrainMaps, terrainTextures } from '@null3d/terrain';
 import { createWater } from '@null3d/water';
 import { routeStart } from '../lib/cinematic';
@@ -96,8 +97,18 @@ export default defineSketch(async (ctx) => {
 		waveAmplitude: 0.4,
 	});
 
-	// Boulders seated on the ground, each where the height field says the ground is.
-	const stone = materials.standard({ ...textureSet(textures, 256, stoneTexel), roughness: 1 });
+	// Boulders seated on the ground, each where the height field says the ground is. The ground's own
+	// maps climb their feet, where the ground has maps to lend.
+	const stoneMaps = textureSet(textures, 256, stoneTexel);
+	const stone = plain
+		? materials.standard({ ...stoneMaps, roughness: 1 })
+		: groundedMaterial(ctx, {
+				ground: groundPicture(ctx, terrain.ground()),
+				map: stoneMaps.map,
+				normalMap: stoneMaps.normalMap,
+				roughness: 0.88,
+				height: 0.12,
+			});
 	BOULDER_SHAPES.forEach((shape, k) => {
 		const own = BOULDERS.filter((boulder) => boulder.shape === k);
 		const batch = scene.createInstances(geometry.fromArrays(shape), own.length, {

@@ -2240,15 +2240,15 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	// null3d::ground: texels of the ground's picture, and how an object near it wears its maps.
 	{
 		name: 'ground::ground_height',
-		cases: samples((r) => new Inputs().setF(0, values(r, 4, -9, 9)).setF(1, values(r, 3, -9, 9))),
-		expected: (i) => scalar(i.f(0)[0] + i.f(1)[2]),
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -9, 9)).setF(1, values(r, 1, -9, 9))),
+		expected: (i) => scalar(i.f(0)[0] + i.f(0)[1] + i.f(1)[0]),
 	},
 	// The first layer takes what the other three leave, and nothing where they pass one.
 	{
 		name: 'ground::ground_weights',
 		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 0.5))),
 		expected: (i) => {
-			const [, a, b, c] = i.f(0);
+			const [a, b, c] = i.f(0);
 			return floats([saturate(1 - a - b - c), a, b, c]);
 		},
 	},
@@ -2259,11 +2259,8 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 	},
 	{
 		name: 'ground::ground_normal',
-		cases: samples((r) => new Inputs().setF(0, [...values(r, 3, -2, 2), between(r, 0.1, 2)])),
-		expected: (i) => {
-			const [height, x, z, step] = i.f(0);
-			return floats(normalize([height - x, step, height - z]));
-		},
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -2, 2))),
+		expected: (i) => floats(normalize([-i.f(0)[2], 1, -i.f(0)[3]])),
 	},
 	// Each order of the four weights, two equal ones, and three equal ones, which all stay.
 	{
@@ -2291,6 +2288,16 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		name: 'ground::ground_distance',
 		cases: samples((r) => new Inputs().setF(0, [...unit(r), between(r, -2, 2)])),
 		expected: (i) => scalar(i.f(0)[3] * i.f(0)[1]),
+	},
+	// Above the ground, at the contact, a little way under it and deep under it.
+	{
+		name: 'ground::ground_away',
+		cases: () =>
+			[0.3, 0, -0.1, -0.2, -0.5, -3].map((distance) => new Inputs().setF(0, [distance, 0.2])),
+		expected: (i) => {
+			const [distance, reach] = i.f(0);
+			return scalar(Math.max(distance, -distance - reach, 0));
+		},
 	},
 	// The object's unit normal and the height, then the place that sets the noise.
 	{
@@ -2385,6 +2392,55 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => {
 			const [, up, , away] = i.f(0);
 			return scalar((1 - smooth(0.4, 1.6, away / i.f(1)[0])) * smooth(-0.95, -0.55, up));
+		},
+	},
+	{
+		name: 'ground::ground_beside',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [...unit(r), between(r, -0.1, 0.4)])
+				.setF(1, [between(r, 0.1, 0.4), between(r, 0, 1)]),
+		),
+		expected: (i) => {
+			const [x, up, z, above] = i.f(0);
+			const [reach, rise] = i.f(1);
+			const flat = Math.max(Math.hypot(x, z), 0.05);
+			const step =
+				Math.max(above, 0) * Math.min(Math.abs(up) / flat, 1.5) +
+				(0.2 + 0.4 * smooth(0.7, 0.94, rise)) * reach;
+			return floats([(x / flat) * step, 0.05 * reach - above, (z / flat) * step]);
+		},
+	},
+	{
+		name: 'ground::ground_wet',
+		cases: samples((r) => new Inputs().setF(0, values(r, 2, 0, 1))),
+		expected: (i) => scalar(saturate(i.f(0)[0] * 1.6 - i.f(0)[1] * 0.6)),
+	},
+	{
+		name: 'ground::ground_soak',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0.01, 1))),
+		expected: (i) => {
+			const color = xyz(i.f(0));
+			const bright = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+			return floats(
+				map3(color, (c) => c * Math.max(bright * 0.7 + c * 0.3, 1e-4) ** (0.6 * i.f(0)[3])),
+			);
+		},
+		tolerance: 1e-3,
+	},
+	// In the middle, near one edge, on it and past it.
+	{
+		name: 'ground::ground_known',
+		cases: () =>
+			[
+				[0.5, 0.4],
+				[0.5, 0.985],
+				[0, 0.5],
+				[0.5, 1.2],
+			].map((at) => new Inputs().setF(0, at)),
+		expected: (i) => {
+			const [x, y] = i.f(0);
+			return scalar(smooth(0, 0.03, Math.min(x, 1 - x, y, 1 - y)));
 		},
 	},
 ];

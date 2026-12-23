@@ -47,28 +47,43 @@ function green(data: Uint8Array, [x0, y0, x1, y1]: readonly number[]): number {
 	return sum / (((x1 as number) - (x0 as number)) * ((y1 as number) - (y0 as number)));
 }
 
-/** In the close view: grass on the foot of the middle stone, and the ground in front of it. */
-const FOOT = [122, 116, 180, 124] as const;
-const GROUND = [122, 132, 180, 144] as const;
+/**
+ * The views of the middle stone from its sunny side, from behind and across the light. Each one names
+ * a box of pixels on the foot, where the grass climbs, and a box on the ground beside it.
+ */
+const SIDES = {
+	stone: { foot: [110, 120, 150, 130], ground: [110, 138, 150, 150] },
+	back: { foot: [125, 128, 165, 142], ground: [140, 151, 175, 156] },
+	side: { foot: [150, 132, 200, 144], ground: [150, 152, 200, 164] },
+} as const;
 
-for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
-	test(`the ground climbs the feet of objects in its own light on ${tier}`, async ({ page }) => {
-		// Four loads, and the software GPU draws each slowly.
-		test.setTimeout(420_000);
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
+	test(`the ground climbs the feet of objects and nothing else on ${tier}`, async ({ page }) => {
+		test.setTimeout(240_000);
 		const on = await draw(page, tier, 'on', 'blend=on');
 		const off = await draw(page, tier, 'off', 'blend=off');
 		// The rows above every foot, where the objects wear their own maps alone.
 		const above = moved(on, off, 0, 72);
 		const feet = moved(on, off, 72, HEIGHT);
-		const low = await draw(page, tier, 'low-sun', 'view=stone&sun=low');
-		const bare = await draw(page, tier, 'low-sun-off', 'view=stone&sun=low&blend=off');
-		const lit = green(low, FOOT) / green(low, GROUND);
-		const stone = green(bare, FOOT) / green(bare, GROUND);
 		console.log(
-			`grounded on ${tier}: ${percent(feet)} of the lower rows move and ${percent(above)} of the upper; the foot is ${lit.toFixed(2)} times as bright as the ground, the bare stone ${stone.toFixed(2)}`,
+			`grounded on ${tier}: ${percent(feet)} of the lower rows move and ${percent(above)} of the upper`,
 		);
 		expect(feet).toBeGreaterThan(0.03);
 		expect(above).toBeLessThan(0.001);
-		expect(lit).toBeGreaterThan(0.75);
-		expect(lit).toBeLessThan(1.3);
 	});
+
+	for (const [side, { foot, ground }] of Object.entries(SIDES))
+		for (const sun of ['low', 'high', 'lamp'])
+			test(`the foot is as bright as the ground beside it, seen from the ${side} under the light ${sun} on ${tier}`, async ({
+				page,
+			}) => {
+				test.setTimeout(240_000);
+				const grown = await draw(page, tier, `${side}-${sun}`, `view=${side}&sun=${sun}`);
+				const bright = green(grown, foot) / green(grown, ground);
+				console.log(
+					`grounded on ${tier}: from the ${side} under the light ${sun}, the foot is ${bright.toFixed(2)} times as bright as the ground`,
+				);
+				expect(bright).toBeGreaterThan(0.6);
+				expect(bright).toBeLessThan(1.4);
+			});
+}

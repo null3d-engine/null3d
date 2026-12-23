@@ -62,7 +62,7 @@ flowchart LR
 - The picture says how high the ground lies at each place. The object knows from it how far each of its pixels is from the ground.
 - Near the ground, the object reads the maps that the ground draws with. A steep side reads them from the side, so they do not stretch.
 - Along the edge, the higher texel wins. Grass blades stand out over the stone, and moss fills its cracks first.
-- At the contact, the band takes the light of the ground beside it. A steep face would otherwise catch a low sun that the ground does not, and the band would show as a bright edge. Toward the top of the band, the light turns back to the object's own.
+- At the contact, the band takes the light of the ground beside it. A steep face would otherwise catch a low sun that the ground does not, and the band would show as a bright edge. The band also takes the shade of that ground, from the sun and from lamps. So the foot lies in the object's shadow on the side that looks away from a light. The object must receive shadows for this (`receiveShadows: true`). Toward the top of the band, the light turns back to the object's own.
 - Only a narrow rim of the ground shows under a deep overhang.
 
 The picture holds no detail of its own. A blend from a baked color picture alone looks like a flat band of paint, so `groundPicture` needs the ground's tiled `maps` and throws without them.
@@ -72,6 +72,8 @@ The picture holds no detail of its own. A blend from a baked color picture alone
 `height` sets how high the ground climbs, in meters. The edge is uneven, so it lies from half of this height to half as much again. The default is 0.18, which suits a stone of about a meter. Give a pebble less and a cliff more. `edge` sets how soft the edge is.
 
 An object should also stand in the ground, and not on it. Sink a rock by a fifth of its height or more, as a scene does without the blend.
+
+The band also ends below the ground, at about three times `height`. So a crate deep in a cellar wears its own maps, and one just under the floor shows some ground. Give what stands in a cellar a material without the blend.
 
 ## The object's maps
 
@@ -83,7 +85,7 @@ A custom material reads six textures at most. The picture takes two and the grou
 | `normalMap` | The normals |
 | `surfaceMap` | The normal's x and y, the roughness and the occlusion, in place of `normalMap` |
 
-A model from a file often brings three maps: a color, a normal, and one for occlusion, roughness and metalness. Pack the last two into one `surfaceMap` to keep them. Only the metalness map then falls away, and `metalness` gives one value for the whole object. With a `normalMap` instead, `roughness` gives one value as well.
+A model from a file often brings three maps: a color, a normal, and one for occlusion, roughness and metalness. Pack the last two into one `surfaceMap` to keep them. Only the metalness map then falls away. `metalness` gives one value for the whole object, and `groundedMaterial` throws an error for a `metalnessMap`. With a `normalMap` instead, `roughness` gives one value as well.
 
 On WebGL2 the material takes 13 of the 16 texture units that every device has: these six, and up to seven for the lighting.
 
@@ -108,14 +110,15 @@ const ground = groundPicture(ctx, {
   tint: (x, z, out) => {
     out[0] = 0.9;
   },
+  wetness: (x, z) => rainAt(x, z),
 });
 ```
 
 ## Wide ground
 
-The picture covers a square, and past its edge an object shows its own maps alone. By default it holds 256 samples along each side. Only the height, the layers and the tint depend on their spacing, and the detail comes from the tiled maps. So a sample every 25 centimeters still looks right from two meters away on ground whose shape changes slowly.
+The picture covers a square, and past its edge an object shows its own maps alone. The band fades out over the last 3% of the square, so keep the objects that need it clear of the edge. By default it holds 256 samples along each side. Only the height, the layers and the tint depend on their spacing, and the detail comes from the tiled maps. So a sample every 25 centimeters still looks right from two meters away on ground whose shape changes slowly.
 
-What matters is that the picture's height agrees with the ground that you see. `terrain.ground()` gives the terrain's own samples, so a picture of the whole terrain has the terrain's exact heights. For a wide terrain, make a picture for each place where the camera comes close:
+What matters is that the picture's height agrees with the ground that you see. `terrain.ground()` gives the terrain's own samples, so a picture of the whole terrain has the terrain's heights to a millimeter, on a plain as on a mountain. For a wide terrain, make a picture for each place where the camera comes close:
 
 ```ts
 const harbor = groundPicture(ctx, {
@@ -126,7 +129,7 @@ const harbor = groundPicture(ctx, {
 });
 ```
 
-A picture takes 12 bytes for each sample, and a third of the tint's share again for its smaller copies: about 0.8 MiB at 256 samples, and 13 MiB at 1024.
+A picture takes 20 bytes for each sample, and a third of the tint's share again for its smaller copies: about 1.3 MiB at 256 samples, and 21 MiB at 1024.
 
 ## Moving objects
 
@@ -147,32 +150,25 @@ const rock = materials.shader({
 ```
 
 ```wgsl
-#import null3d::ground::{ground_distance, ground_height, ground_normal, ground_reach, ground_share}
+#import null3d::ground::{ground_away, ground_distance, ground_height, ground_normal, ground_reach, ground_share}
 
-struct Uniforms { groundArea: vec4f, groundGrid: vec3f, height: f32 }
+struct Uniforms { groundArea: vec4f, groundBase: f32, height: f32 }
 
-var groundHeights: texture_2d<f32>;
+var groundHeights: texture_2d_array<f32>;
 var groundTints: texture_2d<f32>;
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
-
-fn height_at(at: vec2f) -> f32 {
-    return ground_height(textureSampleLevel(groundHeights, groundHeightsSampler, at, 0.0), material.groundGrid);
-}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let place = input.worldPosition;
     let at = place.xz * material.groundArea.zw + material.groundArea.xy;
-    let next = material.groundGrid.x;
-    let height = height_at(at);
-    let lie = ground_normal(
-        height, height_at(at + vec2f(next, 0.0)), height_at(at + vec2f(0.0, next)), material.groundGrid.y,
-    );
+    let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
+    let above = place.y - ground_height(shape, material.groundBase);
     let rock = textureSample(scanColor, scanColorSampler, input.uv, 1);
     let moss = textureSample(scanColor, scanColorSampler, place.xz, 0);
-    let away = ground_distance(place.y - height, lie);
     let reach = ground_reach(material.height, input.normal, place);
+    let away = ground_away(ground_distance(above, ground_normal(shape)), reach);
     let share = ground_share(away, reach, moss.a, rock.a, 0.3);
     s.baseColor = mix(rock.rgb, moss.rgb, share);
     return s;
@@ -187,14 +183,17 @@ Sampling the ground at 256 samples along each side took 8 to 22 ms on an M-serie
 
 The cost depends on where a pixel lies:
 
-- Far above the ground, a pixel reads one texel of the picture.
-- In the band, it also reads two texels of the maps for each layer and each side that shows. That is two on a flat face with one layer, and twelve at most.
+- Far above the ground, a pixel reads the picture's four nearest texels.
+- In the band, it also reads two texels of the picture and two of the maps for each layer and each side that shows. That is two on a flat face with one layer, and twelve at most.
 
 ## Limits
 
 - The ground has one height at each place. A cave's roof or a bridge does not take part.
 - The object does not copy the terrain's hidden repeats or its `farTile`. The pattern of the grass on the stone is then not the exact continuation of the pattern on the ground. In grass, moss, soil and gravel the eye does not see this. In paving stones it would.
-- The tint holds the terrain's `variation` and an even share of its `wetness`. The object's foot is as dark as the wet ground around it, but it does not shine in the same places.
+- The picture holds the terrain's `variation` and `wetness` at its samples. The object's foot is as dark as the wet ground around it, but it does not shine in quite the same places.
+
+- Under a high sun, a thin dark line can stay where the object meets the ground.
+- With a lamp behind an object, a thin bright line can stay where it meets the ground, and a small bright spot at its outer edge.
 
 ## Related pages
 

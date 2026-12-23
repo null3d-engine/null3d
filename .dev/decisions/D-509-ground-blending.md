@@ -38,6 +38,29 @@ A hard line runs around the foot of a rock, a wall or a trunk. It makes the obje
 
 A steep face catches a low sun that the ground does not. With the object's own normal, the band then shows as a bright yellow edge. So the band takes the ground's normal at the contact, and the object's at its top. The relief of its maps turns in the same way.
 
+A turned normal faces a light that shines from behind the object, so the band also needs the shade of the ground.
+
+| Option | Verdict |
+| --- | --- |
+| A: the shadow at the object's own point | Rejected: the side away from the sun glowed, because the object's shadow map holds that point itself |
+| B: turn the normal only on faces that look toward the sun | Rejected: in a high sun a bright shelf stood above a dark strip where a stone curves inward |
+| C: the shadow of the ground straight below | Rejected without a build: under a bulge that ground is always dark |
+| D: the shadow of the ground just outside the object | Chosen: the foot and the grass beside it are light and dark together, from every side |
+
+For D, `ground_beside` gives the way from the point to that ground. The more the face leans, the farther out it reaches. The sun's lookup already took such a point, `Surface.shadowOffset`. Lamps did not, so the engine gained `Surface.lampOffset`. It moves the place that point, spot and area lights light. Only a material whose WGSL names it gets the code, by the rule of [D-304](D-304-sky-normal-and-occlusion-once.md).
+
+With the sun near the top of the sky, the thin shadow under a stone's corner climbed the foot as one dark patch. So the point moves farther out as the sun climbs above about 45 degrees.
+
+A lamp's shadow starts a few centimeters behind its object, so a lamp's light always comes from the farther point. Nearer, compatibility mode and WebGL2 showed a bright strip on the dark side. The lookup at a moved point also takes the shading normal, not the object's face. With the face, the coarser shadow maps of those two paths left the foot 2.2 times as bright as the ground.
+
+These limits stay:
+
+- A thin dark line can stay under a high sun. It is the last strip of the object's real shadow on the ground.
+- With a lamp behind an object, a thin bright line runs where it meets the ground. It shows without the blend too, since the lamp's shadow starts a little behind the object.
+- With a lamp behind a round object, a small bright spot can stay on the foot at the object's outer edge.
+- Contact shading darkens the ground at the foot on WebGPU and WebGL2, with and without the blend.
+- An object that casts a shadow and does not receive one keeps a bright foot on its dark side.
+
 ### Where the code lives
 
 | Option | Verdict |
@@ -50,6 +73,8 @@ A steep face catches a low sun that the ground does not. With the object's own n
 
 The picture takes two and the ground's two arrays take two. The object brings a color map, and either a normal map or a packed map of normal, roughness and occlusion. An object with three maps packs two of them. Its metalness map falls away. A material that shares the ground's arrays adds the picture's two textures only.
 
+The picture's first texture has two layers. The first holds the height in a coarse and a fine part, with the slopes. The second holds the layers' weights and the wetness. One half float for the height made the band jump in steps of 6 to 12 cm on ground with a tall range. The coarse part is a multiple of 4 m, and the fine part is exact to a millimeter. The material blends the four nearest texels itself, since a filter may round the coarse part.
+
 The third strongest layer at a place does not show on the object, which bounds the reads.
 
 ## Data
@@ -59,6 +84,7 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 | Measure | Without the blend | With it | Device and browser |
 | --- | --- | --- | --- |
 | Brightness of the foot against the ground in front of it, low sun | 1.72 to 1.74 | 1.13 to 1.14 | Apple M5 Max, Chrome for Testing, all three paths |
+| Brightness of the foot against the ground beside it, from three sides, in a low sun, a high sun and under a lamp | | 0.90 to 1.32 | The same |
 | Pixels that change in the rows above every foot | | 0 | The same |
 | GPU time of the close view, WebGPU | 1.69 ms | 1.80 ms, 0.14 ms more in paired turns | The same, load 41 to 44 |
 | GPU time of the close view, WebGL2 | 3.95 ms | 4.19 ms, 0.18 ms more in paired turns | The same |
@@ -66,7 +92,7 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 
 The GPU times compare the blend with the standard material on the same shapes, at 1600 x 900 and the High preset. WebGL2 was asked for High and ran at Medium, which the engine chose. The turns were half a second each, eight for each side.
 
-How the data was produced: the first two rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
+How the data was produced: the first three rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
 
 ## Consequences
 

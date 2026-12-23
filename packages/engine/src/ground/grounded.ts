@@ -97,6 +97,11 @@ export function groundedMaterial(
 		throw new Error(
 			'groundedMaterial() got a normalMap and a surfaceMap, but it has room for one of them. A surfaceMap holds the normals too.',
 		);
+	// Plain JavaScript gets no word from the types, and the map would vanish in silence.
+	if ('metalnessMap' in options)
+		throw new Error(
+			'groundedMaterial() got a metalnessMap, but it has no room for one. Give one `metalness` for the whole object.',
+		);
 	const { maps, layers } = ground;
 	const own = normalMap ?? surfaceMap;
 	const tile = (layer: GroundLayer) => {

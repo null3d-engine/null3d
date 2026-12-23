@@ -542,8 +542,8 @@ export class Terrain {
 	/**
 	 * The ground for objects that blend into it: pass it to `groundPicture` of
 	 * `@null3d/engine/ground`, whose options it holds, with a smaller `size` and a `center` for one
-	 * place of a wide ground. Its tint holds the patches, the wetness and the ground's color as they
-	 * are at the call. It needs the `maps` option.
+	 * place of a wide ground. It holds the patches, the wetness and the ground's color as they are at the
+	 * call. It needs the `maps` option.
 	 */
 	ground(): TerrainGround {
 		const { maps, layers, variation, wetness, splat } = this.source;

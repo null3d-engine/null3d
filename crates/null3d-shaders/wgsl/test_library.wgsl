@@ -423,19 +423,24 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
         }
 #endif
 #ifdef GROUND
-        case 130u: { return scalar(null3d::ground::ground_height(f[0], f[1].xyz)); }
+        case 130u: { return scalar(null3d::ground::ground_height(f[0], f[1].x)); }
         case 131u: { return quad(null3d::ground::ground_weights(f[0])); }
         case 132u: { return quad(null3d::ground::ground_tint(f[0])); }
-        case 133u: { return triple(null3d::ground::ground_normal(f[0].x, f[0].y, f[0].z, f[0].w)); }
+        case 133u: { return triple(null3d::ground::ground_normal(f[0])); }
         case 134u: { return quad(null3d::ground::ground_strongest(f[0])); }
         case 135u: { return scalar(null3d::ground::ground_distance(f[0].w, f[0].xyz)); }
-        case 136u: { return scalar(null3d::ground::ground_reach(f[0].w, f[0].xyz, f[1].xyz)); }
-        case 137u: { return triple(null3d::ground::ground_sides(f[0].xyz)); }
-        case 138u: { return pair(null3d::ground::ground_fold(f[0].xyz, i32(u[1].x))); }
-        case 139u: { return pair(null3d::ground::ground_place(f[0].xyz, f[0].w, f[1].xy)); }
-        case 140u: { return triple(null3d::ground::ground_tilt(f[0].xy, f[1].xy)); }
-        case 141u: { return scalar(null3d::ground::ground_share(f[0].x, f[0].y, f[0].z, f[0].w, f[1].x)); }
-        case 142u: { return scalar(null3d::ground::ground_turn(f[0].xyz, f[0].w, f[1].x)); }
+        case 136u: { return scalar(null3d::ground::ground_away(f[0].x, f[0].y)); }
+        case 137u: { return scalar(null3d::ground::ground_reach(f[0].w, f[0].xyz, f[1].xyz)); }
+        case 138u: { return triple(null3d::ground::ground_sides(f[0].xyz)); }
+        case 139u: { return pair(null3d::ground::ground_fold(f[0].xyz, i32(u[1].x))); }
+        case 140u: { return pair(null3d::ground::ground_place(f[0].xyz, f[0].w, f[1].xy)); }
+        case 141u: { return triple(null3d::ground::ground_tilt(f[0].xy, f[1].xy)); }
+        case 142u: { return scalar(null3d::ground::ground_share(f[0].x, f[0].y, f[0].z, f[0].w, f[1].x)); }
+        case 143u: { return scalar(null3d::ground::ground_turn(f[0].xyz, f[0].w, f[1].x)); }
+        case 144u: { return triple(null3d::ground::ground_beside(f[0].xyz, f[0].w, f[1].x, f[1].y)); }
+        case 145u: { return scalar(null3d::ground::ground_wet(f[0].x, f[0].y)); }
+        case 146u: { return triple(null3d::ground::ground_soak(f[0].xyz, f[0].w)); }
+        case 147u: { return scalar(null3d::ground::ground_known(f[0].xy)); }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,
         // so whole numbers take the same way to the target as the library's results.
