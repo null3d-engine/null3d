@@ -3,6 +3,7 @@ import * as G from '../../generated/gpu';
 import {
 	type DeviceShaders,
 	type FirstUseShaders,
+	type GlslProgram,
 	loadGlslShaders,
 	type ShaderVariants,
 } from '../../generated/shaders';
@@ -641,6 +642,69 @@ describe('WebGL2Backend', () => {
 		expect(count('linkProgram')).toBe(links + COMPILES_AT_ONCE);
 		backend.takeListing();
 		expect(count('deleteProgram')).toBe(deletes + waiting);
+		backend.destroy();
+	});
+
+	it('gives a program that waits the soft shadow edges in place, and builds a started one again', async () => {
+		const done = { now: false };
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl, log } = fakeContext(false, (name, args) =>
+			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+				? parallel
+				: name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR
+					? done.now
+					: undefined,
+		);
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
+		const permutation = G.PERMUTATION_RECEIVE_SHADOWS;
+		const count = COMPILES_AT_ONCE + 2;
+		const list = Array.from({ length: count }, (_, k) => {
+			const glsl = { main: { vertex: stage('vertex'), fragment: stage(`hard ${k};`) } };
+			const shader: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+			const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
+			return [G.OP_CREATE_RENDER_PIPELINE, G.TEMPLATE_CUSTOM_FIRST + k, permutation, ...target];
+		});
+		// The code of the soft edges arrives once the first programs compile and the last two wait.
+		const join = { ready: false, news: true };
+		const soften = (source: string) => source.replace('hard', 'soft');
+		Object.assign(backend, {
+			sunJoin: {
+				asked: true,
+				waits: () => false,
+				arrived: () => {
+					const news = join.ready && join.news;
+					if (news) join.news = false;
+					return news;
+				},
+				glsl: (program: GlslProgram) =>
+					join.ready && program.fragment.source.startsWith('hard')
+						? { ...program, fragment: stage(soften(program.fragment.source)) }
+						: program,
+			},
+		});
+		log.length = 0;
+		backend.buildEarly(Uint32Array.from(list.flat()));
+		join.ready = true;
+		// While the first frame holds the builds, the soft edges start none.
+		backend.holdBuilds = true;
+		const before = log.filter(([call]) => call === 'createProgram').length;
+		expect(backend.building).toBe(false);
+		expect(log.filter(([call]) => call === 'createProgram').length).toBe(before);
+		backend.holdBuilds = false;
+		done.now = true;
+		for (let frame = 0; backend.building && frame < 10; frame++);
+		expect(backend.building).toBe(false);
+		const compiled = log
+			.filter(([call, , text]) => call === 'shaderSource' && text !== 'vertex')
+			.map(([, , text]) => String(text));
+		const each = (from: number, to: number, kind: string) =>
+			Array.from({ length: to - from }, (_, k) => `${kind} ${from + k};`);
+		expect(compiled.sort()).toEqual(
+			[...each(0, COMPILES_AT_ONCE, 'hard'), ...each(0, count, 'soft')].sort(),
+		);
 		backend.destroy();
 	});
 

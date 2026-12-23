@@ -25,7 +25,7 @@ The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three com
 
 | Rank | Gap | Why it matters | First step |
 | --- | --- | --- | --- |
-| 1 | The demos' finish starts off | Rule 46 in [AGENTS.md](../AGENTS.md#hard-rules) asks for these effects on. Neither demo sets grading, sharpening or a metering range at the start | Tune one finish for each time of day, and judge it on full-size pictures |
+| 1 | The demos' finish starts off | Rule 47 in [AGENTS.md](../AGENTS.md#hard-rules) asks for these effects on. Neither demo sets grading, sharpening or a metering range at the start | Tune one finish for each time of day, and judge it on full-size pictures |
 | 2 | Local exposure | One exposure cannot hold a bright sky and a shaded garden or lane | A coarse brightness grid, read before the tone curve |
 | 3 | Photo matching and a checklist | The present review asks whether a picture is worse than before, not whether it is good | The [checklist](#screenshot-checklist) below, and reference photos for named views |
 | 4 | A look-development scene and exposure views | Without them, bad light and bad materials look the same | A scene with a gray ball, a chrome ball and a color chart, then a false-color debug view |
