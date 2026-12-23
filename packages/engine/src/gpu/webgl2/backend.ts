@@ -24,7 +24,6 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
-import { softwareRendererName } from '../../shared/software';
 import { BuildTimes } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
@@ -928,11 +927,6 @@ export class WebGL2Backend {
 
 	/** In development builds, the shaders whose programs took longest, with their times. */
 	slowestBuilds(): string[] | undefined {
-		if (!DEV) return undefined;
-		const { gl } = this;
-		const names = gl.getExtension('WEBGL_debug_renderer_info');
-		if (names && softwareRendererName(gl.getParameter(names.UNMASKED_RENDERER_WEBGL)))
-			return undefined;
 		return this.buildTimes?.slowest((template) =>
 			pipelineName(template, 0, this.images.shaders.get(template)?.label),
 		);

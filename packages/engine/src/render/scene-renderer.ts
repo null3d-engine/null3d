@@ -68,10 +68,7 @@ interface SceneBackend {
 	readSink: ReadSink | undefined;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
-	/**
-	 * In development builds, the shaders whose pipelines took longest to build, each with its time.
-	 * Undefined on a software renderer, whose times say nothing about a device.
-	 */
+	/** In development builds, the shaders whose pipelines took longest to build, with their times. */
 	slowestBuilds?(): string[] | undefined;
 	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
 	takeListing(): ListedPipelines | undefined;
@@ -169,6 +166,11 @@ export class FrameReplay {
 	private builds = 0;
 	/** In development builds, when a frame first waited for its pipelines. */
 	private waitingSince: number | undefined;
+	/**
+	 * In development builds, true to warn when the first frame waited long for its pipelines. A
+	 * software renderer's times say nothing about a device, so it gives no warning.
+	 */
+	private readonly warnsOfWaits: boolean;
 	/** The joined shaders that failed to build and that the sketch thread has not heard of yet. */
 	private readonly failedJoins: number[] = [];
 
@@ -193,6 +195,7 @@ export class FrameReplay {
 		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
+		this.warnsOfWaits = DEV && lists.device?.softwareRenderer !== true;
 	}
 
 	/**
@@ -280,10 +283,13 @@ export class FrameReplay {
 		const listed = this.backend.takeListing();
 		this.builtFirst = listed?.pipelines ?? 0;
 		// Hold mode, a replay and a recording ask for no list, and nobody waits for their frames.
-		if (DEV && this.listBuilds && this.waitingSince !== undefined) {
-			const slowest = this.backend.slowestBuilds?.();
-			const warning =
-				slowest && longWaitWarning(performance.now() - this.waitingSince, this.builtFirst, slowest);
+		if (DEV && this.warnsOfWaits && this.listBuilds && this.waitingSince !== undefined) {
+			const slowest = this.backend.slowestBuilds?.() ?? [];
+			const warning = longWaitWarning(
+				performance.now() - this.waitingSince,
+				this.builtFirst,
+				slowest,
+			);
 			if (warning) console.warn(warning);
 		}
 		if (this.listBuilds && listed?.list) this.listBuilds(listed.list);

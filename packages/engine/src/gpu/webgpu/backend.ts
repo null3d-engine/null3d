@@ -10,7 +10,6 @@ import { DeviceLossState, deviceLossText, GpuLostError, refusalText } from '../.
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { softwareRendererName } from '../../shared/software';
 import { BuildTimes } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import {
@@ -1207,10 +1206,6 @@ export class WebGPUBackend {
 
 	/** In development builds, the shaders whose pipelines took longest, with their times. */
 	slowestBuilds(): string[] | undefined {
-		if (!DEV) return undefined;
-		const info = this.device.adapterInfo;
-		if (softwareRendererName(info?.vendor, info?.architecture, info?.device, info?.description))
-			return undefined;
 		return this.buildTimes?.slowest(
 			(template) =>
 				this.images.shaders.get(template)?.label ?? this.pipelines.describe(template, 0),

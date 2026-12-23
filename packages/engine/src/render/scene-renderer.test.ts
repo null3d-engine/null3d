@@ -144,12 +144,15 @@ describe('FrameReplay', () => {
 		const warn = spyOn(console, 'warn').mockImplementation((text) => void warned.push(text));
 		const clock = spyOn(performance, 'now');
 		const memory = new WebAssembly.Memory({ initial: 1 });
-		const start = (waited: number, slowest: string[] | undefined, listed = true) => {
+		const start = (waited: number, slowest: string[], { listed = true, software = false } = {}) => {
 			const backend = Object.assign(fakeBackend(), {
 				building: true,
 				slowestBuilds: () => slowest,
 			});
-			const lists = listed ? { listBuilds: () => {} } : {};
+			const lists = {
+				...(listed && { listBuilds: () => {} }),
+				device: { softwareRenderer: software },
+			};
 			const replay = new FrameReplay(backend, memory, createControlBuffer(false), lists);
 			clock.mockReturnValue(1000);
 			replay.prepare(1);
@@ -164,9 +167,9 @@ describe('FrameReplay', () => {
 			expect(text).toContain('waited 8.0 s');
 			expect(text).toContain('src/sketch.ts#2 (2.5 s)');
 			expect(start(500, ['src/sketch.ts#2 (0.1 s)'])).toEqual([]);
-			// A software renderer gives no names, and a recording keeps no list.
-			expect(start(8000, undefined)).toEqual([]);
-			expect(start(8000, [], false)).toEqual([]);
+			// A software renderer turns the warning off, and a recording keeps no list.
+			expect(start(8000, [], { software: true })).toEqual([]);
+			expect(start(8000, [], { listed: false })).toEqual([]);
 		} finally {
 			clock.mockRestore();
 			warn.mockRestore();

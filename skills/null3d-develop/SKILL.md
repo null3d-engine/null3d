@@ -91,7 +91,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 ### A first visit on a phone
 
-Work through this list for each scene that phones open. A computer hides these faults.
+Do this for each scene that phones open. A computer hides these faults.
 
 1. On a site that a framework draws, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
@@ -99,7 +99,7 @@ Work through this list for each scene that phones open. A computer hides these f
 4. Keep custom materials few: each adds WebGL2 programs. (`guides/custom-shaders`)
 5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
 6. After deploying, check the core's compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
-7. Time first and repeat visits on a real iPhone and Android phone, or say that you did not. (`guides/start-time#pipelines-on-phones`)
+7. Time first and repeat visits on a real iPhone and Android phone, or say you did not. (`guides/start-time#pipelines-on-phones`)
 
 For a review, answer the eight questions in `references/performance.md` section 13 in order.
 
