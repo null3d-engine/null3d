@@ -12,7 +12,12 @@ import { Blocks } from './blocks';
 import { type ChunkShape, chunkShape } from './chunk';
 import { createHeightfield, type Heightfield } from './heightfield';
 import type { TerrainMaps } from './layer-maps';
-import { mapsMaterial, type TerrainVariation, type TerrainWetness } from './maps-material';
+import {
+	type MapsGround,
+	mapsMaterial,
+	type TerrainVariation,
+	type TerrainWetness,
+} from './maps-material';
 import { type SplatMaterial, splatMaterial, type TerrainLayer } from './material';
 import { patchTexture } from './patch-noise';
 import { defaultSplat, type SplatFunction, splatTexture } from './splat';
@@ -145,7 +150,7 @@ interface Block {
 }
 
 /** The ground's material: the plain splat material, or the one with full maps. */
-type GroundMaterial = SplatMaterial['material'] | ReturnType<typeof mapsMaterial>;
+type GroundMaterial = SplatMaterial['material'] | MapsGround['material'];
 
 /** The default faces along each side of a block's grid. */
 const DEFAULT_QUADS = 16;
@@ -172,6 +177,8 @@ export class Terrain {
 	private readonly field: Heightfield;
 	private readonly tree: Blocks;
 	private readonly material: GroundMaterial;
+	/** The material with full maps, which follows the quality preset, or undefined without maps. */
+	private mapped: MapsGround | undefined;
 	/** The textures that the ground made for its material, which it destroys. */
 	private readonly textures: Texture[] = [];
 	private readonly shape: ChunkShape;
@@ -372,7 +379,13 @@ export class Terrain {
 			? builder(builderOptions, listener)
 			: new WasmTerrainBuilder(builderOptions, listener);
 		this.selection.selection[1] = chunkQuads;
-		this.material = this.makeMaterial(options);
+		try {
+			this.material = this.makeMaterial(options);
+		} catch (error) {
+			// An option that the material refuses leaves no half-made ground behind.
+			this.free();
+			throw error;
+		}
 	}
 
 	/**
@@ -404,8 +417,8 @@ export class Terrain {
 		const baked = options.bakedNormals ?? true;
 		const groundMap =
 			baked || wetness?.at ? keep(this.bakeGround(context.textures, wetness?.at)) : undefined;
-		if (maps)
-			return mapsMaterial(context, {
+		if (maps) {
+			this.mapped = mapsMaterial(context, {
 				layers,
 				maps,
 				splat,
@@ -419,6 +432,8 @@ export class Terrain {
 				wetness,
 				quads,
 			});
+			return this.mapped.material;
+		}
 		const built = splatMaterial(context, {
 			layers,
 			splat,
@@ -528,7 +543,8 @@ export class Terrain {
 		const y = eye[1] as number;
 		const fov = this.camera?.fov ?? DEFAULT_FOV;
 		const viewport = this.context.engine.viewport;
-		const quality = this.context.quality.settings;
+		const { preset, settings: quality } = this.context.quality;
+		this.mapped?.follow(preset);
 		const screen = Math.max(viewport.height * viewport.pixelRatio * quality.maxRenderScale, 1);
 		// The preset's level-of-detail threshold counts in the pixels that the buffer draws.
 		const error = this.fixedError ?? DEFAULT_ERROR * quality.lodThreshold;
@@ -789,8 +805,7 @@ export class Terrain {
 		this.spares.length = 0;
 		this.spareCount = 0;
 		this.material.destroy();
-		for (const texture of this.textures) texture.destroy();
-		this.builder.destroy();
+		this.free();
 		this.drawnBlocks = 0;
 		this.pending = false;
 		this.busy = false;
@@ -800,6 +815,12 @@ export class Terrain {
 		this.ended = true;
 		this.settle();
 		this.reachReady();
+	}
+
+	/** Frees the textures that the material reads, and the block builder. */
+	private free(): void {
+		for (const texture of this.textures) texture.destroy();
+		this.builder.destroy();
 	}
 
 	/**

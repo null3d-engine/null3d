@@ -38,6 +38,13 @@ export interface TerrainLayer {
 	 */
 	normalStrength?: number;
 	/**
+	 * The meters that one repeat of the maps covers far away, where the detail of `tile` has shrunk
+	 * out of sight. A distant slope then keeps its relief, and only the pixels between the two read
+	 * both. It is from 1.25 to 31 times `tile`, and the ground rounds it to a quarter of `tile`. It
+	 * suits rock and snow, whose detail looks alike at any size. The default is none. It needs the `maps` option.
+	 */
+	farTile?: number;
+	/**
 	 * True reads the layer's maps from shifted places, patch by patch, so the eye finds no repeat.
 	 * Pixels where two patches meet read the maps twice. The default is true. It needs the `maps`
 	 * option.
@@ -192,7 +199,9 @@ export function splatMaterial(
 			selection: [options.scale, options.quads],
 		},
 		roughness: 1,
-		doubleSided: true,
+		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so a
+		// face that the sun lights does not shadow itself. The skirts face outward, the one side that a gap shows.
+		doubleSided: false,
 	});
 	return { material, white };
 }

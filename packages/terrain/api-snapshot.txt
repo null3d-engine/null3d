@@ -53,6 +53,7 @@ export declare class Terrain {
 
 export interface TerrainLayer {
 	contrast?: number;
+	farTile?: number;
 	heightFrom?: 'alpha' | 'brightness';
 	hideRepeat?: boolean;
 	map?: Texture;

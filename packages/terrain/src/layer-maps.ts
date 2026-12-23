@@ -8,7 +8,8 @@ import { LAYER_NAMES, type LayerTile, layerTile, type TerrainLayerName } from '.
 
 /**
  * A map that `terrainMaps` packs: four bytes for each texel, row by row from v = 0, or a decoded
- * image, which it scales to the maps' size. `assets.loadImageBitmap` gives such an image.
+ * image, which it scales to the maps' size. `assets.loadImageBitmap` gives such an image, with its
+ * color whole where its alpha is low. Load every map but the color with `colorSpace: 'linear'`.
  *
  * @category api/terrain
  */
@@ -25,8 +26,10 @@ export interface TerrainLayerMaps {
 	/** The layer's height, in the red channel. The default is the color map's alpha. */
 	height?: TerrainMapSource;
 	/**
-	 * The layer's tangent-space normals, as glTF stores them: green points toward rising v. Without
-	 * them, the slope of the height gives the normals.
+	 * The layer's tangent-space normals. Green points toward rising v, the way that rows of bytes
+	 * run. An image file whose green points to its top, as glTF and OpenGL store normals, is right
+	 * as `assets.loadImageBitmap` loads it, since it puts the image's top row last. Without normals,
+	 * the slope of the height gives them.
 	 */
 	normal?: TerrainMapSource;
 	/**
@@ -86,8 +89,85 @@ const HOLLOW_FLOOR = 0.3;
 
 const byte = (value: number) => Math.round(Math.min(Math.max(value, 0), 1) * 255);
 
+/** Reads images at the size of the packed maps. */
+interface ImageReader {
+	read(image: ImageBitmap): Uint8Array;
+	/** Gives the graphics context back. */
+	end(): void;
+}
+
+/**
+ * An image reader that keeps an image's color where its alpha is low. A 2D canvas multiplies the two
+ * and loses the color, so the image goes through a texture instead. A larger image shrinks through
+ * its mip levels, so that every texel of it counts.
+ */
+function imageReader(size: number): ImageReader {
+	const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
+	if (!gl)
+		throw new Error(
+			'terrainMaps() could not read an image: no WebGL2 context opened. Give the maps as bytes instead.',
+		);
+	const from = gl.createFramebuffer();
+	const to = gl.createFramebuffer();
+	const target = gl.createRenderbuffer();
+	gl.bindRenderbuffer(gl.RENDERBUFFER, target);
+	gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, size, size);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, to);
+	gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, target);
+	return {
+		read(image) {
+			const texture = gl.createTexture();
+			gl.bindTexture(gl.TEXTURE_2D, texture);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+			// The smallest level that still has the size on both sides.
+			const smaller = Math.min(image.width, image.height) / size;
+			const level = Math.max(Math.floor(Math.log2(smaller)), 0);
+			if (level > 0) gl.generateMipmap(gl.TEXTURE_2D);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+			gl.framebufferTexture2D(
+				gl.READ_FRAMEBUFFER,
+				gl.COLOR_ATTACHMENT0,
+				gl.TEXTURE_2D,
+				texture,
+				level,
+			);
+			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+			gl.blitFramebuffer(
+				0,
+				0,
+				image.width >> level,
+				image.height >> level,
+				0,
+				0,
+				size,
+				size,
+				gl.COLOR_BUFFER_BIT,
+				gl.LINEAR,
+			);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, to);
+			const texels = new Uint8Array(size * size * 4);
+			gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+			gl.deleteTexture(texture);
+			const error = gl.getError();
+			if (error !== gl.NO_ERROR)
+				throw new Error(
+					`terrainMaps() could not read an image of ${image.width} by ${image.height} pixels: WebGL2 gave the error ${error}. Give a smaller image, or the map as bytes.`,
+				);
+			return texels;
+		},
+		end() {
+			gl.getExtension('WEBGL_lose_context')?.loseContext();
+		},
+	};
+}
+
 /** A map's texels at the size of the packed maps. */
-function texelsOf(source: TerrainMapSource, size: number, name: string): ArrayLike<number> {
+function texelsOf(
+	source: TerrainMapSource,
+	size: number,
+	name: string,
+	images: () => ImageReader,
+): ArrayLike<number> {
 	if (ArrayBuffer.isView(source)) {
 		if (source.length !== size * size * 4)
 			throw new Error(
@@ -95,11 +175,7 @@ function texelsOf(source: TerrainMapSource, size: number, name: string): ArrayLi
 			);
 		return source;
 	}
-	const canvas = new OffscreenCanvas(size, size);
-	const context = canvas.getContext('2d', { willReadFrequently: true });
-	if (!context) throw new Error('terrainMaps() could not read an image: no 2D canvas opened.');
-	context.drawImage(source, 0, 0, size, size);
-	return context.getImageData(0, 0, size, size).data;
+	return images().read(source);
 }
 
 /**
@@ -191,15 +267,16 @@ function packMaps(
 	color: Uint8Array,
 	surface: Uint8Array,
 	at: number,
+	images: () => ImageReader,
 ): void {
 	const relief = maps.relief ?? DEFAULT_RELIEF;
 	if (!(relief >= 0 && Number.isFinite(relief)))
 		throw new Error(`terrainMaps() got the relief ${relief}, which is not a number of 0 or more.`);
-	const colors = texelsOf(maps.color, size, 'color');
-	const raised = maps.height ? texelsOf(maps.height, size, 'height') : undefined;
-	const normals = maps.normal ? texelsOf(maps.normal, size, 'normal') : undefined;
+	const colors = texelsOf(maps.color, size, 'color', images);
+	const raised = maps.height ? texelsOf(maps.height, size, 'height', images) : undefined;
+	const normals = maps.normal ? texelsOf(maps.normal, size, 'normal', images) : undefined;
 	const packed = maps.occlusionRoughness
-		? texelsOf(maps.occlusionRoughness, size, 'occlusionRoughness')
+		? texelsOf(maps.occlusionRoughness, size, 'occlusionRoughness', images)
 		: undefined;
 	const texels = size * size;
 	const heights = new Float32Array(texels);
@@ -251,15 +328,26 @@ export function terrainMaps(
 	const depth = Math.max(layers.length, 2);
 	const color = new Uint8Array(bytes * depth);
 	const surface = new Uint8Array(bytes * depth);
-	layers.forEach((layer, k) => {
-		if (typeof layer !== 'string') packMaps(layer, size, color, surface, bytes * k);
+	// One reader serves every image, and maps with no image open none.
+	let reader: ImageReader | undefined;
+	const images = () => {
+		reader ??= imageReader(size);
+		return reader;
+	};
+	const packLayer = (layer: TerrainLayerName | TerrainLayerMaps, k: number) => {
+		if (typeof layer !== 'string') packMaps(layer, size, color, surface, bytes * k, images);
 		else if (LAYER_NAMES.includes(layer))
 			packTile(layerTile(layer, size, seed + k * 101), color, surface, bytes * k);
 		else
 			throw new Error(
 				`terrainMaps() got the layer ${layer}, but it makes ${LAYER_NAMES.join(', ')}. Give maps of your own for another.`,
 			);
-	});
+	};
+	try {
+		layers.forEach(packLayer);
+	} finally {
+		reader?.end();
+	}
 	const pack = (data: Uint8Array, colorSpace: 'srgb' | 'linear') =>
 		textures.fromData({
 			width: size,

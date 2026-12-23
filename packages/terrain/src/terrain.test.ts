@@ -7,6 +7,7 @@ import { Blocks } from './blocks';
 import { chunkShape } from './chunk';
 import { createHeightfield } from './heightfield';
 import { packBytes } from './maps-material';
+import type { TerrainLayer } from './material';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
 import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
@@ -53,6 +54,10 @@ function fakeContext() {
 	const tints: (readonly [number, number, number])[] = [];
 	/** The uniforms that each material was made with. */
 	const uniforms: Record<string, unknown>[] = [];
+	/** Each write of a mapped ground's own values, which a change of preset makes. */
+	const grounds: number[][] = [];
+	/** Whether each material draws both sides of its faces. */
+	const bothSides: (boolean | undefined)[] = [];
 	/** Every texture that the ground made, with its texels, and whether it still lives. */
 	const textures: { data: Uint8Array; width: number; destroyed: boolean }[] = [];
 	const texture = (source: { data: Uint8Array; width: number }) => {
@@ -66,17 +71,21 @@ function fakeContext() {
 		textures.push(made);
 		return made as unknown as Texture;
 	};
+	const quality = { preset: 'high', settings: { lodThreshold: 1, maxRenderScale: 1 } };
 	const context = {
 		textures: { fromData: texture },
 		materials: {
-			shader: (options: { uniforms: Record<string, unknown> }) => {
+			shader: (options: { uniforms: Record<string, unknown>; doubleSided?: boolean }) => {
 				uniforms.push(options.uniforms);
+				bothSides.push(options.doubleSided);
 				return {
 					destroy: () => {},
 					set: (values: {
 						selection?: [number, number];
 						color?: readonly [number, number, number];
+						ground?: readonly number[];
 					}) => {
+						if (values.ground) grounds.push([...values.ground]);
 						if (values.selection)
 							selections.push({ selection: [values.selection[0], values.selection[1]] });
 						if (values.color) tints.push(values.color);
@@ -86,7 +95,7 @@ function fakeContext() {
 		},
 		// The ground picks blocks from the drawing buffer's height and the preset's detail.
 		engine: { viewport: { width: 1920, height: 1080, pixelRatio: 1 } },
-		quality: { settings: { lodThreshold: 1, maxRenderScale: 1 } },
+		quality,
 		geometry: {
 			// The ground writes a block's vertices into whichever mesh it holds, so the mesh's side
 			// follows the ground it now carries.
@@ -139,14 +148,25 @@ function fakeContext() {
 	} as unknown as SketchContext;
 	const visible = () => blocks.filter((b) => b.visible && !b.destroyed);
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
-	return { context, blocks, selections, tints, uniforms, textures, visible, area };
+	return {
+		context,
+		blocks,
+		selections,
+		tints,
+		uniforms,
+		grounds,
+		quality,
+		bothSides,
+		textures,
+		visible,
+		area,
+	};
 }
 
 const SIZE = 1024;
 const layer = { map: {} as Texture };
 
-function terrain(options: Partial<TerrainOptions> = {}) {
-	const fake = fakeContext();
+function terrain(options: Partial<TerrainOptions> = {}, fake = fakeContext()) {
 	const ground = new Terrain(
 		fake.context,
 		{
@@ -462,6 +482,12 @@ describe('terrain block spheres', () => {
 		expect(existing.length).toBeGreaterThan(0);
 		for (const block of existing) expect(block.boundsCalls).toBe(1);
 	});
+});
+
+test('the ground draws its upper side alone, so a face that the sun lights casts no shadow on itself', () => {
+	const maps = { color: { depth: 4 } as Texture };
+	expect(terrain().bothSides).toEqual([false]);
+	expect(terrain({ maps }).bothSides).toEqual([false]);
 });
 
 describe('the rock on steep faces', () => {
@@ -795,6 +821,24 @@ describe('a ground with full maps', () => {
 		expect(features(terrain({ maps, wetness: { at: () => 1 } }))).toBe(base + bit('WET_MAP'));
 	});
 
+	test('drops reads on the light presets, as soon as the preset changes', () => {
+		const narrow = bit('NARROW_JOINS');
+		const few = bit('FEW_READS');
+		const t = terrain({ maps });
+		const base = features(t) as number;
+		const next = (preset: string) => {
+			t.quality.preset = preset;
+			t.ground.update([0, 0, 0]);
+			return t.grounds.at(-1)?.[2];
+		};
+		expect(next('high')).toBeUndefined();
+		expect(next('low')).toBe(base + narrow + few);
+		expect(next('low')).toBe(base + narrow + few);
+		expect(t.grounds.length).toBe(1);
+		expect(next('medium')).toBe(base + narrow);
+		expect(next('ultra')).toBe(base);
+	});
+
 	test('packs three values of a layer into one number that a float holds', () => {
 		const packed = packBytes(1, 0.5, 0.25);
 		expect(Math.fround(packed)).toBe(packed);
@@ -803,6 +847,18 @@ describe('a ground with full maps', () => {
 		expect((t.uniforms.at(-1) as Record<string, number[]>).layerBlend?.[0]).toBe(
 			255 * 256 + 255 * 65536,
 		);
+	});
+
+	test('packs the hidden repeat and the far tile of a layer into one byte', () => {
+		const reads = (layer: TerrainLayer) => {
+			const t = terrain({ maps, layers: [layer] });
+			const look = (t.uniforms.at(-1) as Record<string, number[]>).layerLook?.[0] as number;
+			return (look >> 16) & 255;
+		};
+		expect(reads({ tile: 10 })).toBe(128);
+		expect(reads({ tile: 10, hideRepeat: false })).toBe(0);
+		expect(reads({ tile: 10, farTile: 90 })).toBe(128 + 36);
+		expect(reads({ tile: 10, farTile: 310, hideRepeat: false })).toBe(124);
 	});
 
 	test('writes how wet each place is beside the baked normals', () => {
@@ -819,6 +875,13 @@ describe('a ground with full maps', () => {
 		expect(t.textures.every((made) => made.destroyed)).toBe(true);
 	});
 
+	test('frees the textures that it made when it refuses an option', () => {
+		const fake = fakeContext();
+		expect(() => terrain({ maps, variation: { scale: -1 } }, fake)).toThrow('variation.scale');
+		expect(fake.textures.length).toBe(3);
+		expect(fake.textures.every((made) => made.destroyed)).toBe(true);
+	});
+
 	test('refuses options that it cannot draw, and says how to fix them', () => {
 		expect(() => terrain({ variation: true })).toThrow('terrainMaps()');
 		expect(() => terrain({ wetness: { height: 1 } })).toThrow('terrainMaps()');
@@ -827,6 +890,12 @@ describe('a ground with full maps', () => {
 			'its maps hold 1',
 		);
 		expect(() => terrain({ maps, layers: [{ normalStrength: 3 }] })).toThrow('normalStrength 3');
+		expect(() => terrain({ maps, layers: [{ tile: 4, farTile: 200 }] })).toThrow('farTile');
+		expect(() => terrain({ maps, layers: [{ tile: 10, farTile: 12 }] })).toThrow('farTile');
+		const thin = { ...maps, surface: { depth: 1 } as Texture };
+		expect(() => terrain({ maps: thin, layers: [{}, {}] })).toThrow('surface maps hold 1');
+		expect(() => terrain({ maps, wetness: {} })).toThrow('no `height` and no `at`');
+		expect(() => terrain({ maps, wetness: { height: Number.NaN } })).toThrow('wetness.height NaN');
 		expect(() => terrain({ maps, wetness: { height: 0, band: 0 } })).toThrow('wetness.band 0');
 		expect(() => terrain({ maps, variation: { scale: -1 } })).toThrow('variation.scale -1');
 	});

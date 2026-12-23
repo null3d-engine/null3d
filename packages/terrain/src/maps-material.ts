@@ -2,7 +2,7 @@
 // function that reads a color, a height, a normal, a roughness and an occlusion for each layer from
 // two texture arrays. A ground with no maps draws with the plain splat material instead, and loads
 // none of this shader.
-import type { Material, ShaderValues, SketchContext, Texture } from '@null3d/engine';
+import type { Material, QualityPreset, ShaderValues, SketchContext, Texture } from '@null3d/engine';
 import type { TerrainMaps } from './layer-maps';
 import type { TerrainLayer } from './material';
 import { NOISE_CELLS } from './patch-noise';
@@ -83,6 +83,16 @@ const PATCHES = 8;
 const WET_MAP = 16;
 const WET_BAND = 32;
 
+/** The reads that a quality preset saves, in the same bits. */
+const NARROW_JOINS = 64;
+const FEW_READS = 128;
+const SAVINGS: Record<QualityPreset, number> = {
+	low: NARROW_JOINS + FEW_READS,
+	medium: NARROW_JOINS,
+	high: 0,
+	ultra: 0,
+};
+
 const DEFAULT_TILE = 8;
 const DEFAULT_SCALE = 45;
 const DEFAULT_TINT = [1.22, 1.08, 0.82] as const;
@@ -121,6 +131,19 @@ function perLayer(layers: readonly TerrainLayer[], read: (layer: TerrainLayer) =
 	return [at(0), at(1), at(2), at(3)];
 }
 
+/**
+ * How a layer reads its maps, as one byte: whether it hides the repeat, and how many times wider its
+ * far tile is, in quarters. A layer without a far tile holds zero quarters.
+ */
+function readsByte(layer: TerrainLayer): number {
+	const tile = layer.tile ?? DEFAULT_TILE;
+	const wider =
+		layer.farTile === undefined
+			? 0
+			: Math.round(inRange(layer.farTile / tile, 1.25, 31, 'layer farTile over its tile') * 4);
+	return ((layer.hideRepeat ?? true) ? 128 : 0) + wider;
+}
+
 /** The uniforms of the patches, which draw nothing without a variation. */
 function patchUniforms(variation: TerrainVariation | undefined): {
 	patchTint: Four;
@@ -147,14 +170,22 @@ function patchUniforms(variation: TerrainVariation | undefined): {
 	};
 }
 
+/** The material of a ground with full maps, and what keeps it to the quality preset. */
+export interface MapsGround {
+	readonly material: Material<ShaderValues<typeof mapsShader>>;
+	/** Sets the reads that a quality preset saves. A preset that holds still writes nothing. */
+	follow(preset: QualityPreset): void;
+}
+
 /**
  * Makes the ground's material from packed maps. Every block of the terrain shares it, so the ground
- * draws with one pipeline.
+ * draws with one pipeline. A preset's savings are a value of the material, so a change of preset
+ * needs no other pipeline either.
  */
 export function mapsMaterial(
-	ctx: Pick<SketchContext, 'materials'>,
+	ctx: Pick<SketchContext, 'materials' | 'quality'>,
 	options: MapsMaterialOptions,
-): Material<ShaderValues<typeof mapsShader>> {
+): MapsGround {
 	const { layers, maps, wetness } = options;
 	if (layers.length < 1 || layers.length > 4)
 		throw new Error(
@@ -163,6 +194,18 @@ export function mapsMaterial(
 	if (maps.color.depth < layers.length)
 		throw new Error(
 			`createTerrain() got ${layers.length} layers, but its maps hold ${maps.color.depth}. Pack one layer of maps for each layer of the ground.`,
+		);
+	if (maps.surface && maps.surface.depth < layers.length)
+		throw new Error(
+			`createTerrain() got ${layers.length} layers, but its surface maps hold ${maps.surface.depth}. Pack one layer of maps for each layer of the ground.`,
+		);
+	if (wetness && wetness.height === undefined && !wetness.at)
+		throw new Error(
+			"createTerrain() got a wetness with no `height` and no `at`. Give the water's height, or a function that says how wet a place is.",
+		);
+	if (wetness?.height !== undefined && !Number.isFinite(wetness.height))
+		throw new Error(
+			`createTerrain() got the wetness.height ${wetness.height}, which is not a finite number.`,
 		);
 	const band = aboveZero(wetness?.band ?? DEFAULT_BAND, 'wetness.band');
 	const wetRoughness = inRange(
@@ -178,7 +221,11 @@ export function mapsMaterial(
 		(options.variation ? PATCHES : 0) +
 		(wetness?.at ? WET_MAP : 0) +
 		(wetness?.height !== undefined ? WET_BAND : 0);
-	return ctx.materials.shader({
+	let running = ctx.quality.preset;
+	const held: { ground: Four } = {
+		ground: [options.size, options.metalness ?? 0, features + SAVINGS[running], wetRoughness],
+	};
+	const material = ctx.materials.shader({
 		wgsl: mapsShader,
 		textures: {
 			splatMap: options.splat,
@@ -200,15 +247,26 @@ export function mapsMaterial(
 				packBytes(
 					inRange(layer.variation ?? 1, 0, 1, 'layer variation'),
 					inRange(layer.porosity ?? 1, 0, 1, 'layer porosity'),
-					(layer.hideRepeat ?? true) ? 1 : 0,
+					readsByte(layer) / 255,
 				),
 			),
-			ground: [options.size, options.metalness ?? 0, features, wetRoughness],
+			ground: [...held.ground],
 			...patchUniforms(options.variation),
 			selection: [0, options.quads],
 			water: [wetness?.height ?? 0, 1 / band],
 		},
 		roughness: 1,
-		doubleSided: true,
+		// Only the faces that turn from the sun go into its shadow map, as for a closed object, so a
+		// face that the sun lights does not shadow itself. The skirts face outward, the one side that a gap shows.
+		doubleSided: false,
 	});
+	return {
+		material,
+		follow(preset) {
+			if (preset === running) return;
+			running = preset;
+			held.ground[2] = features + SAVINGS[preset];
+			material.set(held);
+		},
+	};
 }
