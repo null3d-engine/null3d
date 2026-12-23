@@ -215,7 +215,7 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{caster_clip}
 #endif
 #ifdef MOTION
-#import null3d::motion::{last_transform, motion_block}
+#import null3d::motion::{last_places, last_transform, motion_block}
 #import null3d::motion_math::surface_motion
 #import null3d::vertex::{transform_point}
 #ifndef WEBGL2
@@ -1800,11 +1800,11 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
 #else
     let last = last_transform(found, l);
 #endif
-    let then = transform_point(last, position + vertexOffset(input));
+    let places = last_places(found, last, now, position + vertexOffset(input));
     var out: MotionOut;
     out.clip = clip_of(found, now);
-    out.still = motion_block.last_view_proj * vec4f(now, 1.0);
-    out.last = motion_block.last_view_proj * vec4f(then, 1.0);
+    out.still = places.still;
+    out.last = places.last;
 #ifdef ALPHA_MASK
     out.material = found.material;
     out.relative = now;

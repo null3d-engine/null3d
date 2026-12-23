@@ -10,9 +10,11 @@
 //   In-focus color counts less in the average, and dims by how sharp the texel is, so sharp detail
 //   does not bleed into the blur.
 // - `gather` gathers a spiral of taps over a disk or polygon around each texel. A tap adds to the
-//   far field only
-//   where both its own blur and the texel's reach it, and to the near field where its own blur
-//   reaches the texel. The near field's share is how much of the texel it covers.
+//   far field only where both its own blur and the texel's reach it, and to the near field where its
+//   own blur reaches the texel. The near field's share is how much of the texel it covers, and it
+//   grows in as the blur does. The averages take the setup's dimming back out, so an even surface
+//   keeps its light. The image mixes the near field over the far one so that the composite's own
+//   mix covers each pixel by the near field's share once, whether the pixel is sharp or blurred.
 // - `tent` smooths the gather with a tent as wide as the spacing of its taps, so small highlights
 //   fill their disks.
 // - `composite` mixes the blur into each pixel of the scene's color: by the pixel's own blur size,
@@ -31,6 +33,11 @@
 const MAX_TAPS: u32 = 72u;
 /// The width of the soft edge where a tap's blur ends, in texels of the half-size targets.
 const MARGIN: f32 = 2.0;
+/// The weight of every blurred tap around a texel in its far color, beside the taps that reach it.
+/// It gives a texel that nothing reaches a color of its surroundings, for the tent to smooth with.
+const AROUND: f32 = 0.01;
+/// The least share of the far field in the image, for a texel that neither field covers.
+const LEAST_FAR: f32 = 0.02;
 const PI: f32 = 3.141592653589793;
 
 /// A step's settings, which the frame builder writes for each step.
@@ -113,6 +120,18 @@ fn tap(uv: vec2f) -> vec4f {
     return textureSampleLevel(source, source_sampler, clamp(uv, settings.bounds.xy, settings.bounds.zw), 0.0);
 }
 
+/// How much of its color a texel of a blur `size` puts into the blur: none in focus and all of it
+/// from a blur of two texels, so sharp detail does not bleed into the blur around it.
+fn blur_share(size: f32) -> f32 {
+    return smoothstep(0.0, 2.0, abs(size));
+}
+
+/// The share of a pixel's color that the far field replaces at a blur `size`: it shows from a blur of
+/// one texel of the half-size image, and in full from two.
+fn far_share(size: f32) -> f32 {
+    return smoothstep(1.0, 2.0, size);
+}
+
 fn brightest(c: vec3f) -> f32 {
     return max(c.r, max(c.g, c.b));
 }
@@ -139,7 +158,7 @@ fn setup(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // or else the sharpest pixel's, so a texel on a sharp object's edge stays sharp and never
     // spreads the object's color into the blurred background behind it.
     let size = smallest;
-    let color = sum / max(weights, 1e-4) * smoothstep(0.0, 2.0, abs(size));
+    let color = sum / max(weights, 1e-4) * blur_share(size);
     return vec4f(color, size);
 }
 
@@ -162,6 +181,8 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let turn = mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle));
     var far_sum = vec4f(0.0);
     var near_sum = vec4f(0.0);
+    var around = vec4f(0.0);
+    var near_taps = 0.0;
     for (var i = 0u; i < taps; i++) {
         let pair = settings.kernel[i / 2u];
         let offset = turn * select(pair.xy, pair.zw, (i & 1u) == 1u) * radius;
@@ -170,18 +191,42 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
         // The far field takes a tap only where the texel's blur reaches it too, so a sharp
         // object in front never spreads into the blurred background behind it.
         let far_size = max(select(min(center.a, taken.a), taken.a, sharp), 0.0);
-        let far_weight = saturate((far_size - reach + MARGIN) / MARGIN)
-            * select(1.0, smoothstep(0.0, 2.0, taken.a), sharp);
+        let far_weight = saturate((far_size - reach + MARGIN) / MARGIN) * step(0.0, taken.a);
         // The near field takes a tap wherever the tap's own blur reaches the texel, so a blurred
-        // object in front spreads over whatever lies behind it.
-        let near_weight = saturate((-taken.a - reach + MARGIN) / MARGIN) * step(1.0, -taken.a);
-        far_sum += vec4f(taken.rgb, 1.0) * far_weight;
-        near_sum += vec4f(taken.rgb, 1.0) * near_weight;
+        // object in front spreads over whatever lies behind it. It grows in with the blur's
+        // size, so no line shows where an even surface nears the camera.
+        let near_weight = saturate((-taken.a - reach + MARGIN) / MARGIN) * smoothstep(0.5, 2.0, -taken.a);
+        // The setup dimmed each color by its share. So the color that fits all the taps best, by least
+        // squares, is their sum over the sum of the shares, each weighted by its share once more. A
+        // tap between a near and a far texel, whose blur sizes cancel, then counts for little.
+        let share = blur_share(taken.a);
+        let light = vec4f(taken.rgb, share) * share;
+        far_sum += light * far_weight;
+        near_sum += light * near_weight;
+        around += light;
+        near_taps += near_weight;
     }
-    let far_color = far_sum.rgb / max(far_sum.a, 1e-4);
     let near_color = near_sum.rgb / max(near_sum.a, 1e-4);
-    let coverage = saturate(near_sum.a * PI / f32(max(taps, 1u)));
-    return vec4f(mix(far_color, near_color, coverage), coverage);
+    let far_all = far_sum + around * AROUND;
+    let far_color = far_all.rgb / max(far_all.a, 1e-6);
+    let coverage = saturate(near_taps * PI / f32(max(taps, 1u)));
+    // The composite mixes the image in by the near field's share and the far field's together. Of
+    // that mix, the near field takes its own share and the far field takes the rest.
+    // The tent blends this texel with its neighbors, so a sharp texel beside a blurred background
+    // reaches the blurred pixels there, which take the image whole. With no far color in it they
+    // would hold too much of the near field, a light line beside a light object. With all of it the
+    // sharp pixels would hold too little, a dark one. Half splits the error. The look reaches past
+    // the tent on every diagonal, so it finds an edge at any turn.
+    let apart = (settings.taps.y + 2.0) * settings.source.zw;
+    let flipped = vec2f(apart.x, -apart.y);
+    let beside = max(
+        max(tap(uv - apart).a, tap(uv + apart).a),
+        max(tap(uv - flipped).a, tap(uv + flipped).a),
+    );
+    let behind = max(far_share(center.a), 0.5 * far_share(beside));
+    let far = (1.0 - coverage) * max(behind, LEAST_FAR);
+    let color = (near_color * coverage + far_color * far) / (coverage + far + 1e-6);
+    return vec4f(color, coverage);
 }
 
 @fragment
@@ -205,8 +250,7 @@ fn composite(@builtin(position) position: vec4f) -> @location(0) vec4f {
         settings.blurred_bounds.zw,
     );
     let image = textureSampleLevel(blurred, source_sampler, at, 0.0);
-    // The far field shows from a blur of one texel of the half-size image, in full from two.
-    let behind = smoothstep(1.0, 2.0, size);
+    let behind = far_share(size);
     let share = behind + image.a - behind * image.a;
     return vec4f(mix(color.rgb, image.rgb, share), color.a);
 }

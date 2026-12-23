@@ -31,7 +31,8 @@
 // on in S1, and changes its intensity every frame. `--bloom` turns bloom on in S1, and changes
 // its intensity every frame, so the core writes the chain's settings again in each frame. `--dof`
 // turns depth of field on in S1, focused on a point that moves every frame, so the core writes its
-// steps' blocks again in each frame. `--exposure` turns automatic exposure on in S1, and changes
+// steps' blocks again in each frame. `--motion-blur` turns motion blur on in S1, and changes its
+// shutter every frame. `--exposure` turns automatic exposure on in S1, and changes
 // its compensation every frame, so the meter runs and uploads its block in each frame. `--fog`
 // gives S1 height fog with the volumetric fog on, and changes the volumetric fog's intensity with
 // `scene.setFog` every frame, so the core writes the fog's block again in each frame.
@@ -149,6 +150,7 @@
 //   bun run bench:allocation --ao --gpu webgl2
 //   bun run bench:allocation --bloom --gpu webgl2
 //   bun run bench:allocation --dof --gpu webgl2
+//   bun run bench:allocation --motion-blur --gpu webgl2
 //   bun run bench:allocation --exposure --gpu webgl2
 //   bun run bench:allocation --fog --gpu webgl2
 //   bun run bench:allocation --outline --gpu webgl2
@@ -812,6 +814,8 @@ interface PageSwitch {
  *   and the contact shadows' passes, without `--ao`;
  * - `--bloom`: bloom's default chain of 15 passes;
  * - `--dof`: depth of field's four passes;
+ * - `--motion-blur`: motion blur's five passes, and the motion vectors' culling pass and render
+ *   pass;
  * - `--exposure`: the meter's two, a compute pass for the histogram or two render passes for the
  *   downsample;
  * - `--fog`: the volumetric fog's three;
@@ -843,6 +847,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	{ flag: '--ao', query: '&ao' },
 	{ flag: '--bloom', query: '&bloom', passes: 15 },
 	{ flag: '--dof', query: '&dof', passes: 4 },
+	{ flag: '--motion-blur', query: '&motionBlur', passes: 7 },
 	{ flag: '--exposure', query: '&exposure', passes: 2 },
 	{ flag: '--fog', query: '&fog', passes: 3 },
 	{ flag: '--outline', query: '&outline' },

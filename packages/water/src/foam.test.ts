@@ -54,6 +54,16 @@ describe('the foam map', () => {
 		expect(read(data, 0.2, 0)).toBe(0);
 	});
 
+	it('scales a mark’s foam by its strength, and refuses one outside 0 to 1', () => {
+		const { ctx, texels } = fakeContext();
+		foamMap(ctx, [stone], options);
+		const full = read(texels().data, 1.3, 0);
+		foamMap(ctx, [{ ...stone, strength: 0.5 }], options);
+		expect(read(texels().data, 1.3, 0)).toBeCloseTo(full / 2, 1);
+		for (const strength of [-0.1, 1.1, Number.NaN])
+			expect(() => foamMap(ctx, [{ ...stone, strength }], options)).toThrow('foam strength');
+	});
+
 	it('keeps a mark’s own reach, and gives a mark without one the map’s reach', () => {
 		const { ctx, texels } = fakeContext();
 		// Two stones of the same size: one reaches 0.8 m, and one takes the map's 0.35 m.

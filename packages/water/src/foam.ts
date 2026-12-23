@@ -23,6 +23,12 @@ export interface FoamObstacle {
 	 * break the surface by different amounts.
 	 */
 	readonly reach?: number;
+	/**
+	 * How thick this obstacle's foam is, from 0 to 1. It is 1 by default, where flecks nearly cover
+	 * the water at the obstacle's edge. A lower strength leaves only the strongest flecks, so clear
+	 * water shows between them.
+	 */
+	readonly strength?: number;
 }
 
 /**
@@ -79,11 +85,13 @@ export function foamMap(
 	// The map's cells are square, so one texel covers the same distance along both axes.
 	const texel = size[0] / width;
 	const near = new Float32Array(width * height);
-	for (const { x, z, r, reach: own } of obstacles) {
+	for (const { x, z, r, reach: own, strength = 1 } of obstacles) {
 		// Each mark reaches as far as it names, and as far as the map names without one.
 		const mark = own ?? reach;
 		if (!(mark > 0) || !Number.isFinite(mark))
 			throw new Error('@null3d/water: a foam reach must be a finite number above 0');
+		if (!(strength >= 0 && strength <= 1))
+			throw new Error('@null3d/water: a foam strength must be a number from 0 to 1');
 		// Downstream the foam fades out at the end that the mark's reach gives the trail, which the
 		// radius stretches: the loop must run to there, or the map cuts a tail that still foams. A mark
 		// with no trail leaves a ring, which reaches its reach past the edge on every side.
@@ -97,7 +105,7 @@ export function foamMap(
 				// Downstream, the distance counts less, so the foam trails behind the obstacle.
 				const along = dx > 0 && trail > 0 ? dx * (mark / trail) : dx;
 				const edge = Math.hypot(along, dz) - r;
-				const value = 1 - Math.min(Math.max(edge / mark, 0), 1);
+				const value = strength * (1 - Math.min(Math.max(edge / mark, 0), 1));
 				const k = j * width + i;
 				if (edge > -r && value > (near[k] as number)) near[k] = value;
 			}

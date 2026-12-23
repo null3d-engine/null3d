@@ -77,6 +77,7 @@ use null3d_render::materials::{self, CustomShading, LayerMap, MapSlot, MaterialE
 use null3d_render::meshes::{MeshError, MeshSlot, MeshStorage, UpdateError};
 use null3d_render::mirror::Mirror;
 use null3d_render::morph::{ARRAY_VALUES, MAX_DELTA_TEXELS, MorphError, MorphTargets};
+use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
@@ -327,13 +328,14 @@ struct Engine {
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
 /// full intensity, most distance of 100, thickness of 0.5 and most roughness of 0.5, then no
-/// sharpening.
+/// sharpening, then motion blur's shutter of half of 1/60 of a second and streaks of at most 5% of
+/// the image's height.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
         1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
-        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0,
+        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.5, 0.05,
     ];
     let mut level = 0;
     while level < bloom::LEVELS {
@@ -5437,6 +5439,43 @@ pub fn set_dof(on: bool) -> u32 {
     })
 }
 
+/// Turns motion blur on with its shutter and its longest streak from the post-processing values, or
+/// off, from the next frame on. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setMotionBlur)]
+pub fn set_motion_blur(on: bool) -> u32 {
+    with_engine(|e| {
+        use constants::post_value as place;
+        let blur = on.then(|| MotionBlur {
+            shutter: e.post_value(place::MOTION_BLUR_SHUTTER),
+            max_blur: e.post_value(place::MOTION_BLUR_MAX),
+        });
+        e.renderer.settings_mut().set_motion_blur(blur);
+        0
+    })
+}
+
+/// Sets the taps of motion blur's gather, which the quality settings set, from the next frame on:
+/// one of 6, 10, 16 or 24, or 0, which draws no motion blur. Other counts take the next count up,
+/// at most 24.
+#[wasm_bindgen(js_name = setMotionBlurSamples)]
+pub fn set_motion_blur_samples(samples: u32) -> u32 {
+    with_engine(|e| {
+        let samples = count_up(&motion_blur::SAMPLE_COUNTS, samples);
+        e.renderer.settings_mut().set_motion_blur_samples(samples);
+        0
+    })
+}
+
+/// Says that the camera or the scene jumps before the next frame, so that frame draws no motion
+/// blur, and temporal anti-aliasing starts its history again.
+#[wasm_bindgen(js_name = cutPost)]
+pub fn cut_post() -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().cut();
+        0
+    })
+}
+
 /// Turns automatic exposure on with its metering, percentiles, center weight, speeds, range and
 /// compensation from the post-processing values, or off, from the next frame on. The TypeScript
 /// API checks the values.
@@ -5497,19 +5536,26 @@ pub fn set_exposure_meter(meter: u32) -> u32 {
     })
 }
 
+/// The first of `counts`, which rise, that is at least `asked`, or the last of them. 0 stays 0.
+fn count_up(counts: &[u32], asked: u32) -> u32 {
+    if asked == 0 {
+        return 0;
+    }
+    let most = counts.last().copied().unwrap_or(0);
+    counts
+        .iter()
+        .copied()
+        .find(|&count| count >= asked)
+        .unwrap_or(most)
+}
+
 /// Sets the taps of depth of field's gather, which the quality settings set, from the next frame
 /// on: one of 16, 22, 43 or 71, or 0, which draws no depth of field. Other counts take the next
 /// count up, at most 71.
 #[wasm_bindgen(js_name = setDofTaps)]
 pub fn set_dof_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let taps = match taps {
-            0 => 0,
-            _ => dof::TAP_COUNTS
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(dof::TAP_COUNTS[dof::TAP_COUNTS.len() - 1]),
-        };
+        let taps = count_up(&dof::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_dof_taps(taps);
         0
     })
@@ -5521,14 +5567,7 @@ pub fn set_dof_taps(taps: u32) -> u32 {
 #[wasm_bindgen(js_name = setSubsurfaceTaps)]
 pub fn set_subsurface_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let counts = subsurface::TAP_COUNTS;
-        let taps = match taps {
-            0 => 0,
-            _ => counts
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(counts[counts.len() - 1]),
-        };
+        let taps = count_up(&subsurface::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_subsurface_taps(taps);
         0
     })
@@ -5812,8 +5851,8 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     })
 }
 
-/// 1 when the frame's passes read the motion since the frame before, as the motion debug view
-/// does, so that hold mode draws the frame before the held one first, else 0.
+/// 1 when the frame's passes read the motion since the frame before, as motion blur and the motion
+/// debug view do, so that hold mode draws the frame before the held one first, else 0.
 #[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))

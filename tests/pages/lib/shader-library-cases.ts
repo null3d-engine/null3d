@@ -1994,10 +1994,13 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [-0.5, -0.5, 0.5, 1]),
 			// A point at or behind the last camera's plane has no motion.
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [0.25, -0.25, 0.5, 0]),
+			// Two places of all zeros are an object that jumped, which gets the mark.
+			new Inputs().setF(0, [0, 0, 0, 0]).setF(1, [0, 0, 0, 0]),
 		],
 		expected: (i) => {
 			const still = i.f(0);
 			const last = i.f(1);
+			if (still[3] === 0 && last[3] === 0) return floats([4096, 0, 0, 0]);
 			if (still[3]! <= 1e-6 || last[3]! <= 1e-6) return floats([0, 0, 0, 0]);
 			const place = (c: V4): V2 => [(c[0]! / c[3]!) * 0.5 + 0.5, 0.5 - (c[1]! / c[3]!) * 0.5];
 			const now = place(still);

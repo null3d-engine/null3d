@@ -37,7 +37,7 @@ The single-sided cast has no stripes, but it stores only the faces that turn fro
 
 On WebGPU, the option leaves 0.03 to 0.16% wrongly lit. Double-sided ground with the option is wrongly dark nowhere.
 
-How the data was produced: trial sketches of a folded ground with stones and posts, drawn on this Mac's GPU, and a ray trace of the same meshes. `terrain-cellar.spec.ts` keeps the result.
+How the data was produced: trial sketches of a folded ground with stones and posts, drawn on a Mac with an Apple GPU, and a ray trace of the same meshes. `terrain-cellar.spec.ts` keeps the result.
 
 ## Look
 

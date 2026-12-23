@@ -122,6 +122,12 @@ export interface WaterOptions {
 	 * where it thins at a shore.
 	 */
 	readonly foam?: FoamMap;
+	/**
+	 * How much of the water a full fleck of foam covers, from 0 to 1. It is 1 by default, which draws
+	 * thick white water. A lower value draws the thin foam of a calm stream: the bed shows through it,
+	 * and close up it breaks into lace.
+	 */
+	readonly foamOpacity?: number;
 	/** The water's ripples, as a factor of their base height, from 0. It is 1 by default. */
 	readonly ripple?: number;
 	/**
@@ -511,6 +517,11 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	for (const size of foamSize)
 		if (!Number.isFinite(size) || size <= 0)
 			throw new Error('@null3d/water: a foam map size must be above 0 in each axis');
+	const foamOpacity = options.foamOpacity ?? 1;
+	if (!(foamOpacity >= 0 && foamOpacity <= 1))
+		throw new Error(
+			`@null3d/water: the foam's opacity must be from 0 to 1, and it is ${foamOpacity}`,
+		);
 	const pass = render.addPass({
 		kind: 'reflection',
 		writes: passes === 0 ? 'water' : `water${passes + 1}`,
@@ -567,6 +578,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			caustics: [0, 0, 0],
 			foamOrigin: [foamOrigin[0], foamOrigin[1]],
 			foamSize: [foamSize[0], foamSize[1]],
+			foamOpacity,
 			junctionOrigin: junction ? [junction.origin[0], junction.origin[1]] : [0, 0],
 			junctionSize: junction ? [junction.size[0], junction.size[1]] : [0, 0],
 			bedFromShape: bedFromShape ? 1 : 0,
