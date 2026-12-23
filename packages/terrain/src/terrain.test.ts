@@ -81,7 +81,14 @@ function fakeContext() {
 		geometry: {
 			// The ground writes a block's vertices into whichever mesh it holds, so the mesh's side
 			// follows the ground it now carries.
-			fromArrays: (arrays: { positions: Float32Array; targets?: Float32Array }) => {
+			fromArrays: (arrays: {
+				positions: Float32Array;
+				normals?: Float32Array;
+				computeNormals?: boolean;
+				targets?: Float32Array;
+			}) => {
+				// The engine refuses a mesh without normals.
+				if (!arrays.normals && !arrays.computeNormals) throw new Error('no normals');
 				const kept = arrays.positions.slice();
 				const mesh: FakeMesh = {
 					side: sideOf(arrays.positions),

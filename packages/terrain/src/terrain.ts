@@ -422,7 +422,7 @@ export class Terrain {
 		// The wall starts halfway down the skirt of the finest blocks, which closes the rest.
 		const arrays = edgeWall(this.field, (this.fixedSkirt ?? skirtDepth(this.cellSize, quads)) / 2);
 		if (!arrays) return undefined;
-		const mesh = geometry.fromArrays({ ...arrays, levels: false });
+		const mesh = geometry.fromArrays({ ...arrays, computeNormals: true, levels: false });
 		const material = materials.unlit({
 			colorWrite: false,
 			depthWrite: false,
