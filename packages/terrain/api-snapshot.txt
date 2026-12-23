@@ -60,6 +60,7 @@ export interface TerrainGround {
 	readonly size: number;
 	readonly tint: (x: number, z: number, out: number[]) => void;
 	readonly weights: SplatFunction;
+	readonly wetness?: (x: number, z: number) => number;
 }
 
 export interface TerrainLayer {

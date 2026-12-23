@@ -188,7 +188,9 @@ fn surface(input: SurfaceInput) -> Surface {
             tilt *= part * (1.0 - 0.6 * wet);
             let grown = normalize(base + tilt - base * dot(tilt, base));
             s.baseColor = mix(s.baseColor, ground_soak(color.rgb * tint.rgb, wet), share);
-            s.roughness = mix(s.roughness, rough * part * tint.a, share);
+            // Wet ground's shine fades as the light turns to the object, or the turn would catch the sun
+            // in a row of white sparks.
+            s.roughness = mix(s.roughness, rough * part * mix(1.0, tint.a, turn), share);
             s.metalness *= 1.0 - share;
             s.occlusion = mix(s.occlusion, open * part, share);
             normal = normalize(mix(normal, grown, share));

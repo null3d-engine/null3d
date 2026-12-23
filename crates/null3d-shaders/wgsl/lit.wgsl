@@ -2269,7 +2269,8 @@ fn light_surface(
     let sun_face = select(face_normal, sun_side, both_faces);
     let own_face = select(face_normal, vec3f(0.0), both_faces);
     // The sun's shadow reads the point that the surface names, which a card moves to the surface
-    // that it shows. Every other light and probe reads the point itself.
+    // that it shows. The clustered lights read a point of their own where the surface names one, and
+    // the other lights and the probes read the surface itself.
     let shadow_point = relative + shadow_offset;
     var sun_color = engine_frame.sun_color.rgb;
 #ifdef RECEIVE_SHADOWS

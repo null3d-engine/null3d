@@ -3682,7 +3682,7 @@ export interface GroundPicture {
 	};
 	readonly uniforms: {
 		readonly groundArea: readonly [number, number, number, number];
-		readonly groundGrid: readonly [number, number, number];
+		readonly groundBase: number;
 	};
 }
 
@@ -3698,6 +3698,7 @@ export interface GroundSource {
 	readonly maps: GroundMaps;
 	readonly tint?: (x: number, z: number, out: number[]) => void;
 	readonly weights?: (x: number, z: number, out: number[]) => void;
+	readonly wetness?: (x: number, z: number) => number;
 }
 
 export interface GroundedMaterialOptions {
@@ -3712,6 +3713,7 @@ export interface GroundedMaterialOptions {
 	readonly normalScale?: number;
 	readonly repeat?: number;
 	readonly roughness?: number;
+	readonly shadowSide?: ShadowSide;
 	readonly surfaceMap?: Texture;
 	readonly vertexColors?: boolean;
 }

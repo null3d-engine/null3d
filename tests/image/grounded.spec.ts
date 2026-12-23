@@ -58,6 +58,22 @@ function brightest(data: Uint8Array, [x0, y0, x1, y1]: readonly [number, number,
 	return sum / (x1 - x0);
 }
 
+/** The share of a box's pixels whose green is more than twice a level. */
+function lit(
+	data: Uint8Array,
+	[x0, y0, x1, y1]: readonly [number, number, number, number],
+	level: number,
+) {
+	let count = 0;
+	for (let y = y0; y < y1; y++)
+		for (let x = x0; x < x1; x++)
+			if ((data[(y * WIDTH + x) * 4 + 1] as number) > level * 2) count++;
+	return count / ((x1 - x0) * (y1 - y0));
+}
+
+/** The box over the shaded foot of the middle stone, seen from behind. */
+const SHADED = [125, 122, 175, 142] as const;
+
 /** The box around the lowest edge of the middle stone, seen from behind. */
 const LINE = [120, 134, 190, 156] as const;
 
@@ -94,6 +110,22 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 			`grounded on ${tier}: the line under the stone is ${line.toFixed(2)} times as bright`,
 		);
 		expect(line).toBeLessThan(2.5);
+	});
+
+	// A wide ground stretches the sun's shadow maps, so one texel covers a large part of the foot.
+	// The shadow's edge is soft there and lights the ground box in part, so the foot may be darker.
+	test(`the foot stays in the shadow of its stone on wide ground on ${tier}`, async ({ page }) => {
+		test.setTimeout(240_000);
+		const wide = await draw(page, tier, 'wide', 'view=back&ground=wide');
+		const foot = green(wide, SIDES.back.foot);
+		const bright = foot / green(wide, SIDES.back.ground);
+		const leak = lit(wide, SHADED, foot);
+		console.log(
+			`grounded on ${tier}: on wide ground, the foot is ${bright.toFixed(2)} times as bright as the ground, and ${percent(leak)} of it is lit`,
+		);
+		expect(bright).toBeLessThan(1.4);
+		// Compatibility mode lets the sun through in two small slivers.
+		expect(leak).toBeLessThan(tier === 'compat' ? 0.035 : 0.005);
 	});
 
 	for (const [side, { foot, ground }] of Object.entries(SIDES))
