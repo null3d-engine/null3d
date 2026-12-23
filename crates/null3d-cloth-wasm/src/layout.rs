@@ -35,7 +35,7 @@ pub const H_AIR: usize = 22;
 pub const H_ROW_AT: usize = 55;
 
 /// One shape's floats, which every piece made from it shares.
-pub const PATTERN: usize = 32;
+pub const PATTERN: usize = 36;
 /// 0 for a shape that hangs from its pins, 1 for one that flies from a pole.
 pub const P_KIND: usize = 0;
 pub const P_POINTS: usize = 1;
@@ -67,14 +67,27 @@ pub const P_HANG_AT: usize = 21;
 pub const P_EDGE_ON: usize = 22;
 /// The area of rope that the air pushes, in square meters for each point.
 pub const P_ROPE_AREA: usize = 23;
-/// The points along each row of a grid whose mesh is drawn twice as fine as it is solved, or 0 where
-/// each vertex draws a point of its own.
+/// The points along each row of a woven piece, whose mesh is drawn finer than it is solved, or 0
+/// where each vertex draws a point of its own.
 pub const P_COLUMNS: usize = 24;
 /// The share of the air's speed that reaches the piece.
 pub const P_EXPOSURE: usize = 25;
 /// How far apart the layers of a fold stay, in meters, or 0 for a shape that never meets itself.
 pub const P_GAP: usize = 26;
+/// The give of a woven piece's links across its weave, and of those that keep it from folding along
+/// a row and from row to row.
+pub const P_SKEW: usize = 27;
+pub const P_FOLD_ACROSS: usize = 28;
+pub const P_FOLD_ALONG: usize = 29;
+/// How often the drawn grid doubles the solved one's columns. It doubles the rows once.
+pub const P_DOUBLES: usize = 30;
+/// The drawn row where an edge cut in scallops starts, and the scallops along it, or 0 for none.
+pub const P_EDGE_ROW: usize = 31;
+pub const P_SCALLOPS: usize = 32;
 
+/// A solved point: its place and its velocity, counted from the slot's origin, and its place in the
+/// piece's own space two steps before the next answer's end.
+pub const POINT: usize = 9;
 /// A point of a shape: its place at rest and 1 over its mass, which is 0 for a pin.
 pub const REST: usize = 4;
 /// Where a point lies in the bend: how far across, how far below its hinge, how far it swings with
@@ -104,6 +117,9 @@ pub const C_ALIVE: usize = 34;
 /// Where what hangs from the piece goes, or 0: every place, then every turn.
 pub const C_HANG_AT: usize = 35;
 
+/// The swing across and along at the step before.
+pub const C_LEAN_BEFORE: usize = 36;
+
 pub const PLACE: usize = 10;
 
 /// One slot's floats: a mesh of its own for a piece that the solver moves.
@@ -130,7 +146,11 @@ pub const MOVE_COLLIDER: f32 = 1.0;
 pub const MOVE_NONE: f32 = 2.0;
 
 /// A vertex's move over one step that the largest 16-bit number stands for, in meters.
-pub const STEP_SCALE: f32 = 0.5;
+pub const STEP_SCALE: f32 = 1.0;
+/// The same for the change of that move from one step to the next.
+pub const CURVE_SCALE: f32 = 0.3;
+/// The change of a far piece's lean over one step that its row can hold.
+pub const LEAN_SCALE: f32 = 0.25;
 /// The row value that hides a far piece, and the one that marks a solved one.
 pub const ROW_HIDDEN: f32 = -2.0;
 pub const ROW_SOLVED: f32 = -1.0;

@@ -3,8 +3,8 @@
 //
 // A frame sends at most one request to the job workers: the steps up to the frame that will draw
 // the answer. When the answer lands, the system copies the near pieces' shapes to their meshes and
-// the far pieces' rows to their batches. Between two steps the shader blends, so the motion is
-// smooth at any frame rate and the result does not depend on it.
+// the far pieces' rows to their batches. Between two steps the shader follows a smooth curve, so the
+// motion is smooth at any frame rate and the result does not depend on it.
 import {
 	type Camera,
 	type ColorInput,
@@ -36,6 +36,7 @@ import {
 	type Shape,
 	type Stuff,
 	shapeFloats,
+	sheetPegs,
 	triangleCount,
 	vertexCount,
 } from './shapes';
@@ -188,6 +189,8 @@ export interface SheetOptions extends ClothLook {
 	pins?: 'top' | 'topEdge' | 'corners' | 'topBottom';
 	/** How many stripes the `colors` make. The default is the count of colors. */
 	stripes?: number;
+	/** The color of the pegs and the line that hold a `'top'` sheet, or false for a page that draws its own. */
+	pegs?: ColorInput | false;
 }
 
 /**
@@ -279,15 +282,15 @@ export interface Cloth {
 	destroy(): void;
 }
 
-const RATE = 60;
+const RATE = 30;
 /** The GPU bytes of a vertex of a still mesh, and those that the solver's shapes add. */
 const VERTEX_BYTES = 38;
 const SOLVED_BYTES = 24;
 /** The steps that the cloth runs before the sketch's first frame, so nothing starts at rest. */
-const WARM_STEPS = 90;
+const WARM_STEPS = 45;
 /** The most steps that a live frame catches up, and a held one. */
-const LIVE_STEPS = 12;
-const HELD_STEPS = 600;
+const LIVE_STEPS = 6;
+const HELD_STEPS = 300;
 /** The most frames ahead that a request aims, when the workers answer late. */
 const MOST_AHEAD = 3;
 
@@ -416,7 +419,7 @@ interface Group {
 	first: number;
 	slots: SolvedSlot[];
 	rows: Float32Array;
-	/** The bars that carry an awning. */
+	/** What carries the pieces: an awning's bars, or a sheet's line and pegs. */
 	frame: InstanceBatch | undefined;
 	hung: InstanceBatch[];
 	hungAt: { places: Float32Array; turns: Float32Array }[];
@@ -461,9 +464,8 @@ function makeMaterial(
 			span: shape.span,
 			ripple: shape.ripple,
 			swing: shape.swing,
-			rope: shape.triangles.length === 0 ? 1 : 0,
+			rope: shape.columns === 0 && shape.triangles.length === 0 ? 1 : 0,
 			size: shape.size,
-			wrinkle: 1,
 		},
 	});
 }
@@ -624,7 +626,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		const moveAt = take(moveRoom * L.MOVE);
 		const rowAt = take(pieces * 4);
 		const hangAt = live.map((g) => take(g.places.length * g.shape.hangs.length * 7));
-		const states = live.flatMap((g) => g.slots.map(() => take(pointCount(g.shape) * 6)));
+		const states = live.flatMap((g) => g.slots.map(() => take(pointCount(g.shape) * L.POINT)));
 		const offsets = live.flatMap((g) => g.slots.map(() => take(vertexCount(g.shape) * 4)));
 		const shorts = live.flatMap((g) =>
 			g.slots.map(() => take(Math.ceil((vertexCount(g.shape) * 7) / 2))),
@@ -686,6 +688,11 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			h[p + L.P_COLUMNS] = s.columns;
 			h[p + L.P_EXPOSURE] = g.exposure;
 			h[p + L.P_GAP] = s.gap;
+			h[p + L.P_SKEW] = s.skew;
+			h.set(s.folds, p + L.P_FOLD_ACROSS);
+			h[p + L.P_DOUBLES] = s.doubles;
+			h[p + L.P_EDGE_ROW] = s.edgeRow;
+			h[p + L.P_SCALLOPS] = s.scallops;
 			const before = g.first;
 			g.first = piece;
 			g.hungAt = [];
@@ -731,7 +738,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 					const held = h[to + L.S_PIECE] as number;
 					if (held >= 0) h[to + L.S_PIECE] = held - before + g.first;
 					const points = old[from + L.S_POINT_AT] as number;
-					h.set(old.subarray(points, points + pointCount(s) * 6), state);
+					h.set(old.subarray(points, points + pointCount(s) * L.POINT), state);
 				} else {
 					h[to + L.S_PIECE] = -1;
 				}
@@ -759,7 +766,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 
 	/** Sets the time between the shape that the meshes hold and the frame that shows them. */
 	const setClock = () => {
-		const alpha = Math.min(3, Math.max(-1, time.now * RATE - shownStep + 1));
+		const alpha = Math.min(1.5, Math.max(-1, time.now * RATE - shownStep + 1));
 		const last = Math.max(-1.5, alpha - time.dt * RATE);
 		for (const g of groups) {
 			if (g.dead) continue;
@@ -1039,6 +1046,23 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		};
 	};
 
+	/** The rigid mesh that carries a call's pieces, or nothing where the page draws its own. */
+	const carrier = (
+		mesh: ReturnType<typeof awningFrame>,
+		color: ColorInput | false,
+		finish: { roughness: number; metalness: number },
+		count: number,
+		look: ClothLook,
+	): InstanceBatch | undefined =>
+		color === false
+			? undefined
+			: scene.createInstances(ctx.geometry.fromArrays({ ...mesh, levels: false }), count, {
+					material: ctx.materials.standard({ color, ...finish, vertexColors: true }),
+					dynamic: true,
+					castShadows: look.castShadows ?? true,
+					receiveShadows: true,
+				});
+
 	const list = (at: Point | readonly Point[]): readonly Point[] =>
 		typeof at[0] === 'number' ? [at as Point] : (at as readonly Point[]);
 	const stuff = (look: ClothLook, own: Stuff): Stuff => ({
@@ -1088,25 +1112,15 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			const heading = (k: number) =>
 				typeof o.heading === 'number' ? o.heading : (o.heading?.[k] ?? 0);
 			const places = list(o.at).map((at, k) => placeAt(at, heading(k)));
-			const frame =
-				o.frame === false
-					? undefined
-					: scene.createInstances(
-							ctx.geometry.fromArrays({ ...awningFrame(size), levels: false }),
-							places.length,
-							{
-								material: ctx.materials.standard({
-									color: o.frame ?? '#9aa0a4',
-									roughness: 0.45,
-									metalness: 0.35,
-								}),
-								dynamic: true,
-								castShadows: o.castShadows ?? true,
-								receiveShadows: true,
-							},
-						);
+			const frame = carrier(
+				awningFrame(size),
+				o.frame ?? '#9aa0a4',
+				{ roughness: 0.45, metalness: 0.35 },
+				places.length,
+				o,
+			);
 			return add(
-				{ stripes: 9, through: 0.5, ...o },
+				{ stripes: 9, through: 0.45, ...o },
 				{ near: cutAwning(size, own, true), far: cutAwning(size, own, false) },
 				places,
 				(to, k) => placeAt(to.at as Point, to.heading ?? heading(k)),
@@ -1114,16 +1128,27 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 			);
 		},
 		sheet(o) {
-			checkOptions('sheet', o, { ...LOOK, corners: 'corners', pins: 'pins', stripes: 'positive' }, [
-				'corners',
-			]);
+			checkOptions(
+				'sheet',
+				o,
+				{ ...LOOK, corners: 'corners', pins: 'pins', stripes: 'positive', pegs: 'any' },
+				['corners'],
+			);
 			const frame = sheetFrame(o.corners);
 			const corners = o.corners.map((p) => inside(frame, p)) as unknown as SheetOptions['corners'];
 			const own = stuff(o, { mass: 0.36, stiffness: 0.3, ripple: 0.05 });
 			const size = { corners, pins: o.pins ?? 'top' } as const;
 			const shape = (fine: boolean) => cutSheet(size, own, fine);
-			return add(o, { near: shape(true), far: shape(false) }, [frame], (to) =>
-				sheetFrame(to.corners as SheetOptions['corners']),
+			const pegs =
+				size.pins === 'top'
+					? carrier(sheetPegs(corners), o.pegs ?? '#b08a5a', { roughness: 0.8, metalness: 0 }, 1, o)
+					: undefined;
+			return add(
+				o,
+				{ near: shape(true), far: shape(false) },
+				[frame],
+				(to) => sheetFrame(to.corners as SheetOptions['corners']),
+				{ frame: pegs },
 			);
 		},
 		bunting(o) {

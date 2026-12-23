@@ -6,13 +6,17 @@
 //!
 //! A request runs a count of fixed steps. In each step, the air sways every piece, and the solver
 //! moves the points of the few pieces nearest the camera. After the last step, the module writes
-//! each piece's row, and for each solved piece the shape one step before the end and the change
-//! over that step, which the page blends between.
+//! each piece's row, and for each solved piece the smooth curve of its shape through the last three
+//! steps, which the page follows until the next answer.
 //!
 //! The module imports nothing. It exports its memory, `cloth_block(floats)`, which makes room for a
 //! block and returns where it starts, and `cloth_run()`.
 
+#![feature(portable_simd)]
+
 pub mod bend;
+mod drawn;
+mod grid;
 pub mod layout;
 pub mod math;
 mod solve;
@@ -22,13 +26,15 @@ mod tests;
 use std::cell::RefCell;
 
 use bend::{PHASE_WRAP, RATE, Sway, Waves, ripple_rate};
+use drawn::{Drawn, Shapes};
+use grid::Grid;
 use layout::*;
 use math::*;
 use null3d_wind::{RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, velocity};
-use solve::{Air, Touch};
+use solve::Air;
 
 /// The steps that a piece takes to pass between its bend and the solver.
-const BLEND_STEPS: f32 = 30.0;
+const BLEND_STEPS: f32 = 15.0;
 /// How much nearer another piece must be to take the slot of a solved one.
 const HOLD: f32 = 1.25;
 /// The largest lean, as the sine of its angle.
@@ -47,13 +53,11 @@ const SPEED_FOLLOWS: f32 = 3.0;
 #[derive(Default)]
 struct Room {
     block: Vec<f32>,
+    grid: Grid,
+    drawn: Drawn,
     /// The solved places one step before the end and at the end, in the piece's own space.
     last: Vec<V3>,
     next: Vec<V3>,
-    normals: Vec<V3>,
-    /// The drawn places of a grid that is drawn finer than it is solved, at both times.
-    fine: [Vec<V3>; 2],
-    touch: Touch,
 }
 
 thread_local! {
@@ -133,11 +137,10 @@ fn read_air(header: &[f32]) -> (Settings, [Slot; RING_SLOTS]) {
 fn run(room: &mut Room) {
     let Room {
         block,
+        grid,
+        drawn,
         last,
         next,
-        normals,
-        fine,
-        touch,
     } = room;
     if block.len() < HEADER {
         return;
@@ -157,10 +160,13 @@ fn run(room: &mut Room) {
     let mut moved = 0;
     for n in 0..steps {
         let step = first_step + 1.0 + n as f32;
-        if n + 1 == steps {
-            write(
-                fixed, moving, &pattern, piece_at, slot_at, slots, last, normals, fine, None,
-            );
+        // The curve that an answer draws passes through the last three steps. The first of the three
+        // stays in the block from one request to the next.
+        if n + 2 == steps {
+            solved(fixed, moving, &pattern, piece_at, slot_at, slots, last);
+            keep(fixed, moving, &pattern, slot_at, slots, last);
+        } else if n + 1 == steps {
+            solved(fixed, moving, &pattern, piece_at, slot_at, slots, last);
         }
         for p in 0..pieces {
             let piece = &mut moving[piece_at + p * PIECE..][..PIECE];
@@ -232,39 +238,44 @@ fn run(room: &mut Room) {
                 let s = slot_at + slot as usize * SLOT;
                 let origin = v3(moving, s + S_ORIGIN);
                 let state = moving[s + S_POINT_AT] as usize - live;
-                let points = shape[P_POINTS] as usize * 6;
+                let points = shape[P_POINTS] as usize * POINT;
                 // The colliders lie before the points in the block, so the two part cleanly.
                 let (head, tail) = moving.split_at_mut(state);
-                solve::step(
-                    fixed,
-                    shape,
-                    &mut tail[..points],
-                    &before,
-                    &now,
-                    origin,
-                    &air,
-                    &head[collider_at..][..colliders * COLLIDER],
-                    fixed[H_SUBSTEPS] as usize,
-                    touch,
-                );
+                let points = &mut tail[..points];
+                let solids = &head[collider_at..][..colliders * COLLIDER];
+                let substeps = fixed[H_SUBSTEPS] as usize;
+                if shape[P_COLUMNS] > 0.0 {
+                    grid.read(fixed, shape, points);
+                    grid.step(fixed, shape, &before, &now, origin, &air, solids, substeps);
+                    grid.write(points);
+                } else {
+                    solve::step(
+                        fixed, shape, points, &before, &now, origin, &air, solids, substeps,
+                    );
+                }
                 let blend = moving[s + S_BLEND] + (moving[s + S_WANTED] * 2.0 - 1.0) / BLEND_STEPS;
                 moving[s + S_BLEND] = blend.clamp(0.0, 1.0);
             }
         }
     }
     if steps > 0 {
-        write(
-            fixed,
-            moving,
-            &pattern,
-            piece_at,
-            slot_at,
-            slots,
-            next,
-            normals,
-            fine,
-            Some(last),
-        );
+        solved(fixed, moving, &pattern, piece_at, slot_at, slots, next);
+        let mut from = 0;
+        for s in 0..slots {
+            let slot: [f32; SLOT] = std::array::from_fn(|k| moving[slot_at + s * SLOT + k]);
+            if slot[S_PIECE] < 0.0 {
+                continue;
+            }
+            let shape = pattern(slot[S_PATTERN]);
+            let own = from..from + shape[P_POINTS] as usize;
+            from = own.end;
+            let shapes = Shapes {
+                last: &last[own.clone()],
+                next: &next[own],
+            };
+            drawn.write(fixed, moving, shape, &slot, &shapes);
+        }
+        keep(fixed, moving, &pattern, slot_at, slots, last);
     }
     rows(fixed, moving, &pattern, piece_at, pieces);
 }
@@ -292,6 +303,7 @@ fn sway(piece: &mut [f32], shape: &[f32], now: &Place, air: V3) {
             to[k] = push / (1.0 + push.abs());
         }
     }
+    piece.copy_within(C_SWAY..C_SWAY + 2, C_LEAN_BEFORE);
     let s = &mut piece[C_SWAY..C_SWAY + 6];
     for k in 0..2 {
         s[k + 2] += ((to[k] * LEAN - s[k]) * SWAY_TURN * SWAY_TURN
@@ -400,7 +412,8 @@ fn choose<'a>(
         moving[at + S_ORIGIN..at + S_ORIGIN + 3].copy_from_slice(&place.at);
         let shape = pattern(moving[from + C_PATTERN]);
         let waves = waves(shape);
-        let mut sway = sway_of(&moving[from..]);
+        let swung: [f32; PIECE] = std::array::from_fn(|k| moving[from + k]);
+        let mut sway = sway_of(&swung);
         if waves.flies {
             // A flag that hangs limp in the bend has no width, and cloth with no width never opens.
             let lean = sway.x.hypot(sway.z);
@@ -416,8 +429,10 @@ fn choose<'a>(
             let (rest, bend) = point(fixed, shape, k);
             let local = add(rest, bend::bend(&waves, &sway, bend));
             let world = sub(place.out(local), place.at);
-            moving[state + k * 6..state + k * 6 + 3].copy_from_slice(&world);
-            moving[state + k * 6 + 3..state + k * 6 + 6].fill(0.0);
+            let to = &mut moving[state + k * POINT..][..POINT];
+            to[..3].copy_from_slice(&world);
+            to[3..6].fill(0.0);
+            to[6..].copy_from_slice(&add(rest, bend::bend(&waves, &sway_of(&swung), bend)));
         }
     }
 }
@@ -447,7 +462,7 @@ fn shape_of(
     let share = t * t * (3.0 - 2.0 * t);
     let (waves, sway) = (waves(shape), sway_of(piece));
     for (k, out) in out.iter_mut().enumerate() {
-        let solved = place.back(add(v3(points, k * 6), origin));
+        let solved = place.back(add(v3(points, k * POINT), origin));
         *out = if share >= 1.0 {
             solved
         } else {
@@ -457,189 +472,61 @@ fn shape_of(
     }
 }
 
-/// The two directions out from a rope's middle at one of its points.
-fn around(places: &[V3], k: usize, rope: usize) -> (V3, V3) {
-    let ahead = places[(k + 1).min(rope - 1)];
-    let behind = places[k.saturating_sub(1)];
-    let along = unit(sub(ahead, behind), [1.0, 0.0, 0.0]);
-    let side = unit(cross(along, [0.0, 1.0, 0.0]), [0.0, 0.0, 1.0]);
-    (side, cross(side, along))
-}
-
-/// Writes the shapes of the slots that hold a piece. Without `before`, it keeps the places alone in
-/// `places`. With it, it writes each vertex's offset one step before the end, its change over the
-/// step and its normal.
-#[allow(clippy::too_many_arguments)]
-fn write<'a>(
+/// Writes the places of every solved piece's points, one piece after the other, into `places`.
+fn solved<'a>(
     fixed: &'a [f32],
-    moving: &mut [f32],
+    moving: &[f32],
     pattern: &impl Fn(f32) -> &'a [f32],
     piece_at: usize,
     slot_at: usize,
     slots: usize,
     places: &mut Vec<V3>,
-    normals: &mut Vec<V3>,
-    fine: &mut [Vec<V3>; 2],
-    before: Option<&Vec<V3>>,
 ) {
-    let live = fixed[H_LIVE_AT] as usize;
-    let mut from = 0;
-    for s in 0..slots {
-        let slot: [f32; SLOT] = std::array::from_fn(|k| moving[slot_at + s * SLOT + k]);
+    places.clear();
+    for slot in moving[slot_at..][..slots * SLOT].as_chunks::<SLOT>().0 {
         if slot[S_PIECE] < 0.0 {
             continue;
         }
         let shape = pattern(slot[S_PATTERN]);
         let count = shape[P_POINTS] as usize;
-        if places.len() < from + count {
-            places.resize(from + count, [0.0; 3]);
-        }
-        let own = &mut places[from..from + count];
         let piece = &moving[piece_at + slot[S_PIECE] as usize * PIECE..][..PIECE];
-        let state = slot[S_POINT_AT] as usize - live;
-        shape_of(
-            fixed,
-            shape,
-            piece,
-            &slot,
-            &moving[state..][..count * 6],
-            own,
-        );
-        if let Some(before) = before {
-            let before = &before[from..from + count];
-            let columns = shape[P_COLUMNS] as usize;
-            if columns > 0 {
-                let [a, b] = fine;
-                refine(before, columns, a);
-                refine(own, columns, b);
-                slopes(b, columns * 2 - 1, normals);
-                vertices(fixed, moving, shape, &slot, a, b, normals);
-            } else {
-                gather(fixed, shape, own, normals);
-                vertices(fixed, moving, shape, &slot, before, own, normals);
-            }
+        let state = slot[S_POINT_AT] as usize - fixed[H_LIVE_AT] as usize;
+        let from = places.len();
+        places.resize(from + count, [0.0; 3]);
+        let points = &moving[state..][..count * POINT];
+        shape_of(fixed, shape, piece, slot, points, &mut places[from..]);
+    }
+}
+
+/// Keeps the places that `solved` wrote in the block, for the next answer's curve.
+fn keep<'a>(
+    fixed: &'a [f32],
+    moving: &mut [f32],
+    pattern: &impl Fn(f32) -> &'a [f32],
+    slot_at: usize,
+    slots: usize,
+    places: &[V3],
+) {
+    let mut from = 0;
+    for s in 0..slots {
+        let slot = &moving[slot_at + s * SLOT..][..SLOT];
+        if slot[S_PIECE] < 0.0 {
+            continue;
+        }
+        let count = pattern(slot[S_PATTERN])[P_POINTS] as usize;
+        let state = slot[S_POINT_AT] as usize - fixed[H_LIVE_AT] as usize;
+        let points = moving[state..][..count * POINT].as_chunks_mut::<POINT>().0;
+        for (point, place) in points.iter_mut().zip(&places[from..]) {
+            point[6..].copy_from_slice(place);
         }
         from += count;
     }
 }
 
-/// Doubles a grid of places: the old ones stay, and each new one lies on the smooth curve through
-/// its four neighbors along the row or the column.
-fn refine(places: &[V3], columns: usize, out: &mut Vec<V3>) {
-    let rows = places.len() / columns;
-    let (wide, tall) = (columns * 2 - 1, rows * 2 - 1);
-    out.clear();
-    out.resize(wide * tall, [0.0; 3]);
-    for (k, place) in places.iter().enumerate() {
-        out[k / columns * 2 * wide + k % columns * 2] = *place;
-    }
-    for row in (0..tall).step_by(2) {
-        curve(&mut out[row * wide..][..wide], 0, 1, columns);
-    }
-    for column in 0..wide {
-        curve(out, column, wide, rows);
-    }
-}
-
-/// Fills every other place of a line from the `count` places between them. Past an end, the line
-/// goes on straight.
-fn curve(out: &mut [V3], from: usize, stride: usize, count: usize) {
-    let at = |k: usize| from + k * 2 * stride;
-    for k in 0..count - 1 {
-        let (b, c) = (out[at(k)], out[at(k + 1)]);
-        let a = if k > 0 {
-            out[at(k - 1)]
-        } else {
-            sub(scale(b, 2.0), c)
-        };
-        let d = if k + 2 < count {
-            out[at(k + 2)]
-        } else {
-            sub(scale(c, 2.0), b)
-        };
-        out[at(k) + stride] = sub(scale(add(b, c), 0.5625), scale(add(a, d), 0.0625));
-    }
-}
-
-/// The normals of a grid of places, from the slope to each side.
-fn slopes(places: &[V3], columns: usize, normals: &mut Vec<V3>) {
-    let rows = places.len() / columns;
-    normals.clear();
-    for row in 0..rows {
-        let (up, down) = (
-            row.saturating_sub(1) * columns,
-            (row + 1).min(rows - 1) * columns,
-        );
-        for column in 0..columns {
-            let (left, right) = (column.saturating_sub(1), (column + 1).min(columns - 1));
-            let x = sub(places[row * columns + right], places[row * columns + left]);
-            let y = sub(places[up + column], places[down + column]);
-            normals.push(cross(x, y));
-        }
-    }
-}
-
-/// The normals of a shape's points, from the triangles around each.
-fn gather(fixed: &[f32], shape: &[f32], now: &[V3], normals: &mut Vec<V3>) {
-    normals.clear();
-    normals.resize(now.len(), [0.0; 3]);
-    let triangles =
-        &fixed[shape[P_TRIANGLE_AT] as usize..][..shape[P_TRIANGLES] as usize * TRIANGLE];
-    for tri in triangles.as_chunks::<TRIANGLE>().0 {
-        let [i, j, k] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-        let n = cross(sub(now[j], now[i]), sub(now[k], now[i]));
-        for p in [i, j, k] {
-            normals[p] = add(normals[p], n);
-        }
-    }
-}
-
-fn vertices(
-    fixed: &[f32],
-    moving: &mut [f32],
-    shape: &[f32],
-    slot: &[f32; SLOT],
-    before: &[V3],
-    now: &[V3],
-    normals: &[V3],
-) {
-    let live = fixed[H_LIVE_AT] as usize;
-    let rope = shape[P_ROPE] as usize;
-    let total = shape[P_VERTICES] as usize;
-    let offsets = slot[S_OFFSET_AT] as usize - live;
-    let shorts = slot[S_SHORT_AT] as usize - live;
-    let short_floats = (total * 7).div_ceil(2);
-    // SAFETY: the shorts lie in the block's own floats, whose alignment a 16-bit number shares, and
-    // the slice covers the slot's shorts alone. The offsets lie apart from them.
-    let shorts = unsafe {
-        let floats = &mut moving[shorts..shorts + short_floats];
-        std::slice::from_raw_parts_mut(floats.as_mut_ptr().cast::<i16>(), total * 7)
-    };
-    let (changes, turns) = shorts.split_at_mut(total * 4);
-    let offsets = &mut moving[offsets..offsets + total * 4];
-    let small = |x: f32| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-    let source = &fixed[shape[P_VERTEX_AT] as usize..][..total * VERTEX];
-    for (v, from) in source.as_chunks::<VERTEX>().0.iter().enumerate() {
-        let k = from[0] as usize;
-        let rest = [from[3], from[4], from[5]];
-        let (mut a, mut b) = (before[k], now[k]);
-        let mut normal = unit(normals[k], [0.0, 0.0, 1.0]);
-        if k < rope && (from[1] != 0.0 || from[2] != 0.0) {
-            let (side, up) = around(before, k, rope);
-            a = add(a, add(scale(side, from[1]), scale(up, from[2])));
-            let (side, up) = around(now, k, rope);
-            let out = add(scale(side, from[1]), scale(up, from[2]));
-            b = add(b, out);
-            normal = unit(out, up);
-        }
-        let offset = sub(a, rest);
-        offsets[v * 4..v * 4 + 3].copy_from_slice(&offset);
-        let change = sub(b, a);
-        for c in 0..3 {
-            changes[v * 4 + c] = small(change[c] / STEP_SCALE);
-            turns[v * 3 + c] = small(normal[c]);
-        }
-    }
+/// Two shares from -1 to 1 in one float, to a two-thousandth each.
+fn pair(a: f32, b: f32) -> f32 {
+    let whole = |x: f32| (x.clamp(-1.0, 1.0) * 2047.0).round() + 2048.0;
+    whole(a) * 4096.0 + whole(b)
 }
 
 /// Writes each piece's row, and the poses of what hangs from it.
@@ -656,8 +543,13 @@ fn rows<'a>(
         let sway = sway_of(&moving[from..]);
         let shown = moving[from + C_ALIVE] != 0.0 && moving[from + C_SLOT] < 0.0;
         let speed = if shown { sway.speed } else { ROW_HIDDEN };
+        let was = &moving[from + C_LEAN_BEFORE..][..2];
+        let lean = [
+            pair(sway.x, (sway.x - was[0]) / LEAN_SCALE),
+            pair(sway.z, (sway.z - was[1]) / LEAN_SCALE),
+        ];
         let row = fixed[H_ROW_AT] as usize - live + p * 4;
-        moving[row..row + 4].copy_from_slice(&[sway.x, sway.z, sway.phase, speed]);
+        moving[row..row + 4].copy_from_slice(&[lean[0], lean[1], sway.phase, speed]);
         let shape = pattern(moving[from + C_PATTERN]);
         let hangs = shape[P_HANGS] as usize;
         if hangs == 0 || moving[from + C_HANG_AT] == 0.0 {
@@ -673,7 +565,7 @@ fn rows<'a>(
             if slot >= 0.0 {
                 let s = fixed[H_SLOT_AT] as usize - live + slot as usize * SLOT;
                 let t = moving[s + S_BLEND];
-                let state = moving[s + S_POINT_AT] as usize - live + k * 6;
+                let state = moving[s + S_POINT_AT] as usize - live + k * POINT;
                 let solved = place.back(add(v3(moving, state), v3(moving, s + S_ORIGIN)));
                 local = mix(local, solved, t * t * (3.0 - 2.0 * t));
             }

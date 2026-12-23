@@ -6,7 +6,7 @@ import { defineFeature, type FeatureDescription } from '@null3d/engine';
 /** The pieces that the solver moves at once on each preset, from Low to Ultra. */
 export const PRESET_SOLVED = [6, 12, 24, 32] as const;
 /** The solver's small steps in each fixed step. */
-const PRESET_SUBSTEPS = [6, 8, 8, 10] as const;
+const PRESET_SUBSTEPS = [4, 5, 5, 6] as const;
 /** The distance within which a piece is solved, for each meter of its radius. */
 const PRESET_REACH = [10, 14, 20, 28] as const;
 /** The distance from the camera past which a piece's shadow keeps still, in meters. */

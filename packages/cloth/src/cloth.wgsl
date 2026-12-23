@@ -1,7 +1,8 @@
 // The cloth's material. The vertex function moves a far piece by the wind bend, whose formula is the
 // solver's own (`crates/null3d-cloth-wasm/src/bend.rs`), and a near piece by the offsets that the
-// solver wrote. A piece's row values pick the way: the lean across and along, the ripples' phase
-// and the air's speed, or a negative number for a solved or a hidden piece.
+// solver wrote. A piece's row values pick the way: the lean across and along, each with its change
+// over a step, then the ripples' phase and the air's speed, or a negative number for a solved or a
+// hidden piece.
 var cloth: texture_2d<f32>;
 // The threads: the slope of the weave across and down, then how light each thread is.
 var weave: texture_2d<f32>;
@@ -24,16 +25,19 @@ struct Uniforms {
     rope: f32,
     // The cloth's width and height in meters, or 0 for cloth with no hem.
     size: vec2f,
-    // How strongly the small wrinkles show.
-    wrinkle: f32,
 }
 
-const RATE: f32 = 60.0;
+const RATE: f32 = 30.0;
 const RIPPLE_HALF: f32 = 6.0;
 const RIPPLE_TURNS: f32 = 0.45;
-const STEP_SCALE: f32 = 0.5;
+const STEP_SCALE: f32 = 1.0;
+const CURVE_SCALE: f32 = 0.3;
+const LEAN_SCALE: f32 = 0.25;
 /// The width of a hem, in meters.
 const HEM: f32 = 0.022;
+/// How much brighter thin cloth glows than a plain sheet that passes the same share of light: the
+/// light comes through the gaps between its threads too, which lose none of it.
+const GLOW: f32 = 1.7;
 /// The width of cloth that one repeat of the weave covers, in meters.
 const WEAVE: f32 = 0.04;
 /// How far toward the sun the shadow lookup reads, in meters, and its growth for each meter from the
@@ -69,6 +73,21 @@ fn bend(sway: vec4f, ahead: f32, a: f32, d: f32, g: f32, r: f32) -> vec3f {
     return hang(sway.xy, d) + hang(0.8 * sway.xy, g) + vec3f(0.0, 0.0, wave);
 }
 
+/// The two shares from -1 to 1 that one number holds.
+fn unpair(x: f32) -> vec2f {
+    let first = floor(x / 4096.0);
+    return (vec2f(first, x - first * 4096.0) - 2048.0) / 2047.0;
+}
+
+/// A far piece's lean, phase and air speed at a share of the step. The solved shapes lie half a step
+/// behind their newest point, so the bend does too.
+fn sway_at(row: vec4f, ahead: f32) -> vec4f {
+    let x = unpair(row.x);
+    let z = unpair(row.y);
+    let lean = vec2f(x.x, z.x) + vec2f(x.y, z.y) * LEAN_SCALE * (ahead - 1.5);
+    return vec4f(lean, row.zw);
+}
+
 fn vertexOffset(input: VertexInput) -> vec3f {
     let row = object.values;
     if (row.w < -1.5) {
@@ -77,15 +96,18 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     }
     let ahead = select(material.alpha, material.lastAlpha, frame.lastFrame);
     if (row.w < 0.0) {
-        return input.vertexRecord.xyz + input.tangent.xyz * (ahead * STEP_SCALE);
+        let curve = vec3f(unpair(input.vertexRecord.w), input.tangent.w) * CURVE_SCALE;
+        return input.vertexRecord.xyz
+            + ahead * (input.tangent.xyz * STEP_SCALE + 0.5 * ahead * curve);
     }
-    return bend(row, ahead - 1.0, input.uv1.x, input.uv1.y, input.colors.g * material.swing, input.colors.r);
+    return bend(sway_at(row, ahead), ahead - 1.5, input.uv1.x, input.uv1.y, input.colors.g * material.swing, input.colors.r);
 }
 
 /// The normal of a bent piece, from the slope of the bend at the pixel's place on the cloth.
-fn bent_normal(row: vec4f, at: vec2f) -> vec3f {
+fn bent_normal(values: vec4f, at: vec2f) -> vec3f {
     let e = 0.01 * material.span;
-    let ahead = material.alpha - 1.0;
+    let row = sway_at(values, material.alpha);
+    let ahead = material.alpha - 1.5;
     var here: vec3f;
     var across: vec3f;
     var down: vec3f;
@@ -103,18 +125,6 @@ fn bent_normal(row: vec4f, at: vec2f) -> vec3f {
     let x = vec3f(e, 0.0, 0.0) + across - here;
     let y = vec3f(0.0, e, 0.0) - down + here;
     return normalize(cross(x, y));
-}
-
-/// The slope of the small wrinkles at a place on the cloth in meters: creases that wander and cross,
-/// smaller than the folds that the solver moves.
-fn wrinkles(at: vec2f) -> vec2f {
-    let bent = at + 0.05 * sin(at.yx * vec2f(9.0, 13.0) + vec2f(1.3, 4.1));
-    let one = cos(dot(bent, vec2f(41.0, 17.0)) + 2.0 * sin(bent.y * 11.0));
-    let two = cos(dot(bent, vec2f(-23.0, 53.0)) + 2.0 * sin(bent.x * 7.0 + 2.0));
-    let three = cos(dot(bent, vec2f(97.0, -61.0)) + 1.5 * sin(bent.y * 19.0));
-    return 0.05 * vec2f(41.0, 17.0) / 44.0 * one
-        + 0.05 * vec2f(-23.0, 53.0) / 58.0 * two
-        + 0.03 * vec2f(97.0, -61.0) / 115.0 * three;
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -138,7 +148,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // face the other way from the cloth around it, and would show as a patch of the other side.
     let to_camera = camera.position - input.worldPosition;
     s.normal *= select(-1.0, 1.0, dot(s.normal, to_camera) >= 0.0);
-    s.diffuseTransmissionColor *= ink.rgb;
+    s.diffuseTransmissionColor *= ink.rgb * GLOW;
     if (material.rope > 0.5) {
         // The strands of a rope wind around it.
         let strand = fract(input.uv.x * 3.0 + input.uv.y * 0.5) - 0.5;
@@ -146,8 +156,7 @@ fn surface(input: SurfaceInput) -> Surface {
     } else if (material.size.x > 0.0) {
         let pixel = max(abs(across.x) + abs(down.x), abs(across.y) + abs(down.y));
         // The hem and the threads fade out where a pixel covers them.
-        let tilt = wrinkles(at) * material.wrinkle * saturate(0.03 / max(pixel, 1e-5))
-            + (threads.xy - 0.5) * 0.5;
+        let tilt = (threads.xy - 0.5) * 0.5;
         // The change of the place on the cloth over the picture turns the slope to the world.
         let area = across.x * down.y - down.x * across.y;
         let along = (right * down.y - below * across.y) * tilt.x;
