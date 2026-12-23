@@ -40,7 +40,9 @@
 // failure. A step that changes nothing stays. A gap between frames is a pause, and starts the
 // windows again, unless a frame was drawing through it: a frame that the GPU or the thread that
 // draws held for `GAP_MS` or more counts as a frame of its length and fills the windows it spans,
-// so a page that draws a few frames a second is judged like any other. A device that draws on the
+// so a page that draws a few frames a second is judged like any other. A frame or a window that
+// waited on the scene's load or on a pipeline build is a pause too: the wait says nothing of the
+// setting. A device that draws on the
 // CPU keeps the whole render scale once a step below it failed: its two-step upscale costs about
 // what the smaller scene saves (D-237). A shadow step happens only where the scene has a light
 // that casts shadows, and only where the step changes what the frame draws: the far cascades
@@ -678,9 +680,9 @@ export class Governor {
 
 	/**
 	 * Forgets the frames before `from`, a time in whole ms: no step before it, and no window over or
-	 * under the budget yet. The frame loop calls it after a pause and while the scene loads, and
-	 * through `startGrace` at the first frame. It never moves the first judgement earlier: a stall
-	 * within the grace or the wait after a step leaves the rest of it.
+	 * under the budget yet. The frame loop calls it after a pause and while the scene loads or builds
+	 * pipelines, and through `startGrace` at the first frame. It never moves the first judgement
+	 * earlier: a stall within the grace or the wait after a step leaves the rest of it.
 	 */
 	restart(from: number): void {
 		const { state } = this;
@@ -1275,6 +1277,10 @@ export interface GovernorScene {
 	hasLevels(): boolean;
 	/** True while the scene loads, as when textures wait to upload: the governor takes no step. */
 	loading(): boolean;
+	/** The pipelines that the thread that draws has started to build, counting up. */
+	pipelinesStarted(): number;
+	/** True while the thread that draws builds a pipeline. */
+	pipelinesBuilding(): boolean;
 }
 
 /**
@@ -1297,12 +1303,16 @@ export class GovernorLoop {
 	/** True once a completion record has come: the engine's first frames leave none. */
 	private completionsSeen = false;
 	/**
-	 * Whether the scene loaded at the last frame, and at the frame before it. A held frame that
-	 * began while the scene loaded, or at the frame that saw the load end and so carried its
-	 * uploads, belongs to the load.
+	 * Whether the scene loaded or built pipelines at the last frame, and at the frame before it. A
+	 * held frame that began then, or at the frame that saw the load end and so carried its uploads,
+	 * belongs to the load.
 	 */
 	private loadingBefore = false;
 	private loadingTwoBefore = false;
+	/** The count of pipelines started that the last frame read, or -1 before the first. */
+	private buildsSeen = -1;
+	/** True when a frame of the window waited on a pipeline build. */
+	private builtInWindow = false;
 	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
@@ -1384,7 +1394,9 @@ export class GovernorLoop {
 		completed.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
-		const loading = this.scene.loading();
+		const built = this.pipelineBuilt();
+		if (built) this.builtInWindow = true;
+		const loading = this.scene.loading() || built;
 		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
 		this.loadingTwoBefore = this.loadingBefore;
 		this.loadingBefore = loading;
@@ -1397,8 +1409,8 @@ export class GovernorLoop {
 			headroom?.restart();
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
-			// length, which the governor judges (D-237). A gap of the load is a pause: the frame
-			// waited on the load, not on the setting.
+			// length, which the governor judges (D-237). A gap of the load or of a pipeline build is
+			// a pause: the frame waited on the load or the build, not on the setting.
 			if (judges) {
 				const gap = now - last;
 				const held = !heldByLoad && this.heldFrame(gap, resumed);
@@ -1418,9 +1430,9 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			// A window while the scene loads is a pause too, so a step on trial still ends at the
-			// trial's bound when no second can be judged.
-			if (loading) {
+			// A window while the scene loads or builds pipelines is a pause too, so a step on trial
+			// still ends at the trial's bound when no second can be judged.
+			if (loading || this.builtInWindow) {
 				if (judges) governor.gap(this.clock(now));
 				headroom?.restart();
 			} else if (shownFrames > 0) {
@@ -1446,8 +1458,24 @@ export class GovernorLoop {
 		}
 		// A new window starts at this frame.
 		times[0] = now;
+		this.builtInWindow = false;
 		presented.clear();
 		completed.clear();
+	}
+
+	/**
+	 * True while the thread that draws builds a pipeline, or when it started one since the last
+	 * frame: the count catches a build that started and ended between two frames. A build is never a
+	 * sign that the setting is too heavy. A frame that waits on one, such as the first frame of the
+	 * lowest tier on WebGL2, which turns the depth prepass off and so needs other pipelines, says
+	 * nothing of the setting, so the loop takes it as it takes a frame of the scene's load.
+	 */
+	private pipelineBuilt(): boolean {
+		const { scene } = this;
+		const started = scene.pipelinesStarted();
+		const seen = this.buildsSeen;
+		this.buildsSeen = started;
+		return (seen >= 0 && started !== seen) || scene.pipelinesBuilding();
 	}
 
 	/**

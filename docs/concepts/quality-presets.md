@@ -467,7 +467,7 @@ While the governor runs, the engine moves the scale between the `minRenderScale`
 - A second of frames is over budget when its frame rate, on average, is under 95% of the target rate. At a target of 60, that is under 57 frames per second. After a second over budget, the scale drops by 0.05. The engine then waits a second, so it judges frames at the new scale.
 - After 5 seconds at the target rate on average, with the GPU done with each frame within about one frame, the scale rises by 0.05. The average covers the whole 5 seconds.
 - The target is the [target frame rate](#the-target-frame-rate): the display's refresh rate, at most 60 frames per second unless the page asks for more. The `?fps=` switch caps it at the rate that it holds.
-- It takes no step in the first 2 seconds of play, or while textures wait to upload. It starts to judge the frames again after a pause.
+- It takes no step in the first 2 seconds of play, or while textures wait to upload or shaders build. It starts to judge the frames again after a pause.
 
 <details>
 <summary>Technical details: how the controller judges frames and trials each step</summary>

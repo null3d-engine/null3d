@@ -919,18 +919,21 @@ describe('the governor in the frame loop', () => {
 
 	/**
 	 * A metrics buffer whose render and completion rings the test writes as frames go, and a scene
-	 * whose shadows and loading the test sets. The frame loop's clock starts at `start` ms.
+	 * whose shadows, loading and pipeline builds the test sets. The frame loop's clock starts at
+	 * `start` ms.
 	 */
 	function loop(refreshHz = 60, maxTargetHz?: number, start = 0) {
 		const metrics = createMetricsBuffer(false, 0);
 		const render = new FrameRecorder(metrics, Role.Render);
 		const done = new FrameRecorder(metrics, Role.Completion);
 		render.setRefreshHz(refreshHz);
-		const scene = { casters: 0, levels: false, loading: false };
+		const scene = { casters: 0, levels: false, loading: false, started: 0, building: false };
 		const reads: GovernorScene = {
 			shadowCasters: () => scene.casters,
 			hasLevels: () => scene.levels,
 			loading: () => scene.loading,
+			pipelinesStarted: () => scene.started,
+			pipelinesBuilding: () => scene.building,
 		};
 		const resolution = new GovernorLoop(new Governor(), metrics, reads, maxTargetHz);
 		resolution.governor.setRange(500, FULL_SCALE);
@@ -1119,6 +1122,36 @@ describe('the governor in the frame loop', () => {
 		expect([governor.steps, governor.farInterval]).toEqual([1, 4]);
 	});
 
+	it('takes no step while a pipeline builds', () => {
+		const { run, scene } = loop();
+		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		scene.building = true;
+		expect(run(2 * BUDGET, BUDGET, 3000)).toBe(FULL_SCALE);
+		scene.building = false;
+		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+	});
+
+	it('starts the stretch of headroom again at a pipeline build', () => {
+		// Frames whose draws wait on a build can be light, as on WebGL2 where they skip the draws
+		// whose programs still compile, so they show no headroom of the setting.
+		const told: number[] = [];
+		const { run, resolution, scene } = loop();
+		resolution.governor.setOn(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		run(BUDGET, BUDGET / 2, 3000);
+		// A build that starts and ends between two frames shows only in the count.
+		scene.started += 1;
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		scene.building = true;
+		run(BUDGET, BUDGET / 2, 2000);
+		scene.building = false;
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 1500);
+		expect(told).toEqual([1]);
+	});
+
 	it('ends the trial of a step at its bound while the scene loads', () => {
 		// The memory test's page loads textures in every round: a step taken just before a load
 		// stayed on trial for minutes, since every window of the load started the windows again.
@@ -1251,6 +1284,16 @@ describe('the governor in the frame loop', () => {
 			run(BUDGET, BUDGET / 2, 100);
 			scene.loading = false;
 			expect(run(900, 900, 900)).toBe(FULL_SCALE);
+		});
+
+		it('takes no step from a frame that waited on a pipeline build', () => {
+			// The governor walk on WebGL2: the lowest tier turns the depth prepass off, so its first
+			// frame built four pipelines that no build ahead had made, and was held while they did.
+			const { run, scene } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			scene.started += 4;
+			expect(run(HELD, HELD, 3 * HELD)).toBe(FULL_SCALE);
+			expect(run(HELD, HELD, HELD)).toBe(FULL_SCALE - SCALE_STEP);
 		});
 
 		it('starts its windows again after a pause as long, when no frame was drawing', () => {
