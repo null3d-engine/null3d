@@ -398,7 +398,7 @@ quality.set({ bounceRays: 8 });
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
-- A scene with a [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
+- A scene with a plain [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply. Beside a grid with a live bounce, the light draws. It takes the place of the grid's own bounce first, and of the grid's sky light only past that.
 - The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs
