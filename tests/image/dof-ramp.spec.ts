@@ -1,0 +1,144 @@
+// Depth of field's blur grows with the distance from the focus and never starts at once. An even
+// ground crosses the focus, so a blur that switched on at a size, or that darkened what it blurs a
+// little, would draw a line straight across the image. The first test reads the light of each row
+// of a plain ground, which a blur must leave alone. The second reads how much of a striped ground's
+// detail each row keeps, which must start to fall softly. The third reads the light of small bright
+// lamps, which a blur spreads and neither adds to nor takes away.
+import { expect, type Page, test } from '@playwright/test';
+
+const SKETCH = '/tests/pages/sketches/dof-ramp-sketch.ts';
+/** The `gpu` switch of each GPU path, and the name that the engine gives the path. */
+const TIERS = { webgpu: 'webgpu', compat: 'webgpu-compat', webgl2: 'webgl2' } as const;
+
+/** The most that a row's light may move, as a share of its light without the blur. */
+const LIGHT = 0.02;
+/**
+ * The most light that one pixel may gain, and the most that it may lose beside a near object, where
+ * the blur draws a thin dark edge.
+ */
+const PIXEL_GAIN = 0.06;
+const PIXEL_LOSS = 0.3;
+/** The rows where the near blur starts, and the most of its detail that the ground loses over them. */
+const SOFT_ROWS = 8;
+const SOFT_LOSS = 0.11;
+
+/**
+ * The most of the lamps' light that the blur may add or lose, and how far that share may move as the
+ * camera slides. In compatibility mode depth of field also swaps MSAA for FXAA, which thins a lamp
+ * of a few pixels by a share that depends on its place.
+ */
+const LAMPS = {
+	webgpu: { light: 0.05, shimmer: 0.02 },
+	compat: { light: 0.15, shimmer: 0.08 },
+	webgl2: { light: 0.05, shimmer: 0.02 },
+} as const;
+
+interface Frame {
+	width: number;
+	height: number;
+	/** The linear light of each pixel's green channel, row by row. */
+	light: number[];
+}
+
+/** Draws the sketch with `switches` on `gpu`, and reads the light of its held frame. */
+async function draw(page: Page, gpu: keyof typeof TIERS, switches: string): Promise<Frame> {
+	const sketch = encodeURIComponent(`${SKETCH}?${switches}`).replaceAll('%2F', '/');
+	await page.goto(`image.html?gpu=${gpu}&hold=0&preset=high&size=480x270&sketch=${sketch}`);
+	await page.waitForFunction('globalThis.__null3dHold !== undefined', undefined, {
+		timeout: 120_000,
+	});
+	const frame = await page.evaluate(() => {
+		const hold = (globalThis as Record<string, unknown>).__null3dHold as {
+			ok: boolean;
+			error?: string;
+			tier: string;
+			width: number;
+			height: number;
+			pixels: Uint8Array;
+		};
+		const greens = [];
+		for (let at = 1; hold.ok && at < hold.pixels.length; at += 4) greens.push(hold.pixels[at]);
+		return {
+			ok: hold.ok,
+			error: hold.error,
+			tier: hold.tier,
+			width: hold.width,
+			height: hold.height,
+			greens,
+		};
+	});
+	expect(frame.ok, frame.error).toBe(true);
+	expect(frame.tier).toBe(TIERS[gpu]);
+	const linear = (byte: number) => {
+		const c = byte / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	};
+	return { ...frame, light: (frame.greens as number[]).map(linear) };
+}
+
+/** The mean light of each row, and its spread over the mean, which is the row's detail. */
+function rowsOf({ width, height, light }: Frame): { mean: number; detail: number }[] {
+	return Array.from({ length: height }, (_, y) => {
+		const row = light.slice(y * width, (y + 1) * width);
+		const mean = row.reduce((sum, value) => sum + value, 0) / width;
+		const spread = Math.sqrt(row.reduce((sum, value) => sum + (value - mean) ** 2, 0) / width);
+		return { mean, detail: spread / mean };
+	});
+}
+
+for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
+	test(`the blur draws no line across an even ground on ${gpu}`, async ({ page }) => {
+		test.setTimeout(400_000);
+		const plain = rowsOf(await draw(page, gpu, 'even'));
+		const image = await draw(page, gpu, 'dof');
+		const blurred = rowsOf(image);
+		const moved = blurred.map((row, y) => row.mean / (plain[y]?.mean as number) - 1);
+		const worst = moved.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
+		console.log(
+			`dof-ramp: ${gpu}: a row's light moves by ${(100 * worst).toFixed(1)}% at most, in row ${moved.indexOf(worst)}`,
+		);
+		expect(Math.abs(worst)).toBeLessThan(LIGHT);
+		// The posts have the ground's light, so no pixel may stand out either.
+		const light = plain[0]?.mean as number;
+		const gain = image.light.reduce((most, value) => Math.max(most, value / light - 1), 0);
+		const loss = image.light.reduce((most, value) => Math.max(most, 1 - value / light), 0);
+		console.log(
+			`dof-ramp: ${gpu}: a pixel gains ${(100 * gain).toFixed(1)}% of light at most and loses ${(100 * loss).toFixed(1)}%`,
+		);
+		expect(gain).toBeLessThan(PIXEL_GAIN);
+		expect(loss).toBeLessThan(PIXEL_LOSS);
+	});
+
+	test(`a striped ground starts to blur softly on ${gpu}`, async ({ page }) => {
+		test.setTimeout(400_000);
+		const plain = rowsOf(await draw(page, gpu, 'stripes'));
+		const blurred = rowsOf(await draw(page, gpu, 'stripes&dof'));
+		const kept = blurred.map((row, y) => row.detail / (plain[y]?.detail as number));
+		// The rows around the focus keep all of their detail that the path's edge smoothing leaves.
+		const sharp = kept.slice(50, 80).reduce((sum, value) => sum + value, 0) / 30;
+		const start = kept.findIndex((value, y) => y > 80 && value < 0.985 * sharp);
+		const lost = (kept[start] as number) - (kept[start + SOFT_ROWS] as number);
+		console.log(
+			`dof-ramp: ${gpu}: the first ${SOFT_ROWS} blurred rows, from row ${start}, lose ${lost.toFixed(3)} of their detail`,
+		);
+		expect(lost).toBeLessThan(SOFT_LOSS);
+		// The nearest rows blur, so the test compares a blur with a sharp ground.
+		expect(kept.at(-1)).toBeLessThan(0.5);
+	});
+
+	test(`the blur keeps the light of small lamps on ${gpu}`, async ({ page }) => {
+		test.setTimeout(800_000);
+		const sum = (frame: Frame) => frame.light.reduce((total, value) => total + value, 0);
+		const shares: number[] = [];
+		// The camera slides by a part of a pixel at a time, so a lamp that shimmers shows.
+		for (const slide of ['0', '0.0017', '0.0034', '0.0051']) {
+			const plain = sum(await draw(page, gpu, `lamps&slide=${slide}`));
+			shares.push(sum(await draw(page, gpu, `lamps&dof&slide=${slide}`)) / plain);
+		}
+		console.log(
+			`dof-ramp: ${gpu}: the lamps keep ${shares.map((share) => share.toFixed(2)).join(', ')} of their light`,
+		);
+		for (const share of shares) expect(Math.abs(share - 1)).toBeLessThan(LAMPS[gpu].light);
+		expect(Math.max(...shares) - Math.min(...shares)).toBeLessThan(LAMPS[gpu].shimmer);
+	});
+}

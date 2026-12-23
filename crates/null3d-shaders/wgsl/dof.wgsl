@@ -12,7 +12,8 @@
 // - `gather` gathers a spiral of taps over a disk or polygon around each texel. A tap adds to the
 //   far field only
 //   where both its own blur and the texel's reach it, and to the near field where its own blur
-//   reaches the texel. The near field's share is how much of the texel it covers.
+//   reaches the texel. The near field's share is how much of the texel it covers, and it grows in as
+//   the blur does. The average divides by the setup's dimming, so an even surface keeps its light.
 // - `tent` smooths the gather with a tent as wide as the spacing of its taps, so small highlights
 //   fill their disks.
 // - `composite` mixes the blur into each pixel of the scene's color: by the pixel's own blur size,
@@ -31,6 +32,9 @@
 const MAX_TAPS: u32 = 72u;
 /// The width of the soft edge where a tap's blur ends, in texels of the half-size targets.
 const MARGIN: f32 = 2.0;
+/// The least weight of a tap's color in the gather's average, close to that of the smallest blur
+/// that shows.
+const LEAST_SHARE: f32 = 0.25;
 const PI: f32 = 3.141592653589793;
 
 /// A step's settings, which the frame builder writes for each step.
@@ -113,6 +117,12 @@ fn tap(uv: vec2f) -> vec4f {
     return textureSampleLevel(source, source_sampler, clamp(uv, settings.bounds.xy, settings.bounds.zw), 0.0);
 }
 
+/// How much of its color a texel of a blur `size` puts into the blur: none in focus and all of it
+/// from a blur of two texels, so sharp detail does not bleed into the blur around it.
+fn blur_share(size: f32) -> f32 {
+    return smoothstep(0.0, 2.0, abs(size));
+}
+
 fn brightest(c: vec3f) -> f32 {
     return max(c.r, max(c.g, c.b));
 }
@@ -139,7 +149,7 @@ fn setup(@builtin(position) position: vec4f) -> @location(0) vec4f {
     // or else the sharpest pixel's, so a texel on a sharp object's edge stays sharp and never
     // spreads the object's color into the blurred background behind it.
     let size = smallest;
-    let color = sum / max(weights, 1e-4) * smoothstep(0.0, 2.0, abs(size));
+    let color = sum / max(weights, 1e-4) * blur_share(size);
     return vec4f(color, size);
 }
 
@@ -162,6 +172,7 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let turn = mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle));
     var far_sum = vec4f(0.0);
     var near_sum = vec4f(0.0);
+    var near_taps = 0.0;
     for (var i = 0u; i < taps; i++) {
         let pair = settings.kernel[i / 2u];
         let offset = turn * select(pair.xy, pair.zw, (i & 1u) == 1u) * radius;
@@ -173,14 +184,21 @@ fn gather(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let far_weight = saturate((far_size - reach + MARGIN) / MARGIN)
             * select(1.0, smoothstep(0.0, 2.0, taken.a), sharp);
         // The near field takes a tap wherever the tap's own blur reaches the texel, so a blurred
-        // object in front spreads over whatever lies behind it.
-        let near_weight = saturate((-taken.a - reach + MARGIN) / MARGIN) * step(1.0, -taken.a);
-        far_sum += vec4f(taken.rgb, 1.0) * far_weight;
-        near_sum += vec4f(taken.rgb, 1.0) * near_weight;
+        // object in front spreads over whatever lies behind it. It grows in with the blur's
+        // size, so no line shows where an even surface nears the camera.
+        let near_weight = saturate((-taken.a - reach + MARGIN) / MARGIN) * smoothstep(0.5, 2.0, -taken.a);
+        // The setup dimmed each color by its share, so the share is its weight in the average. Where a
+        // near and a far texel meet, their blur sizes cancel but their colors do not, so the weight
+        // keeps a floor.
+        let share = max(blur_share(taken.a), LEAST_SHARE);
+        far_sum += vec4f(taken.rgb, share) * far_weight;
+        near_sum += vec4f(taken.rgb, share) * near_weight;
+        near_taps += near_weight;
     }
-    let far_color = far_sum.rgb / max(far_sum.a, 1e-4);
     let near_color = near_sum.rgb / max(near_sum.a, 1e-4);
-    let coverage = saturate(near_sum.a * PI / f32(max(taps, 1u)));
+    // Beside a near object there may be no far field to blend with, and the near one stands alone.
+    let far_color = select(near_color, far_sum.rgb / max(far_sum.a, 1e-4), far_sum.a > 1e-4);
+    let coverage = saturate(near_taps * PI / f32(max(taps, 1u)));
     return vec4f(mix(far_color, near_color, coverage), coverage);
 }
 
