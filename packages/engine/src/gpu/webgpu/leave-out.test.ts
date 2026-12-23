@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { everyWgslShader } from '../../../../../tests/lib/shader-builds.ts';
+import { wgslModuleTexts } from '../../../../../tests/lib/shader-builds.ts';
 import { LEFT_OUT_PARTS } from '../../shared/left-out';
 import { leaveOut } from './leave-out';
 
@@ -26,7 +26,7 @@ describe('leaving lighting out of a shader', () => {
 		expect(leaveOut(source, LEFT_OUT_PARTS)).toBe(source);
 	});
 
-	it('returns a value of the declared type from each function of every engine shader', async () => {
+	it('returns a value of the declared type from each function of every engine shader', () => {
 		const returns: Record<string, string> = {
 			area_light: 'Reflected',
 			probe_surrounding: 'Surrounding',
@@ -39,29 +39,15 @@ describe('leaving lighting out of a shader', () => {
 		const heads = new RegExp(`fn (${NAMES.join('|')})(_\\d*)?\\([^{]*?\\) -> ([^{]+?) \\{`, 'g');
 		const seen = new Set<string>();
 		const wrong = new Set<string>();
-		for (const source of wgslSources(await everyWgslShader())) {
-			for (const [head, name = '', number, type] of source.matchAll(heads)) {
+		for (const source of wgslModuleTexts()) {
+			for (const { 0: head, 1: name = '', 2: number, 3: type, index } of source.matchAll(heads)) {
 				seen.add(name);
 				if (number !== undefined || type !== returns[name]) wrong.add(head);
-				if (name === 'screen_read' && !source.includes('const NO_SCREEN_VALUES')) wrong.add(head);
+				const body = source.slice(index, source.indexOf('\n}', index));
+				if (name === 'screen_read' && !body.includes('NO_SCREEN_VALUES')) wrong.add(head);
 			}
 		}
 		expect([...wrong]).toEqual([]);
 		expect([...seen].sort()).toEqual([...NAMES].sort());
 	});
 });
-
-/** Each distinct WGSL text in `value`, at any depth. */
-function wgslSources(value: unknown): Set<string> {
-	const found = new Set<string>();
-	const visited = new Set<object>();
-	const visit = (at: unknown): void => {
-		if (typeof at !== 'object' || at === null || visited.has(at)) return;
-		visited.add(at);
-		const { source } = at as { source?: unknown };
-		if (typeof source === 'string') found.add(source);
-		for (const inner of at instanceof Map ? at.values() : Object.values(at)) visit(inner);
-	};
-	visit(value);
-	return found;
-}
