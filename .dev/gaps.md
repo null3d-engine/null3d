@@ -22,6 +22,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Add-on effects after the tone curve, or in a scene or reflection pass; effect reads of normals, motion vectors, history and the shadow atlas. docs/api/feature-effects.md, docs/api/features.md. Other frame points throw E1223.
 - Transparent instance draws for add-ons. docs/api/feature-instances.md.
 - The first picture after a canvas resize differs a little from the ones after it on WebGPU and WebGL2 (by under one level of 255 on average), with motion blur on or off. No docs page. The cause is not known, and the next pictures are right.
+- Motion blur takes one unit as one meter when it looks for jumps. In a scene built in centimeters, a weapon at the camera's eye can streak for a frame, and a quick start of the camera can draw a sharp frame. docs/api/post.md. Build the scene in meters.
 - `'normals'` scene resource: no pass makes it. docs/api/features.md, docs/concepts/render-graph.md (table row removed).
 - Registered feature outputs are bound to no texture; nothing reads a lighting slot's provider. docs/api/features.md. A compute pass publishes its texture and a material reads it with `textures.fromPass`.
 - Feature callbacks: `ready` is not asked by the draw, compute and sky-layer adapters; nothing calls `resize` and `reset`. docs/api/features.md. The add-on keeps its own size and reset state.

@@ -67,7 +67,7 @@ The color behind a moving object is not in the picture. Its soft edge fills in w
 
 The GPU cost comes from the `blur` plan of the device tests and `?effect=blur` of `tests/pages/effect-cost.ts`.
 
-The figures below are provisional. They come from a production build of that page on the maintainer's Mac, in Chrome 156, on WebGPU at 1920x1080 with the camera turning. Other work shared the GPU, so the times of single rounds jumped widely. Each figure is the time with the blur on less the time with it off, over 20 rounds of each in turns.
+The figures below are provisional. They come from a production build of that page on a Mac with an Apple GPU, in Chrome 156, on WebGPU at 1920x1080 with the camera turning. Other work shared the GPU, so the times of single rounds jumped widely. Each figure is the time with the blur on less the time with it off, over 20 rounds of each in turns.
 
 | Preset | From the fastest rounds | From the middle rounds |
 | --- | --- | --- |

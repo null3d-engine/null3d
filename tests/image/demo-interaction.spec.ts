@@ -639,6 +639,22 @@ test('the motion blur demo starts with the blur off, on its button too, for less
 	expect(errors).toEqual([]);
 });
 
+test('the motion blur demo shows the shutter in use when the motion setting changes, until a pick', async ({
+	page,
+}) => {
+	const errors = await open(page, 'motion-blur');
+	const picked = page.locator('.choice button[aria-pressed="true"]');
+	await expect(picked).toHaveText(['1/60 s']);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(picked).toHaveText(['Off']);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await expect(picked).toHaveText(['1/60 s']);
+	await page.locator('.choice button', { hasText: '1/30 s' }).click();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(picked).toHaveText(['1/30 s']);
+	expect(errors).toEqual([]);
+});
+
 test('a page part that does not load fails the demo start, says why, and takes the controls away', async ({
 	page,
 }) => {

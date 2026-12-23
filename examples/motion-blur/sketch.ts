@@ -1,8 +1,7 @@
-// Motion blur: a chair swing turns at a fair at dusk. Its rim bulbs draw arcs of light, the riders'
-// seats streak past, and the ticket booth and the posts in front stay sharp, because each surface
-// blurs along its own movement. The shutter is a time and no share of the frame, so a streak keeps
-// its length at every frame rate. The choice sets how long the shutter stays open. The blur stays
-// off for a visitor who asks for less motion, until they choose a shutter.
+// Motion blur: a chair swing turns at a fair at dusk. Its bulbs draw arcs of light, the seats streak
+// past, and the booth and the posts in front stay sharp: each surface blurs along its own movement.
+// The choice sets the shutter's time, so a streak keeps its length at every frame rate. The blur
+// stays off for a visitor who asks for less motion, until they choose a shutter.
 import { defineSketch, type MeshOptions, type Vec3 } from '@null3d/engine';
 import { interact } from '../lib/interact';
 
