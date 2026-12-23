@@ -188,7 +188,21 @@ impl MeshBvh {
     /// [`CoreError::OutOfRange`] when the mesh has more than [`child::MAX_PRIMITIVES`] triangles,
     /// and [`CoreError::OutOfMemory`] when memory cannot grow for the build.
     pub fn build(mesh: &impl Triangles) -> Result<MeshBvh, CoreError> {
-        let n = mesh.count();
+        Self::build_over(mesh.count(), &|tri| Aabb::of_triangle(&mesh.triangle(tri)))
+    }
+
+    /// Builds the tree over triangles whose boxes `boxes` holds, in their order: the tree that
+    /// [`MeshBvh::build`] gives the mesh with those boxes, to the bit. A job worker builds from
+    /// such a copy where the mesh itself may change under it.
+    ///
+    /// # Errors
+    /// As [`MeshBvh::build`].
+    pub fn build_from_boxes(boxes: &[Aabb]) -> Result<MeshBvh, CoreError> {
+        Self::build_over(boxes.len() as u32, &|tri| boxes[tri as usize])
+    }
+
+    /// The build of both: one copy of the code serves every kind of mesh.
+    fn build_over(n: u32, box_of: &dyn Fn(u32) -> Aabb) -> Result<MeshBvh, CoreError> {
         if n > child::MAX_PRIMITIVES {
             return Err(CoreError::OutOfRange {
                 value: n,
@@ -202,7 +216,7 @@ impl MeshBvh {
         order.extend(0..n);
         let mut nodes = Vec::new();
         build_sah(
-            |tri| Aabb::of_triangle(&mesh.triangle(tri)),
+            box_of,
             &mut order,
             0..n,
             LEAF_TRIANGLES,

@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box or, on a job worker, when a ray comes near it. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -125,6 +125,20 @@ An item takes over 130 bytes in the scene's trees. Most items of an outdoor scen
 Rejected: a tree for each layer. An item on several layers would stand in several trees, and a query on all layers would walk them all.
 
 Each build works in room of its own, about 36 bytes per triangle. Builds that find no room beside the others run again one by one. An error then names the bytes that the one build asked for, with the memory's declared maximum. The trees built before it, and those that models stored, stay, so a later query needs no more memory than the first. Loaded models bring stored trees for large meshes, as D-27 says.
+
+### A ray builds the trees ahead of it
+
+A large mesh's tree takes longer than a frame to build. On the island route, the camera's clearance ray first meets large meshes at frames 2,465 and 2,675, and their trees took 26.9 ms (1.6 MB of tree) and 14.4 ms (1.0 MB) to build in those frames. Main stalls the same way: at 320 MB its rays there took 28.9 and 13.3 ms.
+
+So after each single ray, a job worker builds the trees of the meshes near the ray's origin, between frames (`SceneQueries::look_ahead`). It takes the meshes of the items on the ray's layers whose boxes come within four ray lengths of the origin, at least 2 m and at most 16 m, and that have no tree yet. One look ahead builds at most 8 meshes and 262,144 triangles. A ray that moves with the camera then finds the trees of the meshes that it comes to built.
+
+The renderer may change or free a mesh's pages while the worker runs, so the worker builds from a copy of the triangles' boxes, about 24 bytes per triangle. A build from the boxes gives the tree that a query builds, to the bit, because both builds share one function. The next sync takes the trees without a lock, as it takes the static tree's job. Each mesh counts the times that it lost its tree, and the sync takes no tree built from an older copy.
+
+A query that meets a mesh first still builds its tree in the frame, so every answer stays exact. A copy that memory refuses starts nothing. A test checks that the worker's tree equals a query's tree and that the next ray near the mesh builds none. Another changes the mesh while the worker builds, and checks that the sync does not take the tree.
+
+Rejected: building one large tree on all the job workers in the frame. The parallel build splits its upper levels on one thread, so a tree of 80,000 triangles would still take about half as long, past a frame.
+
+How the data was produced: a timing probe in the core's query entry point, on the island route at 320 MB in Chrome on the M3 Max, and the same route on main at bbc067294.
 
 ### The static tree holds its own nodes
 

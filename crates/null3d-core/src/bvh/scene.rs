@@ -443,12 +443,15 @@ impl SceneBvh {
             self.coarse = false;
             return;
         };
-        let refining = Arc::new(Refining {
+        let Ok(refining) = Arc::try_new(Refining {
             listing: self.listing,
             jobs: jobs as *const JobSystem as usize,
             job: UnsafeCell::new(Some(job)),
             done: AtomicBool::new(false),
-        });
+        }) else {
+            // Memory refused the handoff: a later sync tries again.
+            return;
+        };
         let task = BackgroundTask {
             run: run_refining,
             arg: Arc::into_raw(Arc::clone(&refining)) as usize as u64,

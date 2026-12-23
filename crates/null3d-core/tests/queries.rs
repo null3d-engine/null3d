@@ -605,6 +605,104 @@ fn large_static_batch(batches: &mut BatchTable, rng: &mut Rng) -> Handle {
     id
 }
 
+/// A scene of one sphere 10 m from the origin, its frame's transforms updated, for the look-ahead
+/// tests.
+fn one_sphere(jobs: &JobSystem) -> SceneStorage {
+    let mut scene = SceneStorage::with_capacity(4);
+    let sphere = scene.reserve().unwrap();
+    scene.set_position(sphere, [10.0, 0.0, 0.0]).unwrap();
+    scene
+        .apply_commands(
+            &[Command::create(sphere, Handle::NONE, 1, flags::VISIBLE)],
+            1,
+        )
+        .unwrap();
+    scene.update_transforms(jobs);
+    scene
+}
+
+/// Syncs until the sync takes the trees that a look ahead started.
+#[allow(clippy::disallowed_methods)]
+fn settle_ahead(queries: &mut SceneQueries, view: &QueryScene<'_, Meshes>, jobs: &JobSystem) {
+    let start = std::time::Instant::now();
+    while queries.looking_ahead() {
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "the job worker's trees never came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        queries.sync(view, jobs, u32::MAX).unwrap();
+    }
+}
+
+/// A ray looks ahead: a job worker builds the tree of a mesh near its origin, the tree that a
+/// query would build, and the next ray that meets the mesh builds no tree in its frame.
+#[test]
+fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    // A short ray away from the sphere, whose look ahead reaches it.
+    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
+    let missed = queries
+        .ask(&view, jobs, |q| q.raycast(&view, &away, u32::MAX))
+        .unwrap();
+    assert!(missed.is_none());
+    assert!(queries.mesh_bvh(1).is_none(), "no ray met the sphere");
+    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    assert!(queries.looking_ahead());
+    settle_ahead(&mut queries, &view, jobs);
+    let want = MeshBvh::build(&meshes.mesh(1).unwrap()).unwrap();
+    assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), want.to_bytes());
+    let toward = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]);
+    let mut runs = 0;
+    let hit = queries
+        .ask(&view, jobs, |q| {
+            runs += 1;
+            q.raycast(&view, &toward, u32::MAX)
+        })
+        .unwrap();
+    assert!(hit.is_some());
+    assert_eq!(runs, 1, "the ray found the tree built");
+}
+
+/// A mesh that loses its tree while a look ahead builds it does not get the tree of the old
+/// triangles: the next query that meets it builds one from the new triangles.
+#[test]
+fn a_look_ahead_tree_of_a_mesh_that_changed_is_not_taken() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    let scene = one_sphere(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let mut queries = SceneQueries::new();
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    let gate = Gate::hold(jobs);
+    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
+    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    assert!(queries.looking_ahead());
+    queries.mesh_changed(1);
+    gate.open();
+    settle_ahead(&mut queries, &view, jobs);
+    assert!(queries.mesh_bvh(1).is_none());
+}
+
 /// Syncs until the sync takes the job worker's tree.
 #[allow(clippy::disallowed_methods)]
 fn settle(queries: &mut SceneQueries, view: &QueryScene<'_, Meshes>, jobs: &JobSystem) {
