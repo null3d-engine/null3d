@@ -1052,6 +1052,10 @@ export default defineSketch((ctx) => {
 
 The quadtree splits a block by the screen error of its cells. The camera's position, field of view and the preset's `lodThreshold` set that error, so a still camera costs no work. The quadtree walk and the block build run in the add-on's WebAssembly module on the engine's job workers. The thread that runs the sketch only starts them. Every pixel lights from normals that the add-on bakes over the ground, so the far hills keep their relief. Set `bakedNormals: false` to light from the mesh's own normals. Read `heightAt` and `normalAt` to place objects, and call `terrain.destroy()` to free the ground. The layers blend by a splat map that the add-on fills from the height and the slope by default. Each layer's own height pushes it through its neighbours at a boundary, and `contrast` sets how strongly. Give `splat` to paint the weights yourself. Each block also morphs toward its parent block's surface before it hands over, so the ground does not pop as the camera moves; `morph: false` switches each block at once. Docs: `api/terrain`.
 
+A color map alone looks flat up close. For ground that the camera walks on, use `maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 })` in place of the four `map` fields. Add `steepFaces: true` for cliffs, `farTile` on rock, `variation: true`, and `wetness: { height: waterLevel }` beside water. `variation`, `wetness` and `farTile` need `maps`. For maps of your own, load the images with `assets.loadImageBitmap(url)`, and with `{ colorSpace: 'linear' }` for every map but the color.
+
+Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh with `castShadows: true`.
+
 ## 23. Outdoor land with an edge the camera never sees
 
 Past the edge of the land, the camera sees the plain background below the horizon. Set the fog's `background` share to 1 to give the sky and the background the fog of a surface at the camera's far plane. The fog then blends that edge. At `background: 0` (the default) the background takes no fog, so hide the edge with geometry, and keep the camera inside it:

@@ -32,6 +32,24 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.
 - The canvas is 8-bit sRGB, with no Display P3 or HDR display output. docs/concepts/color-management.md. No workaround.
 - Layered clouds: no light shafts through their gaps, no shadow on the ground or on objects, and no shade that a tower casts on a layer beside it. The history finds each pixel's last value by direction alone, so a camera that flies through a layer smears it for a few frames. The march runs at the full render size, and the sky's environment map draws each layer as a plane. A still camera whose clouds drift costs about the turning figure, because the kept pixels pay the layered shader's cost. docs/api/environment.md. No workaround.
+- Layered clouds: thin streaks along the horizon at the edges of far clouds. Each ray divides its own path into steps, so one row of pixels finds a thin cloud and the next row misses it. The Sea of Cloud demo shows it. At 960 x 540, with the clouds stopped, 575 pixels stand out from their neighbors along the rows and 376 along the columns on WebGPU, and 1,240 and 436 on WebGL2. No workaround. Distances that every ray shares remove the streaks but draw rings ([D-468](decisions/D-468-layered-clouds.md)).
+- Layered clouds: the small error of the settled march runs along the horizon. The layered case of `tests/image/cloud-grain.spec.ts` fails for it, with 0.38 on WebGPU and 0.40 on WebGL2 against a limit of 0.15. Its other settled checks pass, and the difference from the reference march is 1.6 levels. The spec runs only with `NULL3D_CLOUD_COST=1`, so no CI run shows the failure. Its case of a drifting sea fails on WebGPU too, with 2.04 levels against a limit of 2, for the cirrus near the horizon. Both faults are older than the fix that blends the clouds once ([D-506](decisions/D-506-cloud-light-over-the-sky.md)): without it the sideways error is 0.37 and 0.40, and the sea reads 2.98 on WebGPU and 2.93 on WebGL2.
+- Terrain takes up to four layers, and no object's foot blends into the ground. docs/api/terrain.md. No workaround.
+- Decals cannot change one property alone, such as roughness. docs/api/scene.md. No workaround.
+- Light probe grid: one grid for each scene. `bakeProbes` counts no sun and no lamps, so bounce light does not follow the sun. docs/api/environment.md. A grid baked in another tool can hold the sun of one hour.
+- Fog: one color and one height layer. Volumetric fog has no local volumes and no light from the probe grid. docs/api/environment.md. The physical sky's aerial perspective colors far land by direction.
+- Directional lights take no light picture, and lamps take no IES profile. docs/api/lights.md. Draw the profile into a spot light's `map`.
+- A shadow starts a little away from the foot of its caster. The gap grows with the shadow map's texel, and no bias setting removes it. docs/concepts/shadows.md. A shorter `distance` or a larger `mapSize` narrows it.
+- Soft sun shadows pass a surface point's position through a struct, whose numbers some Adreno drivers on WebGL2 keep at half precision ([Driver bugs](driver-bugs.md)). An edge far from the camera could then show steps. Not seen on a device. docs/concepts/shadows.md. No workaround.
+- Spot and point lights: no shadow edges that soften with distance. docs/concepts/shadows.md. No workaround.
+- No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
+- Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
+- Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
+- No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
+- No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
+- No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
+- Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.
 - glTF points and lines: the loader leaves them out, and development builds warn. docs/guides/assets-pipeline.md. Read a PLY point cloud's positions and colors in code and pass them to `scene.createPoints`.
 
 ## Gaps in the skills
@@ -43,7 +61,6 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - MSDF text add-on (troika-three-text, drei `<Text>` and `<Text3D>`); null3d-develop/SKILL.md add-on table, null3d-port-threejs/references/api-mapping.md, architecture-and-loop.md, react-three-fiber.md; HTML labels (ui.trackLabel), a text texture, or a text mesh baked into glTF
 - Shared poses between identical skinned characters; null3d-develop/references/performance.md; longer pose interval for far characters
 - Post effects of @react-three/postprocessing beyond tone mapping, autoExposure, bloom, ao, dof, outline, lut, vignette; react-three-fiber.md; points to references/post-processing.md
-- TAA of a moving view; null3d-port-threejs/references/post-processing.md; keep MSAA
 - Blurred, distance-faded contact shadows of drei `<ContactShadows />`; react-three-fiber.md; `materials.shadowCatcher`
 - Surface functions cannot read the scene's lights; null3d-port-threejs/references/materials.md; pass the light's direction as a uniform
 - The presets do not apply the light caps maxLights and maxLightsPerCluster; null3d-develop/references/performance.md; none
