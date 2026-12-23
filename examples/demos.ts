@@ -929,11 +929,11 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./terrain/sketch.ts', import.meta.url),
 		code: 'terrain/',
 		title: 'Terrain',
-		scene: 'Golden valley',
+		scene: 'Mountain lake',
 		summary:
-			'A 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks, each with a skirt that hides the seam and normals baked over the whole ground, so the far hills keep their relief. Grass, soil, rock and snow blend by a splat map filled from the height and the slope, each layer pushing through its neighbours where two meet, and boulders made in code stand on the ground.',
-		hold: 3,
-		timeoutSeconds: 60,
+			'A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark and shines where the water has soaked it.',
+		hold: 1,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'splats',
