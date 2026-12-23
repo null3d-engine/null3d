@@ -4572,14 +4572,14 @@ describe('SketchRunner and quality presets', () => {
 			expect(context.quality.settings.maxPixelRatio).toBe(1.5);
 			const last = updates.at(-1);
 			expect(last?.preset).toBe('low');
-			// A preset that misses is measured twice, so one hitch does not decide.
-			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium', 'low']);
+			// A preset that misses as clearly as this one gets no second round.
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
 			expect(last?.check?.rounds[0]?.completedFps).toBe(25);
-			expect(last?.check?.rounds[2]?.completedFps).toBeGreaterThan(50);
+			expect(last?.check?.rounds[1]?.completedFps).toBeGreaterThan(50);
 			// The lowering tells the page of the rounds so far, so a page that closes keeps them.
 			const lowering = updates.filter((update) => update.check && !update.checked);
 			expect(lowering.map((update) => update.preset)).toEqual(['low']);
-			expect(lowering[0]?.check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium']);
+			expect(lowering[0]?.check?.rounds.map((round) => round.preset)).toEqual(['medium']);
 		},
 		scaledBudget(10_000),
 	);
@@ -4631,7 +4631,8 @@ describe('SketchRunner and quality presets', () => {
 			});
 			stopDrawing();
 			const check = updates.at(-1)?.check;
-			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'medium', 'low']);
+			// Both miss clearly, so neither gets a second round.
+			expect(check?.rounds.map((round) => round.preset)).toEqual(['medium', 'low']);
 			expect(context.quality.preset).toBe('medium');
 			expect(check?.endedAt).toBe('medium');
 			expect(context.quality.governor.lowest).toBe(false);
@@ -4684,12 +4685,8 @@ describe('SketchRunner and quality presets', () => {
 			expect(context.quality.preset).toBe('medium');
 			const last = updates.at(-1);
 			expect(last?.checked).toBe(true);
-			expect(last?.check?.rounds.map((round) => round.preset)).toEqual([
-				'low',
-				'medium',
-				'high',
-				'high',
-			]);
+			// High misses clearly, so it gets no second round.
+			expect(last?.check?.rounds.map((round) => round.preset)).toEqual(['low', 'medium', 'high']);
 			expect(last?.check?.endedAt).toBe('medium');
 			expect(new Set(reports.map(([, , preset]) => preset))).toEqual(
 				new Set(['low', 'medium', 'high']),
@@ -4798,7 +4795,6 @@ describe('SketchRunner and quality presets', () => {
 			stopDrawing();
 			expect(context.quality.preset).toBe('medium');
 			expect(updates.at(-1)?.check?.rounds.map((round) => round.preset)).toEqual([
-				'high',
 				'high',
 				'medium',
 			]);

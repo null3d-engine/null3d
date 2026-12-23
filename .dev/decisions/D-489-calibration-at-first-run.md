@@ -19,8 +19,11 @@ The owner's rules:
 
 The design:
 
-5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra, so a desktop that holds High stays there, and Ultra runs only where the page names it. A preset that misses is measured once more while time is left. The second miss ends it, and the last preset that held comes back. A miss at the device's own preset goes down a step at a time, until a preset holds or to Low, under D-472's rule of a 10% gain. Each step is judged against the last preset that the steps kept. A step that gains less leads on to the next lighter preset, which must gain 10% on the kept one. A lighter preset that holds without that gain, and a Low that misses without it, give the kept preset back. So a device that gains nothing from lighter presets keeps its picture, as D-472 asks, and one whose gain comes from a later step still finds it: on this Mac at 2,880 by 1,800 pixels, Creek drew High at 18 frames a second, Medium at 20, under a tenth more, and Low at 60. When the first step ended the calibration, 2 of 5 runs stayed at High. So a desktop that misses High tries Medium, then Low, and stores the first that holds.
+5. It starts at the device's preset and goes up one at a time, to High, or to the ceiling of the GPU path below it. It never tries Ultra, so a desktop that holds High stays there, and Ultra runs only where the page names it. A preset that misses by a little is measured once more while time is left, on the way up and on the way down, and the second miss ends a climb: the last preset that held comes back. A round that misses clearly gets no second round: point 6 gives the bound. A miss at the device's own preset goes down a step at a time, until a preset holds or to Low, under D-472's rule of a 10% gain. Each step is judged against the last preset that the steps kept. A step that gains less leads on to the next lighter preset, which must gain 10% on the kept one. A lighter preset that holds without that gain, and a Low that misses without it, give the kept preset back. So a device that gains nothing from lighter presets keeps its picture, as D-472 asks, and one whose gain comes from a later step still finds it: on this Mac at 2,880 by 1,800 pixels, Creek drew High at 18 frames a second, Medium at 20, under a tenth more, and Low at 60. When the first step ended the calibration, 2 of 5 runs stayed at High. So a desktop that misses High tries Medium, then Low, and stores the first that holds.
 6. A preset holds at 90% of the target, from the lower of the presented and the completed rates ([D-415](D-415-preset-check-thresholds.md)). A screen that caps the frame rate caps the target too, so reaching the cap holds. Nothing depends on the GPU's own time, which not every device reports.
+    - A round misses clearly below 75% of that line: 40.5 frames a second at a target of 60. In the 44 quiet runs on this Mac in which a preset got two rounds, the first read as low as 0.867 of its retry: Medium after a switch read 50.8, then 58.6. So a preset right at the line of 54 can read 46.8 once, and the bound still gives it its retry. The bound leaves more than twice that spread. On a busy machine, first rounds read 0.6 to 0.75 of the retry.
+    - Every clear miss in the runs of [The times](#the-times) falls under the bound. At 1,440 by 900 pixels at a pixel ratio of 2, WebGPU drew High at 16 to 20 and Medium at 20 to 22, and WebGL2 drew Medium at 13 to 14. At 1,280 by 720 at 1, WebGPU drew High at 29 to 36, and WebGL2 drew Medium at 20 to 22. Their second rounds bought nothing, and the time they free goes to the near misses.
+    - A near miss on the way down whose retry no longer fits goes on to the next lighter preset. That preset stays without a measurement, and the run is unfinished, as point 7 says, so the next start calibrates again. A near miss at Low keeps Low.
 7. The 6 seconds, the card and the crash note start when the scene has settled: nothing loads, uploads or builds for 0.3 s. Shader builds of a heavier preset and switches count, and time in the background does not. A preset gets a trial only while its shortest measurement still fits.
     - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
     - The store keeps that first preset until a later run ends. It stays also when the player leaves the second run, or when its page vanishes. After the second unfinished run the heavier preset of the two is the result, unless the second run measured it and left it.
@@ -124,12 +127,12 @@ From these parts follows how long a settled scene calibrates, with the time of a
 
 | Device | Trials | Time |
 | --- | --- | --- |
-| Weak phone: misses at Low | Low twice | 2.5 s |
-| Middle phone: holds Low, misses at Medium | Low, then Medium twice | 3.5 s and one switch |
+| Weak phone: misses at Low | Low once, twice when it misses by a little | 1.5 or 2.5 s |
+| Middle phone: holds Low, misses at Medium | Low, then Medium once or twice | 2.5 or 3.5 s and one switch |
 | Strong phone: holds High | Low, Medium and High | 3.5 s and two switches |
 | Desktop that holds High | High | 1.5 s |
-| Desktop that misses High and holds Medium | High twice, then Medium | 3.5 s and one switch |
-| Desktop that holds only Low | High twice, Medium, then Low | 4.5 s and two switches |
+| Desktop that misses High and holds Medium | High once or twice, then Medium | 2.5 or 3.5 s and one switch |
+| Desktop that holds only Low | High and Medium once or twice each, then Low | 3.5 to 5.5 s and two switches |
 
 The reading of the display, 1.2 s at most where the setup was too short for it, counts too.
 

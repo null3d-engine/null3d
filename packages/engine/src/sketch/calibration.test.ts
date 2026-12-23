@@ -1,6 +1,12 @@
 // The calibration of a first run on a fake thread that draws, which fake-check-host.ts gives.
 import { expect, test } from 'bun:test';
-import { CALIBRATION_LIMIT_MS, CALIBRATION_LOAD_MS, CALIBRATION_TIMING } from '../quality/check';
+import {
+	CALIBRATION_LIMIT_MS,
+	CALIBRATION_LOAD_MS,
+	CALIBRATION_TIMING,
+	CHECK_CLEAR_MISS_SHARE,
+	CHECK_HOLD_SHARE,
+} from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
@@ -79,8 +85,8 @@ test('never tries a preset above the ceiling', async () => {
 });
 
 test('the first preset that misses ends it, and the last one that held comes back', async () => {
-	const { host, result, measured } = await calibrate({ rates: { medium: 40 } });
-	// A preset that misses gets a second measurement.
+	const { host, result, measured } = await calibrate({ rates: { medium: 45 } });
+	// A preset that misses by a little gets a second measurement.
 	expect(measured).toEqual(['low', 'medium', 'medium']);
 	expect(result?.endedAt).toBe('low');
 	expect(host.backCalls).toEqual(['low']);
@@ -89,17 +95,18 @@ test('the first preset that misses ends it, and the last one that held comes bac
 
 test('a desktop that misses High steps down to the first preset that holds, and stores it', async () => {
 	const down = await calibrate({ start: 'high', rates: { high: 30, medium: 45, low: 60 } });
-	expect(down.measured).toEqual(['high', 'high', 'medium', 'low']);
+	// High misses clearly, so it gets one round. Medium misses by a little, so it gets two.
+	expect(down.measured).toEqual(['high', 'medium', 'medium', 'low']);
 	expect(down.result).toMatchObject({ endedAt: 'low' });
 	expect(down.result?.unfinished).toBeUndefined();
 	expect(down.host.preset).toBe('low');
 	// Medium holds, so the steps stop there.
 	const medium = await calibrate({ start: 'high', rates: { high: 30, medium: 60 } });
-	expect(medium.measured).toEqual(['high', 'high', 'medium']);
+	expect(medium.measured).toEqual(['high', 'medium']);
 	expect(medium.result?.endedAt).toBe('medium');
 	// A step that gains too little is taken back: Low gains under a tenth on Medium.
 	const back = await calibrate({ start: 'high', rates: { high: 30, medium: 40, low: 42 } });
-	expect(back.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(back.measured).toEqual(['high', 'medium', 'low', 'low']);
 	expect(back.result?.endedAt).toBe('medium');
 	expect(back.host.preset).toBe('medium');
 });
@@ -107,19 +114,19 @@ test('a desktop that misses High steps down to the first preset that holds, and 
 test('a step down that gains too little leads on to a lighter preset that gains, or back where none does', async () => {
 	// A large canvas: Medium gains under a tenth on High, and Low holds.
 	const on = await calibrate({ start: 'high', rates: { high: 18.5, medium: 20, low: 60 } });
-	expect(on.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(on.measured).toEqual(['high', 'medium', 'low']);
 	expect(on.result).toMatchObject({ endedAt: 'low' });
 	expect(on.host.preset).toBe('low');
 	expect(on.host.backCalls).toEqual([]);
 	// No lighter preset gains a tenth on High, so High comes back.
 	const back = await calibrate({ start: 'high', rates: { high: 30, medium: 31, low: 32 } });
-	expect(back.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(back.measured).toEqual(['high', 'medium', 'low']);
 	expect(back.result).toMatchObject({ endedAt: 'high' });
 	expect(back.host.backCalls).toEqual(['high']);
 	expect(back.host.preset).toBe('high');
 	// A lighter preset that holds without that gain gives the kept one back too.
 	const held = await calibrate({ start: 'high', rates: { high: 50, medium: 52, low: 54.5 } });
-	expect(held.measured).toEqual(['high', 'high', 'medium', 'low']);
+	expect(held.measured).toEqual(['high', 'high', 'medium', 'medium', 'low']);
 	expect(held.result?.endedAt).toBe('high');
 });
 
@@ -134,7 +141,7 @@ test('goes down one step when the first preset misses, and tries nothing above',
 		start: 'medium',
 		rates: { medium: 30, low: 45 },
 	});
-	expect(measured).toEqual(['medium', 'medium', 'low']);
+	expect(measured).toEqual(['medium', 'low', 'low']);
 	expect(result?.endedAt).toBe('low');
 	expect(host.preset).toBe('low');
 });
@@ -147,7 +154,7 @@ test('takes a step down back when it gains too little', async () => {
 
 test('a device at Low that misses stays there', async () => {
 	const { result, measured } = await calibrate({ rates: { low: 20 } });
-	expect(measured).toEqual(['low', 'low']);
+	expect(measured).toEqual(['low']);
 	expect(result?.endedAt).toBe('low');
 });
 
@@ -280,7 +287,7 @@ test('says that it is unfinished when its time ends before the next preset was m
 	expect(await end({ buildMs: { medium: 60_000 } })).toEqual([['low'], 'low', true]);
 	expect(await end({ buildMs: { high: 60_000 } })).toEqual([['low', 'medium'], 'medium', true]);
 	expect(await end({ start: 'medium', rates: { medium: 30 }, buildMs: { low: 60_000 } })).toEqual([
-		['medium', 'medium'],
+		['medium'],
 		'low',
 		true,
 	]);
@@ -290,7 +297,7 @@ test('says that it is unfinished when its time ends before the next preset was m
 	expect(late.reports.map(([, , preset]) => preset)).not.toContain('high');
 	// The heaviest preset held, or a preset was measured and missed.
 	expect(await end({})).toEqual([['low', 'medium', 'high'], 'high', undefined]);
-	expect(await end({ rates: { medium: 40 } })).toEqual([
+	expect(await end({ rates: { medium: 45 } })).toEqual([
 		['low', 'medium', 'medium'],
 		'low',
 		undefined,
@@ -311,10 +318,48 @@ test('an engine that stops gives no result', async () => {
 
 test('one hitch does not decide: a preset that holds at its second measurement counts', async () => {
 	const { result, measured } = await calibrate({
-		hitch: { preset: 'medium', fps: 30, untilMs: 1000 },
+		hitch: { preset: 'medium', fps: 45, untilMs: 1000 },
 	});
 	expect(measured).toEqual(['low', 'medium', 'medium', 'high']);
 	expect(result?.endedAt).toBe('high');
+});
+
+test('a round that misses clearly gets no second round, and one that misses by a little gets it', async () => {
+	const bound = 60 * CHECK_HOLD_SHARE * CHECK_CLEAR_MISS_SHARE;
+	const rounds = async (medium: number) =>
+		(await calibrate({ start: 'medium', rates: { medium, low: 60 } })).measured;
+	expect(await rounds(bound - 1)).toEqual(['medium', 'low']);
+	expect(await rounds(bound + 1)).toEqual(['medium', 'medium', 'low']);
+	// On a climb too: a heavier preset that misses clearly is left at once.
+	expect((await calibrate({ rates: { medium: bound - 1 } })).measured).toEqual(['low', 'medium']);
+});
+
+test('a falsely low first round on the way down is retried, and the preset that holds is kept', async () => {
+	// Medium holds, but its first round after the switch reads low, as a hitch gives. Without the
+	// second round the steps would go on to Low.
+	const { host, result, measured } = await calibrate({
+		start: 'high',
+		rates: { high: 30, medium: 60 },
+		hitch: { preset: 'medium', fps: 45, untilMs: 1000 },
+	});
+	expect(measured).toEqual(['high', 'medium', 'medium']);
+	expect(result).toMatchObject({ endedAt: 'medium' });
+	expect(result?.unfinished).toBeUndefined();
+	expect(host.preset).toBe('medium');
+});
+
+test('a near miss on the way down with no time left for its retry keeps the next lighter preset unmeasured', async () => {
+	// The time before the calibration leaves room for one round of High and one of Medium. Medium
+	// misses by a little, so the steps go on to Low, which keeps without a round, and the result
+	// says that it is unfinished, so the next start calibrates again.
+	const { host, result, measured } = await calibrate(
+		{ start: 'high', rates: { high: 30, medium: 45, low: 60 } },
+		{ spentMs: 3000 },
+	);
+	expect(measured).toEqual(['high', 'medium']);
+	expect(result).toMatchObject({ endedAt: 'low', unfinished: true });
+	expect(host.held).toEqual(['low']);
+	expect(host.clock + 3000).toBeLessThanOrEqual(CALIBRATION_LIMIT_MS + FRAME_MS);
 });
 
 test('a display that saves power gives no result, and ends at once', async () => {

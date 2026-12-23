@@ -1549,7 +1549,7 @@ export class SketchRunner {
 	/**
 	 * Lets every job worker take a software renderer's setup loads: with the first worker reserved
 	 * for frames, one transcode runs at a time, and a software renderer's slow frames leave the
-	 * others waiting. A check before play needs its frames, and hold mode and a replay draw their
+	 * others waiting. A calibration before play needs its frames, and hold mode and a replay draw their
 	 * own, so each keeps the reservation.
 	 */
 	private beginLoads(): void {

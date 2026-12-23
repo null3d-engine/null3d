@@ -4,7 +4,8 @@
 // the scene has settled, so a slow download costs the player none of it. It starts at the device's
 // own preset and goes up one preset at a time while each holds the target, up to the heaviest that
 // the device may run. The first preset that misses ends it, and the last one that held comes back.
-// A preset that misses gets a second measurement while time is left, so one hitch does not decide.
+// A preset that misses by a little gets a second measurement while time is left, on the way up and
+// on the way down, so one hitch does not decide. One that misses clearly gets none.
 // Where the device's own preset misses, it goes down instead, one preset at a time, until one holds
 // or Low is reached. Each step must gain a tenth on the last preset that the steps kept: where
 // none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
@@ -18,6 +19,7 @@ import {
 	type CalibrationTiming,
 	CHECK_SETTLE_WAIT_MS,
 	checkTargetFps,
+	clearlyMisses,
 	holdsTarget,
 	improved,
 	type PresetCheck,
@@ -177,6 +179,7 @@ export async function calibratePreset(
 			rounds.push(k === 0 && switched ? { ...round, ...switched } : round);
 			if (holdsTarget(round, targetFps)) return 'holds';
 			found = 'misses';
+			if (clearlyMisses(round, targetFps)) break;
 		}
 		return found;
 	};
@@ -244,7 +247,7 @@ export async function calibratePreset(
 	while (result !== 'holds') {
 		const lighter = lowered(current, 1);
 		if (lighter === current) return kept === current ? at(current) : back(kept, result);
-		const next = await change(lighter, at(lighter), 1);
+		const next = await change(lighter, at(lighter), TRIES);
 		if (next === 'stopped') return undefined;
 		// A lighter preset that never got its trial stays: the one before it is known to miss.
 		if (next === 'untested') await host.hold();

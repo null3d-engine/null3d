@@ -18,6 +18,13 @@ export const CHECK_MAX_FPS = 60;
 /** A preset holds its target when the measured rate reaches this share of it. */
 export const CHECK_HOLD_SHARE = 0.9;
 /**
+ * A round misses clearly when its rate stays under this share of the hold line: a second round
+ * could not make the preset hold, so it gets none. A round that misses by less gets its second
+ * round, on the way up and on the way down. A first round in quiet runs read as low as 0.867 of
+ * its retry, so the bound leaves more than twice that spread.
+ */
+export const CHECK_CLEAR_MISS_SHARE = 0.75;
+/**
  * A lowering improves the frame rate meaningfully when the lowered preset reaches this share more
  * than the last preset that the steps kept. A step that gains less leads on to the next lighter
  * preset, and the kept preset comes back where none gains, so a device that cannot gain from a
@@ -286,6 +293,11 @@ export function roundRate(round: PresetCheckRound): number {
 /** True when the lower of a round's two rates reaches the share of the target that holds it. */
 export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
 	return roundRate(round) >= targetFps * CHECK_HOLD_SHARE;
+}
+
+/** True when `round` misses the target `targetFps` too far for a second round to make it hold. */
+export function clearlyMisses(round: PresetCheckRound, targetFps: number): boolean {
+	return roundRate(round) < targetFps * CHECK_HOLD_SHARE * CHECK_CLEAR_MISS_SHARE;
 }
 
 /**
