@@ -6412,8 +6412,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-1/boulder-1.glb",
-					"bytes": 68700,
-					"sha256": "e43ff679189e75bb21dda5cadcbe1402a59cc8461a2d7eb485b7d8827bd8738a"
+					"bytes": 61896,
+					"sha256": "50174a71646cc380db49003fe9f825f947df87512d1f1c130de8000231c55979"
 				}
 			]
 		},
@@ -6441,8 +6441,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-2/boulder-2.glb",
-					"bytes": 72768,
-					"sha256": "e68968ccef4fd8a2141bb0aef2ee758d81db6849b030e95b2166a1bd1de16c33"
+					"bytes": 60884,
+					"sha256": "6ef80bce5aabef0ba294d303b33e0835a1d5dd100528db029b12e01eb0171acc"
 				}
 			]
 		},
@@ -6470,8 +6470,8 @@
 			"files": [
 				{
 					"path": "sources/showcase/creek-garden/boulder-3/boulder-3.glb",
-					"bytes": 66132,
-					"sha256": "c06a7f7af81e6ca7fef0886e5b9dda6f0ea7cbb8f1ff0ab34dad8507807197b7"
+					"bytes": 47644,
+					"sha256": "3e81d8662ffbc41cb8976c5cec475fb8d4a690a3bffe3ecfafc6280d1fc4e5aa"
 				}
 			]
 		},
