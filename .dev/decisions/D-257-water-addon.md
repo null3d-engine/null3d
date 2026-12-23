@@ -601,8 +601,27 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   image run is red until then.
 - Low views of far water read the mirror on the near side of the horizon alone. The waves bend the
   lookup by more rows than the far water covers, and past the horizon the mirror holds bare sky,
-  which drew a pale band along the far shore. Each read, with every tap of the gather, now folds back
-  before the horizon, on the lake and on the open sea (`hold_below`). In a view 2.4 m above a lake
+  which drew a pale band along the far shore. Each read, with every tap of the gather, now stops
+  before the horizon, on the lake and on the open sea (`hold_below`). The center of the
+  gather shrinks as a whole, and the four taps around it fold back on the near side of the line. At a
+  low view the taps also close in on the line toward the horizon, by the view's downward share. Real
+  waves stretch a reflection toward the camera there and hardly to the sides.
+- Four other rules for that gather were measured. The count is of the strong pixels in a far
+  boulder's reflection in the water demo. A plain fold of all five reads keeps 282 and draws side
+  copies in rougher water. A shrink of all five keeps 993, and draws two slanted copies beside each
+  small thing on calm water. A shrunk center with plain folded taps keeps 282. Taps that fade out near
+  the horizon keep 1,141, and leave torn copies below the things. The chosen rule keeps 770, since
+  its taps still reach up and down past the boulder, and it draws no copies. The ocean reads its
+  mirror once, so it needs only the shrink. `tests/image/water-options.spec.ts` counts what lies
+  beside the things, and it fails on the fold and on the shrink of all five.
+- In a view 2.4 m above a lake
   among dark hills, at 1600 x 900, pale pixels at the shore fell from 83,165 to 29. The rest are the
   sun's own glitter: they go when the sun is off. `water-edge` and `water-edge-sea` draw the two
   cases. A margin around the mirror was not chosen: the sky lies past the horizon at any size.
+- The underside's mirror searches the picture's own depth, so it has a reach: 22 m along the mirrored
+  line and 40 m from the camera. It fades into the water's color before both ends, since a search
+  that stops short leaves speckle and torn patches. A second pass from under the surface was not
+  chosen, because it draws the scene once more for a view that few scenes hold for long.
+- The effect lights only what lies deeper than the surface's own troughs. The caustics used to fall
+  on the underside of the surface too. `tests/image/water-options.spec.ts` counts the pixels that the
+  bed's light moves there, and it must be none.

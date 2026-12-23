@@ -55,7 +55,8 @@ export interface UnderwaterOptions {
 	/**
 	 * How strongly the surface's underside mirrors the bed, from 0 to 1. Light leaves the water only
 	 * through a round window overhead, and a flatter view meets a mirror. It is 0, which shows the
-	 * world above at every angle. The mirror shows only what the picture itself shows.
+	 * world above at every angle. The mirror shows only what the picture itself shows, and it fades
+	 * into the water's color about 20 m from the surface and 40 m from the camera.
 	 */
 	readonly mirror?: number;
 	/**
@@ -108,7 +109,21 @@ export function createUnderwater(
 	const release = options.release ?? RELEASE;
 	const mirror = options.mirror ?? 0;
 	const bedCaustics = options.bedCaustics ?? 1;
-	const [red, green, blue] = options.absorption ?? [1, 1, 1];
+	const absorption = options.absorption ?? [1, 1, 1];
+	if (!(mirror >= 0 && mirror <= 1))
+		throw new Error(`@null3d/water: the mirror must be a number from 0 to 1, and it is ${mirror}`);
+	if (!(bedCaustics >= 0 && bedCaustics < Number.POSITIVE_INFINITY))
+		throw new Error(
+			`@null3d/water: bedCaustics must be a finite number from 0, and it is ${bedCaustics}`,
+		);
+	if (
+		absorption.length !== 3 ||
+		!absorption.every((share) => share >= 0 && share < Number.POSITIVE_INFINITY)
+	)
+		throw new Error(
+			`@null3d/water: the absorption must be three finite numbers from 0, and it is [${absorption.join(', ')}]`,
+		);
+	const [red, green, blue] = absorption;
 	const eye = vec3.create();
 	const turn = quat.create();
 	const right = vec3.create();

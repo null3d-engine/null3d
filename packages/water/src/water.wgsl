@@ -691,11 +691,11 @@ const MIRROR_LIFT_SPAN: f32 = 64.0;
 const MIRROR_FALL: f32 = 0.0005;
 
 /// The place at which to read the mirror for a surface point at `relative` to the camera. A crest
-/// that stands above the camera would lie past the horizon in the mirror, so its place is held just
-/// below the horizon.
+/// that stands above the camera would lie past the horizon in the mirror, so it reads the place as far
+/// below the horizon as the crest stands above it, and never the horizon itself.
 fn below_eye(relative: vec3f) -> vec3f {
     let fall = MIRROR_FALL * length(relative.xz);
-    return vec3f(relative.x, min(relative.y, -fall), relative.z);
+    return vec3f(relative.x, -max(abs(relative.y), fall), relative.z);
 }
 
 /// The offset from a pixel to the horizon straight ahead of it, in the mirror's texture coordinates,
@@ -709,20 +709,20 @@ fn to_horizon(relative: vec3f, uv: vec2f) -> vec2f {
     return reflection_uv(ahead, vec2f(0.0)) - uv;
 }
 
-/// An offset of the mirror's lookup, folded back where it nears the horizon. A wave that tilts away
-/// from a low camera hides behind the wave before it, so the water shows the tilts that send the view
-/// up, and none that send it below the horizon. The mirror holds no scene there either: past the far
-/// shore it shows bare sky, which would draw a pale band along the shore. `rise` is the offset to the
-/// horizon (`to_horizon`).
+/// An offset of the mirror's lookup, shortened where it nears the horizon. A wave that tilts away from
+/// a low camera hides behind the wave before it, so the water shows no tilt that sends the view below
+/// the horizon. The mirror holds no scene there either: past the far shore it shows bare sky, which
+/// would draw a pale band along the shore. The whole offset shrinks, so a reflection keeps its place
+/// and its shape. Turning back the upward part alone would smear it to the sides. `rise` is the offset
+/// to the horizon (`to_horizon`).
 fn hold_below(offset: vec2f, rise: vec2f) -> vec2f {
     let reach = dot(rise, rise);
     if reach <= 0.0 {
         return offset;
     }
-    // The offset's own share of the way to the horizon, and how far it passes the line that it may
-    // reach.
-    let past = max(dot(offset, rise) / reach - MIRROR_RISE, 0.0);
-    return offset - rise * (2.0 * past);
+    // The offset's own share of the way to the horizon.
+    let toward = dot(offset, rise) / reach;
+    return offset * (MIRROR_RISE / max(toward, MIRROR_RISE));
 }
 
 /// The small move that keeps the last rows of far water off the bare sky that the mirror holds past
@@ -737,21 +737,42 @@ fn off_the_shore(rise: vec2f) -> vec2f {
     return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
 }
 
-/// The color of the mirror `offset` from `uv`, gathered over a cone of `radius` in texture coordinates. The five
-/// taps sit on the center and two diagonals, and the center weighs twice, so the gather keeps a flat
-/// image flat. At a radius of nothing every tap reads the center, so water that resolves every wave
-/// keeps a glassy, sharp mirror. The four diagonal taps are held to a level that their own middle
-/// sets, raised to the center: a compact bright source then draws at the pixel whose center tap holds
-/// it, rather than once at each tap. Without the hold, a wide cone repeats the sun in five spots.
-/// Every tap stays below the horizon, `rise` away (`hold_below`).
-fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f) -> vec3f {
-    let a = vec2f(0.70710678, 0.70710678) * radius;
-    let b = vec2f(0.70710678, -0.70710678) * radius;
-    let center = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset, rise), 0.0).rgb;
-    let p = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset + a, rise), 0.0).rgb;
-    let n = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset - a, rise), 0.0).rgb;
-    let q = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset + b, rise), 0.0).rgb;
-    let r = textureSampleLevel(mirror, mirrorSampler, uv + hold_below(offset - b, rise), 0.0).rgb;
+/// The place of a gather's tap that would pass the horizon: as far on the near side of the line that
+/// a lookup may reach as the tap stands past it. The tap keeps its distance to the side. `rise` is the
+/// offset to the horizon.
+fn fold_below(offset: vec2f, rise: vec2f) -> vec2f {
+    let reach = dot(rise, rise);
+    if reach <= 0.0 {
+        return offset;
+    }
+    return offset - rise * (2.0 * max(dot(offset, rise) / reach - MIRROR_RISE, 0.0));
+}
+
+/// The color of the mirror `offset` from `uv`, gathered over a cone of `radius` in texture
+/// coordinates. The five taps sit on the center and two diagonals, and the center weighs twice, so the
+/// gather keeps a flat image flat. At a radius of nothing every tap reads the center, so water that
+/// resolves every wave keeps a glassy, sharp mirror. The four diagonal taps are held to a level that
+/// their own middle sets, raised to the center: a compact bright source then draws at the pixel whose
+/// center tap holds it, rather than once at each tap. Without the hold, a wide cone repeats the sun in
+/// five spots. Every tap stays below the horizon, `rise` away: the center by `hold_below`, and the
+/// others, which stand around it, by `fold_below`.
+///
+/// At a low view, waves stretch a reflection toward the camera and hardly to the sides. So the taps
+/// close in on the line toward the horizon as `steepness`, the view's downward share, falls. Wide taps
+/// there would draw copies of a thing beside its own reflection.
+fn mirror_at(uv: vec2f, offset: vec2f, radius: f32, rise: vec2f, steepness: f32) -> vec3f {
+    // Without a horizon ahead the view is steep, and the gather is round.
+    let far = length(rise);
+    let ahead = select(vec2f(0.0, 1.0), rise / max(far, 1e-6), far > 0.0) * (0.70710678 * radius);
+    let aside = vec2f(-ahead.y, ahead.x) * select(1.0, steepness, far > 0.0);
+    let a = ahead + aside;
+    let b = ahead - aside;
+    let middle = hold_below(offset, rise);
+    let center = textureSampleLevel(mirror, mirrorSampler, uv + middle, 0.0).rgb;
+    let p = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle + a, rise), 0.0).rgb;
+    let n = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle - a, rise), 0.0).rgb;
+    let q = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle + b, rise), 0.0).rgb;
+    let r = textureSampleLevel(mirror, mirrorSampler, uv + fold_below(middle - b, rise), 0.0).rgb;
     let lp = luminance(p);
     let ln = luminance(n);
     let lq = luminance(q);
@@ -841,7 +862,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // sheet on a soft edge rather than on a cut one.
     let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
     s.reflection = vec4f(
-        mirror_at(mirrorUv + off_the_shore(rise), slope * MIRROR_SLOPE, cone, rise),
+        mirror_at(mirrorUv + off_the_shore(rise), slope * MIRROR_SLOPE, cone, rise, abs(input.viewDirection.y)),
         1.0,
     );
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
@@ -880,8 +901,11 @@ fn surface(input: SurfaceInput) -> Surface {
     // Thin foam close up is lace, since its bubbles gather in lines round clear holes.
     if material.foamOpacity < 1.0 && foam > 0.0 && footprint < LACE_FAR {
         let lace = foam_lace(p, current.xy * current.z, frame.time);
-        foam *= mix(lace, 1.0, smoothstep(0.35 * LACE_FAR, LACE_FAR, footprint));
+        // The lace opens as the foam thins, so foam just under full cover still looks full.
+        let open = saturate(4.0 * (1.0 - material.foamOpacity));
+        foam *= mix(1.0, lace, open * (1.0 - smoothstep(0.35 * LACE_FAR, LACE_FAR, footprint)));
     }
+    foam = min(foam, 1.0);
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
     s.baseColor = mix(s.baseColor, vec3f(1.0), foam);
     s.roughness = mix(s.roughness, 0.6, foam);

@@ -85,11 +85,11 @@ const MIRROR_LIFT_SPAN: f32 = 64.0;
 const MIRROR_FALL: f32 = 0.0005;
 
 /// The place at which to read the mirror for a surface point at `relative` to the camera. A crest
-/// that stands above the camera would lie past the horizon in the mirror, so its place is held just
-/// below the horizon.
+/// that stands above the camera would lie past the horizon in the mirror, so it reads the place as far
+/// below the horizon as the crest stands above it, and never the horizon itself.
 fn below_eye(relative: vec3f) -> vec3f {
     let fall = MIRROR_FALL * length(relative.xz);
-    return vec3f(relative.x, min(relative.y, -fall), relative.z);
+    return vec3f(relative.x, -max(abs(relative.y), fall), relative.z);
 }
 
 /// The offset from a pixel to the horizon straight ahead of it, in the mirror's texture coordinates,
@@ -103,20 +103,20 @@ fn to_horizon(relative: vec3f, uv: vec2f) -> vec2f {
     return reflection_uv(ahead, vec2f(0.0)) - uv;
 }
 
-/// An offset of the mirror's lookup, folded back where it nears the horizon. A wave that tilts away
-/// from a low camera hides behind the wave before it, so the water shows the tilts that send the view
-/// up, and none that send it below the horizon. The mirror holds no scene there either: past the far
-/// shore it shows bare sky, which would draw a pale band along the shore. `rise` is the offset to the
-/// horizon (`to_horizon`).
+/// An offset of the mirror's lookup, shortened where it nears the horizon. A wave that tilts away from
+/// a low camera hides behind the wave before it, so the water shows no tilt that sends the view below
+/// the horizon. The mirror holds no scene there either: past the far shore it shows bare sky, which
+/// would draw a pale band along the shore. The whole offset shrinks, so a reflection keeps its place
+/// and its shape. Turning back the upward part alone would smear it to the sides. `rise` is the offset
+/// to the horizon (`to_horizon`).
 fn hold_below(offset: vec2f, rise: vec2f) -> vec2f {
     let reach = dot(rise, rise);
     if reach <= 0.0 {
         return offset;
     }
-    // The offset's own share of the way to the horizon, and how far it passes the line that it may
-    // reach.
-    let past = max(dot(offset, rise) / reach - MIRROR_RISE, 0.0);
-    return offset - rise * (2.0 * past);
+    // The offset's own share of the way to the horizon.
+    let toward = dot(offset, rise) / reach;
+    return offset * (MIRROR_RISE / max(toward, MIRROR_RISE));
 }
 
 /// The small move that keeps the last rows of far water off the bare sky that the mirror holds past
