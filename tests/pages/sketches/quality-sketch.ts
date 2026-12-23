@@ -6,7 +6,8 @@
 // that moment. With ?calibrate=call in its own address, it leaves the calibration of a first run to
 // the page's 'calibrate' message, and reports its end. With ?calibrate=grown, the setup names work
 // that loads large textured boxes after the first frame, and with ?calibrate=never, work that never
-// ends.
+// ends. When the page sends 'glass', it adds a box that lets light through, which makes each frame
+// copy its scene, and answers 'glass'.
 import { defineSketch } from '@null3d/engine';
 
 const calibrate = new URL(import.meta.url).searchParams.get('calibrate');
@@ -57,6 +58,13 @@ export default defineSketch(
 			if (name === 'budget') textures.setUploadBudget(data as number);
 			if (name === 'calibrate') void measure();
 			if (name === 'now') page.post('now', state());
+			if (name === 'glass') {
+				scene.createMesh({
+					mesh: geometry.box(),
+					material: materials.standard({ transmission: 1 }),
+				});
+				page.post('glass', null);
+			}
 			if (name === 'pick')
 				void quality
 					.setPreset(data as Parameters<typeof quality.setPreset>[0])

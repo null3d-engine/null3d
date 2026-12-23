@@ -320,6 +320,8 @@ export function runNull3dPage(
 			return {
 				...report,
 				...timed,
+				// The anti-aliasing mode that the measured frames drew with, which the engine can choose.
+				drawnAntialias: engine.quality.antialias,
 				...(trace && { trace }),
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
