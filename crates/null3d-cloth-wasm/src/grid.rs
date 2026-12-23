@@ -1,6 +1,6 @@
 //! The solver of a woven piece: a grid of points in rows, held in one array for each number, so that
-//! four points go through each sum at once. The rows run away from the pins, and one pass over them
-//! carries the pins' hold through the whole cloth.
+//! four points go through each sum at once. The rows run away from the pins. Each thread is solved
+//! whole, first along the rows and then down them, so it keeps its length whatever hangs from it.
 
 use std::simd::prelude::*;
 use std::simd::{Select, StdFloat};
@@ -78,6 +78,63 @@ fn pull(d: W3, length: F4, weights: F4, give: F4) -> F4 {
     length.simd_ge(splat(0.0)).select(s, splat(0.0))
 }
 
+/// A point of four threads: its place, 1 over its mass and the length to the next one.
+struct Knot {
+    at: W3,
+    weight: F4,
+    length: F4,
+}
+
+/// Four threads side by side, each a chain of links.
+#[derive(Default)]
+struct Threads {
+    points: Vec<Knot>,
+    /// For each link: its way, its tie to the next link and its pull.
+    links: Vec<(W3, F4, F4)>,
+}
+
+impl Threads {
+    /// Brings every link to its length at once: a pass down the threads works out what each link
+    /// carries for the ones before it, and a pass back hands the pull out.
+    fn hold(&mut self, give: F4) {
+        self.links.clear();
+        // The link before: its way, 1 over what it carries, and its pull.
+        let mut last = ([splat(0.0); 3], splat(0.0), splat(0.0));
+        for ends in self.points.windows(2) {
+            let (a, b) = (&ends[0], &ends[1]);
+            let d = less(b.at, a.at);
+            let l = dots(d, d).sqrt().simd_max(splat(1e-9));
+            let way = times(d, splat(1.0) / l);
+            let real = a.length.simd_ge(splat(0.0));
+            let short = real.select(a.length - l, splat(0.0));
+            // Two links share the point between them, so a pull on one moves the other's end.
+            let tie = -dots(last.0, way) * a.weight;
+            let share = tie * last.1;
+            let carries =
+                splat(1.0) / (a.weight + b.weight + give - tie * share).simd_max(splat(1e-9));
+            let pull = (short - tie * last.2) * carries;
+            if let Some(link) = self.links.last_mut() {
+                link.1 = share;
+            }
+            self.links.push((way, splat(0.0), pull));
+            last = (way, carries, pull);
+        }
+        let mut next = ([splat(0.0); 3], splat(0.0));
+        for (k, point) in self.points.iter_mut().enumerate().rev() {
+            let (way, pull) = match k.checked_sub(1) {
+                Some(link) => {
+                    let (way, share, pull) = self.links[link];
+                    (way, pull - share * next.1)
+                }
+                None => ([splat(0.0); 3], splat(0.0)),
+            };
+            let moved = less(times(way, pull), times(next.0, next.1));
+            point.at = sum(point.at, times(moved, point.weight));
+            next = (way, pull);
+        }
+    }
+}
+
 /// The room that a piece is solved in, made once and grown for the largest piece.
 #[derive(Default)]
 pub struct Grid {
@@ -97,6 +154,7 @@ pub struct Grid {
     cloth: Vec<f32>,
     /// The push on a quarter of each cell, one row and one column in from the arrays' start.
     push: [Vec<f32>; 3],
+    threads: Threads,
     /// The points that the piece holds: where they lie here, and their number.
     pins: Vec<(usize, usize)>,
     touch: Touch,
@@ -185,6 +243,8 @@ impl Grid {
         substeps: usize,
     ) {
         let rest = &fixed[shape[P_REST_AT] as usize..];
+        // A flag's threads turn the fastest, so it takes one small step more.
+        let substeps = substeps + usize::from(shape[P_KIND] == 1.0);
         let h = 1.0 / (RATE * substeps as f32);
         let gap = shape[P_GAP];
         self.blow(fixed, shape, air);
@@ -214,13 +274,13 @@ impl Grid {
                     self.at[c][to] = place[c];
                 }
             }
-            self.hold(&gives);
-            if folded {
-                self.touch.part(&mut self.at, &self.weight, gap);
-            }
             if air.stream != [0.0; 3] {
                 self.clear_pole(sub(mix(before.at, now.at, t), origin), air.stream);
             }
+            if folded {
+                self.touch.part(&mut self.at, &self.weight, gap);
+            }
+            self.hold(&gives);
             for solid in solids.iter().flatten() {
                 let solid = solid.at(t, origin);
                 for row in 0..self.rows {
@@ -344,21 +404,16 @@ impl Grid {
     fn hold(&mut self, gives: &[F4; 6]) {
         for row in 0..self.rows {
             let from = row * self.stride;
-            for first in 0..2 {
-                for at in (from + first..from + self.columns - 1).step_by(8) {
-                    self.beside::<false>(at, gives[0]);
-                }
-            }
             for first in [0, 2] {
                 for at in (from + first..from + self.columns.max(2) - 2).step_by(8) {
-                    self.beside::<true>(at, gives[1]);
+                    self.beside(at, gives[1]);
                 }
             }
             if row + 1 == self.rows {
-                return;
+                break;
             }
             let below = from + self.stride;
-            for (list, left, right) in [(2, 0, 0), (3, 0, 1), (4, 1, 0)] {
+            for (list, left, right) in [(3, 0, 1), (4, 1, 0)] {
                 for column in (0..self.columns).step_by(4) {
                     self.between(
                         list,
@@ -375,43 +430,89 @@ impl Grid {
                 }
             }
         }
+        // Cloth that hangs from one edge turns its threads far near its pins, and a second round
+        // settles them. Cloth that is held on two sides needs one.
+        let rounds = if self.pins.len() > self.columns { 1 } else { 2 };
+        for _ in 0..rounds {
+            for row in (0..self.rows).step_by(4) {
+                self.hold_rows(row, gives[0]);
+            }
+            for column in (0..self.columns).step_by(4) {
+                self.hold_threads(column, gives[2]);
+            }
+        }
     }
 
-    /// Four links along a row, among the eight points from `at`: between neighbors, or with
-    /// `FAR` between every other point.
-    fn beside<const FAR: bool>(&mut self, at: usize, give: F4) {
-        let split = |f: &[f32]| {
-            let (p, q) = (load(f, at), load(f, at + 4));
-            if FAR {
-                (
-                    simd_swizzle!(p, q, [0, 1, 4, 5]),
-                    simd_swizzle!(p, q, [2, 3, 6, 7]),
-                )
-            } else {
-                (
-                    simd_swizzle!(p, q, [0, 2, 4, 6]),
-                    simd_swizzle!(p, q, [1, 3, 5, 7]),
-                )
+    /// Solves the threads along four rows, each from end to end. A row past the last repeats it.
+    fn hold_rows(&mut self, first: usize, give: F4) {
+        let Grid {
+            at,
+            weight,
+            lengths,
+            threads,
+            stride,
+            columns,
+            rows,
+            ..
+        } = self;
+        let from: [usize; 4] = std::array::from_fn(|k| (first + k).min(*rows - 1) * *stride);
+        let four = |f: &[f32], column: usize| F4::from_array(from.map(|row| f[row + column]));
+        threads.points.clear();
+        for column in 0..*columns {
+            threads.points.push(Knot {
+                at: [
+                    four(&at[0], column),
+                    four(&at[1], column),
+                    four(&at[2], column),
+                ],
+                weight: four(weight, column),
+                length: four(&lengths[0], column),
+            });
+        }
+        threads.hold(give);
+        for (column, knot) in threads.points.iter().enumerate() {
+            for (f, x) in at.iter_mut().zip(knot.at) {
+                for (row, x) in from.iter().zip(x.to_array()) {
+                    f[row + column] = x;
+                }
             }
+        }
+    }
+
+    /// Solves four threads from the first row to the last.
+    fn hold_threads(&mut self, column: usize, give: F4) {
+        self.threads.points.clear();
+        for row in 0..self.rows {
+            let from = row * self.stride + column;
+            self.threads.points.push(Knot {
+                at: load3(&self.at, from),
+                weight: load(&self.weight, from),
+                length: load(&self.lengths[2], from),
+            });
+        }
+        self.threads.hold(give);
+        for (row, knot) in self.threads.points.iter().enumerate() {
+            store3(&mut self.at, row * self.stride + column, knot.at);
+        }
+    }
+
+    /// Four links between every other point of a row, among the eight points from `at`.
+    fn beside(&mut self, at: usize, give: F4) {
+        // The same moves split the points into the links' ends and put them back.
+        let split = |p: F4, q: F4| {
+            (
+                simd_swizzle!(p, q, [0, 1, 4, 5]),
+                simd_swizzle!(p, q, [2, 3, 6, 7]),
+            )
         };
-        let places = [split(&self.at[0]), split(&self.at[1]), split(&self.at[2])];
-        let (wa, wb) = split(&self.weight);
-        let length = split(&self.lengths[usize::from(FAR)]).0;
+        let ends = |f: &[f32]| split(load(f, at), load(f, at + 4));
+        let places = [ends(&self.at[0]), ends(&self.at[1]), ends(&self.at[2])];
+        let (wa, wb) = ends(&self.weight);
+        let length = ends(&self.lengths[1]).0;
         let d = places.map(|(a, b)| b - a);
         let s = pull(d, length, wa + wb, give);
         for ((f, (a, b)), d) in self.at.iter_mut().zip(places).zip(d) {
-            let (a, b) = (a + d * s * wa, b - d * s * wb);
-            let (p, q) = if FAR {
-                (
-                    simd_swizzle!(a, b, [0, 1, 4, 5]),
-                    simd_swizzle!(a, b, [2, 3, 6, 7]),
-                )
-            } else {
-                (
-                    simd_swizzle!(a, b, [0, 4, 1, 5]),
-                    simd_swizzle!(a, b, [2, 6, 3, 7]),
-                )
-            };
+            let (p, q) = split(a + d * s * wa, b - d * s * wb);
             p.copy_to_slice(&mut f[at..at + 4]);
             q.copy_to_slice(&mut f[at + 4..at + 8]);
         }

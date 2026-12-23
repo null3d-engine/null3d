@@ -31,7 +31,7 @@ use grid::Grid;
 use layout::*;
 use math::*;
 use null3d_wind::{RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, velocity};
-use solve::Air;
+use solve::{Air, Rope};
 
 /// The steps that a piece takes to pass between its bend and the solver.
 const BLEND_STEPS: f32 = 15.0;
@@ -46,6 +46,8 @@ const MOST_SOLVED: usize = 64;
 /// The turn and the damping of a piece's sway, in radians and shares a second.
 const SWAY_TURN: f32 = 5.0;
 const SWAY_DAMPING: f32 = 0.45;
+/// The square of the air's speed at which a flag flies halfway up.
+const FLAG_LIFTS: f32 = 1.5;
 /// How fast the air's measured speed follows the air, in shares a second.
 const SPEED_FOLLOWS: f32 = 3.0;
 
@@ -54,6 +56,7 @@ const SPEED_FOLLOWS: f32 = 3.0;
 struct Room {
     block: Vec<f32>,
     grid: Grid,
+    rope: Rope,
     drawn: Drawn,
     /// The solved places one step before the end and at the end, in the piece's own space.
     last: Vec<V3>,
@@ -138,6 +141,7 @@ fn run(room: &mut Room) {
     let Room {
         block,
         grid,
+        rope,
         drawn,
         last,
         next,
@@ -250,7 +254,7 @@ fn run(room: &mut Room) {
                     grid.write(points);
                 } else {
                     solve::step(
-                        fixed, shape, points, &before, &now, origin, &air, solids, substeps,
+                        fixed, shape, points, &before, &now, origin, &air, solids, substeps, rope,
                     );
                 }
                 let blend = moving[s + S_BLEND] + (moving[s + S_WANTED] * 2.0 - 1.0) / BLEND_STEPS;
@@ -292,7 +296,7 @@ fn sway(piece: &mut [f32], shape: &[f32], now: &Place, air: V3) {
     let mut to = [0.0, 0.0];
     if shape[P_KIND] == 1.0 {
         // A flag streams with the air, and the harder it blows the higher the flag flies.
-        let lift = speed * speed / (speed * speed + 6.0);
+        let lift = speed * speed / (speed * speed + FLAG_LIFTS);
         if speed > 1e-3 {
             to = [wind[0] / speed * lift, wind[2] / speed * lift];
         }

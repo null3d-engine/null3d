@@ -148,6 +148,60 @@ pub fn keep_out(shape: &Shape, p: &mut V3, before: V3) {
     *p = sub(out, scale(slide, 0.4));
 }
 
+/// The room that a chain of links is solved in: a rope, or a cloth's edge from peg to peg.
+#[derive(Default)]
+pub struct Chain {
+    /// For each link: its way, its tie to the next link and its pull.
+    links: Vec<(V3, f32, f32)>,
+}
+
+impl Chain {
+    /// Brings every link of a chain to its length at once, however long the chain is. One pass over
+    /// the links alone would leave a taut rope longer than it is.
+    pub fn hold(&mut self, places: &mut [V3], weights: &[f32], lengths: &[f32]) {
+        self.links.clear();
+        // The link before: its way, 1 over what it carries, and its pull.
+        let mut last = ([0.0; 3], 0.0, 0.0);
+        for (k, ends) in places.windows(2).enumerate() {
+            let d = sub(ends[1], ends[0]);
+            let l = length(d).max(1e-9);
+            let way = scale(d, 1.0 / l);
+            // Two links share the point between them, so a pull on one moves the other's end.
+            let tie = -dot(last.0, way) * weights[k];
+            let share = tie * last.1;
+            let carries = 1.0 / (weights[k] + weights[k + 1] - tie * share).max(1e-9);
+            let pull = (lengths[k] - l - tie * last.2) * carries;
+            if let Some(link) = self.links.last_mut() {
+                link.1 = share;
+            }
+            self.links.push((way, 0.0, pull));
+            last = (way, carries, pull);
+        }
+        let mut next = ([0.0; 3], 0.0);
+        for (k, place) in places.iter_mut().enumerate().rev() {
+            let (way, pull) = match k.checked_sub(1) {
+                Some(link) => {
+                    let (way, share, pull) = self.links[link];
+                    (way, pull - share * next.1)
+                }
+                None => ([0.0; 3], 0.0),
+            };
+            let moved = sub(scale(way, pull), scale(next.0, next.1));
+            *place = add(*place, scale(moved, weights[k]));
+            next = (way, pull);
+        }
+    }
+}
+
+/// The room that a rope is solved in, kept between requests.
+#[derive(Default)]
+pub struct Rope {
+    chain: Chain,
+    places: Vec<V3>,
+    weights: Vec<f32>,
+    lengths: Vec<f32>,
+}
+
 /// Runs one fixed step of a slot's points. `shape` holds the header and the shapes, and `points`
 /// each point's place and velocity, counted from the slot's origin.
 #[allow(clippy::too_many_arguments)]
@@ -161,6 +215,7 @@ pub fn step(
     air: &Air,
     colliders: &[f32],
     substeps: usize,
+    cord: &mut Rope,
 ) {
     let count = pattern[P_POINTS] as usize;
     let rest = &shape[pattern[P_REST_AT] as usize..][..count * REST];
@@ -174,6 +229,11 @@ pub fn step(
     let push = 0.5 * AIR * h;
     let ripple = air.shed * pattern[P_RIPPLE] * SHED;
     let solids = shapes_near(colliders, origin, before, now, pattern[P_RADIUS]);
+    cord.weights.clear();
+    cord.weights.extend((0..rope).map(|p| rest[p * REST + 3]));
+    cord.lengths.clear();
+    cord.lengths
+        .extend((1..rope).map(|p| length(sub(v3(rest, p * REST), v3(rest, (p - 1) * REST)))));
     for sub_step in 0..substeps {
         let t = (sub_step + 1) as f32 / substeps as f32;
         // The air pushes on each triangle against its speed through the air, along its normal.
@@ -259,6 +319,13 @@ pub fn step(
             let s = (l - link[2]) / (l * (w + link[3] / (h * h)));
             put(points, i * POINT, add(a, scale(d, s * wi)));
             put(points, j * POINT, sub(b, scale(d, s * wj)));
+        }
+        cord.places.clear();
+        cord.places.extend((0..rope).map(|p| v3(points, p * POINT)));
+        cord.chain
+            .hold(&mut cord.places, &cord.weights, &cord.lengths);
+        for (p, place) in cord.places.iter().enumerate() {
+            put(points, p * POINT, *place);
         }
         for solid in solids.iter().flatten() {
             let shape = solid.at(t, origin);
