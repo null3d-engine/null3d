@@ -193,7 +193,7 @@ The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packag
 
 Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light. The environment keeps its reflections, which [a grid with a live bounce dims](#reflections-in-shade) where the sky is closed off. `environmentWeight` sets the share of the environment's light that the grid takes over.
 
-The grid lights the space between its probes and one probe spacing around it, which covers the box of a bake. Over the next spacing, its light and its dimming of reflections fade out, and the environment lights the world beyond. Where no probe sees the sky, as in a closed room, the grid does not fade out: the probes at its edge light everything outside it, so no sky enters the room.
+The grid lights the space between its probes and one probe spacing around it, which covers the box of a bake. Over the next spacing, its light and its dimming of reflections fade out, and the environment lights the world beyond. Where no probe inside the bake's box sees the sky, as in a closed room, the grid does not fade out. The probes at its edge then light everything outside it, so no sky enters the room. A probe that sees the sky through a window or a door is enough to make the grid fade out.
 
 <details>
 <summary>Technical details: what a probe holds</summary>

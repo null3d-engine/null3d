@@ -94,6 +94,8 @@ Rejected:
 
 - **A probe holds soft light in four numbers, so it cannot tell a dark wall from a bright road close by.** Closer probes do not change that. A smooth surface that faces a sunlit wall or road comes out too dark.
 - **A puddle seen along a lane is too dark,** because it mirrors the sky near the lane's end, which the probes cannot tell from the walls beside it. In the test lane of the puddle, the strip of sky fell from 0.053 to 0.014, where a reflection probe gives 0.051. Seen from above, the puddle keeps a part of its strip.
+- **A wet floor just inside a door is too dark.** Under an even sky of 0.4, with probes 2 m apart and a roughness of 0.05, the floor came to 0.068 against an exact 0.240. With no dimming it came to 0.400. The mean error was 94%, and 67% with no dimming.
+- **Probes far apart leave a rough puddle too bright.** With probes 6 m apart, the puddle in the lane, seen from above at a roughness of 0.4, came to 0.361 against an exact 0.200. The error was 80%, and 100% with no dimming. With probes 2 m apart it was 24%.
 - **A reflection probe gives the true mirror image,** the strip of sky included. Screen-space reflections do not repair the sky: a ray that finds no object falls back to the dimmed sky.
 - **A clear coat keeps the environment's whole reflection,** and so do wet and glossy decals, which read no grid. They still shine in shade.
 
