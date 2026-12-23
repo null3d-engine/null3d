@@ -30,15 +30,14 @@ import {
 	cutFlag,
 	cutRope,
 	cutSheet,
-	linkCount,
 	type Point,
 	pointCount,
 	type Shape,
 	type Stuff,
 	shapeFloats,
 	sheetPegs,
-	triangleCount,
 	vertexCount,
+	writeShape,
 } from './shapes';
 
 export type { Point } from './shapes';
@@ -659,43 +658,7 @@ export function createCloth(ctx: SketchContext, options: ClothOptions): Cloth {
 		live.forEach((g, n) => {
 			const s = g.shape;
 			const p = patternAt + n * L.PATTERN;
-			let list = shapes[n] as number;
-			const put = (values: ArrayLike<number>) => {
-				const from = list;
-				h.set(values, from);
-				list += values.length;
-				return from;
-			};
-			h[p + L.P_KIND] = s.flies ? 1 : 0;
-			h[p + L.P_POINTS] = pointCount(s);
-			h[p + L.P_REST_AT] = put(s.rest);
-			h[p + L.P_BEND_AT] = put(s.bends);
-			h[p + L.P_LINKS] = linkCount(s);
-			h[p + L.P_LINK_AT] = put(s.links);
-			h[p + L.P_TRIANGLES] = triangleCount(s);
-			h[p + L.P_TRIANGLE_AT] = put(s.triangles);
-			h[p + L.P_VERTICES] = vertexCount(s);
-			h[p + L.P_VERTEX_AT] = put(s.vertices);
-			h[p + L.P_HANGS] = s.hangs.length;
-			h[p + L.P_HANG_AT] = put(s.hangs);
-			h[p + L.P_LENGTH] = s.span;
-			h[p + L.P_MASS] = s.mass;
-			h[p + L.P_RIPPLE] = s.ripple;
-			h[p + L.P_WAVE_ACROSS] = s.across;
-			h[p + L.P_WAVE_ALONG] = s.along;
-			h.set(s.center, p + L.P_CENTER);
-			h[p + L.P_RADIUS] = s.radius;
-			h[p + L.P_ROPE] = s.rope;
-			h[p + L.P_EDGE_ON] = s.edgeOn;
-			h[p + L.P_ROPE_AREA] = s.ropeArea;
-			h[p + L.P_COLUMNS] = s.columns;
-			h[p + L.P_EXPOSURE] = g.exposure;
-			h[p + L.P_GAP] = s.gap;
-			h[p + L.P_SKEW] = s.skew;
-			h.set(s.folds, p + L.P_FOLD_ACROSS);
-			h[p + L.P_DOUBLES] = s.doubles;
-			h[p + L.P_EDGE_ROW] = s.edgeRow;
-			h[p + L.P_SCALLOPS] = s.scallops;
+			writeShape(h, p, shapes[n] as number, s, g.exposure);
 			const before = g.first;
 			g.first = piece;
 			g.hungAt = [];

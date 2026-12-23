@@ -38,7 +38,7 @@ const BLEND_STEPS: f32 = 15.0;
 /// How much nearer another piece must be to take the slot of a solved one.
 const HOLD: f32 = 1.25;
 /// The largest lean, as the sine of its angle.
-const LEAN: f32 = 0.97;
+const LEAN: f32 = 0.999;
 /// The least that a flag stands open when the solver takes it.
 const OPEN: f32 = 0.7;
 /// The most slots that one request can hand out.
@@ -47,7 +47,10 @@ const MOST_SOLVED: usize = 64;
 const SWAY_TURN: f32 = 5.0;
 const SWAY_DAMPING: f32 = 0.45;
 /// The square of the air's speed at which a flag flies halfway up.
-const FLAG_LIFTS: f32 = 1.5;
+const FLAG_LIFTS: f32 = 0.18;
+/// The most that a piece's radius counts for in how far away it is solved, in meters. A long line of
+/// small pennants shows no more from afar than a short one.
+const MOST_RADIUS: f32 = 1.6;
 /// How fast the air's measured speed follows the air, in shares a second.
 const SPEED_FOLLOWS: f32 = 3.0;
 
@@ -302,8 +305,12 @@ fn sway(piece: &mut [f32], shape: &[f32], now: &Place, air: V3) {
         }
     } else {
         let weight = shape[P_MASS] * 9.81;
-        for (k, wind, share) in [(0, wind[0], shape[P_EDGE_ON]), (1, wind[2], 1.0)] {
-            let push = 0.7 * wind * speed * share / weight;
+        // The air pushes on the cloth's face, and only drags along its width.
+        for (k, wind) in [
+            (0, wind[0] * speed * shape[P_EDGE_ON]),
+            (1, wind[2] * wind[2].abs()),
+        ] {
+            let push = 0.7 * wind / weight;
             to[k] = push / (1.0 + push.abs());
         }
     }
@@ -363,7 +370,7 @@ fn choose<'a>(
             continue;
         }
         let held = piece[C_SLOT] >= 0.0;
-        let score = length(to) / radius / if held { HOLD } else { 1.0 };
+        let score = length(to) / radius.min(MOST_RADIUS) / if held { HOLD } else { 1.0 };
         if score > fixed[H_REACH] || score >= best[budget - 1].0 {
             continue;
         }

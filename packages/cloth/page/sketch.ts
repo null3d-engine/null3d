@@ -1,14 +1,16 @@
 // The cloth add-on's own page, which the listing check opens and the image tests draw: one piece of
 // each maker over a plain ground.
 //
-// Switches: `?view=motion` shows how far each pixel moved. `?far=1` puts the camera past the
-// solver's reach, so the wind bend alone moves the cloth.
+// Switches: `?view=motion` shows how far each pixel moved. `?only=flag` draws one maker's piece, close
+// to the camera. `?camera=far` stands past the solver's reach, so the wind bend alone moves the
+// cloth. `?camera=trip` stands near, goes far after a second and comes back after three.
+// `?speed=1.5` sets the wind's speed. `?camera=slow` backs away through the edge of the solver's reach.
 import { defineSketch } from '@null3d/engine';
 import { createCloth } from '../src/index.ts';
 
 const params = new URL(import.meta.url).searchParams;
 
-/** Where the camera stands and looks for a page that draws one piece. */
+/** Where the camera stands and looks for a page that draws one maker's piece. */
 const CLOSE: Record<string, [[number, number, number], [number, number, number]]> = {
 	flag: [
 		[-2, 3.2, 4],
@@ -17,11 +19,6 @@ const CLOSE: Record<string, [[number, number, number], [number, number, number]]
 	awning: [
 		[0.4, 2.2, 3.4],
 		[2.3, 2.6, -0.9],
-	],
-	// From below, with the sun behind the cloth.
-	under: [
-		[0.9, 1.6, -1.25],
-		[2.5, 2.75, 0.1],
 	],
 	sheet: [
 		[0.3, 1.9, 3.8],
@@ -33,23 +30,34 @@ export default defineSketch((ctx) => {
 	const { scene, geometry, materials, debug, time } = ctx;
 	if (params.get('view') === 'motion') debug.view('motion');
 	const only = params.get('only');
-	const near = params.get('far') !== '1';
+	const move = params.get('camera');
 	scene.setBackground({ sky: { sunPosition: [0.5, 0.35, 0.7], cloudCoverage: 0.2 } });
-	const camera = scene.createPerspectiveCamera({
-		fov: near ? 42 : 5,
-		near: 0.1,
-		far: 400,
-		position: near ? (CLOSE[params.get('cam') ?? only ?? '']?.[0] ?? [0.5, 2.4, 8.5]) : [4, 12, 88],
-		target: (near && CLOSE[params.get('cam') ?? only ?? '']?.[1]) || [0, 2, 0],
-	});
+	const camera = scene.createPerspectiveCamera({ near: 0.1, far: 400 });
+	const [eye, look] = CLOSE[only ?? ''] ?? [
+		[0.5, 2.4, 8.5],
+		[0, 2, 0],
+	];
+	/** Stands near the cloth, or so far that the wind bend alone moves it, with a lens to match. */
+	const stand = (far: boolean) => {
+		camera.setFov(far ? 5 : 42);
+		const [x, y, z] = far ? [4, 12, 88] : eye;
+		camera.setPosition(x, y, z);
+		const [a, b, c] = far ? [0, 2, 0] : look;
+		camera.lookAt(a, b, c);
+	};
+	/** Backs away from the cloth at a slow walk, with a long lens that keeps it large. */
+	const backAway = (seconds: number) => {
+		camera.setFov(12);
+		camera.setPosition(look[0] + 2, look[1] + 1, look[2] + 18 + seconds);
+		camera.lookAt(look[0], look[1], look[2]);
+	};
+	stand(move === 'far');
 	scene.setActiveCamera(camera);
-	const sun = scene.createDirectionalLight({
+	scene.createDirectionalLight({
 		direction: [-0.5, -0.6, -0.7],
 		intensity: 4,
 		castShadows: true,
 	});
-	if (params.has('nb'))
-		sun.setShadow({ normalBias: Number(params.get('nb')), bias: Number(params.get('b')) });
 	scene.createAmbientLight({ intensity: 0.5 });
 	const plaster = materials.standard({ color: '#d9cdb8', roughness: 0.95 });
 	const box = geometry.box({ width: 1, height: 1, depth: 1 });
@@ -76,16 +84,11 @@ export default defineSketch((ctx) => {
 	});
 	const cloth = createCloth(ctx, {
 		camera,
-		air: {
-			speed: Number(params.get('speed') ?? 6),
-			heading: Number(params.get('heading') ?? 0.5),
-			gust: 2,
-		},
+		air: { speed: Number(params.get('speed') ?? 6), heading: 0.5, gust: 2 },
 	});
 	if (!only || only === 'flag')
 		cloth.flag({
-			castShadows: params.get('cast') !== '0',
-			through: Number(params.get('through') ?? 0.35),
+			through: 0.35,
 			at: [-3.37, 3.95, 0.6],
 			size: [1.8, 1.1],
 			colors: ['#1d4e89', '#f4f1e8', '#c8102e'],
@@ -99,14 +102,13 @@ export default defineSketch((ctx) => {
 			valance: 0.28,
 			colors: ['#f4efe2', '#a63a32'],
 		});
-	const line = { at: 1.9, z: 0.8 };
 	if (!only || only === 'sheet')
 		cloth.sheet({
 			corners: [
-				[-0.9, 2.3, line.z],
-				[0.4, 2.3, line.z],
-				[0.4, 1.1, line.z],
-				[-0.9, 1.1, line.z],
+				[-0.9, 2.3, 0.8],
+				[0.4, 2.3, 0.8],
+				[0.4, 1.1, 0.8],
+				[-0.9, 1.1, 0.8],
 			],
 			color: '#e8edf2',
 		});
@@ -137,7 +139,8 @@ export default defineSketch((ctx) => {
 		});
 	return {
 		onUpdate() {
-			void time;
+			if (move === 'trip') stand(time.now >= 1 && time.now < 3);
+			if (move === 'slow') backAway(time.now);
 			cloth.update();
 		},
 	};
