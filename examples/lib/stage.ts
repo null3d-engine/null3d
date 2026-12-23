@@ -225,6 +225,12 @@ export interface StageOptions {
 	 * The default is none.
 	 */
 	clouds?: CloudLayers;
+	/**
+	 * A factor on each channel of the fog's color while the sun stands high, such as a cool tint that
+	 * keeps the haze blue on a clear day. It fades out as the sun sinks, so the low sun colors the
+	 * haze alone. The default is none.
+	 */
+	fogTint?: readonly [number, number, number];
 	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
 	aerialPerspective?: number;
 	/**
@@ -406,6 +412,7 @@ export function createMoods(
 		backdrop,
 		haze = {},
 		exposureAt = {},
+		fogTint = [1, 1, 1],
 		backgroundFog = 0,
 		fogGrey = 0,
 		exposureScale = 1,
@@ -534,6 +541,9 @@ export function createMoods(
 		const sunHeight = day.atmosphere.sunPosition[1] as number;
 		const lowSun = smoothstep(0.45, 0.08, sunHeight) * smoothstep(-0.08, 0.02, sunHeight);
 		const daylight = noonExposure * (1 + LOW_SUN_OPEN * lowSun);
+		const high = smoothstep(0.08, 0.45, sunHeight);
+		for (let k = 0; k < 3; k++)
+			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
 		target.exposure =
 			blend(daylight, day.exposure, smoothstep(-0.05, -0.35, sunHeight)) *
