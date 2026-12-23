@@ -145,6 +145,7 @@ describe('the preset table', () => {
 			'aoScale',
 			'contactShadowSteps',
 			'dofSamples',
+			'motionBlurSamples',
 			'subsurfaceSamples',
 			'ssrScale',
 			'ssrSteps',
@@ -208,6 +209,7 @@ describe('the preset table', () => {
 			'aoScale',
 			'contactShadowSteps',
 			'dofSamples',
+			'motionBlurSamples',
 			'subsurfaceSamples',
 			'ssrScale',
 			'ssrSteps',
@@ -261,6 +263,7 @@ describe('the preset table', () => {
 			'aoScale',
 			'contactShadowSteps',
 			'dofSamples',
+			'motionBlurSamples',
 			'subsurfaceSamples',
 			'ssrScale',
 			'ssrSteps',
@@ -334,6 +337,7 @@ describe('presetSettings', () => {
 			bloomSize: 64,
 			aoScale: 0,
 			dofSamples: 0,
+			motionBlurSamples: 6,
 			exposureMeter: 'downsample',
 			fogSlices: 0,
 			contactShadowSteps: 0,
@@ -381,6 +385,7 @@ describe('presetSettings', () => {
 			bloomSize: 512,
 			aoScale: 0,
 			dofSamples: 22,
+			motionBlurSamples: 10,
 			exposureMeter: 'histogram',
 			fogSlices: 32,
 			contactShadowSteps: 0,
@@ -428,6 +433,7 @@ describe('presetSettings', () => {
 			bloomSize: 512,
 			aoScale: 0.5,
 			dofSamples: 43,
+			motionBlurSamples: 16,
 			exposureMeter: 'histogram',
 			fogSlices: 64,
 			contactShadowSteps: 8,
@@ -475,6 +481,7 @@ describe('presetSettings', () => {
 			bloomSize: 512,
 			aoScale: 0.5,
 			dofSamples: 71,
+			motionBlurSamples: 24,
 			exposureMeter: 'histogram',
 			fogSlices: 96,
 			contactShadowSteps: 16,
@@ -610,7 +617,7 @@ describe('checkSettings', () => {
 		expect(() =>
 			checkSettings('quality.set()', { sunShadows: { cascades: 2 } }, LIVE_SETTINGS),
 		).toThrow(
-			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
+			'E1213: quality.set() got "sunShadows", which is not a setting it takes. It takes maxPixelRatio, minPixelRatio, minRenderScale, maxRenderScale, maxAnisotropy, textureMemoryMiB, uploadBytesPerFrame, shadowFilter, softShadowSamples, farCascadeInterval, followMovingCasters, farAnimationInterval, shadowCascadeBlend, castShadows, bloomSize, bloom, aoScale, contactShadowSteps, dofSamples, motionBlurSamples, subsurfaceSamples, ssrScale, ssrSteps, bounceRays, exposureMeter, fogSlices, reflectionScale, probeSize, areaLights, softParticles, lodThreshold, lodShadowThreshold, cardThinning, lodFade, physicalSky, cloudSteps, softwareOcclusion, parallax, governor, governorLevels, depthPrepass or lightFit.',
 		);
 		// A setting whose feature is not built yet, and one that is fixed before the engine loads.
 		expect(() => checkSettings('quality.set()', { shadowCascades: 2 }, LIVE_SETTINGS)).toThrow(

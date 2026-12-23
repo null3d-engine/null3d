@@ -2,7 +2,7 @@
 
 three.js chains full-screen passes, each reading and writing the whole screen. null3D has a built-in chain: an HDR scene buffer, ambient occlusion at half size before the opaque pass, and mip-chain bloom. Custom effects run after the scene and before bloom, on HDR color; the engine joins per-pixel effects into few passes. One final pass then merges bloom, tone mapping, FXAA, dithering, outlines, color grading, the vignette and sharpening. You port settings, and custom shaders as effects. Engine docs: `porting/threejs-postprocessing`, `api/post`, `concepts/post-processing`, `concepts/backends`.
 
-The HDR scene buffer, the final pass and `post.set({ toneMapping, exposure })` are built. So are `bloom`, `ao`, `dof`, `outline`, `lut`, `vignette`, `sharpen`, custom effects with `post.addEffect` and custom tone curves. Scene passes that render into a texture (`render.addPass({ kind: 'scene' })` with `textures.fromPass`) are built, so `WebGLRenderTarget` render-to-texture ports. So are reflection passes (`render.addPass({ kind: 'reflection', plane })`), which `Reflector`, `Water` and `Water2`'s reflection port to. So are full-screen passes of your own WGSL (`render.addPass({ kind: 'fullscreen' })`), for a `ShaderPass` that writes a render target of its own, and effects that read textures. Port a `ShaderPass` in the composer's chain as a custom effect. The port's report lists each effect it dropped.
+The HDR scene buffer, the final pass and `post.set({ toneMapping, exposure })` are built. So are `bloom`, `ao`, `dof`, `motionBlur`, `outline`, `lut`, `vignette`, `sharpen`, custom effects with `post.addEffect` and custom tone curves. Scene passes that render into a texture (`render.addPass({ kind: 'scene' })` with `textures.fromPass`) are built, so `WebGLRenderTarget` render-to-texture ports. So are reflection passes (`render.addPass({ kind: 'reflection', plane })`), which `Reflector`, `Water` and `Water2`'s reflection port to. So are full-screen passes of your own WGSL (`render.addPass({ kind: 'fullscreen' })`), for a `ShaderPass` that writes a render target of its own, and effects that read textures. Port a `ShaderPass` in the composer's chain as a custom effect. The port's report lists each effect it dropped.
 
 ## Contents
 
@@ -82,6 +82,7 @@ On a phone or tablet whose WebGPU device reports no transient attachments, FXAA 
 | `fxaa(node)`, `smaa(node)` | `createEngine({ antialias: 'fxaa' })`, or MSAA, which the presets from Medium use |
 | `ao(...)`, `gtao(...)` | `ao` |
 | `dof(node, viewZ, focus, aperture, maxblur)` | `dof: { focusDistance: focus, aperture, maxBlur }`, mapped as `BokehPass` |
+| `motionBlur(node, velocity, samples)` | `motionBlur: { shutter, maxBlur }`. The engine finds the motion itself, so drop the `velocity` output of the scene pass. The node blurs along each frame's whole motion; `shutter` is a fixed time in sixtieths of a second, so `shutter: 1` matches it at 60 frames a second |
 | `ssr(...)` | `ssr`, mapped as `SSRPass`; `resolutionScale` becomes `ssrScale`, and `quality` becomes `ssrSteps` |
 | Custom node graphs on the scene color | A custom effect in WGSL, section 6. The pass's color node becomes `input.color` or `effectColor(uv)`, and its depth node `effectDepth(uv)` |
 
