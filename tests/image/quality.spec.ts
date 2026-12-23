@@ -331,6 +331,26 @@ test.describe('on a phone', () => {
 		expect([named.mode.presetCheck, named.calibration]).toEqual([null, []]);
 	});
 
+	test('a fast GPU climbs from Low to High within the 5 seconds, with each switch built ahead', async ({
+		page,
+	}) => {
+		// A target that every preset holds on this computer's GPU, so each round passes and the
+		// calibration climbs as far as its ceiling.
+		const result = await openQuality(page, 'gpu=webgpu&target-fps=2&key=phone-climb');
+		reportFirstRun('webgpu', result);
+		const { presetCheck } = result.mode;
+		expect(presetCheck).toMatchObject({ from: 'low', reused: false, endedAt: 'high' });
+		expect(presetCheck?.unfinished).toBeFalsy();
+		const rounds = presetCheck?.rounds ?? [];
+		expect(rounds.map((round) => round.preset)).toEqual(['low', 'medium', 'high']);
+		// The load built Medium's and High's pipelines, so their switches built none.
+		expect(rounds.slice(1).map((round) => round.pipelines)).toEqual([0, 0]);
+		// The calibration came to High, and measured it, inside its limit.
+		const reached = result.calibration.find((step) => step.preset === 'high');
+		expect(reached?.done).toBeLessThan(CALIBRATION_LIMIT_MS);
+		expect(result.mode.preset).toBe('high');
+	});
+
 	test('Low draws with MSAA on WebGPU where the samples stay in tile memory, and else with FXAA', async ({
 		page,
 	}) => {
