@@ -3,8 +3,10 @@
 // little, would draw a line straight across the image. The first test reads the light of each row
 // of a plain ground, which a blur must leave alone. The second reads how much of a striped ground's
 // detail each row keeps, which must start to fall softly. The third reads the light of small bright
-// lamps, which a blur spreads and neither adds to nor takes away. The last pulls the focus slowly
-// across a wall behind a blurred post, whose soft edge must follow in steps too small to see.
+// lamps, which a blur spreads and neither adds to nor takes away. The fourth pulls the focus slowly
+// across a wall behind a blurred post, whose soft edge must follow in steps too small to see. The
+// last stands a sharp card of the far wall's own light behind the post, whose turned edge must not
+// draw a line across the post's soft edge.
 import { expect, type Page, test } from '@playwright/test';
 
 const SKETCH = '/tests/pages/sketches/dof-ramp-sketch.ts';
@@ -40,6 +42,17 @@ const PULL = Array.from({ length: 13 }, (_, k) => (7.9 + 0.01 * k).toFixed(2));
 const POSTS = ['101010', 'f0f0f0', '808080'];
 /** The most that a column's light may change in one step of the pull, as a share of the brightest. */
 const PULL_STEP = 0.02;
+
+/** The turns of the card's edge, in degrees. */
+const EDGES = ['20', '45', '90'];
+/**
+ * The most that a pixel along the card's edge may stand out from its column, lighter and darker, as a
+ * share of white. One texel of the half-size image holds one mix of the post and the wall, so the
+ * edge keeps a faint line: the limits hold the light one well under the dark one, as a light line
+ * stands outside the post's own shape.
+ */
+const EDGE_LIGHT = 0.1;
+const EDGE_DARK = 0.17;
 
 interface Frame {
 	width: number;
@@ -180,6 +193,27 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[]) {
 			expect(Math.max(...steps)).toBeLessThan(PULL_STEP);
 			// A post of the wall's own light leaves no edge at all.
 			if (post === '808080') expect(1 - least).toBeLessThan(PIXEL_LOSS);
+		}
+	});
+
+	test(`a sharp edge behind a blurred post draws no light line on ${gpu}`, async ({ page }) => {
+		test.setTimeout(400_000);
+		for (const edge of EDGES) {
+			const { width, height, light } = await draw(page, gpu, `dof&wall=f0f0f0&edge=${edge}`);
+			let lighter = 0;
+			let darker = 0;
+			// The card and the wall hold one light, so each column holds one too.
+			for (let x = 0; x < width; x++) {
+				const column = Array.from({ length: height }, (_, y) => light[y * width + x] as number);
+				const middle = column.toSorted((a, b) => a - b)[height >> 1] as number;
+				lighter = Math.max(lighter, Math.max(...column) - middle);
+				darker = Math.max(darker, middle - Math.min(...column));
+			}
+			console.log(
+				`dof-ramp: ${gpu}: an edge at ${edge} degrees is ${(100 * lighter).toFixed(1)}% lighter at most and ${(100 * darker).toFixed(1)}% darker`,
+			);
+			expect(lighter).toBeLessThan(EDGE_LIGHT);
+			expect(darker).toBeLessThan(EDGE_DARK);
 		}
 	});
 }
