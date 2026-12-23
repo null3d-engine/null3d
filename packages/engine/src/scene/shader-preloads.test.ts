@@ -6,7 +6,7 @@ import { type PassFacts, passFeatures, ShaderPreloads } from './shader-preloads'
 /** A desktop's facts at High on WebGPU: occlusion culling on, HDR color, the bounce light's rays. */
 const HIGH: PassFacts = {
 	tier: 'webgpu',
-	device: { gpuOcclusion: true, directDraws: false, sceneColor: FORMAT_RGBA16_FLOAT },
+	device: { gpuOcclusion: true, directDraws: false, sceneColor: FORMAT_RGBA16_FLOAT, leaveOut: [] },
 	settings: () => ({ bounceRays: 4, cloudSteps: 32 }),
 };
 
@@ -98,6 +98,8 @@ describe('ShaderPreloads', () => {
 			}),
 		).toEqual([]);
 		expect(passFeatures(HIGH)).toEqual(['occlusion', 'ao', 'color_copy']);
+		const device = { ...HIGH.device, leaveOut: ['screen_light'] } as const;
+		expect(passFeatures({ ...HIGH, device })).toEqual(['occlusion']);
 	});
 
 	it('asks for the passes of an opaque object as the settings stand when it asks', () => {

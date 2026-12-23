@@ -286,7 +286,11 @@ export function createPlants(
 	scans: Scans,
 ): Plants {
 	const sway = createSway(ctx, { wind });
-	/** One batch of a part over the spots that stand it, each copy with a color of its own if one is given. */
+	/**
+	 * One batch of a part over the spots that stand it, each copy with a color of its own if one is
+	 * given. The other copies stay white, but they hold a color as the tinted ones do, so all draw
+	 * with one build of the plants' shader.
+	 */
 	const stand = (
 		part: Part,
 		spots: readonly Spot[],
@@ -301,7 +305,7 @@ export function createPlants(
 			material,
 			castShadows: shadows,
 			receiveShadows: true,
-			...(colorOf && { colors: true }),
+			colors: true,
 		});
 		spots.forEach((spot, row) => {
 			// Each plant's foot sinks a little, so no copy stands proud of a slope.

@@ -64,12 +64,12 @@ const gzipped = promisify(gzip);
 /** Brotli's quality for an answer that waits on it: milliseconds for a module of megabytes. */
 const FAST_QUALITY = 5;
 /** Smaller answers go as they are: compression saves less than its own header costs. */
-const SMALLEST = 1024;
+export const SMALLEST = 1024;
 /**
  * The share of its size that a compressed body must save for it to go compressed. Bytes that
  * compress no further, such as a model whose textures are compressed images, go as they are.
  */
-const WORTH = 0.05;
+export const WORTH = 0.05;
 /** What the kept bodies may hold in all. The least recently used go first. */
 const KEPT_BYTES = 256 << 20;
 /** How long the preview waits with no request in flight before it compresses a file again. */

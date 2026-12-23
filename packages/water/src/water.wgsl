@@ -827,8 +827,8 @@ fn hides_water(spot: vec2f, water: f32) -> bool {
 /// outline of the thing, where the water mirrors nearly the same direction. The further it has to
 /// step, the less it counts, and where no clear water lies in reach it counts for nothing: `z` holds
 /// that share, from 0 to 1, and the environment's light fills the rest. A lookup of less than a pixel
-/// looks nowhere, so calm water pays nothing. `place` is the pixel in the picture, `distance` the
-/// water's distance there, and `rise` the offset to the horizon.
+/// looks nowhere, so water with no waves to bend the mirror pays nothing. `place` is the pixel in the
+/// picture, `distance` the water's distance there, and `rise` the offset to the horizon.
 fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
     let toward = dot(offset, rise);
     if toward >= 0.0 {
@@ -905,7 +905,6 @@ fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
         1.0 - smoothstep(0.4 * reach, reach, moved),
     );
 }
-
 
 /// The place of a gather's tap that would pass the horizon: as far on the near side of the line that
 /// a lookup may reach as the tap stands past it. The tap keeps its distance to the side. `rise` is the

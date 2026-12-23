@@ -216,8 +216,14 @@ export function mergeSizeParts(parts: readonly SizePart[]): Map<string, SizeEntr
 /** The core's two builds: with threads and shared memory, and without. */
 export const CORE_BUILDS = ['threaded', 'single'] as const;
 
-/** The files of each core build that a page downloads: the module and its generated glue. */
-export const CORE_FILES = ['null3d_bg.wasm', 'null3d.js'] as const;
+/** The GPU paths that each core build has a WebAssembly file for. */
+export const CORE_PATHS = ['webgpu', 'webgl2'] as const;
+
+/** The name of a GPU path's WebAssembly file in a core build's folder. */
+export const coreFile = (path: (typeof CORE_PATHS)[number]) => `null3d_bg-${path}.wasm` as const;
+
+/** The files of each core build: a module for each GPU path, and the generated glue they share. */
+export const CORE_FILES = [...CORE_PATHS.map(coreFile), 'null3d.js'] as const;
 
 /** A built JavaScript file: its name, its text and the source files that its source map lists. */
 export interface BuiltFile {

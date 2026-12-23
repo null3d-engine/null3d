@@ -2870,6 +2870,7 @@ function customShader(compiled: CompiledMaterial): CustomShader {
 		variants: compiled.variants,
 		locations: compiled.locations,
 		textures: compiled.textures.length,
+		...(DEV && compiled.hot !== undefined && { label: compiled.hot }),
 		...(compiled.meshless === true && { meshless: true }),
 		...(compiled.sceneDepth === true && { sceneDepth: true }),
 		...(compiled.functions.includes('coverage') && { coverage: true }),
@@ -5714,6 +5715,7 @@ export class Materials {
 	 * objects, and the scene's fog leaves it alone. It takes no texture maps.
 	 */
 	shadowCatcher(options: ShadowCatcherOptions = {}): Material<ShadowCatcherValues> {
+		if (DEV) this.core.checkLeftOut('shadow_catcher', 'materials.shadowCatcher');
 		return this.create<ShadowCatcherValues>(
 			SHADING_LIT,
 			{ ...options, color: options.color ?? '#000000', alphaMode: 'blend' },
