@@ -1836,6 +1836,15 @@ impl FrameGraph {
         ao.max(ssr)
     }
 
+    /// The drawn corner of screen-space reflections' trace: the screen texture's grid at their own
+    /// scale, which stays below the grid's when ambient occlusion, contact shadows or bounce light
+    /// draw it larger. The pyramid and the march keep to the grid, and each traced texel stands
+    /// for a block of it, so a smaller scale casts fewer rays.
+    fn trace_corner(&self) -> (u32, u32) {
+        let screen = self.screen_scale();
+        ao::corner(self.canvas, self.scale, self.ssr_scale.min(screen))
+    }
+
     /// Turns screen-space reflections on with what their trace draws with, and the size of their
     /// grid as a share of the render size, or off with `None`, for the next frames. The passes are
     /// declared again only when they turn on or off.
@@ -6449,6 +6458,7 @@ impl FrameGraph {
         };
         let depth = id(AO_TARGETS[0]);
         let reflects = self.ssr_draws();
+        let traced = reflects.then(|| self.trace_corner());
         // The reflections' binding is an array of layers, so the blank array stands in while the
         // reflections draw none.
         let blank = self.ao_ids.blank;
@@ -6482,7 +6492,7 @@ impl FrameGraph {
             .as_mut()
             .expect("ambient occlusion's steps exist once it is declared");
         pass.prepare(
-            list, arena, ao, contact, projection, canvas, scale, grid, &sources, reflects, made,
+            list, arena, ao, contact, projection, canvas, scale, grid, &sources, traced, made,
         )
     }
 
@@ -6506,9 +6516,11 @@ impl FrameGraph {
             sources[level] = id(SSR_TARGETS[level - 1]);
         }
         let grid = ao::corner(self.canvas, self.scale, self.screen_scale());
+        let traced = self.trace_corner();
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
-        self.ssr_steps()
-            .prepare(list, arena, &frame, canvas, scale, grid, &sources, made)
+        self.ssr_steps().prepare(
+            list, arena, &frame, canvas, scale, grid, traced, &sources, made,
+        )
     }
 
     /// Records screen-space bounce light's objects and settings while it draws, and binds its steps
@@ -7030,7 +7042,7 @@ impl FrameGraph {
                                 let corner = if step < ssr::LEVELS {
                                     ssr::level_corner(grid, step + 1)
                                 } else {
-                                    grid
+                                    self.trace_corner()
                                 };
                                 self.ssr_pass
                                     .as_ref()
@@ -12989,6 +13001,51 @@ mod tests {
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
         assert_eq!(copy_format(&frames), format::RGBA16_FLOAT);
+    }
+
+    /// Ambient occlusion holds the screen texture's grid at half the render size, and the
+    /// reflections' quarter scale still traces a quarter: the trace keeps its own corner, and the
+    /// screen texture's steps read each traced length for the block of the grid it stands for.
+    #[test]
+    fn the_reflections_trace_their_own_scale_below_a_larger_screen_grid() {
+        let canvas = (320, 180);
+        let lens = ([1.0; 16], [1.0; 16]);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        frames.sync(&[View::default()]);
+        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+        frames.set_ssr(Some(trace_frame()), 0.25);
+        frames.request_pipelines(&mut pipelines, 1);
+        pipelines.create_new(&mut list, 2).unwrap();
+        frames.request_pipelines(&mut pipelines, 2);
+        assert!(frames.screen_draws() && frames.ssr_draws());
+        let mut prepare = |frames: &mut FrameGraph| {
+            list.clear();
+            frames.sync(&[View::default()]);
+            frames
+                .prepare(&mut list, canvas, RenderScale::FULL)
+                .unwrap();
+        };
+        prepare(&mut frames);
+        assert_eq!(frames.screen_scale(), 0.5);
+        assert_eq!(frames.trace_corner(), (80, 45));
+        frames.set_ssr(Some(trace_frame()), 0.5);
+        prepare(&mut frames);
+        assert_eq!(
+            frames.trace_corner(),
+            (160, 90),
+            "a trace at the grid's scale fills it"
+        );
+        frames.set_ao(None, None, None, 0.5);
+        frames.set_ssr(Some(trace_frame()), 0.25);
+        prepare(&mut frames);
+        assert_eq!(
+            frames.screen_scale(),
+            0.25,
+            "the reflections alone set the grid"
+        );
+        assert_eq!(frames.trace_corner(), (80, 45));
     }
 
     /// The bounce light reads the frame before's opaque color, so it declares the copy and keeps

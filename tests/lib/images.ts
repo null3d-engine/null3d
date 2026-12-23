@@ -973,8 +973,7 @@ export function sharedReferenceProblems(
 					continue;
 				}
 				// One test's own tiers, and a pair whose note records one picture, are no fault.
-				if (seen.run.test === run.test) continue;
-				if (run.samePicture === seen.run.test || seen.run.samePicture === run.test) continue;
+				if (seen.run.test === run.test || recordsOnePicture(run, seen.run)) continue;
 				problems.push(
 					`${file} is the same picture as ${seen.file}: ${run.test} and ${seen.run.test} draw one scene and must draw it differently. If ${run.test} must draw ${seen.run.test}'s image, name ${seen.run.test} in its 'reference'`,
 				);
@@ -1039,7 +1038,7 @@ export function closeReferenceProblems(
 				for (let j = i + 1; j < list.length; j++) {
 					const [fileA, a] = list[i] as [string, ImageRun];
 					const [fileB, b] = list[j] as [string, ImageRun];
-					if (a.test === b.test || a.samePicture === b.test || b.samePicture === a.test) continue;
+					if (a.test === b.test || recordsOnePicture(a, b)) continue;
 					const imageA = picture(fileA);
 					const imageB = picture(fileB);
 					if (!imageA || !imageB) continue;
@@ -1063,6 +1062,15 @@ export function closeReferenceProblems(
 			);
 	return [...new Set(problems)].sort();
 }
+
+/**
+ * True when two runs record one picture: one names the other in `samePicture`, or both name the
+ * same third test there.
+ */
+const recordsOnePicture = (a: ImageRun, b: ImageRun): boolean =>
+	a.samePicture === b.test ||
+	b.samePicture === a.test ||
+	(a.samePicture !== undefined && a.samePicture === b.samePicture);
 
 /** The looser of two tolerances, figure by figure. */
 const looserTolerance = (a: Tolerance, b: Tolerance): Tolerance => ({

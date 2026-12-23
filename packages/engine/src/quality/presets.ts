@@ -608,9 +608,10 @@ export interface QualitySettings {
 	/**
 	 * The size of screen-space reflections' grid, as a share of the render size each way: 0.5,
 	 * 0.25, or 0, which draws no screen-space reflections even when `post.set` turns them on. A
-	 * smaller share costs less, with blockier edges where reflections start and stop. It changes
-	 * during play: 0.5 and 0.25 make no GPU object, and a change to or from 0 adds or removes the
-	 * reflections' passes.
+	 * smaller share costs less, with blockier edges where reflections start and stop. The share
+	 * holds while ambient occlusion, contact shadows or bounce light draw at half size: each traced
+	 * texel then stands for a block of their texels. It changes during play: 0.5 and 0.25 make no
+	 * GPU object, and a change to or from 0 adds or removes the reflections' passes.
 	 */
 	ssrScale: 0 | 0.25 | 0.5;
 	/**

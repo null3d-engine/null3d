@@ -770,6 +770,15 @@ describe('the pictures that two tests of one scene keep', () => {
 		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
 	});
 
+	it('leave two tests that record the picture of one third test', () => {
+		const runs = imageRuns([
+			{ ...(sceneTests[0] as ImageTest), samePicture: 'lights-dark' },
+			{ ...(sceneTests[1] as ImageTest), samePicture: 'lights-dark' },
+		]);
+		const pictures = { 'lights-rect': 'black', 'lights-tube': 'black' };
+		expect(sharedReferenceProblems(runs, contentsOf(pictures))).toEqual([]);
+	});
+
 	it('leave the pair that records one picture', () => {
 		const runs = imageRuns([
 			sceneTests[0] as ImageTest,

@@ -356,7 +356,7 @@ A reflection takes the place of the environment's reflection where its ray hits 
 
 The quality setting `ssrScale` sets the size of the trace's grid, as a share of the render size each way. High and Ultra draw at half size, and Medium at a quarter. Low, which phones start with, sets 0, so phones keep the environment's light even when the sketch turns the reflections on. `ssrSteps` sets the most steps of each ray's march: 24 on Medium, 48 on High and 64 on Ultra. Rays that cross much of the screen need more steps.
 
-Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
+Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. The trace keeps its own scale on that grid: at a quarter beside half-size ambient occlusion, contact shadows or bounce light, it casts one ray for each block of 2 x 2 texels, so it costs what a quarter costs. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
 
 ### What screen-space reflections cost
 
