@@ -235,7 +235,7 @@ A surface that casts and receives shadows can shadow itself in stripes, which is
 
 A surface that faces the light takes little of either. A surface at a steep angle takes more, because its depth changes faster across each texel. The casters draw only the faces that point away from the light. A closed mesh's lit faces then compare with its far side, which keeps acne off most surfaces.
 
-A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne.
+A caster that draws both faces, such as a plane with a double-sided material, is the likeliest to show acne. [`shadowSide: 'both'`](#ground-that-casts-shadows) removes it.
 
 A bias in world units keeps its size in every cascade. So where a shadow meets its caster does not change where one cascade gives way to the next. One texel of the surface's cascade caps each bias, as a fine map needs less. With the defaults, the cap acts only where a texel covers less than 0.02 world units, 2 cm in a scene in meters.
 
@@ -259,13 +259,32 @@ A material with `doubleSided` casts both faces, so its map holds the face of the
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 
-### Shadow stripes on a double-sided ground
+### Ground that casts shadows
 
-A ground that casts shadows can show dark stripes across its lit surface when its material has `doubleSided`. The shadow map then holds the ground's own top, and the ground shadows itself. Flat and hilly grounds both do this, at any height of the sun.
+By default, a material casts the faces that point away from the light, or both faces when it has `doubleSided`. That suits closed objects. A ground is an open sheet, and neither choice suits it:
 
-Make the ground single-sided. The map then holds none of its lit top, so the stripes go, and objects on it keep their full shadows. Hills still cast from their far slopes. A ground that needs to cast no shadows can also turn `castShadows` off.
+- A `doubleSided` ground casts its own lit top. It shows dark stripes across its lit surface, at any height of the sun.
+- A single-sided ground does not cast its sunny slopes. When the sun is low, lit triangles show inside the shadow of a hill. A cellar or a cave under the ground is lit at any height of the sun.
 
-A ground from a glTF file is double-sided when its material says so in the file. In Blender, turn on Backface Culling in the material's settings and export the file again. Or give the ground a single-sided copy of its material:
+Give the material of such a ground `shadowSide: 'both'`. Both of its faces then cast, a little farther from the light than they are:
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, geometry, materials }) => {
+  scene.createMesh({
+    mesh: geometry.plane({ width: 200, height: 200, widthSegments: 100, heightSegments: 100 }),
+    material: materials.standard({ color: '#7d8a5a', shadowSide: 'both' }),
+    rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+    castShadows: true,
+    receiveShadows: true,
+  });
+});
+```
+
+Terrain from [`createTerrain`](../api/terrain.md) does this already. It also closes its border for the shadow maps, so a low sun does not shine in under a hill at the edge. If your own ground ends in a hill, add a wall that casts under that edge.
+
+A ground from a glTF file needs a copy of its material with the option:
 
 ```ts
 import { defineSketch, type Mesh } from '@null3d/engine';
@@ -275,9 +294,11 @@ export default defineSketch(async ({ scene, assets, materials }) => {
   const ground = scene.instantiate(level).find('ground') as Mesh;
   const file = level.materialValues.find((entry) => entry.name === 'ground');
   if (file && !file.unlit)
-    ground.setMaterial(materials.standard({ ...file.values, ...file.maps, doubleSided: false }));
+    ground.setMaterial(materials.standard({ ...file.values, ...file.maps, shadowSide: 'both' }));
 });
 ```
+
+Two limits remain. A thin gray line can show along a sharp fold between two large triangles. Add `doubleSided: true` beside the option to remove almost all of it. And where a triangle leans away from the sun but its smooth normals still face it, the triangle shades itself and looks dark. Use a finer mesh or height field there.
 
 <details>
 <summary>Technical details: depth precision and the bias floor</summary>

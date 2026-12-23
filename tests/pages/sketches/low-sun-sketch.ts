@@ -102,7 +102,8 @@ export default defineSketch((ctx) => {
 			material: ctx.materials.standard({
 				color: '#b9b4aa',
 				roughness: 0.9,
-				doubleSided: params.get('sides') !== 'one',
+				doubleSided: !params.has('sides'),
+				...(params.get('sides') === 'both' ? { shadowSide: 'both' as const } : {}),
 			}),
 			castShadows: cast,
 			receiveShadows: true,

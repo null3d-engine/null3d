@@ -1255,6 +1255,7 @@ pub fn typescript() -> String {
                 ("SCENE_DEPTH", feature::SCENE_DEPTH),
                 ("IRIDESCENCE", feature::IRIDESCENCE),
                 ("ANISOTROPY", feature::ANISOTROPY),
+                ("CASTS_BOTH_FACES", feature::CASTS_BOTH_FACES),
                 ("MOVING_VERTICES", feature::MOVING_VERTICES),
                 ("STILL_CASTER", feature::STILL_CASTER),
                 ("CASTER_COVERAGE", feature::CASTER_COVERAGE),

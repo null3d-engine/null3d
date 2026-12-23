@@ -1484,6 +1484,15 @@ impl Default for LevelQuality {
     }
 }
 
+/// The depth bias of a caster that draws both its faces, away from the light. The part that grows
+/// with the face's depth slope covers the reach of the widest filter, so a lookup beside a texel
+/// does not find the face's own depth in front of it. The steps of stored depth cover the rounding
+/// of a face that the light meets head on, which has no slope.
+const BOTH_FACES_BIAS: DepthBias = DepthBias {
+    constant: -4,
+    slope_bits: (-3.0f32).to_bits(),
+};
+
 impl SceneSettings {
     /// Settings with no scene content yet, whose cascades' shadow map stores `cascade_depth`.
     pub fn new(
@@ -4249,9 +4258,17 @@ impl SceneSettings {
     /// ([`permutation::CASTER`]), which move each vertex by the offset, cut the shape that the
     /// coverage or the alpha leaves, read the rows' values where the pair reads them, and bind the
     /// material's textures. A displaced standard material casts the same way, moving each vertex by
-    /// its displacement map, with its whole shape. A wireframe material casts its lines.
+    /// its displacement map, with its whole shape. A wireframe material casts its lines. A material
+    /// that casts both its faces draws them moved away from the light ([`BOTH_FACES_BIAS`]).
     pub fn caster_of(&self, pipeline: DrawKey, material: u32) -> (DrawKey, u32) {
-        let (faces, mut permutation) = if pipeline.state & state_flags::CULL_NONE != 0 {
+        let both = self.materials.features(material - 1) & feature::CASTS_BOTH_FACES != 0;
+        // A pipeline that draws lines takes no depth bias.
+        let bias = if both && !self.materials.wireframe(material - 1) {
+            BOTH_FACES_BIAS
+        } else {
+            DepthBias::NONE
+        };
+        let (faces, mut permutation) = if both || pipeline.state & state_flags::CULL_NONE != 0 {
             (state_flags::CULL_NONE, 0)
         } else {
             (state_flags::CULL_FRONT, permutation::CASTER_OFFSET)
@@ -4283,7 +4300,7 @@ impl SceneSettings {
                     | mask,
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4299,7 +4316,7 @@ impl SceneSettings {
                 permutation: permutation | permutation::CASTER | (pipeline.permutation & moved),
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4324,7 +4341,7 @@ impl SceneSettings {
             permutation,
             vertex_format: pipeline.vertex_format,
             state: faces | lines,
-            bias: DepthBias::NONE,
+            bias,
         };
         (key, group)
     }
