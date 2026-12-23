@@ -4,7 +4,7 @@ This guide compares null3D with large games in light, shadow, reflections, fog, 
 
 null3D has most of the parts: clustered lights, stable cascades, contact shadows, a light probe grid, lit fog, a physical sky and layered clouds. The largest gap is how these parts work together.
 
-The probe grid's bake has no sunlight in it. Clouds shade nothing. The lit fog knows neither the clouds nor how much sky a place sees.
+The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-507](decisions/D-507-live-bounce-light.md)). Clouds shade nothing. The lit fog knows neither the clouds nor how much sky a place sees.
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
@@ -29,7 +29,7 @@ The order weighs what a viewer sees in the two showcase demos, Creek and Island,
 
 | Rank | Gap | Why it matters | First step |
 | --- | --- | --- | --- |
-| 1 | Live sun and moon bounce in the probe grid | By day, sunlit ground and walls are the main source of light in shade. Without it, cliffs, tree crowns and streets go nearly black | Bake the bounce under a plain white sky, then multiply it by the live sky and sun |
+| 1 | Live sun and moon bounce in the probe grid | By day, sunlit ground and walls are the main source of light in shade. Without it, cliffs, tree crowns and streets go nearly black | Built as an option of the bake ([D-507](decisions/D-507-live-bounce-light.md)). Turn it on in each demo |
 | 2 | A cloud shadow map | Moving patches of sun and shade show a landscape's size. Ground, water, plants and fog would all read it | One small texture, drawn from the sun's side |
 | 3 | Cloud shadows and sky visibility in the lit fog | They make wide rays under clouds, and keep haze dark in alleys and under trees | Read the cloud map and the probe grid in the fog's light step |
 | 4 | A second, coarse probe level | One grid cannot be both fine in a street and wide over an island | Two levels in the one shared 3D texture |
@@ -40,7 +40,7 @@ The order weighs what a viewer sees in the two showcase demos, Creek and Island,
 | 9 | Ambient light by open direction near the camera | Shade takes blue from the sky side and warmth from the street side | Weight ambient samples by the bitmask that [D-280](decisions/D-280-bitmask-ambient-occlusion.md) chose |
 | 10 | Lamps and lit windows in the probe bake | At night, a lit window should light the street | Let the bake read lights and emissive surfaces |
 
-Two steps need no engine work, and they come first. Give each demo a probe grid from today's bake. Then set the sun, the sky and the exposure from real units.
+Two steps need no more engine work, and they come first. Give each demo a probe grid with a live bounce. Then set the sun, the sky and the exposure from real units.
 
 ## Bounce light outdoors
 
@@ -50,7 +50,7 @@ Two steps need no engine work, and they come first. Give each demo a probe grid 
 
 Each probe of the [light probe grid](../docs/concepts/environment.md) stores 12 numbers for the light that its surroundings send back. It also stores one number for how much sky it sees ([D-146](decisions/D-146-light-probe-grid.md)). The shader multiplies the sky share by the live environment, so the sky's part follows the hour.
 
-The bounce part does not follow the hour. `bakeProbes` lights each surface that a ray hits with the environment only ([light-probes.ts](../packages/engine/src/scene/light-probes.ts)). The sky's environment map leaves out the sun's disc, so no sunlight enters the bake. A grid that another tool bakes can hold the sun's bounce, but only for one hour of the day.
+Without `liveBounce`, the bounce part does not follow the hour. `bakeProbes` then lights each surface that a ray hits with the environment only ([light-probes.ts](../packages/engine/src/scene/light-probes.ts)). The sky's environment map leaves out the sun's disc, so no sunlight enters the bake. A grid that another tool bakes can hold the sun's bounce, but only for one hour of the day.
 
 ### Sky visibility with live bounce
 
@@ -63,9 +63,9 @@ The bounce part does not follow the hour. `bakeProbes` lights each surface that 
 
 The talk names the price. It assumes that an average of sky visibility is a fair stand-in for the sun's shadows, and calls that assumption "rather large".
 
-This model fits null3D's grid. A bake under a white sky fills the same 12 numbers per probe. So it should need no new texture, though a prototype must prove it.
+null3D's `liveBounce` works this way. A bake under a white sky fills the same 12 numbers per probe, and the sky by direction takes four numbers in the place of the two masks, so it needs no new texture. [D-507](decisions/D-507-live-bounce-light.md) holds its errors against exact rays.
 
-The sky's direction is a separate step. [Unity](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/probevolumes-skyocclusion.html) stores a direction to the sky per probe as an option, and that would take more texture.
+The sky's direction was a separate step. [Unity](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/probevolumes-skyocclusion.html) stores a direction to the sky per probe as an option, and that would take more texture.
 
 ### Which method to use
 
@@ -73,7 +73,7 @@ The sky's direction is a separate step. [Unity](https://docs.unity3d.com/Package
 | --- | --- | --- | --- |
 | Probe grid with live sun and sky bounce | Shaded streets, tree crowns, cliffs, the dark side of a statue | Moving walls, and detail finer than the probe spacing | The main method |
 | Coarse sky-visibility map of the whole land | Valleys, forest floors and hills far away. [Red Dead Redemption 2](https://advances.realtimerendering.com/s2019/slides_public_release.pptx) stores 32 x 32 probes, 256 m apart, for about 0.22 ms on a PS4 | Detail near the camera | Add it as the grid's outer level |
-| Screen-space bounce ([D-284](decisions/D-284-screen-space-bounce-light.md)) | Color bleed close to the camera | It loses light whose source is off screen, and the engine turns it off when a grid is set | Keep it for close detail, and test the two together |
+| Screen-space bounce ([D-284](decisions/D-284-screen-space-bounce-light.md)) | Color bleed close to the camera | It loses light whose source is off screen, and the engine turns it off when a plain grid is set | Keep it for close detail, beside a live grid |
 | Hemisphere light tinted by hand | Any device, at almost no cost | It cannot tell a street from a field | The fallback only |
 | Baked light for several hours of the day | A fixed world. [Assassin's Creed Shadows](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf) blends 11 hours | Download size | Leave out: the model above needs one bake |
 | Rays traced each frame | Moving walls and lamps | No browser has ray hardware support | Leave out |
@@ -135,8 +135,8 @@ A frame at 60 frames a second has 16.7 ms. These targets are judgment for High o
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Light maps | The finest baked shade on fixed walls | [id Software's earlier games](https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf) | Yes, with direction ([D-243](decisions/D-243-baked-light-format.md), [D-258](decisions/D-258-directional-light-maps.md)) | All paths | Low, with a large download | Interiors | Leave out of the demos: a moving sun makes them wrong |
 | Probe volume | Soft light that changes from place to place | [Unity](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/probevolumes-skyocclusion.html), [Assassin's Creed Shadows](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf) | Yes: one grid, and neither demo uses it | All paths | 4 texture reads a pixel | High for both demos | Use it now |
-| Sky visibility by direction | Light enters a street from its open end | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf), [Unity](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/probevolumes-skyocclusion.html) | Partly: one number per probe | All paths | Low, with more memory | High | Build in the engine, after gap 1 |
-| Live bounce from baked data | Sunlit walls warm the shade across the street | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | None found | All paths | Low | The highest for both demos | Build in the engine: gap 1 |
+| Sky visibility by direction | Light enters a street from its open end | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf), [Unity](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/probevolumes-skyocclusion.html) | Yes, with `liveBounce`: four numbers per probe | All paths | Low, with no more memory | High | Use it now |
+| Live bounce from baked data | Sunlit walls warm the shade across the street | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | Yes, with `liveBounce` | All paths | Low | High for Creek; in Island, the color of the shade | Use it now |
 | Nested probe grids | Fine near the camera, coarse far away | [DOOM: The Dark Ages](https://advances.realtimerendering.com/s2025/content/SOUSA_SIGGRAPH_2025_Final.pdf); [Assassin's Creed Shadows](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf) uses 5 levels of 16 x 16 x 8 | No: a scene holds one grid | All paths | Low | High for Island | Build in the engine: two levels |
 | Probes updated by traced rays | Light follows moving walls and lamps | [Assassin's Creed Shadows](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf) | None found | WebGPU only, with a ray tree walked in a compute shader | [1.24 ms on a PS5](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf), with ray hardware | Low: both demos stand still | Optional: a slow update of the same grid |
 | Diffuse light traced per pixel | Fine bounce everywhere | [Assassin's Creed Shadows](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf) | None found | Not practical | [7.12 ms on a PS5](https://www.realtimerendering.com/advances/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf), without overlapped passes | Low | Leave out: no ray hardware support |
@@ -224,7 +224,7 @@ A compute shader can walk a ray tree with no hardware support. That suits a bake
 ## How sure the facts are
 
 - No figure in this guide is measured in null3D, except those that a decision record gives.
-- The gain from the sun's bounce is not proven for these scenes. Make a picture before and after, before any engine work.
+- [D-507](decisions/D-507-live-bounce-light.md) measures the gain from the sun's bounce against exact rays: large in Creek. In Island, with the town's own colors, the average error rose a little, and the color of the shade came closer.
 - Under Creek's thick cloud the sun is weak, so most of its gain may come from the sky's part.
 - Ghost of Tsushima stores sky visibility in 9 numbers. null3D's grid format holds 4 for each color, so its light has softer direction.
 - The download size of a grid for a whole island is not worked out.

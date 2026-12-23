@@ -100,7 +100,7 @@ export declare function radianceTexelBytes(encoding: LightMapEncoding): 3 | 8;
 export declare function readLightMap(text: string): LightMapFile;
 export declare function readLightMapObject(file: Record<string, unknown>): LightMapFile;
 export declare function readLightMapPayloads(file: LightMapFile, radiance: ArrayBuffer, direction?: ArrayBuffer, directionSize?: readonly [number, number], padding?: number): LightMapLevels;
-export declare function requireFeatures(file: Record<string, unknown>): void;
+export declare function requireFeatures(file: Record<string, unknown>, known?: ReadonlySet<string>): void;
 export declare function requirePayloadSize(file: LightMapFile, payload: 'direction' | 'radiance', bytes: number): void;
 export declare function requireSize(bytes: ArrayLike<number>, width: number, height: number, size: number, name: string): void;
 export declare function requireVersion(file: Record<string, unknown>, kind: string, current: number, oldest?: number): void;
