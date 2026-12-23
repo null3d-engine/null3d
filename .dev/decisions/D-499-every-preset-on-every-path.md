@@ -1,6 +1,6 @@
 # D-499: Every preset on every GPU path
 
-Status: decided by the owner and built. Pending: the benchmark pages' GPU times at High on WebGL2 on a Mac, and the device runs on phones at High and Ultra on WebGL2 and in compatibility mode.
+Status: decided by the owner and built. Pending: the benchmark pages' GPU times at High on WebGL2 on a Mac.
 
 Summary: WebGPU, its compatibility mode and WebGL2 all run Low, Medium, High and Ultra, and a menu offers all four on every device. Where a path lacks a feature of a heavier preset, that preset draws the closest look the path has: compatibility mode draws High's bounce light and skin blur on HDR color with FXAA wherever that light will draw, and WebGL2 keeps shadow maps within the device's texture limit. A first run's calibration climbs to High on every path, and each path keeps its own stored result.
 
@@ -24,6 +24,8 @@ Each setting of the preset table was read against the frame graph, the device li
 | GPU occlusion culling (`gpuOcclusion`) | On | On | Off: no compute shaders. Every object draws, and the picture is the same. |
 | Shadow map and hero tile (`shadowMapSize`, `heroTileSize`) | 2,048 on High, 4,096 on Ultra | 4,096 fits compatibility mode's texture limit. | The largest power of two within the device's texture limit, at least 2,048. |
 
+Compatibility mode's lower limits hold every build that a heavier preset makes there. Its largest texture, 4,096, takes Ultra's largest shadow map. Every shader build that the mode can make reads no storage buffer or storage texture in the vertex stage, and at most 4 of each in the fragment stage. High's GPU occlusion culling and exposure histogram run there too; the culling's workgroups hold 128 invocations, the mode's limit, and the others fewer. The pipeline tests (`gpu/webgpu/pipelines.test.ts`) check each build's storage per stage and each compute workgroup against those limits.
+
 Ambient occlusion, contact shadows and the effects that need HDR color need float render targets on WebGL2. A device without them draws none of these at any preset, so the preset does not change them.
 
 The move to FXAA follows the light that will really draw, as the core decides it. The bounce light draws while the scene sets no light probe grid, and the skin blur while a live material has a scatter radius. A scene with a probe grid and no scattering material therefore keeps MSAA at High and Ultra, since FXAA would lose edge quality and gain no light there. The move comes in the first frames, or later in play when a scattering material arrives, and the engine keeps HDR color for its life, as after bloom.
@@ -33,6 +35,18 @@ Low and Medium make no move for this light. WebGL2's Medium has 4 bounce rays, w
 Every stored calibration result starts over once, because the stored name now holds the GPU path for WebGPU too. Each device then calibrates again on its next first run.
 
 How the data was produced: the quality tests (`tests/image/quality.spec.ts`) on a MacBook Pro's GPU in the pinned Chrome for Testing, through the machine's job queue, at the branch's head. All 68 tests passed. High and Ultra on WebGL2 and in compatibility mode report the preset's own settings, apart from GPU occlusion culling on WebGL2. Compatibility mode's frames draw FXAA at High and Ultra in the test scene, which has no light probe grid. A first run's calibration climbed from Low to High on WebGPU, in compatibility mode and on WebGL2, holding 60 frames a second at each preset on the light test scene.
+
+Phones on BrowserStack Automate ran Creek, the heaviest showcase, at each fixed preset. Each page reported the preset and path it was asked for, drew, and lost neither the GPU nor the tab. The cloud displays ran at 30 Hz, so no row can pass one 33.3 ms period.
+
+| Device | Path | High: median ms, fps, memory | Ultra: median ms, fps, memory |
+| --- | --- | --- | --- |
+| Galaxy S25 (Adreno 830) | Compatibility mode | 33.3, 21.9 fps, 444 MB | 100.0, 10.7 fps, 698 MB |
+| Galaxy S25 | WebGL2 | 66.7, 15.2 fps, 528 MB | 199.9, 5.4 fps, 932 MB |
+| Galaxy S24 (Xclipse 940, WebGL2 alone) | WebGL2 | 66.7, 16.2 fps, 529 MB | 100.1, 8.9 fps, 919 MB |
+
+The S24's Medium row read 66.7 ms and 479 MB, so High there costs memory and no display period. The runs are in the device records ([S25](../tested-devices/galaxy-s25-sm-s931b-chrome/20261222-234932-vegetation.md), [S24](../tested-devices/galaxy-s24-sm-s921b-chrome/20261222-231252-vegetation.md)).
+
+A weak tablet, the Galaxy Tab A9 Plus (Adreno 619, 4 GB), ran Ultra on WebGL2 without losing the tab. Skyway drew 0.9 frames a second. Island drew its first frame at 148 s and then less than one frame in 5 seconds, with no lost GPU and no crash ([Skyway](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-233002-demos.md), [Island](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-234608-demos.md)). The tablet cannot run Creek at any preset, a limit that its earlier runs at Low found too and that Medium shares unchanged ([record](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrome/20261222-231252-vegetation.md)). A player who picks Ultra on such a device gets a slow picture, not a lost tab, and the first run's calibration never climbs above High.
 
 ## Look
 

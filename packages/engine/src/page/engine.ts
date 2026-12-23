@@ -794,7 +794,7 @@ export interface EngineCapabilities {
 	 * test. Both paths show the same colors. Edges differ a little with MSAA, because the 8-bit path
 	 * averages the samples after the tone mapping. It reports the path that the engine started on:
 	 * in compatibility mode, bloom moves the engine to HDR color with FXAA when a sketch turns it on,
-	 * and so does a `subsurfaceSamples` setting above 0 that the page or the sketch gives.
+	 * and so do High's and Ultra's bounce light and skin blur once they will draw.
 	 */
 	hdr: boolean;
 	/**
