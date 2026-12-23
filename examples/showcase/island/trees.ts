@@ -133,7 +133,21 @@ const SCRUB_ROAD_CLEAR = 3;
 export const edgeScrub = (): readonly TreeSpot[] => (scrub ??= placeEdgeScrub());
 let scrub: readonly TreeSpot[] | undefined;
 
-/** Places the scrub along the rims of the bare patches. */
+/** Whether a place lies on the steep bank of the harbor or the coast, where no quay stands. */
+const onSteepShore = (x: number, z: number, shore: number): boolean =>
+	shore > 3 && shore < 45 && beachShare(x, z) < 0.15 && slopeAt(x, z) > 0.55;
+
+/** One bush of the scrub. */
+const bush = (x: number, z: number, scale: number): TreeSpot => ({
+	kind: 0,
+	x,
+	y: groundHeight(x, z),
+	z,
+	turn: 0,
+	scale,
+});
+
+/** Places the scrub along the rims of the bare patches, and on the steep banks by the water. */
 function placeEdgeScrub(): TreeSpot[] {
 	let seed = 1729;
 	const next = () => {
@@ -175,7 +189,10 @@ function placeEdgeScrub(): TreeSpot[] {
 		for (let z = -400; z <= 400; z += step) {
 			const px = x + (next() - 0.5) * step * 0.75;
 			const pz = z + (next() - 0.5) * step * 0.75;
-			if (inland(px, pz) < 10 || beachShare(px, pz) > 0.15 || golfShare(px, pz) > 0.02) continue;
+			const shore = inland(px, pz);
+			if (onSteepShore(px, pz, shore) && !held.has(`${cell(px)},${cell(pz)}`) && next() < 0.6)
+				spots.push(bush(px, pz, 0.6 + next() * 0.9));
+			if (shore < 10 || beachShare(px, pz) > 0.15 || golfShare(px, pz) > 0.02) continue;
 			if (townShare(px, pz) > 0.6 || held.has(`${cell(px)},${cell(pz)}`)) continue;
 			if (slopeAt(px, pz) < 0.25) continue;
 			const near = nearestTree(px, pz);
@@ -185,14 +202,7 @@ function placeEdgeScrub(): TreeSpot[] {
 			for (let k = 0; k < 3; k++) {
 				const ox = px + (next() - 0.5) * 4;
 				const oz = pz + (next() - 0.5) * 4;
-				spots.push({
-					kind: 0,
-					x: ox,
-					y: groundHeight(ox, oz),
-					z: oz,
-					turn: 0,
-					scale: 1.2 + next() * 1.2,
-				});
+				spots.push(bush(ox, oz, 1.2 + next() * 1.2));
 			}
 		}
 	return spots;
@@ -599,6 +609,24 @@ const inBed = ({ x, z }: TreeSpot): boolean =>
 const inSquare = ({ x, z }: TreeSpot): boolean =>
 	Math.hypot(x - SQUARE.x, z - SQUARE.z) < OLD_TREE_REACH;
 
+/** The trees that also grow as wild scrub, and which of the scrub's places each one takes. */
+const SCRUB: readonly (readonly [Species, (share: number) => boolean])[] = [
+	['holm-oak', (share) => share < SCRUB_OAK],
+	['olive', (share) => share >= SCRUB_OAK],
+];
+/** The share of the scrub that is dark oak; the rest is gray wild olive. */
+const SCRUB_OAK = 0.62;
+/** A bush's size as its tree, for each unit of the plan's shrub scale. */
+const SCRUB_SIZE = 0.21;
+/** How deep a bush of its tree's full size would stand in the ground, in meters, to hide its trunk. */
+const SCRUB_SUNK = 1.1;
+
+/** A shrub of the plan as a stand. Its turn comes from its number, since the plan gives it none. */
+const bushStand = (
+	{ x, y, z, scale }: { x: number; y: number; z: number; scale: number },
+	k: number,
+): Stand => ({ x, y, z, yaw: Math.imul(k + 1, 2654435761) / 683565275, size: scale });
+
 /** Whether a shrub grows among the town's houses, where a visitor walks past it. */
 const inTown = ({ x, z }: { x: number; z: number }): boolean => townShare(x, z) >= TOWN_YARDS;
 
@@ -950,26 +978,34 @@ export async function createTrees(
 		fallbackSpires = placeCypresses(ctx, kept, fills);
 	}
 	const shrubs = standing(shrubSpots(), TREE_SHARE[preset]);
+	// The wild scrub is what the same trees grow to on poor ground that goats graze: low cushions of
+	// dark oak, and gray wild olive among them. It also breaks the edges of the bare strips.
+	const scrub = [
+		...shrubs.filter((spot) => spot.wild),
+		...standing(edgeScrub(), TREE_SHARE[preset]),
+	].map(bushStand);
+	for (const [name, grows] of SCRUB)
+		plant(
+			name,
+			species[name],
+			scrub
+				.filter((spot) => grows(placeShare(spot.x, spot.z)))
+				.map((spot) => {
+					const size = SCRUB_SIZE * spot.size;
+					return { ...spot, y: spot.y - SCRUB_SUNK * size, size };
+				}),
+		);
 	const town = townGrowth();
 	if (vines) {
 		const yards = [...shrubs.filter(inTown), ...standing(town.shrubs, TREE_SHARE[preset])];
 		standVines(ctx, sway, vines, vinePlaces(HOUSE_LOTS, yards, drawnGround));
 	}
-	// A shrub's turn comes from its place in the plan, since the plan gives it none. The rim scrub
-	// breaks the edges of the bare strips that the plan's shrubs keep clear of.
+	// The bushes in flower stand where people planted them, by the houses and along the roads.
+	const planted = shrubs.filter((spot) => !spot.wild);
 	plant(
 		'oleander',
 		species.oleander,
-		[
-			...shrubs.filter((spot) => !(vines && inTown(spot))),
-			...standing(edgeScrub(), TREE_SHARE[preset]),
-		].map((spot, k) => ({
-			x: spot.x,
-			y: spot.y,
-			z: spot.z,
-			yaw: Math.imul(k + 1, 2654435761) / 683565275,
-			size: spot.scale,
-		})),
+		planted.filter((spot) => !(vines && inTown(spot))).map(bushStand),
 	);
 	// The floor under the near woods: low scrub that holds the shade, and fallen litter beneath it.
 	standFloor(

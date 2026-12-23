@@ -8,6 +8,7 @@ import {
 	type InstanceBatch,
 	type LoadGltfOptions,
 	type Material,
+	math,
 	type Object3D,
 	type PointLight,
 	quat,
@@ -885,6 +886,13 @@ function segmentsMeet(ax: number, az: number, cx: number, cz: number, w: WayPiec
 	return false;
 }
 
+/** The stone of a terrace's wall: gray and weathered, lighter and browner along its run. */
+function fieldStoneTone(x: number, z: number): Color {
+	const tone = 0.27 + 0.16 * noise.fbm2(x * 0.09 + 12, z * 0.09, 2);
+	const warm = 0.03 + 0.05 * noise.fbm2(x * 0.03, z * 0.03 + 9, 2);
+	return [tone + warm, tone * 0.95, tone * 0.82 - warm * 0.5];
+}
+
 /** The dry stone walls: one side of a whole run along each lane, and each terrace of the worked slopes. */
 export function stoneWalls(): {
 	mesh: Build;
@@ -1025,7 +1033,7 @@ export function stoneWalls(): {
 			{ x: ax, y: ay, z: az },
 			{ x: bx, y: by, z: bz },
 			continues(ax, az, terrace) ? 0.5 : -0.1,
-			stone,
+			fieldStoneTone(ax, az),
 			continues(bx, bz, terrace) ? 0.5 : -0.1,
 		);
 	}
@@ -3264,14 +3272,15 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): 
 	const seats: ParkSeat[] = [];
 	const hedges: ParkHedge[] = [];
 	const lamps: ParkPoint[] = [];
-	const lawn: Color = [0.15, 0.26, 0.07];
+	const lawn: Color = [0.078, 0.112, 0.036];
+	const straw: Color = [0.2, 0.17, 0.075];
 	const gravel: Color = [0.5, 0.45, 0.34];
 	for (const plan of parkPlans()) {
 		const { x, z, shape, walk, branch, spur, gazebo } = plan;
 		// An uneven lawn, and a gravel walk that winds around it with a branch to the gazebo. Every
 		// layer follows the ground that it crosses, so the park meets the hillside at its rim. The lawn
 		// fades into its darker apron over its last half metre, so its outline does not read as a line.
-		const apron: Color = [0.1, 0.18, 0.05];
+		const apron: Color = [0.07, 0.095, 0.034];
 		patch(
 			b,
 			x,
@@ -3293,11 +3302,14 @@ function createParks(ctx: SketchContext, surfaces: Surfaces, night: Nightwork): 
 				const edge = shape(Math.atan2(dz, dx));
 				const t = Math.min(1, Math.max(0, (edge - hypot(dx, dz)) / LAWN_EDGE_FADE));
 				const k = t * t * (3 - 2 * t);
-				return [
-					(apron[0] as number) + ((lawn[0] as number) - (apron[0] as number)) * k,
-					(apron[1] as number) + ((lawn[1] as number) - (apron[1] as number)) * k,
-					(apron[2] as number) + ((lawn[2] as number) - (apron[2] as number)) * k,
-				];
+				// The summer dries the lawn in patches, and the grass grows darker in others.
+				const dry = 0.55 * math.smoothstep(noise.fbm2(px * 0.11 + 71, pz * 0.11, 3), -0.05, 0.35);
+				const tone = 0.8 + 0.8 * noise.fbm2(px * 0.4, pz * 0.4 + 23, 2);
+				const part = (c: 0 | 1 | 2) => {
+					const grass = lawn[c] * tone * (1 - dry) + straw[c] * dry;
+					return apron[c] + (grass - apron[c]) * k;
+				};
+				return [part(0), part(1), part(2)];
 			},
 			PARK_BASE + LAWN_LIFT,
 			groundHeight,

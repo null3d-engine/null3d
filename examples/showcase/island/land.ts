@@ -18,10 +18,11 @@ import {
 	sandWidth,
 	sandyBed,
 	TOWN,
+	townShare,
 	VILLAGES,
 	WET_SAND,
 } from './island';
-import { canopyAt, groundHeight, slopeAt } from './plan';
+import { canopyAt, groundHeight, slopeAt, terraceFoot } from './plan';
 import { type Plot, plotAt } from './plots';
 
 /** The height field's samples along a side and the splat map's texels, for each preset. */
@@ -81,6 +82,19 @@ function seaGrass(x: number, z: number, y: number): number {
 	return deep * smoothstep(field + tufts - HARBOUR_BARE * harbourShare(x, z), 0.09, 0.2);
 }
 
+/** How much of a steep bank by the water is rock, from 0 to 1: ledges with soil between them. */
+const bankRock = (x: number, z: number): number =>
+	0.35 + 0.65 * smoothstep(noise.fbm2(x * 0.16 + 31, z * 0.16, 3), -0.12, 0.16);
+
+/** How much of the hills' stones shows between the scrub, from 0 to 1: patches with broken edges. */
+function stony(x: number, z: number, d: number, slope: number): number {
+	const bare = smoothstep(slope, 0.16, 0.34) * smoothstep(d, 36, 70) * (1 - townShare(x, z));
+	if (bare === 0) return 0;
+	const field = noise.fbm2(x * 0.037 + 17, z * 0.037 + 88, 2);
+	const cover = smoothstep(field + 0.5 * noise.fbm2(x * 0.24, z * 0.24 + 6, 2), 0.02, 0.3);
+	return cover === 0 ? 0 : 0.62 * bare * cover * (1 - canopyAt(x, z));
+}
+
 const plot: Plot = { green: 0, bare: 0, row: 0, use: 0 };
 
 /** The weights of forest floor, dry ground, rock and sand at a point. */
@@ -125,6 +139,9 @@ function splat(x: number, z: number, out: number[]): void {
 			? 0
 			: cragSlope * smoothstep(noise.fbm2(x * 0.012 + 40, z * 0.012, 3), -0.05, 0.2) * cragHeight,
 		(1 - beach) * (1 - quay) * (1 - smoothstep(d, 16, 36)),
+		stony(x, z, d, slope),
+		// The banks between the quays fall straight to the water, and the waves keep their rock bare.
+		quay * smoothstep(slope, 0.55, 0.95) * (1 - smoothstep(d, 24, 48)) * bankRock(x, z),
 		under * (1 - sandy) * (1 - weed),
 	);
 	// The ground lies dark under trees and dry in the open, mottled at a few meters.
@@ -135,8 +152,8 @@ function splat(x: number, z: number, out: number[]): void {
 		const under_trees = canopyAt(x, z);
 		const mottle = smoothstep(noise.fbm2(x * 0.09 + 3, z * 0.09, 3), -0.25, 0.25);
 		const kept = golfShare(x, z);
-		earth = Math.max(0, 1 - under_trees * 1.2) * (0.55 + 0.45 * mottle) * (1 - kept);
-		earth *= 1 - hollow(x, z, y);
+		earth = Math.max(0, 1 - under_trees * 1.2) * (0.72 + 0.28 * mottle) * (1 - kept);
+		earth *= (1 - hollow(x, z, y)) * (1 - 0.75 * terraceFoot(x, z));
 		// Gentle open ground is worked land. Steep banks and the golf course's rough keep their own.
 		const worked = earth * (1 - smoothstep(slope, 0.45, 0.7));
 		if (worked > 0) {
@@ -148,7 +165,9 @@ function splat(x: number, z: number, out: number[]): void {
 	const trodden =
 		footpath(x, z) *
 		PATH_SAND *
-		(0.7 + 0.3 * smoothstep(noise.fbm2(x * 0.6, z * 0.6, 2), -0.2, 0.2));
+		(0.7 + 0.3 * smoothstep(noise.fbm2(x * 0.6, z * 0.6, 2), -0.2, 0.2)) *
+		// Nobody walks a path up a face as steep as a stair.
+		(1 - smoothstep(slope, 0.75, 1.1));
 	const worn = Math.max(trodden, tilled * open);
 	out[3] = Math.max(sand, worn * (1 - rock));
 	out[2] = rock * (1 - out[3]);
@@ -293,8 +312,8 @@ const dryGrass = (size: number) =>
 		size,
 		83,
 		[
-			[118, 98, 70],
-			[160, 138, 102],
+			[116, 105, 80],
+			[162, 149, 117],
 		],
 		{
 			count: 13000,
@@ -303,12 +322,12 @@ const dryGrass = (size: number) =>
 			bend: 1.6,
 			colors: [
 				[
-					[104, 98, 58],
-					[176, 158, 104],
+					[98, 100, 60],
+					[168, 160, 108],
 				],
 				[
-					[126, 108, 68],
-					[196, 174, 120],
+					[122, 112, 72],
+					[190, 176, 126],
 				],
 				[
 					[82, 88, 48],

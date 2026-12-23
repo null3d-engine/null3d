@@ -450,14 +450,14 @@ fn surface(input: SurfaceInput) -> Surface {
     let plank = abs(fract(height / PLANK + 0.5) - 0.5) * PLANK;
     let pixel = max(length(dpdx(input.relativePosition)), length(dpdy(input.relativePosition)));
     let seam = (1.0 - smoothstep(0.0015, 0.005 + pixel, plank)) * (1.0 - smoothstep(0.012, 0.04, pixel)) * upright;
-    var color = s.baseColor * (0.93 + 0.1 * value3(p * 1.7)) * (1.0 - 0.3 * seam);
+    var color = s.baseColor * (0.93 + 0.1 * value3(p * 1.7)) * (1.0 - 0.1 * seam);
     // The marks read their noise from the place itself and not along the hull, whose facing turns too
     // fast for that.
     let low = vec3f(p.x, 0.0, p.z);
     // Rust and rain run down from the deck's edge in thin streaks.
     let run = smoothstep(0.55, 0.75, 0.5 * value3(low * 5.0) + 0.5 * value3(low * 17.0 + 4.0));
     let fall = smoothstep(0.15, 0.9, height) * (0.4 + 0.6 * value3(p * 3.0));
-    color = mix(color, color * vec3f(0.72, 0.6, 0.46), 0.55 * run * fall * upright);
+    color = mix(color, color * vec3f(0.72, 0.6, 0.46), 0.34 * run * fall * upright);
     // The harbour's scum dries in a ragged line over the water, green where it stays wet.
     let line = height + 0.14 * (value3(low * 3.1) - 0.5) + 0.06 * (value3(p * 13.0) - 0.5);
     let scum = (1.0 - smoothstep(0.16, 0.6, line)) * upright;
