@@ -250,6 +250,13 @@ export interface StageOptions {
 	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
 	 */
 	exposureAt?: Partial<Record<FixedMood, number>>;
+	/** A factor on the main light in some moods, over `sunScale`. A mood that it leaves out takes 1. */
+	sunAt?: Partial<Record<FixedMood, number>>;
+	/**
+	 * A factor on the light that the sky gives the scene in some moods, over `environmentScale`. A mood
+	 * that it leaves out takes 1.
+	 */
+	environmentAt?: Partial<Record<FixedMood, number>>;
 	/** A factor of the fog's density in some moods, such as a haze at golden hour. */
 	haze?: Partial<Record<FixedMood, number>>;
 	/**
@@ -427,6 +434,8 @@ export function createMoods(
 		haze = {},
 		exposureAt = {},
 		fogTint = [1, 1, 1],
+		sunAt = {},
+		environmentAt = {},
 		backgroundFog = 0,
 		fogGrey = 0,
 		exposureScale = 1,
@@ -549,8 +558,8 @@ export function createMoods(
 			target.sunPosition[k] = day.atmosphere.sunPosition[k] as number;
 			target.moonPosition[k] = day.atmosphere.moonPosition[k] as number;
 		}
-		target.intensity = day.light.intensity * weather.light * sunScale;
-		target.skyIntensity = day.skyIntensity * weather.light;
+		target.intensity = day.light.intensity * weather.light * sunScale * factor(sunAt);
+		target.skyIntensity = day.skyIntensity * weather.light * factor(environmentAt);
 		target.density = fogDensity * factor(haze) * weather.fog;
 		target.glow = day.fog.sunGlow;
 		// The exposure holds the one that midday asks for while the sun is up, so the day's own light
