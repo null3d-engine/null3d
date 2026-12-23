@@ -74,6 +74,10 @@ import {
 	TEMPLATE_MOMENT_UNLIT,
 	TEMPLATE_MOMENT_UNLIT_MAP,
 	TEMPLATE_MOTION,
+	TEMPLATE_MOTION_BLUR_GATHER,
+	TEMPLATE_MOTION_BLUR_LONGEST,
+	TEMPLATE_MOTION_BLUR_SETUP,
+	TEMPLATE_MOTION_BLUR_SPREAD,
 	TEMPLATE_MOTION_VIEW,
 	TEMPLATE_OUTLINE_MASK,
 	TEMPLATE_PARTICLE,
@@ -432,6 +436,10 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_DOF_BLUR] = { shader: shaders.dof, pipeline: 'gather' };
 	templates[TEMPLATE_DOF_FILTER] = { shader: shaders.dof, pipeline: 'tent' };
 	templates[TEMPLATE_DOF_COMPOSITE] = { shader: shaders.dof, pipeline: 'composite' };
+	templates[TEMPLATE_MOTION_BLUR_SETUP] = { shader: shaders.motion_blur, pipeline: 'setup' };
+	templates[TEMPLATE_MOTION_BLUR_LONGEST] = { shader: shaders.motion_blur, pipeline: 'longest' };
+	templates[TEMPLATE_MOTION_BLUR_SPREAD] = { shader: shaders.motion_blur, pipeline: 'spread' };
+	templates[TEMPLATE_MOTION_BLUR_GATHER] = { shader: shaders.motion_blur, pipeline: 'gather' };
 	// The volumetric fog's steps: the light step reads the camera's frame group as the background
 	// does, and the apply step the same one-sample copy of the depth.
 	templates[TEMPLATE_FOG_LIGHT] = { shader: shaders.fog_light, pipeline: 'light' };

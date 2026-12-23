@@ -30,6 +30,9 @@ export const DOF_BOX_POINT: Vec3 = [0, 1, 0];
 /** The taps that the quality setting dofSamples takes. */
 export const DOF_TAPS = [0, 16, 22, 43, 71] as const;
 
+/** The samples that the quality setting motionBlurSamples takes. */
+export const MOTION_BLUR_SAMPLES = [0, 6, 10, 16, 24] as const;
+
 /** The lens of every test: wide open, with blur up to 5% of the image's height. */
 export const DOF_LENS = { aperture: 1.4, maxBlur: 0.05 } as const;
 

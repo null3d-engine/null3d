@@ -44,6 +44,7 @@
 //!   near plane
 //! - `motion`: motion vectors: each pixel's surface's motion since the last frame, from the motion
 //!   pass, which draws the moving objects, and the motion debug view
+//! - `motion_blur`: the streaks that moving things leave while the camera's shutter is open
 //! - `occlusion`: the camera's blockers for software occlusion culling on the WebGL2 path
 //! - `outline`: a crisp line around the objects that the sketch outlines: a mask of the outlined
 //!   objects, from which the final pass draws the line
@@ -106,6 +107,7 @@ pub mod mirror;
 pub mod moment;
 pub mod morph;
 pub mod motion;
+pub mod motion_blur;
 pub mod object_ranges;
 pub mod occlusion;
 pub mod offset_alloc;

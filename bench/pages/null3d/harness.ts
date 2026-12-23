@@ -68,6 +68,7 @@ export interface Null3dPageOptions {
  * - `sprites` draws S1's swarm as sprites, and `lines` as dashed line segments.
  * - `ao` turns ambient occlusion on in S1, and `bloom` bloom.
  * - `dof` turns depth of field on in S1, focused on a point that moves every frame.
+ * - `motionBlur` turns motion blur on in S1, whose shutter changes every frame.
  * - `exposure` turns automatic exposure on in S1, whose compensation changes every frame.
  * - `fog` gives S1 height fog with the volumetric fog on.
  * - `outline` adds outlined boxes to S1.
@@ -131,6 +132,7 @@ const SKETCH_SWITCHES = [
 	'ao',
 	'bloom',
 	'dof',
+	'motionBlur',
 	'exposure',
 	'fog',
 	'outline',

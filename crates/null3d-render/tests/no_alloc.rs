@@ -37,6 +37,7 @@ use null3d_render::graph::RenderScale;
 use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid, LightLimits};
 use null3d_render::materials::Shading;
 use null3d_render::materials::feature;
+use null3d_render::motion_blur::MotionBlur;
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::parallel_record::ParallelRecorder;
@@ -1606,6 +1607,24 @@ fn depth_of_field_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     )
 }
 
+/// Motion blur with a shutter that changes every frame.
+fn motion_blur_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    settings.set_motion_blur(Some(MotionBlur::default()));
+    feature_allocations(
+        &mut world,
+        "motion blur",
+        &[template::MOTION_BLUR_SETUP, template::MOTION_BLUR_SETUP_MS],
+        |world, frame| {
+            let settings = world.renderer.settings_mut();
+            settings.set_motion_blur(Some(MotionBlur {
+                shutter: 0.2 + (frame % 8) as f32 * 0.1,
+                ..MotionBlur::default()
+            }));
+        },
+    )
+}
+
 #[test]
 fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
@@ -1615,6 +1634,11 @@ fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_noth
         depth_of_field_allocations(hdr_world()),
         0,
         "depth of field on WebGPU"
+    );
+    assert_eq!(
+        motion_blur_allocations(hdr_world()),
+        0,
+        "motion blur on WebGPU"
     );
     assert_eq!(
         physical_sky_allocations(hdr_world()),
@@ -1641,6 +1665,11 @@ fn frames_with_bloom_depth_of_field_the_sky_and_the_volumetric_fog_allocate_noth
             depth_of_field_allocations(hdr_webgl2_world(multi_draw)),
             0,
             "depth of field on WebGL2, multi-draw {multi_draw}"
+        );
+        assert_eq!(
+            motion_blur_allocations(hdr_webgl2_world(multi_draw)),
+            0,
+            "motion blur on WebGL2, multi-draw {multi_draw}"
         );
         assert_eq!(
             physical_sky_allocations(hdr_webgl2_world(multi_draw)),

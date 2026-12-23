@@ -1780,6 +1780,17 @@
       "detect": "\\bBokehPass\\b|\\bDepthOfField(Effect)?\\b|\\bdof\\s*\\("
     },
     {
+      "id": "motion-blur",
+      "category": "Post-processing",
+      "three": "motionBlur() node",
+      "status": "changed",
+      "target": "post.set({ motionBlur: { shutter, maxBlur } })",
+      "notes": "The engine finds the motion of the camera and of each object itself, so the scene pass needs no `velocity` output. A moving object keeps a soft edge over a still background, and a still object in front keeps a sharp one.",
+      "details": "The node blurs along the motion of each whole frame, so its streaks grow when the frame rate drops. null3D's `shutter` is a fixed time in sixtieths of a second: 1 matches the node at 60 frames per second. `maxBlur` caps a streak as a share of the image's height. The node's `numSamples` becomes the quality setting `motionBlurSamples`. Call `post.cut()` when the camera jumps a short way.",
+      "docs": "concepts/post-processing",
+      "detect": "\\bmotionBlur\\s*\\("
+    },
+    {
       "id": "auto-exposure",
       "category": "Post-processing",
       "three": "None built in; pmndrs ToneMappingEffect with ToneMappingMode.REINHARD2_ADAPTIVE (adaptationRate, middleGrey), AdaptiveLuminancePass, AdaptiveToneMappingPass",
