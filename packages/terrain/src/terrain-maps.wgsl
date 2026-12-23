@@ -256,11 +256,14 @@ fn surface(input: SurfaceInput) -> Surface {
         patches = patches * 2.0 - 1.0;
     }
 
-    // The ground's own normal. A baked one stores x and z, and the unit length rebuilds y.
+    // The ground's own normal. A baked one stores x and z, and the unit length rebuilds y. A back
+    // face turns it toward the camera, as a double-sided surface asks.
+    let facing = select(-1.0, 1.0, input.frontFacing);
     var normal = input.normal;
     if (has(BAKED_NORMALS)) {
         let encoded = baked.rg * 2.0 - 1.0;
-        normal = normalize(vec3f(encoded.x, sqrt(max(1.0 - dot(encoded, encoded), 0.0)), encoded.y));
+        normal = normalize(vec3f(encoded.x, sqrt(max(1.0 - dot(encoded, encoded), 0.0)), encoded.y))
+            * facing;
     }
 
     // How much of each layer's maps comes from the side along x, from above, and from the side
@@ -396,6 +399,7 @@ fn surface(input: SurfaceInput) -> Surface {
     s.occlusion = open * share;
     // The relief tilts the ground's normal along the surface alone, which holds for a map laid from
     // any side of any slope.
+    relief *= facing;
     s.normal = normalize(normal + relief - normal * dot(relief, normal));
     return s;
 }
