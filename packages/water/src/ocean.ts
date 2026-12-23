@@ -62,6 +62,18 @@ export type OceanMaterialOptions = Omit<
 >;
 
 /**
+ * The light that a sea's own water scatters back, for the `body` option of `createOcean`.
+ *
+ * @category api/water
+ */
+export interface OceanBody {
+	/** The linear color of the deep water. */
+	readonly color: readonly [number, number, number];
+	/** The meters of depth at which about two thirds of the bed is hidden. The default is 12. */
+	readonly distance?: number;
+}
+
+/**
  * Options of `createOcean`.
  *
  * @category api/water
@@ -84,6 +96,13 @@ export interface OceanOptions {
 	readonly foam?: number;
 	/** The meters of the gap to the bed over which the water fades at a shore. It is 0.12 by default. */
 	readonly softness?: number;
+	/**
+	 * The color that the water itself scatters back, which takes over from the bed as the water
+	 * deepens, so a bay runs from its sand through clear shallows to the deep without an edge. The
+	 * scene's lights light it, so it darkens at night. By default the water has none and only
+	 * filters what lies under it.
+	 */
+	readonly body?: OceanBody;
 	/**
 	 * The frames between two draws of the reflection at each preset, which replaces the add-on's own
 	 * cadence for the presets that it names.
@@ -146,6 +165,8 @@ export interface Ocean {
 	destroy(): void;
 }
 
+/** The default meters of depth over which the water's own color takes over from the bed. */
+const BODY_DISTANCE = 12;
 /** The passes that the add-on added, so that each reflection names a texture of its own. */
 let reflections = 0;
 
@@ -323,6 +344,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			foam,
 			count: layerCount,
 			softness,
+			body: options.body
+				? [...options.body.color, options.body.distance ?? BODY_DISTANCE]
+				: [0, 0, 0, 0],
 		},
 	});
 	const mesh = scene.createMesh({
