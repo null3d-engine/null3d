@@ -281,6 +281,12 @@ export interface Program {
 	 */
 	background: boolean;
 	/**
+	 * True while the program waits for its turn to compile, on a context that compiles one program
+	 * at a time in the foreground: its compile has not started, and the draws that use it draw
+	 * nothing.
+	 */
+	waiting?: boolean;
+	/**
 	 * For a joined effects' shader: its template, when its compile started, and whether it failed,
 	 * which leaves its draws drawing nothing while its effects go back to a pass each.
 	 */
@@ -542,13 +548,15 @@ function link(
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
  * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
  * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one.
+ * has one, else the prepass fragment that writes one. With `start` false, the program waits for
+ * `startProgram` to compile it.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
 	mask = false,
+	start = true,
 ): Program {
 	const build = buildPermutation(template, permutation);
 	const variant = variantFor(template.shader, build, 'glsl');
@@ -563,7 +571,10 @@ export function createProgram(
 			listedWord(build),
 			`a render pipeline template: ${missingVariant(build)}`,
 		);
-	const { program, shaders } = link(gl, source, '');
+	const placeholder = start ? null : gl.createProgram();
+	const { program, shaders } = placeholder
+		? { program: placeholder, shaders: [] }
+		: link(gl, source, '');
 	return {
 		program,
 		source,
@@ -573,7 +584,17 @@ export function createProgram(
 		textureUnits: [],
 		ready: false,
 		background: false,
+		waiting: placeholder !== null,
 	};
+}
+
+/** Starts compiling and linking a program that waited for its turn, into a new GL program. */
+export function startProgram(gl: WebGL2RenderingContext, p: Program): void {
+	gl.deleteProgram(p.program);
+	const started = link(gl, p.source, '');
+	p.program = started.program;
+	p.shaders = started.shaders;
+	p.waiting = false;
 }
 
 /**

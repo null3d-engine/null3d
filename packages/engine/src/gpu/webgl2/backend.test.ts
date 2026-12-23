@@ -650,6 +650,103 @@ describe('WebGL2Backend', () => {
 		expect(links()).toBe(before + 1);
 	});
 
+	it('compiles the programs of a frame after the first in steps without background compiles, and skips their draws until then', async () => {
+		let now = 1000;
+		// Each compile takes longer than a step's share of a frame.
+		const { gl, calls } = fakeContext(false, (name) => {
+			if (name === 'getProgramParameter') now += 5;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const [first, second] = [G.TEMPLATE_CUSTOM_FIRST, G.TEMPLATE_CUSTOM_FIRST + 1];
+		backend.defineTemplate(first, { shader, pipeline: 'main' });
+		backend.defineTemplate(second, { shader, pipeline: 'main' });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const drawn = new Uint32Array(0);
+		backend.replay(drawn, new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		for (const [id, template] of [
+			[4, first],
+			[5, second],
+		] as const)
+			push(G.OP_CREATE_RENDER_PIPELINE, [
+				...[id, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+				...[0, 0],
+			]);
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [4]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_SET_PIPELINE, [5]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const before = links();
+			const from = backend.prepare(list, 0, list.length);
+			// No compile starts with the frame's list: each waits its turn.
+			expect(links()).toBe(before);
+			expect(backend.pendingBuilds).toBe(2);
+			expect(backend.building).toBe(true);
+			expect(links()).toBe(before + 1);
+			// A second ask within a frame's time of the step compiles nothing more.
+			expect(backend.building).toBe(true);
+			expect(links()).toBe(before + 1);
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect(backend.counts.skippedDraws).toBe(1);
+			expect(backend.counts.drawCalls).toBe(1);
+			now += 20;
+			expect(backend.building).toBe(false);
+			expect(links()).toBe(before + 2);
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect(backend.counts.skippedDraws).toBe(0);
+			expect(backend.counts.drawCalls).toBe(2);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('compiles quick programs of the queue together, within a step of a frame', async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const templates = [0, 1, 2].map((k) => G.TEMPLATE_CUSTOM_FIRST + k);
+		for (const template of templates)
+			backend.defineTemplate(template, { shader, pipeline: 'main' });
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		backend.replay(new Uint32Array(0), new Float32Array(0), 0, 0, new ArrayBuffer(64));
+		const words = templates.flatMap((template, k) => [
+			G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+			...[4 + k, template, 0, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0],
+		]);
+		const list = new Uint32Array(words);
+		const clock = spyOn(performance, 'now').mockImplementation(() => 1000);
+		try {
+			const before = links();
+			backend.prepare(list, 0, list.length);
+			expect(links()).toBe(before);
+			expect(backend.building).toBe(false);
+			expect(links()).toBe(before + 3);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("reads a copied box into engine memory with WebGPU's row spacing once its fence signals, and raises its slot once", async () => {
 		let signalled = false;
 		const { gl, calls, log } = fakeContext(false, (name, args) => {
