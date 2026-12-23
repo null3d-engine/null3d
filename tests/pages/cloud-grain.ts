@@ -1,6 +1,6 @@
 // Starts the engine live with the clouds' grain scene (sketches/cloud-grain-sketch.ts) and lets
 // the camera's cloud history settle: a still view averages its march over a fixed count of frames
-// and then stops marching. The page captures the settled frame. `?clouds=off`, `?scale=` and
+// and then stops marching. The page captures the settled frame. `?clouds=off`, `?scale=`, `?sea` and
 // `?layered` pass through to the sketch, and `?cloud-reference`, read by a development build's
 // engine, draws the reference march. `?width=` and `?height=` set the canvas's size in pixels.
 // `?turn=` sweeps the settled camera for that many frames and holds it where the sweep stops: the
@@ -49,7 +49,7 @@ run('cloud-grain', async () => {
 	const stopWatch = watchEngine();
 	const sketch = new URL('./sketches/cloud-grain-sketch.ts', import.meta.url);
 	if (params.get('clouds') === 'off') sketch.searchParams.set('clouds', 'off');
-	if (params.has('layered')) sketch.searchParams.set('layered', '');
+	for (const kind of ['layered', 'sea']) if (params.has(kind)) sketch.searchParams.set(kind, '');
 	const scale = params.get('scale');
 	if (scale) sketch.searchParams.set('scale', scale);
 	const rate = params.get('drift-rate');
