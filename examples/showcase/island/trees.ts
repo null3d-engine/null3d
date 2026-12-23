@@ -32,7 +32,14 @@ import { createSway } from '../../lib/sway';
 import { inCore } from './ground';
 import { beachShare, golfShare, inland, townShare } from './island';
 import { type Build, build, type Color, cypress, finish, quad, shrub } from './kit';
-import { loadPlants, type Plant, type PlantCard, type PlantKind, type Species } from './models';
+import {
+	loadPlants,
+	loadShadeTree,
+	type Plant,
+	type PlantCard,
+	type PlantKind,
+	type Species,
+} from './models';
 import {
 	CYPRESS,
 	canopyAt,
@@ -44,6 +51,7 @@ import {
 	OLIVE,
 	ROADS,
 	roadEdge,
+	SQUARE,
 	shrubSpots,
 	slopeAt,
 	standing,
@@ -409,6 +417,26 @@ const SWAY: Record<PlantKind, SwayLook> = {
 	oleander: { sway: 0.015, stiffness: 1.5, rustle: 0.02 },
 };
 
+/** The old trees' size for each unit of the plan's scale, which gives them a square's height. */
+const OLD_TREE_SIZE = 1.28;
+/** How far the soil of a bed lies over the paving that the plan stands its trees on, in meters. */
+const BED_SOIL = 0.5;
+/** How the old trees' wood and leaves move, and the light that comes through their leaves. */
+const OLD_TREE = {
+	wood: { sway: 0.01, stiffness: 2.4, rustle: 0, roughness: 1, perSize: true },
+	leaves: {
+		sway: 0.01,
+		stiffness: 2.4,
+		rustle: 0.018,
+		perSize: true,
+		translucency: { share: 0.4, color: [0.42, 0.62, 0.12] },
+	},
+} as const satisfies Record<string, SwayLook>;
+
+/** Whether a tree of the plan stands in the square, whose beds hold old trees of their own. */
+const inSquare = ({ x, z }: TreeSpot): boolean =>
+	Math.abs(x - SQUARE.x) < SQUARE.hx && Math.abs(z - SQUARE.z) < SQUARE.hz;
+
 /** A cypress's foliage: upward sprays of darker and paler green, near white, which its colors tint. */
 function spireMap({ textures }: SketchContext) {
 	const size = 512;
@@ -668,7 +696,13 @@ export async function createTrees(
 	};
 	noBandFade();
 	ctx.quality.onChange(noBandFade);
-	const { species, cypress: cypressModel } = await loadPlants(ctx, load);
+	const [{ species, cypress: cypressModel }, shadeTree] = await Promise.all([
+		loadPlants(ctx, load),
+		loadShadeTree(ctx, load).catch((error: unknown) => {
+			console.warn('island: the square keeps its forest oaks, since its old trees failed', error);
+			return undefined;
+		}),
+	]);
 	/**
 	 * Stands one plant: its wood and leaves as near meshes that sway, and its card for every copy
 	 * past the hand-over distance.
@@ -705,8 +739,24 @@ export async function createTrees(
 	/** The plan's spots of one kind, as the stands of one model. */
 	const standsOf = (kind: number): Stand[] =>
 		[...kept, ...fills]
-			.filter((spot) => spot.kind === kind)
+			.filter((spot) => spot.kind === kind && !(shadeTree && inSquare(spot)))
 			.map((spot) => ({ ...spot, yaw: spot.turn, size: spot.scale }));
+	if (shadeTree) {
+		const stands = kept
+			.filter((spot) => spot.kind === OAK && inSquare(spot))
+			.map((spot) => ({
+				...spot,
+				y: spot.y + BED_SOIL,
+				yaw: spot.turn,
+				size: spot.scale * OLD_TREE_SIZE,
+			}));
+		for (const [part, look, cutout] of [
+			[shadeTree.trunk, OLD_TREE.wood, false],
+			[shadeTree.limbs, OLD_TREE.wood, false],
+			[shadeTree.leaves, OLD_TREE.leaves, true],
+		] as const)
+			markPlant(standPart(ctx, part, stands, swayingPart(sway, part, look, cutout)));
+	}
 	// Each kind's kept trees and its far canopy are copies of one model, which hands every copy over
 	// to its card with distance.
 	for (const { kind, species: name } of KINDS) plant(name, species[name], standsOf(kind));

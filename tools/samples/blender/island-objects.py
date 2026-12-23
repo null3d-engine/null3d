@@ -1,0 +1,208 @@
+# Finishes the scanned objects of the island showcase's square, lanes and harbor: the cafe's table
+# and chair, a painted chair and bench, potted plants, a clay pot, a planter box, two iron lamps, the
+# church's door, a wine barrel, a crate and two kinds of flowers. Each starts as a CC0 model from Poly
+# Haven, whose detail suits a still picture. The script joins each model's pieces, cuts its triangles
+# to what a view from two meters shows, gives it two lower levels and sizes its textures.
+#
+#   blender --background --factory-startup \
+#     --python tools/samples/blender/island-objects.py -- <output folder> --raw <folder>
+#
+# `bun tools/samples/blender/island-objects.ts <folder> --raw <folder>` runs it and optimizes the file.
+# The raw folder holds a folder for each model, named by its Poly Haven id, with its 1K glTF files.
+#
+# It writes one binary glTF file, `objects.glb`, with a node for each material of each model, such as
+# `lamp-body`. Each model stands on the ground at its origin and keeps its true size.
+
+import os
+import re
+import sys
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix
+
+# The shared module loads from beside this script, and leaves no bytecode cache in the repository.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import arguments, export, level_error  # noqa: E402
+
+# Each model: the scan it comes from, its pieces by a pattern over their names, and its parts. A part
+# is a material by a pattern over its name, with its triangles at each level and its texture's side.
+MODELS = {
+    'cafe-table': ('outdoor_table_chair_set_01', '_table$', {'wood': ('', (2300, 900, 260), 512)}),
+    'cafe-chair': ('outdoor_table_chair_set_01', 'chair_01$', {'wood': ('', (3000, 1000, 260), 512)}),
+    'door-chair': ('painted_wooden_chair_02', '', {'wood': ('', (1246, 620, 240), 512)}),
+    'bench': ('painted_wooden_bench', '', {'wood': ('', (630, 360, 140), 512)}),
+    'fig': ('potted_plant_01', '', {
+        'pot': ('pot$', (5200, 1700, 420), 512), 'leaves': ('leaves', (11000, 4200, 1200), 512)}),
+    'broadleaf': ('potted_plant_02', '', {
+        'pot': ('pot$', (4200, 1500, 420), 512), 'leaves': ('leaves', (6000, 2400, 800), 512)}),
+    'pot': ('planter_pot_clay', '', {'clay': ('', (1900, 700, 200), 512)}),
+    'box': ('planter_box_01', '', {'wood': ('', (2200, 800, 140), 512)}),
+    'lamp': ('street_lamp_01', '', {
+        'body': ('^street_lamp_01$', (7600, 2600, 600), 512), 'glass': ('glass', (400, 200, 60), 256)}),
+    'wall-lamp': ('street_lamp_02', '', {
+        'body': ('^street_lamp_02$', (6000, 2200, 500), 512), 'glass': ('glass', (400, 200, 60), 256)}),
+    'church-door': ('large_castle_door', '', {'wood': ('', (5000, 1800, 360), 1024)}),
+    'barrel': ('wine_barrel_01', '', {'wood': ('', (3400, 1200, 280), 512)}),
+    'crate': ('wooden_crate_01', '', {'wood': ('', (2200, 800, 120), 512)}),
+    'flowers-a': ('flower_gazania', '_[fgh]_', {'leaves': ('', (5200, 2000, 700), 512)}),
+    'flowers-b': ('periwinkle_plant', '_0[12]_', {'leaves': ('', (6500, 2600, 800), 512)}),
+}
+# The materials whose texture cuts their leaves out.
+CUTOUT = {'potted_plant_01_leaves', 'potted_plant_02_leaves', 'periwinkle_plant'}
+# A clump's pieces stand side by side in their file, so each one moves to its place in the clump.
+CLUMP = {'flowers-a': 0.16, 'flowers-b': 0.13}
+
+
+def raw_folder():
+    args = sys.argv[sys.argv.index('--') + 1:]
+    if '--raw' not in args:
+        raise SystemExit('Give the folder of the Poly Haven models: --raw <folder>')
+    return os.path.abspath(args[args.index('--raw') + 1])
+
+
+def triangles_of(obj):
+    return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def imported(path, pieces):
+    """The model's mesh objects whose names match, in the scene's own frame, with the rest removed."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    bpy.context.view_layer.update()
+    kept = []
+    for o in [o for o in bpy.data.objects if o not in before]:
+        if o.type == 'MESH' and re.search(pieces, o.name.split('.')[0]):
+            kept.append(o)
+        else:
+            bpy.data.objects.remove(o)
+    for o in kept:
+        o.data = o.data.copy()
+        o.data.transform(o.matrix_world)
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+    return kept
+
+
+def gathered(objects, spread):
+    """Moves a clump's pieces from their row to a ring around the origin."""
+    for k, o in enumerate(objects):
+        co = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3)
+        middle = (co.min(0) + co.max(0)) / 2
+        turn = 2 * np.pi * k / len(objects) + 0.4
+        co[:, 0] += np.cos(turn) * spread - middle[0]
+        co[:, 1] += np.sin(turn) * spread - middle[1]
+        o.data.vertices.foreach_set('co', co.ravel())
+
+
+def part_of(objects, wanted, name):
+    """One object of the faces that wear the materials that `wanted` matches, or None."""
+    copies = []
+    for o in objects:
+        slots = [k for k, m in enumerate(o.data.materials) if m and re.search(wanted, m.name.split('.')[0])]
+        if not slots:
+            continue
+        copy = o.copy()
+        copy.data = o.data.copy()
+        bpy.context.scene.collection.objects.link(copy)
+        if len(o.data.materials) > 1:
+            bm = bmesh.new()
+            bm.from_mesh(copy.data)
+            others = [f for f in bm.faces if f.material_index not in slots]
+            bmesh.ops.delete(bm, geom=others, context='FACES')
+            for f in bm.faces:
+                f.material_index = 0
+            bm.to_mesh(copy.data)
+            bm.free()
+            mat = o.data.materials[slots[0]]
+            copy.data.materials.clear()
+            copy.data.materials.append(mat)
+        if len(copy.data.polygons):
+            copies.append(copy)
+    if not copies:
+        return None
+    bpy.ops.object.select_all(action='DESELECT')
+    for copy in copies:
+        copy.select_set(True)
+    bpy.context.view_layer.objects.active = copies[0]
+    if len(copies) > 1:
+        bpy.ops.object.join()
+    made = bpy.context.view_layer.objects.active
+    made.name = made.data.name = name
+    return made
+
+
+def reduced(obj, triangles, name):
+    """A copy with at most `triangles`, which keeps its texture coordinates."""
+    copy = obj.copy()
+    copy.data = obj.data.copy()
+    copy.name = copy.data.name = name
+    bpy.context.scene.collection.objects.link(copy)
+    count = triangles_of(copy)
+    if count > triangles:
+        mod = copy.modifiers.new('reduce', 'DECIMATE')
+        mod.ratio = triangles / count
+        bpy.context.view_layer.objects.active = copy
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    return copy
+
+
+def sized(mat, side):
+    """Sizes the material's textures: roughness and metalness change slowly, so theirs are half."""
+    for node in mat.node_tree.nodes:
+        if node.type != 'TEX_IMAGE' or not node.image:
+            continue
+        wide = side // 2 if '_arm_' in node.image.name or '_rough' in node.image.name else side
+        if not node.image.has_data:
+            node.image.pixels[0]
+        if node.image.size[0] > wide:
+            node.image.scale(wide, wide)
+            node.image.pack()
+
+
+def main():
+    out, _ = arguments('island-objects.py')
+    raw = raw_folder()
+    everything, levels, masked, sides = [], {}, set(), {}
+    for model, (scan, pieces, parts) in MODELS.items():
+        objects = imported(os.path.join(raw, scan, f'{scan}.gltf'), pieces)
+        if not objects:
+            raise SystemExit(f'{scan} has no piece like {pieces}')
+        if model in CLUMP:
+            gathered(objects, CLUMP[model])
+        for part, (wanted, counts, side) in parts.items():
+            whole = part_of(objects, wanted, f'{model}-{part}-whole')
+            if whole is None:
+                raise SystemExit(f'{scan} has no material like {wanted}')
+            mat = whole.data.materials[0]
+            source = mat.name.split('.')[0]
+            mat.name = f'{model}-{part}'
+            if source in CUTOUT:
+                masked.add(mat.name)
+            sides[mat] = side
+            for attribute in list(whole.data.color_attributes):
+                whole.data.color_attributes.remove(attribute)
+            name = f'{model}-{part}'
+            made = [reduced(whole, count, name if k == 0 else f'{name}-{k}')
+                    for k, count in enumerate(counts)]
+            levels[name] = tuple(max(0.0005, level_error(low, made[0])) for low in made[1:])
+            levels[name] = (levels[name][0], max(levels[name][1], levels[name][0] + 0.0005))
+            print(f'ISLAND-OBJECTS {name}: {triangles_of(whole)} to '
+                  f'{[triangles_of(o) for o in made]}, errors {levels[name]}')
+            everything += made
+            bpy.data.objects.remove(whole)
+        for o in objects:
+            bpy.data.objects.remove(o)
+    # Two models of one scan read its images again, so the images take their size last.
+    for mat, side in sides.items():
+        sized(mat, side)
+    export(os.path.join(out, 'objects.glb'), everything, masked, levels)
+    size = os.path.getsize(os.path.join(out, 'objects.glb'))
+    print(f'ISLAND-OBJECTS objects.glb: {size / 1e6:.2f} MB')
+
+
+main()
