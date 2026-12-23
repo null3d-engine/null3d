@@ -47,6 +47,20 @@ function green(data: Uint8Array, [x0, y0, x1, y1]: readonly number[]): number {
 	return sum / (((x1 as number) - (x0 as number)) * ((y1 as number) - (y0 as number)));
 }
 
+/** The mean over a box's columns of the greenest pixel in each, which a thin line across it sets. */
+function brightest(data: Uint8Array, [x0, y0, x1, y1]: readonly [number, number, number, number]) {
+	let sum = 0;
+	for (let x = x0; x < x1; x++) {
+		let most = 0;
+		for (let y = y0; y < y1; y++) most = Math.max(most, data[(y * WIDTH + x) * 4 + 1] as number);
+		sum += most;
+	}
+	return sum / (x1 - x0);
+}
+
+/** The box around the lowest edge of the middle stone, seen from behind. */
+const LINE = [120, 134, 190, 156] as const;
+
 /**
  * The views of the middle stone from its sunny side, from behind and across the light. Each one names
  * a box of pixels on the foot, where the grass climbs, and a box on the ground beside it.
@@ -70,6 +84,16 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const) {
 		);
 		expect(feet).toBeGreaterThan(0.03);
 		expect(above).toBeLessThan(0.001);
+	});
+
+	test(`no bright line runs under a stone with a lamp behind it on ${tier}`, async ({ page }) => {
+		test.setTimeout(240_000);
+		const dark = await draw(page, tier, 'line', 'view=back&sun=lamp');
+		const line = brightest(dark, LINE) / green(dark, SIDES.back.ground);
+		console.log(
+			`grounded on ${tier}: the line under the stone is ${line.toFixed(2)} times as bright`,
+		);
+		expect(line).toBeLessThan(2.5);
 	});
 
 	for (const [side, { foot, ground }] of Object.entries(SIDES))

@@ -1,7 +1,7 @@
 // The finished material of an object that grows out of the ground: the engine's standard lighting
 // over the object's own maps, which give way to the ground's near its foot.
 import type { ColorInput } from '../scene/color';
-import type { Material } from '../scene/resources';
+import type { Material, ShadowSide } from '../scene/resources';
 import type { Texture } from '../scene/textures';
 import type { SketchContext } from '../sketch/define-sketch';
 import groundedShader from './grounded.wgsl';
@@ -49,6 +49,12 @@ export interface GroundedMaterialOptions {
 	readonly height?: number;
 	/** How soft the edge is, from 0.05 for a crisp one to 1. The default is 0.3. */
 	readonly edge?: number;
+	/**
+	 * Which of the object's faces cast shadows. The default, `'both'`, keeps a bright line away from
+	 * the foot under a lamp from behind. `'auto'` casts the faces that point away from the light, as
+	 * other materials do.
+	 */
+	readonly shadowSide?: ShadowSide;
 }
 
 /** Which maps the material has, one to a bit, as the shader's constants name them. */
@@ -144,5 +150,7 @@ export function groundedMaterial(
 		vertexColors: options.vertexColors ?? false,
 		roughness: options.roughness ?? 1,
 		metalness: options.metalness ?? 0,
+		// The faces toward a light close the gap between the stored far faces and the ground.
+		shadowSide: options.shadowSide ?? 'both',
 	});
 }

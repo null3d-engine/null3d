@@ -53,10 +53,12 @@ With the sun near the top of the sky, the thin shadow under a stone's corner cli
 
 A lamp's shadow starts a few centimeters behind its object, so a lamp's light always comes from the farther point. Nearer, compatibility mode and WebGL2 showed a bright strip on the dark side. The lookup at a moved point also takes the shading normal, not the object's face. With the face, the coarser shadow maps of those two paths left the foot 2.2 times as bright as the ground.
 
+A shadow map holds the faces that look away from the light. With a lamp behind an object, those faces end exactly where the object meets the ground, and the bias lets a thin line of light in there. So `groundedMaterial` casts both faces by default, and the caller's own `shadowSide` wins. The faces toward the lamp then shade that line. The price is that each shadow map also fills the pixels of those faces, with the same draws and vertices. Sinking the object deeper did not remove the line.
+
 These limits stay:
 
 - A thin dark line can stay under a high sun. It is the last strip of the object's real shadow on the ground.
-- With a lamp behind an object, a thin bright line runs where it meets the ground. It shows without the blend too, since the lamp's shadow starts a little behind the object.
+- On a coarse mesh in a low sun, a triangle that leans away from the sun can shade itself, though its smooth normals face the sun. The test page's stone shows two such triangles. A finer mesh avoids them, and so does `shadowSide: 'auto'`.
 - With a lamp behind a round object, a small bright spot can stay on the foot at the object's outer edge.
 - Contact shading darkens the ground at the foot on WebGPU and WebGL2, with and without the blend.
 - An object that casts a shadow and does not receive one keeps a bright foot on its dark side.
@@ -84,7 +86,8 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 | Measure | Without the blend | With it | Device and browser |
 | --- | --- | --- | --- |
 | Brightness of the foot against the ground in front of it, low sun | 1.72 to 1.74 | 1.13 to 1.14 | Apple M5 Max, Chrome for Testing, all three paths |
-| Brightness of the foot against the ground beside it, from three sides, in a low sun, a high sun and under a lamp | | 0.90 to 1.32 | The same |
+| Brightness of the foot against the ground beside it, from three sides, in a low sun, a high sun and under a lamp | | 0.90 to 1.38 | The same |
+| The line under a stone with a lamp behind it, against the ground beside it | | 3.23 to 3.31 with one face cast, 2.14 to 2.19 with both | The same |
 | Pixels that change in the rows above every foot | | 0 | The same |
 | GPU time of the close view, WebGPU | 1.69 ms | 1.80 ms, 0.14 ms more in paired turns | The same, load 41 to 44 |
 | GPU time of the close view, WebGL2 | 3.95 ms | 4.19 ms, 0.18 ms more in paired turns | The same |
@@ -92,7 +95,7 @@ The test page is `tests/pages/sketches/grounded-sketch.ts`, and `tests/image/gro
 
 The GPU times compare the blend with the standard material on the same shapes, at 1600 x 900 and the High preset. WebGL2 was asked for High and ran at Medium, which the engine chose. The turns were half a second each, eight for each side.
 
-How the data was produced: the first three rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
+How the data was produced: the first four rows come from `bunx playwright test grounded.spec.ts --project=chrome-real-gpu` in `tests`. The timings came from a page and a script that are not kept.
 
 ## Consequences
 
