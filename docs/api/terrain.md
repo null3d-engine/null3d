@@ -228,7 +228,9 @@ The quadtree selection and the block build run in the add-on's own WebAssembly m
 
 The ground keeps at most `maxBlocks` block meshes, 512 by default, and reuses them as the view moves. Lower it to cap the ground's memory; it takes 16 or more.
 
-Full material maps cost GPU time for each pixel of ground, and memory. Four layers at the default 512 texels hold about 11 MB with their mipmaps, and take a fraction of a second to make in the setup. At 1600 × 900 on an Apple M5 Max, ground that fills most of the frame took about 1.1 ms more GPU time for each frame at High than with color maps, and about 0.9 ms more at Low. A terrain without `maps` draws with a smaller shader and never loads the larger one.
+Full material maps cost GPU time for each pixel of ground, and memory. A terrain without `maps` draws with a smaller shader and never loads the larger one. Four layers at the default 512 texels hold about 11 MB with their mipmaps, and take a fraction of a second to make in the setup.
+
+At 1600 × 900 on an Apple M5 Max, they added 0.15 to 0.8 ms of GPU time to each frame at High, and 0.15 to 0.6 ms at Low, by the GPU path and the view. Low and Medium read the maps fewer times. On Low, only the main layer at each place hides its repeat, and the maps look a little softer at a distance.
 
 <details>
 <summary>Technical details: how blocks build on the job workers</summary>

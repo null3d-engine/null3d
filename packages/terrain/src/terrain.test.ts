@@ -54,6 +54,8 @@ function fakeContext() {
 	const tints: (readonly [number, number, number])[] = [];
 	/** The uniforms that each material was made with. */
 	const uniforms: Record<string, unknown>[] = [];
+	/** Each write of a mapped ground's own values, which a change of preset makes. */
+	const grounds: number[][] = [];
 	/** Whether each material draws both sides of its faces. */
 	const bothSides: (boolean | undefined)[] = [];
 	/** Every texture that the ground made, with its texels, and whether it still lives. */
@@ -69,6 +71,7 @@ function fakeContext() {
 		textures.push(made);
 		return made as unknown as Texture;
 	};
+	const quality = { preset: 'high', settings: { lodThreshold: 1, maxRenderScale: 1 } };
 	const context = {
 		textures: { fromData: texture },
 		materials: {
@@ -80,7 +83,9 @@ function fakeContext() {
 					set: (values: {
 						selection?: [number, number];
 						color?: readonly [number, number, number];
+						ground?: readonly number[];
 					}) => {
+						if (values.ground) grounds.push([...values.ground]);
 						if (values.selection)
 							selections.push({ selection: [values.selection[0], values.selection[1]] });
 						if (values.color) tints.push(values.color);
@@ -90,7 +95,7 @@ function fakeContext() {
 		},
 		// The ground picks blocks from the drawing buffer's height and the preset's detail.
 		engine: { viewport: { width: 1920, height: 1080, pixelRatio: 1 } },
-		quality: { settings: { lodThreshold: 1, maxRenderScale: 1 } },
+		quality,
 		geometry: {
 			// The ground writes a block's vertices into whichever mesh it holds, so the mesh's side
 			// follows the ground it now carries.
@@ -143,7 +148,19 @@ function fakeContext() {
 	} as unknown as SketchContext;
 	const visible = () => blocks.filter((b) => b.visible && !b.destroyed);
 	const area = () => visible().reduce((sum, b) => sum + b.mesh.side * b.mesh.side, 0);
-	return { context, blocks, selections, tints, uniforms, bothSides, textures, visible, area };
+	return {
+		context,
+		blocks,
+		selections,
+		tints,
+		uniforms,
+		grounds,
+		quality,
+		bothSides,
+		textures,
+		visible,
+		area,
+	};
 }
 
 const SIZE = 1024;
@@ -803,6 +820,24 @@ describe('a ground with full maps', () => {
 		expect(features(terrain({ maps, variation: false }))).toBe(base);
 		expect(features(terrain({ maps, wetness: { height: 0 } }))).toBe(base + bit('WET_BAND'));
 		expect(features(terrain({ maps, wetness: { at: () => 1 } }))).toBe(base + bit('WET_MAP'));
+	});
+
+	test('drops reads on the light presets, as soon as the preset changes', () => {
+		const narrow = bit('NARROW_JOINS');
+		const few = bit('FEW_READS');
+		const t = terrain({ maps });
+		const base = features(t) as number;
+		const next = (preset: string) => {
+			t.quality.preset = preset;
+			t.ground.update([0, 0, 0]);
+			return t.grounds.at(-1)?.[2];
+		};
+		expect(next('high')).toBeUndefined();
+		expect(next('low')).toBe(base + narrow + few);
+		expect(next('low')).toBe(base + narrow + few);
+		expect(t.grounds.length).toBe(1);
+		expect(next('medium')).toBe(base + narrow);
+		expect(next('ultra')).toBe(base);
 	});
 
 	test('packs three values of a layer into one number that a float holds', () => {

@@ -239,6 +239,12 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/compat/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
+	},
 	"chromium-swiftshader/compat/terrain-maps-own.png": {
 		"test": "terrain-maps-own",
 		"tier": "compat",
@@ -491,6 +497,12 @@
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
+	"chromium-swiftshader/webgl2/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
+	},
 	"chromium-swiftshader/webgl2/terrain-maps-own.png": {
 		"test": "terrain-maps-own",
 		"tier": "webgl2",
@@ -730,6 +742,12 @@
 		"tier": "webgpu",
 		"date": "2026-11-02",
 		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
+	},
+	"chromium-swiftshader/webgpu/terrain-maps-low.png": {
+		"test": "terrain-maps-low",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "The scene is new on this branch, and its joins are checked by eye on each path"
 	},
 	"chromium-swiftshader/webgpu/terrain-maps-own.png": {
 		"test": "terrain-maps-own",

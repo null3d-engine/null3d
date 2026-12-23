@@ -48,9 +48,19 @@ const SURFACES: u32 = 4u;
 const PATCHES: u32 = 8u;
 const WET_MAP: u32 = 16u;
 const WET_BAND: u32 = 32u;
+// The quality preset's savings. The first narrows the bands where a layer reads its maps twice. The
+// second drops the reads that show least: a layer or a side of a face with little weight, the
+// finer noise, the hidden repeat of every layer but the main one, and the sharper reads at a slant.
+const NARROW_JOINS: u32 = 64u;
+const FEW_READS: u32 = 128u;
 
 // The weight under which a layer, or one side of a face, adds nothing that a pixel can show.
 const NO_WEIGHT: f32 = 0.004;
+// What `FEW_READS` takes off every layer's weight and off every side's, so the small ones go without
+// an edge, and the weight from which a layer still hides its repeat.
+const LAYER_CUT: f32 = 0.12;
+const SIDE_CUT: f32 = 0.25;
+const MAIN_LAYER: f32 = 0.5;
 // How many repeats of a layer's maps one repeat of the noise covers where the maps shift, and how
 // many shifts the noise's range holds.
 const SHIFT_SPAN: f32 = 16.0;
@@ -58,10 +68,16 @@ const SHIFT_STEPS: f32 = 10.0;
 // The pixels that one repeat of a map covers below which its detail has averaged out, so a shift
 // would show nothing.
 const SHIFT_PIXELS: f32 = 4.0;
-// The pixels that one repeat of a map covers where the far tile starts to take over, and where it
-// has taken over: between them the map's own detail shrinks out of sight.
-const FAR_FROM: f32 = 128.0;
-const FAR_TO: f32 = 32.0;
+// The base-2 logarithm of the pixels that one repeat of a map covers half way through the hand-over
+// to the far tile, where the map's own detail shrinks out of sight, and half the hand-over's span on
+// that scale, whole and narrowed.
+const FAR_MIDDLE: f32 = 6.0;
+const FAR_SPAN: f32 = 1.0;
+const FAR_SPAN_NARROW: f32 = 0.25;
+// Half the share of a step over which one shift of a layer's maps blends into the next, whole and
+// narrowed.
+const JOIN_SPAN: f32 = 0.2;
+const JOIN_SPAN_NARROW: f32 = 0.06;
 
 // Each block morphs toward its parent block's surface as the camera pulls away, so a block that
 // hands over to a coarser one does not pop. The block's vertex record holds the parent grid's
@@ -97,6 +113,17 @@ fn bytes(packed: vec4f, shift: u32) -> vec4f {
     return vec4f((vec4u(packed) >> vec4u(shift)) & vec4u(255u)) / 255.0;
 }
 
+// True when the ground has the feature or takes the saving of this bit.
+fn has(bit: u32) -> bool {
+    return (u32(material.ground.z) & bit) != 0u;
+}
+
+// The mip level of a map of `width` texels whose coordinates move by `across` and `down` to the next
+// pixels.
+fn level_of(across: vec2f, down: vec2f, width: u32) -> f32 {
+    return 0.5 * log2(max(max(dot(across, across), dot(down, down)), 1e-20)) + log2(f32(width));
+}
+
 // A layer's texels at one place.
 struct Texels {
     color: vec4f,
@@ -105,6 +132,16 @@ struct Texels {
 
 fn read_layer(layer: i32, uv: vec2f, across: vec2f, down: vec2f, surfaces: bool) -> Texels {
     var texels: Texels;
+    if (has(FEW_READS)) {
+        // One level for both reads, a little sharp, as the longer way across the pixel sets it.
+        let level = level_of(across, down, textureDimensions(layerColors).x) - 0.5;
+        texels.color = textureSampleLevel(layerColors, layerColorsSampler, uv, layer, level);
+        texels.surface = vec4f(0.5, 0.5, 1.0, 1.0);
+        if (surfaces) {
+            texels.surface = textureSampleLevel(layerSurfaces, layerSurfacesSampler, uv, layer, level);
+        }
+        return texels;
+    }
     texels.color = textureSampleGrad(layerColors, layerColorsSampler, uv, layer, across, down);
     texels.surface = vec4f(0.5, 0.5, 1.0, 1.0);
     if (surfaces) {
@@ -126,7 +163,8 @@ fn shift_at(i: f32) -> vec2f {
 fn read_shifted(layer: i32, uv: vec2f, across: vec2f, down: vec2f, surfaces: bool) -> Texels {
     let walk = textureSampleLevel(patchNoise, patchNoiseSampler, uv / SHIFT_SPAN, 0.0).b * SHIFT_STEPS;
     let step_index = floor(walk);
-    let share = smoothstep(0.3, 0.7, walk - step_index);
+    let join = select(JOIN_SPAN, JOIN_SPAN_NARROW, has(NARROW_JOINS));
+    let share = smoothstep(0.5 - join, 0.5 + join, walk - step_index);
     if (share <= 0.0) {
         return read_layer(layer, uv + shift_at(step_index), across, down, surfaces);
     }
@@ -181,25 +219,43 @@ fn surface(input: SurfaceInput) -> Surface {
     let place = input.worldPosition;
     let across = dpdx(place);
     let down = dpdy(place);
-    let features = u32(material.ground.z);
+    let few = has(FEW_READS);
     let uv = place.xz / material.ground.x + vec2f(0.5);
-    let weights = textureSample(splatMap, splatMapSampler, uv);
+    var weights = textureSample(splatMap, splatMapSampler, uv);
+    if (few) {
+        weights = max(weights - LAYER_CUT, vec4f(0.0));
+    }
     let baked = textureSample(groundMap, groundMapSampler, uv);
-    // A cliff's own height joins the noise's place, so its patches do not streak down the face.
-    let patch_place = (place.xz + place.y * vec2f(0.61, -0.47)) * material.patchScale.x;
-    // The second read turns and shrinks the noise by amounts that never line up with the first, so
-    // the patches show no repeat either.
-    let turned = vec2f(
-        patch_place.x * 2.13 - patch_place.y * 1.71,
-        patch_place.x * 1.71 + patch_place.y * 2.13,
-    );
-    let wide = textureSample(patchNoise, patchNoiseSampler, patch_place);
-    let fine = textureSample(patchNoise, patchNoiseSampler, turned);
-    let patches = (wide * 0.64 + fine * 0.36) * 2.0 - 1.0;
+    var patches = vec4f(0.0);
+    if (has(PATCHES | WET_BAND)) {
+        // A cliff's own height joins the noise's place, so its patches do not streak down the face.
+        let lean = vec2f(0.61, -0.47);
+        let spread = material.patchScale.x;
+        let patch_place = (place.xz + place.y * lean) * spread;
+        let level = level_of(
+            (across.xz + across.y * lean) * spread,
+            (down.xz + down.y * lean) * spread,
+            textureDimensions(patchNoise).x,
+        );
+        patches = textureSampleLevel(patchNoise, patchNoiseSampler, patch_place, level);
+        if (!few) {
+            // The second read turns and shrinks the noise by amounts that never line up with the
+            // first, so the patches show no repeat either.
+            let turned = vec2f(
+                patch_place.x * 2.13 - patch_place.y * 1.71,
+                patch_place.x * 1.71 + patch_place.y * 2.13,
+            );
+            let fine = textureSampleLevel(
+                patchNoise, patchNoiseSampler, turned, level + log2(length(vec2f(2.13, 1.71))),
+            );
+            patches = patches * 0.64 + fine * 0.36;
+        }
+        patches = patches * 2.0 - 1.0;
+    }
 
     // The ground's own normal. A baked one stores x and z, and the unit length rebuilds y.
     var normal = input.normal;
-    if ((features & BAKED_NORMALS) != 0u) {
+    if (has(BAKED_NORMALS)) {
         let encoded = baked.rg * 2.0 - 1.0;
         normal = normalize(vec3f(encoded.x, sqrt(max(1.0 - dot(encoded, encoded), 0.0)), encoded.y));
     }
@@ -207,14 +263,18 @@ fn surface(input: SurfaceInput) -> Surface {
     // How much of each layer's maps comes from the side along x, from above, and from the side
     // along z. A map laid from above stretches on a steep face.
     var sides = vec3f(0.0, 1.0, 0.0);
-    if ((features & STEEP_FACES) != 0u) {
+    if (has(STEEP_FACES)) {
         let slant = abs(normal);
         let steep = 1.0 - smoothstep(0.45, 0.75, slant.y);
         let along_z = smoothstep(0.35, 0.65, slant.z / max(slant.x + slant.z, 0.0001));
         sides = vec3f(steep * (1.0 - along_z), 1.0 - steep, steep * along_z);
+        if (few) {
+            sides = max(sides - SIDE_CUT, vec3f(0.0));
+            sides /= sides.x + sides.y + sides.z;
+        }
     }
 
-    let surfaces = (features & SURFACES) != 0u;
+    let surfaces = has(SURFACES);
     let contrast = bytes(material.layerBlend, 0u);
     let roughness = bytes(material.layerBlend, 8u);
     let strength = bytes(material.layerBlend, 16u) * 2.0;
@@ -236,7 +296,7 @@ fn surface(input: SurfaceInput) -> Surface {
             continue;
         }
         let tile = material.tiles[layer];
-        let hide = (reads[layer] & 128u) != 0u;
+        let hide = (reads[layer] & 128u) != 0u && (!few || weight > MAIN_LAYER);
         let wider = f32(reads[layer] & 127u) * 0.25;
         var layer_color = vec4f(0.0);
         var layer_rough = 0.0;
@@ -255,7 +315,8 @@ fn surface(input: SurfaceInput) -> Surface {
             var far = 0.0;
             if (wider > 1.0) {
                 let extent = max(dot(map_across, map_across), dot(map_down, map_down));
-                far = smoothstep(-log2(FAR_FROM), -log2(FAR_TO), 0.5 * log2(max(extent, 1e-20)));
+                let span = select(FAR_SPAN, FAR_SPAN_NARROW, has(NARROW_JOINS));
+                far = smoothstep(-span, span, 0.5 * log2(max(extent, 1e-20)) + FAR_MIDDLE);
             }
             var texels: Texels;
             if (far < 1.0) {
@@ -299,16 +360,16 @@ fn surface(input: SurfaceInput) -> Surface {
     soak *= share;
     var base = s.baseColor * color.rgb;
 
-    if ((features & PATCHES) != 0u) {
+    if (has(PATCHES)) {
         base *= exp2((material.patchTint.rgb * patches.r + material.patchTint.w * patches.g) * vary);
         rough += patches.a * material.patchScale.y * vary;
     }
 
     var wet = 0.0;
-    if ((features & WET_MAP) != 0u) {
+    if (has(WET_MAP)) {
         wet = baked.b;
     }
-    if ((features & WET_BAND) != 0u) {
+    if (has(WET_BAND)) {
         let above = (place.y - material.water.x) * material.water.y;
         // The noise moves the band's upper edge and leaves the water line alone.
         let edge = above * (1.0 + patches.g * 0.6);

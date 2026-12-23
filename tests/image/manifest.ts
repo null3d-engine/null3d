@@ -3265,6 +3265,14 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts',
 		hold: 1,
 	},
+	// The same ground from higher up at the Low preset, whose reads are fewer: slopes that show several
+	// layers and sides at once keep soft joins, with no edge where a small layer or side drops out.
+	{
+		name: 'terrain-maps-low',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?view=high',
+		switches: ['preset=low'],
+		hold: 1,
+	},
 	// Layers packed from texels that the page gives: rows of studs whose normals and occlusion the
 	// add-on makes from their height, beside two layers that it makes in code.
 	{

@@ -1,10 +1,12 @@
 // What the terrain add-on's full material maps cost, on each GPU path at High and at Low: the ground
-// of the terrain-maps-cost page, timed with a color map for each layer and with full maps in turns.
-// It prints each side's medians. A GPU that waits for the display changes its clock with its load, so
-// a heavier side can run at a higher clock and read a smaller time. The shadow and depth passes draw
-// the same work on both sides, so their times show the two clocks: the last line gives the surface's
-// own passes at one clock. It runs only with NULL3D_TERRAIN_MAPS_COST set, in a quiet window
-// on a computer with a GPU of its own:
+// of the terrain-maps-cost page, timed with a color map for each layer and with full maps in short
+// turns, from the beach and from high above it. It prints each side's medians, and the difference
+// between the least turns: other work on the GPU can only lengthen a turn, so the least one tells most.
+//
+// A GPU that waits for the display slows its clock while its load is light, and each side by an
+// amount of its own. So the browser draws without that wait, and four times the pixels of a common
+// window bring the difference above the timer's noise. It runs only with NULL3D_TERRAIN_MAPS_COST
+// set, in a quiet window on a computer with a GPU of its own:
 //   NULL3D_TERRAIN_MAPS_COST=1 bun run test:browser -- terrain-maps-cost.spec.ts
 import { expect, test } from '@playwright/test';
 import {
@@ -18,49 +20,48 @@ import {
 import { pageResult } from '../lib/page-result.ts';
 import { TIMING_BROWSER } from '../lib/timing-browser.ts';
 
-test.use(TIMING_BROWSER);
+test.use({
+	launchOptions: {
+		...TIMING_BROWSER.launchOptions,
+		args: [
+			...(TIMING_BROWSER.launchOptions.args ?? []),
+			'--disable-frame-rate-limit',
+			'--disable-gpu-vsync',
+		],
+	},
+});
 
-/** The passes that draw the same work whichever surface the ground has. */
-const SAME = /^(shadow|prepass)/;
+/** The canvas's size in pixels, and how many times the pixels of a 1600 x 900 window it holds. */
+const WINDOW = { width: 3200, height: 1800 };
+const TIMES_THE_PIXELS = 4;
 
-/** The time of the passes that a test of their names picks, or null where the device times none. */
-function passTime(side: Side, pick: (name: string) => boolean): number | null {
-	const times = (side.passes ?? []).filter((pass) => pick(pass.name) && pass.ms !== null);
-	return times.length > 0 ? times.reduce((sum, pass) => sum + (pass.ms as number), 0) : null;
-}
-
-/** The surface's passes on each side, with the second side's time brought to the first one's clock. */
-function atOneClock(off: Side, on: Side): string {
-	const same = [passTime(off, (name) => SAME.test(name)), passTime(on, (name) => SAME.test(name))];
-	const drawn = [
-		passTime(off, (name) => name === 'later passes'),
-		passTime(on, (name) => name === 'later passes'),
-	];
-	if (!same[0] || !same[1] || !drawn[0] || !drawn[1]) return 'no pass times on this path';
-	const clock = same[0] / same[1];
-	const full = drawn[1] * clock;
-	return `main and later passes at one clock: ${drawn[0].toFixed(2)} ms and ${full.toFixed(2)} ms (${(full - drawn[0]).toFixed(2)} ms more; clock ratio ${clock.toFixed(2)})`;
+/** What full maps cost over color maps, from the least of each side's turns, in milliseconds. */
+function difference(off: Side, on: Side): string {
+	const least = (side: Side) => Math.min(...(side.gpuRoundsMs ?? []));
+	const more = least(on) - least(off);
+	if (!Number.isFinite(more)) return 'no GPU timer on this path';
+	return `least turns: ${least(off).toFixed(2)} and ${least(on).toFixed(2)} ms, ${more.toFixed(2)} ms more, ${(more / TIMES_THE_PIXELS).toFixed(2)} ms at 1600 x 900`;
 }
 
 for (const gpu of ['webgpu', 'compat', 'webgl2'] as const)
 	for (const preset of ['high', 'low'] as const)
-		for (const parts of ['maps', 'full'] as const)
-			test(`the terrain with ${parts === 'full' ? 'every map feature' : 'maps alone'}, timed on ${gpu} at ${preset}`, async ({
+		for (const view of ['beach', 'high'] as const)
+			test(`the terrain with full maps, timed on ${gpu} at ${preset} from ${view === 'high' ? 'high above' : 'the beach'}`, async ({
 				page,
 			}) => {
 				test.skip(!process.env.NULL3D_TERRAIN_MAPS_COST, 'set NULL3D_TERRAIN_MAPS_COST to time it');
 				test.setTimeout(costTimeout(600_000));
 				const loadBefore = await waitForQuiet();
-				await page.setViewportSize({ width: 1600, height: 900 });
-				await page.goto(`terrain-maps-cost.html?gpu=${gpu}&preset=${preset}&with=${parts}`);
+				await page.setViewportSize(WINDOW);
+				await page.goto(`terrain-maps-cost.html?gpu=${gpu}&preset=${preset}&view=${view}`);
 				const result = await pageResult<CostResult>(page, 200_000);
 				expect(result.error).toBeUndefined();
 				console.log(
 					[
-						`${result.tier} ${preset} ${parts}, load ${loadBefore} before and ${loadNow()} after`,
+						`${result.tier} ${preset} ${view}, load ${loadBefore} before and ${loadNow()} after`,
 						sideLine('color maps', result.off, 2, true),
 						sideLine('full maps', result.on, 2, true),
-						atOneClock(result.off, result.on),
+						difference(result.off, result.on),
 					].join('\n'),
 				);
 				expect(result.failures).toEqual([]);

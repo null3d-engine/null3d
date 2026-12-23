@@ -2,17 +2,20 @@
 // (tests/pages/terrain-maps-cost.ts): one with a color map for each layer, one with full maps. The
 // page's messages show one of them at a time, so both sides draw the same blocks over the same
 // pixels and differ only in the surface. The camera stands low on the beach, where the ground fills
-// most of the frame. `with=maps` leaves out the patches, the wet ground and the far tile.
+// most of the frame. `with=maps` leaves out the patches, the wet ground and the far tile, and
+// `view=high` lifts the camera, so slopes near and far show several layers at once.
 import { defineSketch } from '@null3d/engine';
 import { createTerrain, terrainMaps, terrainTextures } from '@null3d/terrain';
 import { ground, light, SIZE, splat, WATER } from './terrain-maps-ground';
 
-const full = new URL(import.meta.url).searchParams.get('with') !== 'maps';
+const asked = new URL(import.meta.url).searchParams;
+const full = asked.get('with') !== 'maps';
 
 export default defineSketch(async (ctx) => {
 	const { scene, page, textures } = ctx;
 	light(scene);
-	const eye: [number, number, number] = [-34, 6.5, 40];
+	const eye: [number, number, number] =
+		asked.get('view') === 'high' ? [-34, 60, 90] : [-34, 6.5, 40];
 	const target: [number, number, number] = [0, 0, 5];
 	const camera = scene.createPerspectiveCamera({
 		fov: 52,

@@ -2,7 +2,7 @@
 
 Status: decided by the terrain helper, for the owner's review. Built: the material, the maps made in code, the demo and the tests. Not drawn: a comparison picture with three-read hex tiling. Not measured: phones.
 
-Summary: A terrain given `maps` draws with a second material whose layers each carry a color, a height, a normal, a roughness and an occlusion, packed in two texture arrays, so a layer costs two reads. Shifted reads hide the repeat, a wider tile keeps relief on far slopes, wide patches vary the color, and a height band or a function wets the ground. A terrain without `maps` keeps its own smaller shader, its look and its cost. At 1600 x 900 on an Apple M5 Max it adds about 1.1 ms of GPU time at High and 0.9 ms at Low on WebGPU.
+Summary: A terrain given `maps` draws with a second material whose layers each carry a color, a height, a normal, a roughness and an occlusion, packed in two texture arrays, so a layer costs two reads. Shifted reads hide the repeat, a wider tile keeps relief on far slopes, wide patches vary the color, and a height band or a function wets the ground. A terrain without `maps` keeps its own smaller shader and its cost. At 1600 x 900 on an Apple M5 Max, full maps add 0.6 to 0.7 ms of GPU time at High on WebGPU, and 0.25 to 0.4 ms at Low, where the material reads its maps fewer times.
 
 ## Question
 
@@ -50,27 +50,47 @@ Wet ground darkens mostly in brightness. A power applied to each color channel t
 
 ## Data
 
-GPU time per frame at 1600 x 900, medians of four turns of two seconds for each side, in headless Chrome for Testing 156 on an Apple M5 Max at 60 Hz. The camera stands on the beach of the test ground, so terrain fills most of the frame. "Maps" is full maps with the repeat hidden; "all" adds variation, wetness and the far tile.
+GPU time per frame that full maps add over color maps, in ms at 1600 x 900, with variation, wetness, side mapping and the far tile all on. The machine is an Apple M5 Max with headless Chrome for Testing 156. The camera stands on the beach of the test ground, or high above it, where slopes show several layers at once.
 
-| Path and preset | Color maps | Maps | Color maps | All |
-| --- | --- | --- | --- | --- |
-| WebGPU, High | 4.82 ms | 5.88 ms | 4.90 ms | 6.03 ms |
-| WebGPU, Low | 1.85 ms | 2.80 ms | 1.93 ms | 2.89 ms |
-| Compatibility, High | 2.71 ms | 3.92 ms | 2.74 ms | 3.97 ms |
-| Compatibility, Low | 1.93 ms | 2.83 ms | 1.93 ms | 2.92 ms |
-| WebGL2, Low | 2.14 ms | 3.28 ms | 2.14 ms | 3.35 ms |
+| Path and preset | From the beach | From high above |
+| --- | --- | --- |
+| WebGPU, High | 0.57 | 0.74 |
+| WebGPU, Low | 0.25 | 0.37 |
+| Compatibility, High | 0.15 | 0.46 |
+| Compatibility, Low | 0.16 | 0.34 |
+| WebGL2, High | 0.70 | 0.82 |
+| WebGL2, Low | 0.31 | 0.56 |
 
-How the data was produced: `NULL3D_COST_TRIAL=1 NULL3D_TERRAIN_MAPS_COST=1 bun run test:browser -- terrain-maps-cost.spec.ts --workers=1`. The machine was not quiet: the one-minute load ran from 25 to 70. The pages came from the dev server, whose shaders are those of a production build.
+How the data was produced: `NULL3D_COST_TRIAL=1 NULL3D_TERRAIN_MAPS_COST=1 NULL3D_PRODUCTION_PAGES=skip bun run test:browser -- terrain-maps-cost.spec.ts --workers=1`. The test draws 3200 x 1800 pixels without waiting for the display, in eight turns of half a second for each side. It takes the least turn of each side and divides the difference by four. The machine was not quiet: the one-minute load ran from 65 down to 40, and other work shared the GPU, which can only lengthen a turn. The pages came from the dev server.
 
-The GPU changes its clock with its load, which can turn a comparison round. An earlier run at WebGPU High read the full maps as 1.2 ms faster, while the shadow passes, equal on both sides, read 1.4 times slower on the color maps' turns. In the run of the table those passes agree within one per cent at WebGPU High, so its 1.06 and 1.11 ms stand. The other rows have no pass times to check the clock with. WebGL2 at High read 12.0 ms for color maps and 6.6 to 8.3 ms for full maps, which no work explains, so it is left out.
+A page that waits for a 60 Hz display reads more. With so little to do, the GPU slows its clock, and an earlier run of this kind read 1.1 ms more at High and 1.0 ms more at Low for the same work. The clock can also differ between the sides, and one such run read the full maps as the faster side.
 
 Four layers of 512 texels hold about 11 MB with mipmaps. Making one layer in code took 50 to 115 ms in the sketch worker.
 
 Each part of the feature moves the test picture: normals, roughness and occlusion by 40 per cent of its pixels, variation by 62, wetness by 35, side mapping by 10, the hidden repeat by 55 and the far tile by 12 (`tests/image/terrain-shading.spec.ts`, WebGPU; the other two paths are within three points).
 
+### What Low and Medium leave out
+
+The preset's savings are two bits of a uniform that the material already had, so they add no pipeline, and a preset change during play takes effect at the next `update`. Each candidate was timed alone at Low, from high above, at 3200 x 1800 pixels. The full reads cost 2.2 ms over color maps there.
+
+| Saving | Cost left |
+| --- | --- |
+| None | 2.2 ms |
+| No hidden repeat at all | 1.4 ms |
+| One mip level for both maps in place of sharper reads at a slant | 1.8 ms |
+| Layers with little weight dropped | 1.9 ms |
+| Narrower joins between shifts | 1.9 ms |
+| Narrower hand-over to the far tile | 2.0 ms |
+| One read of the patch noise in place of two | 2.0 ms |
+| Faces mapped from fewer sides | 2.1 ms |
+
+Those runs differ from each other by up to 0.1 ms, so the last three gains are near the noise. Medium takes the two narrower bands. Low takes everything in the table, except that the main layer still hides its repeat, because a grid shows at once on a wide beach.
+
+In a run of the two versions side by side, at the same 3200 x 1800 pixels, Low's savings took the added cost from 1.9 to 1.3 ms from high above and from 1.5 to 1.1 ms on the beach. Hiding the repeat only near the camera saved nothing more, so it is not in. The wet band and the variation stay on every preset.
+
 ## Look
 
-The full maps look better. With the demo's `?maps=plain`, the same valley shows flat green slopes and blurred rock. With full maps the beach shows stones, the shore shines, and the far mountains keep their ridges.
+The full maps look better. With the demo's `?maps=plain`, the same valley shows flat green slopes and blurred rock. With full maps the beach shows stones, the shore shines, and the far mountains keep their ridges. Beside High, Low shows softer pebbles in the middle distance and no edges between its layers.
 
 ## Decision
 
@@ -82,5 +102,5 @@ A second material that `maps` turns on, options A for the packing and the repeat
 - `terrainTextures` is unchanged. `terrainMaps` is the function that makes matching normals and roughness, since its result is two arrays and not four textures.
 - Both materials move their blocks with the same vertex function. A unit test holds the two copies equal, because a WGSL file of a package cannot import another.
 - Both ground materials draw the upper side only. A sun's shadow map holds the faces that turn away from the sun, and a surface that draws both sides goes in whole, so sunlit ground would stripe itself with its own shadow. A camera under the ground looks through it.
-- With the sun 8 to 10 degrees high, thin slivers of light show on some far folds.
+- With the sun 8 to 10 degrees high, thin slivers of false light show on some far folds that lie in a mountain's shadow. The double-sided ground had them at the same places. In one view of 1600 x 900 pixels, 185 pixels were lit before and 432 with the upper side alone. The cause lies in the engine's shadow filter, so the add-on does not hide them.
 - The docs page, the skills, the three.js mapping, the demo, and the references `terrain-maps`, `terrain-maps-own` and `demo-terrain`.
