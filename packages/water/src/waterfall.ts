@@ -16,6 +16,7 @@ import {
 	fallTime,
 	GRAVITY,
 	mistBillow,
+	NARROW,
 	type WaterfallMesh,
 } from './fall';
 import fallShader from './fall.wgsl';
@@ -287,6 +288,7 @@ export async function createWaterfall(
 			softness: SOFTNESS,
 			apron: (sheet.apron ?? APRON) / speed,
 			halfWidth: sheet.halfWidth,
+			gather: Math.min((sheet.narrow ?? NARROW) / NARROW, 1),
 			fadeBelow: sink,
 			sinkDepth: SINK_DEPTH,
 			across: acrossOf(options.direction),

@@ -22,6 +22,9 @@ struct Uniforms {
     apron: f32,
     // Half the water's width at the lip, in meters.
     halfWidth: f32,
+    // How far the falling water draws in from the lip's ends: 1 gathers it into a stream, and 0 keeps
+    // it a sheet whose sides stay whole.
+    gather: f32,
     // The world height below which the fall vanishes, as into a cloud sea that draws before it.
     fadeBelow: f32,
     // The meters below `fadeBelow` over which the fall vanishes.
@@ -195,7 +198,8 @@ fn surface(input: SurfaceInput) -> Surface {
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
     // The pattern's two ends meet at the back's middle, where the sheet thins to nothing.
     alpha *= smoothstep(0.0, 0.07, 0.5 - abs(around));
-    let breakup = smoothstep(0.55, 1.0, share);
+    // A sheet holds together for longer than a stream.
+    let breakup = smoothstep(mix(0.75, 0.55, material.gather), 1.0, share);
     let long = streak_layer(lip, crossed, vec2f(2.5, 1.2), 3.7);
     let solid = core + (long - 0.5) * 0.5 + (froth - 0.5) * 0.25;
     let threshold = mix(-0.6, 0.8, breakup);
@@ -214,12 +218,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let frontal_view = 1.0 - smoothstep(0.45, 0.85, abs(dot(input.viewDirection, material.across)));
     let side_lobes = value2(vec2f(sign(input.uv.x) * 7.0 + 2.0, crossed * 1.8));
     let sides = smoothstep(0.32, 0.66, across_place + (side_lobes - 0.5) * 0.35) * frontal_view;
-    let breaking = sides * smoothstep(0.1, 1.2, fallen);
+    let breaking = sides * smoothstep(0.1, 1.2, fallen) * mix(0.35, 1.0, material.gather);
     let strand = value2(vec2f(input.uv.x * 2.4 + 3.0, crossed * 0.7));
     alpha *= mix(1.0, smoothstep(0.3, 0.62, strand + (froth - 0.5) * 0.7), breaking);
     // Its outermost water thins away as it falls, so the fall draws in from the rock on both sides.
     // Lower down the water spreads into a veil, so the edge widens again.
-    let edge = mix(1.05, 0.3, smoothstep(0.0, 1.4, fallen)) + 1.2 * smoothstep(1.0, 6.0, fallen)
+    let drawn_in = mix(1.05, 0.3, smoothstep(0.0, 1.4, fallen)) + 1.2 * smoothstep(1.0, 6.0, fallen);
+    let edge = mix(1.05, drawn_in, material.gather)
         + (side_lobes - 0.5) * 0.2;
     alpha *= mix(1.0, 1.0 - smoothstep(edge - 0.06, edge + 0.04, across_place), frontal_view);
     // At the lip the outermost water runs thin over the rock, so its edge is ragged from every side.
@@ -229,7 +234,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // The water gives way to the mist over the lower half of the drop, so it never lands. Each
     // clump ends at its own height, so no line runs across the fall.
     let ending = share + (froth - 0.5) * 0.3 + (core - 0.5) * 0.12;
-    alpha *= 1.0 - smoothstep(0.42, 0.75, ending);
+    alpha *= 1.0 - smoothstep(mix(0.66, 0.42, material.gather), mix(1.0, 0.75, material.gather), ending);
     // The apron fades in from its upstream end, over the river's own surface, sooner in some places
     // across than in others, so neither it nor the river's square end draws a line. The column's
     // back lies on its front at the lip, so it shows only once the column has some depth.
@@ -245,7 +250,7 @@ fn surface(input: SurfaceInput) -> Surface {
     let place = input.fragCoord.xy / frame.resolution;
     let gap = max(sceneDistance(place) - distance_of(input.fragCoord.z), 0.0);
     let on_brink = 1.0 - smoothstep(0.4, 1.5, fallen);
-    alpha *= mix(smoothstep(0.0, material.softness, gap), 1.0, on_brink);
+    alpha *= mix(smoothstep(0.0, material.softness * mix(0.25, 1.0, material.gather), gap), 1.0, on_brink);
     // A cloud that draws before the fall does not hide it, so the fall vanishes itself where it
     // sinks into the cloud, each clump at its own depth.
     let sink = input.worldPosition.y + (froth - 0.5) * 0.8;

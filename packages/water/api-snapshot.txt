@@ -239,6 +239,7 @@ declare const shader: CompiledMaterial<{
 	readonly clear: 'f32';
 	readonly drop: 'f32';
 	readonly fadeBelow: 'f32';
+	readonly gather: 'f32';
 	readonly glass: 'vec3f';
 	readonly glow: 'vec3f';
 	readonly halfWidth: 'f32';

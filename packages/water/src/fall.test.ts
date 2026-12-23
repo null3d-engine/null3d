@@ -575,7 +575,7 @@ describe('the column’s shader', () => {
 		const shader = read('fall.wgsl');
 		expect(shader).toContain('let on_brink = 1.0 - smoothstep(0.4, 1.5, fallen);');
 		expect(shader).toContain(
-			'alpha *= mix(smoothstep(0.0, material.softness, gap), 1.0, on_brink);',
+			'alpha *= mix(smoothstep(0.0, material.softness * mix(0.25, 1.0, material.gather), gap), 1.0, on_brink);',
 		);
 	});
 
