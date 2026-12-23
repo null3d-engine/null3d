@@ -1260,8 +1260,9 @@ function weaveOf() {
 	// The threads' own fixed numbers leave the sketch's random numbers alone.
 	const thread = (seed: number) =>
 		Array.from({ length: WEAVE_THREADS }, (_, k) => {
-			const x = Math.sin((k + 1) * 12.9898 + seed) * 43758.5453;
-			return x - Math.floor(x);
+			let x = Math.imul(k + 1, 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b);
+			x = Math.imul(x ^ (x >>> 15), 0xc2b2ae35);
+			return ((x ^ (x >>> 13)) >>> 0) / 2 ** 32;
 		});
 	const [warp, weft] = [thread(1), thread(2)];
 	const wide = WEAVE_TEXELS / WEAVE_THREADS;
