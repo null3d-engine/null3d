@@ -2200,6 +2200,156 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => floats(cardPlace(xyz(i.f(0)), i.f(1), i.f(2)[0] as number)),
 		tolerance: 1e-3,
 	},
+	// null3d::ground: texels of the ground's picture, and how an object near it wears its maps.
+	{
+		name: 'ground::ground_height',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -9, 9)).setF(1, values(r, 3, -9, 9))),
+		expected: (i) => scalar(i.f(0)[0] + i.f(1)[2]),
+	},
+	// The first layer takes what the other three leave, and nothing where they pass one.
+	{
+		name: 'ground::ground_weights',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 0.5))),
+		expected: (i) => {
+			const [, a, b, c] = i.f(0);
+			return floats([saturate(1 - a - b - c), a, b, c]);
+		},
+	},
+	{
+		name: 'ground::ground_tint',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 1))),
+		expected: (i) => floats([...scale(xyz(i.f(0)), 2), i.f(0)[3]]),
+	},
+	{
+		name: 'ground::ground_normal',
+		cases: samples((r) => new Inputs().setF(0, [...values(r, 3, -2, 2), between(r, 0.1, 2)])),
+		expected: (i) => {
+			const [height, x, z, step] = i.f(0);
+			return floats(normalize([height - x, step, height - z]));
+		},
+	},
+	// Each order of the four weights, two equal ones, and three equal ones, which all stay.
+	{
+		name: 'ground::ground_strongest',
+		cases: (random) =>
+			[
+				[0.5, 0.3, 0.15, 0.05],
+				[0.05, 0.15, 0.5, 0.3],
+				[0.3, 0.05, 0.5, 0.15],
+				[1, 0, 0, 0],
+				[0.5, 0.5, 0, 0],
+				[0.3, 0.3, 0.3, 0.1],
+				values(random, 4, 0, 1),
+				values(random, 4, 0, 1),
+			].map((weights) => new Inputs().setF(0, weights)),
+		expected: (i) => {
+			const weights = i.f(0);
+			const third = [...weights].sort((a, b) => b - a)[2] as number;
+			const kept = weights.map((w) => Math.max(w - third, 0));
+			const total = kept.reduce((sum, w) => sum + w, 0);
+			return floats(total > 1e-3 ? kept.map((w) => w / total) : weights);
+		},
+	},
+	{
+		name: 'ground::ground_distance',
+		cases: samples((r) => new Inputs().setF(0, [...unit(r), between(r, -2, 2)])),
+		expected: (i) => scalar(i.f(0)[3] * i.f(0)[1]),
+	},
+	// The object's unit normal and the height, then the place that sets the noise.
+	{
+		name: 'ground::ground_reach',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0.05, 1)]).setF(1, values(r, 3, -20, 20)),
+		),
+		expected: (i) => {
+			const [, up, , height] = i.f(0);
+			const place = xyz(i.f(1));
+			const uneven = 0.5 + 0.6 * value(scale(place, 2.3), 3) + 0.4 * value(scale(place, 9.7), 3);
+			return scalar(height * uneven * mix(0.2, 1, smooth(-0.8, -0.2, up)));
+		},
+		tolerance: 1e-3,
+	},
+	{
+		name: 'ground::ground_sides',
+		cases: samples((r) => new Inputs().setF(0, unit(r))),
+		expected: (i) => {
+			const shares = map3(xyz(i.f(0)), (n) => Math.max(Math.abs(n) ** 5 - 0.02, 0));
+			return floats(scale(shares, 1 / (shares[0] + shares[1] + shares[2])));
+		},
+	},
+	// Every side of a normal that points to each quarter of the ground.
+	{
+		name: 'ground::ground_fold',
+		cases: () =>
+			[0, 1, 2].flatMap((side) =>
+				[
+					[0.6, 0.5, 0.4],
+					[-0.6, 0.5, -0.4],
+				].map((normal) => new Inputs().setF(0, normal).setU(1, [side])),
+			),
+		expected: (i) => {
+			const [x, , z] = i.f(0);
+			const side = i.u(1)[0];
+			return floats([side === 0 ? Math.sign(x) : 0, side === 2 ? Math.sign(z) : 0]);
+		},
+	},
+	{
+		name: 'ground::ground_place',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 4, -9, 9)).setF(1, fold)),
+		expected: (i) => {
+			const [x, , z, above] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : -a * above, b === 0 ? z : -b * above]);
+		},
+	},
+	{
+		name: 'ground::ground_tilt',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 2, -1, 1)).setF(1, fold)),
+		expected: (i) => {
+			const [x, z] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : 0, -(x * a + z * b), b === 0 ? z : 0]);
+		},
+	},
+	// The distance and the reach, the two maps' heights and the softness. The last case lies under
+	// the ground, where the object shows the ground alone.
+	{
+		name: 'ground::ground_share',
+		cases: (random) => [
+			...samples((r) =>
+				new Inputs()
+					.setF(0, [between(r, 0, 0.4), between(r, 0.1, 0.3), ...values(r, 2, 0, 1)])
+					.setF(1, [between(r, 0.05, 1)]),
+			)(random),
+			new Inputs().setF(0, [-0.2, 0.1, 0, 1]).setF(1, [0.3]),
+		],
+		expected: (i) => {
+			const [away, reach, ground, own] = i.f(0);
+			const soft = i.f(1)[0];
+			const lead = 1 - Math.max(away, 0) / reach;
+			return scalar(smooth(-soft, soft, lead * 2.2 + 1.2 * (ground - own)));
+		},
+	},
+	{
+		name: 'ground::ground_turn',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0, 0.5)]).setF(1, [between(r, 0.1, 0.4)]),
+		),
+		expected: (i) => {
+			const [, up, , away] = i.f(0);
+			return scalar((1 - smooth(0.4, 1.6, away / i.f(1)[0])) * smooth(-0.95, -0.55, up));
+		},
+	},
 ];
 
 /**

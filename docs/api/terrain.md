@@ -223,6 +223,19 @@ A pixel skips each layer that has no weight there, and each side of a face that 
 
 The terrain carries no collision. Read `heightAt(x, z)` and `normalAt(x, z, out)` to place anything that stands on the ground, and to set its upright direction. Both allocate nothing, so a frame may call them freely.
 
+## Blending objects into the ground
+
+A rock, a wall or a tree root can wear the terrain's own grass and soil near its foot, so no hard line shows where it meets the ground. `terrain.ground()` gives the terrain's height, layers, maps and tint to [`groundPicture`](ground.md), and `groundedMaterial` makes the object's material. The terrain needs `maps`.
+
+```ts
+import { groundedMaterial, groundPicture } from '@null3d/engine/ground';
+
+const ground = groundPicture(ctx, terrain.ground());
+const stone = groundedMaterial(ctx, { ground, map: stoneColor, normalMap: stoneNormal });
+```
+
+Call `terrain.ground()` again after `setTint`, since the picture holds the tint.
+
 ## Hiding and tinting the ground
 
 `terrain.setVisible(false)` hides the ground, and `setVisible(true)` shows the current selection again. `terrain.setTint(color)` multiplies the ground's own colors, white by default, so a scene can take the ground down with the hour at night without changing its day look.
@@ -263,6 +276,7 @@ A sketch that never imports `@null3d/terrain` ships no terrain code and starts n
 
 - [Geometry](geometry.md): meshes from arrays, and the generators.
 - [Textures](textures.md): `textures.fromData`, wraps and mipmaps.
+- [Ground blending](ground.md): rocks and walls that wear the terrain's maps near their foot.
 - [Materials](materials.md): the standard material and custom surfaces.
 - [Particles](particles.md): the other add-on of the same kind.
 - [The three.js mapping](../porting/threejs-mapping.md): terrain beside three.js's ways of making ground.

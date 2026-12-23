@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/ground
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -3649,6 +3650,66 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 // Entry point @null3d/engine/early-core
 
 // A module with no exports.
+
+// Entry point @null3d/engine/ground
+
+export interface GroundLayer {
+	readonly normalStrength?: number;
+	readonly roughness?: number;
+	readonly tile?: number;
+}
+
+export interface GroundMaps {
+	readonly color: Texture;
+	readonly surface?: Texture;
+}
+
+export interface GroundPicture {
+	destroy(): void;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly textures: {
+		readonly groundHeights: Texture;
+		readonly groundTints: Texture;
+	};
+	readonly uniforms: {
+		readonly groundArea: readonly [number, number, number, number];
+		readonly groundGrid: readonly [number, number, number];
+	};
+}
+
+export interface GroundPictureOptions extends GroundSource {
+	readonly center?: readonly [x: number, z: number];
+	readonly resolution?: number;
+	readonly size: number;
+}
+
+export interface GroundSource {
+	readonly height: (x: number, z: number) => number;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly tint?: (x: number, z: number, out: number[]) => void;
+	readonly weights?: (x: number, z: number, out: number[]) => void;
+}
+
+export interface GroundedMaterialOptions {
+	readonly color?: ColorInput;
+	readonly edge?: number;
+	readonly ground: GroundPicture;
+	readonly height?: number;
+	readonly heightFrom?: 'alpha' | 'brightness';
+	readonly map?: Texture;
+	readonly metalness?: number;
+	readonly normalMap?: Texture;
+	readonly normalScale?: number;
+	readonly repeat?: number;
+	readonly roughness?: number;
+	readonly surfaceMap?: Texture;
+	readonly vertexColors?: boolean;
+}
+
+export declare function groundPicture({ textures }: Pick<SketchContext, 'textures'>, options: GroundPictureOptions): GroundPicture;
+export declare function groundedMaterial({ materials }: Pick<SketchContext, 'materials'>, options: GroundedMaterialOptions): Material;
 
 // Entry point @null3d/engine/levels-planner
 

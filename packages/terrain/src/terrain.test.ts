@@ -900,6 +900,44 @@ describe('a ground with full maps', () => {
 		expect(() => terrain({ maps, variation: { scale: -1 } })).toThrow('variation.scale -1');
 	});
 
+	test('hands its ground to objects that blend into it', () => {
+		const tint = (t: ReturnType<typeof terrain>, x: number, z: number) => {
+			const out = [1, 1, 1, 1];
+			t.ground.ground().tint(x, z, out);
+			return out;
+		};
+		const layers = [{ tile: 2 }, { tile: 3, porosity: 0 }];
+		const splat = (x: number, _z: number, out: number[]) => {
+			out[0] = x < 0 ? 1 : 0;
+			out[1] = x < 0 ? 0 : 1;
+		};
+		const plain = terrain({ maps, layers, splat, resolution: 8 });
+		const ground = plain.ground.ground();
+		expect(ground).toMatchObject({ size: plain.ground.size, resolution: 8, maps, layers });
+		expect(ground.height(3, 4)).toBe(plain.ground.heightAt(3, 4));
+		expect(tint(plain, 1, 1)).toEqual([1, 1, 1, 1]);
+		plain.ground.setTint([0.5, 1, 2]);
+		expect(tint(plain, 1, 1)).toEqual([0.5, 1, 2, 1]);
+
+		// Water darkens the porous layer and leaves the dense one, and smooths both.
+		const wet = terrain({ maps, layers, splat, wetness: { at: () => 1, roughness: 0.2 } });
+		const soaked = tint(wet, -9, 0);
+		expect(soaked[0]).toBeLessThan(0.6);
+		expect(soaked[3]).toBeCloseTo(0.2, 9);
+		expect(tint(wet, 9, 0)).toEqual([1, 1, 1, soaked[3] as number]);
+
+		// The patches spread about the ground's own color.
+		const varied = terrain({ maps, layers, splat, variation: { scale: 5 } });
+		const reds = Array.from({ length: 400 }, (_, k) =>
+			Math.log2(tint(varied, (k % 20) * 1.7, Math.floor(k / 20) * 1.7)[0] as number),
+		);
+		expect(Math.min(...reds)).toBeLessThan(-0.15);
+		expect(Math.max(...reds)).toBeGreaterThan(0.15);
+		expect(Math.abs(reds.reduce((sum, value) => sum + value, 0) / reds.length)).toBeLessThan(0.15);
+
+		expect(() => terrain({}).ground.ground()).toThrow('terrainMaps()');
+	});
+
 	test('moves its blocks as the plain ground does', () => {
 		const plain = readFileSync(join(import.meta.dirname, 'terrain.wgsl'), 'utf8');
 		const offset = (source: string) => {
