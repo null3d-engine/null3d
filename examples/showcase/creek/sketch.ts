@@ -141,6 +141,13 @@ const SHADED_WATER = {
 	Dawn: { scatter: [0, 0.05, 0.1], ripples: 0.8, bedLight: 2.6 },
 	Dusk: { scatter: [0, 0.02, 0.05], ripples: 0.5, bedLight: 2.4 },
 } as const;
+/**
+ * The angle across the sun's disc and the moon's, in radians, which widens a shadow's edge with the
+ * gap to its caster: the real one in clear air, and a wider one through dawn's haze and in the
+ * afterglow, whose light comes from a stretch of the sky.
+ */
+const SUN_DISC = { clear: 0.0093, hazy: 0.02 } as const;
+
 /** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
 const rippleLight = (sun: readonly number[]): number => {
 	const total = (color: readonly number[]) => color.reduce((sum, part) => sum + part, 0);
@@ -450,7 +457,12 @@ export default defineSketch(async (ctx) => {
 		layers: SUN_LAYERS,
 		// Two cascades over a wider distance: one box fitted to the camera dropped casters at its
 		// edge as the camera moved, which made the shadows under the trees change.
-		shadow: { distance: SHADOW_REACH.distance, normalBias: 0.04, cascades: 2 },
+		shadow: {
+			distance: SHADOW_REACH.distance,
+			normalBias: 0.04,
+			cascades: 2,
+			angularSize: SUN_DISC.clear,
+		},
 	});
 	// Bloom, auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
 	// occlusion starts on, so the scene's shadows read.
@@ -636,6 +648,8 @@ export default defineSketch(async (ctx) => {
 	const STUDIO: MoodMix = { from: 'Studio', to: 'Studio', share: 0 };
 	/** The light of the caustics on the stream's bed, blended between the look's moods. */
 	const caustics: [number, number, number] = [0, 0, 0];
+	/** The width of the main light's disc now, kept and written in place. */
+	const disc: { angularSize: number } = { angularSize: SUN_DISC.clear };
 	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
 	const underAir: [number, number, number] = [0, 0, 0];
 	/** The part of that light that the look sets, whatever the air's color. */
@@ -668,6 +682,9 @@ export default defineSketch(async (ctx) => {
 		const dawn = moodShare(look, 'Dawn');
 		const dusk = moodShare(look, 'Dusk');
 		const open = 1 - dawn - dusk;
+		// The light comes from a wider stretch of the sky in both, so its shadows blur more.
+		disc.angularSize = math.lerp(SUN_DISC.hazy, SUN_DISC.clear, open);
+		sun.setShadow(disc);
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
 		const { Dawn, Dusk } = SHADED_WATER;
