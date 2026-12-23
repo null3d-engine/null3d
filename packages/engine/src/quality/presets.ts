@@ -930,10 +930,17 @@ export interface HdrLightFacts {
  * engine to HDR color with FXAA, as bloom does.
  */
 export function drawsHdrLight(facts: HdrLightFacts): boolean {
-	const asks = (name: HdrLightSetting): boolean =>
-		facts.settings[name] > 0 &&
-		(facts.chose(name) || presetValue(name, facts.preset, 'webgpu') > 0);
-	return (asks('bounceRays') && !facts.probeGrid) || (asks('subsurfaceSamples') && facts.scatters);
+	return (
+		(asksHdrLight(facts, 'bounceRays') && !facts.probeGrid) ||
+		(asksHdrLight(facts, 'subsurfaceSamples') && facts.scatters)
+	);
+}
+
+/** True when the frame's settings ask for `name`'s light, which only HDR color holds. */
+function asksHdrLight(facts: HdrLightFacts, name: HdrLightSetting): boolean {
+	return (
+		facts.settings[name] > 0 && (facts.chose(name) || presetValue(name, facts.preset, 'webgpu') > 0)
+	);
 }
 
 /**

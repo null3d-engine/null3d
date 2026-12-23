@@ -65,6 +65,7 @@ import { Governor, GovernorLoop } from '../quality/governor';
 import {
 	drawsHdrLight,
 	fitTextureSize,
+	type HdrLightFacts,
 	lowestTierCuts,
 	lowestTierSettings,
 	presetSettings,
@@ -1013,6 +1014,28 @@ export class SketchRunner {
 	private readonly render: Render;
 	/** True while the sketch has bloom on, as the governor knows it. */
 	private bloomOn = false;
+	/**
+	 * What decides whether the light that only HDR color holds draws, read afresh at each frame from
+	 * one object, so the check allocates nothing.
+	 */
+	private readonly hdrLightFacts: HdrLightFacts = (() => {
+		const runner = this;
+		return {
+			get settings() {
+				return runner.quality.settings;
+			},
+			get preset() {
+				return runner.quality.preset;
+			},
+			chose: (name) => runner.quality.chose(name),
+			get probeGrid() {
+				return runner.context.scene.probeGridOn;
+			},
+			get scatters() {
+				return runner.context.materials.scatters;
+			},
+		};
+	})();
 	/** The base of bloom's chain that the `bloomSize` setting gives. */
 	private bloomSetting = 0;
 	/** The `followMovingCasters` setting, which the governor's shadow steps keep. */
@@ -3330,14 +3353,7 @@ export class SketchRunner {
 			this.governor.setBloom(on, this.bloomSetting);
 		}
 		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
-		const { quality } = this;
-		const light = drawsHdrLight({
-			settings: quality.settings,
-			preset: quality.preset,
-			chose: (name) => quality.chose(name),
-			probeGrid: this.context.scene.probeGridOn,
-			scatters: this.context.materials.scatters,
-		});
+		const light = drawsHdrLight(this.hdrLightFacts);
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
 		// The 8-bit path stores a pass's picture tone mapped, and a surface that reflects it tone maps
 		// it again.
