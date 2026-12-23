@@ -267,7 +267,8 @@ export function buildPermutation(template: GlslTemplate, permutation: number): n
 export interface Program {
 	/** The GL program, which a second link at the first use may replace (see `prepareProgram`). */
 	program: WebGLProgram;
-	readonly source: GlslProgram;
+	/** The sources that it compiles, which may change while it waits for its turn. */
+	source: GlslProgram;
 	shaders: readonly WebGLShader[];
 	/** The location of naga's first-instance uniform, when the vertex shader has one. */
 	firstInstance: WebGLUniformLocation | null;

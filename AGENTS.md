@@ -178,7 +178,7 @@ Each piece of work lands through a pull request of its own, and CI's run of that
     - **Porting advice**, when a difference from three.js changes: the mapping entry and the port skill.
     - **Checklists and templates**, when a recommended step, option or command changes: both skills' checklists and the project templates.
 
-46. Every showcase demo looks AAA, as the best current games do. This covers every scene under `examples/showcase/`, on its whole camera route and at every time of day. A showcase uses each technique that suits its scene, from four groups:
+47. Every showcase demo looks AAA, as the best current games do. This covers every scene under `examples/showcase/`, on its whole camera route and at every time of day. A showcase uses each technique that suits its scene, from four groups:
     - Light and air: balanced sun, sky light and exposure, bounce light, soft and contact shadows, ambient occlusion, haze, sun shafts, and clouds with their shadows.
     - Surfaces: full material maps, close-up detail, large color variation, decals and wet surfaces.
     - Plants and water: light through leaves, dense ground cover, wind, reflections, depth color and foam.
