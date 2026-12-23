@@ -245,6 +245,8 @@ export interface StageOptions {
 	fogTint?: readonly [number, number, number];
 	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
 	aerialPerspective?: number;
+	/** The factor of the air's ozone, which deepens the blue of the twilight sky. Left out, the sky's own. */
+	ozone?: number;
 	/**
 	 * A factor on the exposure in some moods, such as a brighter golden hour. It moves between moods
 	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
@@ -510,6 +512,7 @@ export function createMoods(
 				...(options.aerialPerspective !== undefined && {
 					aerialPerspective: options.aerialPerspective,
 				}),
+				...(options.ozone !== undefined && { ozone: options.ozone }),
 			},
 		},
 		backgroundOptions: { intensity: skyScale },
