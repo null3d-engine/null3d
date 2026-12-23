@@ -16,7 +16,8 @@
 //! draws again when the air, the sun, the moon or the camera's height changes, and the panorama
 //! when a sky map starts a refresh. While the scene draws no physical sky, the pass records
 //! nothing and holds no GPU object: one that it made goes in the first frame without the sky,
-//! unless the settings keep it, as they do while a calibration may switch back to the sky. A
+//! unless the settings keep it, as they do while a calibration may switch back to the sky, and
+//! once no sky map's fill still reads the panorama. A
 //! table draws only once its pipeline is built: until then the pass draws it again each frame,
 //! and the background waits.
 //!
@@ -350,7 +351,10 @@ pub(crate) fn record_frame(
         sky.as_ref().map(|(atmosphere, _)| atmosphere),
         camera,
         sky.map_or(1.0, |(_, intensity)| intensity),
-        (cloud_steps, settings.keeps_sky_tiers()),
+        (
+            cloud_steps,
+            settings.keeps_sky_tiers() || settings.sky_maps().reads_panorama(),
+        ),
         |id| input.draws && pipelines.built(id, input.pipelines_built),
     )?;
     if let Some(height) = pass.height() {
@@ -504,7 +508,8 @@ impl PhysicalSkyPass {
     #[allow(clippy::too_many_arguments)]
     /// Records the frame's tables for `atmosphere` seen from a camera at `camera` in the scene,
     /// with the background's `intensity`, or nothing without a physical sky, which then frees the
-    /// tables unless `keep` holds them. `cloud_steps` is the cloud tier's. `built` says whether
+    /// tables unless `keep` holds them, as the settings do and as a sky map's fill that still reads
+    /// the panorama does. `cloud_steps` is the cloud tier's. `built` says whether
     /// the tables' pipeline draws in this frame: while it does not, the tables wait and the frame
     /// shows no physical sky, so no frame counts a table as drawn that the GPU never drew.
     pub(crate) fn record(

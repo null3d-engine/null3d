@@ -68,6 +68,15 @@ export const CHECK_WINDOW_MS = 1500;
  * that frame must pass before the next window opens.
  */
 export const CHECK_SETTLE_INTERVAL_MS = 100;
+
+/**
+ * The longest completion interval, in ms, that a calibration takes as a new preset settled at
+ * `targetFps`: twice the target's frame time, and never below the check's own. A preset that holds
+ * a low target draws each frame in more than the check's interval, and would otherwise never settle.
+ */
+export function settleIntervalMs(targetFps: number): number {
+	return Math.max(CHECK_SETTLE_INTERVAL_MS, 2000 / targetFps);
+}
 /** The frames at play's rate, after a lowering, that the check waits for before its grace starts. */
 export const CHECK_SETTLE_FRAMES = 2;
 /** The longest time in ms that the check waits after a lowering for the new preset to settle. */

@@ -695,6 +695,14 @@ impl SkyMaps {
         }
     }
 
+    /// True while a fill of the physical sky runs on a map: its next stages name the panorama, which
+    /// must stay on the GPU until the fill ends, whatever the frames draw meanwhile.
+    pub(crate) fn reads_panorama(&self) -> bool {
+        self.maps
+            .iter()
+            .any(|map| matches!(map.fill, Some((_, MapSky::Physical { .. }, _, _))))
+    }
+
     /// True when a map of the physical sky starts a fill in this frame once it has the panorama:
     /// a map whose texture is ready, which no fill runs on, and whose sky has moved past the step
     /// that a map draws for, or has come to rest and the map does not hold it exactly.

@@ -51,6 +51,8 @@ export interface HostOptions {
 	highest?: QualityPreset;
 	desktop?: boolean;
 	userChosen?: boolean;
+	/** The page's highest target, 60 without it. */
+	maxTargetFps?: number;
 }
 
 /**
@@ -182,7 +184,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			return true;
 		},
 		uploading: () => false,
-		maxTargetFps: 60,
+		maxTargetFps: options.maxTargetFps ?? 60,
 		resumes: () => resumes,
 		losses: () => losses,
 		pipelinesStarted: () => pipelines,

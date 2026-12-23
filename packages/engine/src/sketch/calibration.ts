@@ -22,6 +22,7 @@ import {
 	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
+	settleIntervalMs,
 	slowDisplay,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
@@ -190,7 +191,7 @@ export async function calibratePreset(
 			return left() >= trialMs;
 		});
 		const waitMs = Math.min(CHECK_SETTLE_WAIT_MS, Math.max(0, left() - trialMs));
-		if (!(await settle(clock, waitMs))) return 'stopped';
+		if (!(await settle(clock, waitMs, settleIntervalMs(targetFps)))) return 'stopped';
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
 		const pipelines = (host.pipelinesStarted?.() ?? 0) - builds;

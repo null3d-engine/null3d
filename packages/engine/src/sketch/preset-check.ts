@@ -132,10 +132,15 @@ export async function waitSettled(host: CheckHost, timing: CheckTiming): Promise
 /**
  * Draws frames after the first frame, and after a switch, until the GPU has finished enough
  * frames at play's rate. So the frame that carries the first frame's long finish, or the new
- * preset's pipelines and remade shadow map, does not fall inside the next measured window. It
+ * preset's pipelines and remade shadow map, does not fall inside the next measured window. A
+ * frame counts at play's rate when the GPU finished it within `intervalMs` of the one before. It
  * waits for `waitMs` at most. Resolves false when the engine stopped.
  */
-export async function settle(host: CheckHost, waitMs = CHECK_SETTLE_WAIT_MS): Promise<boolean> {
+export async function settle(
+	host: CheckHost,
+	waitMs = CHECK_SETTLE_WAIT_MS,
+	intervalMs = CHECK_SETTLE_INTERVAL_MS,
+): Promise<boolean> {
 	const completed = new RingSums(host.metrics, Role.Completion);
 	const end = host.now() + waitMs;
 	let settled = 0;
@@ -147,7 +152,7 @@ export async function settle(host: CheckHost, waitMs = CHECK_SETTLE_WAIT_MS): Pr
 		const added = (completed.sums[SUM_RECORDS] as number) - frames;
 		if (added === 0) continue;
 		const mean = ((completed.sums[SUM_INTERVAL_MS] as number) - interval) / added;
-		if (mean > CHECK_SETTLE_INTERVAL_MS) settled = 0;
+		if (mean > intervalMs) settled = 0;
 		else settled += added;
 		if (settled >= CHECK_SETTLE_FRAMES) break;
 	}

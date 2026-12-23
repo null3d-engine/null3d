@@ -61,6 +61,17 @@ test('a phone that holds High climbs from Low inside the limit, with time for on
 	expect(host.clock).toBeLessThan(CALIBRATION_LIMIT_MS);
 });
 
+test('a preset that holds a low target settles after its switch, though its frames take long', async () => {
+	// Each Medium frame takes longer than the check's settle interval, and still holds 9 fps.
+	const { result, measured } = await calibrate(
+		{ maxTargetFps: 9, rates: { low: 13, medium: 8.6, high: 6 }, prebuilt: ['medium', 'high'] },
+		{ start: checkStart('low', 60, 9) },
+	);
+	expect(measured?.slice(0, 2)).toEqual(['low', 'medium']);
+	expect(result?.rounds[1]?.switchMs).toBeLessThan(1000);
+	expect(result?.endedAt).toBe('medium');
+});
+
 test('never tries a preset above the ceiling', async () => {
 	const { measured, host } = await calibrate({}, { highest: 'medium' });
 	expect(measured).toEqual(['low', 'medium']);
