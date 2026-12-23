@@ -468,6 +468,24 @@ test('a mood’s own exposure factor opens that mood alone', () => {
 	}
 });
 
+test('a mood’s own turn moves its sun, and no other mood’s', () => {
+	const plain = staged();
+	const turned = staged({ turnAt: { Golden: Math.PI / 2 } });
+	const bearing = (last: { dir?: readonly number[] }) =>
+		Math.atan2(last.dir?.[0] as number, last.dir?.[2] as number);
+	for (const [mood, turn] of [
+		['Midday', 0],
+		['Golden', Math.PI / 2],
+	] as const) {
+		for (const { stage, frames } of [plain, turned]) {
+			stage.set(mood);
+			frames(240);
+		}
+		const apart = bearing(turned.last) - bearing(plain.last);
+		expect(Math.cos(apart - turn)).toBeCloseTo(1, 3);
+	}
+});
+
 test('layered clouds and the air’s haze reach the sky only when a scene asks for them', () => {
 	const sky = (last: { background?: unknown }) =>
 		(last.background as { atmosphere: Record<string, unknown> }).atmosphere;
