@@ -37,20 +37,23 @@ The test in `crates/null3d-core/tests/bvh_no_alloc.rs` counts allocator calls on
 
 ### Costs
 
-`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on a MacBook Pro, at load averages of 55 to 79 while other helpers built:
+`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on a MacBook Pro with an M3 Max, at commit a73e47f5bd, with nothing else running, at a one-minute load average of 2.7:
 
-| Measure | First run | Second run |
+| Measure | Cold run, right after the build | Warm run |
 | --- | --- | --- |
-| First sync: both mesh trees and both scene trees, one thread | 8.1 ms | 19.1 ms |
-| `raycast`, one thread, per ray | 0.96 µs | 2.6 µs |
-| `raycastAny`, one thread, per ray | 0.54 µs | 1.5 µs |
-| `raycastAll`, one thread, per ray | 6.4 µs | 15.8 µs |
-| `overlapSphere` of 10 m, 10.2 objects found | 36 µs | 78 µs |
-| `overlapBox` of 20 m | 10 µs | 22 µs |
-| A batch of 10,000 rays: 1, 4 and 8 threads | 10.4, 2.7 and 1.4 ms | 23.3, 3.9 and 2.8 ms |
-| A sync where 2,000 dynamic objects moved, 4 threads | 60 µs | 120 µs |
+| First sync: mesh boxes and both scene trees, one thread | 31.0 ms | 13.9 ms |
+| First query to reach every mesh, 32,000 items, one thread | 6.8 ms | 3.8 ms |
+| `raycast`, one thread, per ray | 1.36 µs | 1.38 µs |
+| `raycastAny`, one thread, per ray | 0.76 µs | 0.76 µs |
+| `raycastAll`, one thread, per ray | 8.3 µs | 8.8 µs |
+| `overlapSphere` of 10 m, 10.2 objects found | 39 µs | 39 µs |
+| `overlapBox` of 20 m | 12 µs | 12 µs |
+| A batch of 10,000 rays: 1, 4 and 8 threads | 13.4, 3.5 and 1.8 ms | 13.4, 3.5 and 1.8 ms |
+| A sync where 2,000 dynamic objects moved, 4 threads | 68 µs | 67 µs |
 
-A batch on 8 threads runs 7.3 times as fast as on one in the first run. A sketch can cast about 1,000 rays per millisecond on one thread, so pointer picks and line-of-sight checks cost little next to a frame.
+The first sync now builds only the boxes of the meshes and the two scene trees. A mesh builds its own ray tree when a query first reaches it. The second row is the cost of the first query that reaches all of them.
+
+The cold run started right after the bench was built, and its first sync and first query took longer. Compare figures with the warm run, not the cold one. A batch on 8 threads runs 7.3 times as fast as on one. A sketch can cast about 730 rays per millisecond on one thread, so pointer picks and line-of-sight checks cost little next to a frame.
 
 How the data was produced: `cargo test -p null3d-core --release --test bench -- --ignored --nocapture --test-threads=1 bench_scene_queries`, twice.
 
@@ -142,6 +145,28 @@ A view's record copies every row that it draws into the frame's upload arena bef
 The island then passed its whole route at 320 MB: at most 281.4 MB in use, and a heap end of at most 286.0 MB. The list grew once, by 2.57 MB, where six growths had asked for 15.4 MB. The mean record time over the route was 6.79 ms.
 
 Two other fixes were measured first. Lists that keep their old buffer grew by a quarter, not double. The heap end then reached 333.9 MB, and the same frame failed. Freeing the old list before a growth would still move five lists, and it leaves 20 MB of lists that no frame needs.
+
+### Long buffer writes go up in pieces, joined on the page
+
+Without direct draws the island failed on a copy, not a list. At frame 14,761 a 5.4 MB upload needed a 6.1 MB block of the upload arena. The heap had no free stretch that long.
+
+So the arena now splits a write longer than its ordinary 256 KiB block into pieces, one per block. No copy then needs a free stretch longer than one block. The island used about 9.5 MB less over its whole route.
+
+The pieces cost the page time in Chrome. Chrome takes a buffer write of 4 MiB or more by a fast route, and a shorter one about ten times as slowly. A probe page with no engine code wrote 120 MB in 2.2 ms in writes of 4 MiB. In writes of 4 MiB less 4 bytes, it took 44 to 45 ms.
+
+On the island's route, the frame after the largest one sends 21.6 MB. With the pieces, its replay took 38.8 ms, against 10.0 to 11.1 ms before the split.
+
+So the WebGPU replay joins the pieces again. A run is the writes that follow one another to one buffer, each from the byte where the one before it ended. A run of 4 MiB or more is copied into a buffer of the page's own. It goes up in writes of at least 4 MiB, and the last write takes the whole rest of the run.
+
+The page-side copy is the one cost. In the probe, 120 MB joined took 5.0 to 6.7 ms, against 36 ms in pieces of 256 KiB. On the route, that next frame took 10.4 ms joined, against 9.4 and 9.6 ms before the split.
+
+The largest frame, 120.4 MB, took 49.8 and 81.6 ms joined, against 63.0 and 64.2 ms before the split. Runs of one build differ there by up to 30 ms. So this frame shows no cost beyond that spread.
+
+The joining buffer holds 8 MiB, outside the engine's memory and its limit. It exists only from a long run until 120 submits pass with none, about two seconds at 60 frames a second. So a page that loaded its content once keeps nothing. The worker that draws counts the buffer in its JavaScript heap figure, which `engine.measure` reports.
+
+WebGL2 keeps the pieces. In the same probe, `bufferSubData` took as long in pieces of 256 KiB as in writes of 5 MiB. Joining would only add the copy.
+
+How the data was produced: the island at 320 MB through `heavy.sh`, in quiet windows, without direct draws. The builds before and after the change ran in turn. The probe page wrote a 120 MB flood and then a 21.6 MB frame from shared memory. It used each piece size for three rounds, with no engine code.
 
 ### Positions of the last update
 
