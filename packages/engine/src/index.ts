@@ -374,6 +374,7 @@ export type {
 	ShaderValues,
 	ShadowCatcherOptions,
 	ShadowCatcherValues,
+	ShadowSide,
 	ShapeLevels,
 	SphereOptions,
 	StandardBaseOptions,

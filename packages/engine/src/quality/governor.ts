@@ -85,6 +85,8 @@ export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.m
 export const LONGEST_ANIMATION_INTERVAL = QUALITY_SETTINGS.farAnimationInterval.values.max;
 /** The lightest shadow filter, in texels on each side. */
 export const LIGHTEST_FILTER = QUALITY_SETTINGS.shadowFilter.values[0];
+/** The fewest samples above none of a soft shadow edge, which the filter's step lowers to. */
+export const FEWEST_SOFT_SAMPLES = QUALITY_SETTINGS.softShadowSamples.values[1];
 /** The detail steps: each doubles the threshold of the levels of detail. */
 export const DETAIL_STEPS = 2;
 

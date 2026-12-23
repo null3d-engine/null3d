@@ -9,8 +9,12 @@
 // list that the scene outgrew costs builds that no frame takes, never a wrong picture. Storage that
 // cannot be read or written counts as empty.
 
-import { OP_CREATE_COMPUTE_PIPELINE, OP_CREATE_RENDER_PIPELINE } from '../generated/gpu';
-import { operandsAfterId, PIPELINE_LIST_LIMIT } from '../gpu/early-builds';
+import {
+	commandsEnd,
+	listsSoftSun,
+	operandsAfterId,
+	PIPELINE_LIST_LIMIT,
+} from '../gpu/early-builds';
 import type { QualityPreset } from '../quality/presets';
 import type { Tier } from '../shared/tier';
 import { VERSION } from '../shared/version';
@@ -40,21 +44,19 @@ export function pipelineConditions(
 	return JSON.stringify([VERSION, tier, shaderBits, preset, canvasFormat ?? null]);
 }
 
-/** True when `list` holds whole create commands only, as a thread that draws lists them. */
+/**
+ * True when `list` is one that a thread that draws wrote: whole create commands, up to the limit,
+ * and the mark of a sun with soft edges after them where it drew any.
+ */
 export function isPipelineList(list: readonly number[]): boolean {
+	const end = commandsEnd(list);
+	if (end === 0 || (end < list.length && !listsSoftSun(list))) return false;
 	let commands = 0;
-	for (let i = 0; i < list.length; commands++) {
-		const op = list[i];
-		if (op !== OP_CREATE_RENDER_PIPELINE && op !== OP_CREATE_COMPUTE_PIPELINE) return false;
-		const end = i + 1 + operandsAfterId(op);
-		if (end > list.length || commands >= PIPELINE_LIST_LIMIT) return false;
-		for (let k = i + 1; k < end; k++) {
-			const word = list[k] as number;
-			if (!Number.isInteger(word) || word < 0 || word > 0xffffffff) return false;
-		}
-		i = end;
-	}
-	return list.length > 0;
+	for (let i = 0; i < end; i += 1 + operandsAfterId(list[i] as number)) commands++;
+	return (
+		commands <= PIPELINE_LIST_LIMIT &&
+		list.every((word) => Number.isInteger(word) && word >= 0 && word <= 0xffffffff)
+	);
 }
 
 /** The stored pipeline list of one sketch, for one start of it. */

@@ -2333,21 +2333,22 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
 					shadowFilter: 3,
 					farCascadeInterval: 1,
 					followMovingCasters: false,
+					softShadowSamples: 32,
 					shadowCascadeBlend: 0.2,
 				});
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 0.1]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, 0.1]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 0.2]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
 	});
 
 	it("moves the canvas to the lower preset's anti-aliasing mode when the check lowers the preset", async () => {
