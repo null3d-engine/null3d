@@ -134,12 +134,12 @@ few frames while the clouds evolve as a turn keeps, since a long average trails 
 Against the reference's several times finer march the layered sky differs by up to three levels,
 which its edge detail matches, where the flat keys keep their two. The small residual that remains
 runs along the horizon, along the march's step boundaries, because the deterministic march's error
-is axial; the grain test allows the layered kind that direction, up to a measured bound, where the
-flat keys' dithered error stays directionless.
+is axial, where the flat keys' dithered error stays directionless. It is larger than the grain test
+allows, and it draws thin streaks at the edges of far clouds ([gaps](../gaps.md)).
 
 One set of distances that every ray shares was tried and removed: a layer thinner than the gap
 between two distances vanishes for a whole ring of rays, which draws rings overhead and contour
-lines on nearer clouds.
+lines on nearer clouds. `tests/image/cloud-thin-layer.spec.ts` holds a thin sheet overhead whole.
 
 How the data was produced: `NULL3D_CLOUD_COST=1 bun run test:browser -- cloud-grain.spec.ts` and the
 same command with `cloud-cost.spec.ts`, with no other test browser running. The cost test waits for a
@@ -155,7 +155,7 @@ last with a new tower, the tower's surface breaks into lobes that pulse over a f
 old storm tower spreads a shoulder-topped anvil. The earth's shadow climbs the towers after sunset,
 and the air hazes each cloud toward the sky's own color. The edge's style follows `definition`:
 the soft end sprays as its detail moves, and the crisp end holds a firm, solid edge. Neither end
-dithers, and neither shows its march's steps.
+dithers, and the layered march shows its steps only as streaks at the edges of far clouds.
 
 A scene that does not set `clouds` draws its clouds as before. Its pictures and its cost do not
 move.
