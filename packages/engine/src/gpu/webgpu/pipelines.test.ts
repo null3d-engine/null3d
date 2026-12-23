@@ -103,6 +103,9 @@ const COMPUTE_TEMPLATES = [
 	G.TEMPLATE_LIGHT_PLACE,
 	G.TEMPLATE_LIGHT_WRITE,
 	G.TEMPLATE_FEATURE_ROWS,
+	G.TEMPLATE_CULL_ORDER,
+	G.TEMPLATE_CULL_ORDER_PREFIX,
+	G.TEMPLATE_CULL_ORDER_PLACE,
 ];
 
 /** The invocations that one workgroup may hold in compatibility mode by default. */
