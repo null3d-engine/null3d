@@ -1285,6 +1285,7 @@ export class WebGPUBackend {
 		for (const [template, bits] of compute ?? []) {
 			try {
 				const descriptor = this.pipelines.compute(template, bits);
+				this.counts.pipelines++;
 				this.device
 					.createComputePipelineAsync(descriptor)
 					.catch(() => undefined)

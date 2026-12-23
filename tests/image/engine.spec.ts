@@ -294,13 +294,25 @@ function partPatterns(modules: readonly string[], { builtOnly = false } = {}): R
 }
 
 /**
+ * The modules of the calibration of a first run, its store and its card. A page that leaves the
+ * preset to the engine calibrates at its first run on every device, so a cold start of such a page
+ * loads them.
+ */
+const CALIBRATION_MODULES: readonly string[] = [
+	'sketch/calibration.ts',
+	'page/calibration-store.ts',
+	'page/calibration-screen.ts',
+];
+
+/**
  * The address of each file that loads only when a sketch first uses its feature, on the dev server
  * and in a production build, which names a file after its module and adds a hash. The size report
  * lists these files apart from the start, and the WebAssembly modules that load on first use with
  * them.
  */
 const FIRST_USE_PARTS = LATER_PARTS.filter(
-	({ afterFirstFrame, onFirstCall }) => !afterFirstFrame && !onFirstCall,
+	({ afterFirstFrame, onFirstCall, module }) =>
+		!afterFirstFrame && !onFirstCall && !CALIBRATION_MODULES.includes(module),
 );
 const FIRST_USE_PATTERNS: readonly RegExp[] = [
 	...partPatterns(
@@ -371,7 +383,8 @@ const START_PARTS: readonly RegExp[] = partPatterns(
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
 // path and in every thread mode: neither their code nor their shader builds. Nor does it download
 // the renderers of the GPU path that it does not draw with. The engine test page uses no such
-// feature, and the startup benchmark times it. Its measurement then reads the frame figures, which
+// feature, and the startup benchmark times it. It leaves the preset to the engine, so its cold start
+// calibrates and loads the calibration's files. Its measurement then reads the frame figures, which
 // come in a file of their own.
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	for (const mode of ENGINE_MODES)
@@ -399,6 +412,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			const other = gpu === 'webgpu' ? 'webgl2' : 'webgpu';
 			expect(requests.some((path) => renderers(gpu).test(path))).toBe(true);
 			expect(requests.filter((path) => renderers(other).test(path))).toEqual([]);
+			const calibration = partPatterns(CALIBRATION_MODULES);
+			expect(calibration.every((file) => requests.some((path) => file.test(path)))).toBe(true);
 			// The measurement reads the frame figures, so their file arrives.
 			expect(requests.some((path) => FRAME_FIGURES.some((file) => file.test(path)))).toBe(true);
 		});

@@ -119,8 +119,10 @@ const UNPACK_ALIGNMENT = 16;
 /**
  * Features whose builds vary in every material bit, tens of programs for each device. A scene's
  * materials draw with a few of them, so a preload compiles none, and `scene.warmUp()` builds those.
+ * The fade between levels of detail is one: the fade buckets of a scene's meshes name the builds
+ * that it draws, and a calibration's frames that build a preset ahead make them before its switch.
  */
-const WARM_UP_FEATURES: ReadonlySet<string> = new Set(['skinning', 'morph']);
+const WARM_UP_FEATURES: ReadonlySet<string> = new Set(['skinning', 'morph', 'lod_fade']);
 
 /** Where drawing into the canvas goes during a capture: an offscreen stand-in of the same size. */
 export interface CanvasTarget {
@@ -986,8 +988,8 @@ export class WebGL2Backend {
 	 * Starts to compile the programs of the builds of `module`, a module that the page or the sketch
 	 * preloaded, whose builds need `features`, so that the features' first objects draw at once.
 	 * They compile in the background where the browser can, and the first frame waits for them.
-	 * Skinning's and morph targets' builds vary in every material bit, and a scene's materials draw
-	 * with a few of them, so `scene.warmUp()` builds those, as for any material.
+	 * Each new program counts as a pipeline build. The builds of `WARM_UP_FEATURES` vary in every
+	 * material bit, so `scene.warmUp()` and the frames build those that the scene draws.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -997,8 +999,12 @@ export class WebGL2Backend {
 			if (!variants) continue;
 			this.templates.forEach((template, id) => {
 				if (template?.shader !== variants) return;
-				for (const build of Object.values(builds as ShaderVariants))
-					if (build.glsl?.[template.pipeline]) this.programOf(id, build.permutation, true);
+				for (const build of Object.values(builds as ShaderVariants)) {
+					if (!build.glsl?.[template.pipeline]) continue;
+					const programs = this.programs.size;
+					this.programOf(id, build.permutation, true);
+					this.counts.pipelines += this.programs.size - programs;
+				}
 			});
 		}
 	}

@@ -7,7 +7,7 @@ use common::{World, base_sphere, count, grid};
 use null3d_core::jobs::JobSystem;
 use null3d_core::levels::{
     Card, DrawRange, LEAST_DISTANCE, LEVEL_NEAREST_SHARE, LEVEL_RADIUS_SHARE, LevelLink, LevelRule,
-    LightLens, NO_LINK, Picked, Switch, fade_values,
+    LightLens, MEASURED_FADE_FROM, NO_LINK, Picked, Switch, fade_values,
 };
 use null3d_core::scene::{Command, flags};
 use null3d_gpu::drawlist::{Op, permutation, template, vertex};
@@ -338,6 +338,53 @@ fn lists_the_governed_fades<B: FrameBuilder>(new: impl Fn() -> World<B>, draw: O
 fn a_recording_asks_for_the_fading_pipelines_that_the_governor_turns_on_and_draws_none() {
     lists_the_governed_fades(World::new, Op::DrawIndexedIndirect);
     lists_the_governed_fades(cpu_world, Op::DrawIndexed);
+}
+
+/// Checks that `new`'s world, with the fades listed after its first frame, holds a governed raise
+/// at the threshold where measured levels would start to fade until the pipelines that they fade
+/// with are built. The frame that takes the raise creates no fading pipeline, so no fading band
+/// draws with a pipeline that is still building.
+fn holds_a_raise_until_the_fades_are_built<B: FrameBuilder>(new: impl Fn() -> World<B>, draw: Op) {
+    let mut world = new();
+    give_levels(&mut world, 0b110 << 16);
+    world.record(true);
+    // The thread that draws has drawn the first frame, and the pipelines of later ones build.
+    world.pipelines_built = world.frame;
+    world.frame += 1;
+    world.renderer.settings_mut().set_lists_fades(true);
+    let (listed, _) = fading_pipelines(&mut world, draw);
+    assert!(!listed.is_empty());
+    let raise = LevelQuality {
+        threshold: 4.0,
+        governed: true,
+        ..LevelQuality::default()
+    };
+    world.renderer.settings_mut().set_level_quality(raise);
+    let threshold = |world: &World<B>| world.renderer.settings().level_quality().threshold;
+    for _ in 0..3 {
+        world.frame += 1;
+        world.record(true);
+        assert_eq!(threshold(&world), MEASURED_FADE_FROM);
+    }
+    world.frame += 1;
+    world.pipelines_built = u32::MAX;
+    let (created, draws) = fading_pipelines(&mut world, draw);
+    assert_eq!(threshold(&world), 4.0);
+    assert!(created.is_empty());
+    assert!(draws > 0);
+    // Without the list, a raise takes effect at once.
+    let mut unlisted = new();
+    give_levels(&mut unlisted, 0b110 << 16);
+    unlisted.record(true);
+    unlisted.pipelines_built = unlisted.frame;
+    unlisted.renderer.settings_mut().set_level_quality(raise);
+    assert_eq!(threshold(&unlisted), 4.0);
+}
+
+#[test]
+fn a_governed_raise_waits_for_the_fading_pipelines_that_the_layouts_list() {
+    holds_a_raise_until_the_fades_are_built(World::new, Op::DrawIndexedIndirect);
+    holds_a_raise_until_the_fades_are_built(cpu_world, Op::DrawIndexed);
 }
 
 #[test]

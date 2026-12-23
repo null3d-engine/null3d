@@ -715,6 +715,10 @@ pub(super) struct Layout {
     skin_firsts_rows: u32,
     /// The pipelines of the skinned objects that the layout leaves out until they are built.
     waiting: Vec<u32>,
+    /// The pipelines that measured levels fade with, which the layout asks for without drawing
+    /// with them while the settings list those fades, and whether its last build asked.
+    fade_waiting: Vec<u32>,
+    fades_listed: bool,
     /// Bucket records in the culling shader's layout.
     pub(super) bucket_records: Vec<u32>,
     /// True when a bucket draws without writing depth, so a background drawn after the objects
@@ -767,6 +771,7 @@ impl Layout {
             vec_bytes(&self.skinned),
             vec_bytes(&self.skin_firsts),
             vec_bytes(&self.waiting),
+            vec_bytes(&self.fade_waiting),
             vec_bytes(&self.bucket_records),
         ] {
             use_.add(array);
@@ -1006,6 +1011,12 @@ impl Layout {
         &self.waiting
     }
 
+    /// The pipelines that measured levels fade with, which the last build asked for without a
+    /// draw, or none when that build did not list those fades.
+    pub(super) fn fade_waiting(&self) -> Option<&[u32]> {
+        self.fades_listed.then_some(&self.fade_waiting)
+    }
+
     /// Empties the buckets, for a layout that draws nothing until it is built again.
     pub(super) fn clear(&mut self) {
         self.records_dirty = None;
@@ -1025,6 +1036,8 @@ impl Layout {
         self.first_piece_draw = 0;
         self.skinned.clear();
         self.waiting.clear();
+        self.fade_waiting.clear();
+        self.fades_listed = false;
         self.indirect_template.clear();
         self.bucket_records.clear();
         self.material_views = 0;
@@ -1662,9 +1675,12 @@ impl Layout {
                 }
             }
         };
-        if settings.lists_fades() && !self.index_instances {
+        self.fade_waiting.clear();
+        self.fades_listed = settings.lists_fades();
+        if self.fades_listed && !self.index_instances {
             for (pipeline, material) in measured_fade_pipelines(key_counts, levels) {
-                pipelines_of(pipelines, pipeline, material);
+                let (first, second) = pipelines_of(pipelines, pipeline, material);
+                (self.fade_waiting).extend([first, second].into_iter().filter(|&id| id != 0));
             }
         }
         self.waiting.clear();

@@ -88,7 +88,7 @@ await rock.buildLevels(); // resolves with the levels once they are in
 
 Each level about halves the triangles of the level above, down to a few dozen. It keeps its measured error, so it switches in at once where the error covers less than the `lodThreshold` setting's pixels. The threshold is live. The [frame-budget governor](quality-presets.md#the-frame-budget-governor), which lowers quality when frames run late, can raise it to 4 or 8 pixels, where such a switch shows.
 
-A measured level then fades, as [Fading between levels](#fading-between-levels) describes.
+A measured level then fades, as [Fading between levels](#fading-between-levels) describes. Where the governor runs, the engine builds the pipelines of those fades after the first frame, without drawing with them, so the first frame never waits for them. A raise that would start the fades waits until they are built. So a fading band never draws with a pipeline that is still building.
 
 The levels name the mesh's own vertices, so they cost indices alone. The mesh keeps its vertex and triangle order, so raycasts and `updateVertices` see the mesh as it was made. The [geometry page](../api/geometry.md#levels-of-detail) gives the `levels` option, which turns the plan off or on. It also names the meshes that plan none.
 

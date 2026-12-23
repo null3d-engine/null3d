@@ -1472,12 +1472,16 @@ pub fn set_still_enabled(enabled: bool) {
     });
 }
 
-/// Says whether the page records its shader list: the frames then also ask for the pipelines that
-/// measured levels of detail fade with once the governor raises their threshold.
+/// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
+/// the governor raises their threshold, and draw nothing with them: while the page records its
+/// shader list, and after the first frame of a governed start. A change builds the draw tables
+/// again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {
-        e.renderer.settings_mut().set_lists_fades(lists);
+        if e.renderer.settings_mut().set_lists_fades(lists) {
+            e.structure_changed = true;
+        }
         0
     });
 }

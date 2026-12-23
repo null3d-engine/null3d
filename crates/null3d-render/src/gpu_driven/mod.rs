@@ -1896,6 +1896,14 @@ impl GpuDrivenRenderer {
         let skinned_appear =
             self.skinning
                 .open_when_built(&self.pipelines, waiting, input.pipelines_built);
+        // A raise of the levels' threshold that waits for the pipelines that measured levels fade
+        // with takes effect once the scene's layout listed them and they, and the casters', are
+        // built.
+        let fades_built = self.layout.fade_waiting().is_some_and(|scene| {
+            let casters = self.casters.fade_waiting().unwrap_or_default();
+            (self.pipelines).all_built(scene.iter().chain(casters).copied(), input.pipelines_built)
+        });
+        let fades_switched = self.settings.set_fades_built(fades_built);
         // The lit templates switch to or from their builds that shade area lights.
         let area_switched = self
             .settings
@@ -1906,6 +1914,7 @@ impl GpuDrivenRenderer {
             || input.structure_changed
             || !self.layout.built
             || area_switched
+            || fades_switched
             || passes != self.layouts_shadowed
             || outlines != self.layouts_outlined
             || scatters != self.layouts_scattered

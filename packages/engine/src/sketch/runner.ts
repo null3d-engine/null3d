@@ -887,6 +887,8 @@ export class SketchRunner {
 	private firstFrameResolve: () => void = () => {};
 	/** True until the current setup's `engine.firstFrame` has resolved. */
 	private firstFramePending = false;
+	/** True once a first frame has drawn, after which the frames may list fades (`listFades`). */
+	private drewFirst = false;
 	/**
 	 * True while a development build watches the sketch's loads for one that waits for another:
 	 * during the setup function of a live start.
@@ -2300,7 +2302,22 @@ export class SketchRunner {
 		this.sketch.glue.setTextureFullChains(false);
 		this.residency.fullChainsHeld = false;
 		if (DEV) this.firstFrameAt = this.clock.now;
+		this.drewFirst = true;
+		this.listFades();
 		this.firstFrameResolve();
+	}
+
+	/**
+	 * Lets the frames ask for the pipelines that measured levels fade with once the governor raises
+	 * their threshold, and draw nothing with them: while the page records its shader list, and from
+	 * the first frame on where the governor may take steps. They then build after the first frame,
+	 * which never waits for them, and before play needs them. The core holds a raise that would
+	 * start those fades until they are built, so no fading band draws with a pipeline that builds.
+	 */
+	private listFades(): void {
+		const governs =
+			this.drewFirst && this.governorLoop !== undefined && this.quality.settings.governor;
+		this.sketch.glue.setListsFades(this.sketch.device.recordsShaders || governs);
 	}
 
 	/** True once the engine stops, from the moment that the page asks for it. */
@@ -3148,6 +3165,7 @@ export class SketchRunner {
 		this.applyPresetSizes(settings);
 		const { governor } = this;
 		governor.setOn(settings.governor);
+		this.listFades();
 		governor.setLevelSteps(settings.governorLevels);
 		governor.setRange(
 			thousandths(settings.minRenderScale),
