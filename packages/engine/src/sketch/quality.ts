@@ -69,6 +69,11 @@ export interface QualityStart {
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
+	 * How long play must keep lasting headroom at the stored preset before the next start calibrates
+	 * again, in ms. Without it, play watches for none.
+	 */
+	roomMs?: number;
+	/**
 	 * The calibration's times, where a test shortens them so it covers the same rules without the
 	 * wait. The engine leaves it out, and the calibration's constants apply.
 	 */
@@ -119,6 +124,8 @@ export interface QualityUpdate {
 	 * sketch's next start, as the visitor's own choice, and forgets that choice with `'auto'`.
 	 */
 	choice?: QualityPreset | 'auto';
+	/** True in the one update that tells of lasting headroom at the preset that the engine chose. */
+	room?: true;
 }
 
 /**

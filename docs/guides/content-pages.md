@@ -1,7 +1,7 @@
 ---
 id: guides/content-pages
 title: 3D scenes on content pages
-summary: "Product and marketing pages: the fallback pages, stills until the scene has built, a speed check on weak devices, pausing off screen, scroll-driven cameras, second visits, crashes and tests."
+summary: "Product and marketing pages: the fallback pages, stills until the scene has built and calibrated, a corner progress indicator, a speed check on weak devices, pausing off screen, scroll-driven cameras, second visits, crashes and tests."
 ---
 
 # 3D scenes on content pages
@@ -98,6 +98,7 @@ const giveUp = (reason: string) => {
   engine = null; // the stop that destroy causes finds no engine to give up
   root.classList.remove('ready');
   root.classList.add('stills-only'); // CSS keeps the stills, which follow the scroll
+  document.querySelector('.indicator')?.remove(); // the corner indicator, where the page has one
   report({ scene: false, reason });
   void running?.destroy({ release: true }); // the browser frees the engine's memory at once
 };
@@ -241,6 +242,81 @@ const { createEngine } = await import('@null3d/engine');
 
 The dynamic import keeps the engine's start code out of the first download too.
 
+Leave the preset to the engine, as on any page: the first visit [calibrates](../concepts/quality-presets.md#the-calibration) it, for 6 seconds at most once the scene has settled. Turn the engine's calibration card off with `calibrationScreen: false`, because the still covers the canvas while the calibration runs:
+
+```ts
+// page.ts, in startScene: the start of the try block above
+const indicator = createIndicator(stage); // the corner indicator below
+const running = await createEngine({
+  canvas,
+  sketch: new URL('./sketch.ts', import.meta.url),
+  calibrationScreen: false,
+  onProgress: (step) => indicator.reach(step),
+});
+```
+
+So for those seconds the visitor sees the still, the page's text and the corner indicator at its calibration step. The canvas fades in afterwards, at the preset that the calibration chose.
+
+### A small progress indicator
+
+A small indicator in a corner of the scene's place tells the visitor that the scene is on its way, without hiding the still or the text. Give it one step for each start stage that `onProgress` reports, the calibration among them. A dotted outline pulses where the next step goes, so a long stage never reads as a hang. Show it only after half a second, so a quick start never flashes it. No clock moves it:
+
+```ts
+// indicator.ts
+import type { StartupStage } from '@null3d/engine';
+
+const STEPS: StartupStage[] = ['core', 'sketch', 'texture-upload', 'pipelines', 'first-frame', 'calibration'];
+
+export function createIndicator(stage: HTMLElement) {
+  const el = document.createElement('div');
+  el.className = 'indicator';
+  el.setAttribute('role', 'progressbar');
+  el.setAttribute('aria-label', 'Loading the 3D scene');
+  el.setAttribute('aria-valuemax', String(STEPS.length));
+  el.innerHTML = '<i></i>'.repeat(STEPS.length);
+  const dots = [...el.children];
+  let done = -1;
+  const place = (count: number) => {
+    if (count <= done) return; // never back, and a stage that never reports is passed over
+    done = count;
+    dots.forEach((dot, i) => {
+      dot.classList.toggle('done', i < count);
+      dot.classList.toggle('next', i === count);
+    });
+    el.setAttribute('aria-valuenow', String(count));
+  };
+  place(0);
+  stage.append(el);
+  const showing = setTimeout(() => el.classList.add('shown'), 500);
+  const leave = () => {
+    clearTimeout(showing);
+    el.classList.remove('shown');
+    setTimeout(() => el.remove(), 400);
+  };
+  return {
+    // A stage that starts ends the ones before it.
+    reach: (step: StartupStage) => place(STEPS.indexOf(step)),
+    finish: () => {
+      place(STEPS.length);
+      leave();
+    },
+    leave,
+  };
+}
+```
+
+```css
+.indicator { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+.indicator.shown { opacity: 1; }
+.indicator i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: 0.25; }
+.indicator i.done { background: currentColor; opacity: 1; }
+.indicator i.next { border-style: dotted; opacity: 1; animation: next-step 0.9s ease-in-out infinite alternate; }
+@keyframes next-step { to { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .indicator i.next { animation: none; } }
+```
+
+Call `indicator.finish()` when the canvas fades in. The page's `giveUp` above removes it with the engine.
+
 ### Show the canvas once the scene has built
 
 The whole scene has built when every stage has built, with the pipelines that a stage builds late, as it shows. `engine.settled` resolves then ([Engine](../api/engine.md#wait-for-the-whole-scene)). The engine sees its own loads and pipeline builds. The sketch names its staged work, which the engine cannot see, with `ctx.engine.settleAfter`:
@@ -252,7 +328,7 @@ if (engine.held) await buildLaterStages();
 else engine.settleAfter(engine.firstFrame.then(() => buildLaterStages()));
 ```
 
-The page waits for the scene to settle, then for the sketch's answer to the speed check below. A strong device answers at once. The canvas then fades in over the still:
+The page waits for the scene to settle and for the calibration to end, then for the sketch's answer to the speed check below. `engine.firstFrame` resolves before the calibration, so a canvas shown at the first frame would show the calibration's changes of preset. `engine.presetChecked` resolves when the calibration ends, or with `createEngine` where none runs. A strong device answers the check at once. The canvas then fades in over the still:
 
 ```ts
 // page.ts, in startScene, inside the try after the start
@@ -262,7 +338,7 @@ const answer = new Promise<string>((resolve) => {
     if (type === 'fast' || type === 'slow') resolve(type);
   });
 });
-const built = await running.settled.then(() => true, () => false);
+const built = await Promise.all([running.settled, running.presetChecked]).then(() => true, () => false);
 if (engine !== running) return; // the engine stopped, and the onStop handler gave up
 // The scene could not finish building, such as a stage whose file did not load, while the engine runs on.
 if (!built) return giveUp('not-settled');
@@ -272,6 +348,7 @@ stopListening();
 if (engine !== running) return;
 if (verdict === 'fast') {
   root.classList.add('ready'); // CSS crossfades the canvas in over the still
+  indicator.finish();
   stopStills();
 } else giveUp('too-slow');
 ```

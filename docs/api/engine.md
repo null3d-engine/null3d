@@ -46,7 +46,7 @@ Await both promises before the page reports the scene ready. A scene with no tex
 
 It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running, and the uploads finish when memory frees. The rejection comes at once, also while a calibration runs.
 
-When the engine chooses the preset itself, the game's first run on the device [calibrates](../concepts/quality-presets.md#the-calibration) it, and `engine.presetChecked` resolves when the calibration ends. A scene that the setup loads itself is calibrated before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. A later start takes the stored result instead, and runs no calibration. With a fixed preset, `engine.presetChecked` resolves with `createEngine`.
+When the engine chooses the preset itself, the game's first run on the device [calibrates](../concepts/quality-presets.md#the-calibration) it, and `engine.presetChecked` resolves when the calibration ends. A scene that the setup loads itself is calibrated before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. A later start takes the stored result instead, and runs no calibration until the result is due for one [again](../concepts/quality-presets.md#calibrating-again): after play showed lasting headroom, or once the result is old. With a fixed preset, `engine.presetChecked` resolves with `createEngine`.
 
 When work that the sketch named fails during the setup, the check before play draws the first frame and ends with no result.
 

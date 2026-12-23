@@ -1,6 +1,9 @@
-// The result of a game's calibration, kept in the page's localStorage for good: a later start of the
-// game in the same browser on the same device runs the preset that the calibration ended at, and
-// never calibrates again. A preset that the player picks in the game's settings wins over it. The
+// The result of a game's calibration, kept in the page's localStorage: a later start of the game in
+// the same browser on the same device runs the preset that the calibration ended at. A preset that
+// the player picks in the game's settings wins over it. A start calibrates again, from the stored
+// preset, after play showed lasting headroom below the heaviest preset, or once the result is old
+// and enough starts ran it. A calibration again that ends at the preset it began from doubles the
+// waits for the next one. The
 // store also holds a calibration that has not ended: each switch to another preset writes the one
 // to keep first, so a start after a page that vanished during a trial knows that one.
 // A page can vanish because the game was too heavy, or because the player closed it in a way that the
@@ -14,8 +17,15 @@
 // keeps its preset apart, the next start calibrates again, and after the second such run the heavier
 // preset of the two stays. Storage that cannot be read or written counts as empty.
 
-import { type PresetCheck, slowDisplay } from '../quality/check';
-import { presetIndex, type QualityPreset } from '../quality/presets';
+import {
+	type PresetCheck,
+	RECALIBRATE_AGE_MS,
+	RECALIBRATE_BACK_OFFS,
+	RECALIBRATE_ROOM_MS,
+	RECALIBRATE_STARTS,
+	slowDisplay,
+} from '../quality/check';
+import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
 import { isCheck } from './preset-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
@@ -55,6 +65,16 @@ interface StoredCalibration {
 	answersFor?: number;
 	/** True while the crashed starts in a row begin with that page load. */
 	spares?: boolean;
+	/** When the result was kept, in ms since the epoch. */
+	since?: number;
+	/** The starts that ran the result since it was kept. */
+	starts?: number;
+	/** True once play showed lasting headroom at the result's preset. */
+	room?: boolean;
+	/** Calibrations again in a row that ended at the preset that they began from. */
+	holds?: number;
+	/** While a calibration runs again: the preset that it began from. */
+	again?: QualityPreset;
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -98,18 +118,16 @@ function parseCalibration(text: string | null): StoredCalibration {
 			rests: isCount(stored.rests) ? Math.min(stored.rests, Math.max(...RESTS)) : undefined,
 			answersFor: finite(stored.answersFor),
 			spares: stored.spares === true,
+			since: finite(stored.since),
+			starts: isCount(stored.starts) ? stored.starts : undefined,
+			room: stored.room === true,
+			holds: isCount(stored.holds) ? Math.min(stored.holds, RECALIBRATE_BACK_OFFS) : undefined,
+			again: isPreset(stored.again) ? stored.again : undefined,
 		};
 	} catch {
 		return NOTHING;
 	}
 }
-
-/** `check` as the result that stays, so it no longer says that its time ended too soon. */
-const resultOf = (check: CheckWithPreset): StoredCalibration => ({
-	...NOTHING,
-	check: { ...check, unfinished: undefined },
-	ended: true,
-});
 
 /** What a stored calibration gives a start. */
 export interface CalibrationResult {
@@ -127,6 +145,35 @@ interface StoreOptions {
 	highest?: QualityPreset;
 	/** This page load, which stands in for the page's own in tests. */
 	page?: number;
+	/** The clock in ms since the epoch, which tests set. */
+	now?: () => number;
+}
+
+/** What a start does with the stored calibration. */
+export interface CalibrationPlan {
+	/** The stored result that the start runs, or undefined when it runs none. */
+	result?: CalibrationResult;
+	/** True when the start calibrates, the first time or again. */
+	calibrates: boolean;
+	/**
+	 * How long play must keep lasting headroom at the stored preset before the next start
+	 * calibrates again, in ms, or undefined when no headroom would make it.
+	 */
+	roomMs?: number;
+}
+
+/** How a start chooses its preset, which the plan of its calibration follows. */
+export interface StartChoice {
+	/** True when the engine chooses the preset itself: no page, switch, player or replay fixes it. */
+	chooses: boolean;
+	/** True when the page's switch asks for a new calibration, whatever is stored. */
+	fresh: boolean;
+	/** True when the start replays a recording, whose frames must match it, so it measures nothing. */
+	replays: boolean;
+	/** The preset that the device starts with, before any stored result. */
+	from: QualityPreset;
+	/** The heaviest preset that a calibration tries. */
+	ceiling: QualityPreset;
 }
 
 /** The stored calibration of one game, which `key` names. */
@@ -135,17 +182,87 @@ export class CalibrationStore {
 	private readonly storage: Storage | undefined;
 	private readonly highest: QualityPreset;
 	private readonly page: number;
+	private readonly now: () => number;
 	/** True in a start that rests, so it neither calibrates nor runs the stored preset. */
 	private rested = false;
+	/** In a start that calibrates again: the stored preset, which the calibration begins from. */
+	private againFrom: QualityPreset | undefined;
 
 	constructor(
 		game: string,
-		{ storage = pageStorage(), highest = 'ultra', page = thisPage() }: StoreOptions = {},
+		{
+			storage = pageStorage(),
+			highest = 'ultra',
+			page = thisPage(),
+			now = Date.now,
+		}: StoreOptions = {},
 	) {
 		this.key = KEY_PREFIX + game;
 		this.storage = storage;
 		this.highest = highest;
 		this.page = page;
+		this.now = now;
+	}
+
+	/**
+	 * Reads the stored result for a start, and plans its calibration. A start calibrates when the
+	 * engine chooses its preset, it crashed in none of the last starts, it does not rest, and it has
+	 * a preset to try: the first time when no result is stored, and again from the stored preset
+	 * when that is due. A start that runs a stored result below the ceiling watches play for
+	 * lasting headroom. A preset that the page, a switch or the player fixes never calibrates.
+	 */
+	plan(
+		history: Omit<StartHistory, 'lastTier'>,
+		died: QualityPreset | undefined,
+		{ chooses, fresh, replays, from, ceiling }: StartChoice,
+	): CalibrationPlan {
+		const result = chooses && !fresh ? this.read(history, died) : undefined;
+		const open =
+			chooses &&
+			!replays &&
+			!this.rested &&
+			history.crashed === 0 &&
+			(from !== 'low' || ceiling !== 'low');
+		if (!open) return { result, calibrates: false };
+		if (!result) return { result, calibrates: true };
+		if (this.dueAgain(ceiling)) return { result, calibrates: true };
+		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
+	}
+
+	/**
+	 * True when the stored result is due for a calibration again: play showed lasting headroom at
+	 * a preset below `ceiling`, or the result is old and enough starts ran it. The start then
+	 * calibrates from the stored preset.
+	 */
+	private dueAgain(ceiling: QualityPreset): boolean {
+		const { check, ended, room, since, starts = 0, holds = 0 } = this.stored();
+		if (!check || !ended) return false;
+		const runs = this.runs(check);
+		const backOff = 2 ** holds;
+		const due =
+			(room === true && presetIndex(runs) < presetIndex(ceiling)) ||
+			(since !== undefined &&
+				this.now() - since >= RECALIBRATE_AGE_MS * backOff &&
+				starts >= RECALIBRATE_STARTS * backOff);
+		this.againFrom = due ? runs : undefined;
+		return due;
+	}
+
+	/**
+	 * How long play must keep lasting headroom before the next start calibrates again, in ms, or
+	 * undefined where the stored preset is the ceiling already, or the mark is set.
+	 */
+	private roomWait(ceiling: QualityPreset): number | undefined {
+		const { check, ended, room, holds = 0 } = this.stored();
+		if (!check || !ended || room || presetIndex(this.runs(check)) >= presetIndex(ceiling))
+			return undefined;
+		return RECALIBRATE_ROOM_MS * 2 ** holds;
+	}
+
+	/** Marks lasting headroom at the stored preset, which the next start calibrates again for. */
+	markRoom(): void {
+		const stored = this.stored();
+		if (stored.ended && stored.check && !stored.room) this.write({ ...stored, room: true });
 	}
 
 	/**
@@ -171,7 +288,11 @@ export class CalibrationStore {
 			(page !== undefined && page === answersFor) || (crashed > 1 && stored.spares === true);
 		const crashes = crashed > 0 ? crashed - (spares ? 1 : 0) : this.rested && ended ? 1 : 0;
 		const running = ended && crashes === 0 ? this.page : undefined;
-		this.write({ ...stored, spares, running });
+		// A start counts toward the result's next calibration; a result from before the count began
+		// starts its age now.
+		const since = ended ? (stored.since ?? this.now()) : stored.since;
+		const starts = ended ? (stored.starts ?? 0) + 1 : stored.starts;
+		this.write({ ...stored, spares, running, since, starts });
 		return { check: { ...check, reused: true }, crashes };
 	}
 
@@ -235,9 +356,18 @@ export class CalibrationStore {
 		return this.stored().loads >= LONG_LOADS;
 	}
 
-	/** Starts a calibration in this page load. */
+	/**
+	 * Starts a calibration in this page load. A calibration again keeps the stored preset as the one
+	 * that held, so it stays when the run gives no better result.
+	 */
 	begin(): void {
-		this.write({ ...this.blank(), running: this.page });
+		const { againFrom } = this;
+		const stored = this.stored();
+		this.write(
+			againFrom && stored.check
+				? { ...this.blank(), check: stored.check, again: againFrom, running: this.page }
+				: { ...this.blank(), again: undefined, holds: undefined, running: this.page },
+		);
 	}
 
 	/**
@@ -249,9 +379,14 @@ export class CalibrationStore {
 			this.write({ ...this.stored(), running: undefined, vanished: undefined });
 	}
 
-	/** Ends a calibration that gave no result, such as one that the player's pick ended. */
+	/**
+	 * Ends a calibration that gave no result, such as one that the player's pick ended. A
+	 * calibration again keeps the preset that held.
+	 */
 	drop(): void {
-		if (!this.stored().ended && this.runsHere()) this.write(this.blank());
+		const { check, ended, again } = this.stored();
+		if (ended || !this.runsHere()) return;
+		this.write(again && check ? this.keep(check) : this.blank());
 	}
 
 	/**
@@ -260,7 +395,7 @@ export class CalibrationStore {
 	 */
 	keepHeld(): void {
 		const { check, ended } = this.stored();
-		if (check && !ended && this.runsHere()) this.write(resultOf(check));
+		if (check && !ended && this.runsHere()) this.write(this.keep(check));
 	}
 
 	/** True while this page load calibrates, or plays its first seconds at the stored preset. */
@@ -273,32 +408,53 @@ export class CalibrationStore {
 	 * A calibration without a measurement gives no result, and the next start calibrates again: the
 	 * store then counts a scene that never settled, and counts nothing for a display too slow for the
 	 * target `maxTargetFps`. It also calibrates once more after the first one that ran out of time,
-	 * whose preset the store keeps until then.
+	 * whose preset the store keeps until then. A calibration again keeps the preset that held when
+	 * it gives no result, and a run of it that ran out of time ends there.
 	 */
 	save(check: PresetCheck, ended: boolean, maxTargetFps: number): void {
 		const stored = this.stored();
 		const { endedAt, rounds } = check;
 		if (slowDisplay(check.targetFps, maxTargetFps)) this.drop();
 		else if (rounds.length === 0) {
-			if (ended) this.write({ ...this.blank(), loads: stored.loads + 1 });
+			if (!ended) return;
+			if (stored.again) this.drop();
+			else this.write({ ...this.blank(), loads: stored.loads + 1 });
 		} else if (endedAt !== undefined) {
 			const { unfinished } = stored;
 			const kept = { ...check, endedAt };
 			const next = !ended
 				? { ...this.blank(), loads: 0, check: kept }
-				: !check.unfinished
-					? resultOf(kept)
+				: !check.unfinished || stored.again
+					? this.keep(kept)
 					: unfinished
-						? resultOf(heavier(unfinished, kept))
+						? this.keep(heavier(unfinished, kept))
 						: { ...NOTHING, unfinished: kept };
 			this.write({ ...next, running: this.page });
 		}
 	}
 
+	/**
+	 * `check` as the result that stays, so it no longer says that its time ended too soon. Its age
+	 * and starts count from now. A calibration again that ends at the preset it began from backs
+	 * off: the next one waits twice as long.
+	 */
+	private keep(check: CheckWithPreset): StoredCalibration {
+		const { again, holds = 0 } = this.stored();
+		const same = again !== undefined && this.runs(check) === again;
+		return {
+			...NOTHING,
+			check: { ...check, unfinished: undefined },
+			ended: true,
+			since: this.now(),
+			starts: 0,
+			holds: same ? Math.min(holds + 1, RECALIBRATE_BACK_OFFS) : 0,
+		};
+	}
+
 	/** No calibration, with what the store counts over several of them. */
 	private blank(): StoredCalibration {
-		const { loads, vanished, unfinished } = this.stored();
-		return { ended: false, loads, vanished, unfinished };
+		const { loads, vanished, unfinished, again, holds } = this.stored();
+		return { ended: false, loads, vanished, unfinished, again, holds };
 	}
 
 	private stored(): StoredCalibration {

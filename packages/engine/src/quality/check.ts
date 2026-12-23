@@ -99,6 +99,29 @@ export const CALIBRATION_LOAD_MS = 10_000;
 export const CALIBRATION_SHORT_LOAD_MS = 2000;
 
 /**
+ * How long play must keep lasting headroom, in ms, before the next start calibrates again from the
+ * stored preset: the time that a step up of the governor stays on trial. On the iPad, heat makes a
+ * step up that holds at first fail 9 to 15 seconds later, so a shorter stretch can be a cool GPU.
+ */
+export const RECALIBRATE_ROOM_MS = 30_000;
+/**
+ * The age of a stored result, in ms, after which a start calibrates again when enough starts ran
+ * it too: four weeks, the time between two releases of Chrome, whose GPU drivers and shader
+ * compilers change a device's speed as much as anything else that a page sees.
+ */
+export const RECALIBRATE_AGE_MS = 28 * 24 * 60 * 60 * 1000;
+/**
+ * The starts that must run a stored result, besides its age, before a start calibrates it again,
+ * so a visitor who comes once a month waits for this many visits, not one.
+ */
+export const RECALIBRATE_STARTS = 5;
+/**
+ * Calibrations again in a row that end at the preset they began from double each wait above, up
+ * to this many times: 16 times as long.
+ */
+export const RECALIBRATE_BACK_OFFS = 4;
+
+/**
  * The share of the wanted rate at or below which a display is too slow to calibrate on, as one that
  * saves power at 30 Hz is: every preset holds that rate, so a result from it would say nothing.
  */

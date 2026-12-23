@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import type { PresetCheck } from '../quality/check';
+import {
+	type PresetCheck,
+	RECALIBRATE_AGE_MS,
+	RECALIBRATE_BACK_OFFS,
+	RECALIBRATE_ROOM_MS,
+	RECALIBRATE_STARTS,
+} from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
 import type { QualityPreset } from '../quality/presets';
-import { CalibrationStore } from './calibration-store';
+import { CalibrationStore, type StartChoice } from './calibration-store';
 import { NO_HISTORY, StartMarker } from './start-marker';
 
 const GAME = 'my-game';
@@ -496,5 +502,142 @@ describe('CalibrationStore', () => {
 		refused.save(CHECK, true, 60);
 		expect(refused.read(NO_HISTORY)).toBeUndefined();
 		expect(new CalibrationStore(GAME).read(NO_HISTORY)).toBeUndefined();
+	});
+});
+
+describe('CalibrationStore, calibrating again', () => {
+	const DAY_MS = 24 * 60 * 60 * 1000;
+	const ENGINE: StartChoice = {
+		chooses: true,
+		fresh: false,
+		replays: false,
+		from: 'high',
+		ceiling: 'high',
+	};
+
+	/** A game that calibrated to `endedAt` on day 0, and a start of it at `day`. */
+	function stored(endedAt: QualityPreset = 'medium') {
+		const { items, storage } = memoryStorage();
+		let day = 0;
+		const store = () => new CalibrationStore(GAME, { storage, now: () => day * DAY_MS });
+		store().save({ ...CHECK, endedAt }, true, 60);
+		/** A start on `on`, its plan, and its store. */
+		const start = (on = day, choice: Partial<StartChoice> = {}) => {
+			day = on;
+			const at = store();
+			const plan = at.plan(NO_HISTORY, undefined, { ...ENGINE, ...choice });
+			return { plan, at, preset: plan.result?.check.endedAt };
+		};
+		return { items, start };
+	}
+
+	/** A calibration again in the start `at` that ends at `endedAt`. */
+	function again(at: CalibrationStore, endedAt: QualityPreset) {
+		at.begin();
+		at.save({ ...CHECK, endedAt }, true, 60);
+		at.startLived();
+	}
+
+	it('calibrates again from the stored preset after lasting headroom, and can rise', () => {
+		const { start } = stored();
+		const first = start();
+		expect([first.preset, first.plan.calibrates, first.plan.roomMs]).toEqual([
+			'medium',
+			false,
+			RECALIBRATE_ROOM_MS,
+		]);
+		first.at.markRoom();
+		const next = start();
+		expect([next.preset, next.plan.calibrates]).toEqual(['medium', true]);
+		again(next.at, 'high');
+		const after = start();
+		// At the ceiling, play watches for no headroom, and the mark is gone.
+		expect([after.preset, after.plan.calibrates, after.plan.roomMs]).toEqual([
+			'high',
+			false,
+			undefined,
+		]);
+	});
+
+	it('never calibrates again without the mark while the result is young', () => {
+		const { start } = stored();
+		for (let k = 0; k < 3 * RECALIBRATE_STARTS; k++) expect(start().plan.calibrates).toBe(false);
+	});
+
+	it('watches for no headroom at a preset at the ceiling', () => {
+		const { start } = stored('high');
+		start().at.markRoom();
+		expect([start().plan.calibrates, start().plan.roomMs]).toEqual([false, undefined]);
+	});
+
+	it('backs off after each calibration again that ends at the preset it began from', () => {
+		const { start } = stored();
+		const waits: (number | undefined)[] = [];
+		for (let k = 0; k < RECALIBRATE_BACK_OFFS + 2; k++) {
+			const watched = start();
+			waits.push(watched.plan.roomMs);
+			watched.at.markRoom();
+			again(start().at, 'medium');
+		}
+		expect(waits).toEqual([1, 2, 4, 8, 16, 16].map((times) => times * RECALIBRATE_ROOM_MS));
+		// A calibration again that moves the preset ends the back-off.
+		start().at.markRoom();
+		again(start().at, 'low');
+		expect(start().plan.roomMs).toBe(RECALIBRATE_ROOM_MS);
+	});
+
+	it('keeps the stored preset, and backs off, when a calibration again gives no result', () => {
+		const { start } = stored();
+		start().at.markRoom();
+		const dropped = start();
+		dropped.at.begin();
+		dropped.at.drop();
+		expect([start().preset, start().plan.roomMs]).toEqual(['medium', 2 * RECALIBRATE_ROOM_MS]);
+	});
+
+	it('calibrates again once the result is old and enough starts ran it, and can move down', () => {
+		const { start } = stored();
+		const age = RECALIBRATE_AGE_MS / DAY_MS;
+		// Many starts while the result is young, then one when it is old.
+		for (let k = 1; k < RECALIBRATE_STARTS; k++) expect(start(1).plan.calibrates).toBe(false);
+		const old = start(age);
+		expect([old.preset, old.plan.calibrates]).toEqual(['medium', true]);
+		again(old.at, 'low');
+		// The new result's age and starts count from its calibration.
+		for (let k = 1; k < RECALIBRATE_STARTS; k++) expect(start(2 * age).plan.calibrates).toBe(false);
+		const due = start(2 * age);
+		expect([due.preset, due.plan.calibrates]).toEqual(['low', true]);
+		// It ends at Low again, so the next one waits twice as long, and twice as many starts.
+		again(due.at, 'low');
+		for (let k = 1; k < 2 * RECALIBRATE_STARTS; k++)
+			expect(start(3 * age).plan.calibrates).toBe(false);
+		expect(start(4 * age - 1).plan.calibrates).toBe(false);
+		expect(start(4 * age).plan.calibrates).toBe(true);
+	});
+
+	it('gives an old result its age from the first start that reads it', () => {
+		const { items, start } = stored();
+		const key = 'null3d.calibration:my-game';
+		const { since: _since, starts: _starts, ...older } = JSON.parse(items.get(key) ?? '{}');
+		items.set(key, JSON.stringify(older));
+		const age = RECALIBRATE_AGE_MS / DAY_MS;
+		for (let k = 0; k < RECALIBRATE_STARTS; k++) start(100);
+		expect(start(100 + age - 1).plan.calibrates).toBe(false);
+		expect(start(100 + age).plan.calibrates).toBe(true);
+	});
+
+	it('never calibrates a fixed preset, a replay or a start after a crash again', () => {
+		const { start } = stored();
+		start().at.markRoom();
+		const age = RECALIBRATE_AGE_MS / DAY_MS;
+		for (let k = 0; k < RECALIBRATE_STARTS; k++) start(age);
+		for (const choice of [{ chooses: false }, { replays: true }]) {
+			const { plan } = start(age, choice);
+			expect([plan.calibrates, plan.roomMs]).toEqual([false, undefined]);
+		}
+		const { at } = start(age, { chooses: false });
+		const crashed = at.plan({ crashed: 1, page: 1 }, undefined, ENGINE);
+		expect([crashed.calibrates, crashed.roomMs]).toEqual([false, undefined]);
+		expect(start(age).plan.calibrates).toBe(true);
 	});
 });

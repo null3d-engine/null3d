@@ -251,7 +251,7 @@ export interface EngineOptions {
 	 */
 	targetFps?: TargetFps;
 	/**
-	 * False when the game shows a screen of its own while the first run calibrates, from the
+	 * False when the game shows a screen of its own while the engine calibrates, from the
 	 * `calibration` stage of `onProgress`, or when the scene is a page's background, which a still
 	 * picture covers until the calibration ends. By default the engine shows a small card with a bar
 	 * over the canvas.
@@ -259,7 +259,7 @@ export interface EngineOptions {
 	calibrationScreen?: boolean;
 	/**
 	 * The name under which the engine keeps what belongs to the game and its player in this browser:
-	 * the preset that the player picked and the result of the first run's calibration. Without it,
+	 * the preset that the player picked and the result of the calibration. Without it,
 	 * the engine takes the page's address without its query and its fragment, or the sketch's
 	 * address where the page has none. Give a fixed name, such as `my-game`, to keep both at every
 	 * address. A page that shows several games at one address, such as a gallery that names each
@@ -860,12 +860,14 @@ export interface EngineMode {
 	 * game's first run on the device: it measures the frame rate of the scene, goes up one preset at
 	 * a time while each holds the target, and down while the device's own preset misses. A later
 	 * start of the game in the same browser on the same device takes the stored result instead, and
-	 * starts at its preset. `reused` is then true.
+	 * starts at its preset. `reused` is then true. After play showed lasting headroom, or once the
+	 * result is old, a start calibrates again from the stored preset.
 	 */
 	presetCheck: PresetCheck | null;
 	/**
-	 * True when this start calibrates its preset, and false where it measures nothing, as with a
-	 * stored result, a preset that the page, a switch or the player names, hold mode or a replay. It
+	 * True when this start calibrates its preset, the first time or again after lasting headroom or
+	 * age, and false where it measures nothing, as with a stored result that is not due, a preset
+	 * that the page, a switch or the player names, hold mode or a replay. It
 	 * keeps its value once the calibration ends. A loading screen that gives up on a scene after a
 	 * fixed time reads it, because a calibration holds the settled signal until it ends.
 	 */
@@ -3300,6 +3302,11 @@ async function startEngine(
 		// engine's mode reports the preset and the calibration's result, which the page stores for
 		// later starts.
 		quality: (update) => {
+			// Lasting headroom at the stored preset: the next start calibrates again.
+			if (update.room) {
+				calibrationStore?.markRoom();
+				return;
+			}
 			canvasWatch?.setMaxPixelRatio(update.settings.maxPixelRatio);
 			mode.preset = update.preset;
 			// A preset that the sketch asked for is the visitor's own choice, which its next start
@@ -3890,10 +3897,10 @@ async function startEngine(
 		// The engine calibrates a preset that it chose itself, with no pick of the player. A preset
 		// that the page, a switch, the player or hold mode fixes stays as it is.
 		const choosesItself = choiceAllowed && chosenByVisitor === undefined;
-		// A game that calibrates its first run keeps the result for good. A start after a crash runs
-		// what is stored, a preset lower as any other choice, and leaves the calibration to a start
-		// after a clean one. A start at the player's pick leaves the result alone: its crash is not
-		// the result's.
+		// A game keeps its calibration's result, and calibrates again from it after lasting headroom
+		// or once it is old. A start after a crash runs what is stored, a preset lower as any other
+		// choice, and leaves the calibration to a start after a clean one. A start at the player's
+		// pick leaves the result alone: its crash is not the result's.
 		const firstRunParts = firstRun && (await abortable(firstRun, signal));
 		// The preset at which the game seems to have died in this tab, which takes its note out.
 		const died = firstRunParts?.takePlayEnd(gameKey, kind !== 'desktop');
@@ -3918,18 +3925,17 @@ async function startEngine(
 			);
 			playNote = new firstRunParts.PlayNote(gameKey);
 		}
-		const calibrated =
-			choosesItself && !switches.freshCheck ? calibrationStore?.read(history, died) : undefined;
-		runsCalibrated = calibrated !== undefined;
 		const calibrateTo = calibrationCeiling(presetRequest.hints, tier);
-		const calibrates =
-			calibrationStore !== undefined &&
-			replay === undefined &&
-			(chosen !== 'low' || calibrateTo !== 'low') &&
-			choosesItself &&
-			!calibrationStore.waits &&
-			!calibrated &&
-			history.crashed === 0;
+		const plan = calibrationStore?.plan(history, died, {
+			chooses: choosesItself,
+			fresh: switches.freshCheck,
+			replays: replay !== undefined,
+			from: chosen,
+			ceiling: calibrateTo,
+		});
+		const calibrated = plan?.result;
+		runsCalibrated = calibrated !== undefined;
+		const calibrates = plan?.calibrates === true;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -3998,6 +4004,7 @@ async function startEngine(
 			automatic,
 			calibrateTo: calibrates ? calibrateTo : undefined,
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
+			roomMs: plan?.roomMs,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,

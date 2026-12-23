@@ -62,6 +62,7 @@ import {
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
+import { HeadroomWatch } from '../quality/headroom';
 import {
 	lowestTierCuts,
 	lowestTierSettings,
@@ -1294,6 +1295,9 @@ export class SketchRunner {
 						sketch.maxTargetFps,
 					)
 				: undefined;
+		const { roomMs } = sketch.quality;
+		if (roomMs !== undefined)
+			this.governorLoop?.watchHeadroom(new HeadroomWatch(roomMs, () => this.heardRoom()));
 		// Alpha to coverage fades a mask's edges only on targets with MSAA.
 		this.preloads = new ShaderPreloads(sketch.sendPreload);
 		this.preloads.setUsable('coverage', device.antialias === ANTIALIAS_MSAA);
@@ -1881,6 +1885,21 @@ export class SketchRunner {
 			this.endLoads();
 			this.residency.endSetup();
 		}
+	}
+
+	/**
+	 * Tells the page of lasting headroom at the preset that the engine chose, which the page marks
+	 * for the next start's calibration. A preset that the player or the sketch chose since says
+	 * nothing of it.
+	 */
+	private heardRoom(): void {
+		const { quality } = this;
+		if (quality.picked || quality.preset !== this.sketch.quality.preset) return;
+		this.sketch.applyQuality({
+			preset: quality.preset,
+			settings: { ...quality.settings },
+			room: true,
+		});
 	}
 
 	/**

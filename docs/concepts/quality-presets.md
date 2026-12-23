@@ -112,7 +112,7 @@ When the browser refuses the storage, as in a sandboxed frame, each start counts
 
 ## The calibration
 
-Device hints only suggest a preset. A laptop with a weak GPU and a desktop with a strong one both have a fine pointer. So where the engine chooses the preset, it calibrates it: at the game's first run on a device, it measures the scene that the sketch built at one preset after another, and keeps the heaviest preset that holds the [target frame rate](#the-target-frame-rate). Later starts run the stored result from their setup.
+Device hints only suggest a preset. A laptop with a weak GPU and a desktop with a strong one both have a fine pointer. So where the engine chooses the preset, it calibrates it: at the game's first run on a device, it measures the scene that the sketch built at one preset after another, and keeps the heaviest preset that holds the [target frame rate](#the-target-frame-rate). Later starts run the stored result from their setup, and [calibrate again](#calibrating-again) after play showed lasting headroom or once the result is old.
 
 The calibration is on by default, on phones, tablets and desktops, and we highly recommend it. It finds the preset that this GPU holds with your scene, which no table of device hints can do. Give the game its own name for the stored result:
 
@@ -184,7 +184,7 @@ The engine calibrates only a preset that it chose itself. A preset that the page
 
 ### The view to calibrate with
 
-The calibration measures the view that it finds. Give it a demanding one: the busiest place of the game, with its enemies, effects and lights. A light view gives a preset that is too heavy for play, and the result stays for good.
+The calibration measures the view that it finds. Give it a demanding one: the busiest place of the game, with its enemies, effects and lights. A light view gives a preset that is too heavy for play, and the result stays until the next calibration, weeks later.
 
 Without more code, the engine measures the view that the setup leaves. That fits a game that starts in its scene. A game that opens with a menu starts the calibration itself, with the `calibrateOnCall` option and `quality.calibrate()`:
 
@@ -205,17 +205,17 @@ export default defineSketch(
 );
 ```
 
-The sketch goes on updating during that call, and `quality.setPreset` ends it. A game can call it on every start: it measures only where the engine chooses the preset and this browser keeps no result. A setup can also wait for `quality.calibrate()` itself, after it has built the busy view and before it builds the menu.
+The sketch goes on updating during that call, and `quality.setPreset` ends it. A game can call it on every start: it measures only where the engine chooses the preset, and this browser keeps no result or one that is due for a [calibration again](#calibrating-again). A setup can also wait for `quality.calibrate()` itself, after it has built the busy view and before it builds the menu.
 
 ### After the calibration
 
-The engine keeps the result in the page's `localStorage` for good, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup, and never calibrate again. Only a run whose 6 seconds ended too soon is repeated once, as the list below says. [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
+The engine keeps the result in the page's `localStorage`, under the `storageKey` option's name ([calibration-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/calibration-store.ts)). Later starts run that preset from the setup. A run whose 6 seconds ended too soon is repeated once, as the list below says, and two later events calibrate again: [Calibrating again](#calibrating-again). [Caches between visits](../getting-started/hosting.md#caches-between-visits) shows the other caches that a repeat visit uses. `engine.mode.presetCheck` gives the stored rounds, with `reused` true.
 
-A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. A preset that missed is not measured again. So a strong phone that was busy at that moment stays at a lighter preset until its player picks another.
+A preset that the player picks in the game's settings, through `quality.setPreset`, wins over the result for good. The engine overrules that pick only after a start that crashed the tab. So give every game that calibrates a quality setting. Put "Automatic" first in it, which `quality.setPreset('auto')` selects: the engine forgets the pick and runs the result. A strong phone that was busy when its calibration measured plays at a lighter preset until play shows lasting headroom, or until the result is old. The next start then calibrates again.
 
 The pick and the result hold through every release of the game. Without `storageKey`, the page's address is the name, without its query and its fragment. Give the option when a page runs several games, as a gallery that picks the game from its query does, when a site shows the game at several addresses, or when a host puts each release in its own folder. The games of one page would otherwise share one result, and one game would calibrate at each address.
 
-Nothing but the player's own pick changes the stored preset for good. A phone that runs out of memory can end a game that plays at it. The game then starts one preset lower once, and tries the stored preset again after that. A page that vanished during the calibration or in its first seconds also costs one lighter start. The second such page in a row costs two, and each further one four.
+Nothing but the player's own pick and a later calibration change the stored preset for good. A phone that runs out of memory can end a game that plays at it. The game then starts one preset lower once, and tries the stored preset again after that. A page that vanished during the calibration or in its first seconds also costs one lighter start. The second such page in a row costs two, and each further one four.
 
 Some normal closes look like such a death to the next start, and cost the same lighter starts. One is a browser window inside another app that closes while the game loads. In Safari, a visit to another site and back can lower the preset for the next start.
 
@@ -237,6 +237,17 @@ A calibration that has already switched the preset when named work fails goes on
 
 A device that reports less than 4 GB of memory never goes above the preset that its hints give. A preset that the page names and the `?preset=` switch skip the calibration. `?check=fresh` runs it again.
 
+### Calibrating again
+
+Two events make the next start calibrate again, before play, from the stored preset. The run has the same card, rules and 6 seconds as the first one. It goes up while presets hold, to the same heaviest preset, and goes down when the stored preset misses.
+
+- Play shows lasting headroom. During play at a stored preset below the heaviest one that the calibration can try, the engine watches the frames. It marks headroom when, for 30 seconds without a break, every setting of the preset applies, the frames hold the target on average, and the GPU finishes each frame within 60% of the frame's time. Then a preset that costs the GPU up to half again as much still holds the target. The 30 seconds are the time that a step up of the [governor](#the-frame-budget-governor) stays on trial, which covers the heat that slows a tablet 9 to 15 seconds after a step. The governor need not run: on desktops, where it is off by default, the engine reads the same frames. A pause, a load, or a step that the governor took starts the 30 seconds again. WebGL2 reports that the GPU finished a frame only at the next frame, so play there never shows headroom, and the age below covers it.
+- The result is old: it is 4 weeks old, and 5 starts have run it. Four weeks is the time between two releases of Chrome, whose GPU drivers and shader compilers change a device's speed. The count of starts keeps a visitor who comes once a month from calibrating at every visit. This run can also go down, for a device that got slower.
+
+A calibration again that ends at the preset that it began from backs off: the next one waits twice as long, for 60 seconds of headroom, or for 8 weeks and 10 starts. Each such run doubles the waits again, up to 16 times. A run that moves the preset ends the back-off. A run that gives no result, such as one that the player's pick ends, keeps the stored preset and backs off too.
+
+Headroom never changes the preset during play: the mark waits for the next start. A preset that the page names, the `?preset=` switch, hold mode, a replay and the player's pick never calibrate again. Neither does a start after a crash, nor one that rests after a page that vanished. `engine.mode.calibrates` is true in a start that calibrates again, and `engine.presetChecked` resolves when it ends.
+
 ### The calibration screen
 
 By default the engine shows a small card with one line of text and a bar over the canvas's lower edge, and the scene stays in view behind it. A game that has a screen of its own turns the card off and draws from the `calibration` stage of `onProgress`:
@@ -256,6 +267,8 @@ const engine = await createEngine({
 ```
 
 The calibration can end sooner than its total, and its last report is always full. Hide the screen at that report. A full report says that the calibration ended, not that it found a preset, so do not tell the player that the quality is set. While a calibration that the sketch started waits for the scene, `done` is 0.
+
+A scene in a page's background also sets `calibrationScreen: false`. There, a still picture of the scene covers the canvas until the calibration ends. For those 6 seconds at most, the visitor sees the still, the page's text, and a small progress indicator in a corner. The canvas then fades in at the preset that the calibration chose. [Show stills until the scene has built](../guides/content-pages.md#show-stills-until-the-scene-has-built) gives the pattern, with the indicator.
 
 ## Switching presets
 

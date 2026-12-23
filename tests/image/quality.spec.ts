@@ -257,6 +257,37 @@ test("the engine chooses High on a desktop's WebGPU, and Medium on its WebGL2, a
 	expect(webgl2.sketch.settings.governor).toBe(false);
 });
 
+test('play with lasting headroom below the ceiling makes the next start calibrate again, and climb', async ({
+	page,
+}) => {
+	test.setTimeout(test.info().timeout + 90_000);
+	const key = 'null3d.calibration:desktop-room';
+	// A first run stores High; the store then says Medium, as a busy first run would have left it.
+	const query = 'gpu=webgpu&target-fps=2&key=desktop-room';
+	await openQuality(page, query);
+	await page.evaluate((name) => {
+		const stored = JSON.parse(localStorage.getItem(name) ?? '{}');
+		stored.check.endedAt = 'medium';
+		localStorage.setItem(name, JSON.stringify(stored));
+	}, key);
+	const watched = await openQuality(page, query);
+	expect([watched.mode.preset, watched.mode.calibrates]).toEqual(['medium', false]);
+	// The light scene holds the low target with the GPU far inside each frame, with no governor on a
+	// desktop, so the mark comes after the watch's stretch.
+	await page.waitForFunction(
+		(name) => JSON.parse(localStorage.getItem(name) ?? '{}').room === true,
+		key,
+		{ timeout: 60_000 },
+	);
+	const again = await openQuality(page, query);
+	expect(again.mode.calibrates).toBe(true);
+	expect(again.mode.presetCheck?.rounds[0]?.preset).toBe('medium');
+	expect(again.mode.preset).toBe('high');
+	// The new result is at the ceiling, so the mark is gone and play watches no more.
+	const stored = await page.evaluate((name) => JSON.parse(localStorage.getItem(name) ?? '{}'), key);
+	expect([stored.room ?? false, stored.check.endedAt]).toEqual([false, 'high']);
+});
+
 test('a desktop that holds High stays there, and tries no Ultra', async ({ page }) => {
 	// A low target holds on a slow test machine too.
 	const result = await openQuality(page, 'gpu=webgpu&target-fps=2&key=desktop-first-run');

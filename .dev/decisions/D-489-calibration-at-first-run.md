@@ -1,8 +1,8 @@
-# D-489: A game calibrates its quality preset once, at its first run
+# D-489: A game calibrates its quality preset at its first run, and again after headroom or age
 
 Status: decided by the owner, and built for the engine on the web and in an app. Wherever the engine chooses the preset, on phones, tablets and desktops, the calibration is the only measurement: it replaces the preset check of [D-386](D-386-preset-check-during-play.md) and its stored result of [D-17](D-17-stored-preset-check.md). A preset that the page fixes, with the `preset` option or `?preset=`, runs none, and so do hold mode and a replay. The times come from runs of Creek on phones: [The times](#the-times).
 
-Summary: At a game's first run on a device, once its scene stands whole, a calibration of 6 seconds at most goes up from the device's preset while each preset holds the target, to High at most, and goes down from a device's preset that misses. The shaders of the presets that it can try are built during the load, so a switch costs a few frames. The last preset that held is the result. The browser keeps it for good under the game's name, and the player's own pick replaces it. Every setting of a preset follows a change of the preset, apart from GPU occlusion, so a trial draws what a start at that preset draws.
+Summary: At a game's first run on a device, once its scene stands whole, a calibration of 6 seconds at most goes up from the device's preset while each preset holds the target, to High at most, and goes down from a device's preset that misses. The shaders of the presets that it can try are built during the load, so a switch costs a few frames. The last preset that held is the result. The browser keeps it under the game's name, and the player's own pick replaces it. A later start calibrates again from the stored preset after play kept lasting headroom below the ceiling, or once the result is 4 weeks old and 5 starts ran it. A run that ends at the preset it began from doubles both waits. Every setting of a preset follows a change of the preset, apart from GPU occlusion, so a trial draws what a start at that preset draws.
 
 ## Question
 
@@ -15,7 +15,7 @@ The owner's rules:
 1. The calibration runs when a game runs for the first time on a device, takes 6 seconds at most, and is visible to the player. It begins only when the scene is loaded. It is on by default on every kind of device, desktops too. A preset that the page fixes is the developer's choice, and runs none. No other measurement runs: the check during play and the check before play are gone.
 2. Its result is the preset to start with. After it the preset is the player's: the player can change it in the game's settings, and the engine never overrules that pick.
 3. It leaves no margin for heat. The frame-budget governor lowers the quality during play when the device gets hot.
-4. One calibration, at the first run. A later start uses the stored result, and calibrates only when there is none. Play loads no heavier preset for a later start.
+4. A later start uses the stored result. It calibrates when there is none, and again, before play and from the stored preset, after play showed lasting headroom or once the result is old: [Calibrating again](#calibrating-again). Play never switches the preset for headroom, and loads no heavier preset for a later start.
 
 The design:
 
@@ -25,7 +25,7 @@ The design:
     - When the time ends before the next preset was measured, the run is unfinished, and gives no result in the sense of point 4. That can happen, for example, when the first frames of the heavier preset take seconds. Downloads cannot. The game plays at the last preset that held, and the next start calibrates again.
     - The store keeps that first preset until a later run ends. It stays also when the player leaves the second run, or when its page vanishes. After the second unfinished run the heavier preset of the two is the result, unless the second run measured it and left it.
     - A preset that was measured and missed, a lost GPU and a frozen picture are results at once. A page that vanishes during a trial is no result: rule 14 says what follows.
-8. The result has no end date and needs no second start. Only an unfinished run is repeated, once. The 4 GB rule still caps the calibration, and a start right after a crash still runs a preset lower. Rules 14 and 15 say when a start runs a lighter preset than the stored one. A player's pick always stays stored. The one start right after a crash runs a level below it, and the next good start runs the pick again. The crash note covers the start and the first seconds of play.
+8. The result needs no second start: an unfinished run is repeated once, and [Calibrating again](#calibrating-again) gives the later runs. The 4 GB rule still caps the calibration, and a start right after a crash still runs a preset lower. Rules 14 and 15 say when a start runs a lighter preset than the stored one. A player's pick always stays stored. The one start right after a crash runs a level below it, and the next good start runs the pick again. The crash note covers the start and the first seconds of play.
 9. Before each switch the page stores the preset that held, and the calibration names its page load. A start that finds the crash note of that page load runs the preset that held, or the device's preset where none did. It does not calibrate. Later starts calibrate again, after the rest of rule 14.
     - A page that is hidden when it ends counts nothing: the crash note leaves the storage while the page is hidden, for every start, because a phone often ends a hidden page with no `pagehide` event. A start that finds no crash forgets the rounds of a calibration that the player left.
 10. A lost GPU during a trial is a miss. A picture that freezes for as long as a whole calibration takes, and a GPU that never comes back, make the preset that held the result.
@@ -98,6 +98,19 @@ An ordinary change of preset publishes one frame that waits for all of its pipel
 
 A preset can give the reflection probes another size, and each probe then captures again. A frame that draws nothing must not count as that capture, so `probes.rs` keeps the request until a frame draws.
 
+## Calibrating again
+
+The owner's rules: a start calibrates again, before play, when play recorded lasting headroom at a stored preset below the ceiling, and when the result is old. Neither overrides a player's pick or a fixed preset, neither switches the preset in the middle of play, and both back off after a run that changes nothing.
+
+- Lasting headroom. A start that runs a stored result below the calibration's ceiling watches play (`quality/headroom.ts`). It marks headroom when, for 30 s without a break, the governor has lowered nothing and entered no tier, the frames hold the target on average by the governor's own room rule (102% of the budget), and each quarter second's GPU delay is within 60% of the budget. A preset that costs the GPU up to half again as much then still holds 90% of the target, the share at which a preset holds. The 30 s are the governor's trial of a step up, which covers the heat that slowed an iPad 9 to 15 s after a step. The store keeps the mark, and the next start calibrates from the stored preset. A run that ends at the same preset clears the mark with the new result.
+- The governor's loop reads its windows for the watch while the governor is off, as on desktops by default. A pause, a load, the governor's on or off switch, a step and a window outside the rule start the 30 s again. The watch tells once in a start. A preset that the player or the sketch chose during play tells nothing.
+- WebGL2 reports a frame's completion at the next frame callback, so its GPU delay is never within 60%, and play there never shows headroom. The age covers it. Medium is WebGL2's ceiling, so only a result of Low there would climb.
+- Age. A start calibrates again once the result is 4 weeks old and 5 starts have run it. Four weeks is the time between two releases of Chrome: drivers, ANGLE and the shader compilers change a device's speed on that scale. The count keeps a visitor who comes once a month from calibrating at every visit. This run can go down. A result stored before the count began takes its age from the first start that reads it.
+- Back-off. A calibration again that ends at the preset that it began from, gives no result, or runs out of time doubles both waits for the next one: 60 s of headroom, or 8 weeks and 10 starts, up to 16 times (8 minutes, 64 weeks and 80 starts). A run that moves the preset ends the back-off. A run that gives no result, such as one that the player's pick ends, keeps the stored preset, as a frozen trial does. One whose time ends first keeps the last preset that held, with no repeat.
+- Never: a preset that the page names, `?preset=`, hold mode, a replay, the player's pick, a start after a crash, and a start that rests after a page that vanished. `engine.mode.calibrates` is true in a start that calibrates again, and the card shows as at a first run.
+
+The store keeps the time of the result, the starts that ran it, the mark, the count of runs that changed nothing, and while a run goes on the preset that it began from (`page/calibration-store.ts`). Its tests cover a climb after headroom, no run without the mark, the back-off, a run that gives no result, a run for age that goes down, and a fixed preset, a replay and a start after a crash that never run again.
+
 ## The times
 
 | Part | Time | Why |
@@ -119,6 +132,14 @@ From these parts follows how long a settled scene calibrates, with the time of a
 | Desktop that holds only Low | High twice, Medium, then Low | 4.5 s and two switches |
 
 The reading of the display, 1.2 s at most where the setup was too short for it, counts too.
+
+| Calibrating again | Value | Why |
+| --- | --- | --- |
+| Headroom that marks a result | 30 s | The governor's trial of a step up, which covers the heat that slowed an iPad 9 to 15 s after a step |
+| GPU delay of a window with headroom | 60% of the budget | One preset up costs up to half again as much, and still holds 90% of the target |
+| Age of a result | 4 weeks | The time between two releases of Chrome, whose drivers and compilers change a device's speed |
+| Starts that ran a result | 5 | A monthly visitor does not calibrate at every visit |
+| Back-off | Twice the waits per run that changed nothing, 16 times at most | A device at its true preset stops paying for runs |
 
 ## In an app
 
@@ -192,8 +213,11 @@ Each of these costs one lighter start for nothing, or leaves a heavy preset in p
 - A margin for heat, such as one preset below the last that held. The owner ruled it out: the governor handles heat during play.
 - The check's result for a week, and the check during play beside the calibration. The player's preset would change on its own later, and two measurements would answer one question.
 - Loading a heavier preset in the background during play, for the next start. The owner ruled it out.
-- A second measurement of a lowered result at the next start, as D-471 asks of the check. The owner wants a stored result used as it is. The cost: a strong phone that was busy at its first run, and so missed at a measured preset, stays at a lighter preset until its player picks another. The guide says so. A run whose time ended first measured no miss, so it calibrates again.
-- A call that calibrates once more, for a button in the settings. The owner wants one calibration. The player's pick corrects a wrong result.
+- A second measurement of a lowered result at the next start, as D-471 asks of the check. A strong phone that was busy at its first run plays at a lighter preset until play shows lasting headroom or the result is old. A run whose time ended first measured no miss, so it calibrates again.
+- A switch to a heavier preset during play once headroom shows. The owner ruled it out: the picture would change in the middle of play, and the switch would build shaders then. The mark waits for the next start.
+- The GPU's own time from timestamp queries as the sign of headroom. Not every device reports it, and the completion's delay that the governor reads already exists on every WebGPU device.
+- A calibration again at every start, or at a fixed count of starts without a back-off. A device at its true preset would pay for a run each time, which the back-off ends.
+- A call that calibrates once more, for a button in the settings. The player's pick corrects a wrong result, and headroom and age correct the stored one.
 - The work of a frame as the measure on a slow display. Saving power also lowers the GPU's clock, and many browsers give no GPU time.
 - The user agent and the kind of device as the sign that a note tells the truth. A Chrome window inside another app has Chrome's user agent, and it closes with no word to the page.
 - A preset that becomes final after the second page that vanished. Two normal closes would do the same.
@@ -203,7 +227,8 @@ Each of these costs one lighter start for nothing, or leaves a heavy preset in p
 
 ## Consequences
 
-- `sketch/calibration.ts`, `quality/check.ts` (times) and `quality/chooser.ts` (`calibrationCeiling`).
+- `sketch/calibration.ts`, `quality/check.ts` (times, and the waits of a calibration again) and `quality/chooser.ts` (`calibrationCeiling`).
+- `quality/headroom.ts`: the watch for lasting headroom. The governor's loop reads its windows for the watch also while the governor is off, on a start that watches.
 - `page/calibration-store.ts`, `page/calibration-progress.ts` and `page/calibration-screen.ts`. The calibration's code and its card load only on a start that calibrates. `page/first-run.ts` holds the store, the progress report and the play note together, and the page loads it only in a game that asks for a calibration. Without that file, a start reads no result, calibrates nothing and runs the device's preset, which can be heavier than the stored one. It stores nothing, so the next start finds the result again.
 - `page/play-note.ts`: the note of a game in front of the player. `page/first-run.ts` holds it too.
 - `quality/presets.ts`: settings that change with the preset. `page/limits.ts`: the outputs of every anti-aliasing mode. `lights.rs`: a new default reaches the lights that follow it.

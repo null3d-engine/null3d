@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { SHADOW_CASTERS_TILES } from '../generated/core';
 import { FramePacer } from '../render/pacer';
 import { createMetricsBuffer, FrameRecorder, Role } from '../shared/metrics';
+
 import { HELD_PERCENT, TARGET_CAP_HZ } from '../shared/stats';
 import {
 	BUDGET_STEP,
@@ -38,6 +39,7 @@ import {
 	WINDOW_END,
 	WINDOW_MS,
 } from './governor';
+import { HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE } from './presets';
 
 const BUDGET = 1000 / 60;
@@ -987,6 +989,33 @@ describe('the governor in the frame loop', () => {
 		// The display drops to 30 hertz; the GPU finishes each frame in a quarter of its period.
 		setRefresh(30);
 		expect(run(2 * BUDGET, BUDGET / 2, 4000)).toBe(FULL_SCALE);
+	});
+
+	it('gives its windows to the watch for headroom, also while the governor is off', () => {
+		const told: number[] = [];
+		const { run, resolution } = loop();
+		resolution.governor.setOn(false);
+		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		run(BUDGET, BUDGET / 2, 3000);
+		// A frame whose GPU needs most of the budget starts the stretch again.
+		run(BUDGET, 0.9 * BUDGET, 2 * WINDOW_MS);
+		run(BUDGET, BUDGET / 2, 3000);
+		expect(told).toEqual([]);
+		run(BUDGET, BUDGET / 2, 1500);
+		expect(told).toEqual([1]);
+		run(BUDGET, BUDGET / 2, 10_000);
+		expect(told).toEqual([1]);
+	});
+
+	it('shows no headroom while the governor has lowered a step', () => {
+		const told: number[] = [];
+		const { run, resolution } = loop();
+		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		run(2 * BUDGET, BUDGET, GRACE_MS + DROP_AFTER_MS + WINDOW_MS);
+		expect(resolution.governor.full).toBe(false);
+		// The frames have room now, but the step stays until the wait of a step up.
+		run(BUDGET, BUDGET / 2, RAISE_AFTER_MS - 2 * WINDOW_MS);
+		expect(told).toEqual([]);
 	});
 
 	it('takes no step in the first seconds of play', () => {

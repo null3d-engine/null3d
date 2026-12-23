@@ -77,6 +77,7 @@ import * as Role from '../shared/role';
 import { HELD_PERCENT } from '../shared/stats';
 import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
 import { CHECK_MAX_FPS, checkTargetFps } from './check';
+import type { HeadroomWatch } from './headroom';
 import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
 
 /** The longest interval between two draws of a far shadow cascade, in frames. */
@@ -1083,6 +1084,11 @@ export class Governor {
 		return true;
 	}
 
+	/** True while every setting of the preset applies: no step taken, and no tier entered. */
+	get full(): boolean {
+		return !this.lowest && this.level() === 0;
+	}
+
 	/** The level that the frames draw at: the scale's steps, the budgets' and the steps past the scale. */
 	private level(): number {
 		return Math.min(LEVELS - 1, this.scaleSteps() + this.budgetLevel + this.steps);
@@ -1304,6 +1310,10 @@ export class GovernorLoop {
 	private readonly times = new Float64Array([-1, -1, 0]);
 	/** The refresh rate that the target follows, in hertz, or 0 before the first reading. */
 	private readonly targetHz = new Float64Array(1);
+	/** The watch for lasting headroom, which reads the windows while the governor is off too. */
+	private headroom: HeadroomWatch | undefined;
+	/** Whether the governor judged the last frame, so a switch starts as at the first frame. */
+	private judged = true;
 
 	/**
 	 * `maxTargetHz` is the highest target: 60 by default, the page's `targetFps` setting, infinity
@@ -1345,16 +1355,27 @@ export class GovernorLoop {
 		if (hz > held || (hz > 0 && delayMs * held <= MS_PER_SECOND)) this.targetHz[0] = hz;
 	}
 
+	/** Gives the windows to `watch` too, until it tells, or `undefined` to stop. */
+	watchHeadroom(watch: HeadroomWatch | undefined): void {
+		this.headroom = watch;
+	}
+
 	/**
 	 * Takes in the frames since the last call, and judges them at the end of each window. The
-	 * frame loop writes the frame's clock reading into `now` first. While the governor is off, it
-	 * does nothing. `resumed` says that the page showed again since the last call, which explains
-	 * a long gap and is no frame of the page's.
+	 * frame loop writes the frame's clock reading into `now` first. While the governor is off, only
+	 * the watch for headroom reads the windows, and without one the loop does nothing. `resumed`
+	 * says that the page showed again since the last call, which explains a long gap and is no
+	 * frame of the page's.
 	 */
 	frame(resumed = false): void {
-		const { times, presented, completed, governor } = this;
-		// Off, the governor judges nothing. Turned on again, it starts as at the first frame.
-		if (!governor.on) {
+		const { times, presented, completed, governor, headroom } = this;
+		const judges = governor.on;
+		// Off, the governor judges nothing. Turned on or off, it starts as at the first frame.
+		if (judges !== this.judged) {
+			this.judged = judges;
+			times[1] = -1;
+		}
+		if (!judges && !headroom) {
 			times[1] = -1;
 			return;
 		}
@@ -1369,15 +1390,20 @@ export class GovernorLoop {
 		this.loadingBefore = loading;
 		const last = times[1] as number;
 		times[1] = now;
-		if (last < 0) governor.startGrace(this.clock(now) + GRACE_MS);
-		else if (now - last >= GAP_MS) {
+		if (last < 0) {
+			if (judges) governor.startGrace(this.clock(now) + GRACE_MS);
+			headroom?.restart();
+		} else if (now - last >= GAP_MS) {
+			headroom?.restart();
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
 			// length, which the governor judges (D-237). A gap of the load is a pause: the frame
 			// waited on the load, not on the setting.
-			const gap = now - last;
-			const held = !heldByLoad && this.heldFrame(gap, resumed);
-			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+			if (judges) {
+				const gap = now - last;
+				const held = !heldByLoad && this.heldFrame(gap, resumed);
+				governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+			}
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;
 			const casters = this.scene.shadowCasters();
@@ -1394,8 +1420,10 @@ export class GovernorLoop {
 			const doneFrames = done[SUM_RECORDS] as number;
 			// A window while the scene loads is a pause too, so a step on trial still ends at the
 			// trial's bound when no second can be judged.
-			if (loading) governor.gap(this.clock(now));
-			else if (shownFrames > 0) {
+			if (loading) {
+				if (judges) governor.gap(this.clock(now));
+				headroom?.restart();
+			} else if (shownFrames > 0) {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;
 				const doneMs = doneFrames > 0 ? (done[SUM_INTERVAL_MS] as number) / doneFrames : 0;
@@ -1406,7 +1434,14 @@ export class GovernorLoop {
 				window[FRAME_US] = Math.round(Math.max(shownMs, doneMs) * 1000);
 				window[GPU_DELAY_US] = Math.round(delayMs * 1000);
 				window[BUDGET_US] = this.budgetUs();
-				governor.judge();
+				if (judges) governor.judge();
+				headroom?.judge(
+					now,
+					window[FRAME_US] as number,
+					window[GPU_DELAY_US] as number,
+					window[BUDGET_US] as number,
+					governor.full,
+				);
 			}
 		}
 		// A new window starts at this frame.

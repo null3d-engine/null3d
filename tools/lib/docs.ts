@@ -21,6 +21,10 @@ import {
 	CHECK_SETTLE_QUIET_MS,
 	CHECK_SETTLE_WAIT_MS,
 	CHECK_UPLOAD_WAIT_MS,
+	RECALIBRATE_AGE_MS,
+	RECALIBRATE_BACK_OFFS,
+	RECALIBRATE_ROOM_MS,
+	RECALIBRATE_STARTS,
 } from '../../packages/engine/src/quality/check.ts';
 import {
 	DEVICE_PRESETS,
@@ -28,6 +32,7 @@ import {
 	LOW_MEMORY_GB,
 	TIER_CEILINGS,
 } from '../../packages/engine/src/quality/chooser.ts';
+import { HEADROOM_DELAY_PERCENT } from '../../packages/engine/src/quality/headroom.ts';
 import {
 	CHANGE_DOCS,
 	DEVICE_DOCS,
@@ -354,6 +359,18 @@ export function calibrationTable(): string {
 			`Up to ${CHECK_UPLOAD_WAIT_MS} ms more`,
 		],
 		['Measurement of each preset', `${CALIBRATION_WINDOW_MS} ms`],
+		[
+			'Lasting headroom that calibrates again at the next start',
+			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU within ${HEADROOM_DELAY_PERCENT}% of each frame`,
+		],
+		[
+			'Age that calibrates again',
+			`${RECALIBRATE_AGE_MS / (24 * 60 * 60 * 1000)} days, and ${RECALIBRATE_STARTS} starts that ran the result`,
+		],
+		[
+			'Back-off after a calibration again that ends where it began',
+			`Each wait doubles, up to ${2 ** RECALIBRATE_BACK_OFFS} times`,
+		],
 	];
 	return markdownTable(['Rule', 'Value'], rows);
 }
@@ -363,7 +380,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains how the engine chooses and calibrates a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) and the calibration's times in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts).
+> [Quality presets](quality-presets.md) explains how the engine chooses and calibrates a preset. Each setting below links to the page that explains it. The engine's own [constants](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) make these tables; the chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) and the calibration's times and waits in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts).
 
 ## Starting preset of each device
 
