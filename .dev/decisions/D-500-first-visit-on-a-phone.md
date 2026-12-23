@@ -98,9 +98,20 @@ A Galaxy S23 in Chrome, three pairs on the same build:
 
 **A release keeps Safari's compiled shaders.** After a new site build, and after a new engine build, the wait was 0.12 to 0.16 s.
 
+### The merged build
+
+Three first visits and three repeat visits on each iPhone, on `bbc067294`. The times run from the setup's end to the first frame:
+
+| Device | First visit | Repeat visit | Core |
+| --- | --- | --- | --- |
+| iPhone 17 Pro Max, WebGPU | 8.55, 9.18, 9.04 s | 0.10, 0.11, 0.10 s | 500,661 bytes |
+| iPhone 13, WebGL2 | 7.97 s | 4.54, 5.27, 4.48 s | 495,173 bytes |
+
+The iPhone 13's other two first visits took 5.19 and 4.45 s. That is a repeat visit's time, so stored shaders likely served them, and the table leaves them out.
+
 ### The core downloaded twice
 
-71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first. In every build since, each recorded first visit downloaded it once: 48 of 48 on an iPhone 17 Pro Max and 3 of 3 on an iPhone 13.
+71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first. In every build since, each recorded first visit downloaded it once: 51 of 51 on an iPhone 17 Pro Max and 6 of 6 on an iPhone 13.
 
 ### Slow 4G, on a Mac
 
