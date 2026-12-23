@@ -85,7 +85,8 @@ fn oval(p: vec2f, middle: vec2f, size: vec2f) -> f32 {
 
 /// The sand's height at a place, from -1 in the bottom of a print to a low rim around it.
 fn trodden(p: vec2f) -> f32 {
-    var height = 0.0;
+    var pressed = 0.0;
+    var raised = 0.0;
     let cell = floor(p / vec2f(LANE, STEP));
     for (var i = -1; i <= 1; i++) {
         for (var j = -1; j <= 1; j++) {
@@ -104,15 +105,19 @@ fn trodden(p: vec2f) -> f32 {
             let ball = oval(off, vec2f(0.004 * side, 0.058), vec2f(0.05, 0.078));
             let waist = oval(off, vec2f(0.008 * side, -0.02), vec2f(0.03, 0.07));
             let heel = oval(off, vec2f(0.0, -0.086), vec2f(0.036, 0.046));
-            let edge = min(min(ball, waist), heel);
-            let hole = 1.0 - smoothstep(0.62, 1.05, edge);
+            // The three run into each other, and the dry sand slides in at the edge.
+            let crumble = 0.22 * (value2(p * 38.0) - 0.5);
+            let edge = crumble - log(exp(-9.0 * ball) + exp(-9.0 * waist) + exp(-9.0 * heel)) / 9.0;
+            let hole = 1.0 - smoothstep(0.35, 1.05, edge);
             let deep = hole * (0.75 + 0.25 * (1.0 - smoothstep(0.3, 1.0, heel)));
             // The sand that the foot pushed out lies around the print.
-            let rim = smoothstep(0.85, 1.15, edge) * (1.0 - smoothstep(1.15, 1.75, edge));
-            height = min(height, -deep) + 0.32 * rim * step(-0.01, height);
+            let rim = smoothstep(0.8, 1.2, edge) * (1.0 - smoothstep(1.2, 1.9, edge));
+            pressed = max(pressed, deep);
+            raised = max(raised, rim);
         }
     }
-    return height + 0.1 * (value2(p * 55.0) - 0.5) * smoothstep(0.02, 0.3, abs(height));
+    let height = 0.3 * raised * (1.0 - pressed) - pressed;
+    return height + 0.12 * (value2(p * 55.0) - 0.5) * smoothstep(0.02, 0.3, abs(height));
 }
 
 fn surface(input: SurfaceInput) -> Surface {
@@ -133,9 +138,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let far = 1.0 - smoothstep(0.02, 0.08, max(length(line1), length(line2)));
     s.normal = normalize(input.normal - (across * slope.x + along * slope.y) * (SINK / NEAR) * far);
     let hole = clamp(-here, 0.0, 1.0);
-    s.baseColor *= 1.0 - 0.3 * hole;
+    s.baseColor *= 1.0 - 0.22 * hole;
     s.occlusion = 1.0 - 0.45 * hole;
-    s.alpha = clamp(0.9 * smoothstep(0.02, 0.22, abs(here)), 0.0, 0.9);
+    s.alpha = clamp(0.85 * smoothstep(0.02, 0.4, abs(here)), 0.0, 0.9);
     return s;
 }
 `;
@@ -144,7 +149,7 @@ fn surface(input: SurfaceInput) -> Surface {
 export function footprints({ materials }: Pick<SketchContext, 'materials'>): Material {
 	return materials.shader({
 		wgsl: FOOTPRINTS,
-		color: '#cfae80',
+		color: '#d6c3a2',
 		roughness: 1,
 		alphaMode: 'blend',
 		// The ground's far blocks lie a little higher than its near ones, so the sheet draws in front.
