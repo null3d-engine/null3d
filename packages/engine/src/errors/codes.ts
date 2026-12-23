@@ -321,8 +321,10 @@ const DOCS = {
 	},
 	E1301: {
 		title: 'No usable GPU path',
-		cause: 'The browser offers neither WebGPU nor WebGL2 for the way the engine was asked to draw.',
-		example: 'E1301: no usable GPU path for ?gpu=webgpu in this browser.',
+		cause:
+			'The browser has no usable graphics device: WebGPU offers no usable adapter and WebGL2 is not available, or the page asked for a GPU path that the browser does not offer.',
+		example:
+			'E1301: no usable graphics device: WebGPU has no usable adapter, and WebGL2 is not available.',
 	},
 	E1302: {
 		title: 'GPU lost',

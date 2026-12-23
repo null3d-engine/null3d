@@ -146,6 +146,7 @@ const command = [
 // program of its own. A third one lets the store serve the real graphics library.
 const platform = ['platform', 'image_decode'].map((name) => join(ROOT, `native/host/${name}.cpp`));
 const programs: [test: string, sources: string[], link: string[]][] = [
+	['adapter-policy', [], []],
 	['window', ['window_surface'], []],
 	['shader-store', ['shader_store'], []],
 	[

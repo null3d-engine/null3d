@@ -1494,7 +1494,10 @@ export function noTierError(
 			'E1308',
 			`this build ships only the ${shippedNames(ships)} shaders, and this device would draw with ${pathName(offered)}. The Vite plugin's shaders.gpuPaths option left ${pathName(offered)} out. Build the project with both GPU paths, or run the page in a browser that offers ${pathName(ships('webgpu') ? 'webgpu' : 'webgl2')}.`,
 		);
-	return new EngineError('E1301', `no usable GPU path for ?gpu=${requested} in this browser.`);
+	return new EngineError(
+		'E1301',
+		'no usable graphics device: WebGPU has no usable adapter, and WebGL2 is not available.',
+	);
 }
 
 type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) => void };

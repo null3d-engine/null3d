@@ -1,5 +1,7 @@
 #include "webgpu_bridge.h"
 
+#include "adapter_policy.h"
+
 #include <chrono>
 #include <cctype>
 #include <cstring>
@@ -653,19 +655,14 @@ struct AdapterRequest {
 // `vulkan_use_dynamic_rendering`, from a newer Dawn than the one in this host. Dawn leaves Mesa's
 // driver for these GPUs out. This test does not tell the two apart, and fixed passes are right on
 // both.
-std::optional<uint32_t> DriverThatKeepsOldPassSettings(WGPUAdapter adapter) {
+std::optional<uint32_t> DriverThatKeepsOldPassSettings(
+	bool has_vulkan_properties, uint32_t vendor_id, uint32_t driver_version) {
 	constexpr uint32_t kArmVendor = 0x13b5;
 	constexpr uint32_t kFirstRightMajor = 52;
-	if (!wgpuAdapterHasFeature(adapter, WGPUFeatureName_AdapterPropertiesVk)) return std::nullopt;
-	WGPUAdapterPropertiesVk vulkan = WGPU_ADAPTER_PROPERTIES_VK_INIT;
-	WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
-	info.nextInChain = &vulkan.chain;
-	if (wgpuAdapterGetInfo(adapter, &info) != WGPUStatus_Success) return std::nullopt;
-	const uint32_t vendor = info.vendorID;
-	wgpuAdapterInfoFreeMembers(info);
+	if (!has_vulkan_properties) return std::nullopt;
 	// Vulkan holds a driver's major version in the top ten bits.
-	const uint32_t major = vulkan.driverVersion >> 22;
-	if (vendor != kArmVendor || major >= kFirstRightMajor) return std::nullopt;
+	const uint32_t major = driver_version >> 22;
+	if (vendor_id != kArmVendor || major >= kFirstRightMajor) return std::nullopt;
 	return major;
 }
 
@@ -692,22 +689,13 @@ void RequestAdapterCallback(
 		if (request->done) request->done(nullptr, {});
 		return;
 	}
-	// The driver's version is known only from an adapter, so the first one is asked, and given back
-	// when its driver needs fixed passes.
-	const std::optional<uint32_t> driver = request->options.fixed_passes
-		? std::nullopt
-		: DriverThatKeepsOldPassSettings(adapter);
-	if (driver) {
-		wgpuAdapterRelease(adapter);
-		const std::string line = "WebGPU: the Arm driver r" + std::to_string(*driver) +
-			" gets fixed render passes, because it can draw a dynamic one with old settings";
-		request->bridge->platform().Log(line.data(), line.size());
-		request->options.fixed_passes = true;
-		request->bridge->RequestAdapter(request->options, std::move(request->done));
-		return;
-	}
+	// Read the adapter information once, for the policy, the Arm driver check and the adapter object.
+	const bool has_vulkan_properties =
+		wgpuAdapterHasFeature(adapter, WGPUFeatureName_AdapterPropertiesVk);
+	WGPUAdapterPropertiesVk vulkan = WGPU_ADAPTER_PROPERTIES_VK_INIT;
+	WGPUAdapterInfo raw_info = WGPU_ADAPTER_INFO_INIT;
+	if (has_vulkan_properties) raw_info.nextInChain = &vulkan.chain;
 	AdapterInfoData info;
-	WGPUAdapterInfo raw_info = {};
 	if (wgpuAdapterGetInfo(adapter, &raw_info) == WGPUStatus_Success) {
 		info.vendor = FromStringView(raw_info.vendor);
 		info.architecture = FromStringView(raw_info.architecture);
@@ -718,6 +706,30 @@ void RequestAdapterCallback(
 		info.vendor_id = raw_info.vendorID;
 		info.device_id = raw_info.deviceID;
 		wgpuAdapterInfoFreeMembers(raw_info);
+	}
+	const std::string rejection = AdapterRejectionReason(info.backend, info.type, info.device);
+	if (!rejection.empty()) {
+		wgpuAdapterRelease(adapter);
+		const std::string reason = "no usable graphics device: " + rejection;
+		const std::string line = "WebGPU: " + reason;
+		request->bridge->platform().Log(line.data(), line.size());
+		if (request->done) request->done(nullptr, reason);
+		return;
+	}
+	// The driver's version is known only from an adapter, so the first one is asked, and given back
+	// when its driver needs fixed passes.
+	const std::optional<uint32_t> driver = request->options.fixed_passes
+		? std::nullopt
+		: DriverThatKeepsOldPassSettings(
+			  has_vulkan_properties, info.vendor_id, vulkan.driverVersion);
+	if (driver) {
+		wgpuAdapterRelease(adapter);
+		const std::string line = "WebGPU: the Arm driver r" + std::to_string(*driver) +
+			" gets fixed render passes, because it can draw a dynamic one with old settings";
+		request->bridge->platform().Log(line.data(), line.size());
+		request->options.fixed_passes = true;
+		request->bridge->RequestAdapter(request->options, std::move(request->done));
+		return;
 	}
 	WGPULimits limits = WGPU_LIMITS_INIT;
 	WGPUCompatibilityModeLimits compatibility = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;

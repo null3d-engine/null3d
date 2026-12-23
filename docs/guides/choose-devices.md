@@ -122,7 +122,7 @@ try {
 
 | Code | Meaning | What the player can do |
 | --- | --- | --- |
-| [E1301](../errors/E1301.md) | The browser has no GPU path that the engine can use | Turn on hardware acceleration, or use another browser |
+| [E1301](../errors/E1301.md) | The browser has no usable graphics device: no usable WebGPU adapter and no WebGL2 | Turn on hardware acceleration, or use another browser |
 | [E1303](../errors/E1303.md) | The browser is too old | Update the browser |
 | [E1306](../errors/E1306.md) | Safari's engine is older than version 18 | Update macOS, iOS or iPadOS |
 

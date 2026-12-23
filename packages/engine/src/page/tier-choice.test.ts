@@ -74,6 +74,49 @@ describe('a build that ships one GPU path', () => {
 		const error = noTierError(report, 'auto', true);
 		expect(error.message).toContain('E1301');
 	});
+
+	it('reports no usable graphics device when WebGPU offers no adapter and WebGL2 is absent', () => {
+		const report = {
+			webgpu: { available: true, compatibilityAdapter: false, coreFeaturesAndLimits: false },
+			webgl2: { available: false },
+			worker: { failure: 'no-answer', error: 'no probe worker answered' },
+		} as unknown as CapabilityReport;
+		expect(chooseTier(report, 'auto', false)).toBeNull();
+		expect(chooseTier(report, 'auto', true)).toBeNull();
+		expect(noTierError(report, 'auto', false).message).toStartWith(
+			'E1301: no usable graphics device: WebGPU has no usable adapter, and WebGL2 is not available.',
+		);
+	});
+
+	it('still names an explicit ?gpu switch when that path is unavailable', () => {
+		const report = {
+			webgpu: { available: true, compatibilityAdapter: false, coreFeaturesAndLimits: false },
+			webgl2: { available: false },
+			worker: { failure: 'no-answer', error: 'no probe worker answered' },
+		} as unknown as CapabilityReport;
+		expect(noTierError(report, 'webgpu', false).message).toStartWith(
+			'E1301: no usable GPU path for ?gpu=webgpu in this browser.',
+		);
+	});
+
+	it('keeps a real adapter on its WebGPU path', () => {
+		const core = {
+			webgpu: { available: true, compatibilityAdapter: true, coreFeaturesAndLimits: true },
+			webgl2: { available: false },
+			worker: { failure: 'no-answer', error: 'no probe worker answered' },
+		} as unknown as CapabilityReport;
+		expect(chooseTier(core, 'auto', false)).toEqual({ tier: 'webgpu', forceCompat: false });
+		expect(chooseTier(core, 'webgpu', false)).toEqual({ tier: 'webgpu', forceCompat: false });
+		const compat = {
+			...core,
+			webgpu: { available: true, compatibilityAdapter: true, coreFeaturesAndLimits: false },
+		} as unknown as CapabilityReport;
+		expect(chooseTier(compat, 'auto', false)).toEqual({
+			tier: 'webgpu-compat',
+			forceCompat: false,
+		});
+		expect(chooseTier(compat, 'webgpu', false)).toBeNull();
+	});
 });
 
 describe('the native engine placement', () => {

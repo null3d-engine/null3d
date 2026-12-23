@@ -71,7 +71,7 @@ export const ERROR_FIXES = {
 	E1226:
 		"Name a residency group with a non-empty string, such as 'detail', or leave the option out for 'first-view', the group that the first frame waits for. Give one group to the loads that arrive together, so a scene names at most 30 groups: name the groups by what the player sees, not by file.",
 	E1301:
-		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings.',
+		'Remove a ?gpu= switch or createEngine gpu option that forces a path this browser lacks. Update the browser, or turn on hardware acceleration in its settings. In the native app, the device offers no usable hardware graphics adapter: update the system software, or use a device with a supported GPU.',
 	E1302:
 		'Listen with engine.onFailure, and tell the player. When error.gpu.cause is too-heavy, this device cannot draw the scene: say so, and offer a smaller scene. Otherwise, when they choose to try again, destroy the engine, put a new canvas element in place of the old one, and start the engine on it with a lower quality preset or a smaller scene. Do not start again by itself: Chrome can refuse a new GPU device to a site for two minutes after two losses. On an iPhone or iPad the GPU process has a small memory budget, so close other tabs of the same site before the new start.',
 	E1303:
