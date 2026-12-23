@@ -1054,7 +1054,7 @@ The quadtree splits a block by the screen error of its cells. The camera's posit
 
 A color map alone looks flat up close. For ground that the camera walks on, use `maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 })` in place of the four `map` fields. Add `steepFaces: true` for cliffs, `farTile` on rock, `variation: true`, and `wetness: { height: waterLevel }` beside water. `variation`, `wetness` and `farTile` need `maps`. For maps of your own, load the images with `assets.loadImageBitmap(url)`, and with `{ colorSpace: 'linear' }` for every map but the color.
 
-Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh that casts shadows.
+Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh with `castShadows: true`.
 
 ## 23. Outdoor land with an edge the camera never sees
 

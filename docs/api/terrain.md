@@ -104,7 +104,9 @@ A skirt hangs from the edge of each block to close the seam between blocks of di
 
 The ground draws its upper side only. A camera under it looks through it, though the skirts still show from there, and a ray cast up from below does not hit it.
 
-The hills cast their shadows on the land behind them, but ground that faces the sun casts none on what lies under it. Sunlight therefore reaches the floor of a cellar, a tunnel or a cave below the terrain. Close such a space with a mesh of its own, such as a closed box for the ceiling just under the ground, and leave its `castShadows` on.
+The hills cast their shadows on the land behind them, but ground that faces the sun casts none on what lies under it. Sunlight therefore reaches the floor of a cellar, a tunnel or a cave below the terrain. Close such a space with a mesh of its own, such as a closed box for the ceiling just under the ground. Set `castShadows: true` on that mesh, since a mesh casts no shadow by default.
+
+A bank or a ditch that is narrow beside the spacing of the height samples can show dark triangles in a low sun. Raise `resolution` until a few samples cross the narrow part.
 
 <details>
 <summary>Technical details: the morph and the skirt</summary>
@@ -178,6 +180,7 @@ A layer in `terrainMaps` is a name or a set of maps:
 - `'grass'`, `'soil'`, `'rock'`, `'snow'` and `'sand'` are made in code from the seed.
 - Maps of your own take `color`, and optionally `height`, `normal` and `occlusionRoughness`. Each is an `ImageBitmap`, or RGBA bytes of `size` × `size` texels. The color's alpha holds the height unless `height` gives one, and `occlusionRoughness` holds occlusion in red and roughness in green, as glTF packs them.
 - Load images with `assets.loadImageBitmap`, and pass `colorSpace: 'linear'` for every map but the color. It puts an image's top row last, which is the order that normal maps from glTF and OpenGL tools need: their green points to the image's top.
+- A plain `createImageBitmap` multiplies the color by the alpha, so an image with its height in alpha draws black in its hollows. Pass it `premultiplyAlpha: 'none'`, or use `assets.loadImageBitmap`, which keeps the color.
 - Bytes start with the row at v = 0, and the green of a normal then points toward the later rows. Texels in glTF's own order start with the top row, so turn the rows over first.
 - Where a layer has no normal or occlusion, `terrainMaps` makes them from its height, and `relief` sets how steep they are.
 
