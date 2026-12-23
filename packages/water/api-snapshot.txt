@@ -76,10 +76,16 @@ export interface OceanBand {
 	readonly wind: number;
 }
 
+export interface OceanBody {
+	readonly color: readonly [number, number, number];
+	readonly distance?: number;
+}
+
 export type OceanMaterialOptions = Omit<ShaderOptions<typeof oceanShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
 
 export interface OceanOptions {
 	readonly bands?: readonly OceanBand[];
+	readonly body?: OceanBody;
 	readonly camera: Camera;
 	readonly foam?: number;
 	readonly layers?: number;
@@ -245,6 +251,7 @@ declare const shader: CompiledMaterial<{
 
 // shader, from packages/water/src/ocean.wgsl.d.ts
 declare const shader: CompiledMaterial<{
+	readonly body: 'vec4f';
 	readonly count: 'f32';
 	readonly foam: 'f32';
 	readonly softness: 'f32';
