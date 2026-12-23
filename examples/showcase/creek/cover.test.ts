@@ -1,7 +1,7 @@
 // The garden's finest cover: the sedge keeps to the banks, and the fallen leaves to the ground near
 // their maple.
 import { expect, test } from 'bun:test';
-import { leafFall, scatterTexels, sedgeGrows } from './cover';
+import { laidOn, leafFall, scatterTexels, sedgeGrows } from './cover';
 import { onTop, streamHalf, streamZ } from './land';
 import { bare, placeValley } from './valley';
 
@@ -31,6 +31,23 @@ test('every maple with leaves drops some, on dry ground on the cliff', () => {
 	for (const maple of maples)
 		expect(fallen.some(({ x, z }) => Math.hypot(x - maple.x, z - maple.z) < 5)).toBe(true);
 	expect(fallen.length).toBeLessThan(150);
+});
+
+test('a scatter of leaves lies on its slope, whatever its turn', () => {
+	for (const [x, z] of [
+		[0, 0],
+		[1.5, -0.4],
+		[-0.3, 2],
+	] as const)
+		for (const turn of [0, 1, 4]) {
+			const [qx, qy, qz, qw] = laidOn([x, z], turn) as [number, number, number, number];
+			// The box's own +z axis, turned.
+			const out = [2 * (qx * qz + qy * qw), 2 * (qy * qz - qx * qw), 1 - 2 * (qx * qx + qy * qy)];
+			const steep = Math.hypot(1, x, z);
+			expect(Math.hypot(qx, qy, qz, qw)).toBeCloseTo(1, 6);
+			for (const [k, part] of [-x / steep, 1 / steep, -z / steep].entries())
+				expect(out[k]).toBeCloseTo(part, 6);
+		}
 });
 
 test('a scatter of leaves is clear at its edge, so its box never shows', () => {

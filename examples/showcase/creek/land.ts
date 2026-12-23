@@ -840,14 +840,14 @@ fn surface(input: SurfaceInput) -> Surface {
 
     // Each cover's share before the scans' heights roughen the borders.
     let fine = value3(p * 2.7) - 0.5;
-    let patches = fbm3(p * vec3f(0.55, 0.2, 0.55), 3);
+    let patches = fbm3(p * 0.55, 3);
     let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
     let shore = max(1.0 - smoothstep(material.water - 0.06, material.water + 0.1, p.y + 0.12 * fine), raked);
     let open = smoothstep(0.34, 0.72, hue + 0.24 * fine) * (1.0 - shore);
     let thin = smoothstep(0.1, 0.42, patches + 0.5 * fine) * (1.0 - shore) * (1.0 - open);
     // Moss creeps over the open rock in patches, and earth with needles and leaves gathers in the
     // hollows between them.
-    let drift = value3(p * vec3f(1.2, 0.4, 1.2) + 11.0) + 0.45 * fine;
+    let drift = value3(p * 1.2 + 11.0) + 0.45 * fine;
     let creep = open * smoothstep(0.5, 0.6, drift);
     let earth = open * smoothstep(0.46, 0.36, drift);
     // Small stones lie in patches on the rock that stays bare.
