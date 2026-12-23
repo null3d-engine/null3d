@@ -1,15 +1,17 @@
 // A calm sea from straight above, over a bed that stands one meter deep in the left half of the
 // view and thirty in the right half. The sea scatters a blue of its own. `?bed=red` paints the bed
-// red in place of white, so a test can tell where the water still shows it.
+// red in place of white, so a test can tell where the water still shows it. `?light=` sets the
+// strength of the only light, 2 by default.
 import { defineSketch } from '@null3d/engine';
 import { createOcean } from '@null3d/water';
 
-const red = new URL(import.meta.url).searchParams.get('bed') === 'red';
+const params = new URL(import.meta.url).searchParams;
+const red = params.get('bed') === 'red';
 
 export default defineSketch((ctx) => {
 	const { scene, geometry, materials } = ctx;
 	scene.setBackground('#000000');
-	scene.createAmbientLight({ color: '#ffffff', intensity: 2 });
+	scene.createAmbientLight({ color: '#ffffff', intensity: Number(params.get('light') ?? 2) });
 	const camera = scene.createPerspectiveCamera({
 		fov: 40,
 		near: 1,
