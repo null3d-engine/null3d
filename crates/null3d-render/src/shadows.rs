@@ -113,6 +113,10 @@ pub const MAX_BLEND: f32 = 0.5;
 /// edge of this gap, so a longer one would spread its reads thinner.
 pub const SOFT_GAP: f32 = 100.0;
 
+/// The widest radius of a soft edge, in meters, at any angular size. A wider one would spread the
+/// search's reads so thin that they miss narrow casters.
+pub const SOFT_RADIUS: f32 = 0.5;
+
 /// The steps that a box's radius rounds up to, as a share of the radius: fine enough to waste no
 /// texels, and coarse enough that rounding in the camera's scale never changes the radius.
 const RADIUS_STEPS: f32 = 1024.0;
@@ -197,7 +201,8 @@ impl ShadowSettings {
 
     /// The soft edges' values for receivers, over `cascades`: the tangent of half the light's angular
     /// size, the taps of an edge's disc, then the widest radius of an edge in meters. A caster
-    /// [`SOFT_GAP`] away gives the widest edge, as far as the last cascade's texels can hold it.
+    /// [`SOFT_GAP`] away gives the widest edge, up to [`SOFT_RADIUS`] and as far as the last
+    /// cascade's texels can hold it.
     fn soft(&self, cascades: &Cascades) -> [f32; 4] {
         if !self.is_soft() {
             return [0.0; 4];
@@ -208,7 +213,9 @@ impl ShadowSettings {
         [
             slope,
             taps,
-            (slope * SOFT_GAP).min(0.5 * taps * coarsest),
+            (slope * SOFT_GAP)
+                .min(SOFT_RADIUS)
+                .min(0.5 * taps * coarsest),
             0.0,
         ]
     }

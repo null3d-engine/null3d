@@ -218,7 +218,7 @@ export default defineSketch(({ scene }) => {
 
 `angularSize` is the angle across the light's disc in radians, from 0 to 0.2. The real sun is 0.0093. A larger value gives the wider edges of a hazy sky. The default, 0, keeps the fixed [filter](#filtering).
 
-The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
+The width of an edge is a length in the world: the gap to the caster times the angle. It stays the same in every cascade. It stops growing at a gap of 100 m or a width of 1 m, whichever comes first. An edge never gets narrower than the blur that hides the map's texels, about 2 texels of the cascade on each side.
 
 The `softShadowSamples` quality setting gives the number of samples that blend each edge: 0 on Low, 16 on Medium, 24 on High and 32 on Ultra. At 0, the light uses the fixed filter. More samples keep more detail in wide edges and cost more GPU time.
 
@@ -254,6 +254,8 @@ Every shadow map holds the faces of a closed mesh that point away from the light
 So where a mesh's triangle faces away from the light, the biases do not apply. The surface moves along the triangle's own normal by one to about five texels of the map, until the whole filter clears its copy. A coarse mesh then keeps an even light, with no light or dark cell per face. With tiles of 1,024 texels, a texel covers about 2 mm at 1 m from a point light.
 
 A material with `doubleSided` casts both faces, so its map holds the face of the mesh that meets the light first. Its surfaces keep the biases on both sides.
+
+Under the sun, such a surface also lifts along its normal by 0.7 to 3 texels of its cascade, more as the sun sinks. Ground that casts shadows then shows no stripes at sunset, with the default biases. Closed objects take no lift, so their shadows still start at their feet.
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 

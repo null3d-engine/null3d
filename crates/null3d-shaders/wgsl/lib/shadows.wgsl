@@ -407,17 +407,63 @@ fn sun_biases(cascade: u32) -> vec2f {
     return vec2f(max(shadows.cascades.biases.x, least), shadows.cascades.biases.y);
 }
 
+/// The lift of a receiver that the shadow map itself holds, in texels of the map, when the light
+/// falls on it squarely. The lift grows as the light sinks toward the surface. It covers the fold
+/// between two triangles of the mesh within the filter's reach: the neighbor lies above the
+/// receiver's plane there, by the fold's angle times a reach that stretches as the light sinks.
+const FOLD_TEXELS: f32 = 0.7;
+/// The most that such a receiver lifts, in texels.
+const MAX_FOLD_TEXELS: f32 = 3.0;
+
+/// A point that the main directional light's shadow falls on.
+struct SunReceiver {
+    /// The point's position relative to the main camera: in another view, its position relative to
+    /// that view's camera plus the frame's `shadow_origin`.
+    relative: vec3f,
+    /// The surface's unit normal before a normal map bends it.
+    mesh_normal: vec3f,
+    /// The unit normal of the triangle's plane, turned toward the camera, or toward the light for a
+    /// material that casts both faces.
+    face_normal: vec3f,
+    /// The unit direction toward the light.
+    to_light: vec3f,
+    /// How far the point lifts off its surface along the mesh's normal, in texels of the map, beyond
+    /// the light's biases: above 0 for a material that casts both faces.
+    fold: f32,
+}
+
+/// How far a receiver of the main directional light moves before its lookup in a map whose texel
+/// covers `texel` meters: by `receiver_offset`, and by its lift over its own folds.
+fn sun_offset(
+    receiver: SunReceiver,
+    biases: vec2f,
+    cap: vec2f,
+    texel: f32,
+    floor: f32,
+    view_proj: mat4x4f,
+    taps: f32,
+) -> vec3f {
+    let offset = receiver_offset(
+        receiver.mesh_normal,
+        receiver.face_normal,
+        receiver.to_light,
+        biases,
+        cap,
+        texel,
+        floor,
+        view_proj,
+        taps,
+    );
+    return offset + receiver.mesh_normal * (receiver.fold * texel);
+}
+
 /// How much of the main directional light reaches a point through the light's hero tile, or -1
 /// where the hero's box does not reach the point, which the cascades then shadow. The box holds
 /// the object's own shadow alone, so a point outside it in the light's view sees no caster of the
-/// tile's. `face_normal` is the triangle's unit normal turned toward the camera
-/// (`receiver_offset`). `edge` is the radius in meters of the soft edge at the point, or 0 for the
+/// tile's. `edge` is the radius in meters of the soft edge at the point, or 0 for the
 /// filter's fixed square.
 fn sun_hero(
-    relative: vec3f,
-    mesh_normal: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
+    receiver: SunReceiver,
     edge: f32,
 ) -> f32 {
     let params = shadows.hero.params;
@@ -427,10 +473,8 @@ fn sun_hero(
     let view_proj = shadows.hero.view_proj;
     let taps = shadows.tiles.kernel.z;
     let texel = params.x;
-    let offset = receiver_offset(
-        mesh_normal,
-        face_normal,
-        to_light,
+    let offset = sun_offset(
+        receiver,
         params.yz,
         vec2f(texel),
         texel,
@@ -438,7 +482,7 @@ fn sun_hero(
         view_proj,
         taps,
     );
-    let clip = view_proj * vec4f(relative + offset, 1.0);
+    let clip = view_proj * vec4f(receiver.relative + offset, 1.0);
     if clip.z < 0.0 || clip.z > 1.0 || max(abs(clip.x), abs(clip.y)) > 1.0 {
         return -1.0;
     }
@@ -469,46 +513,52 @@ fn sun_hero(
 }
 
 /// How much of the main directional light reaches a point: 1 in full light, 0 in full shadow,
-/// mixed toward full light by the share of its shadow that the light draws.
-fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+/// mixed toward full light by the share of its shadow that the light draws. `both_faces` is true for
+/// a material that casts both its faces, whose lit face the shadow map holds. The other arguments
+/// are those of `SunReceiver`.
+fn sun_shadow(
+    relative: vec3f,
+    mesh_normal: vec3f,
+    face_normal: vec3f,
+    to_light: vec3f,
+    both_faces: bool,
+) -> f32 {
+    let cosine = max(dot(mesh_normal, to_light), 1e-3);
+    let fold = select(0.0, min(FOLD_TEXELS / cosine, MAX_FOLD_TEXELS), both_faces);
+    let receiver = SunReceiver(relative, mesh_normal, face_normal, to_light, fold);
     return mix(
         1.0,
-        sun_shadow_unmixed(relative, mesh_normal, face_normal, to_light),
+        sun_shadow_unmixed(receiver),
         shadows.cascades.biases.w,
     );
 }
 
 /// The shadow lookup that `sun_shadow` mixes, with the light's own shadow strength left out.
-/// `relative` is the point's position relative to the main camera: in another view, its position
-/// relative to that view's camera plus the frame's `shadow_origin`. `mesh_normal` is the surface's
-/// unit normal before a normal map bends it, which moves the point off its own surface before the
-/// lookup, `face_normal` the unit normal of the triangle's plane turned toward the camera, or
-/// toward the light for a material that casts both faces, and `to_light` the unit direction toward
-/// the light. Where the triangle faces the light, each stored depth compares with its plane
+/// Where the receiver's triangle faces the light, each stored depth compares with its plane
 /// (`sun_layer`). Where it faces away, the map holds the triangle itself, and the point moves off
 /// it instead (`receiver_offset`).
-fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
+fn sun_shadow_unmixed(receiver: SunReceiver) -> f32 {
     if shadows.cascades.soft.y > 0.0 {
-        return sun_soft(relative, mesh_normal, face_normal, to_light);
+        return sun_soft(receiver);
     }
     // The hero object draws its own shadow into a tile of the atlas, fitted tightly to it. A
     // receiver inside that box reads it before the cascades, whose texels are far coarser there.
-    let hero = sun_hero(relative, mesh_normal, face_normal, to_light, 0.0);
+    let hero = sun_hero(receiver, 0.0);
     if hero >= 0.0 {
         return hero;
     }
-    let place = sun_place(relative, mesh_normal, face_normal, to_light);
+    let place = sun_place(receiver);
     if place.cascade == MAX_CASCADES {
         return 1.0;
     }
     let cascade = place.cascade;
-    var lit = sun_layer(cascade, place.clip, relative, face_normal, to_light);
+    var lit = sun_layer(cascade, place.clip, receiver);
     // Only the band's receivers read a second layer.
     if place.band > 0.0 {
         let next = cascade + 1u;
-        let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
+        let at = sun_clip(next, receiver);
         if sun_holds(at) {
-            lit = mix(lit, sun_layer(next, at, relative, face_normal, to_light), place.band);
+            lit = mix(lit, sun_layer(next, at, receiver), place.band);
         }
     }
     return mix(lit, 1.0, place.fade);
@@ -529,9 +579,9 @@ struct SunPlace {
 }
 
 /// The cascade that a receiver reads, with the arguments of `sun_shadow_unmixed`.
-fn sun_place(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> SunPlace {
+fn sun_place(receiver: SunReceiver) -> SunPlace {
     let count = u32(shadows.cascades.forward.w);
-    let seen = relative + shadows.cascades.origin.xyz;
+    let seen = receiver.relative + shadows.cascades.origin.xyz;
     let along = dot(seen, shadows.cascades.forward.xyz);
     let end = shadows.cascades.ends[max(count, 1u) - 1u];
     if count == 0u || along >= end {
@@ -562,7 +612,7 @@ fn sun_place(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: 
     var clip = vec4f(0.0);
     for (var k = 0u; k < count; k++) {
         if cascade == MAX_CASCADES && k >= first {
-            let at = sun_clip(k, relative, mesh_normal, face_normal, to_light);
+            let at = sun_clip(k, receiver);
             if sun_holds(at) {
                 cascade = k;
                 clip = at;
@@ -589,11 +639,11 @@ const SOFT_RISE: f32 = 0.5;
 /// The turn from one tap of the disc to the next, a golden angle, as its cosine and sine. The taps
 /// then lie evenly over the disc at any count.
 const GOLDEN_TURN: vec2f = vec2f(-0.737368878, 0.675490294);
-/// The blocks of texels that the search next to the receiver reads.
+/// The places that the search next to the receiver reads.
 const NEAR_TAPS: u32 = 4u;
 /// The reach of the widest search, in texels of the cascade that it reads: the first one whose
 /// texels are at least this coarse for it.
-const WIDE_SEARCH_TEXELS: f32 = 6.0;
+const WIDE_SEARCH_TEXELS: f32 = 5.0;
 /// The least gap to a caster, in meters, that the mean gap counts, so a caster that touches the
 /// receiver does not outweigh every other.
 const LEAST_GAP: f32 = 0.01;
@@ -612,12 +662,12 @@ fn sun_texel_place(clip: vec4f, size: f32) -> vec2f {
 
 /// The plane of a receiver in cascade `cascade` (`receiver_plane`), or none where its triangle faces
 /// away from the light.
-fn sun_plane(cascade: u32, relative: vec3f, face_normal: vec3f, to_light: vec3f) -> ReceiverPlane {
-    if dot(face_normal, to_light) < 0.0 {
+fn sun_plane(cascade: u32, receiver: SunReceiver) -> ReceiverPlane {
+    if dot(receiver.face_normal, receiver.to_light) < 0.0 {
         return no_plane();
     }
     let m = shadows.cascades.view_proj[cascade];
-    return receiver_plane(m, relative, face_normal, to_light, shadows.cascades.kernel.x);
+    return receiver_plane(m, receiver.relative, receiver.face_normal, receiver.to_light, shadows.cascades.kernel.x);
 }
 
 /// The change in depth of cascade `cascade` over one meter along the light: the length of the
@@ -645,12 +695,46 @@ struct SunSearch {
     open: f32,
 }
 
-/// Searches a disc of `reach` meters around the receiver in cascade `cascade`, over `taps` blocks of
-/// 2 x 2 texels that lie evenly over it, for the casters that can hide a part of the light. A caster
-/// at a gap from the receiver hides light only inside the cone that the light's angular size opens
-/// from the receiver, so it counts only where the cone at its gap holds it, with `slack` meters to
-/// spare. Each block's texels take the weights of a linear blend at the block's center, so the
-/// result changes smoothly as the receiver moves over the texels.
+/// Adds to `found` the casters in the 2 x 2 texels around a place `out` meters from the receiver in
+/// the direction `turn`, in cascade `cascade`. A caster at a gap from the receiver hides light only
+/// inside the cone that the light's angular size opens from the receiver, so it counts only where
+/// the cone at its gap holds it, with `slack` meters to spare. The texels take the weights of a
+/// linear blend at the place, so the result changes smoothly as the receiver moves over the texels.
+fn sun_probe(
+    found: SunSearch,
+    cascade: u32,
+    clip: vec4f,
+    plane: ReceiverPlane,
+    turn: vec2f,
+    out: f32,
+    slack: f32,
+) -> SunSearch {
+    let size = shadows.cascades.kernel.x;
+    let texel = shadows.cascades.texels[cascade];
+    let at = sun_texel_place(clip, size);
+    let block = at + turn * (out / texel) - 0.5;
+    let first = floor(block);
+    let s = block - first;
+    let part = vec4f((1.0 - s.x) * (1.0 - s.y), s.x * (1.0 - s.y), (1.0 - s.x) * s.y, s.x * s.y);
+    let gaps = (sun_stored(first, cascade, size) - sun_references(first, clip.z, plane))
+        / sun_depth_per_meter(cascade);
+    // Each texel's distance from the receiver across the light.
+    let x = first.x + 0.5 - at.x + vec4f(0.0, 1.0, 0.0, 1.0);
+    let y = first.y + 0.5 - at.y + vec4f(0.0, 0.0, 1.0, 1.0);
+    let across = sqrt(x * x + y * y) * texel;
+    let cone = shadows.cascades.soft.x * max(gaps, vec4f(0.0)) + slack;
+    let inside = saturate((cone - across) / texel + 0.5);
+    let root = sqrt(max(gaps, vec4f(LEAST_GAP)));
+    let casters = part * inside * step(vec4f(1e-6), gaps);
+    return SunSearch(
+        found.gaps + dot(casters, root),
+        found.hidden + dot(casters, 1.0 / root),
+        found.open + dot(part, step(gaps, vec4f(0.0))),
+    );
+}
+
+/// Searches for casters at `taps` places that lie evenly over a disc of `reach` meters around the
+/// receiver, in cascade `cascade` (`sun_probe`).
 fn sun_search(
     cascade: u32,
     clip: vec4f,
@@ -659,54 +743,29 @@ fn sun_search(
     slack: f32,
     taps: u32,
 ) -> SunSearch {
-    let size = shadows.cascades.kernel.x;
-    let texel = shadows.cascades.texels[cascade];
-    let slope = shadows.cascades.soft.x;
-    let meters = 1.0 / sun_depth_per_meter(cascade);
-    let at = sun_texel_place(clip, size);
-    let share = 1.0 / f32(taps);
     var turn = vec2f(1.0, 0.0);
     var found = SunSearch(0.0, 0.0, 0.0);
     for (var k = 0u; k < taps; k++) {
-        let block = at + turn * (sqrt((f32(k) + 0.5) * share) * reach / texel) - 0.5;
+        let out = reach * sqrt((f32(k) + 0.5) / f32(taps));
+        found = sun_probe(found, cascade, clip, plane, turn, out, slack);
         turn = next_turn(turn);
-        let first = floor(block);
-        let s = block - first;
-        let part = vec4f((1.0 - s.x) * (1.0 - s.y), s.x * (1.0 - s.y), (1.0 - s.x) * s.y, s.x * s.y)
-            * share;
-        let gaps = (sun_stored(first, cascade, size) - sun_references(first, clip.z, plane)) * meters;
-        // Each texel's distance from the receiver across the light.
-        let x = first.x + 0.5 - at.x + vec4f(0.0, 1.0, 0.0, 1.0);
-        let y = first.y + 0.5 - at.y + vec4f(0.0, 0.0, 1.0, 1.0);
-        let across = sqrt(x * x + y * y) * texel;
-        let inside = saturate((slope * max(gaps, vec4f(0.0)) + slack - across) / texel + 0.5);
-        let root = sqrt(max(gaps, vec4f(LEAST_GAP)));
-        let casters = part * inside * step(vec4f(1e-6), gaps);
-        found.gaps += dot(casters, root);
-        found.hidden += dot(casters, 1.0 / root);
-        found.open += dot(part, step(gaps, vec4f(0.0)));
     }
-    return found;
+    let share = 1.0 / f32(taps);
+    return SunSearch(found.gaps * share, found.hidden * share, found.open);
 }
 
 /// The radius in meters of the soft edge at a receiver in cascade `cascade`: 0 where no caster hides
 /// any of the light, or `UMBRA` where casters hide all of it. Three searches cover the texels next
 /// to the receiver, the widest edge, and the reach halfway between them in scale, so both a low
-/// caster's narrow edge and a high one's wide edge find their caster. Each search reads the
-/// first cascade whose texels are not too fine for its reach.
-fn sun_edge(
-    cascade: u32,
-    clip: vec4f,
-    relative: vec3f,
-    mesh_normal: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
-) -> f32 {
+/// caster's narrow edge and a high one's wide edge find their caster. The widest one reads the
+/// first cascade whose texels are not too fine for its reach. It leaves a texel of that cascade to
+/// spare around the cone, so it finds each caster before the edge that the caster draws begins.
+fn sun_edge(cascade: u32, clip: vec4f, receiver: SunReceiver) -> f32 {
     let soft = shadows.cascades.soft;
     let count = u32(shadows.cascades.forward.w);
     let slack = LEAST_SOFT_TEXELS * shadows.cascades.texels[cascade];
     let widest = max(soft.z, slack);
-    let own = sun_plane(cascade, relative, face_normal, to_light);
+    let own = sun_plane(cascade, receiver);
     let near = sun_search(cascade, clip, own, slack, slack, NEAR_TAPS);
     let middle = sun_search(cascade, clip, own, sqrt(slack * widest), slack, u32(soft.y) / 3u);
     var wide = cascade;
@@ -718,15 +777,16 @@ fn sun_edge(
     var at = clip;
     var plane = own;
     if wide != cascade {
-        at = sun_clip(wide, relative, mesh_normal, face_normal, to_light);
+        at = sun_clip(wide, receiver);
         if sun_holds(at) {
-            plane = sun_plane(wide, relative, face_normal, to_light);
+            plane = sun_plane(wide, receiver);
         } else {
             wide = cascade;
             at = clip;
         }
     }
-    let far = sun_search(wide, at, plane, widest, slack, u32(soft.y) * 2u / 3u);
+    let spare = max(slack, LEAST_SOFT_TEXELS * shadows.cascades.texels[wide]);
+    let far = sun_search(wide, at, plane, widest + spare, spare, u32(soft.y) * 2u / 3u);
     let hidden = near.hidden + middle.hidden + far.hidden;
     if hidden < 1e-4 {
         return 0.0;
@@ -743,9 +803,7 @@ fn sun_edge(
 fn sun_disc(
     cascade: u32,
     clip: vec4f,
-    relative: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
+    receiver: SunReceiver,
     radius: f32,
 ) -> f32 {
     let size = shadows.cascades.kernel.x;
@@ -753,7 +811,7 @@ fn sun_disc(
     let taps = u32(soft.y);
     let texels = max(radius / shadows.cascades.texels[cascade], LEAST_SOFT_TEXELS);
     let at = sun_texel_place(clip, size);
-    let plane = sun_plane(cascade, relative, face_normal, to_light);
+    let plane = sun_plane(cascade, receiver);
     let rise = SOFT_RISE * radius / soft.x * sun_depth_per_meter(cascade);
     var turn = vec2f(1.0, 0.0);
     var sum = 0.0;
@@ -777,20 +835,20 @@ fn sun_disc(
     return sum / soft.y;
 }
 
-/// The widest radius of a soft edge that the taps fill without gaps, in texels of a cascade.
+/// The widest radius of a soft edge that the taps fill evenly, in texels of a cascade.
 fn sun_disc_reach() -> f32 {
-    return 0.5 * shadows.cascades.soft.y;
+    return 0.33 * shadows.cascades.soft.y;
 }
 
 /// The lookup of `sun_shadow_unmixed` for a light with an angular size: 1 in full light, 0 in full
 /// shadow, and a soft edge between them whose width follows the gap to the caster.
-fn sun_soft(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: vec3f) -> f32 {
-    let place = sun_place(relative, mesh_normal, face_normal, to_light);
+fn sun_soft(receiver: SunReceiver) -> f32 {
+    let place = sun_place(receiver);
     if place.cascade == MAX_CASCADES {
-        let far_hero = sun_hero(relative, mesh_normal, face_normal, to_light, 0.0);
+        let far_hero = sun_hero(receiver, 0.0);
         return select(far_hero, 1.0, far_hero < 0.0);
     }
-    let edge = sun_edge(place.cascade, place.clip, relative, mesh_normal, face_normal, to_light);
+    let edge = sun_edge(place.cascade, place.clip, receiver);
     if edge == UMBRA {
         return place.fade;
     }
@@ -800,14 +858,14 @@ fn sun_soft(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
     let hero_share = 1.0 - smoothstep(0.75 * hero_reach, hero_reach, edge);
     var hero = -1.0;
     if hero_share > 0.0 {
-        hero = sun_hero(relative, mesh_normal, face_normal, to_light, edge);
+        hero = sun_hero(receiver, edge);
         if hero >= 0.0 && hero_share >= 1.0 {
             return hero;
         }
     }
     var lit = 1.0;
     if edge > 0.0 {
-        lit = sun_soft_edge(place, relative, mesh_normal, face_normal, to_light, edge);
+        lit = sun_soft_edge(place, receiver, edge);
     }
     lit = mix(lit, 1.0, place.fade);
     return select(lit, mix(lit, hero, hero_share), hero >= 0.0);
@@ -818,10 +876,7 @@ fn sun_soft(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light: v
 /// over the widths just before the change, and over the band between two cascades.
 fn sun_soft_edge(
     place: SunPlace,
-    relative: vec3f,
-    mesh_normal: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
+    receiver: SunReceiver,
     edge: f32,
 ) -> f32 {
     let count = u32(shadows.cascades.forward.w);
@@ -834,13 +889,13 @@ fn sun_soft_edge(
     }
     var clip = place.clip;
     if cascade != place.cascade {
-        clip = sun_clip(cascade, relative, mesh_normal, face_normal, to_light);
+        clip = sun_clip(cascade, receiver);
         if !sun_holds(clip) {
             cascade = place.cascade;
             clip = place.clip;
         }
     }
-    let lit = sun_disc(cascade, clip, relative, face_normal, to_light, edge);
+    let lit = sun_disc(cascade, clip, receiver, edge);
     let widest = reach * shadows.cascades.texels[cascade];
     var share = smoothstep(0.75 * widest, widest, edge);
     if cascade == place.cascade {
@@ -850,31 +905,24 @@ fn sun_soft_edge(
     if share <= 0.0 || next >= count {
         return lit;
     }
-    let at = sun_clip(next, relative, mesh_normal, face_normal, to_light);
+    let at = sun_clip(next, receiver);
     if !sun_holds(at) {
         return lit;
     }
-    return mix(lit, sun_disc(next, at, relative, face_normal, to_light, edge), share);
+    return mix(lit, sun_disc(next, at, receiver, edge), share);
 }
 
-/// The clip position in cascade `cascade` of a receiver at `relative`, with the mesh's unit normal
-/// `mesh_normal`, its triangle's unit normal `face_normal` turned toward the camera and unit
-/// direction `to_light` toward the light, after `receiver_offset` at that cascade's texels moves
-/// it.
+/// The clip position in cascade `cascade` of a receiver, after `sun_offset` at that cascade's texels
+/// moves it.
 fn sun_clip(
     cascade: u32,
-    relative: vec3f,
-    mesh_normal: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
+    receiver: SunReceiver,
 ) -> vec4f {
     let texel = shadows.cascades.texels[cascade];
     let view_proj = shadows.cascades.view_proj[cascade];
     let taps = shadows.cascades.kernel.z;
-    let offset = receiver_offset(
-        mesh_normal,
-        face_normal,
-        to_light,
+    let offset = sun_offset(
+        receiver,
         sun_biases(cascade),
         vec2f(texel),
         texel,
@@ -882,7 +930,7 @@ fn sun_clip(
         view_proj,
         taps,
     );
-    return view_proj * vec4f(relative + offset, 1.0);
+    return view_proj * vec4f(receiver.relative + offset, 1.0);
 }
 
 /// True when a cascade's box holds the clip position `clip`, with the texels that the filter reads
@@ -901,12 +949,10 @@ fn sun_holds(clip: vec4f) -> bool {
 fn sun_layer(
     cascade: u32,
     clip: vec4f,
-    relative: vec3f,
-    face_normal: vec3f,
-    to_light: vec3f,
+    receiver: SunReceiver,
 ) -> f32 {
     let kernel = shadows.cascades.kernel;
-    let plane = sun_plane(cascade, relative, face_normal, to_light);
+    let plane = sun_plane(cascade, receiver);
     return sun_filtered(kernel, sun_texel_place(clip, kernel.x), cascade, clip.z, plane);
 }
 

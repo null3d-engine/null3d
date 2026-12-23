@@ -6,7 +6,7 @@
 // in radians, ?samples= the samples of each edge, ?cascades= the cascade count and ?distance= the
 // shadow distance. ?hero gives one box a shadow tile of its own. ?view=far looks from further away, so
 // the same shadows lie in coarser cascades, and ?move= shifts the camera to the side by that many
-// meters. ?preset leaves the quality settings to the preset.
+// meters, and ?sway= shifts the leaves. ?preset leaves the quality settings to the preset.
 import { defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -17,6 +17,7 @@ const number = (name: string, fallback: number): number => {
 };
 const FAR = params.get('view') === 'far';
 const MOVE = number('move', 0);
+const SWAY = number('sway', 0);
 
 export default defineSketch(({ scene, materials, geometry, quality }) => {
 	if (!params.has('preset'))
@@ -88,7 +89,7 @@ export default defineSketch(({ scene, materials, geometry, quality }) => {
 			mesh: leaf,
 			material: green,
 			position: [
-				4 + Math.cos(turn) * out,
+				4 + Math.cos(turn) * out + SWAY,
 				6 + Math.sin(k * 78.233) * 0.8,
 				-4 + Math.sin(turn) * out,
 			],
