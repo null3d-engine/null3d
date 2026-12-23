@@ -16,12 +16,15 @@
 //! One thread splits the runs of more than [`GRAIN`] primitives. Each smaller run becomes a task,
 //! and the job workers build the tasks' subtrees at once. A task of `m` primitives writes into its
 //! own `m - 1` node slots, which no other task touches, and empties the slots it leaves unused.
-//! The tree is the same for any number of threads. It allocates nothing once
+//! An exact build (see [`MortonInput::exact`]) first counts each task's nodes on the job workers,
+//! from the codes alone, and gives each task exactly that many slots, so the tree holds no empty
+//! slot. The tree is the same for any number of threads. It allocates nothing once
 //! [`MortonScratch::try_reserve`] and the caller's node array have room.
 
 use std::collections::TryReserveError;
 use std::ops::Range;
 
+use super::build::push_node;
 use super::{Aabb, COST_DEPTH, GRAIN, Node, Stack, child};
 use crate::clusters::grow;
 use crate::jobs::JobSystem;
@@ -38,6 +41,8 @@ struct Task {
     depth: u32,
     /// The run's first node slot.
     base: u32,
+    /// The node slots that the run's subtree takes.
+    slots: u32,
 }
 
 /// Working space for [`build_morton`].
@@ -75,6 +80,10 @@ pub struct MortonInput<'a> {
     pub codes: &'a [u32],
     /// The most primitives per leaf.
     pub max_leaf: u32,
+    /// True to count the nodes first and take exactly the tree's slots, for a tree kept for a
+    /// while; false to take a slot per primitive and skip the count, for a tree remade every
+    /// frame.
+    pub exact: bool,
 }
 
 /// Builds one subtree per run of `groups`, each over a run of `input.order`, into `nodes`, and
@@ -98,17 +107,23 @@ pub fn build_morton(
     let max_leaf = input.max_leaf;
     assert!((1..=child::MAX_LEAF_COUNT).contains(&max_leaf));
     assert!(input.codes.len() >= input.order.len() && roots.len() >= groups.len());
-    let room = node_room(input.order.len() as u32, groups.len() as u32);
-    grow(nodes, room, Node::EMPTY)?;
+    if !input.exact {
+        grow(
+            nodes,
+            node_room(input.order.len() as u32, groups.len() as u32),
+            Node::EMPTY,
+        )?;
+    }
     scratch.try_reserve(input.order.len() as u32)?;
     scratch.tasks.clear();
+    nodes.clear();
 
     // One thread splits the large runs; `next` counts the nodes it makes.
     let mut next = 0u32;
     let mut stack: Stack<(u32, u32, u32, u32)> = Stack::new();
     for (g, run) in groups.iter().enumerate() {
         assert!(!run.is_empty() && run.end as usize <= input.order.len());
-        roots[g] = next;
+        roots[g] = push_node(nodes)?;
         stack.push((next, run.start, run.end, 0));
         next += 1;
         while let Some((node, start, end, depth)) = stack.pop() {
@@ -122,7 +137,7 @@ pub fn build_morton(
                 if len <= max_leaf {
                     n.set_child(slot, child::leaf(part.start, len), &leaf_box(&input, &part));
                 } else if len > GRAIN {
-                    n.children[slot] = next;
+                    n.children[slot] = push_node(nodes)?;
                     stack.push((next, part.start, part.end, depth + 1));
                     next += 1;
                 } else {
@@ -133,6 +148,7 @@ pub fn build_morton(
                         end: part.end,
                         depth: depth + 1,
                         base: 0,
+                        slots: part.end - part.start - 1,
                     });
                 }
             }
@@ -140,13 +156,24 @@ pub fn build_morton(
         }
     }
     let upper = next;
+    if input.exact {
+        let shared = SharedMut::new(&mut scratch.tasks[..]);
+        let count = scratch.tasks.len() as u32;
+        jobs.parallel_for(count, 1, &|range, _| {
+            for i in range.start as usize..range.end as usize {
+                // SAFETY: each chunk reads and writes only the tasks of its own range.
+                let task = unsafe { &mut shared.slice(i, 1)[0] };
+                task.slots = count_task(&input, task);
+            }
+        });
+    }
     // Each task's slots follow the upper nodes, in task order.
     for task in &mut scratch.tasks {
         task.base = next;
-        next += task.end - task.start - 1;
+        next += task.slots;
         nodes[task.parent as usize].children[task.slot as usize] = task.base;
     }
-    debug_assert!(next as usize <= room);
+    grow(nodes, next as usize, Node::EMPTY)?;
 
     let shared = SharedMut::new(&mut nodes[..]);
     let tasks = &scratch.tasks;
@@ -184,9 +211,8 @@ fn fill_child_boxes(nodes: &mut [Node], i: usize) {
 /// # Safety
 /// No other thread touches the task's slots while it runs.
 unsafe fn build_task(input: &MortonInput<'_>, task: &Task, nodes: SharedMut<Node>) {
-    let len = (task.end - task.start) as usize;
     // SAFETY: the slots are the task's own (see the caller).
-    let mine = unsafe { nodes.slice(task.base as usize, len - 1) };
+    let mine = unsafe { nodes.slice(task.base as usize, task.slots as usize) };
     let mut next = 1usize;
     let mut stack: Stack<(u32, u32, u32, u32)> = Stack::new();
     stack.push((0, task.start, task.end, task.depth));
@@ -223,6 +249,25 @@ unsafe fn build_task(input: &MortonInput<'_>, task: &Task, nodes: SharedMut<Node
         }
     }
     mine[next..].fill(Node::EMPTY);
+}
+
+/// The node slots that a task's subtree takes: the splits of [`build_task`], from the codes alone.
+fn count_task(input: &MortonInput<'_>, task: &Task) -> u32 {
+    let mut count = 1;
+    let mut stack: Stack<(u32, u32, u32)> = Stack::new();
+    stack.push((task.start, task.end, task.depth));
+    while let Some((start, end, depth)) = stack.pop() {
+        for part in split_node(input.codes, start..end, depth, input.max_leaf)
+            .into_iter()
+            .flatten()
+        {
+            if part.end - part.start > input.max_leaf {
+                stack.push((part.start, part.end, depth + 1));
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 /// The box around a leaf's primitives.

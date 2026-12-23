@@ -106,13 +106,15 @@ The moved box grows by 2^-20 of its size and position and by 0.24 mm, four float
 
 ### Instance rows join the trees
 
-Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch, a destroyed batch or a new active count lists every item again.
+Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch or a destroyed batch lists every item again. An active count no higher than at the last listing refits: the listing keeps a place for each of those rows, and a row past the active count holds an empty box. A higher count lists again.
 
 ### Mesh trees build when a query reaches the mesh
 
 The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. Loaded models bring stored trees for large meshes, as D-27 says, and a sync puts each one in its place.
 
 A sync does not build the other meshes' trees. It takes each new mesh's box in one pass over its triangles, on the job workers, and the scene's trees use that box. The box matches the box of the mesh's tree to the bit. So the trees find the same items whether the mesh's tree is built or not.
+
+Each frame's record step takes the boxes of the meshes made since the last frame. A load then spreads the passes over the frames that make the meshes, and the first query after the load takes none. The island's first query took 44.8 ms of mesh boxes before. A removed or changed mesh waits for the next sync, so a sketch that never queries pays only for its new meshes.
 
 A query that reaches a mesh with no tree notes the mesh. When the walk ends, the query builds the noted trees on the job workers and walks again. The second walk visits the same items in the same order, and now every item it reaches has its tree. So the query gives the hits that it would give with every tree built.
 
@@ -132,7 +134,33 @@ Each split depends only on its input, so the second split makes the nodes that t
 
 Leaves hold up to four items, and a query tests each item's own box before it reaches the item. So it finds exactly the items that leaves of one would give. The tree then holds about a tenth of a node per item. For the island that is 6 MB less than leaves of one, and its queries are no slower.
 
-A list that must grow drops its old buffer first when its old entries do not matter. So a sync that lists one more object does not hold two copies of the tree's lists at once. Before, one more static object at 61 seconds into the island's camera route moved the whole node room and passed the cap.
+A list that must grow drops its old buffer first when its old entries do not matter. So a sync that lists one more object never holds two copies of the tree's lists at once. The island's camera route adds one more static object at 61 seconds. A list that kept its old buffer would then move the whole node room and pass the cap.
+
+### A large static tree builds on a job worker
+
+A SAH build of the island's 155,000 static objects takes 23 to 25 ms on seven job workers, and 85 ms on one thread. In the frame of the first query, that is a stalled frame. So a sync that lists more than 16,384 static items (`SAH_ON_FRAME_ITEMS`) builds a Morton tree in the frame, in 3 to 4 ms. When the page has job workers, it then queues a SAH build on one.
+
+The job builds from its own copy of the items' boxes, grouped by cell. A later sync takes the job's tree when the job is done and the listing is still the same. It swaps in the nodes, and refits them only when a box changed after the copy.
+
+A new listing makes the job's tree unused, and the sync queues a new job. A sync never waits for a job.
+
+Both trees hold the same items, so a query gives the same hits from either. The Morton tree's leaves also hold up to four items. Its build first counts each part's nodes from the Morton codes, on the job workers, and then takes exactly that many slots. The sort's working space goes before that, so the Morton tree holds little more than the SAH tree.
+
+A test checks that rays find the same hits as brute force before and after a job's tree is taken. It also checks that the taken tree is the one that a SAH build in the frame makes, node for node. The memory test counts the job's copy too. For 90,000 objects, the first sync and the job peak at 11.0 MB, against a budget of 12.6 MB.
+
+Natively, for the island's item count, the first sync took 22 ms before and takes 6.2 ms now. The first ray after it takes no build.
+
+### Small changes refit the static tree
+
+A listing costs the whole scene, about 2 ms for the island, and a rebuild of the static tree after it. The island's camera route destroys an object about once a second, moves static objects to other cells, and changes its batches' active counts. Each of these listed the scene again before. Now each refits the static tree, which keeps its shape.
+
+- A source that goes keeps its item with an empty box until the next listing. No query meets it, and a new source that takes its slot joins the moving tree, so no source is found twice.
+- A static object that moves to another cell leaves its static item with an empty box and joins the moving tree. That tree holds up to 512 items that came after the listing, new sources included, and more of them list the scene again.
+- A static batch's active count, when it falls or rises no higher than at the listing, gives the rows past it empty boxes.
+
+A test checks each of these. The static tree keeps its item count through eight frames of changes, and every ray finds the hits that brute force finds. Natively, a sync after a new active count took 21 ms before and takes 1.1 to 1.8 ms now.
+
+How the data was produced: the scene query tests, and a scratch timing test of 155,000 static items on seven job workers. Both ran with `cargo test --release` on the M3 Max.
 
 ### The views of a direct-draw frame share one visible list
 

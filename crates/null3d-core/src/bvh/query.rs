@@ -441,6 +441,11 @@ impl SceneQueries {
         self.bounds.get(id.checked_sub(1)? as usize).copied()
     }
 
+    /// The scene's two top-level trees.
+    pub fn scene_trees(&self) -> &SceneBvh {
+        &self.bvh
+    }
+
     /// The bytes that the mesh trees built so far hold.
     pub fn tree_bytes(&self) -> usize {
         self.built
@@ -515,7 +520,7 @@ impl SceneQueries {
         view: &QueryScene<'_, M>,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
-        self.note_meshes(view.meshes, jobs)?;
+        self.note_meshes(view.meshes, jobs, true)?;
         let bounds = &self.bounds;
         let mesh_box = |mesh: u32| {
             mesh.checked_sub(1)
@@ -526,17 +531,34 @@ impl SceneQueries {
         self.bvh.sync(view.scene, view.batches, jobs, &mesh_box)
     }
 
-    /// Gives each new mesh, and each removed mesh's id that a new mesh took, its box: the box of
-    /// the tree that the asset tool stored for it, or one pass over its triangles on the job
-    /// workers.
-    fn note_meshes<M: QueryMeshes>(
+    /// Takes the box of each mesh created since the last call or sync, on the job workers. The
+    /// engine calls it each frame, so a load spreads the passes over the frames that make the
+    /// meshes, and the first query after it takes none. A removed or changed mesh waits for the
+    /// next sync, so meshes whose vertices change every frame cost a frame without queries
+    /// nothing.
+    ///
+    /// # Errors
+    /// [`CoreError::OutOfMemory`] when a list cannot grow; the next sync tries again.
+    pub fn note_new_meshes<M: QueryMeshes>(
         &mut self,
         meshes: &M,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
+        self.note_meshes(meshes, jobs, false)
+    }
+
+    /// Gives each new mesh its box: the box of the tree that the asset tool stored for it, or one
+    /// pass over its triangles on the job workers. With `reuse`, so does each removed mesh's id
+    /// that a new mesh took.
+    fn note_meshes<M: QueryMeshes>(
+        &mut self,
+        meshes: &M,
+        jobs: &JobSystem,
+        reuse: bool,
+    ) -> Result<(), CoreError> {
         let first = self.trees.len() as u32;
         let count = meshes.count().max(first);
-        let reused = self.forgotten.iter().any(|&id| meshes.mesh(id).is_some());
+        let reused = reuse && self.forgotten.iter().any(|&id| meshes.mesh(id).is_some());
         if !reused && count == first {
             return Ok(());
         }
@@ -549,7 +571,7 @@ impl SceneQueries {
         self.wanted
             .try_reserve_exact(words.saturating_sub(self.wanted.len()))
             .map_err(oom)?;
-        let listed = self.forgotten.len() + more;
+        let listed = if reused { self.forgotten.len() } else { 0 } + more;
         self.listed
             .try_reserve(listed.saturating_sub(self.listed.len()))
             .map_err(oom)?;
@@ -560,13 +582,15 @@ impl SceneQueries {
         // The ids to take boxes for: those of removed meshes that new meshes took, then the new
         // ones.
         self.listed.clear();
-        self.listed.extend(
-            self.forgotten
-                .iter()
-                .copied()
-                .filter(|&id| meshes.mesh(id).is_some()),
-        );
-        self.forgotten.retain(|&id| meshes.mesh(id).is_none());
+        if reused {
+            self.listed.extend(
+                self.forgotten
+                    .iter()
+                    .copied()
+                    .filter(|&id| meshes.mesh(id).is_some()),
+            );
+            self.forgotten.retain(|&id| meshes.mesh(id).is_none());
+        }
         self.listed.extend(first + 1..=count);
         // Stored trees take their places, with their own boxes.
         for (id, tree) in self.stored.drain(..) {

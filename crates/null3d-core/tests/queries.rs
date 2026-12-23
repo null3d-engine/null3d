@@ -14,7 +14,7 @@ use null3d_core::bvh::query::{
     QueryHit, QueryMeshes, QueryScene, SceneQueries, box_touches_triangle, sphere_touches_triangle,
     triangle_in_cell,
 };
-use null3d_core::bvh::scene::Source;
+use null3d_core::bvh::scene::{SAH_ON_FRAME_ITEMS, Source};
 use null3d_core::bvh::top::{WorldRay, in_cell};
 use null3d_core::bvh::{Aabb, NODE_BYTES, Ray};
 use null3d_core::cells::{CELL_SIZE, CellCoords};
@@ -411,6 +411,265 @@ fn queries_give_brute_force_answers_as_the_scene_changes() {
 
 /// A query after a late transform update in the same frame sees the late moves of static
 /// objects, and a query in the next frame's update sees the batches' update.
+#[test]
+fn static_changes_refit_the_static_tree_without_listing_it() {
+    // Objects that go, a static object that changes cell and a static batch whose active rows
+    // fall and rise again keep the static tree's listing: every hit stays that of brute force,
+    // and no source is found twice when a new object takes the slot of one that went.
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let mut rng = Rng::new(53);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(256);
+    let mut batches = BatchTable::with_capacity(2);
+    let lamps = batches.create(120, false, false, 3, 1, 1.0).unwrap();
+    let batch = batches.get_mut(lamps).unwrap();
+    for r in 0..120 {
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+        batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
+    }
+    let mut live = Vec::new();
+    let mut commands = Vec::new();
+    for _ in 0..80 {
+        let h = scene.reserve().unwrap();
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+        scene.set_position(h, p).unwrap();
+        scene.set_scale(h, [3.0; 3]).unwrap();
+        commands.push(Command::create(
+            h,
+            Handle::NONE,
+            1 + rng.below(3),
+            flags::VISIBLE,
+        ));
+        live.push(h);
+    }
+    scene.apply_commands(&commands, 1).unwrap();
+    let mut queries = SceneQueries::new();
+    let mut listed = 0;
+    for frame in 1..=8u32 {
+        if frame > 1 {
+            scene.begin_frame(frame);
+            let mut commands = Vec::new();
+            match frame {
+                2 | 5 => {
+                    for _ in 0..3 {
+                        let k = rng.below(live.len() as u32) as usize;
+                        commands.push(Command::destroy(live.swap_remove(k)));
+                    }
+                }
+                3 | 6 => {
+                    // New objects, which take the slots that the ones that went left.
+                    for _ in 0..3 {
+                        let h = scene.reserve().unwrap();
+                        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-100.0, 100.0));
+                        scene.set_position(h, p).unwrap();
+                        scene.set_scale(h, [3.0; 3]).unwrap();
+                        commands.push(Command::create(h, Handle::NONE, 3, flags::VISIBLE));
+                        live.push(h);
+                    }
+                }
+                4 => {
+                    // A static object moves a few cells away.
+                    let h = live[0];
+                    scene.set_position(h, [3.5 * CELL_SIZE, 0.0, 0.0]).unwrap();
+                }
+                _ => {}
+            }
+            scene.apply_commands(&commands, frame).unwrap();
+            let active = [120, 120, 30, 120, 0, 90, 120, 60][frame as usize - 1];
+            batches
+                .get_mut(lamps)
+                .unwrap()
+                .set_active_count(active)
+                .unwrap();
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs).unwrap();
+        let held = queries.scene_trees().statics().len();
+        if frame == 1 {
+            listed = held;
+        }
+        assert_eq!(held, listed, "frame {frame} keeps the listing");
+        let items = brute_items(&scene, &batches, &meshes, u32::MAX);
+        for r in 0..30 {
+            let target = &items[rng.below(items.len() as u32) as usize];
+            let goal = world_point(target.coords, &target.matrix);
+            let origin: [f64; 3] =
+                std::array::from_fn(|k| goal[k] + f64::from(rng.range(-60.0, 60.0)));
+            let direction: [f32; 3] = std::array::from_fn(|k| (goal[k] - origin[k]) as f32);
+            let len = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let ray = WorldRay::new(origin, direction.map(|v| v / len));
+            let all: Vec<(u32, String, u32)> = queries
+                .raycast_all(&view, jobs, &ray, u32::MAX)
+                .unwrap()
+                .iter()
+                .map(|h| (h.distance.to_bits(), format!("{:?}", h.source), h.triangle))
+                .collect();
+            let mut all = all;
+            all.sort();
+            assert_eq!(
+                all,
+                brute_hits(&items, &meshes, &ray),
+                "frame {frame}, ray {r}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_large_static_tree_answers_the_same_while_a_job_worker_builds_it() {
+    // A rebuild of a large static tree walks a Morton tree until a job worker's SAH build is
+    // taken. Rays find the same nearest hits as brute force all the while, a rebuild that comes
+    // while a build runs makes that build's tree unused, and the tree that a sync takes is the
+    // one that a SAH build in the frame makes.
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let serial = null3d_core::jobs::JobSystem::new(0);
+    let mut rng = Rng::new(47);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(512);
+    let mut batches = BatchTable::with_capacity(4);
+    let rows = SAH_ON_FRAME_ITEMS + 4_000;
+    // Cubes, whose few triangles keep the brute-force answers quick.
+    let static_rows = batches.create(rows, false, false, 3, 1, 1.0).unwrap();
+    let batch = batches.get_mut(static_rows).unwrap();
+    for r in 0..rows as usize {
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        batch.positions_mut()[r * 3..r * 3 + 3].copy_from_slice(&p);
+    }
+    let mut live = Vec::new();
+    let mut commands = Vec::new();
+    for _ in 0..200 {
+        let h = scene.reserve().unwrap();
+        let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+        scene.set_position(h, p).unwrap();
+        scene.set_scale(h, [4.0; 3]).unwrap();
+        commands.push(Command::create(
+            h,
+            Handle::NONE,
+            1 + rng.below(3),
+            flags::VISIBLE,
+        ));
+        live.push(h);
+    }
+    scene.apply_commands(&commands, 1).unwrap();
+    let mut queries = SceneQueries::new();
+    let mut in_frame = SceneQueries::new();
+    let check = |queries: &mut SceneQueries,
+                 scene: &SceneStorage,
+                 batches: &BatchTable,
+                 rng: &mut Rng,
+                 what: &str| {
+        let view = QueryScene {
+            scene,
+            batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        let items = brute_items(scene, batches, &meshes, u32::MAX);
+        for r in 0..12 {
+            let target = &items[rng.below(items.len() as u32) as usize];
+            let goal = world_point(target.coords, &target.matrix);
+            let origin: [f64; 3] =
+                std::array::from_fn(|k| goal[k] + f64::from(rng.range(-300.0, 300.0)));
+            let direction: [f32; 3] = std::array::from_fn(|k| (goal[k] - origin[k]) as f32);
+            let len = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let ray = WorldRay::new(origin, direction.map(|v| v / len));
+            let want = brute_closest(&items, &meshes, &ray);
+            let got = queries.raycast(&view, jobs, &ray, u32::MAX).unwrap();
+            assert_eq!(
+                got.map(|h| h.distance.to_bits()),
+                want.map(f32::to_bits),
+                "{what}, ray {r}"
+            );
+        }
+    };
+    // Syncs until the job worker's tree is taken, waiting on the native thread between syncs.
+    #[allow(clippy::disallowed_methods)]
+    let settle = |queries: &mut SceneQueries, scene: &SceneStorage, batches: &BatchTable| {
+        let view = QueryScene {
+            scene,
+            batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        let start = std::time::Instant::now();
+        while queries.scene_trees().refining() {
+            assert!(
+                start.elapsed().as_secs() < 30,
+                "the job worker's build never came"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            queries.sync(&view, jobs).unwrap();
+        }
+    };
+    for frame in 1..=3u32 {
+        if frame > 1 {
+            // An object goes, and a new batch comes, so the next sync lists the scene and
+            // rebuilds the static tree.
+            scene.begin_frame(frame);
+            let k = rng.below(live.len() as u32) as usize;
+            scene
+                .apply_commands(&[Command::destroy(live.swap_remove(k))], frame)
+                .unwrap();
+            let added = batches.create(1, false, false, 2, 1, 1.0).unwrap();
+            let p: [f32; 3] = std::array::from_fn(|_| rng.range(-600.0, 600.0));
+            batches
+                .get_mut(added)
+                .unwrap()
+                .positions_mut()
+                .copy_from_slice(&p);
+        }
+        scene.update_transforms(jobs);
+        batches.update(jobs, frame, scene.cell_table_mut());
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &meshes,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs).unwrap();
+        assert!(
+            queries.scene_trees().refining(),
+            "frame {frame} builds a Morton tree first"
+        );
+        check(
+            &mut queries,
+            &scene,
+            &batches,
+            &mut rng,
+            &format!("frame {frame}, Morton tree"),
+        );
+        // The second frame rebuilds again before its job's tree is taken.
+        if frame == 2 {
+            continue;
+        }
+        settle(&mut queries, &scene, &batches);
+        check(
+            &mut queries,
+            &scene,
+            &batches,
+            &mut rng,
+            &format!("frame {frame}, SAH tree"),
+        );
+        in_frame.sync(&view, &serial).unwrap();
+        assert!(!in_frame.scene_trees().refining());
+        let (taken, built) = (
+            queries.scene_trees().statics(),
+            in_frame.scene_trees().statics(),
+        );
+        assert_eq!(taken.nodes(), built.nodes(), "frame {frame}");
+        assert_eq!(taken.roots(), built.roots(), "frame {frame}");
+    }
+}
+
 #[test]
 fn queries_follow_late_updates_and_batch_updates() {
     let workers = Workers::start(2);

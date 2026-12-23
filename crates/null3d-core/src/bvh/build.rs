@@ -528,7 +528,7 @@ fn build_subtree(
     next as u32
 }
 
-fn push_node(nodes: &mut Vec<Node>) -> Result<u32, TryReserveError> {
+pub(super) fn push_node(nodes: &mut Vec<Node>) -> Result<u32, TryReserveError> {
     if nodes.len() == nodes.capacity() {
         nodes.try_reserve(1)?;
     }

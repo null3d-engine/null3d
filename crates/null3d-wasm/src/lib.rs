@@ -1390,6 +1390,9 @@ pub fn record_frame(
         return fail(codes::NOT_READY, [0, 0]);
     };
     with_engine(|e| {
+        // The new meshes' boxes, so the first query after a load takes none. A failure leaves them
+        // to the next sync, which reports it.
+        let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();

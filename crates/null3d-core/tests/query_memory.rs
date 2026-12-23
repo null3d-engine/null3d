@@ -206,11 +206,27 @@ fn a_large_scene_syncs_within_its_budget_and_one_more_object_holds_no_second_tre
         };
         queries.sync(&view, jobs).unwrap();
     }
+    // A job worker builds the static tree's final form from a copy of its items, which the
+    // syncs after the first take; the copy counts against the same budget.
+    let mut syncs = 0;
+    while queries.scene_trees().refining() {
+        assert!(syncs < 10_000_000, "the job worker's tree never came");
+        std::thread::yield_now();
+        let view = QueryScene {
+            scene: &scene,
+            batches: &batches,
+            meshes: &grids,
+            rows: Default::default(),
+        };
+        queries.sync(&view, jobs).unwrap();
+        syncs += 1;
+    }
     let first = PEAK.load(Ordering::SeqCst) - before;
     let kept = IN_USE.load(Ordering::SeqCst) - before;
     assert!(
         first <= budget,
-        "the first sync took {first} bytes at its peak, past the budget of {budget}"
+        "the first sync and the static tree's job took {first} bytes at their peak, past the \
+         budget of {budget}"
     );
     assert_eq!(queries.tree_bytes(), 0, "no query has reached a mesh yet");
     // One object goes and two come, so the next sync lists every object again and builds the
