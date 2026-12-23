@@ -99,6 +99,20 @@ export function cargoEnv(
 	return vars;
 }
 
+/**
+ * Where cargo builds: this checkout's own `target` unless `override` names another folder. Two
+ * checkouts never share one Rust build folder. Cargo finds the engine's crates at the same
+ * workspace paths in both and judges them fresh by file times, so a shared folder lets one
+ * checkout's build link the other's crates, and the content-keyed caches would then store that
+ * output under this checkout's key. sccache, when installed, still compiles the dependency crates
+ * once for every checkout (see cargoEnv). The value `local` names this checkout's folder too.
+ * Every build that reads cargo's output takes its folder from here and names it to the cargo
+ * runners, so the folder it reads is the folder cargo wrote.
+ */
+export function cargoTargetBase(checkout: string, override?: string): string {
+	return override && override !== 'local' ? override : join(checkout, 'target');
+}
+
 /** True when the environment asks every cache to be ignored, so each build runs again. */
 export function cacheOff(): boolean {
 	return NO_CACHE.some((name) => process.env[name] === '1');
