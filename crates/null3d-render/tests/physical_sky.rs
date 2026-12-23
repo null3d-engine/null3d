@@ -2,7 +2,8 @@
 //! they hold changes; the background draws once every table holds the frame's sky; a scene
 //! without it records nothing of it; the aerial perspective's values reach the frame's block; and
 //! with the quality setting off, the analytic sky stands in. Settled volumetric clouds march
-//! again when the camera's height gives the tables a new height. Checked through the mock backend,
+//! again when the camera's height gives the tables a new height. The tables and the cloud noise go
+//! once their tiers stop drawing, and come back with them. Checked through the mock backend,
 //! which rejects what a real GPU would, and by decoding the lists the builders record.
 
 mod common;
@@ -459,4 +460,104 @@ fn a_camera_that_rises_under_settled_clouds_marches_them_again_on_webgl2() {
             ..CpuCulledConfig::default()
         }),
     ));
+}
+
+/// The ids of the textures that a frame's list makes: the physical sky's four tables, then the
+/// cloud tier's noise field.
+fn sky_textures(commands: &[(Op, Vec<u32>)]) -> (Vec<u32>, Vec<u32>) {
+    let made = |keep: &dyn Fn(&[u32]) -> bool| {
+        commands
+            .iter()
+            .filter(|(op, o)| *op == Op::CreateTexture && keep(o))
+            .map(|(_, o)| o[0])
+            .collect::<Vec<_>>()
+    };
+    let tables = made(&|o| {
+        o[4] == format::RGBA16_FLOAT
+            && o[3] == 1
+            && [(256, 64), (32, 32), (256, 128), (512, 256)].contains(&(o[1], o[2]))
+    });
+    let noise = made(&|o| (o[1], o[2], o[3]) == (64, 64, 64));
+    (tables, noise)
+}
+
+/// The ids of the textures that a frame's list destroys.
+fn destroyed(commands: &[(Op, Vec<u32>)]) -> Vec<u32> {
+    commands
+        .iter()
+        .filter(|(op, _)| *op == Op::DestroyTexture)
+        .map(|(_, o)| o[0])
+        .collect()
+}
+
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    let atmosphere = Atmosphere {
+        cloud_coverage: 0.4,
+        ..Atmosphere::default()
+    };
+    let on = |world: &mut World<B>| {
+        let settings = world.renderer.settings_mut();
+        settings.set_physical_sky(true);
+        settings.set_cloud_steps(16);
+        settings.set_background_source(physical(atmosphere));
+    };
+    on(&mut world);
+    let mut commands = world.step(&mut mock, true);
+    commands.extend(world.step(&mut mock, false));
+    let (tables, noise) = sky_textures(&commands);
+    assert_eq!(
+        (tables.len(), noise.len()),
+        (4, 1),
+        "the tiers make their tables and their noise"
+    );
+
+    // A lighter preset draws the analytic sky and the flat layer: both tiers' textures go.
+    let settings = world.renderer.settings_mut();
+    settings.set_physical_sky(false);
+    settings.set_cloud_steps(0);
+    settings.set_background_source(physical(atmosphere));
+    let gone = destroyed(&world.step(&mut mock, false));
+    for id in tables.iter().chain(&noise) {
+        assert!(gone.contains(id), "texture {id} goes: {gone:?}");
+    }
+    assert!(destroyed(&world.step(&mut mock, false)).is_empty());
+
+    // The heavier preset again makes both, draws every table and marches the clouds, with the
+    // mock backend accepting every group that reads them.
+    on(&mut world);
+    let mut commands = Vec::new();
+    for _ in 0..4 {
+        commands.extend(world.step(&mut mock, false));
+    }
+    let (again, noise_again) = sky_textures(&commands);
+    assert_eq!((again.len(), noise_again.len()), (4, 1));
+    let table_pipeline = commands
+        .windows(2)
+        .find_map(|w| {
+            (w[0].0 == Op::BeginRenderPass && w[0].1[0] == again[0] && w[1].0 == Op::SetPipeline)
+                .then_some(w[1].1[0])
+        })
+        .expect("the transmittance table draws again");
+    assert_eq!(steps(&commands, table_pipeline)[..3], [0, 1, 2]);
+}
+
+#[test]
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_on_webgpu() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw(World::build(GpuDrivenRenderer::new(
+        RendererConfig {
+            canvas: HDR,
+            ..RendererConfig::default()
+        },
+    )));
+}
+
+#[test]
+fn the_sky_tiers_hold_no_texture_while_they_do_not_draw_on_webgl2() {
+    the_sky_tiers_hold_no_texture_while_they_do_not_draw(World::build(CpuCulledRenderer::new(
+        CpuCulledConfig {
+            canvas: HDR,
+            ..CpuCulledConfig::default()
+        },
+    )));
 }

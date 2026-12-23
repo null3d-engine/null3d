@@ -15,8 +15,9 @@
 //! The first two hold the air alone, so they draw again only when the air changes. The sky view
 //! draws again when the air, the sun, the moon or the camera's height changes, and the panorama
 //! when a sky map starts a refresh. While the scene draws no physical sky, the pass records
-//! nothing and makes no GPU object. A table draws only once its pipeline is built: until then
-//! the pass draws it again each frame, and the background waits.
+//! nothing and holds no GPU object: one that it made goes in the first frame without the sky. A
+//! table draws only once its pipeline is built: until then the pass draws it again each frame,
+//! and the background waits.
 //!
 //! The background ([`crate::background`]) reads the sky view in each pixel's direction with the
 //! pass's bind group. The aerial perspective, the air between the camera and each surface, needs
@@ -515,13 +516,20 @@ impl PhysicalSkyPass {
         built: impl Fn(u32) -> bool,
     ) -> Result<(), RecordError> {
         self.ready = false;
-        let (Some(atmosphere), Some(pipeline)) = (atmosphere, self.pipeline) else {
+        let Some(atmosphere) = atmosphere else {
+            return self.release(list);
+        };
+        let Some(pipeline) = self.pipeline else {
             return Ok(());
         };
         if !self.created {
             self.create(list)?;
         }
-        if cloud_steps > 0 && !self.cloud_group_made {
+        // The cloud tier's group reads the noise field, which goes while the tier draws the flat
+        // layer, so the tier's next frame makes the group again with the next field.
+        if cloud_steps == 0 {
+            self.cloud_group_made = false;
+        } else if !self.cloud_group_made {
             self.create_cloud_group(list)?;
         }
         let height = atmosphere.height_of(camera[1]);
@@ -726,6 +734,21 @@ impl PhysicalSkyPass {
         ]);
         list.push(Op::CreateBindGroup, &words)?;
         self.cloud_group_made = true;
+        Ok(())
+    }
+
+    /// Records the release of the buffer and the textures once the scene draws no physical sky, so
+    /// a page that drew it, or only built its pipelines ahead, holds no table that it does not draw.
+    /// The next frame with a physical sky makes them again and draws every table.
+    fn release(&mut self, list: &mut DrawList) -> Result<(), RecordError> {
+        if !self.created {
+            return Ok(());
+        }
+        list.push(Op::DestroyBuffer, &[self.ids.buffer])?;
+        for step in Step::ALL {
+            list.push(Op::DestroyTexture, &[self.ids.textures + step as u32])?;
+        }
+        self.reset_gpu();
         Ok(())
     }
 
