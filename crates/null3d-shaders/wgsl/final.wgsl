@@ -64,6 +64,12 @@
 // before they meet. FXAA, the vignette and the tone mapping then see the adapted color. The flag
 // is clear on the 8-bit path, and the texel's read is skipped while it is clear.
 //
+// With local exposure, the pass then multiplies each pixel's HDR color by a gain of its own, from
+// how bright the picture is around it (null3d::local_exposure). The gain comes after FXAA, which
+// compares the light that the scene drew, and before bloom's glow, so the glow stays the light of
+// the uncorrected picture. The vignette and the tone mapping follow. The flag is clear on the
+// 8-bit path, and the pass reads nothing for it while it is clear.
+//
 // Last, the pass grades each pixel's display color with a color grading table while its flag is
 // set, as three.js's LUTPass does after its OutputPass, then dithers it. The table is a 3D texture
 // that maps a display color to its graded color, read with a linear filter. The dither comes after
@@ -73,6 +79,9 @@
 // multiply it back after.
 #import null3d::fullscreen::{triangle}
 #import null3d::color::{limit_hdr, linear_to_srgb}
+#import null3d::local_exposure::{
+    EDGE_SHARE, LAST_SLICE, LOWEST, SOFT_TEXELS, TILES, TRUSTED_WEIGHT, cells_of, soft_corner, stops_of, tile_corner
+}
 #import null3d::tonemap
 
 /// The settings flag that says the scene color holds display color.
@@ -102,6 +111,8 @@ const DITHER: u32 = 64u;
 /// The settings flag that sharpens the display color at the whole canvas's render scale. The second
 /// step sets it while the sketch asks for sharpening.
 const SHARPEN: u32 = 128u;
+/// The settings flag that brings each pixel's surroundings toward middle gray by local exposure.
+const LOCAL_EXPOSURE: u32 = 4096u;
 /// GSR 1's constants: the edge vote's threshold, the tap's weight, the sharpness, and the most the
 /// sharpening may move a pixel from its bilinear color.
 const GSR_EDGE: f32 = 8.0 / 255.0;
@@ -123,7 +134,8 @@ const GRADE_OFFSET: f32 = 0.5 / GRADE_SIZE;
 /// roundness, then the scale and the offset that place a display color in the table, with the
 /// table's intensity in the scale's last value, then the outline's display colors: the visible one
 /// with the line's width in pixels of the canvas, then the hidden one with 1 where the line draws
-/// around hidden parts, then the sharpening's strength and three spare values.
+/// around hidden parts, then the sharpening's strength, then the shares of their distance from
+/// middle gray that local exposure takes from dark and from bright surroundings, and a spare value.
 struct Settings {
     output: null3d::tonemap::Output,
     vignette: vec4f,
@@ -141,6 +153,7 @@ struct Settings {
 @group(0) @binding(11) var outline_mask: texture_2d<f32>;
 @group(0) @binding(12) var exposure_texel: texture_2d<f32>;
 @group(0) @binding(13) var grade_table: texture_3d<f32>;
+@group(0) @binding(14) var local_atlas: texture_2d<f32>;
 
 /// The factor of the automatic exposure for this frame, or 1 while the flag is clear. The fragment
 /// shader reads it once, at its start.
@@ -498,6 +511,42 @@ fn scene_texel(pixel: vec2i) -> vec4f {
     return vec4f(limit_hdr(texel.rgb * eye_factor), texel.a);
 }
 
+/// The brightness sum and the weight of slice `slice` of local exposure's grid at `uv`, filtered
+/// between its cells. The place stays within the tile's texel centers, so no other slice leaks in.
+fn local_slice(uv: vec2f, slice: f32, cells: vec2f, size: vec2f) -> vec2f {
+    let inside = clamp(uv * cells, vec2f(0.5), cells - 0.5);
+    let at = (tile_corner(slice, cells) + inside) / size;
+    return textureSampleLevel(local_atlas, lut_sampler, at, 0.0).rg;
+}
+
+/// Scene color `texel` at `uv` on the drawn corner, after local exposure: its surroundings move
+/// toward middle gray by the settings' shares, and the pixel keeps its own difference from them,
+/// which holds its detail. The color stays as it is while the flag is clear.
+fn locally_exposed(texel: vec4f, uv: vec2f) -> vec4f {
+    if (settings.output.flags & LOCAL_EXPOSURE) == 0u || texel.a <= 0.0 {
+        return texel;
+    }
+    let size = vec2f(textureDimensions(local_atlas));
+    let cells = cells_of(size);
+    // The two slices around the pixel's own brightness hold the places nearby that are as bright.
+    let level = min(stops_of(texel.rgb / min(texel.a, 1.0)) - LOWEST, LAST_SLICE - 0.001);
+    let slice = floor(level);
+    let near = mix(
+        local_slice(uv, slice, cells, size),
+        local_slice(uv, slice + 1.0, cells, size),
+        level - slice,
+    );
+    let soft_size = cells * SOFT_TEXELS;
+    let inside = clamp(uv * soft_size, vec2f(0.5), soft_size - 0.5);
+    let blur = textureSampleLevel(local_atlas, lut_sampler, (soft_corner(cells) + inside) / size, 0.0).rg;
+    let soft = blur.x / max(blur.y, 0.0001);
+    let trust = smoothstep(0.0, TRUSTED_WEIGHT, near.y);
+    let edge = mix(soft, near.x / max(near.y, 0.0001), trust);
+    let around = mix(soft, edge, EDGE_SHARE);
+    let share = select(settings.sharpen.y, settings.sharpen.z, around > 0.0);
+    return vec4f(limit_hdr(texel.rgb * exp2(-around * share)), texel.a);
+}
+
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
     return triangle(vertex);
@@ -802,7 +851,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         let corner_last = vec2i(origin + render - 1.0);
         color = display(
             shaded(
-                with_glow(pixel_color(position.xy, corner_first, corner_last), light),
+                with_glow(
+                    locally_exposed(pixel_color(position.xy, corner_first, corner_last), uv),
+                    light,
+                ),
                 shade,
             ),
             uv,
@@ -810,7 +862,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         );
 #else
         color = display(
-            shaded(with_glow(pixel_color(position.xy), light), shade),
+            shaded(with_glow(locally_exposed(pixel_color(position.xy), uv), light), shade),
             uv,
             render,
         );

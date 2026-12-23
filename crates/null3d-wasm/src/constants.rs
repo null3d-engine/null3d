@@ -293,8 +293,12 @@ pub mod post_value {
     pub const SSR_MAX_ROUGHNESS: u32 = 62;
     /// The sharpening's strength, from 0 to 1.
     pub const SHARPEN: u32 = 63;
+    /// The shares of their distance from middle gray that local exposure lets dark and bright
+    /// places keep, in this order.
+    pub const LOCAL_EXPOSURE_SHADOWS: u32 = 64;
+    pub const LOCAL_EXPOSURE_HIGHLIGHTS: u32 = 65;
     /// The values in the block.
-    pub const COUNT: u32 = 64;
+    pub const COUNT: u32 = 66;
 }
 
 /// The block of numbers that `callValues` gives: 64-bit floats that TypeScript writes before a
@@ -1533,6 +1537,11 @@ pub fn typescript() -> String {
                 ("SSR_THICKNESS", post_value::SSR_THICKNESS),
                 ("SSR_MAX_ROUGHNESS", post_value::SSR_MAX_ROUGHNESS),
                 ("SHARPEN", post_value::SHARPEN),
+                ("LOCAL_EXPOSURE_SHADOWS", post_value::LOCAL_EXPOSURE_SHADOWS),
+                (
+                    "LOCAL_EXPOSURE_HIGHLIGHTS",
+                    post_value::LOCAL_EXPOSURE_HIGHLIGHTS,
+                ),
                 ("COUNT", post_value::COUNT),
             ],
         ),

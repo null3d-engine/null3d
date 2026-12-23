@@ -5,8 +5,9 @@
 // vignette, which the final pass applies before the tone mapping, the color grading table, which
 // it applies after, the grading controls, whose values a job worker bakes into a table, the
 // sharpening, which sharpens display color at the whole canvas's render scale, depth of field,
-// which blurs by distance before bloom, and automatic exposure,
-// which adapts the final pass's exposure to the scene's brightness. The core takes one
+// which blurs by distance before bloom, automatic exposure,
+// which adapts the final pass's exposure to the scene's brightness, and local exposure, which brings
+// the dark and the bright places of one picture closer together. The core takes one
 // exposure: the sketch's exposure times the camera
 // exposure of its EV100. The sketch's custom effects and custom tone curve come through here too
 // (see `effects.ts`).
@@ -84,6 +85,7 @@ const SETTINGS = [
 	'dof',
 	'ssr',
 	'autoExposure',
+	'localExposure',
 	'sharpen',
 	'taa',
 ] as const;
@@ -131,6 +133,8 @@ const EXPOSURE_NUMBERS = [
 	'compensation',
 ] as const;
 const EXPOSURE_SETTINGS = [...EXPOSURE_NUMBERS, 'metering', 'percentiles'] as const;
+/** Local exposure's settings, in the order of their places in the core's block. */
+const LOCAL_EXPOSURE_SETTINGS = ['shadows', 'highlights'] as const;
 /** Each metering's code in the core. */
 const METERINGS = { mean: 0, percentile: 1 } as const;
 /** The most stops that automatic exposure's range and compensation take either way. */
@@ -427,6 +431,28 @@ export interface AutoExposureSettings {
 }
 
 /**
+ * Local exposure's settings: how much of its distance from middle gray each kind of place keeps.
+ * The engine measures how bright the picture is around each pixel, moves that brightness toward
+ * middle gray, and leaves the pixel's own difference from it as it was. A setting that a call
+ * leaves out keeps its value.
+ *
+ * @category api/post
+ */
+export interface LocalExposureSettings {
+	/**
+	 * For dark places, from 0 to 1, and 0.7 by default: 1 leaves them as they are, and lower values
+	 * lift them more. A place four stops under middle gray shows 1.2 stops lighter at 0.7. A scene
+	 * that must stay dark, such as a night, takes 1.
+	 */
+	shadows?: number;
+	/**
+	 * For bright places, from 0 to 1, and 0.85 by default: 1 leaves them as they are, and lower
+	 * values darken them more, which shows detail that the tone mapping would turn white.
+	 */
+	highlights?: number;
+}
+
+/**
  * Settings for `post.set`. A setting that the call leaves out keeps its value.
  *
  * @category api/post
@@ -521,6 +547,14 @@ export interface PostSettings {
 	 * needs HDR color, as bloom does.
 	 */
 	autoExposure?: AutoExposureSettings | false;
+	/**
+	 * Local exposure: dark places in the picture grow lighter and bright places darker, so a dark
+	 * room and the street behind its door both show detail. Each place keeps its own contrast.
+	 * Settings turn it on, `{}` with the values it had, and `false` turns it off. It is off by
+	 * default. It comes after automatic exposure and before bloom's glow and the tone mapping. It
+	 * needs HDR color, as bloom does.
+	 */
+	localExposure?: LocalExposureSettings | false;
 	/**
 	 * Sharpens edges and fine detail: a share from 0 for none to 1 for the most, or `false` to turn
 	 * it off. It is off by default, and 0.5 is a good start. The engine sharpens the display color
@@ -620,6 +654,8 @@ export class Post implements ViewHolder {
 	private warnedNoSsr = false;
 	private autoExposure = false;
 	private warnedNoExposure = false;
+	private localExposure = false;
+	private warnedNoLocalExposure = false;
 	/** True while the sketch sharpens the picture. */
 	private sharpen = false;
 	private taa = false;
@@ -783,6 +819,7 @@ export class Post implements ViewHolder {
 			dof,
 			ssr,
 			autoExposure,
+			localExposure,
 			sharpen,
 		} = settings;
 		const { core } = this;
@@ -839,6 +876,7 @@ export class Post implements ViewHolder {
 		if (ssr !== undefined) this.setSsr(ssr, values);
 		if (dof !== undefined) this.setDof(dof, values);
 		if (autoExposure !== undefined) this.setAutoExposure(autoExposure, values);
+		if (localExposure !== undefined) this.setLocalExposure(localExposure, values);
 		if (sharpen !== undefined) {
 			this.sharpen = sharpen !== false && sharpen > 0;
 			if (this.sharpen) values[C.POST_VALUE_SHARPEN] = sharpen as number;
@@ -1026,6 +1064,28 @@ export class Post implements ViewHolder {
 		this.core.check(this.core.glue.setAutoExposure(this.autoExposure), 'post.set', undefined, true);
 	}
 
+	/** Turns local exposure on with the settings that `settings` gives, or off with `false`. */
+	private setLocalExposure(settings: LocalExposureSettings | false, values: Float32Array): void {
+		this.localExposure = settings !== false;
+		if (settings) {
+			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS, settings.shadows);
+			writeNumber(values, C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS, settings.highlights);
+		}
+		if (DEV && this.localExposure && !this.hdrEffects && !this.warnedNoLocalExposure) {
+			this.warnedNoLocalExposure = true;
+			console.warn(
+				'null3D: local exposure stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
+			);
+		}
+		if (this.localExposure && this.hdrEffects) this.shaders.need('local_exposure');
+		this.core.check(
+			this.core.glue.setLocalExposure(this.localExposure),
+			'post.set',
+			undefined,
+			true,
+		);
+	}
+
 	/** Turns temporal anti-aliasing on or off, keeping each setting that a call leaves out. */
 	private setTaa(taa: TaaSettings | boolean): void {
 		this.taa = taa !== false;
@@ -1120,7 +1180,7 @@ export class Post implements ViewHolder {
 
 	/**
 	 * @internal True while the engine uses something that needs HDR color: bloom, depth of field,
-	 * temporal anti-aliasing, automatic exposure, a custom effect or a custom tone curve.
+	 * temporal anti-aliasing, automatic or local exposure, a custom effect or a custom tone curve.
 	 */
 	get needsHdr(): boolean {
 		return (
@@ -1128,6 +1188,7 @@ export class Post implements ViewHolder {
 			this.dof ||
 			this.taa ||
 			this.autoExposure ||
+			this.localExposure ||
 			this.toneCurve !== undefined ||
 			this.effects.any
 		);
@@ -1196,7 +1257,7 @@ function checkSettings(settings: PostSettings): void {
 		if (!(SETTINGS as readonly string[]).includes(key))
 			throw new EngineError(
 				'E1213',
-				`post.set() got the setting ${key}, and this version has only toneMapping, exposure, ev100, bloom, ao, lut, lutIntensity, grading, vignette, outline, dof, ssr, autoExposure and sharpen.`,
+				`post.set() got the setting ${key}, and this version has only toneMapping, exposure, ev100, bloom, ao, lut, lutIntensity, grading, vignette, outline, dof, ssr, autoExposure, localExposure and sharpen.`,
 			);
 	const {
 		toneMapping,
@@ -1226,6 +1287,12 @@ function checkSettings(settings: PostSettings): void {
 		checkNumber('ssr.maxRoughness', ssr.maxRoughness, 1);
 	}
 	checkAutoExposure(settings.autoExposure);
+	const { localExposure } = settings;
+	checkGroup('localExposure', localExposure, LOCAL_EXPOSURE_SETTINGS, 'shadows and highlights');
+	if (localExposure) {
+		checkNumber('localExposure.shadows', localExposure.shadows, 1);
+		checkNumber('localExposure.highlights', localExposure.highlights, 1);
+	}
 	checkGroup(
 		'ao',
 		ao,

@@ -73,6 +73,7 @@ use null3d_render::gpu_driven::{
 use null3d_render::grading::{Lut, Vignette};
 use null3d_render::graph::{GraphError, RenderScale};
 use null3d_render::light_tables;
+use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::{self, CustomShading, LayerMap, MapSlot, MaterialError, Shading};
 use null3d_render::meshes::{MeshError, MeshSlot, MeshStorage, UpdateError};
 use null3d_render::mirror::Mirror;
@@ -327,13 +328,14 @@ struct Engine {
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
 /// full intensity, most distance of 100, thickness of 0.5 and most roughness of 0.5, then no
-/// sharpening.
+/// sharpening, then local exposure, whose dark places keep 70% of their distance from middle gray
+/// and bright ones 85%.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
         1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
-        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0,
+        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.7, 0.85,
     ];
     let mut level = 0;
     while level < bloom::LEVELS {
@@ -5460,6 +5462,21 @@ pub fn set_auto_exposure(on: bool) -> u32 {
             compensation: value(place::AUTO_EXPOSURE_COMPENSATION),
         });
         e.renderer.settings_mut().set_auto_exposure(auto_exposure);
+        0
+    })
+}
+
+/// Turns local exposure on with the shares that dark and bright places keep from the
+/// post-processing values, or off, from the next frame on. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setLocalExposure)]
+pub fn set_local_exposure(on: bool) -> u32 {
+    with_engine(|e| {
+        use constants::post_value as place;
+        let local_exposure = on.then(|| LocalExposure {
+            shadows: e.post_value(place::LOCAL_EXPOSURE_SHADOWS),
+            highlights: e.post_value(place::LOCAL_EXPOSURE_HIGHLIGHTS),
+        });
+        e.renderer.settings_mut().set_local_exposure(local_exposure);
         0
     })
 }

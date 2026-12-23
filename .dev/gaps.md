@@ -46,7 +46,9 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
 - No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
-- No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Local exposure lifts a night as it lifts a dark lane by day, because both hold the same light. docs/api/post.md. Give a night scene `shadows: 1`.
+- Local exposure measures the whole canvas, so in a split screen a bright view changes a dark one near their shared edge. docs/api/post.md. No workaround.
 - Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
 - No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
 - Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.

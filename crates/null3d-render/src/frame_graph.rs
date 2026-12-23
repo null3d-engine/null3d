@@ -190,6 +190,9 @@ use crate::graph::{
     CANVAS, GraphError, LoadOp, Pass, PassId, PassKind, Plan, PlannedTexture, RenderGraph,
     RenderScale, ResourceId, Size, Step, StepKind, StoreOp, Surface, Target,
 };
+use crate::local_exposure::{
+    LocalExposure, LocalExposureIds, LocalExposurePass, LocalExposureSource,
+};
 use crate::moment::{self, MomentIds, MomentLayer};
 use crate::motion::{self, MotionFrame, MotionIds, MotionView};
 use crate::outline::{self, Outline};
@@ -244,6 +247,7 @@ pub(crate) struct GraphIds {
     pub(crate) compute: ComputePassIds,
     pub(crate) dof: DofIds,
     pub(crate) exposure: ExposureIds,
+    pub(crate) local_exposure: LocalExposureIds,
     pub(crate) fog: FogVolumeIds,
     /// Temporal anti-aliasing's objects (a prototype).
     pub(crate) taa: TaaIds,
@@ -1140,6 +1144,14 @@ pub(crate) struct FrameGraph {
     exposure: Option<ExposureFrame>,
     /// True once the meter's pipelines draw: built, after the frame whose list created them.
     exposure_built: bool,
+    /// Local exposure's steps and their GPU objects, once the sketch first turns it on.
+    local_exposure_pass: Option<LocalExposurePass>,
+    /// The GPU objects that local exposure's steps take.
+    local_exposure_ids: LocalExposureIds,
+    /// Local exposure's settings, while the sketch turns it on.
+    local_exposure: Option<LocalExposure>,
+    /// True once local exposure's pipelines are built.
+    local_exposure_built: bool,
     /// The volumetric fog's steps and their GPU objects, once the sketch first turns it on.
     fog_pass: Option<FogVolumePass>,
     /// The GPU objects that the volumetric fog's steps take.
@@ -1527,6 +1539,10 @@ impl FrameGraph {
             subsurface_textures: CompileCache::default(),
             exposure_pass: None,
             exposure_ids: ids.exposure,
+            local_exposure_pass: None,
+            local_exposure_ids: ids.local_exposure,
+            local_exposure: None,
+            local_exposure_built: false,
             exposure: None,
             exposure_built: false,
             fog_pass: None,
@@ -1686,9 +1702,10 @@ impl FrameGraph {
         self.ao_pass = None;
         self.dof_pass = None;
         self.dof_built = false;
-        // The meter reads HDR color only.
+        // The meter and local exposure read HDR color only.
         if !scene_color.is_hdr() {
             self.exposure = None;
+            self.local_exposure = None;
         }
         self.fog_pass = None;
         self.fog_built = false;
@@ -2182,6 +2199,11 @@ impl FrameGraph {
         } else {
             0
         };
+        let local_exposure = if self.local_exposure.is_some() {
+            LocalExposurePass::UPLOAD_BYTES
+        } else {
+            0
+        };
         let still = if self.still_declared {
             accumulate::UPLOAD_BYTES + FinalPass::UPLOAD_BYTES
         } else {
@@ -2217,6 +2239,7 @@ impl FrameGraph {
             + fullscreen
             + compute
             + exposure
+            + local_exposure
             + taa
             + moment
     }
@@ -2684,6 +2707,12 @@ impl FrameGraph {
         self.exposure.is_some() && self.exposure_built
     }
 
+    /// Turns local exposure on with its settings, or off with `None`, for the next frames. The plan
+    /// stays as it is: local exposure records its own steps. The 8-bit path draws none.
+    pub(crate) fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
+        self.local_exposure = local_exposure.filter(|_| self.scene_color.is_hdr());
+    }
+
     /// The meter, made when first asked for.
     fn exposure_meter(&mut self) -> &mut ExposurePass {
         let rows_from_bottom = !self.gpu_culling;
@@ -2841,10 +2870,12 @@ impl FrameGraph {
     /// True when the effects from `first` on can fold into the final pass now: no bloom or FXAA
     /// reads the image between them, the frame draws at the whole canvas, so the final pass reads
     /// high dynamic range color, and the render scale cannot drop, so the two-step pass is not
-    /// declared and the plan does not change when the frame's scale does.
+    /// declared and the plan does not change when the frame's scale does. Local exposure measures
+    /// the picture after the effects, so they draw before its steps and do not fold.
     fn may_fold(&self) -> bool {
         !self.bloom_wanted()
             && self.dof.is_none()
+            && self.local_exposure.is_none()
             && !self.final_pass.fxaa()
             && !self.two_step_declared
             && Size::Full.viewport(self.canvas, self.scale) == self.canvas
@@ -4870,7 +4901,7 @@ impl FrameGraph {
     /// True when a still view of this frame may accumulate: the accumulation's steps are declared
     /// and built, the final pass takes the color to the canvas, and nothing between them changes
     /// from frame to frame on the GPU alone or draws over the color. Bloom, outlines, effects that
-    /// fold into the final pass, automatic exposure, the volumetric fog, screen-space reflections,
+    /// fold into the final pass, automatic and local exposure, the volumetric fog, screen-space reflections,
     /// the sharpening, which the second step applies to a moving frame, and a canvas that keeps the
     /// scene's alpha each rule it out: the blend averages color alone.
     pub(crate) fn still_eligible(&self) -> bool {
@@ -4884,6 +4915,7 @@ impl FrameGraph {
             && !self.tone_mask_draws()
             && self.folded.is_none()
             && self.exposure.is_none()
+            && self.local_exposure.is_none()
             && self.fog_declared == 0
             && self.ssr.is_none()
     }
@@ -5315,6 +5347,12 @@ impl FrameGraph {
             }
             None => false,
         };
+        self.local_exposure_built = self.local_exposure.is_some() && {
+            let (ids, rows_from_bottom) = (self.local_exposure_ids, !self.gpu_culling);
+            self.local_exposure_pass
+                .get_or_insert_with(|| LocalExposurePass::new(ids, rows_from_bottom))
+                .request_pipelines(pipelines, pipelines_built)
+        };
         let taa_built = self.taa.is_some() && {
             let steps = self.taa_steps();
             steps.request_pipelines(pipelines);
@@ -5560,6 +5598,7 @@ impl FrameGraph {
         self.upload_taa(list, arena)?;
         self.upload_accumulate(list, arena)?;
         let exposure = self.upload_exposure(list, arena)?;
+        let local = self.upload_local_exposure(list, arena, exposure)?;
         self.upload_fog(list, arena)?;
         self.bind_view_copies(list)?;
         self.bind_transmission(list)?;
@@ -5639,6 +5678,7 @@ impl FrameGraph {
             tone_mask,
             fold,
             exposure,
+            local,
         };
         let made = self.textures_made;
         let two_step = self.two_step_runs();
@@ -5712,6 +5752,7 @@ impl FrameGraph {
             },
             fold: None,
             exposure: None,
+            local: None,
             ..inputs
         };
         self.final_pass
@@ -5788,6 +5829,42 @@ impl FrameGraph {
             meter.skip();
         }
         Ok(Some(meter.texel()))
+    }
+
+    /// Uploads local exposure's block and binds its steps to the color that the final pass reads,
+    /// with automatic exposure's texel `exposure` while its meter runs. It returns the settings and
+    /// the atlas, which the final pass reads, or `None` while local exposure does not draw.
+    fn upload_local_exposure(
+        &mut self,
+        list: &mut DrawList,
+        arena: &mut UploadArena,
+        exposure: Option<u32>,
+    ) -> Result<Option<(LocalExposure, u32)>, RecordError> {
+        let on = self.local_exposure_built && self.final_runs();
+        let color = self.color_output();
+        let source = on.then(|| LocalExposureSource {
+            color: self
+                .sampled_id(color)
+                .expect("local exposure reads the color that the final pass reads"),
+            exposure,
+        });
+        let (Some(steps), Some(settings), Some(source)) = (
+            self.local_exposure_pass.as_mut(),
+            self.local_exposure,
+            source,
+        ) else {
+            if let Some(steps) = self.local_exposure_pass.as_mut() {
+                steps.skip();
+            }
+            return Ok(None);
+        };
+        let size = (self.canvas, self.scale);
+        steps.prepare(list, arena, size, source, self.textures_made)?;
+        // A frame that loads only draws nothing, so it records none of the steps.
+        if !self.frame_draws {
+            steps.skip();
+        }
+        Ok(Some((settings, steps.atlas())))
     }
 
     /// The texture that each of bloom's declared steps reads, and the base level's, found by name
@@ -6957,6 +7034,10 @@ impl FrameGraph {
                     if finals && let Some(meter) = self.exposure_pass.as_ref() {
                         meter.record(list)?;
                     }
+                    // Local exposure reads the meter's texel, so its steps come after the meter's.
+                    if finals && let Some(steps) = self.local_exposure_pass.as_ref() {
+                        steps.record(list)?;
+                    }
                     // The outline mask, the layers' targets and the skin pass's light start from
                     // nothing; so does the pick's id target, whose 0 names no object.
                     let masks = passes.iter().any(|&pass| {
@@ -7527,6 +7608,9 @@ impl FrameGraph {
         }
         if let Some(meter) = self.exposure_pass.as_mut() {
             meter.reset_gpu();
+        }
+        if let Some(steps) = self.local_exposure_pass.as_mut() {
+            steps.reset_gpu();
         }
         if let Some(fog) = self.fog_pass.as_mut() {
             fog.reset_gpu();
@@ -8857,6 +8941,12 @@ mod tests {
                 pipelines: [700, 701],
             }),
         },
+        local_exposure: LocalExposureIds {
+            buffer: 916,
+            sampler: 916,
+            first_texture: 916,
+            first_group: 916,
+        },
         fog: FogVolumeIds {
             buffer: 18,
             sampler: 16,
@@ -9008,6 +9098,20 @@ mod tests {
             "the meter's groups".to_string(),
             IDS.exposure.first_group,
             crate::exposure::GROUPS,
+        ));
+        let local = IDS.local_exposure;
+        let steps = crate::local_exposure::STEPS as u32;
+        buffers.push(("local exposure's block".to_string(), local.buffer, 1));
+        samplers.push(("local exposure's sampler".to_string(), local.sampler, 1));
+        textures.push((
+            "local exposure's targets".to_string(),
+            local.first_texture,
+            steps,
+        ));
+        groups.push((
+            "local exposure's groups".to_string(),
+            local.first_group,
+            steps,
         ));
         let compute = IDS
             .exposure
@@ -10588,6 +10692,98 @@ mod tests {
             .expect("binding 12");
         assert_eq!(texel[2], IDS.final_pass.blank_outline);
         assert!(!commands.iter().any(|(op, _)| *op == Op::Dispatch));
+    }
+
+    #[test]
+    fn local_exposure_draws_after_the_meter_and_before_the_final_pass_and_nothing_while_off() {
+        use crate::local_exposure::STEPS;
+        let canvas = (1280, 720);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, false);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(8192);
+        let mut pipelines = PipelineCache::default();
+        let frame =
+            |frames: &mut FrameGraph, list: &mut DrawList, pipelines: &mut PipelineCache| {
+                list.clear();
+                frames.request_pipelines(pipelines, 0);
+                frames.prepare(list, canvas, RenderScale::FULL).unwrap();
+                let mut arena = UploadArena::default();
+                arena.begin_frame().unwrap();
+                frames
+                    .upload(list, &mut arena, Output::default(), Grading::default())
+                    .unwrap();
+                frames
+                    .record(
+                        list,
+                        |_| [0.0; 4],
+                        |_| false,
+                        |_, _| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                        |_| Ok(()),
+                    )
+                    .unwrap();
+                null3d_gpu::drawlist::decode(list.words())
+                    .map(|command| command.unwrap())
+                    .map(|command| (command.op, command.operands.to_vec()))
+                    .collect::<Vec<_>>()
+            };
+        let atlas_of = |commands: &[(Op, Vec<u32>)]| {
+            let group = commands
+                .iter()
+                .find(|(op, words)| *op == Op::CreateBindGroup && words[0] == IDS.final_pass.group)
+                .expect("the final pass's group");
+            let entry = group.1[3..].chunks(5).find(|entry| entry[0] == 14);
+            entry.expect("binding 14")[2]
+        };
+        let targets = |commands: &[(Op, Vec<u32>)]| {
+            commands
+                .iter()
+                .filter(|(op, _)| *op == Op::BeginRenderPass)
+                .map(|(_, words)| words[0])
+                .collect::<Vec<_>>()
+        };
+
+        frames.set_exposure(Some(exposure_frame(crate::exposure::Meter::Downsample)));
+        let off = frame(&mut frames, &mut list, &mut pipelines);
+        let keys = pipelines.keys().len();
+        let bound = frames.upload_bound();
+        assert_eq!(atlas_of(&off), IDS.final_pass.blank_outline);
+        frames.set_local_exposure(None);
+        assert_eq!(frames.upload_bound(), bound);
+
+        // On, its steps draw between the meter's texel and the canvas, and the plan stays.
+        let plan = steps(&frames);
+        frames.set_local_exposure(Some(LocalExposure::default()));
+        assert!(!frames.still_eligible());
+        assert!(!frames.may_fold());
+        let on = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(pipelines.keys().len(), keys + STEPS);
+        assert_eq!(steps(&frames), plan);
+        let first = IDS.local_exposure.first_texture;
+        let drawn = targets(&on);
+        assert_eq!(
+            drawn[drawn.len() - 5..],
+            [IDS.exposure.texel, first, first + 1, first + 2, 0]
+        );
+        assert_eq!(atlas_of(&on), first + 2);
+
+        // Off again, the frame is the one from before.
+        frames.set_local_exposure(None);
+        let again = frame(&mut frames, &mut list, &mut pipelines);
+        assert_eq!(targets(&again), targets(&off));
+        assert_eq!(atlas_of(&again), IDS.final_pass.blank_outline);
+    }
+
+    #[test]
+    fn the_8_bit_path_draws_no_local_exposure() {
+        let mut frames = frame_graph(format::CANVAS, Antialias::Msaa, false, false);
+        frames.sync(&[View::default()]);
+        frames.set_local_exposure(Some(LocalExposure::default()));
+        let mut pipelines = PipelineCache::default();
+        frames.request_pipelines(&mut pipelines, 0);
+        assert!(!frames.local_exposure_built);
+        assert!(frames.local_exposure_pass.is_none());
     }
 
     #[test]
