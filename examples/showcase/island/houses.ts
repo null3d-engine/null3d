@@ -47,7 +47,7 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 	return {
 		plaster: townSurface(ctx, scans, 'plaster', {
 			foot: WALL_TILE,
-			stains: 1,
+			stains: 0.65,
 			bare: 0.1,
 			// The floors' string courses and the eaves, which most of the houses share.
 			ledges: [3.05, 6.1, 9.15, 12.2],
@@ -55,7 +55,12 @@ export function houseLook(ctx: Pick<SketchContext, 'materials'>, scans: TownScan
 			drift: 0.3,
 		}),
 		rubble: townSurface(ctx, scans, 'rubble', { foot: WALL_TILE, stains: 0.4, hue: 0.7 }),
-		trim: townSurface(ctx, scans, 'limestone', { hue: 0.4, drift: 0.4 }),
+		trim: townSurface(ctx, scans, 'limestone', {
+			hue: 0.4,
+			drift: 0.4,
+			foot: 1.2,
+			stains: 0.9,
+		}),
 		roof: townSurface(ctx, scans, 'tile', { hue: 0.75, drift: 0.7, relief: 1.2 }),
 		timber: townSurface(ctx, scans, 'boards', { tile: 1.2 }),
 		paint: townSurface(ctx, scans, 'paint', { hue: 0.6, roughness: 0.75 }),

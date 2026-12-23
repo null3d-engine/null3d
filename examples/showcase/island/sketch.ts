@@ -47,6 +47,11 @@ const FOV = 45;
 const DSLR_FOCAL_LENGTH = 50;
 /** The turn of the sun's path about +y, so the morning sun stands over the bay and lights the town's fronts. */
 const HEADING = 4.6;
+/**
+ * How far the path turns further as the day goes on. The hill behind the church would hide the low
+ * sun from the town, so the evening sun stands over the open bay instead and rakes across the square.
+ */
+const SUN_TURN = { Midday: -0.6, Afternoon: -2.2, Golden: -3.35, Dusk: -4.3 } as const;
 
 /** The hour that the scene starts at. */
 const MORNING = 10;
@@ -281,7 +286,7 @@ export const SHOTS: readonly Shot[] = [
  * night: the day's warm light lifts the shadows' undersides, and the night's keeps a faint, cool
  * glow so nothing reads as black.
  */
-const AMBIENT_DAY = { sky: '#b9a890', ground: '#c2965c', intensity: 0.2 } as const;
+const AMBIENT_DAY = { sky: '#8fa3bf', ground: '#c2965c', intensity: 0.2 } as const;
 const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.06 } as const;
 
 /**
@@ -443,6 +448,7 @@ export default defineSketch(
 		// visitor gets the controls while the island is still rising.
 		const stage = createMoods(ctx, sun, sky, () => assets.builtinEnvironment('room'), {
 			heading: HEADING,
+			turnAt: SUN_TURN,
 			fogDensity: 0.00005,
 			// The haze lies low over the sea and thins above the hills, so the far water fades into the
 			// sky that it meets and the crowns stay clear.
@@ -450,14 +456,14 @@ export default defineSketch(
 			// The studio's own haze would hide the island from an opening view hundreds of meters out.
 			studioFog: 0.00006,
 			backgroundFog: Number(params.get('background-fog') ?? 1),
-			exposureScale: 5,
-			environmentScale: 1,
+			exposureScale: 4.4,
+			environmentScale: 0.75,
 			sunScale: 1.2,
 			aerialPerspective: 1.5,
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
-				Golden: 2.4,
+				Golden: 2,
 				Night: 1,
 			},
 			haze: { Golden: 0.7 },

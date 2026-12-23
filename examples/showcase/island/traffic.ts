@@ -57,6 +57,7 @@ import { HOUSE_KINDS } from './kit';
 import {
 	CHURCH_AT,
 	doorOf,
+	drawnGround,
 	fillSpots,
 	groundHeight,
 	LOTS,
@@ -95,6 +96,9 @@ export interface Pose {
 	y: number;
 	z: number;
 	yaw: number;
+	/** The turns that lay a standing car on sloping ground, in radians. */
+	pitch?: number;
+	roll?: number;
 }
 
 /** A leg of a script: a walk between two distances, or a wait at one. */
@@ -186,6 +190,9 @@ export interface ParkedCar {
 	readonly y: number;
 	readonly z: number;
 	readonly yaw: number;
+	/** The turns about the car's own axle line and its length that lay its wheels on the ground, in radians. */
+	readonly pitch: number;
+	readonly roll: number;
 }
 
 /** What moves, where, and how it is scripted. */
@@ -2305,17 +2312,30 @@ function lotsOn(road: Road, low: number, high: number): Lot[] {
 	return entries.map((entry) => entry.lot);
 }
 
-/** A car that stands at a road's edge, beside a place on the road. */
+/** Half the way between a car's wheels, across it and along it, in meters. */
+const WHEEL_ACROSS = 0.72;
+const WHEEL_ALONG = 1.25;
+
+/** A car that stands at a road's edge, beside a place on the road, with its wheels on the ground. */
 function parkedBeside(road: Road, at: number, side: number): ParkedCar {
 	const cumulative = arcsOf(road);
 	const point = pointAt(road, cumulative, at);
 	const [tx, tz] = tangentAt(road, cumulative, at);
 	const offset = road.half + PARKED_KERB;
+	const [x, z] = [point.x + tz * side * offset, point.z - tx * side * offset];
+	const wheel = (across: number, along: number) =>
+		drawnGround(
+			x + tz * across * WHEEL_ACROSS + tx * along * WHEEL_ALONG,
+			z - tx * across * WHEEL_ACROSS + tz * along * WHEEL_ALONG,
+		);
+	const [a, b, c, d] = [wheel(-1, 1), wheel(1, 1), wheel(-1, -1), wheel(1, -1)];
 	return {
-		x: point.x + tz * side * offset,
-		y: point.y + ROAD_SURFACE,
-		z: point.z - tx * side * offset,
+		x,
+		y: (a + b + c + d) / 4,
+		z,
 		yaw: Math.atan2(tx, tz),
+		pitch: Math.atan2(c + d - a - b, 4 * WHEEL_ALONG),
+		roll: Math.atan2(b + d - a - c, 4 * WHEEL_ACROSS),
 	};
 }
 
@@ -3087,6 +3107,8 @@ function writeRow(
 			quat.setAxisAngle(ROW_ROLL, FORWARD, stride.roll);
 			quat.multiply(turn, turn, ROW_ROLL);
 		}
+		if (pose.pitch) quat.multiply(turn, turn, quat.setAxisAngle(ROW_ROLL, AXLE, pose.pitch));
+		if (pose.roll) quat.multiply(turn, turn, quat.setAxisAngle(ROW_ROLL, FORWARD, pose.roll));
 		let x = pose.x + surgeX;
 		let y = pose.y + (part.lift ?? 0) + rise;
 		let z = pose.z + surgeZ;
@@ -3324,6 +3346,8 @@ export function createTraffic(
 		parkedPose.y = car.y;
 		parkedPose.z = car.z;
 		parkedPose.yaw = car.yaw;
+		parkedPose.pitch = car.pitch;
+		parkedPose.roll = car.roll;
 		writeRow(parkedParts, row, parkedPose, 1);
 		const paint = PARKED_CAR_PAINT[row % PARKED_CAR_PAINT.length] as Rgba;
 		writeVehicleColours(parkedParts, row, paint, paint);

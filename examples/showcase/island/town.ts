@@ -3,6 +3,7 @@
 // with its quay wall, moles, pontoons, breakwater and moored boats, the beach with its parasols, the
 // golf course, the park, the hilltop keeps, the rocks of the coast and the street lamps. Each repeated
 // thing is one mesh in an instance batch.
+
 import {
 	type InstanceBatch,
 	type LoadGltfOptions,
@@ -18,6 +19,7 @@ import { INTERIOR_LAYER, markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { NIGHT_HOURS } from '../../lib/stage';
 import { ROOST_LAMPS } from './birds';
+import { addCafes, type CafeSet, cafeSet, standCafes } from './cafe';
 import { FOUNTAIN_WATER, STAIR_HALF, WAY_HALF } from './ground';
 import {
 	HOUSES_MODEL,
@@ -78,21 +80,26 @@ import {
 	OBJECTS_MODEL,
 	type ObjectPlaces,
 	potGroup,
-	setTable,
 	standObjects,
 } from './objects';
 import {
 	bunkerSpots,
 	CHURCH_AT,
 	circleRadius,
+	drawnGround,
 	groundHeight,
 	HOLES,
 	inWater,
 	KEEPS,
 	LOTS,
 	type Lot,
+	ROAD_CROWN,
+	ROAD_LIFT,
+	ROAD_SKIRT,
+	ROAD_VERGE,
 	ROADS,
 	roadEdge,
+	SKIRT_END,
 	SQUARE,
 	STAIR_APRONS,
 	STAIR_WALKS,
@@ -101,6 +108,7 @@ import {
 	stairTreads,
 	type TerraceWall,
 	terraceWalls,
+	VERGE_DROP,
 	WALL_EDGE,
 	wayOf,
 } from './plan';
@@ -123,6 +131,7 @@ import {
 	type TownSurface,
 	townSurface,
 } from './surfaces';
+import { bougainvillea } from './vine';
 
 /** How far a road's surface lies above the ground it cuts, in meters. */
 /** How far past a road's edge a retaining wall stands, how far behind it the cut is read, and its limits. */
@@ -135,12 +144,6 @@ const RETAINING_LEAST = 1.2;
 const SHORTEST_RETAINING = 18;
 /** The depth below the land's form at which a road's cut must have its wall, in meters. */
 export const MOST_RETAINING = 4;
-const ROAD_LIFT = 0.3;
-/**
- * How far a road's flat shoulder reaches past its asphalt, in meters. It holds a car parked at the
- * kerb, whose wheels sit inside the body's edge, rather than leaving them over the falling verge.
- */
-const ROAD_VERGE = 1.35;
 /** How far along a road its flared mouth runs, and how far of that lies inside the road it meets, in meters. */
 const MOUTH_RUN = 10;
 const MOUTH_INSIDE = 4;
@@ -432,9 +435,6 @@ function ribbon(
 	});
 }
 
-/** How far a road's middle stands over its edges, in meters, so its surface catches the light. */
-const ROAD_CROWN = 0.06;
-
 /**
  * Adds a road's asphalt as a row of three points at each station, with a shallow crown across it.
  * The color may vary across the width too, so the worn edges show, and a camera at its closest
@@ -467,7 +467,8 @@ function crownStrip(
 				p.z + nz * off,
 			);
 			b.colors.push(tint[0], tint[1], tint[2]);
-			b.uvs.push(0, 0);
+			// The way in from the asphalt's edge, in meters, by which the surface breaks up there.
+			b.uvs.push((1 - Math.abs(t)) * width, 0);
 		}
 		if (k + 1 < line.length) {
 			const at = first + k * 3;
@@ -479,6 +480,7 @@ function crownStrip(
 
 /**
  * A filled disc over the ground, for a turning circle or a green, by its radius along each bearing.
+ * Its texture coordinates give the way in from its rim, in meters.
  * Its color may vary by place, so a green takes its mown stripes.
  */
 function patch(
@@ -502,7 +504,7 @@ function patch(
 			const tint = typeof color === 'function' ? color(x, z) : color;
 			b.positions.push(x, height(x, z) + lift, z);
 			b.colors.push(tint[0], tint[1], tint[2]);
-			b.uvs.push(0, 0);
+			b.uvs.push((radius(a) * (rings - ring)) / rings, 0);
 		}
 	for (let ring = 0; ring < rings; ring++)
 		for (let k = 0; k < sides; k++) {
@@ -700,7 +702,7 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 			const value = tar * Math.max(0.7, fine) * (Math.abs(t) < 0.5 ? 0.94 : 1.06);
 			return [value * 1.08, value, value * 0.9];
 		};
-		strip(b, points, (k) => (half + ROAD_VERGE) * flare(k), dust, ROAD_LIFT - 0.05, cross);
+		strip(b, points, (k) => (half + ROAD_VERGE) * flare(k), dust, ROAD_LIFT - VERGE_DROP, cross);
 		// The road's raised edge slopes down to the ground on each side.
 		const first = b.positions.length / 3;
 		points.forEach((p, k) => {
@@ -710,10 +712,10 @@ function roadMesh(): { tar: Build; kerbs: Build; verges: Build } {
 			const [nx, nz] = [-(c.z - a.z) / length, (c.x - a.x) / length];
 			const inner = (half + ROAD_VERGE) * flare(k);
 			for (const [off, lift] of [
-				[-inner - 0.9, -0.15],
-				[-inner, ROAD_LIFT - 0.05],
-				[inner, ROAD_LIFT - 0.05],
-				[inner + 0.9, -0.15],
+				[-inner - ROAD_SKIRT, SKIRT_END],
+				[-inner, ROAD_LIFT - VERGE_DROP],
+				[inner, ROAD_LIFT - VERGE_DROP],
+				[inner + ROAD_SKIRT, SKIRT_END],
 			] as const) {
 				b.positions.push(p.x + nx * off, p.y + lift + cross(k) * off, p.z + nz * off);
 				b.colors.push(dust[0], dust[1], dust[2]);
@@ -1465,74 +1467,35 @@ function createClimbers(ctx: SketchContext): void {
 	const { scene, geometry, materials } = ctx;
 	// Bougainvillea climbs in magenta sheets on the sunny fronts of some of the houses.
 	const climbers = LOTS.filter((lot, k) => k % 3 === 0 && !WATERFRONT_LOTS.includes(lot));
-	// A fixed value from 0 to 1 for each leaf and each of its choices, so every house's climber is
-	// the same on every run.
-	const hash = (k: number, salt: number): number => {
-		let h = Math.imul(k + 1, 0x27d4eb2d) ^ Math.imul(salt + 7, 0x165667b1);
-		h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-		h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-		h ^= h >>> 16;
-		return (h >>> 0) / 4294967296;
-	};
-	// The vine grows in a few thick clumps rather than a disc: each is a centre on the wall, a
-	// spread, and its own share of flowers, so the blossoms gather instead of checking the leaves.
-	const CLUMPS: readonly { x: number; y: number; r: number; tall: number; flower: number }[] = [
-		{ x: -1.1, y: 1.1, r: 0.58, tall: 1.35, flower: 0.42 },
-		{ x: -0.35, y: 2.1, r: 0.62, tall: 1.2, flower: 0.3 },
-		{ x: 0.55, y: 2.8, r: 0.52, tall: 1.1, flower: 0.16 },
-		{ x: 1.12, y: 1.6, r: 0.5, tall: 1.25, flower: 0.38 },
-		{ x: 0.2, y: 0.95, r: 0.62, tall: 1.2, flower: 0.24 },
-		{ x: -0.95, y: 2.95, r: 0.44, tall: 1.0, flower: 0.1 },
-	];
-	const LEAF_TINTS: readonly Color[] = [
-		[0.09, 0.19, 0.055],
-		[0.12, 0.23, 0.07],
-		[0.075, 0.16, 0.05],
-	];
-	const BLOOM_TINTS: readonly Color[] = [
-		[0.55, 0.065, 0.3],
-		[0.63, 0.1, 0.35],
-		[0.48, 0.05, 0.24],
-	];
-	const mesh = build();
-	const LEAVES = 520;
-	for (let k = 0; k < LEAVES; k++) {
-		const clump = CLUMPS[k % CLUMPS.length] as (typeof CLUMPS)[number];
-		const a = hash(k, 1) * Math.PI * 2;
-		const r = Math.sqrt(hash(k, 2));
-		const x = clump.x + Math.cos(a) * r * clump.r;
-		const y = clump.y + Math.sin(a) * r * clump.r * clump.tall;
-		if (Math.abs(x) > 1.55 || y < 0.12 || y > 3.95) continue;
-		// A leaf is a small quad turned any way on the wall, smaller toward its clump's edge where
-		// the growth thins.
-		const s = (0.05 + hash(k, 3) * 0.045) * (1.05 - 0.35 * r);
-		const t = hash(k, 4) * Math.PI * 2;
-		const [ca, sa] = [Math.cos(t) * s, Math.sin(t) * s];
-		const [cb, sb] = [-Math.sin(t) * s, Math.cos(t) * s];
-		const z = 0.04 + hash(k, 5) * 0.06;
-		const bloom = hash(k, 6) < clump.flower;
-		const tint = bloom
-			? (BLOOM_TINTS[Math.floor(hash(k, 7) * BLOOM_TINTS.length)] as Color)
-			: (LEAF_TINTS[Math.floor(hash(k, 8) * LEAF_TINTS.length)] as Color);
-		quad(
-			mesh,
-			[x - ca - cb, y - sa - sb, z],
-			[x + ca - cb, y + sa - sb, z],
-			[x + ca + cb, y + sa + sb, z],
-			[x - ca + cb, y - sa + sb, z],
-			tint,
-		);
-	}
-	const flowers = scene.createInstances(geometry.fromArrays(finish(mesh)), climbers.length, {
-		material: materials.standard({ vertexColors: true, roughness: 0.9 }),
-		castShadows: false,
+	const mesh = geometry.fromArrays(finish(bougainvillea(2600)));
+	mesh.setLevels([
+		{ mesh: geometry.fromArrays(finish(bougainvillea(800, 1.8))), error: 0.03 },
+		{ mesh: geometry.fromArrays(finish(bougainvillea(220, 3.4))), error: 0.09 },
+	]);
+	const flowers = scene.createInstances(mesh, climbers.length, {
+		material: materials.standard({
+			vertexColors: true,
+			roughness: 0.75,
+			doubleSided: true,
+			diffuseTransmission: 0.25,
+		}),
+		castShadows: true,
 		receiveShadows: true,
 	});
 	climbers.forEach((lot, k) => {
 		const [hw, hd] = (HOUSE_KINDS[lot.kind] as (typeof HOUSE_KINDS)[number]).half;
 		const u = (k % 2 ? 1 : -1) * (hw - 1.2);
 		const [c, s] = [Math.cos(lot.yaw), Math.sin(lot.yaw)];
-		row(flowers, k, lot.x + u * c + hd * s, lot.y, lot.z - u * s + hd * c, lot.yaw, undefined, 1.5);
+		row(
+			flowers,
+			k,
+			lot.x + u * c + hd * s,
+			lot.y,
+			lot.z - u * s + hd * c,
+			lot.yaw,
+			undefined,
+			1.12,
+		);
 	});
 	flowers.markDirty();
 }
@@ -1600,7 +1563,16 @@ export function squarePropPlaces(): {
 		open.push([px, z + hz - 2 - (i % 2) * 2.4]);
 		if (i % 4 === 1) covered.push([px, z + hz + 1.8]);
 	}
-	for (let i = 0; i < 6; i++) open.push([x - 10 + i * 4, z - hz + 1 + (i % 2) * 2.2]);
+	// Two pairs flank the church's steps, and a second row on each side makes the cafes' fronts full.
+	for (const side of [-1, 1]) {
+		open.push([x + side * 10.4, z - hz + 1], [x + side * 7.4, z - hz + 2.6]);
+		for (const [out, along] of [
+			[18, -1.2],
+			[18.4, 2.2],
+			[18, 5.6],
+		] as const)
+			(along > 2 && along < 3 ? covered : open).push([x + side * out, z + along]);
+	}
 	// Flowering pots gather by the fountain, the trees and the church's steps.
 	const pots: [number, number][] = [];
 	for (let k = 0; k < 8; k++) {
@@ -3815,8 +3787,22 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 		specularIntensity: 0.12,
 	});
 	const onGround = { unwrapped: ROAD_GRAIN_TILE } as const;
+	const plainRoad = materials.standard({
+		vertexColors: true,
+		roughness: 1,
+		specularIntensity: 0.12,
+	});
+	surfaces.later(
+		scene.createMesh({
+			mesh: geometry.fromArrays(finish(roads.tar)),
+			material: plainRoad,
+			receiveShadows: true,
+			castShadows: false,
+		}),
+		'asphalt',
+		{ crumble: 1, drift: 0.5, relief: 0.8 },
+	);
 	for (const [mesh, name, look] of [
-		[roads.tar, 'asphalt', { ...onGround, drift: 0.5, relief: 0.8 }],
 		[roads.kerbs, 'flags', { ...onGround, drift: 0.4, hue: 0.7 }],
 		[roads.verges, 'soil', { ...onGround, drift: 0.5, hue: 0.5 }],
 	] as const)
@@ -3955,6 +3941,14 @@ const CHURCH_DOOR = { x: 0.07, y: 1.2, z: 12.14, size: 1.5 } as const;
 /** The street lamp model's size, which brings its lantern to the height of the night's lamp heads. */
 const LAMP_SIZE = 1.15;
 
+/** The cafes' sets on the square, each at its place on the paving. */
+export function squareCafes(): CafeSet[] {
+	const { covered, open } = squarePropPlaces();
+	const set = ([x, z]: readonly [number, number], shaded: boolean) =>
+		cafeSet({ x, y: squarePavingHeight(x, z), z }, shaded);
+	return [...covered.map((spot) => set(spot, true)), ...open.map((spot) => set(spot, false))];
+}
+
 /**
  * The places of the town's scanned objects: the square's tables, pots and flowers, the street lamps,
  * and what stands beside each house's door.
@@ -3963,7 +3957,7 @@ export function objectPlaces(): ObjectPlaces {
 	const places: ObjectPlaces = {};
 	const square = squarePropPlaces();
 	const paved = ([x, z]: readonly [number, number]) => ({ x, y: squarePavingHeight(x, z), z });
-	for (const spot of [...square.covered, ...square.open]) setTable(places, paved(spot));
+	addCafes(places, squareCafes());
 	for (const spot of square.pots) potGroup(places, paved(spot));
 	places.lamp = streetLampPlaces().map((lamp) => ({ ...lamp, size: LAMP_SIZE }));
 	places['church-door'] = [
@@ -3977,7 +3971,7 @@ export function objectPlaces(): ObjectPlaces {
 	];
 	const clear = (x: number, z: number) => roadEdge(x, z) > 0.15 && !inWater(x, z);
 	for (const lot of LOTS)
-		if (!WATERFRONT_LOTS.includes(lot)) dressDoorstep(places, lot, groundHeight, clear);
+		if (!WATERFRONT_LOTS.includes(lot)) dressDoorstep(places, lot, drawnGround, clear);
 	return places;
 }
 
@@ -4119,6 +4113,11 @@ async function settleLandmarks(
 	}
 	if (objects) {
 		standObjects(ctx, objects, objectPlaces());
+		// Polished marble keeps a little of the plaster scan's mottle, and none of its relief.
+		const marble = scans
+			? townSurface(ctx, scans, 'plaster', { relief: 0.12, roughness: 0.5, drift: 0.7 })
+			: ctx.materials.standard({ vertexColors: true, roughness: 0.4 });
+		standCafes(ctx, squareCafes(), marble);
 		for (const batch of kit.furniture) batch.destroy();
 	}
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.

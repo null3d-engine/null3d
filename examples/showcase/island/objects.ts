@@ -79,25 +79,6 @@ const BOX_SOIL = 0.3;
 /** How much larger than its scan a clay pot stands, so that it reads beside a door. */
 const POT_SIZE = 1.7;
 
-/** Sets a table with four chairs around it, some of them pushed back or turned. */
-export function setTable(places: ObjectPlaces, at: { x: number; y: number; z: number }): void {
-	const turn = placeShare(at.x, at.z) * Math.PI;
-	add(places, 'cafe-table', at, turn, 1.1, 0);
-	for (let k = 0; k < 4; k++) {
-		const angle = turn + (k * Math.PI) / 2;
-		const own = placeShare(at.x + k, at.z, 1);
-		const out = 0.66 + own * own * 0.34;
-		add(
-			places,
-			'cafe-chair',
-			{ x: at.x + Math.sin(angle) * out, y: at.y, z: at.z + Math.cos(angle) * out },
-			angle + Math.PI + (own - 0.5) * 0.7,
-			1,
-			0.02,
-		);
-	}
-}
-
 /** Plants a clay pot with flowers. */
 export function flowerPot(
 	places: ObjectPlaces,
@@ -166,6 +147,12 @@ const DOORS: readonly (readonly [across: number, forward: number])[] = [
 	[-1.4, 4],
 ];
 
+/** The most that the ground may rise or fall under a long piece from its middle to its end, in meters. */
+const LEVEL = 0.05;
+
+/** The size that brings the scan's tall chair to a common one, about a meter to the top of its back. */
+const DOOR_CHAIR = 0.8;
+
 /** A house as its doorstep reads it. */
 export interface Doorstep {
 	readonly x: number;
@@ -194,13 +181,19 @@ export function dressDoorstep(
 		return { x, y: ground(x, z), z };
 	};
 	const own = (salt: number) => placeShare(lot.x, lot.z, salt);
+	// A long piece stands only where the ground lies level under its whole length.
 	const spot = (
 		u: number,
 		out: number,
 		stand: (p: { x: number; y: number; z: number }) => void,
+		reach = 0,
 	) => {
 		const p = at(u, out);
-		if (free(p.x, p.z)) stand(p);
+		if (!free(p.x, p.z)) return;
+		const ends = [at(u - reach, out), at(u + reach, out)];
+		if (reach > 0 && ends.some((end) => !free(end.x, end.z) || Math.abs(end.y - p.y) > LEVEL))
+			return;
+		stand(p);
 	};
 	const side = own(11) > 0.5 ? 1 : -1;
 	spot(side * 1.15, 0.34, (p) =>
@@ -209,9 +202,11 @@ export function dressDoorstep(
 	spot(-side * 1.12, 0.3, (p) => flowerPot(places, p, 1.5 + own(14) * 0.5));
 	const seat = own(15);
 	if (seat < 0.4)
-		spot(-side * 1.75, 0.42, (p) => add(places, 'door-chair', p, lot.yaw + (own(16) - 0.5) * 0.5));
-	else if (seat < 0.6) spot(-side * 2.1, 0.34, (p) => add(places, 'bench', p, lot.yaw, 1, 0));
-	else if (seat < 0.8) spot(-side * 2, 0.3, (p) => plantBox(places, p, lot.yaw));
+		spot(-side * 1.75, 0.42, (p) =>
+			add(places, 'door-chair', p, lot.yaw + (own(16) - 0.5) * 0.5, DOOR_CHAIR),
+		);
+	else if (seat < 0.6) spot(-side * 2.1, 0.34, (p) => add(places, 'bench', p, lot.yaw, 1, 0), 0.6);
+	else if (seat < 0.8) spot(-side * 2, 0.3, (p) => plantBox(places, p, lot.yaw), 0.5);
 	else if (seat < 0.92) spot(side * 2.1, 0.45, (p) => add(places, 'barrel', p, own(17) * 6));
 	else spot(side * 2.1, 0.4, (p) => add(places, 'crate', p, lot.yaw + 0.2));
 }
