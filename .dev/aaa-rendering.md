@@ -93,6 +93,22 @@ This order joins the four guides' own lists. It weighs what a viewer sees in the
 - **Virtual shadow maps, tessellation and mesh shaders.** WebGPU lacks the parts ([shadows](aaa-light.md#sun-and-lamp-shadows), [relief](aaa-surfaces.md#relief-and-geometry)).
 - **Lens dirt and chromatic aberration in the demos.** They hide the scene ([lens effects](aaa-image.md#lens-and-film-effects)).
 
+## What a native build could add later
+
+Some techniques are left out only because a browser cannot run them. The [native port](native-port.md) ships its own copy of Dawn, so that limit can move there. Dawn follows the WebGPU standard, so each row below still needs an extension to Dawn or a second path beside it. Nobody has tested these rows on a phone. They wait until the port draws the full engine.
+
+| Technique | What blocks it in a browser | What a native build could use | First look |
+| --- | --- | --- | --- |
+| HDR and wide color output | Support differs between browsers and screens | The app sets its own drawing surface | Early: a visible gain, and probably a low cost |
+| Even frame pacing | A page cannot plan when a frame shows | The system's frame clock and present times | Early: every scene gains |
+| Learned upscaling | A page cannot load the libraries | MetalFX on iOS, and the chip makers' tools on Android | Early: it can pay for the other rows |
+| Variable-rate shading | WebGPU has no such feature | Metal and Vulkan have it on some devices | Middle: it saves time and adds no detail |
+| Ray queries for shadows, reflections and bounce light | No browser ships ray tracing | Metal and Vulkan have it on newer phones | Late: heat and battery are the risk |
+| Mesh shaders | WebGPU has none | Metal and Vulkan have them on newer phones | Late: only for very dense scenes |
+| Frame generation | A page does not control the display's frames | The app does | Late: it adds delay to touch input |
+
+A native-only technique must stay an extra. A scene must look right without it, because the web build and older phones draw the same scene.
+
 ## How to use these guides on a scene
 
 1. Choose five to eight named views, each with one subject, and a reference photograph for each.
