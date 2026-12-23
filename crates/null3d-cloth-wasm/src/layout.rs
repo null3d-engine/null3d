@@ -33,6 +33,8 @@ pub const H_CONE: usize = 21;
 pub const H_AIR: usize = 22;
 /// Where the pieces' rows go: four values for each piece, one after the other.
 pub const H_ROW_AT: usize = 55;
+/// The steps before this request that the page left out, as after a long stall.
+pub const H_LOST: usize = 56;
 
 /// One shape's floats, which every piece made from it shares.
 pub const PATTERN: usize = 36;
@@ -84,6 +86,10 @@ pub const P_DOUBLES: usize = 30;
 /// The drawn row where an edge cut in scallops starts, and the scallops along it, or 0 for none.
 pub const P_EDGE_ROW: usize = 31;
 pub const P_SCALLOPS: usize = 32;
+/// The air's speed past the cloth from which its push grows no more, in meters a second.
+pub const P_MOST_AIR: usize = 33;
+/// The rounds in which a woven piece's threads settle in each small step.
+pub const P_ROUNDS: usize = 34;
 
 /// A solved point: its place and its velocity, counted from the slot's origin, and its place in the
 /// piece's own space two steps before the next answer's end.
@@ -114,7 +120,7 @@ pub const C_SWAY: usize = 23;
 pub const C_SLOT: usize = 29;
 /// 1 while the piece lives.
 pub const C_ALIVE: usize = 34;
-/// Where what hangs from the piece goes, or 0: every place, then every turn.
+/// Where the places of what hangs from the piece go, or 0 for none.
 pub const C_HANG_AT: usize = 35;
 
 /// The swing across and along at the step before.
@@ -138,12 +144,12 @@ pub const S_ORIGIN: usize = 7;
 
 /// One collider's floats: its kind, two places and a radius, now and at the step before.
 pub const COLLIDER: usize = 16;
-/// One move: what it moves, its number, its step and what it moves to.
-pub const MOVE: usize = 13;
+/// What hangs from a piece: its place in the piece's own space at each of the last three steps.
+pub const HANG: usize = 9;
+/// One move: what it moves, its number, and where it is at the request's last step.
+pub const MOVE: usize = 12;
 pub const MOVE_PIECE: f32 = 0.0;
 pub const MOVE_COLLIDER: f32 = 1.0;
-/// A move of a piece that the page destroyed since.
-pub const MOVE_NONE: f32 = 2.0;
 
 /// A vertex's move over one step that the largest 16-bit number stands for, in meters.
 pub const STEP_SCALE: f32 = 1.0;

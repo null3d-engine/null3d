@@ -44,6 +44,8 @@ export function run(
 	const live = block[H_LIVE_AT] as number;
 	// The solver may have grown its memory, so the answer takes a view of its own.
 	block.set(new Float32Array(started.memory.buffer, (at + live) * 4, block.length - live), live);
-	if (block.buffer instanceof SharedArrayBuffer) return { output: null };
+	// A page that is not isolated has no such class, and takes the block back.
+	if (typeof SharedArrayBuffer !== 'undefined' && block.buffer instanceof SharedArrayBuffer)
+		return { output: null };
 	return { output: block, transfer: [block.buffer] };
 }

@@ -78,13 +78,13 @@ Every maker of cloth takes these options.
 | `color` | The cloth's color, or the tint of its `map` | White |
 | `map` | A texture, whose v runs from the top edge down | None |
 | `colors` | The colors of stripes or pennants, in turn | None |
-| `through` | The share of light that passes to the other side, from 0 to 1 | 0.35, and 0.5 for an awning |
+| `through` | The share of light that passes to the other side, from 0 to 1 | 0.35, and 0.45 for an awning |
 | `roughness` | From 0 to 1 | 0.9 |
-| `mass` | Kilograms for each square meter | The maker's own |
+| `mass` | Kilograms for each square meter | 0.12 for flags and pennants, 0.3 for awnings, 0.36 for sheets |
 | `stiffness` | From 0 for silk to 1 for canvas | The maker's own |
 | `ripple` | The height of the ripples, as a share of the maker's own | 1 |
 | `exposure` | The share of the wind that reaches the piece, from 0 to 1 | 1 |
-| `swayDistance` | The distance past which the piece's shadow keeps still, in meters | The preset's |
+| `swayDistance` | The distance past which the piece's shadow keeps still, in meters | The preset's, when the piece is made |
 | `castShadows` | False for a piece that casts no shadow | True |
 
 The cloth shows its weave up close, and a hem that passes less light than one layer. The light that passes through uses the material's [diffuse transmission](material-layers.md#light-through-thin-surfaces).
@@ -100,11 +100,22 @@ const wind = createWind(ctx, { camera, box: 128 });
 const cloth = createCloth(ctx, { camera, wind });
 ```
 
+A stronger wind pushes the cloth harder up to a limit. Above 13 m/s a flag flies no harder: its ripples go faster, and it streams no straighter. The limit keeps a storm from stretching the threads like rubber, because the solver's small steps can hold only so much push.
+
+| Piece near the camera | The push grows up to |
+| --- | --- |
+| Flag | 13 m/s |
+| Awning, rope, pennants, and a sheet that hangs from its top | 10 m/s |
+| Blind: a sheet with `pins: 'topBottom'` | 7 m/s |
+| Sail: a sheet with `pins: 'corners'` | 4 m/s |
+
+The limit belongs to the kind of piece. It is the same for every size and `mass`. It counts the air's speed past the cloth, so a flag on a fast boat meets it in a weaker wind.
+
 The cloth reads the steady field with its gusts, its long gusts and a gust that the page sent. It does not read the pushes that a page gives to the air.
 
 ## Moving a piece
 
-Each maker returns a handle. `move` takes the anchors that the maker took. The cloth follows with its own weight. Call it in `onUpdate`, before `cloth.update()`.
+Each maker returns a handle. `move` takes the anchors that the maker took. The cloth stays on them in every frame and follows with its own weight. Call it in `onUpdate`, before `cloth.update()`.
 
 ```ts
 const ensign = cloth.flag({ at: mast });
@@ -113,7 +124,11 @@ ensign.move({ at: mast, heading: boat.heading });
 cloth.update();
 ```
 
-`move` takes an index for a piece of a list. `destroy` removes the piece.
+`move` takes an index for a piece of a list. `destroy` removes the piece and frees what the add-on made for it. Your own `map`, and the mesh and material that hang from a rope, stay.
+
+- A line grows with the gap between its ends, so it hangs as loose as before.
+- A sheet takes its middle and its turn from the new corners, and keeps its shape. For a sail whose corners move apart, destroy the sheet and make a new one.
+- A piece that moves faster than 40 m/s, or jumps to a new place, takes its cloth along whole.
 
 ## Shapes that the cloth stays out of
 
@@ -170,8 +185,10 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 | Sheet, 1.3 by 1.2 m | 1,221 | 518 |
 | Bunting, 8 m with 22 pennants | 476 | 476 |
 
+- A sketch has one cloth. Make every piece with it.
+- The solver takes the pieces near the one camera that `createCloth` got. In a split screen, the other views show the shader's bend up close.
 - Five awnings, six flags and three sheets together have 17,158 vertices when the solver moves them all, and 5,231 when none of them is near.
-- The solver keeps a thread's length closely, not exactly. A limp flag in a weak wind can stretch by about a tenth near its top corner, for a moment.
+- The solver keeps a thread's length closely, not exactly. A limp flag in a weak wind can stretch by about a tenth near its top corner, for a moment. A sail can stretch by a fifth at its corners.
 - One piece takes at most 16 colliders.
 - A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
 - Cloth does not touch other pieces of cloth.
@@ -181,8 +198,9 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
 
 | Error | Cause |
 | --- | --- |
-| `cloth E2600` | An option that the call does not know, a value that it cannot use, or an option that it needs |
-| `cloth E2601` | A `move` of a piece or a collider that the page destroyed, or an index past the list |
+| `cloth E2600` | An option that the call does not know, a value that it cannot use, an option that it needs, or a piece with too many vertices for one mesh |
+| `cloth E2601` | A call on a piece, a collider or a cloth that the page destroyed, or an index past the list |
+| `cloth E2602` | A second `createCloth` in a sketch that has a cloth |
 
 ## Related pages
 

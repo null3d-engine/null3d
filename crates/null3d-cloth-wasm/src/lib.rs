@@ -31,7 +31,7 @@ use grid::Grid;
 use layout::*;
 use math::*;
 use null3d_wind::{RING_SLOTS, SETTINGS_FLOATS, SLOT_FLOATS, Settings, Slot, velocity};
-use solve::{Air, Rope};
+use solve::{Air, FASTEST, Rope};
 
 /// The steps that a piece takes to pass between its bend and the solver.
 const BLEND_STEPS: f32 = 15.0;
@@ -53,6 +53,9 @@ const FLAG_LIFTS: f32 = 0.18;
 const MOST_RADIUS: f32 = 1.6;
 /// How fast the air's measured speed follows the air, in shares a second.
 const SPEED_FOLLOWS: f32 = 3.0;
+/// How far a solved piece may go from the place that its points count from, in meters. A number that
+/// counts from farther away holds its place less exactly.
+const FAR_FROM_ORIGIN: f32 = 32.0;
 
 /// The room that the module works in, made once and grown when a page adds pieces.
 #[derive(Default)]
@@ -164,7 +167,23 @@ fn run(room: &mut Room) {
     let (collider_at, colliders) = (count(H_COLLIDER_AT) - live, count(H_COLLIDERS));
     let (move_at, moves) = (count(H_MOVE_AT) - live, count(H_MOVES));
     choose(fixed, moving, &pattern, piece_at, pieces, slot_at, slots);
-    let mut moved = 0;
+    let lost = fixed[H_LOST];
+    for m in 0..moves {
+        let at = move_at + m * MOVE;
+        if lost == 0.0 || moving[at] != MOVE_PIECE {
+            continue;
+        }
+        // The cloth goes along whole over the steps that the page left out, and swings in the rest.
+        let from = piece_at + moving[at + 1] as usize * PIECE;
+        let before = Place::read(&moving[from + C_PLACE..]);
+        let now = before.toward(
+            &Place::read(&moving[at + 2..]),
+            lost / (lost + steps as f32),
+        );
+        now.write(&mut moving[from + C_PLACE..]);
+        let shape = pattern(moving[from + C_PATTERN]);
+        carry(fixed, moving, shape, from, &before, &now);
+    }
     for n in 0..steps {
         let step = first_step + 1.0 + n as f32;
         // The curve that an answer draws passes through the last three steps. The first of the three
@@ -185,20 +204,28 @@ fn run(room: &mut Room) {
                 collider_at + c * COLLIDER + 8,
             );
         }
-        while moved < moves {
-            let at = move_at + moved * MOVE;
-            // The page writes its moves in order. The last step takes any that came early.
-            if moving[at + 2] > step && n + 1 < steps {
-                break;
-            }
+        // A move names the place at the last step, and the steps before it lie on the way there.
+        let part = 1.0 / (steps - n) as f32;
+        for m in 0..moves {
+            let at = move_at + m * MOVE;
             let k = moving[at + 1] as usize;
             if moving[at] == MOVE_PIECE {
                 let to = piece_at + k * PIECE + C_PLACE;
-                moving.copy_within(at + 3..at + 3 + PLACE, to);
+                let place =
+                    Place::read(&moving[to..]).toward(&Place::read(&moving[at + 2..]), part);
+                place.write(&mut moving[to..]);
             } else if moving[at] == MOVE_COLLIDER {
-                moving.copy_within(at + 3..at + 9, collider_at + k * COLLIDER + 1);
+                for c in 0..7 {
+                    let to = collider_at + k * COLLIDER + 1 + c;
+                    let end = moving[at + 2 + c];
+                    let way = end - moving[to];
+                    moving[to] = if part < 1.0 {
+                        moving[to] + way * part
+                    } else {
+                        end
+                    };
+                }
             }
-            moved += 1;
         }
         settings.time = f64::from(step) / f64::from(RATE);
         for p in 0..pieces {
@@ -235,7 +262,7 @@ fn run(room: &mut Room) {
             let middle = air.at[places / 2];
             sway(&mut moving[from..][..PIECE], shape, &now, middle);
             if slot >= 0.0 {
-                let before = Place::read(&moving[from + C_PLACE_BEFORE..]);
+                let mut before = Place::read(&moving[from + C_PLACE_BEFORE..]);
                 air.phase = moving[from + C_SWAY + 4];
                 air.shed = 1.0;
                 let (x, z) = (moving[from + C_SWAY], moving[from + C_SWAY + 1]);
@@ -243,6 +270,13 @@ fn run(room: &mut Room) {
                     air.stream = turn(now.turn, unit([x, 0.0, z], [1.0, 0.0, 0.0]));
                 }
                 let s = slot_at + slot as usize * SLOT;
+                let rest = &fixed[shape[P_REST_AT] as usize..][..shape[P_POINTS] as usize * REST];
+                if farthest_pin(rest, &before, &now) > FASTEST / RATE {
+                    carry(fixed, moving, shape, from, &before, &now);
+                    before = now;
+                } else if length(sub(now.at, v3(moving, s + S_ORIGIN))) > FAR_FROM_ORIGIN {
+                    carry(fixed, moving, shape, from, &now, &now);
+                }
                 let origin = v3(moving, s + S_ORIGIN);
                 let state = moving[s + S_POINT_AT] as usize - live;
                 let points = shape[P_POINTS] as usize * POINT;
@@ -260,8 +294,14 @@ fn run(room: &mut Room) {
                         fixed, shape, points, &before, &now, origin, &air, solids, substeps, rope,
                     );
                 }
+                if !points.iter().all(|x| x.is_finite()) {
+                    begin(fixed, moving, shape, from, s);
+                }
                 let blend = moving[s + S_BLEND] + (moving[s + S_WANTED] * 2.0 - 1.0) / BLEND_STEPS;
                 moving[s + S_BLEND] = blend.clamp(0.0, 1.0);
+            }
+            if n + 3 >= steps {
+                hang(fixed, moving, shape, from);
             }
         }
     }
@@ -284,7 +324,7 @@ fn run(room: &mut Room) {
         }
         keep(fixed, moving, &pattern, slot_at, slots, last);
     }
-    rows(fixed, moving, &pattern, piece_at, pieces);
+    rows(fixed, moving, piece_at, pieces);
 }
 
 fn v3(f: &[f32], at: usize) -> V3 {
@@ -314,6 +354,9 @@ fn sway(piece: &mut [f32], shape: &[f32], now: &Place, air: V3) {
             to[k] = push / (1.0 + push.abs());
         }
     }
+    if !piece[C_SWAY..C_SWAY + 6].iter().all(|x| x.is_finite()) {
+        piece[C_SWAY..C_SWAY + 6].fill(0.0);
+    }
     piece.copy_within(C_SWAY..C_SWAY + 2, C_LEAN_BEFORE);
     let s = &mut piece[C_SWAY..C_SWAY + 6];
     for k in 0..2 {
@@ -342,7 +385,6 @@ fn choose<'a>(
     slot_at: usize,
     slots: usize,
 ) {
-    let live = fixed[H_LIVE_AT] as usize;
     let camera = v3(fixed, H_CAMERA);
     let forward = v3(fixed, H_FORWARD);
     let cone = fixed[H_CONE];
@@ -419,43 +461,96 @@ fn choose<'a>(
         moving[at + S_PIECE] = p as f32;
         moving[at + S_WANTED] = 1.0;
         moving[at + S_BLEND] = 0.0;
-        let place = Place::read(&moving[from + C_PLACE..]);
-        moving[at + S_ORIGIN..at + S_ORIGIN + 3].copy_from_slice(&place.at);
-        let shape = pattern(moving[from + C_PATTERN]);
-        let waves = waves(shape);
-        let swung: [f32; PIECE] = std::array::from_fn(|k| moving[from + k]);
-        let now = sway_of(&swung);
-        let before = Sway {
-            x: swung[C_LEAN_BEFORE],
-            z: swung[C_LEAN_BEFORE + 1],
-            phase: now.phase - bend::ripple_rate(now.speed, waves.length) / RATE,
-            ..now
-        };
-        let mut sway = now;
-        if waves.flies {
-            // A flag that hangs limp in the bend has no width, and cloth with no width never opens.
-            let lean = sway.x.hypot(sway.z);
-            if lean < 1e-3 {
-                sway.x = OPEN;
-            } else if lean < OPEN {
-                sway.x *= OPEN / lean;
-                sway.z *= OPEN / lean;
-            }
+        begin(fixed, moving, pattern(moving[from + C_PATTERN]), from, at);
+    }
+}
+
+/// Starts the points of the slot at `at` from the bend of the piece at `from`.
+fn begin(fixed: &[f32], moving: &mut [f32], shape: &[f32], from: usize, at: usize) {
+    let place = Place::read(&moving[from + C_PLACE..]);
+    moving[at + S_ORIGIN..at + S_ORIGIN + 3].copy_from_slice(&place.at);
+    let waves = waves(shape);
+    let swung: [f32; PIECE] = std::array::from_fn(|k| moving[from + k]);
+    let now = sway_of(&swung);
+    let before = Sway {
+        x: swung[C_LEAN_BEFORE],
+        z: swung[C_LEAN_BEFORE + 1],
+        phase: now.phase - bend::ripple_rate(now.speed, waves.length) / RATE,
+        ..now
+    };
+    let mut sway = now;
+    if waves.flies {
+        // A flag that hangs limp in the bend has no width, and cloth with no width never opens.
+        let lean = sway.x.hypot(sway.z);
+        if lean < 1e-3 {
+            sway.x = OPEN;
+        } else if lean < OPEN {
+            sway.x *= OPEN / lean;
+            sway.z *= OPEN / lean;
         }
-        let state = moving[at + S_POINT_AT] as usize - live;
-        for k in 0..shape[P_POINTS] as usize {
-            let (rest, bend) = point(fixed, shape, k);
-            let local = add(rest, bend::bend(&waves, &sway, bend));
-            let world = sub(place.out(local), place.at);
-            let to = &mut moving[state + k * POINT..][..POINT];
-            // The solver goes on from the bend at the bend's own speed, and the first curve that an
-            // answer draws starts a step back in the bend.
-            let was = add(rest, bend::bend(&waves, &before, bend));
-            let is = add(rest, bend::bend(&waves, &now, bend));
-            to[..3].copy_from_slice(&world);
-            to[3..6].copy_from_slice(&scale(sub(place.out(is), place.out(was)), RATE));
-            to[6..].copy_from_slice(&was);
-        }
+    }
+    let state = moving[at + S_POINT_AT] as usize - fixed[H_LIVE_AT] as usize;
+    for k in 0..shape[P_POINTS] as usize {
+        let (rest, bend) = point(fixed, shape, k);
+        let local = add(rest, bend::bend(&waves, &sway, bend));
+        let world = sub(place.out(local), place.at);
+        let to = &mut moving[state + k * POINT..][..POINT];
+        // The solver goes on from the bend at the bend's own speed, and the first curve that an
+        // answer draws starts a step back in the bend.
+        let was = add(rest, bend::bend(&waves, &before, bend));
+        let is = add(rest, bend::bend(&waves, &now, bend));
+        to[..3].copy_from_slice(&world);
+        to[3..6].copy_from_slice(&scale(sub(place.out(is), place.out(was)), RATE));
+        to[6..].copy_from_slice(&was);
+    }
+}
+
+/// How far the farthest pin of a piece moves from one place to another.
+fn farthest_pin(rest: &[f32], before: &Place, now: &Place) -> f32 {
+    rest.as_chunks::<REST>()
+        .0
+        .iter()
+        .filter(|r| r[3] == 0.0)
+        .map(|r| {
+            let pin = v3(r, 0);
+            length(sub(now.out(pin), before.out(pin)))
+        })
+        .fold(0.0, f32::max)
+}
+
+/// Takes the points of the piece at `from` along from one place to another as one rigid body, with
+/// their speeds, and counts them from the new place.
+fn carry(
+    fixed: &[f32],
+    moving: &mut [f32],
+    shape: &[f32],
+    from: usize,
+    before: &Place,
+    now: &Place,
+) {
+    let slot = moving[from + C_SLOT];
+    if slot < 0.0 {
+        return;
+    }
+    let live = fixed[H_LIVE_AT] as usize;
+    let s = fixed[H_SLOT_AT] as usize - live + slot as usize * SLOT;
+    let origin = v3(moving, s + S_ORIGIN);
+    moving[s + S_ORIGIN..s + S_ORIGIN + 3].copy_from_slice(&now.at);
+    let state = moving[s + S_POINT_AT] as usize - live;
+    let points = &mut moving[state..][..shape[P_POINTS] as usize * POINT];
+    let old = Place {
+        at: sub(before.at, origin),
+        ..*before
+    };
+    let new = Place {
+        at: [0.0; 3],
+        ..*now
+    };
+    for point in points.as_chunks_mut::<POINT>().0 {
+        let at = new.out(old.back(v3(point, 0)));
+        let speed = turn(now.turn, before.unturn(v3(point, 3)));
+        point[..3].copy_from_slice(&at);
+        point[3..6].copy_from_slice(&speed);
     }
 }
 
@@ -551,14 +646,8 @@ fn pair(a: f32, b: f32) -> f32 {
     whole(a) * 4096.0 + whole(b)
 }
 
-/// Writes each piece's row, and the poses of what hangs from it.
-fn rows<'a>(
-    fixed: &'a [f32],
-    moving: &mut [f32],
-    pattern: &impl Fn(f32) -> &'a [f32],
-    piece_at: usize,
-    pieces: usize,
-) {
+/// Writes each piece's row.
+fn rows(fixed: &[f32], moving: &mut [f32], piece_at: usize, pieces: usize) {
     let live = fixed[H_LIVE_AT] as usize;
     for p in 0..pieces {
         let from = piece_at + p * PIECE;
@@ -572,50 +661,33 @@ fn rows<'a>(
         ];
         let row = fixed[H_ROW_AT] as usize - live + p * 4;
         moving[row..row + 4].copy_from_slice(&[lean[0], lean[1], sway.phase, speed]);
-        let shape = pattern(moving[from + C_PATTERN]);
-        let hangs = shape[P_HANGS] as usize;
-        if hangs == 0 || moving[from + C_HANG_AT] == 0.0 {
-            continue;
-        }
-        let place = Place::read(&moving[from + C_PLACE..]);
-        let slot = moving[from + C_SLOT];
-        let waves = waves(shape);
-        for h in 0..hangs {
-            let k = fixed[shape[P_HANG_AT] as usize + h] as usize;
-            let (rest, at) = point(fixed, shape, k);
-            let mut local = add(rest, bend::bend(&waves, &sway, at));
-            if slot >= 0.0 {
-                let s = fixed[H_SLOT_AT] as usize - live + slot as usize * SLOT;
-                let t = moving[s + S_BLEND];
-                let state = moving[s + S_POINT_AT] as usize - live + k * POINT;
-                let solved = place.back(add(v3(moving, state), v3(moving, s + S_ORIGIN)));
-                local = mix(local, solved, t * t * (3.0 - 2.0 * t));
-            }
-            let world = place.out(local);
-            // What hangs leans with the piece: the turn that takes straight down to the lean.
-            let half = (0.5
-                * (1.0
-                    - (1.0 - 0.6 * (sway.x * sway.x + sway.z * sway.z))
-                        .max(0.0)
-                        .sqrt()))
-            .sqrt();
-            let lean = unit([sway.z, 0.0, -sway.x], [1.0, 0.0, 0.0]);
-            let tilt = scale(lean, -half);
-            let q = join(
-                place.turn,
-                [tilt[0], tilt[1], tilt[2], (1.0 - half * half).sqrt()],
-            );
-            let to = moving[from + C_HANG_AT] as usize - live;
-            moving[to + h * 3..to + h * 3 + 3].copy_from_slice(&world);
-            let turns = to + hangs * 3 + h * 4;
-            moving[turns..turns + 4].copy_from_slice(&q);
-        }
     }
 }
 
-/// The turn `b`, then the turn `a`.
-fn join(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    let (u, v) = ([a[0], a[1], a[2]], [b[0], b[1], b[2]]);
-    let xyz = add(add(scale(v, a[3]), scale(u, b[3])), cross(u, v));
-    [xyz[0], xyz[1], xyz[2], a[3] * b[3] - dot(u, v)]
+/// Keeps the places at the last three steps of what hangs from the piece at `from`, in the piece's
+/// own space.
+fn hang(fixed: &[f32], moving: &mut [f32], shape: &[f32], from: usize) {
+    if moving[from + C_HANG_AT] == 0.0 {
+        return;
+    }
+    let live = fixed[H_LIVE_AT] as usize;
+    let to = moving[from + C_HANG_AT] as usize - live;
+    let place = Place::read(&moving[from + C_PLACE..]);
+    let slot = moving[from + C_SLOT];
+    let (waves, sway) = (waves(shape), sway_of(&moving[from..]));
+    for h in 0..shape[P_HANGS] as usize {
+        let k = fixed[shape[P_HANG_AT] as usize + h] as usize;
+        let (rest, at) = point(fixed, shape, k);
+        let mut local = add(rest, bend::bend(&waves, &sway, at));
+        if slot >= 0.0 {
+            let s = fixed[H_SLOT_AT] as usize - live + slot as usize * SLOT;
+            let t = moving[s + S_BLEND];
+            let state = moving[s + S_POINT_AT] as usize - live + k * POINT;
+            let solved = place.back(add(v3(moving, state), v3(moving, s + S_ORIGIN)));
+            local = mix(local, solved, t * t * (3.0 - 2.0 * t));
+        }
+        let own = &mut moving[to + h * HANG..][..HANG];
+        own.copy_within(3.., 0);
+        own[6..].copy_from_slice(&local);
+    }
 }

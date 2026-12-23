@@ -78,8 +78,8 @@ impl Solid<'_> {
     }
 }
 
-/// The rounds in which a rope's links settle in each small step.
-const ROUNDS: usize = 2;
+/// The rounds in which a rope and its pennants settle in each small step.
+const ROUNDS: usize = 3;
 /// The most colliders that one piece meets in a step.
 const MOST_SOLIDS: usize = 16;
 
@@ -150,6 +150,12 @@ pub fn keep_out(shape: &Shape, p: &mut V3, before: V3) {
     *p = sub(out, scale(slide, 0.4));
 }
 
+/// The flow past the cloth, no faster than `most`: a stronger wind pushes no harder than the links can
+/// hold in one small step.
+fn held(flow: V3, most: f32) -> V3 {
+    scale(flow, (most / length(flow).max(1e-6)).min(1.0))
+}
+
 /// The room that a chain of links is solved in: a rope, or a cloth's edge from peg to peg.
 #[derive(Default)]
 pub struct Chain {
@@ -159,8 +165,8 @@ pub struct Chain {
 
 impl Chain {
     /// Brings every link of a chain to its length at once, however long the chain is. One pass over
-    /// the links alone would leave a taut rope longer than it is.
-    pub fn hold(&mut self, places: &mut [V3], weights: &[f32], lengths: &[f32]) {
+    /// the links alone would leave a taut rope longer than it is. The lengths are `long` times theirs.
+    pub fn hold(&mut self, places: &mut [V3], weights: &[f32], lengths: &[f32], long: f32) {
         self.links.clear();
         // The link before: its way, 1 over what it carries, and its pull.
         let mut last = ([0.0; 3], 0.0, 0.0);
@@ -172,7 +178,7 @@ impl Chain {
             let tie = -dot(last.0, way) * weights[k];
             let share = tie * last.1;
             let carries = 1.0 / (weights[k] + weights[k + 1] - tie * share).max(1e-9);
-            let pull = (lengths[k] - l - tie * last.2) * carries;
+            let pull = (lengths[k] * long - l - tie * last.2) * carries;
             if let Some(link) = self.links.last_mut() {
                 link.1 = share;
             }
@@ -238,6 +244,8 @@ pub fn step(
         .extend((1..rope).map(|p| length(sub(v3(rest, p * REST), v3(rest, (p - 1) * REST)))));
     for sub_step in 0..substeps {
         let t = (sub_step + 1) as f32 / substeps as f32;
+        // A line grows with the gap between its ends, so it hangs as loose as it was made.
+        let long = before.scale[0] + (now.scale[0] - before.scale[0]) * t;
         // The air pushes on each triangle against its speed through the air, along its normal.
         for tri in triangles.as_chunks::<TRIANGLE>().0 {
             let (i, j, k) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
@@ -260,7 +268,7 @@ pub fn step(
                 ),
                 1.0 / 3.0,
             );
-            let flow = sub(air.velocity(bend[0]), speed);
+            let flow = held(sub(air.velocity(bend[0]), speed), pattern[P_MOST_AIR]);
             let across = dot(flow, n) / area2;
             let l = length(flow);
             // The eddies that the cloth sheds run along it and push its sides in turn.
@@ -283,7 +291,7 @@ pub fn step(
             let w = rest[p * REST + 3];
             if w > 0.0 {
                 let v = v3(points, p * POINT + 3);
-                let flow = sub(air.velocity(bends[p * BEND]), v);
+                let flow = held(sub(air.velocity(bends[p * BEND]), v), pattern[P_MOST_AIR]);
                 let f = push * pattern[P_ROPE_AREA] * length(flow) * w;
                 put(points, p * POINT + 3, add(v, scale(flow, f)));
             }
@@ -308,29 +316,29 @@ pub fn step(
             put(points, p * POINT, next);
             put(points, p * POINT + 3, at);
         }
-        for link in links.as_chunks::<LINK>().0 {
-            let (i, j) = (link[0] as usize, link[1] as usize);
-            let (wi, wj) = (rest[i * REST + 3], rest[j * REST + 3]);
-            let (a, b) = (v3(points, i * POINT), v3(points, j * POINT));
-            let d = sub(b, a);
-            let l = length(d);
-            let w = wi + wj;
-            if w == 0.0 || l < 1e-9 {
-                continue;
-            }
-            let s = (l - link[2]) / (l * (w + link[3] / (h * h)));
-            put(points, i * POINT, add(a, scale(d, s * wi)));
-            put(points, j * POINT, sub(b, scale(d, s * wj)));
-        }
-        cord.places.clear();
-        cord.places.extend((0..rope).map(|p| v3(points, p * POINT)));
-        // A short link between two long ones turns far in a step, so one round leaves it long.
+        // The pennants pull on their rope and the rope on them, so the two settle in turns.
         for _ in 0..ROUNDS {
+            for link in links.as_chunks::<LINK>().0 {
+                let (i, j) = (link[0] as usize, link[1] as usize);
+                let (wi, wj) = (rest[i * REST + 3], rest[j * REST + 3]);
+                let (a, b) = (v3(points, i * POINT), v3(points, j * POINT));
+                let d = sub(b, a);
+                let l = length(d);
+                let w = wi + wj;
+                if w == 0.0 || l < 1e-9 {
+                    continue;
+                }
+                let s = (l - link[2] * long) / (l * (w + link[3] / (h * h)));
+                put(points, i * POINT, add(a, scale(d, s * wi)));
+                put(points, j * POINT, sub(b, scale(d, s * wj)));
+            }
+            cord.places.clear();
+            cord.places.extend((0..rope).map(|p| v3(points, p * POINT)));
             cord.chain
-                .hold(&mut cord.places, &cord.weights, &cord.lengths);
-        }
-        for (p, place) in cord.places.iter().enumerate() {
-            put(points, p * POINT, *place);
+                .hold(&mut cord.places, &cord.weights, &cord.lengths, long);
+            for (p, place) in cord.places.iter().enumerate() {
+                put(points, p * POINT, *place);
+            }
         }
         for solid in solids.iter().flatten() {
             let shape = solid.at(t, origin);

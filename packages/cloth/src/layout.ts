@@ -23,6 +23,7 @@ export const H_FORWARD = 18;
 export const H_CONE = 21;
 export const H_AIR = 22;
 export const H_ROW_AT = 55;
+export const H_LOST = 56;
 
 export const PATTERN = 36;
 export const P_KIND = 0;
@@ -56,6 +57,8 @@ export const P_FOLD_ALONG = 29;
 export const P_DOUBLES = 30;
 export const P_EDGE_ROW = 31;
 export const P_SCALLOPS = 32;
+export const P_MOST_AIR = 33;
+export const P_ROUNDS = 34;
 
 export const POINT = 9;
 export const REST = 4;
@@ -89,10 +92,10 @@ export const S_SHORT_AT = 6;
 export const S_ORIGIN = 7;
 
 export const COLLIDER = 16;
-export const MOVE = 13;
+export const HANG = 9;
+export const MOVE = 12;
 export const MOVE_PIECE = 0;
 export const MOVE_COLLIDER = 1;
-export const MOVE_NONE = 2;
 
 export const STEP_SCALE = 1;
 export const CURVE_SCALE = 0.3;
