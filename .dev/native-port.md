@@ -98,6 +98,20 @@ The Vite plugin stays the one build for scene code, and it gains a native target
 project's sketch and assets. Custom plugins or resolve aliases in a project's `vite.config.ts` are
 not carried into the Android sketch build; the three starter templates need none.
 
+The three starter templates' held frames pass section 8's picture limits on the emulator with
+`-gpu host` against Chrome for Testing on this computer, and on a Pixel 9 Android 17.0 against
+Chrome on the same phone. Both draw WebGPU at preset Low and hold 1 s: the debug app's
+`null3d_capture` extra renders at pixel ratio 1.5 and copies the scene surface alone with PixelCopy
+(CSS 720 x 1616, 1080 x 2424 pixels on the Pixel 9), and Chrome on the Pixel 9 draws the same CSS
+canvas with its 2.625 DPR capped to 1.5. Empty and product match byte for byte; the game differs on
+0.002% of pixels by at most two levels; every tile passes. On the emulator both draw 1080 x 1920 at
+pixel ratio 1.5 and pass the same limits. A separate reviewer looked at the Pixel 9 pairs, and the
+builder looked at the emulator pairs. The game's interactive run
+on the Pixel 9 shows `Gems: 0` and then `Gems: 1` after one swipe. Under the merged start options
+the Creek live app's hold capture and steady probe pass on the emulator, and `run android` reloads a
+changed sketch through its versioned folder and symlink without a new install. The evidence and the
+full test facts are in `bench/native-h2/a4/README.md`.
+
 ### 2.3 What does not carry over by itself
 
 - **WebAssembly.** The `jsc-android` 294992 build has no `WebAssembly` global. The build that

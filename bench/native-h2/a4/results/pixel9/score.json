@@ -1,0 +1,19 @@
+{
+	"appId": "dev.null3d.game",
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"session": "139c58c9e60365ee323844e0e7776c469a553ff2",
+	"before": 0,
+	"after": 1,
+	"used": [
+		{
+			"x1": 540,
+			"y1": 1850,
+			"x2": 540,
+			"y2": 1100,
+			"ms": 900,
+			"score": 1
+		}
+	],
+	"ready": true
+}

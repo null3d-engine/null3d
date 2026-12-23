@@ -1,0 +1,16 @@
+{
+	"template": "product",
+	"apk": "app-product.apk",
+	"appId": "dev.null3d.product",
+	"intentArguments": "--es null3d_options 'preset=low&hold=1' --es null3d_capture scene.png",
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"session": "c17ddd0ff96f59951c6f0d42f2240ed7f5434781",
+	"ready": true,
+	"captured": {
+		"path": "/storage/emulated/0/Android/data/dev.null3d.product/files/scene.png",
+		"width": 1080,
+		"height": 2424
+	},
+	"pngBytes": 2567368
+}

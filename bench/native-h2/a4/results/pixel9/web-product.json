@@ -1,0 +1,38 @@
+{
+	"tag": "product-m",
+	"url": "https://bs-local.com:[port]/?preset=low&hold=1&gpu=webgpu",
+	"query": "preset=low&hold=1&gpu=webgpu",
+	"cssOverride": {
+		"width": "720",
+		"height": "1616"
+	},
+	"device": "Google Pixel 9",
+	"osVersion": "17.0",
+	"session": "8b63d98866ab52dbe57bdeda0ce77b4e1e8a61e5",
+	"innerWidth": 720,
+	"innerHeight": 1360,
+	"dpr": 2.625,
+	"canvas": {
+		"width": 1080,
+		"height": 2424,
+		"cssW": 720,
+		"cssH": 1616
+	},
+	"hold": {
+		"ok": true,
+		"time": 1,
+		"frame": 61,
+		"tier": "webgpu",
+		"width": 1080,
+		"height": 2424,
+		"directDraws": false
+	},
+	"pngBytes": 3776208,
+	"elementScreenshot": {
+		"bytes": 1200119
+	},
+	"cdp": {
+		"status": 404,
+		"body": "{\"status\":9,\"value\":{\"error\":\"unknown command\",\"message\":\"The requested resource could not be found, or a request was received using an HTTP method that is not supported by the mapped resource\",\"stack"
+	}
+}
