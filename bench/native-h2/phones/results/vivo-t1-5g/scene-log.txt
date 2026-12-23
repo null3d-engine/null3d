@@ -1,0 +1,120 @@
+12-23 07:22:13.470 15922 15922 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 07:22:13.475 15922 15922 I AndroidRuntime: Using default boot image
+12-23 07:22:13.475 15922 15922 I AndroidRuntime: Leaving lock profiling enabled
+12-23 07:22:13.475 15922 15922 W libc    : Access denied finding property "odsign.verification.success"
+12-23 07:22:13.621 15922 15922 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 07:22:16.322 16077 16077 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 07:22:16.325 16077 16077 I AndroidRuntime: Using default boot image
+12-23 07:22:16.325 16077 16077 I AndroidRuntime: Leaving lock profiling enabled
+12-23 07:22:16.325 16077 16077 W libc    : Access denied finding property "odsign.verification.success"
+12-23 07:22:16.435 16077 16077 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 07:22:16.443 16077 16077 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 07:22:16.443 16077 16077 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 07:22:16.541 16100 16100 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 07:22:16.545 16100 16100 I AndroidRuntime: Using default boot image
+12-23 07:22:16.545 16100 16100 I AndroidRuntime: Leaving lock profiling enabled
+12-23 07:22:16.545 16100 16100 W libc    : Access denied finding property "odsign.verification.success"
+12-23 07:22:16.673 16100 16100 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 07:22:16.680 16100 16100 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 07:22:16.680 16100 16100 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 07:22:17.978 16185 16185 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 07:22:18.032 16185 16185 I Null3DCreek: NULL3D_CREEK_CAPTURE hold=1 width=960 height=540
+12-23 07:22:18.032 16185 16185 I Null3DCreek: NULL3D_CREEK_START
+12-23 07:22:18.522 16185 16185 W null3d-live: type=1400 audit(0.0:308338): avc: denied { read } for name="mmap_min_addr" dev="proc" ino=3760391 scontext=u:r:untrusted_app:s0:c53,c267,c512,c768 tcontext=u:object_r:proc_security:s0 tclass=file permissive=0 app=dev.null3d.nativehost.live
+12-23 07:22:18.540 16185 16234 I null3d  : shader store: off, as the app asks
+12-23 07:22:18.546 16185 16227 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 07:22:18.758 16185 16234 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 07:22:18.872 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 07:22:18.979 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 07:22:19.069 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.1 MB of 17.5 MB","value":0.17563607883963256}
+12-23 07:22:19.070 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.6 MB of 17.5 MB","value":0.2074812041773959}
+12-23 07:22:19.070 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"5.8 MB of 17.5 MB","value":0.33281679140635556}
+12-23 07:22:19.071 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37024348557646797}
+12-23 07:22:19.071 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"8.5 MB of 17.5 MB","value":0.4832562727637329}
+12-23 07:22:19.072 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"10.5 MB of 17.5 MB","value":0.598861924882864}
+12-23 07:22:19.073 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.6274809299843775}
+12-23 07:22:19.074 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.0 MB of 17.5 MB","value":0.8005502575129431}
+12-23 07:22:19.074 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"16.0 MB of 17.5 MB","value":0.9128466610362799}
+12-23 07:22:19.075 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.1 MB of 17.5 MB","value":0.9729687030430855}
+12-23 07:22:19.075 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-23 07:22:21.693 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 07:22:21.969 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the statue, the gate and the stones"
+12-23 07:22:22.222 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.10052854200000001,"stalled":false},"group":"first-view"}
+12-23 07:22:22.971 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.8502765100000002,"stalled":false},"group":"first-view"}
+12-23 07:22:23.973 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.8512039580000006,"stalled":false},"group":"first-view"}
+12-23 07:22:24.973 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":2.8521940100000007,"stalled":false},"group":"first-view"}
+12-23 07:22:25.975 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":3.8532952070000004,"stalled":false},"group":"first-view"}
+12-23 07:22:26.977 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":4.855129998999999,"stalled":false},"group":"first-view"}
+12-23 07:22:27.978 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":6,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":5.856222653999999,"stalled":false},"group":"first-view"}
+12-23 07:22:28.527 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":6,"total":9,"unit":"textures","perSecond":1.3172502117304083,"etaSeconds":2.27747164,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":0.00384109399999943,"stalled":false},"group":"first-view"}
+12-23 07:22:28.528 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":9,"unit":"textures","texelBytesDone":0,"texelBytesTotal":4893488,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.043554480000000693,"stalled":false},"group":"first-view"}
+12-23 07:22:28.633 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":12,"total":12,"unit":"textures","perSecond":3.2792543411113297,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/dragon/dragon.glb","reason":"load","seconds":0.0013282810000000609,"stalled":false},"group":"first-view"}
+12-23 07:22:28.633 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":12,"unit":"textures","texelBytesDone":0,"texelBytesTotal":9262688,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.14896974000000046,"stalled":false},"group":"first-view"}
+12-23 07:22:28.747 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":18,"unit":"textures","perSecond":6.4935554200571834,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/boulder-2/boulder-2.glb","reason":"load","seconds":0.002916145999999571,"stalled":false},"group":"first-view"}
+12-23 07:22:28.747 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":18,"unit":"textures","texelBytesDone":0,"texelBytesTotal":13631888,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.2626815630000001,"stalled":false},"group":"first-view"}
+12-23 07:22:28.857 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":23,"total":24,"unit":"textures","perSecond":12.230898431598922,"etaSeconds":0.08176014260869567,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.02103932299999906,"stalled":false},"group":"first-view"}
+12-23 07:22:28.857 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","texelBytesDone":0,"texelBytesTotal":17127208,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.3730205210000004,"stalled":false},"group":"first-view"}
+12-23 07:22:29.197 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Planting the garden"
+12-23 07:22:29.277 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":24,"unit":"textures","perSecond":18.459353811214406,"fraction":0,"group":"first-view"}
+12-23 07:22:29.278 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":24,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":18001088,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":0.7940677080000005,"stalled":false},"group":"first-view"}
+12-23 07:22:29.689 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":31,"total":31,"unit":"textures","perSecond":21.523995776151732,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-maples/maples.glb","reason":"load","seconds":0.005081874999999855,"stalled":false},"group":"first-view"}
+12-23 07:22:29.689 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":31,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":21146976,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.2050488540000006,"stalled":false},"group":"first-view"}
+12-23 07:22:29.817 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":35,"total":35,"unit":"textures","perSecond":19.416620265798368,"fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden-plants/garden.glb","reason":"load","seconds":0.030594583000000057,"stalled":false},"group":"first-view"}
+12-23 07:22:29.817 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":35,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":23418984,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.3335219270000016,"stalled":false},"group":"first-view"}
+12-23 07:22:29.945 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":41,"total":42,"unit":"textures","perSecond":19.20407043465222,"etaSeconds":0.05207229391304353,"fraction":0,"current":{"address":"<gltf> image 3","reason":"decode","seconds":0.035439011000000395,"stalled":false},"group":"first-view"}
+12-23 07:22:29.945 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":26914304,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.4603443230000013,"stalled":false},"group":"first-view"}
+12-23 07:22:30.203 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":14.10742409779086,"fraction":0,"group":"first-view"}
+12-23 07:22:30.204 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 07:22:30.429 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":33555424,"fraction":0,"current":{"address":"<gltf> image 2","reason":"upload","seconds":1.9452452080000002,"stalled":false},"group":"first-view"}
+12-23 07:22:30.730 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.810 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.885 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.900 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.903 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":11.076899648428242,"fraction":1,"group":"first-view"}
+12-23 07:22:30.903 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":17.682477963621263,"texelBytesDone":33555424,"texelBytesTotal":33555424,"fraction":1,"group":"first-view"}
+12-23 07:22:30.915 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.932 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.945 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:30.960 16185 16234 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 07:22:31.562 16185 16234 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 07:23:25.422 16185 16234 I null3d  : the canvas draws off screen until the window is ready: the platform surface gave no current texture, status 6
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: NULL3D_START_FAILED on V2141: EngineError: E1305: the page's GPU rejected a command: [Device] is lost.
+12-23 07:23:25.526 16185 16185 E Null3DSceneView:  - While calling [Buffer (unlabeled)].MapAsync(MapMode::Read, 0, 4, ...).
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: . Read the message: it quotes the GPU path. A buffer or texture past the device's limits names the limit: make the scene smaller there. Otherwise this is an engine bug: report it with the message and the browser. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: gpuFailure@sketch.js:73972:43
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: gpuError@sketch.js:73979:27
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: gpuError@sketch.js:75786:43
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: hear@sketch.js:62269:16
+12-23 07:23:25.526 16185 16185 E Null3DSceneView: @sketch.js:62288:14
+12-23 07:23:25.571 16185 16227 E Null3DCreek: NULL3D_CREEK_FAIL: java.lang.IllegalStateException: EngineError: E1305: the page's GPU rejected a command: [Device] is lost.
+12-23 07:23:25.571 16185 16227 E Null3DCreek:  - While calling [Buffer (unlabeled)].MapAsync(MapMode::Read, 0, 4, ...).
+12-23 07:23:25.571 16185 16227 E Null3DCreek: . Read the message: it quotes the GPU path. A buffer or texture past the device's limits names the limit: make the scene smaller there. Otherwise this is an engine bug: report it with the message and the browser. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-23 07:23:25.571 16185 16227 E Null3DCreek: gpuFailure@sketch.js:73972:43
+12-23 07:23:25.571 16185 16227 E Null3DCreek: gpuError@sketch.js:73979:27
+12-23 07:23:25.571 16185 16227 E Null3DCreek: gpuError@sketch.js:75786:43
+12-23 07:23:25.571 16185 16227 E Null3DCreek: hear@sketch.js:62269:16
+12-23 07:23:25.571 16185 16227 E Null3DCreek: @sketch.js:62288:14
+12-23 07:23:25.571 16185 16227 E Null3DCreek: 	at dev.null3d.nativehost.live.CreekActivity.runLive(CreekActivity.java:556)
+12-23 07:23:25.571 16185 16227 E Null3DCreek: 	at dev.null3d.nativehost.live.CreekActivity.$r8$lambda$3JRKeujB_SO03y2e7qCz6lgwZhg(Unknown Source:0)
+12-23 07:23:25.571 16185 16227 E Null3DCreek: 	at dev.null3d.nativehost.live.CreekActivity$$ExternalSyntheticLambda9.run(D8$$SyntheticClass:0)
+12-23 07:23:25.571 16185 16227 E Null3DCreek: 	at java.lang.Thread.run(Thread.java:920)
+12-23 07:23:25.703 16185 16234 I null3d  : [error] NULL3D_CREEK_BOOT_FAIL EngineError: E1305: the page's GPU rejected a command: [Device] is lost.
+12-23 07:23:25.703 16185 16234 I null3d  :  - While calling [Buffer (unlabeled)].MapAsync(MapMode::Read, 0, 4, ...).
+12-23 07:23:25.703 16185 16234 I null3d  : . Read the message: it quotes the GPU path. A buffer or texture past the device's limits names the limit: make the scene smaller there. Otherwise this is an engine bug: report it with the message and the browser. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-23 07:23:25.703 16185 16234 I null3d  : gpuFailure@sketch.js:73972:43
+12-23 07:23:25.703 16185 16234 I null3d  : gpuError@sketch.js:73979:27
+12-23 07:23:25.703 16185 16234 I null3d  : gpuError@sketch.js:75786:43
+12-23 07:23:25.703 16185 16234 I null3d  : hear@packages/engine/src/render/loss.ts:193:9
+12-23 07:23:25.703 16185 16234 I null3d  : @packages/engine/src/render/loss.ts:219:9
+12-23 07:23:25.711 16185 16227 I null3d  : close: the script heard of its end after 140 ms, and its save had ended after 140 ms
+12-23 07:23:25.711 16185 16227 I null3d  : close: 140 ms for the script to save, work 349 ms, at 140 ms
+12-23 07:23:25.711 16185 16234 I null3d  : close: 0 ms for the script that runs, work 0 ms, at 140 ms
+12-23 07:23:25.711 16185 16234 I null3d  : close: 0 ms for the worker scripts, work 0 ms, at 140 ms
+12-23 07:23:25.711 16185 16234 I null3d  : close: 0 ms for the GPU to give the window back, work 0 ms, at 140 ms
+12-23 07:23:25.712 16185 16234 I null3d  : close: 0 ms for the GPU device, work 0 ms, at 140 ms
+12-23 07:23:25.712 16185 16234 I null3d  : close: 0 ms for the job threads of the engine, work 0 ms, at 140 ms
+12-23 07:23:25.712 16185 16234 I null3d  : close: 0 ms for the memory of the engine, work 0 ms, at 140 ms
+12-23 07:23:25.851 16185 16227 I null3d  : close: 139 ms for the script context and its GPU objects, work 179 ms, at 280 ms
+12-23 07:23:25.866 16185 16227 I null3d  : close: 15 ms for the sound, work 12 ms, at 295 ms
+12-23 07:23:25.869 16185 16227 I null3d  : close: 2 ms for the threads of the platform, work 1 ms, at 297 ms
+12-23 07:23:25.869 16185 16227 I null3d  : close: ended after 297 ms, work 544 ms

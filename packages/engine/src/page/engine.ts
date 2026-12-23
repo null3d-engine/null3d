@@ -2538,6 +2538,46 @@ function prefetch(url: string): void {
 		.catch(() => {});
 }
 
+/** @internal The engine facts that a lost GPU reports, including any calibration that is running. */
+export interface GpuLossReport {
+	readonly calibrationStore: CalibrationStore | undefined;
+	readonly calibration: CalibrationProgress | undefined;
+	readonly preset: QualityPreset;
+	readonly renderScale: () => number;
+	readonly forgetWorkerProbe: () => void;
+	readonly onFailure: (error: EngineError) => void;
+}
+
+/**
+ * @internal Reports a lost GPU. A calibration on old kept shaders stores no level and leaves the
+ * note to measure without the store; a play-time loss at a settled result leaves it alone.
+ */
+export function reportGpuLoss(
+	report: GpuLossReport,
+	thread: string,
+	reason: string,
+	facts: LossFacts,
+): void {
+	report.forgetWorkerProbe();
+	const { cause, losses, milliseconds, readOldPieces } = facts;
+	if (readOldPieces && report.calibrationStore !== undefined)
+		report.calibrationStore.lostOnOldPieces(report.calibration?.active === true);
+	const gpu: GpuLoss = {
+		cause,
+		losses,
+		preset: report.preset,
+		renderScale: report.renderScale(),
+	};
+	if (milliseconds !== undefined) gpu.milliseconds = Math.round(milliseconds);
+	const heavy =
+		cause === 'too-heavy'
+			? ` The scene is too heavy for this GPU, which had worked on one frame for ${gpu.milliseconds} ms.`
+			: '';
+	report.onFailure(
+		new EngineError('E1302', `${thread} lost its GPU: ${reason}.${heavy}`, true, gpu),
+	);
+}
+
 /**
  * Starts the engine on the page. It tests the device, picks the build and the GPU path, starts the
  * workers, and runs the sketch module. In hold mode it also steps the sketch to the held time, then
@@ -3141,24 +3181,19 @@ async function startEngine(
 	};
 	/** Ends the engine after a lost GPU, with an error that says why and what the engine drew with. */
 	const gpuLost = (thread: string, reason: string, facts: LossFacts) => {
-		forgetWorkerProbe();
-		const { cause, losses, milliseconds, readOldPieces } = facts;
-		// A calibration that meets a loss on old kept shaders stores no level and leaves the note to
-		// measure without the store. keepHeld then finds no trial and changes nothing.
-		if (readOldPieces && calibrationStore !== undefined && !calibrationStore.settled)
-			calibrationStore.measureWithoutStore();
-		const gpu: GpuLoss = {
-			cause,
-			losses,
-			preset: mode.preset,
-			renderScale: Atomics.load(views.slots, Slot.RenderScale) / 1000,
-		};
-		if (milliseconds !== undefined) gpu.milliseconds = Math.round(milliseconds);
-		const heavy =
-			cause === 'too-heavy'
-				? ` The scene is too heavy for this GPU, which had worked on one frame for ${gpu.milliseconds} ms.`
-				: '';
-		onFailure(new EngineError('E1302', `${thread} lost its GPU: ${reason}.${heavy}`, true, gpu));
+		reportGpuLoss(
+			{
+				calibrationStore,
+				calibration,
+				preset: mode.preset,
+				renderScale: () => Atomics.load(views.slots, Slot.RenderScale) / 1000,
+				forgetWorkerProbe,
+				onFailure,
+			},
+			thread,
+			reason,
+			facts,
+		);
 	};
 	const events: WorkerEvents = {
 		sketchMessage: onSketchMessage,

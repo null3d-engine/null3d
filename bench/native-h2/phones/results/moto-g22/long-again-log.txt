@@ -1,0 +1,132 @@
+12-23 08:27:30.138  6179  6179 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:27:30.147  6179  6179 I AndroidRuntime: Using default boot image
+12-23 08:27:30.147  6179  6179 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:27:30.147  6179  6179 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:27:30.490  6179  6179 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 08:27:30.493  6179  6179 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:27:30.999  6210  6210 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 08:27:34.896  6329  6329 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:27:34.906  6329  6329 I AndroidRuntime: Using default boot image
+12-23 08:27:34.907  6329  6329 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:27:34.907  6329  6329 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:27:35.290  6329  6329 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 08:27:35.310  6329  6329 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:27:35.326  6329  6329 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:27:35.326  6329  6329 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:27:35.572  6344  6344 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:27:35.583  6344  6344 I AndroidRuntime: Using default boot image
+12-23 08:27:35.583  6344  6344 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:27:35.583  6344  6344 W libc    : Access denied finding property "odsign.verification.success"
+12-23 08:27:36.034  6344  6344 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 08:27:36.053  6344  6344 W libc    : Access denied finding property "persist.odm.screen.alwayson"
+12-23 08:27:36.071  6344  6344 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:27:36.071  6344  6344 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:27:36.238   657  6361 W libc    : Access denied finding property "wfd.mbaff.enable"
+12-23 08:27:36.573  6404  6404 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 08:27:36.591  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":0,"anonymousAndSwapKb":47104,"rssKb":100356,"nativeHeapKb":5044,"phoneTotalKb":3860484,"phoneFreeKb":2026768}
+12-23 08:27:36.666  6404  6404 I Null3DCreek: NULL3D_CREEK_START
+12-23 08:27:37.324  6404  6447 I null3d  : shader store: off, as the app asks
+12-23 08:27:37.357  6404  6443 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 08:27:37.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":1,"anonymousAndSwapKb":76624,"rssKb":170844,"nativeHeapKb":14261,"phoneTotalKb":3860484,"phoneFreeKb":2017000}
+12-23 08:27:38.214  6404  6447 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 08:27:38.441  6404  6447 W libc    : Access denied finding property "vendor.debug.forcibly_enable_mtk_ray_tracing"
+12-23 08:27:38.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":2,"anonymousAndSwapKb":83920,"rssKb":199828,"nativeHeapKb":14076,"phoneTotalKb":3860484,"phoneFreeKb":2008184}
+12-23 08:27:38.644  6404  6447 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 08:27:38.986  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 08:27:39.590  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":3,"anonymousAndSwapKb":118156,"rssKb":238960,"nativeHeapKb":37485,"phoneTotalKb":3860484,"phoneFreeKb":1968536}
+12-23 08:27:40.593  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":4,"anonymousAndSwapKb":135064,"rssKb":256936,"nativeHeapKb":36534,"phoneTotalKb":3860484,"phoneFreeKb":1951400}
+12-23 08:27:41.592  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":5,"anonymousAndSwapKb":147788,"rssKb":269260,"nativeHeapKb":39515,"phoneTotalKb":3860484,"phoneFreeKb":1937784}
+12-23 08:27:42.591  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":6,"anonymousAndSwapKb":145152,"rssKb":267156,"nativeHeapKb":24834,"phoneTotalKb":3860484,"phoneFreeKb":1934100}
+12-23 08:27:43.590  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":7,"anonymousAndSwapKb":179808,"rssKb":302428,"nativeHeapKb":27506,"phoneTotalKb":3860484,"phoneFreeKb":1914120}
+12-23 08:27:44.594  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":8,"anonymousAndSwapKb":222356,"rssKb":345436,"nativeHeapKb":41260,"phoneTotalKb":3860484,"phoneFreeKb":1877272}
+12-23 08:27:45.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":9,"anonymousAndSwapKb":218168,"rssKb":340988,"nativeHeapKb":36004,"phoneTotalKb":3860484,"phoneFreeKb":1883152}
+12-23 08:27:46.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":10,"anonymousAndSwapKb":224484,"rssKb":347304,"nativeHeapKb":28458,"phoneTotalKb":3860484,"phoneFreeKb":1876732}
+12-23 08:27:47.466  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 08:27:47.595  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":11,"anonymousAndSwapKb":248756,"rssKb":372556,"nativeHeapKb":28717,"phoneTotalKb":3860484,"phoneFreeKb":1852944}
+12-23 08:27:48.442  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the stones"
+12-23 08:27:48.446  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE growing {"done":0,"total":2}
+12-23 08:27:48.591  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":12,"anonymousAndSwapKb":270380,"rssKb":393592,"nativeHeapKb":36702,"phoneTotalKb":3860484,"phoneFreeKb":1837700}
+12-23 08:27:49.592  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":13,"anonymousAndSwapKb":261108,"rssKb":384464,"nativeHeapKb":36524,"phoneTotalKb":3860484,"phoneFreeKb":1847580}
+12-23 08:27:50.204  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 08:27:50.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":14,"anonymousAndSwapKb":314640,"rssKb":437860,"nativeHeapKb":38409,"phoneTotalKb":3860484,"phoneFreeKb":1796192}
+12-23 08:27:51.578  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 08:27:51.596  6404  6447 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","fraction":1,"group":"first-view"}
+12-23 08:27:51.605  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":15,"anonymousAndSwapKb":362604,"rssKb":491504,"nativeHeapKb":75870,"phoneTotalKb":3860484,"phoneFreeKb":1754388}
+12-23 08:27:51.611  6404  6447 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 08:27:51.624  6404  6447 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":412,"deviceMemoryGB":4,"coarsePointer":true}}
+12-23 08:27:51.792  6404  6447 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 08:27:52.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":16,"anonymousAndSwapKb":393292,"rssKb":522976,"nativeHeapKb":120882,"phoneTotalKb":3860484,"phoneFreeKb":1721420}
+12-23 08:27:53.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":17,"anonymousAndSwapKb":441756,"rssKb":568212,"nativeHeapKb":163844,"phoneTotalKb":3860484,"phoneFreeKb":1676148}
+12-23 08:27:54.592  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":18,"anonymousAndSwapKb":460668,"rssKb":590848,"nativeHeapKb":170356,"phoneTotalKb":3860484,"phoneFreeKb":1659708}
+12-23 08:27:55.591  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":19,"anonymousAndSwapKb":460060,"rssKb":594728,"nativeHeapKb":168405,"phoneTotalKb":3860484,"phoneFreeKb":1642744}
+12-23 08:27:56.587  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":20,"anonymousAndSwapKb":465616,"rssKb":596064,"nativeHeapKb":168140,"phoneTotalKb":3860484,"phoneFreeKb":1640732}
+12-23 08:27:57.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":21,"anonymousAndSwapKb":486636,"rssKb":617188,"nativeHeapKb":189806,"phoneTotalKb":3860484,"phoneFreeKb":1627148}
+12-23 08:27:58.587  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":22,"anonymousAndSwapKb":481304,"rssKb":612048,"nativeHeapKb":186035,"phoneTotalKb":3860484,"phoneFreeKb":1658408}
+12-23 08:27:59.587  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":23,"anonymousAndSwapKb":493972,"rssKb":624664,"nativeHeapKb":190922,"phoneTotalKb":3860484,"phoneFreeKb":1665368}
+12-23 08:28:00.592  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":24,"anonymousAndSwapKb":489736,"rssKb":620636,"nativeHeapKb":193929,"phoneTotalKb":3860484,"phoneFreeKb":1664644}
+12-23 08:28:01.593  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":25,"anonymousAndSwapKb":497268,"rssKb":627960,"nativeHeapKb":200965,"phoneTotalKb":3860484,"phoneFreeKb":1658448}
+12-23 08:28:02.590  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":26,"anonymousAndSwapKb":494160,"rssKb":624852,"nativeHeapKb":201564,"phoneTotalKb":3860484,"phoneFreeKb":1659376}
+12-23 08:28:03.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":27,"anonymousAndSwapKb":483244,"rssKb":613936,"nativeHeapKb":168872,"phoneTotalKb":3860484,"phoneFreeKb":1667084}
+12-23 08:28:04.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":28,"anonymousAndSwapKb":480740,"rssKb":611432,"nativeHeapKb":173261,"phoneTotalKb":3860484,"phoneFreeKb":1667788}
+12-23 08:28:05.590  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":29,"anonymousAndSwapKb":487120,"rssKb":617940,"nativeHeapKb":160327,"phoneTotalKb":3860484,"phoneFreeKb":1664936}
+12-23 08:28:06.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":30,"anonymousAndSwapKb":470536,"rssKb":601228,"nativeHeapKb":161528,"phoneTotalKb":3860484,"phoneFreeKb":1680444}
+12-23 08:28:07.591  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":31,"anonymousAndSwapKb":493172,"rssKb":624124,"nativeHeapKb":184689,"phoneTotalKb":3860484,"phoneFreeKb":1660884}
+12-23 08:28:08.589  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":32,"anonymousAndSwapKb":501236,"rssKb":631928,"nativeHeapKb":192784,"phoneTotalKb":3860484,"phoneFreeKb":1652932}
+12-23 08:28:09.590  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":33,"anonymousAndSwapKb":502424,"rssKb":633512,"nativeHeapKb":193426,"phoneTotalKb":3860484,"phoneFreeKb":1650588}
+12-23 08:28:10.592  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":34,"anonymousAndSwapKb":505344,"rssKb":636036,"nativeHeapKb":197182,"phoneTotalKb":3860484,"phoneFreeKb":1646784}
+12-23 08:28:11.587  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":35,"anonymousAndSwapKb":517140,"rssKb":647832,"nativeHeapKb":207230,"phoneTotalKb":3860484,"phoneFreeKb":1636740}
+12-23 08:28:12.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":36,"anonymousAndSwapKb":521248,"rssKb":652040,"nativeHeapKb":173726,"phoneTotalKb":3860484,"phoneFreeKb":1632852}
+12-23 08:28:13.599  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":37,"anonymousAndSwapKb":505304,"rssKb":636328,"nativeHeapKb":172339,"phoneTotalKb":3860484,"phoneFreeKb":1645676}
+12-23 08:28:14.588  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":38,"anonymousAndSwapKb":509728,"rssKb":640488,"nativeHeapKb":177735,"phoneTotalKb":3860484,"phoneFreeKb":1645628}
+12-23 08:28:15.595  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":39,"anonymousAndSwapKb":506920,"rssKb":637680,"nativeHeapKb":171872,"phoneTotalKb":3860484,"phoneFreeKb":1649496}
+12-23 08:28:16.599  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":40,"anonymousAndSwapKb":487428,"rssKb":618188,"nativeHeapKb":140598,"phoneTotalKb":3860484,"phoneFreeKb":1669284}
+12-23 08:28:17.597  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":41,"anonymousAndSwapKb":481672,"rssKb":612188,"nativeHeapKb":140977,"phoneTotalKb":3860484,"phoneFreeKb":1677516}
+12-23 08:28:18.597  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":42,"anonymousAndSwapKb":446388,"rssKb":577360,"nativeHeapKb":108704,"phoneTotalKb":3860484,"phoneFreeKb":1709692}
+12-23 08:28:19.605  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":43,"anonymousAndSwapKb":449408,"rssKb":580672,"nativeHeapKb":115086,"phoneTotalKb":3860484,"phoneFreeKb":1708824}
+12-23 08:28:20.600  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":44,"anonymousAndSwapKb":454712,"rssKb":585504,"nativeHeapKb":126160,"phoneTotalKb":3860484,"phoneFreeKb":1702888}
+12-23 08:28:21.604  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":45,"anonymousAndSwapKb":494984,"rssKb":626020,"nativeHeapKb":160359,"phoneTotalKb":3860484,"phoneFreeKb":1662796}
+12-23 08:28:21.608  6404  6447 I null3d  : [warn] The texture load reported nothing for 30 seconds. The thread that loads may be blocked: check the console of the sketch's worker.
+12-23 08:28:22.604  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":46,"anonymousAndSwapKb":479716,"rssKb":610508,"nativeHeapKb":137158,"phoneTotalKb":3860484,"phoneFreeKb":1675916}
+12-23 08:28:23.601  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":47,"anonymousAndSwapKb":476912,"rssKb":607704,"nativeHeapKb":139964,"phoneTotalKb":3860484,"phoneFreeKb":1678588}
+12-23 08:28:24.599  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":48,"anonymousAndSwapKb":503528,"rssKb":634444,"nativeHeapKb":164021,"phoneTotalKb":3860484,"phoneFreeKb":1652768}
+12-23 08:28:25.602  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":49,"anonymousAndSwapKb":508908,"rssKb":639824,"nativeHeapKb":170564,"phoneTotalKb":3860484,"phoneFreeKb":1648300}
+12-23 08:28:25.908  6404  6464 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 6464 (DawnWorker), pid 6404 (nativehost.live)
+12-23 08:28:26.312  6506  6506 E DEBUG   : failed to read /proc/uptime: Permission denied
+12-23 08:28:26.599  6404  6426 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":50,"anonymousAndSwapKb":509864,"rssKb":640788,"nativeHeapKb":172076,"phoneTotalKb":3860484,"phoneFreeKb":1599632}
+12-23 08:28:27.444  6506  6506 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-23 08:28:27.445  6506  6506 F DEBUG   : Build fingerprint: 'motorola/hawaiip_g/hawaiip:12/STAS32.79-77-28-63-9/77-28-63-9:user/release-keys'
+12-23 08:28:27.445  6506  6506 F DEBUG   : Revision: '0'
+12-23 08:28:27.445  6506  6506 F DEBUG   : ABI: 'arm64'
+12-23 08:28:27.445  6506  6506 F DEBUG   : Timestamp: 2026-12-23 08:28:26.309967358+0000
+12-23 08:28:27.445  6506  6506 F DEBUG   : Process uptime: 0s
+12-23 08:28:27.445  6506  6506 F DEBUG   : Cmdline: dev.null3d.nativehost.live
+12-23 08:28:27.445  6506  6506 F DEBUG   : pid: 6404, tid: 6464, name: DawnWorker  >>> dev.null3d.nativehost.live <<<
+12-23 08:28:27.445  6506  6506 F DEBUG   : uid: 12109
+12-23 08:28:27.445  6506  6506 F DEBUG   : signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498
+12-23 08:28:27.445  6506  6506 F DEBUG   : Cause: null pointer dereference
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x0  0000000000000004  x1  0000000000000004  x2  0000000000000010  x3  0000000000000000
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x4  0000000000000000  x5  0000000000005673  x6  0000000000000000  x7  0000000000000004
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x8  b400006f2e11b940  x9  b400006f2e10eb40  x10 0000000000000000  x11 0000000000000000
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x12 00000000ffffffff  x13 00000000ffffffff  x14 0000000000000100  x15 b400006f2e11b940
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x16 0000000000000004  x17 0000000000000030  x18 0000006d34a20000  x19 b400006fce11d140
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x20 b400006eff5eff30  x21 0000000000000001  x22 0000000000000000  x23 0000000000000004
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x24 b400006f8e23a4c0  x25 0000000000000001  x26 0000000000000001  x27 0000000000000000
+12-23 08:28:27.446  6506  6506 F DEBUG   :     x28 0000000000000100  x29 0000006d8e21f6c0
+12-23 08:28:27.446  6506  6506 F DEBUG   :     lr  0000006de747e9a0  sp  0000006d8e21f5e0  pc  0000006de747eaa4  pst 00000000a0000000
+12-23 08:28:27.446  6506  6506 F DEBUG   : backtrace:
+12-23 08:28:27.446  6506  6506 F DEBUG   :       #00 pc 0000000000175aa4  /vendor/lib64/libusc.so (BuildId: 58cb1ea45a51fdfdb970c5c998ceeb19)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #01 pc 0000000000074020  /vendor/lib64/libusc.so (PVRUniFlexCompileToHw+194284) (BuildId: 58cb1ea45a51fdfdb970c5c998ceeb19)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #02 pc 000000000005d15c  /vendor/lib64/hw/vulkan.mt6765.so (BuildId: ff320112e1f75320bc90dd006461ee45)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #03 pc 00000000007f6b84  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::vulkan::RenderPipeline::InitializeSpecialization(dawn::native::vulkan::CommonPipelineSpecialization const&, bool)+4692) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #04 pc 00000000007f56b0  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::vulkan::RenderPipeline::InitializeImpl()+264) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #05 pc 0000000000745bdc  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::PipelineBase::Initialize(std::__ndk1::optional<dawn::native::PerStage<dawn::native::APIRef<dawn::native::ShaderModuleBase> > >)+328) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #06 pc 00000000006fba4c  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::CreatePipelineAsyncEvent<dawn::native::RenderPipelineBase, WGPUCreateRenderPipelineAsyncCallbackInfo>::InitializeImpl(bool)+124) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #07 pc 00000000006a8c24  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::AsyncTask::Run()+196) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #08 pc 00000000006a9764  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::native::AsyncTaskManager::RunTask(void*)+32) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.447  6506  6506 F DEBUG   :       #09 pc 0000000000663110  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::platform::AsyncWorkerThreadPool::TaskHandlingJobLoop()+532) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.448  6506  6506 F DEBUG   :       #10 pc 0000000000663c70  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.448  6506  6506 F DEBUG   :       #11 pc 00000000006626a0  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (dawn::platform::AsyncJobHandleImpl::JobThreadLoop(dawn::platform::JobStatus (*)(void*), void*)+60) (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.448  6506  6506 F DEBUG   :       #12 pc 00000000006640cc  /data/app/~~HLe2FiOszhKXuEhRqvHFOg==/dev.null3d.nativehost.live-xmvmYUA3iE33BTeoL86YPw==/base.apk!libwebgpu_dawn.so (BuildId: 1cf401a02e516a9b925367f9edd619e5220faa64)
+12-23 08:28:27.448  6506  6506 F DEBUG   :       #13 pc 00000000000b3338  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+264) (BuildId: 3b922979163bf817f3b6d834e007e66c)
+12-23 08:28:27.448  6506  6506 F DEBUG   :       #14 pc 00000000000516c8  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+64) (BuildId: 3b922979163bf817f3b6d834e007e66c)
+12-23 08:28:27.851  1397  6809 I ActivityManager: Process dev.null3d.nativehost.live (pid 6404) has died: fg  TOP 

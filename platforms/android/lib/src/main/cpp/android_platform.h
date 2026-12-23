@@ -16,6 +16,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 struct AAssetManager;
 struct ANativeWindow;
@@ -46,6 +47,9 @@ public:
 	// Sets where compiled shaders stay between the starts of the app, before the host starts.
 	void SetShaderStorage(webgpu::ShaderStoreSettings settings);
 	webgpu::ShaderStoreSettings ShaderStorage() const override { return shader_storage_; }
+	// Sets where the page's local and session notes stay, before the host starts.
+	void SetStorageFolder(std::string folder) { storage_folder_ = std::move(folder); }
+	std::string StorageFolder() const override { return storage_folder_; }
 	// View metrics from the attached scene view, in CSS pixels.
 	void SetViewMetrics(
 		uint32_t view_token, double width, double height, double pixel_ratio, double inset_top,
@@ -214,6 +218,7 @@ private:
 	ThermalReleaseFn thermal_release_ = nullptr;
 	DeviceFacts device_info_;
 	webgpu::ShaderStoreSettings shader_storage_;
+	std::string storage_folder_;
 	mutable std::mutex ui_mutex_;
 	std::function<void(uint32_t, const std::string&, const std::string&)> ui_message_listener_;
 	std::function<bool(const LabelBindCommand&)> label_bind_listener_;

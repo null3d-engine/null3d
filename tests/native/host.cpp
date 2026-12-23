@@ -40,6 +40,8 @@
 #include <mach/mach.h>
 #include <mach/thread_info.h>
 #include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #ifndef NULL3D_EXPECTED_CORE_CALLS
 #error "build tools/native/build-host.ts so NULL3D_EXPECTED_CORE_CALLS comes from null3d.h"
@@ -1623,6 +1625,9 @@ int main(int argc, char** argv) {
 	null3d::host::HeadlessPlatform* image_platform = nullptr;
 	null3d::host::HeadlessPlatformOptions options;
 	options.asset_root = asset_root;
+	const std::string storage_root = "/tmp/null3d-host-storage-" + std::to_string(getpid());
+	mkdir(storage_root.c_str(), 0700);
+	options.storage_folder = storage_root;
 	options.log_stream = &captured_log;
 	options.device_info = {
 		"null3D-test/1",
@@ -4622,5 +4627,9 @@ if (!hooks.audio.stats().running) throw new Error('the new context cannot open i
 	if (!DestroyWithBuildsInWork()) return 1;
 	if (!ContextReleaseRunsOnceOnFailure(platform)) return 1;
 	if (!FailedSetupsLeaveTheReaperFree(platform)) return 1;
-	return LaterHostsWork(platform) ? 0 : 1;
+	const bool later_ok = LaterHostsWork(platform);
+	unlink((storage_root + "/web-storage.local").c_str());
+	unlink((storage_root + "/web-storage.local.new").c_str());
+	rmdir(storage_root.c_str());
+	return later_ok ? 0 : 1;
 }

@@ -1,0 +1,300 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 30,
+		"key": "moto-g54-5g",
+		"device": "Moto G54 5G",
+		"osVersion": "15",
+		"brand": "Motorola",
+		"firstSold": "2023-09-05",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Moto_G54_5G",
+		"service": "testmu",
+		"gpu": "PowerVR BXM-8-256",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=46943",
+		"listed": "api",
+		"class": "narrow-powervr"
+	},
+	"service": "TestMu AI",
+	"runs": {
+		"picture": {
+			"at": "2026-12-23T08:31:52.205Z",
+			"minutes": 1.1,
+			"session": "44d9bd16-e0e2-4e6a-b973-0cc215d72385",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {
+				"picture": "64de3b5283ddc2decd992f6c5558abafa37d4ed6020a475133a9a292de20259e"
+			},
+			"lines": {
+				"start": {
+					"passed": false,
+					"text": "the first picture took 10515 ms, and at most 10000 may pass",
+					"figures": {
+						"firstPictureMs": 10515,
+						"gpu": {
+							"vendor": "img-tec",
+							"architecture": "b-series",
+							"device": "PowerVR BXM-8-256",
+							"description": "PowerVR B-Series Vulkan Driver: 1.15@6133110 1.473.1398"
+						},
+						"reported": {
+							"manufacturer": "motorola",
+							"model": "moto g54 5G",
+							"device": "cancunf",
+							"hardware": "mt6855",
+							"release": "15",
+							"apiLevel": 35
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.000% of pixels past the threshold, mean 0.039, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.000% of pixels past the threshold, mean 0.039, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-23T08:32:56.456Z",
+			"minutes": 3.9,
+			"session": "612f8e27-2953-489f-a3cf-bd0275422054",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {
+				"scene": "87380cea3c8408d8ff269d27088413ccc3e0560005f7059f49295da77bca2a35",
+				"scene-later": "3521f255b2841676409c7edabab9998532b94254597bf42e36f83a15ec15c067"
+			},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "refused: 143 tiles past their limits, the worst at 96,352 with 0.293% of pixels and a mean of 1.21; the same time gave two different pictures",
+					"figures": {
+						"result": "refused: 143 tiles past their limits, the worst at 96,352 with 0.293% of pixels and a mean of 1.21",
+						"against": "this phone's Chrome offered no WebGPU, so compared with another phone",
+						"beside": "the later picture has no reference, so only a look judges it"
+					}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-23T08:36:50.104Z",
+			"minutes": 5.6,
+			"session": "bfaa2763-e50e-41e2-9407-ed8ff4148952",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": true,
+					"text": "touch-drag, pinch, multitouch-split, panel-drag, finger",
+					"figures": {
+						"checks": ["touch-drag", "pinch", "multitouch-split", "panel-drag", "finger"]
+					}
+				},
+				"rotation": {
+					"passed": true,
+					"text": "rotation-landscape, rotation-portrait",
+					"figures": {
+						"checks": ["rotation-landscape", "rotation-portrait"]
+					}
+				},
+				"pause": {
+					"passed": true,
+					"text": "home-resume, held-touch-pause, focus-loss",
+					"figures": {
+						"checks": ["home-resume", "held-touch-pause", "focus-loss"]
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-23T08:42:27.902Z",
+			"minutes": 2,
+			"session": "41d3bf7b-bb5a-4973-8556-5ad670c73313",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-23T08:44:29.334Z",
+			"minutes": 11.6,
+			"session": "930d07f0-22f0-4daf-bc8c-58698e343d4e",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {
+				"long-screen-1": "dd80174f363b810c8e93731c2bfa61497a2ea2bdbf0e597290239b81a84b0254",
+				"long-screen-2": "e3b37119c75f83da2743f11eb1b4984cc0cc77b744eec2015b8d9ba40014134e"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "600.9 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 600.9,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 94 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 96228,
+						"mostKb": 781116,
+						"phoneTotalKb": 7786908,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "2.3 frames a second in the first minute, and 27 are needed; 96.4% of the frames of the first minute took longer than 50 ms, and at most 25% may; 6.6 frames a second in the last minute, and 27 are needed; 99.5% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 30,
+						"first": 2.3,
+						"last": 6.6,
+						"slowShare": [0.964, 0.995],
+						"canvas": [648, 1440]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-23T08:56:07.222Z",
+			"minutes": 11.7,
+			"session": "efd7a0be-e52d-48a7-966b-0e2463b59a8c",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g54 5G",
+				"platformVersion": "15",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR B-Series BXM-8-256",
+					"driver": "OpenGL ES 3.2 build 1.15@6133110"
+				}
+			},
+			"pictures": {
+				"long-again-screen-1": "13aece3188e33cf55dae1cc47949200fe22daa9341c535052a05c89408f52c97",
+				"long-again-screen-2": "33d2613559bd1b001ff5687b4b2dad22ccc81a52cfc4200cd1f7a153736581cc"
+			},
+			"lines": {
+				"long-run": {
+					"passed": true,
+					"text": "602.9 s, no crash, no lost device, and a picture that moves",
+					"figures": {
+						"seconds": 602.9,
+						"gpuLosses": 0
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "memory grew by 94 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 96584,
+						"mostKb": 836468,
+						"phoneTotalKb": 11895180,
+						"playLimitKb": 4194304
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "2.2 frames a second in the first minute, and 27 are needed; 97.7% of the frames of the first minute took longer than 50 ms, and at most 25% may; 6.7 frames a second in the last minute, and 27 are needed; 99.5% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 30,
+						"first": 2.2,
+						"last": 6.7,
+						"slowShare": [0.977, 0.995],
+						"canvas": [648, 1440]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct; scene and scene-later show the Creek island with Buddha, torii gate, autumn trees, waterfalls and mist with the water and mist moved in the later frame; the four long screens show the game on its camera route at 08:48 and 08:51 and at 09:00 and 09:03 (cliff ledge with bushes, then path and trees; rock ledge, then river and path view), moved, drawn correctly; same as the references and the expected game pictures, no blank, wrong colour or missing content.",
+		"pictures": {
+			"picture": "64de3b5283ddc2decd992f6c5558abafa37d4ed6020a475133a9a292de20259e",
+			"scene": "87380cea3c8408d8ff269d27088413ccc3e0560005f7059f49295da77bca2a35",
+			"scene-later": "3521f255b2841676409c7edabab9998532b94254597bf42e36f83a15ec15c067",
+			"long-screen-1": "dd80174f363b810c8e93731c2bfa61497a2ea2bdbf0e597290239b81a84b0254",
+			"long-screen-2": "e3b37119c75f83da2743f11eb1b4984cc0cc77b744eec2015b8d9ba40014134e",
+			"long-again-screen-1": "13aece3188e33cf55dae1cc47949200fe22daa9341c535052a05c89408f52c97",
+			"long-again-screen-2": "33d2613559bd1b001ff5687b4b2dad22ccc81a52cfc4200cd1f7a153736581cc"
+		}
+	}
+}

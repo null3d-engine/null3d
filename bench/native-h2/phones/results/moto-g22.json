@@ -1,0 +1,256 @@
+{
+	"phone": {
+		"tier": "webgpu-compat",
+		"targetFps": 30,
+		"key": "moto-g22",
+		"device": "Moto G22",
+		"osVersion": "12",
+		"brand": "Motorola",
+		"firstSold": "2022-03",
+		"firstSoldSource": "https://en.wikipedia.org/wiki/Moto_G22",
+		"service": "testmu",
+		"gpu": "PowerVR GE8320",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=19627",
+		"listed": "api",
+		"class": "cheap-powervr"
+	},
+	"service": "TestMu AI",
+	"runs": {
+		"picture": {
+			"at": "2026-12-23T08:15:52.636Z",
+			"minutes": 2.2,
+			"session": "abb25b6a-e8e7-4d9e-828a-d8a673406fc7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {
+				"picture": "8f483c0e2b6d36c77720f6d617c8f25f28e0446a7704d59ca458e704de4b55e4"
+			},
+			"fault": "the GPU is Null backend, and the table names PowerVR GE8320; the engine runs on Null backend, and the phone's system names PowerVR Rogue GE8320",
+			"lines": {
+				"start": {
+					"passed": false,
+					"text": "the GPU is Null backend, and the table names PowerVR GE8320; the engine runs on Null backend, and the phone's system names PowerVR Rogue GE8320; the first picture took 46091 ms, and at most 10000 may pass",
+					"figures": {
+						"firstPictureMs": 46091,
+						"gpu": {
+							"vendor": "",
+							"architecture": "",
+							"device": "Null backend",
+							"description": ""
+						},
+						"reported": {
+							"manufacturer": "motorola",
+							"model": "moto g22",
+							"device": "hawaiip",
+							"hardware": "mt6765",
+							"release": "12",
+							"apiLevel": 31
+						}
+					}
+				},
+				"picture": {
+					"passed": false,
+					"text": "the GPU is Null backend, and the table names PowerVR GE8320; the engine runs on Null backend, and the phone's system names PowerVR Rogue GE8320; the held frame drew on webgpu, not on webgpu-compat",
+					"figures": {
+						"result": "passed: 0.007% of pixels past the threshold, mean 0.072, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-23T08:18:06.538Z",
+			"minutes": 3.4,
+			"session": "55df8dac-6799-4706-8d73-dc24e4879561",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:21:01.456 21298 21364 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 21364 (DawnWorker), pid 21298 (nativehost.live); no game picture came from the phone",
+					"figures": {}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-23T08:21:27.777Z",
+			"minutes": 1.6,
+			"session": "ccb788c3-bb6d-48b3-a655-43b4c37a595d",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live); not passed: touch-drag, pinch, multitouch-split, panel-drag, finger; 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live)",
+					"figures": {
+						"checks": []
+					}
+				},
+				"rotation": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live); not passed: rotation-landscape, rotation-portrait; 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live)",
+					"figures": {
+						"checks": []
+					}
+				},
+				"pause": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live); not passed: home-resume, held-touch-pause, focus-loss; 12-23 08:22:45.729 13812 13881 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 13881 (DawnWorker), pid 13812 (nativehost.live)",
+					"figures": {
+						"checks": []
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-23T08:23:03.977Z",
+			"minutes": 2.1,
+			"session": "3211d52e-6a2e-4c29-b44d-667dcc4c3c6f",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-23T08:25:11.260Z",
+			"minutes": 1.6,
+			"session": "7f72e6fe-a956-41ca-ae50-7f2fa90cf033",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:26:24.899 22245 22299 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 22299 (DawnWorker), pid 22245 (nativehost.live); the run gave no two pictures of the screen; 12-23 08:26:24.899 22245 22299 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 22299 (DawnWorker), pid 22245 (nativehost.live); the run did not reach its end; the run lasted 0 s, and 600 are needed",
+					"figures": {
+						"seconds": 0,
+						"gpuLosses": null
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:26:24.899 22245 22299 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 22299 (DawnWorker), pid 22245 (nativehost.live); the log holds 0 memory readings, and 54.9 are needed",
+					"figures": {}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:26:24.899 22245 22299 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 22299 (DawnWorker), pid 22245 (nativehost.live); the run did not measure its start and its end",
+					"figures": {}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-23T08:26:50.233Z",
+			"minutes": 1.9,
+			"session": "12b7c214-d12f-4029-abe7-705ce5f9b2e7",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "motorola",
+				"model": "moto g22",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Imagination Technologies",
+					"renderer": "PowerVR Rogue GE8320",
+					"driver": "OpenGL ES 3.2 build 1.13@5776728"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:28:25.908  6404  6464 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 6464 (DawnWorker), pid 6404 (nativehost.live); the run gave no two pictures of the screen; 12-23 08:28:25.908  6404  6464 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 6464 (DawnWorker), pid 6404 (nativehost.live); the run did not reach its end; the run lasted 0 s, and 600 are needed",
+					"figures": {
+						"seconds": 0,
+						"gpuLosses": null
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:28:25.908  6404  6464 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 6464 (DawnWorker), pid 6404 (nativehost.live); the log holds 0 memory readings, and 54.9 are needed",
+					"figures": {}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 08:28:25.908  6404  6464 F libc    : Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x498 in tid 6464 (DawnWorker), pid 6404 (nativehost.live); the run did not measure its start and its end",
+					"figures": {}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Only the picture exists: the small CI sketch (dark ground, patterned platform, coloured sphere, glowing orb, posts), correct (drawn by the engine's Null backend); no scene or long-screen pictures exist in this row.",
+		"pictures": {
+			"picture": "8f483c0e2b6d36c77720f6d617c8f25f28e0446a7704d59ca458e704de4b55e4"
+		}
+	}
+}

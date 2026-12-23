@@ -1,0 +1,291 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 30,
+		"key": "oppo-a96",
+		"device": "Oppo A96",
+		"osVersion": "11",
+		"brand": "Oppo",
+		"firstSold": "2022-03",
+		"firstSoldSource": "https://gadgets.beebom.com/mobile/oppo-a96",
+		"service": "testmu",
+		"gpu": "Adreno 610",
+		"gpuSource": "https://vulkan.gpuinfo.org/displayreport.php?id=15559",
+		"listed": "api",
+		"class": "cheap-adreno"
+	},
+	"service": "TestMu AI",
+	"runs": {
+		"picture": {
+			"at": "2026-12-23T06:24:50.184Z",
+			"minutes": 1.3,
+			"session": "5e14d59d-4cea-4740-bc7d-e78a60557e01",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@392407021f, I462c991cfa, 1650042488) (Date:04/15/22)"
+				}
+			},
+			"pictures": {
+				"picture": "18a5acf3501eb810ef01b4760ecc5ca15f63dbca09337b1e7c2f93b0990ea01e"
+			},
+			"lines": {
+				"start": {
+					"passed": false,
+					"text": "the first picture took 11223 ms, and at most 10000 may pass",
+					"figures": {
+						"firstPictureMs": 11223,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-6xx",
+							"device": "Adreno (TM) 610",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: 392407021f, I462c991cfa, 1650042488\nDate: 04/15/22\nCompiler Version: EV031.32.02.16\nDriver Branch: \n 512.502.0"
+						},
+						"reported": {
+							"manufacturer": "OPPO",
+							"model": "CPH2333",
+							"device": "OP530DL1",
+							"hardware": "qcom",
+							"release": "11",
+							"apiLevel": 30
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.003% of pixels past the threshold, mean 0.288, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.003% of pixels past the threshold, mean 0.288, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-23T06:26:10.043Z",
+			"minutes": 5.3,
+			"session": "51dd29bd-6ae0-41b6-87ff-0865c4f69b96",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@04b3b20189, I33dba811de, 1634749090) (Date:10/20/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; no game picture came from the phone",
+					"figures": {}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-23T06:31:27.685Z",
+			"minutes": 10.8,
+			"session": "b637d980-c19d-45d7-a033-c3ec34d2470a",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@392407021f, I462c991cfa, 1650042488) (Date:04/15/22)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: touch-drag, pinch, multitouch-split, panel-drag, finger; 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"rotation": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: rotation-landscape, rotation-portrait; 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"pause": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: home-resume, held-touch-pause, focus-loss; 12-23 06:32:19.744 11572 11611 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-23T06:42:17.103Z",
+			"minutes": 1.9,
+			"session": "5172bdf4-fb60-4462-a976-555802a7a016",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@04b3b20189, I33dba811de, 1634749090) (Date:10/20/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-23T06:44:09.721Z",
+			"minutes": 13,
+			"session": "4725d50e-5a6e-4ec0-ad93-a634a68c9dc2",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@04b3b20189, I33dba811de, 1634749090) (Date:10/20/21)"
+				}
+			},
+			"pictures": {
+				"long-screen-1": "c349a91c472d5fcea9cb261a38e5f1d4f39d86ffb78d98aab9a0765e54a089d4",
+				"long-screen-2": "1571c7a295404a76044496a54fd69efeccd32ddb0fb5bf4482b22fe2b1dcba1e"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:45:12.553 23559 23599 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 12-23 06:45:12.553 23559 23599 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 605.1,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:45:12.553 23559 23599 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 559 MiB at most, of 3584 MiB; growth -10 MiB",
+					"figures": {
+						"growthKb": -10568,
+						"mostKb": 572912,
+						"phoneTotalKb": 7802376,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 06:45:12.553 23559 23599 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 0.8 frames a second in the first minute, and 27 are needed; 100% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0.6 frames a second in the last minute, and 27 are needed; 100% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 60,
+						"first": 0.8,
+						"last": 0.6,
+						"slowShare": [1, 1],
+						"canvas": [540, 1081]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-23T06:57:09.808Z",
+			"minutes": 16,
+			"session": "ae19bd74-6a9b-4a18-8b08-c1a8314042c9",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "OPPO",
+				"model": "CPH2333",
+				"platformVersion": "11",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 610",
+					"driver": "OpenGL ES 3.2 V@0502.0 (GIT@04b3b20189, I33dba811de, 1634749090) (Date:10/20/21)"
+				}
+			},
+			"pictures": {
+				"long-again-screen-1": "08fe6a545df941b288a6466c37ad87beb0a3fc91b67696df3bee2d524d896cfb",
+				"long-again-screen-2": "3f949e19ff1c77d31fdd0badf9eb8f24e809e8cc66a5520cb6ee447690a8d607"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; 12-23 06:58:16.971 20277 20314 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 606.6,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; 579 MiB at most, of 3584 MiB; growth -33 MiB",
+					"figures": {
+						"growthKb": -33408,
+						"mostKb": 592540,
+						"phoneTotalKb": 7802376,
+						"playLimitKb": 3670016
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "not judged: the service gave no whole log, so a later crash would not show; 0.7 frames a second in the first minute, and 27 are needed; 100% of the frames of the first minute took longer than 50 ms, and at most 25% may; 0.7 frames a second in the last minute, and 27 are needed; 100% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 60,
+						"first": 0.7,
+						"last": 0.7,
+						"slowShare": [1, 1],
+						"canvas": [540, 1081]
+					}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct (same bytes as the Huawei Nova 11 SE picture); the four long screens show the game on its camera route at 06:49 and 06:52 and at 07:02 and 07:05 (river and waterfall valley, then Buddha, torii, pond and autumn trees; valley view with tree and waterfall, then Buddha, torii and pond), moved, drawn correctly; same as the references and the expected game pictures, no blank, wrong colour or missing content.",
+		"pictures": {
+			"picture": "18a5acf3501eb810ef01b4760ecc5ca15f63dbca09337b1e7c2f93b0990ea01e",
+			"long-screen-1": "c349a91c472d5fcea9cb261a38e5f1d4f39d86ffb78d98aab9a0765e54a089d4",
+			"long-screen-2": "1571c7a295404a76044496a54fd69efeccd32ddb0fb5bf4482b22fe2b1dcba1e",
+			"long-again-screen-1": "08fe6a545df941b288a6466c37ad87beb0a3fc91b67696df3bee2d524d896cfb",
+			"long-again-screen-2": "3f949e19ff1c77d31fdd0badf9eb8f24e809e8cc66a5520cb6ee447690a8d607"
+		}
+	}
+}

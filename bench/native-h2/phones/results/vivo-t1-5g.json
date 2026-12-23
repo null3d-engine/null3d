@@ -1,0 +1,278 @@
+{
+	"phone": {
+		"tier": "webgpu",
+		"targetFps": 30,
+		"key": "vivo-t1-5g",
+		"device": "Vivo T1 5G",
+		"osVersion": "12",
+		"brand": "vivo",
+		"firstSold": "2022-02-14",
+		"firstSoldSource": "https://www.techradar.com/news/vivo-t1-5g-goes-on-sale-for-the-first-time-today-in-india",
+		"service": "testmu",
+		"gpu": "Adreno 619",
+		"gpuSource": "https://www.gsmarena.com/vivo_t1_5g-11351.php",
+		"listed": "seen",
+		"class": "cheap-adreno"
+	},
+	"service": "TestMu AI",
+	"runs": {
+		"picture": {
+			"at": "2026-12-23T07:20:56.594Z",
+			"minutes": 1,
+			"session": "145209e1-085f-4fa8-bb18-760ce0c56d41",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "77a003ce972ba64531a23b52a3c172ba64f47059ff11c9fd80d90f42a3a20595",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {
+				"picture": "035e7310247115c2781ec7877242eaaf791a66d6c834a3839e1f7e14f4a52bf2"
+			},
+			"lines": {
+				"start": {
+					"passed": true,
+					"text": "first picture after 6514 ms",
+					"figures": {
+						"firstPictureMs": 6514,
+						"gpu": {
+							"vendor": "qualcomm",
+							"architecture": "adreno-6xx",
+							"device": "Adreno (TM) 619",
+							"description": "Qualcomm Technologies Inc. Adreno Vulkan Driver: Driver Build: d58476d1d1, Ie65ffa8b2d, 1631784998\nDate: 09/16/21\nCompiler Version: EV031.35.01.09\nDriver Branch: \n 512.530.0"
+						},
+						"reported": {
+							"manufacturer": "vivo",
+							"model": "V2141",
+							"device": "2141",
+							"hardware": "qcom",
+							"release": "12",
+							"apiLevel": 31
+						}
+					}
+				},
+				"picture": {
+					"passed": true,
+					"text": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+					"figures": {
+						"result": "passed: 0.002% of pixels past the threshold, mean 0.036, no tile past its limits",
+						"invalidCallErrors": 1
+					}
+				}
+			}
+		},
+		"scene": {
+			"at": "2026-12-23T07:21:54.255Z",
+			"minutes": 1.8,
+			"session": "74643d60-8497-4da4-9fab-c8617a6609b2",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"scene": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:23:25.526 16185 16185 E Null3DSceneView: NULL3D_START_FAILED on V2141: EngineError: E1305: the page's GPU rejected a command: [Device] is lost.; no game picture came from the phone",
+					"figures": {}
+				}
+			}
+		},
+		"play": {
+			"at": "2026-12-23T07:23:42.689Z",
+			"minutes": 11,
+			"session": "0c260f66-85c2-4da5-a39e-cbd028db46f6",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"touch": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: touch-drag, pinch, multitouch-split, panel-drag, finger; 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"rotation": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: rotation-landscape, rotation-portrait; 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				},
+				"pause": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; not passed: home-resume, held-touch-pause, focus-loss; 12-23 07:24:32.723 17890 17928 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.",
+					"figures": {
+						"checks": []
+					}
+				}
+			}
+		},
+		"sound": {
+			"at": "2026-12-23T07:34:41.120Z",
+			"minutes": 1.7,
+			"session": "71b6f767-6e6e-47ee-95d0-3fbaac71c7f9",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "5cc4dda69416cf5f8033706c1163ff749164c111368b7edf87fc9876a17cd1a2",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"sound": {
+					"passed": true,
+					"text": "60 s, 0 gaps after the first second",
+					"figures": {
+						"seconds": 60,
+						"underruns": 0
+					}
+				}
+			}
+		},
+		"long": {
+			"at": "2026-12-23T07:36:23.774Z",
+			"minutes": 12.2,
+			"session": "e0a9e63c-1827-4144-8252-59e91b180c92",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {
+				"long-screen-1": "0e3077f05861117df6396f5e8362d8ece0c261654721592ff3e2b242013d574f",
+				"long-screen-2": "e7dfa71ca57fbffdb3fbfee55f06eed1aeb2bcb423c704daef74ceefae394de6"
+			},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:37:15.096   827   871 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 12-23 07:37:15.096   827   871 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 602.3,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:37:15.096   827   871 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; memory grew by 87 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 89520,
+						"mostKb": 806052,
+						"phoneTotalKb": 5601948,
+						"playLimitKb": 2883584
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:37:15.096   827   871 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; 1.4 frames a second in the first minute, and 27 are needed; 100% of the frames of the first minute took longer than 50 ms, and at most 25% may; 2 frames a second in the last minute, and 27 are needed; 99.2% of the frames of the last minute took longer than 50 ms, and at most 25% may",
+					"figures": {
+						"preset": "low",
+						"target": 30,
+						"refreshHz": 60,
+						"first": 1.4,
+						"last": 2,
+						"slowShare": [1, 0.992],
+						"canvas": [589, 1202]
+					}
+				}
+			}
+		},
+		"long-again": {
+			"at": "2026-12-23T07:48:37.559Z",
+			"minutes": 12.3,
+			"session": "9c8cf22e-b90f-4a33-9478-dc2af571c9c6",
+			"commit": "34c4e1d9245142049f325527ac1539cf3bc1957b",
+			"app": "e65495aeb0ebdc69e30352f7c879860ca4743b2c11af02e3b3d88cc91ad1c6cc",
+			"rules": "23569ee4e9bdf39d79f69be0617191d302a6e690e574408f891cd8f0aa5303df",
+			"facts": {
+				"manufacturer": "vivo",
+				"model": "V2141",
+				"platformVersion": "12",
+				"gpu": {
+					"vendor": "Qualcomm",
+					"renderer": "Adreno (TM) 619",
+					"driver": "OpenGL ES 3.2 V@0530.0 (GIT@d58476d1d1, Ie65ffa8b2d, 1631784998) (Date:09/16/21)"
+				}
+			},
+			"pictures": {},
+			"lines": {
+				"long-run": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:49:30.107 31877 31920 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the run gave no two pictures of the screen; 12-23 07:49:30.107 31877 31920 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the GPU device was lost 1 times",
+					"figures": {
+						"seconds": 602.1,
+						"gpuLosses": 1
+					}
+				},
+				"memory": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:49:30.107 31877 31920 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; memory grew by 93 MiB, and at most 32 MiB may",
+					"figures": {
+						"growthKb": 94764,
+						"mostKb": 821608,
+						"phoneTotalKb": 5586576,
+						"playLimitKb": 2883584
+					}
+				},
+				"frame-rate": {
+					"passed": false,
+					"text": "the whole log names a fault: 12-23 07:49:30.107 31877 31920 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.; the run did not measure its start and its end",
+					"figures": {}
+				}
+			}
+		}
+	},
+	"look": {
+		"by": "ws14-reviewer",
+		"passed": true,
+		"text": "Small CI sketch correct (same bytes as the Galaxy Tab A9 Plus picture); the two long screens show the game on its camera route at 07:41 and 07:44 (island with autumn trees, torii and cliff, then the river and waterfall valley), moved, drawn correctly; same as the references and the expected game pictures, no blank, wrong colour or missing content.",
+		"pictures": {
+			"picture": "035e7310247115c2781ec7877242eaaf791a66d6c834a3839e1f7e14f4a52bf2",
+			"long-screen-1": "0e3077f05861117df6396f5e8362d8ece0c261654721592ff3e2b242013d574f",
+			"long-screen-2": "e7dfa71ca57fbffdb3fbfee55f06eed1aeb2bcb423c704daef74ceefae394de6"
+		}
+	}
+}

@@ -283,6 +283,15 @@ export class CalibrationStore {
 		if (check && !ended && this.runsHere()) this.write(resultOf(check));
 	}
 
+	/**
+	 * Stores no level and leaves the note to measure without the store after a lost GPU that read old
+	 * kept shaders. A calibration in progress, including one that waits for the scene, ends without a
+	 * result even when an earlier result was settled; a play-time loss leaves that result alone.
+	 */
+	lostOnOldPieces(calibrating: boolean): void {
+		if (calibrating || !this.settled) this.measureWithoutStore();
+	}
+
 	/** True while this page load calibrates, or plays its first seconds at the stored preset. */
 	private runsHere(): boolean {
 		return this.stored().running === this.page;

@@ -51,8 +51,8 @@ The final rule measured the real sound thread on the two phones. It gave no resu
 log, on the Tab A9 Plus, is empty, and there is no Nova run or judge output. Under its rule, no
 result is not a pass, so it did not pass on both phones. The owner ruled: "Let's enable it where
 possible." The preset gate makes it possible on a device that reaches High or Ultra, and a weaker
-device pays nothing. A person's headphones listen and one High run of the finished app on each
-phone remain open.
+device pays nothing. Listening on headphones remains open. The High run of the finished app on a
+Pixel 9 failed limits 1-3, as Consequences records.
 
 ## Decision
 
@@ -80,6 +80,18 @@ Rejected:
 - The model takes 8.3 MB of memory from the first sound with a place until the app ends.
 - `native/third_party/chromium-audio` holds the ear measurements and the licences. Every app carries the licences.
 - Only a person can judge whether a sound seems to come from its place, whether left and right feel right, and whether the model colours the sound too much. Someone listens for that on headphones.
-- One run of the finished app at High on each phone is open. It checks that the slowest 1% of blocks
-  and the gaps stay within limits 3 and 4 against plain panning.
+- A High-preset run of the finished app on a Pixel 9 with Android 17 measured the cost against plain
+  panning in the same run. The control's middle part passed limits 1-3: median wall time 0.1783 ms,
+  mean processor time 0.1743 ms, and whole-mixer wall slowest 1% 1.0494 ms. All three 16-voice
+  ear-model parts failed limits 1-3. Their median wall time was 0.6401 to 0.6973 ms, mean processor
+  time 0.6059 to 0.6716 ms, and whole-mixer wall slowest 1% 1.5657 to 1.6802 ms.
+- Gaps passed, 0 against 0, and the planted-stop part counted 277 gaps. The run was not broken. The
+  model adds about 0.46 ms per block over plain panning, or about 0.03 ms per ear voice.
+- With the control passing, shared probe overhead cannot explain the fail. Subtracting about 0.14 ms
+  of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms. Whole-mixer p99
+  stays over 1.333 ms.
+- The owner chose to keep the ear model for the 16 loudest placed sounds on High and Ultra with this
+  measured cost. Other High-capable phones remain unmeasured. Listening on headphones remains open.
+  The record is `bench/native-h2/sound/results/d499-high-pixel9.json`, with its raw log, judge and
+  trial note beside it.
 - Chrome's newer code changes direction less often while a sound moves up or down. When Chrome releases it, the sound check fails, and the copy follows.

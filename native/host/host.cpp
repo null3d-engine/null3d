@@ -2211,6 +2211,7 @@ bool Host::Initialize(std::string* error) {
 		return false;
 	}
 
+	storage_ = std::make_unique<WebStorage>(platform_.StorageFolder());
 	frame_hub_ = std::make_shared<FrameHub>(&platform_);
 	platform_.SetFrameCallback(
 		[hub = frame_hub_](double time_ms) { hub->OnPlatformFrame(time_ms); });

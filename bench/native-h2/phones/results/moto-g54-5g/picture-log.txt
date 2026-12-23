@@ -1,0 +1,89 @@
+12-23 08:32:05.872  1868  3287 W libc    : Access denied finding property "ro.bootimage.build.fingerprint"
+12-23 08:32:07.048 20439 20439 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:32:07.054 20439 20439 I AndroidRuntime: Using default boot image
+12-23 08:32:07.054 20439 20439 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:32:07.183 20439 20439 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 08:32:08.456 20456 20607 W libc    : Access denied finding property "ro.hardware.chipname"
+12-23 08:32:08.631 20519 20519 W libc    : Access denied finding property "ro.incremental.enable"
+12-23 08:32:08.929 20757 20757 E libc    : SetHeapTaggingLevel: re-enabling tagging after it was disabled is not supported
+12-23 08:32:09.680  1568 20791 W libc    : Access denied finding property "vendor.debug.sf.dynamic_duration.sf.decouple"
+12-23 08:32:09.797  1509  1538 W libc    : Access denied finding property "ro.logsystem.usertype"
+12-23 08:32:09.871  1286  1412 W libc    : Access denied finding property "vendor.audio.deep_buffer.ringtone"
+12-23 08:32:09.952  1286  1412 W libc    : Access denied finding property "vendor.audio.deep_buffer.ringtone"
+12-23 08:32:09.971  1286  1412 W libc    : Access denied finding property "vendor.audio.qos"
+12-23 08:32:10.613 20835 20854 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:32:10.614 20835 20854 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:32:11.854 20964 20964 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:32:11.867 20964 20964 I AndroidRuntime: Using default boot image
+12-23 08:32:11.867 20964 20964 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:32:11.990 20964 20964 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 08:32:11.995 20964 20964 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:32:11.995 20964 20964 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:32:12.121 20989 20989 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 08:32:12.127 20989 20989 I AndroidRuntime: Using default boot image
+12-23 08:32:12.127 20989 20989 I AndroidRuntime: Leaving lock profiling enabled
+12-23 08:32:12.278 20989 20989 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 08:32:12.290 20989 20989 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:32:12.290 20989 20989 W libc    : Access denied finding property "qemu.sf.lcd_density"
+12-23 08:32:12.360 20835 20909 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:32:12.360 20835 20909 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:32:12.709  1286  2149 W libc    : Access denied finding property "ro.vendor.mtk.audio.spatializer_enable_stereo"
+12-23 08:32:12.710  1286  2149 W libc    : Access denied finding property "ro.vendor.mbrain.mode"
+12-23 08:32:12.930  1286  5762 W libc    : Access denied finding property "vendor.audio.qos"
+12-23 08:32:13.181  1593  1679 W libc    : Access denied finding property "gce.test"
+12-23 08:32:13.181  1593  1679 W libc    : Access denied finding property "vilte.test"
+12-23 08:32:13.181  1593  1679 W libc    : Access denied finding property "prepend.test"
+12-23 08:32:13.498 21116 21116 I Null3DCi: NULL3D_CI_CAPTURE hold=1 width=320 height=180
+12-23 08:32:13.498 21116 21116 I Null3DCi: NULL3D_CI_DEVICE: {"manufacturer":"motorola","model":"moto g54 5G","device":"cancunf","hardware":"mt6855","release":"15","apiLevel":35}
+12-23 08:32:13.832 21116 21170 I Null3DCi: NULL3D_CI_RUN_START
+12-23 08:32:13.860 21116 21116 W null3d-ci: type=1400 audit(0.0:27298): avc:  denied  { read } for  name="mmap_min_addr" dev="proc" ino=18210019 scontext=u:r:untrusted_app:s0:c185,c258,c512,c768 tcontext=u:object_r:proc_security:s0 tclass=file permissive=0 app=dev.null3d.nativehost.live
+12-23 08:32:13.881 21116 21175 I null3d  : shader store: off, as the app asks
+12-23 08:32:14.400 21116 21175 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:32:14.400 21116 21175 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:32:15.368 20835 20934 W libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 08:32:15.368 20835 20934 W libc    : Access denied finding property "service.adb.tls.port"
+12-23 08:32:24.337 21116 21175 W libc    : Access denied finding property "persist.vendor.debug.gpud.init"
+12-23 08:32:24.340 21116 21175 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-23 08:32:24.345 21116 21175 I null3d  : [info] NULL3D_CI_GPU {"vendor":"img-tec","architecture":"b-series","device":"PowerVR BXM-8-256","description":"PowerVR B-Series Vulkan Driver: 1.15@6133110 1.473.1398"}
+12-23 08:32:24.345 21116 21175 I null3d  : [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","texture-component-swizzle","texture-compression-astc","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":512,"maxComputeWorkgroupSizeX":512,"maxComputeWorkgroupSizeY":512,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":16384,"maxComputeWorkgroupsPerDimension":65536,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":14,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":134217728,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":134217728,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":4,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":2097152,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 08:32:24.348 21116 21170 I Null3DCi: NULL3D_CI_FRAME_OK ms=10515
+12-23 08:32:24.623 21116 21170 I Null3DCi: NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"d7945e46e907c5a2160ad6199d256c3eed785e047520ed8266bcf8fa6369c2e8","pngSha256":"64de3b5283ddc2decd992f6c5558abafa37d4ed6020a475133a9a292de20259e","colors":4410}
+12-23 08:32:24.634 21116 21170 I null3d  : close: the script heard of its end after 1 ms, and its save had ended after 11 ms
+12-23 08:32:24.635 21116 21170 I null3d  : close: 11 ms for the script to save, work 6 ms, at 11 ms
+12-23 08:32:24.635 21116 21175 I null3d  : close: 0 ms for the script that runs, work 0 ms, at 11 ms
+12-23 08:32:24.639 21116 21175 I null3d  : close: 3 ms for the worker scripts, work 1 ms, at 15 ms
+12-23 08:32:24.639 21116 21175 I null3d  : close: 0 ms for the GPU to give the window back, work 0 ms, at 15 ms
+12-23 08:32:24.639 21116 21175 I null3d  : close: 0 ms for the GPU device, work 0 ms, at 15 ms
+12-23 08:32:24.639 21116 21175 I null3d  : close: 0 ms for the job threads of the engine, work 0 ms, at 15 ms
+12-23 08:32:24.639 21116 21175 I null3d  : close: 0 ms for the memory of the engine, work 0 ms, at 15 ms
+12-23 08:32:24.655 21116 21170 I null3d  : close: 15 ms for the script context and its GPU objects, work 20 ms, at 31 ms
+12-23 08:32:24.655 21116 21170 I null3d  : close: 0 ms for the sound, work 0 ms, at 31 ms
+12-23 08:32:24.656 21116 21170 I null3d  : close: 0 ms for the threads of the platform, work 1 ms, at 32 ms
+12-23 08:32:24.656 21116 21170 I null3d  : close: ended after 32 ms, work 32 ms
+12-23 08:32:26.704 21236 21236 I Null3DCi: NULL3D_CI_CAPTURE hold=1 width=320 height=180 invalid_call=invalid-gpu-call
+12-23 08:32:26.705 21236 21236 I Null3DCi: NULL3D_CI_DEVICE: {"manufacturer":"motorola","model":"moto g54 5G","device":"cancunf","hardware":"mt6855","release":"15","apiLevel":35}
+12-23 08:32:26.989 21236 21263 I Null3DCi: NULL3D_CI_RUN_START
+12-23 08:32:27.004 21236 21236 W null3d-ci: type=1400 audit(0.0:27301): avc:  denied  { read } for  name="mmap_min_addr" dev="proc" ino=18210154 scontext=u:r:untrusted_app:s0:c185,c258,c512,c768 tcontext=u:object_r:proc_security:s0 tclass=file permissive=0 app=dev.null3d.nativehost.live
+12-23 08:32:27.025 21236 21269 I null3d  : shader store: off, as the app asks
+12-23 08:32:27.471 21236 21269 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:32:27.471 21236 21269 W libc    : Access denied finding property "vendor.product.pvr.debug_level"
+12-23 08:32:37.221 21236 21269 I null3d  : [info] NULL3D_CI_FIRST_FRAME canvas=320x180 tier=webgpu
+12-23 08:32:37.226 21236 21269 W libc    : Access denied finding property "persist.vendor.debug.gpud.init"
+12-23 08:32:37.278 21236 21269 I null3d  : [info] NULL3D_CI_GPU {"vendor":"img-tec","architecture":"b-series","device":"PowerVR BXM-8-256","description":"PowerVR B-Series Vulkan Driver: 1.15@6133110 1.473.1398"}
+12-23 08:32:37.278 21236 21269 I null3d  : [info] NULL3D_CI_HOLD {"hold":1,"time":1,"frame":61,"width":320,"height":180,"tier":"webgpu","directDraws":false,"clusterPatches":null,"canvas":{"width":320,"height":180,"cssWidth":320,"cssHeight":180,"ratio":1},"presentBefore":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"present":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"presentDelta":{"frames":1,"surfacePresents":1,"surfacePresentFailures":0},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":1,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["clip-distances","core-features-and-limits","depth-clip-control","depth32float-stencil8","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","shader-f16","texture-component-swizzle","texture-compression-astc","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":512,"maxComputeWorkgroupSizeX":512,"maxComputeWorkgroupSizeY":512,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":16384,"maxComputeWorkgroupsPerDimension":65536,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":14,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":134217728,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":134217728,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":4,"minUniformBufferOffsetAlignment":4,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":2097152,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 08:32:37.281 21236 21263 I Null3DCi: NULL3D_CI_FRAME_OK ms=10292
+12-23 08:32:37.559 21236 21263 I Null3DCi: NULL3D_CI_CAPTURE_PICTURE: {"width":320,"height":180,"path":"/storage/emulated/0/Android/data/dev.null3d.nativehost.live/files/ci-live.png","method":"PixelCopy SurfaceView","sha256":"d7945e46e907c5a2160ad6199d256c3eed785e047520ed8266bcf8fa6369c2e8","pngSha256":"64de3b5283ddc2decd992f6c5558abafa37d4ed6020a475133a9a292de20259e","colors":4410}
+12-23 08:32:37.562 21236 21269 I null3d  : [info] NULL3D_CI_CONTROL {"control":"invalid-gpu-call","validationErrors":1,"detected":true,"errorName":"GPUValidationError","error":"Texture mip level count (99) exceeds the maximum (1) for its size ([Extent3D width:1, height:1, depthOrArrayLayers:1]).\n - While validating [TextureDescriptor \"\"null3d invalid-call control\"\"].\n - While calling [Device].CreateTexture([TextureDescriptor \"\"null3d invalid-call control\"\"]).\n"}
+12-23 08:32:37.612 21236 21263 I Null3DCi: NULL3D_CI_CONTROL_OK control=invalid-gpu-call
+12-23 08:32:37.623 21236 21263 I null3d  : close: the script heard of its end after 1 ms, and its save had ended after 12 ms
+12-23 08:32:37.624 21236 21263 I null3d  : close: 12 ms for the script to save, work 4 ms, at 12 ms
+12-23 08:32:37.624 21236 21269 I null3d  : close: 0 ms for the script that runs, work 0 ms, at 12 ms
+12-23 08:32:37.631 21236 21269 I null3d  : close: 6 ms for the worker scripts, work 8 ms, at 18 ms
+12-23 08:32:37.631 21236 21269 I null3d  : close: 0 ms for the GPU to give the window back, work 0 ms, at 18 ms
+12-23 08:32:37.631 21236 21269 I null3d  : close: 0 ms for the GPU device, work 0 ms, at 18 ms
+12-23 08:32:37.631 21236 21269 I null3d  : close: 0 ms for the job threads of the engine, work 0 ms, at 18 ms
+12-23 08:32:37.631 21236 21269 I null3d  : close: 0 ms for the memory of the engine, work 0 ms, at 19 ms
+12-23 08:32:37.652 21236 21263 I null3d  : close: 21 ms for the script context and its GPU objects, work 22 ms, at 40 ms
+12-23 08:32:37.652 21236 21263 I null3d  : close: 0 ms for the sound, work 0 ms, at 40 ms
+12-23 08:32:37.653 21236 21263 I null3d  : close: 0 ms for the threads of the platform, work 0 ms, at 40 ms
+12-23 08:32:37.653 21236 21263 I null3d  : close: ended after 40 ms, work 38 ms

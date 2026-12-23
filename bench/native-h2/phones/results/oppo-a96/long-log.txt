@@ -1,0 +1,902 @@
+12-23 06:44:21.380 22797 22797 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.370 22899 22899 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.478 22931 22931 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.552 22982 22982 I libc    : SetHeapTaggingLevel: tag level set to 0
+12-23 06:44:24.566 22954 22954 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.774 22982 22982 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.893 23046 23046 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:24.911 23024 23024 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:25.207 23121 23121 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:25.838 23230 23230 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:25.936 23256 23256 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:26.076 23287 23287 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:26.189 23315 23315 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:26.215 23293 23293 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:44:26.224 23293 23293 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:44:26.228 23293 23293 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:44:26.228 23293 23293 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:44:26.228 23293 23293 I AndroidRuntime: Using default boot image
+12-23 06:44:26.228 23293 23293 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:44:26.228 23293 23293 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:44:26.228 23293 23293 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:44:26.425 23293 23293 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-23 06:44:26.624 23371 23371 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:29.945 23455 23455 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:44:29.952 23455 23455 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:44:29.954 23455 23455 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:44:29.954 23455 23455 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:44:29.954 23455 23455 I AndroidRuntime: Using default boot image
+12-23 06:44:29.954 23455 23455 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:44:29.954 23455 23455 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:44:29.955 23455 23455 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:44:30.084 23455 23455 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.Server
+12-23 06:44:30.203 23470 23470 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:44:30.209 23470 23470 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-23 06:44:30.212 23470 23470 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.profilebootclasspath"
+12-23 06:44:30.212 23470 23470 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_apex_image"
+12-23 06:44:30.212 23470 23470 I AndroidRuntime: Using default boot image
+12-23 06:44:30.212 23470 23470 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.disable_lock_profiling"
+12-23 06:44:30.212 23470 23470 I AndroidRuntime: Leaving lock profiling enabled
+12-23 06:44:30.212 23470 23470 E libc    : Access denied finding property "persist.device_config.runtime_native_boot.enable_generational_cc"
+12-23 06:44:30.372 23470 23470 D AndroidRuntime: Calling main entry com.genymobile.scrcpy.CleanUp
+12-23 06:44:30.397 23494 23494 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:32.901 23559 23559 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:44:32.979 23559 23559 I Null3DCreek: NULL3D_CREEK_OPEN
+12-23 06:44:32.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":0,"anonymousAndSwapKb":42104,"rssKb":94648,"nativeHeapKb":6749,"phoneTotalKb":7802376,"phoneFreeKb":4994912}
+12-23 06:44:33.024 23559 23559 I Null3DCreek: NULL3D_CREEK_START
+12-23 06:44:33.605 23559 23599 I null3d  : shader store: off, as the app asks
+12-23 06:44:33.613 23559 23594 I Null3DCreek: NULL3D_CREEK_REPLAY native
+12-23 06:44:33.905 23559 23599 I null3d  : [info] NULL3D_CREEK_PAGE {"window":"object","self":"object","document":"object","worker":"function","messageChannel":"function","fetch":"function","url":"function","createImageBitmap":"function"}
+12-23 06:44:33.991 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":1,"anonymousAndSwapKb":92548,"rssKb":186324,"nativeHeapKb":20445,"phoneTotalKb":7802376,"phoneFreeKb":4973784}
+12-23 06:44:34.075 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS core
+12-23 06:44:34.233 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Shaping the cliff"
+12-23 06:44:34.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":2,"anonymousAndSwapKb":91940,"rssKb":196172,"nativeHeapKb":31375,"phoneTotalKb":7802376,"phoneFreeKb":4906396}
+12-23 06:44:35.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":3,"anonymousAndSwapKb":108176,"rssKb":212604,"nativeHeapKb":30158,"phoneTotalKb":7802376,"phoneFreeKb":4896128}
+12-23 06:44:36.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":4,"anonymousAndSwapKb":125004,"rssKb":230520,"nativeHeapKb":48351,"phoneTotalKb":7802376,"phoneFreeKb":4832324}
+12-23 06:44:37.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":5,"anonymousAndSwapKb":138128,"rssKb":243928,"nativeHeapKb":36880,"phoneTotalKb":7802376,"phoneFreeKb":4823916}
+12-23 06:44:38.167 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Gathering the cloud"
+12-23 06:44:38.606 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Setting the stones"
+12-23 06:44:38.608 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE growing {"done":0,"total":2}
+12-23 06:44:38.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":6,"anonymousAndSwapKb":177512,"rssKb":283320,"nativeHeapKb":46059,"phoneTotalKb":7802376,"phoneFreeKb":4818312}
+12-23 06:44:39.473 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading "Pouring the falls"
+12-23 06:44:39.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":7,"anonymousAndSwapKb":262124,"rssKb":369472,"nativeHeapKb":52555,"phoneTotalKb":7802376,"phoneFreeKb":4729588}
+12-23 06:44:40.066 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:44:40.076 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","fraction":1,"group":"first-view"}
+12-23 06:44:40.085 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS sketch
+12-23 06:44:40.093 23559 23599 I null3d  : [info] NULL3D_CREEK_CREATED {"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"report":{"tier":true,"webgl2":false,"screenMinEdge":360,"deviceMemoryGB":8,"coarsePointer":true}}
+12-23 06:44:40.168 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:44:40.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":8,"anonymousAndSwapKb":308120,"rssKb":417184,"nativeHeapKb":165971,"phoneTotalKb":7802376,"phoneFreeKb":4648284}
+12-23 06:44:41.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":9,"anonymousAndSwapKb":377328,"rssKb":488096,"nativeHeapKb":158562,"phoneTotalKb":7802376,"phoneFreeKb":4638188}
+12-23 06:44:42.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":10,"anonymousAndSwapKb":371200,"rssKb":483944,"nativeHeapKb":152368,"phoneTotalKb":7802376,"phoneFreeKb":4667924}
+12-23 06:44:43.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":11,"anonymousAndSwapKb":371084,"rssKb":483696,"nativeHeapKb":166139,"phoneTotalKb":7802376,"phoneFreeKb":4668220}
+12-23 06:44:44.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":12,"anonymousAndSwapKb":369388,"rssKb":481944,"nativeHeapKb":157057,"phoneTotalKb":7802376,"phoneFreeKb":4652076}
+12-23 06:44:45.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":13,"anonymousAndSwapKb":358376,"rssKb":471020,"nativeHeapKb":169710,"phoneTotalKb":7802376,"phoneFreeKb":4670672}
+12-23 06:44:46.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":14,"anonymousAndSwapKb":360228,"rssKb":472872,"nativeHeapKb":156059,"phoneTotalKb":7802376,"phoneFreeKb":4659184}
+12-23 06:44:47.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":15,"anonymousAndSwapKb":365744,"rssKb":478476,"nativeHeapKb":159786,"phoneTotalKb":7802376,"phoneFreeKb":4654492}
+12-23 06:44:48.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":16,"anonymousAndSwapKb":366452,"rssKb":479184,"nativeHeapKb":153461,"phoneTotalKb":7802376,"phoneFreeKb":4653520}
+12-23 06:44:49.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":17,"anonymousAndSwapKb":361304,"rssKb":474156,"nativeHeapKb":160887,"phoneTotalKb":7802376,"phoneFreeKb":4641664}
+12-23 06:44:50.991 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":18,"anonymousAndSwapKb":376496,"rssKb":489348,"nativeHeapKb":175214,"phoneTotalKb":7802376,"phoneFreeKb":4638076}
+12-23 06:44:51.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":19,"anonymousAndSwapKb":375400,"rssKb":488252,"nativeHeapKb":151479,"phoneTotalKb":7802376,"phoneFreeKb":4638088}
+12-23 06:44:52.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":20,"anonymousAndSwapKb":367316,"rssKb":480360,"nativeHeapKb":149890,"phoneTotalKb":7802376,"phoneFreeKb":4645884}
+12-23 06:44:53.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":21,"anonymousAndSwapKb":363976,"rssKb":477020,"nativeHeapKb":154559,"phoneTotalKb":7802376,"phoneFreeKb":4651840}
+12-23 06:44:54.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":22,"anonymousAndSwapKb":382732,"rssKb":495960,"nativeHeapKb":162131,"phoneTotalKb":7802376,"phoneFreeKb":4650724}
+12-23 06:44:55.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":23,"anonymousAndSwapKb":382652,"rssKb":495880,"nativeHeapKb":163290,"phoneTotalKb":7802376,"phoneFreeKb":4650216}
+12-23 06:44:56.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":24,"anonymousAndSwapKb":382512,"rssKb":495740,"nativeHeapKb":164094,"phoneTotalKb":7802376,"phoneFreeKb":4630924}
+12-23 06:44:57.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":25,"anonymousAndSwapKb":399844,"rssKb":513164,"nativeHeapKb":159070,"phoneTotalKb":7802376,"phoneFreeKb":4631312}
+12-23 06:44:58.994 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":26,"anonymousAndSwapKb":391312,"rssKb":504632,"nativeHeapKb":188428,"phoneTotalKb":7802376,"phoneFreeKb":4624872}
+12-23 06:44:59.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":27,"anonymousAndSwapKb":408452,"rssKb":521772,"nativeHeapKb":179776,"phoneTotalKb":7802376,"phoneFreeKb":4622924}
+12-23 06:45:00.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":28,"anonymousAndSwapKb":407396,"rssKb":520716,"nativeHeapKb":154892,"phoneTotalKb":7802376,"phoneFreeKb":4623244}
+12-23 06:45:01.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":29,"anonymousAndSwapKb":399140,"rssKb":512648,"nativeHeapKb":164349,"phoneTotalKb":7802376,"phoneFreeKb":4629712}
+12-23 06:45:02.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":30,"anonymousAndSwapKb":419280,"rssKb":533172,"nativeHeapKb":174124,"phoneTotalKb":7802376,"phoneFreeKb":4629172}
+12-23 06:45:03.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":31,"anonymousAndSwapKb":426960,"rssKb":540852,"nativeHeapKb":175291,"phoneTotalKb":7802376,"phoneFreeKb":4625848}
+12-23 06:45:04.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":32,"anonymousAndSwapKb":426816,"rssKb":540708,"nativeHeapKb":171798,"phoneTotalKb":7802376,"phoneFreeKb":4623644}
+12-23 06:45:05.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":33,"anonymousAndSwapKb":419368,"rssKb":533384,"nativeHeapKb":157273,"phoneTotalKb":7802376,"phoneFreeKb":4631808}
+12-23 06:45:06.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":34,"anonymousAndSwapKb":426972,"rssKb":540988,"nativeHeapKb":182127,"phoneTotalKb":7802376,"phoneFreeKb":4623920}
+12-23 06:45:07.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":35,"anonymousAndSwapKb":426996,"rssKb":541144,"nativeHeapKb":149463,"phoneTotalKb":7802376,"phoneFreeKb":4623376}
+12-23 06:45:08.981 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":22,"total":22,"unit":"pipelines"}
+12-23 06:45:08.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":36,"anonymousAndSwapKb":410636,"rssKb":529304,"nativeHeapKb":161090,"phoneTotalKb":7802376,"phoneFreeKb":4663328}
+12-23 06:45:08.987 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:09.825 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":22,"total":33,"unit":"pipelines"}
+12-23 06:45:09.835 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:09.871 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":24,"total":33,"unit":"pipelines"}
+12-23 06:45:09.921 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":25,"total":33,"unit":"pipelines"}
+12-23 06:45:09.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":37,"anonymousAndSwapKb":420424,"rssKb":540700,"nativeHeapKb":164882,"phoneTotalKb":7802376,"phoneFreeKb":4658040}
+12-23 06:45:10.004 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":30,"total":33,"unit":"pipelines"}
+12-23 06:45:10.008 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:10.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":38,"anonymousAndSwapKb":419832,"rssKb":540360,"nativeHeapKb":179160,"phoneTotalKb":7802376,"phoneFreeKb":4647320}
+12-23 06:45:11.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":39,"anonymousAndSwapKb":419832,"rssKb":540360,"nativeHeapKb":179458,"phoneTotalKb":7802376,"phoneFreeKb":4642716}
+12-23 06:45:12.194 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":32,"total":33,"unit":"pipelines"}
+12-23 06:45:12.553 23559 23599 I null3d  : [error] NULL3D_CREEK_CONSOLE E1305: E1305: the page's GPU rejected a command: [Device] is lost.
+12-23 06:45:12.553 23559 23599 I null3d  :     at ValidateIsAlive (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/Device.cpp:888)
+12-23 06:45:12.553 23559 23599 I null3d  : . See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1305.md
+12-23 06:45:12.553 23559 23599 I null3d  : gpuFailure@sketch.js:73972:43
+12-23 06:45:12.553 23559 23599 I null3d  : gpuError@sketch.js:73979:27
+12-23 06:45:12.553 23559 23599 I null3d  : gpuError@sketch.js:75786:43
+12-23 06:45:12.553 23559 23599 I null3d  : hear@packages/engine/src/render/loss.ts:193:9
+12-23 06:45:12.553 23559 23599 I null3d  : @packages/engine/src/render/loss.ts:219:9
+12-23 06:45:12.827 23559 23599 I null3d  : [warn] null3D: the system took the GPU away (vkQueueSubmit failed with VK_ERROR_DEVICE_LOST
+12-23 06:45:12.827 23559 23599 I null3d  :  - While handling unexpected error type DeviceLost when allowed errors are Validation.
+12-23 06:45:12.827 23559 23599 I null3d  :     at CheckVkSuccessImpl (/home/runner/work/react-native-skia/react-native-skia/externals/skia/third_party/externals/dawn/src/dawn/native/vulkan/VulkanError.cpp:104)
+12-23 06:45:12.827 23559 23599 I null3d  : ); the engine started a new device for the lowest quality level.
+12-23 06:45:12.830 23559 23599 I null3d  : [warn] null3D: the GPU was lost, so the engine draws at its lowest quality level for now.
+12-23 06:45:12.836 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:12.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":40,"anonymousAndSwapKb":449308,"rssKb":562296,"nativeHeapKb":115327,"phoneTotalKb":7802376,"phoneFreeKb":4607956}
+12-23 06:45:13.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":41,"anonymousAndSwapKb":443600,"rssKb":556600,"nativeHeapKb":158418,"phoneTotalKb":7802376,"phoneFreeKb":4606700}
+12-23 06:45:14.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":42,"anonymousAndSwapKb":438892,"rssKb":552036,"nativeHeapKb":177979,"phoneTotalKb":7802376,"phoneFreeKb":4625536}
+12-23 06:45:15.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":43,"anonymousAndSwapKb":439880,"rssKb":553048,"nativeHeapKb":172479,"phoneTotalKb":7802376,"phoneFreeKb":4613580}
+12-23 06:45:16.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":44,"anonymousAndSwapKb":435884,"rssKb":549068,"nativeHeapKb":165937,"phoneTotalKb":7802376,"phoneFreeKb":4615444}
+12-23 06:45:17.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":45,"anonymousAndSwapKb":439296,"rssKb":552564,"nativeHeapKb":165088,"phoneTotalKb":7802376,"phoneFreeKb":4610628}
+12-23 06:45:18.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":46,"anonymousAndSwapKb":440980,"rssKb":554248,"nativeHeapKb":159396,"phoneTotalKb":7802376,"phoneFreeKb":4610712}
+12-23 06:45:19.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":47,"anonymousAndSwapKb":441000,"rssKb":554272,"nativeHeapKb":175425,"phoneTotalKb":7802376,"phoneFreeKb":4607328}
+12-23 06:45:20.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":48,"anonymousAndSwapKb":438704,"rssKb":552060,"nativeHeapKb":179823,"phoneTotalKb":7802376,"phoneFreeKb":4610860}
+12-23 06:45:21.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":49,"anonymousAndSwapKb":438696,"rssKb":552052,"nativeHeapKb":182964,"phoneTotalKb":7802376,"phoneFreeKb":4606392}
+12-23 06:45:22.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":50,"anonymousAndSwapKb":443176,"rssKb":556620,"nativeHeapKb":177416,"phoneTotalKb":7802376,"phoneFreeKb":4607072}
+12-23 06:45:23.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":51,"anonymousAndSwapKb":447112,"rssKb":560620,"nativeHeapKb":183753,"phoneTotalKb":7802376,"phoneFreeKb":4604716}
+12-23 06:45:24.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":52,"anonymousAndSwapKb":437876,"rssKb":551488,"nativeHeapKb":168945,"phoneTotalKb":7802376,"phoneFreeKb":4615188}
+12-23 06:45:25.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":53,"anonymousAndSwapKb":437864,"rssKb":551476,"nativeHeapKb":170542,"phoneTotalKb":7802376,"phoneFreeKb":4614480}
+12-23 06:45:26.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":54,"anonymousAndSwapKb":437864,"rssKb":551476,"nativeHeapKb":175329,"phoneTotalKb":7802376,"phoneFreeKb":4611428}
+12-23 06:45:27.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":55,"anonymousAndSwapKb":440724,"rssKb":554316,"nativeHeapKb":164112,"phoneTotalKb":7802376,"phoneFreeKb":4609856}
+12-23 06:45:28.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":56,"anonymousAndSwapKb":440512,"rssKb":554316,"nativeHeapKb":199835,"phoneTotalKb":7802376,"phoneFreeKb":4597840}
+12-23 06:45:29.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":57,"anonymousAndSwapKb":456348,"rssKb":570244,"nativeHeapKb":187479,"phoneTotalKb":7802376,"phoneFreeKb":4594296}
+12-23 06:45:30.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":58,"anonymousAndSwapKb":454888,"rssKb":568784,"nativeHeapKb":189632,"phoneTotalKb":7802376,"phoneFreeKb":4595656}
+12-23 06:45:31.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":59,"anonymousAndSwapKb":456776,"rssKb":570672,"nativeHeapKb":203649,"phoneTotalKb":7802376,"phoneFreeKb":4585304}
+12-23 06:45:32.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":60,"anonymousAndSwapKb":467140,"rssKb":581036,"nativeHeapKb":197438,"phoneTotalKb":7802376,"phoneFreeKb":4579376}
+12-23 06:45:33.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":61,"anonymousAndSwapKb":456948,"rssKb":571032,"nativeHeapKb":178674,"phoneTotalKb":7802376,"phoneFreeKb":4609824}
+12-23 06:45:34.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":62,"anonymousAndSwapKb":449396,"rssKb":563480,"nativeHeapKb":173204,"phoneTotalKb":7802376,"phoneFreeKb":4617440}
+12-23 06:45:35.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":63,"anonymousAndSwapKb":458868,"rssKb":572952,"nativeHeapKb":198108,"phoneTotalKb":7802376,"phoneFreeKb":4610212}
+12-23 06:45:36.990 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":64,"anonymousAndSwapKb":458012,"rssKb":572264,"nativeHeapKb":164009,"phoneTotalKb":7802376,"phoneFreeKb":4611188}
+12-23 06:45:37.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":65,"anonymousAndSwapKb":455536,"rssKb":569744,"nativeHeapKb":179530,"phoneTotalKb":7802376,"phoneFreeKb":4613068}
+12-23 06:45:38.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":66,"anonymousAndSwapKb":455120,"rssKb":569328,"nativeHeapKb":189692,"phoneTotalKb":7802376,"phoneFreeKb":4614388}
+12-23 06:45:39.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":67,"anonymousAndSwapKb":459084,"rssKb":573292,"nativeHeapKb":195878,"phoneTotalKb":7802376,"phoneFreeKb":4609952}
+12-23 06:45:40.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":68,"anonymousAndSwapKb":450232,"rssKb":564636,"nativeHeapKb":165616,"phoneTotalKb":7802376,"phoneFreeKb":4619264}
+12-23 06:45:41.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":69,"anonymousAndSwapKb":436800,"rssKb":551284,"nativeHeapKb":175303,"phoneTotalKb":7802376,"phoneFreeKb":4632156}
+12-23 06:45:42.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":70,"anonymousAndSwapKb":436800,"rssKb":551284,"nativeHeapKb":179813,"phoneTotalKb":7802376,"phoneFreeKb":4631088}
+12-23 06:45:43.980 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":33,"total":33,"unit":"pipelines"}
+12-23 06:45:43.983 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:43.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":71,"anonymousAndSwapKb":519308,"rssKb":647340,"nativeHeapKb":174918,"phoneTotalKb":7802376,"phoneFreeKb":4625840}
+12-23 06:45:44.997 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":72,"anonymousAndSwapKb":519224,"rssKb":636060,"nativeHeapKb":177087,"phoneTotalKb":7802376,"phoneFreeKb":4625180}
+12-23 06:45:45.178 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS first-frame {"done":33,"total":33,"unit":"pipelines"}
+12-23 06:45:45.179 23559 23599 I null3d  : [info] NULL3D_CREEK_FIRST_FRAME
+12-23 06:45:45.183 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:45.869 23559 23599 I null3d  : [info] NULL3D_CREEK_INFO {"before":{"frames":0,"surfacePresents":0,"surfacePresentFailures":0},"after":{"frames":10,"surfacePresents":10,"surfacePresentFailures":0},"canvas":{"width":540,"height":1081,"cssWidth":360,"cssHeight":720.6666870117188},"configuration":{"format":"rgba8unorm","alphaMode":"opaque"},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":16384,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"}}
+12-23 06:45:45.870 23559 23599 I null3d  : [info] NULL3D_CREEK_WAIT_SETTLED
+12-23 06:45:45.871 23559 23594 I Null3DCreek: NULL3D_CREEK_SKETCH_SCRIPT_OK
+12-23 06:45:45.871 23559 23594 I Null3DCreek: NULL3D_CREEK_BOOT_SCRIPT_OK
+12-23 06:45:45.876 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:45.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":73,"anonymousAndSwapKb":507384,"rssKb":634412,"nativeHeapKb":173864,"phoneTotalKb":7802376,"phoneFreeKb":4641140}
+12-23 06:45:46.608 23559 23594 I Null3DCreek: NULL3D_CREEK_FRAME_OK width=1080 height=2162
+12-23 06:45:46.624 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:46.992 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":74,"anonymousAndSwapKb":508072,"rssKb":635736,"nativeHeapKb":176330,"phoneTotalKb":7802376,"phoneFreeKb":4637464}
+12-23 06:45:47.404 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"485 KB of 17.5 MB","value":0.027031296956914485}
+12-23 06:45:47.405 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"1.5 MB of 17.5 MB","value":0.08715333896372013}
+12-23 06:45:47.405 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"3.5 MB of 17.5 MB","value":0.19944974248705688}
+12-23 06:45:47.406 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"6.5 MB of 17.5 MB","value":0.37251907001562246}
+12-23 06:45:47.406 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"7.0 MB of 17.5 MB","value":0.4011380751171359}
+12-23 06:45:47.406 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"9.1 MB of 17.5 MB","value":0.5167437272362672}
+12-23 06:45:47.407 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.0 MB of 17.5 MB","value":0.629756514423532}
+12-23 06:45:47.407 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"11.7 MB of 17.5 MB","value":0.6671832085936444}
+12-23 06:45:47.407 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"13.9 MB of 17.5 MB","value":0.7925187958226041}
+12-23 06:45:47.408 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"14.5 MB of 17.5 MB","value":0.8243639211603675}
+12-23 06:45:47.408 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE loading {"text":"Downloading scene files","kind":"files","detail":"17.5 MB of 17.5 MB","value":1}
+12-23 06:45:47.462 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":0,"unit":"textures","fraction":0,"current":{"address":"https://appassets.androidplatform.net/samples/sources/showcase/creek-garden/statue/statue.glb","reason":"load","seconds":0.8255547910000023,"stalled":false},"group":"detail"}
+12-23 06:45:47.991 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":75,"anonymousAndSwapKb":581956,"rssKb":708424,"nativeHeapKb":218753,"phoneTotalKb":7802376,"phoneFreeKb":4539428}
+12-23 06:45:48.046 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:48.787 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":11,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.7156399479999964,"stalled":false},"group":"detail"}
+12-23 06:45:48.792 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:48.801 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":0,"total":11,"unit":"textures","perSecond":0,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.7295392189999984,"stalled":false},"group":"detail"}
+12-23 06:45:48.920 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":4,"total":36,"unit":"textures","perSecond":2.741408602602993,"etaSeconds":11.672831247999916,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.8193345310000004,"stalled":false},"group":"detail"}
+12-23 06:45:48.920 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":36,"unit":"textures","texelBytesDone":0,"texelBytesTotal":6641120,"fraction":0,"current":{"address":"<gltf> image 0","reason":"upload","seconds":0.0472976570000028,"stalled":false},"group":"detail"}
+12-23 06:45:48.992 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":76,"anonymousAndSwapKb":586796,"rssKb":713452,"nativeHeapKb":250245,"phoneTotalKb":7802376,"phoneFreeKb":4487320}
+12-23 06:45:49.041 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":7,"total":42,"unit":"textures","perSecond":4.4295557765696,"etaSeconds":7.901469529999958,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.8921175519999961,"stalled":false},"group":"detail"}
+12-23 06:45:49.042 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","texelBytesDone":0,"texelBytesTotal":10136440,"fraction":0,"current":{"address":"<gltf> image 0","reason":"upload","seconds":0.16848765700000512,"stalled":false},"group":"detail"}
+12-23 06:45:49.552 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":11,"total":42,"unit":"textures","perSecond":5.260332016691541,"etaSeconds":5.893164138999974,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":0.7364533329999976,"stalled":false},"group":"detail"}
+12-23 06:45:49.562 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:49.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":77,"anonymousAndSwapKb":563404,"rssKb":690088,"nativeHeapKb":244721,"phoneTotalKb":7802376,"phoneFreeKb":4527672}
+12-23 06:45:50.291 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":11,"total":42,"unit":"textures","perSecond":3.886932520957095,"etaSeconds":7.975440744818164,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":1.4753256770000007,"stalled":false},"group":"detail"}
+12-23 06:45:50.291 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":0,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":0,"texelBytesTotal":12408448,"fraction":0,"current":{"address":"<gltf> image 0","reason":"upload","seconds":1.4181888540000072,"stalled":false},"group":"detail"}
+12-23 06:45:50.526 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":18,"total":42,"unit":"textures","perSecond":10.353935318299943,"etaSeconds":2.3179592360000045,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.7007265619999963,"stalled":false},"group":"detail"}
+12-23 06:45:50.633 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":21,"total":42,"unit":"textures","perSecond":9.920858064678077,"etaSeconds":2.1167523880588277,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.7905811450000038,"stalled":false},"group":"detail"}
+12-23 06:45:50.750 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":24,"total":42,"unit":"textures","perSecond":9.945403275411481,"etaSeconds":1.80988135941177,"fraction":0,"current":{"address":"<gltf> image 2","reason":"decode","seconds":1.902914426999996,"stalled":false},"group":"detail"}
+12-23 06:45:50.882 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":28,"total":42,"unit":"textures","perSecond":12.784850203993802,"etaSeconds":1.0950460722352933,"fraction":0,"current":{"address":"<gltf> image 1","reason":"decode","seconds":2.0285235410000024,"stalled":false},"group":"detail"}
+12-23 06:45:50.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":78,"anonymousAndSwapKb":558716,"rssKb":685520,"nativeHeapKb":213220,"phoneTotalKb":7802376,"phoneFreeKb":4519952}
+12-23 06:45:51.018 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":34,"total":42,"unit":"textures","perSecond":31.61144496103196,"etaSeconds":0.2530728984347838,"fraction":0,"current":{"address":"<gltf> image 1","reason":"decode","seconds":2.154457447000008,"stalled":false},"group":"detail"}
+12-23 06:45:51.174 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":38,"total":42,"unit":"textures","perSecond":30.856402622623452,"etaSeconds":0.12963273939999928,"fraction":0,"current":{"address":"<gltf> image 0","reason":"decode","seconds":2.245926092999987,"stalled":false},"group":"detail"}
+12-23 06:45:51.306 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:51.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":79,"anonymousAndSwapKb":572412,"rssKb":699320,"nativeHeapKb":194270,"phoneTotalKb":7802376,"phoneFreeKb":4473220}
+12-23 06:45:52.258 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":12.922260999589172,"fraction":0.05469041309089106,"group":"detail"}
+12-23 06:45:52.259 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":5,"total":42,"unit":"textures","perSecond":1.4976050026735515,"etaSeconds":24.706114051400025,"texelBytesDone":1835160,"texelBytesTotal":33555424,"fraction":0.05469041309089106,"current":{"address":"<gltf> image 1","reason":"upload","seconds":3.3170043219999936,"stalled":false},"group":"detail"}
+12-23 06:45:52.265 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":5,"total":42,"unit":"textures","perSecond":1.4944782771327982,"etaSeconds":24.757803821000074,"texelBytesDone":1835160,"texelBytesTotal":33555424,"fraction":0.05469041309089106,"current":{"address":"<gltf> image 1","reason":"upload","seconds":3.3239894260000002,"stalled":false},"group":"detail"}
+12-23 06:45:52.273 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":33,"total":54,"unit":"pipelines"}
+12-23 06:45:52.277 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:52.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":80,"anonymousAndSwapKb":544716,"rssKb":676532,"nativeHeapKb":207056,"phoneTotalKb":7802376,"phoneFreeKb":4524320}
+12-23 06:45:53.141 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":21,"total":42,"unit":"textures","perSecond":4.974127078003758,"etaSeconds":4.221846300000005,"texelBytesDone":4107448,"texelBytesTotal":33555424,"fraction":0.12240787063218155,"current":{"address":"<gltf> image 2","reason":"upload","seconds":2.401580520000003,"stalled":false},"group":"detail"}
+12-23 06:45:53.147 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:53.943 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":31,"total":42,"unit":"textures","perSecond":6.1713516881490795,"etaSeconds":1.7824296128064507,"texelBytesDone":6248504,"texelBytesTotal":33555424,"fraction":0.18621442542344271,"current":{"address":"<gltf> image 1","reason":"upload","seconds":2.9958468739999953,"stalled":false},"group":"detail"}
+12-23 06:45:53.943 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":31,"total":42,"unit":"textures","perSecond":6.170599539221256,"etaSeconds":1.782646877354842,"texelBytesDone":6248504,"texelBytesTotal":33555424,"fraction":0.18621442542344271,"current":{"address":"<gltf> image 1","reason":"upload","seconds":2.9964591650000076,"stalled":false},"group":"detail"}
+12-23 06:45:53.961 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:53.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":81,"anonymousAndSwapKb":557696,"rssKb":689748,"nativeHeapKb":208739,"phoneTotalKb":7802376,"phoneFreeKb":4542424}
+12-23 06:45:54.971 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":41,"total":42,"unit":"textures","perSecond":6.775383458288436,"etaSeconds":0.14759312239024402,"texelBytesDone":8040048,"texelBytesTotal":33555424,"fraction":0.23960501884881563,"current":{"address":"<gltf> image 3","reason":"upload","seconds":3.7880227069999965,"stalled":false},"group":"detail"}
+12-23 06:45:54.973 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":41,"total":42,"unit":"textures","perSecond":6.773400618405123,"etaSeconds":0.14763632868292703,"texelBytesDone":8040048,"texelBytesTotal":33555424,"fraction":0.23960501884881563,"current":{"address":"<gltf> image 3","reason":"upload","seconds":3.7897941649999995,"stalled":false},"group":"detail"}
+12-23 06:45:54.992 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:55.009 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":82,"anonymousAndSwapKb":560656,"rssKb":696852,"nativeHeapKb":226887,"phoneTotalKb":7802376,"phoneFreeKb":4532856}
+12-23 06:45:55.887 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":7.504451513330056,"texelBytesDone":9176032,"texelBytesTotal":33555424,"fraction":0.27345897938884633,"current":{"address":"<gltf> image 3","reason":"full-chain","seconds":4.577762082000001,"stalled":false},"group":"detail"}
+12-23 06:45:55.894 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:55.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":83,"anonymousAndSwapKb":570672,"rssKb":706884,"nativeHeapKb":195459,"phoneTotalKb":7802376,"phoneFreeKb":4528076}
+12-23 06:45:56.665 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":8.39679033070867,"texelBytesDone":9176032,"texelBytesTotal":33555424,"fraction":0.27345897938884633,"current":{"address":"<gltf> image 3","reason":"full-chain","seconds":5.355302394000013,"stalled":false},"group":"detail"}
+12-23 06:45:56.675 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":34,"total":54,"unit":"pipelines"}
+12-23 06:45:56.678 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:56.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":84,"anonymousAndSwapKb":556588,"rssKb":684832,"nativeHeapKb":206557,"phoneTotalKb":7802376,"phoneFreeKb":4537244}
+12-23 06:45:57.542 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":35,"total":54,"unit":"pipelines"}
+12-23 06:45:57.544 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE too-heavy {}
+12-23 06:45:57.547 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:57.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":85,"anonymousAndSwapKb":556188,"rssKb":688540,"nativeHeapKb":212449,"phoneTotalKb":7802376,"phoneFreeKb":4533720}
+12-23 06:45:58.415 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":3.9817576659895786,"texelBytesDone":13894624,"texelBytesTotal":33555424,"fraction":0.4140798220877793,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":6.136484945000004,"stalled":false},"group":"detail"}
+12-23 06:45:58.416 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":3.9814514936206806,"texelBytesDone":13894624,"texelBytesTotal":33555424,"fraction":0.4140798220877793,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":6.136890518,"stalled":false},"group":"detail"}
+12-23 06:45:58.429 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:58.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":86,"anonymousAndSwapKb":574644,"rssKb":702956,"nativeHeapKb":223844,"phoneTotalKb":7802376,"phoneFreeKb":4526296}
+12-23 06:45:59.327 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":2.0436662790638653,"texelBytesDone":15991776,"texelBytesTotal":33555424,"fraction":0.4765779743984162,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":7.0462393199999935,"stalled":false},"group":"detail"}
+12-23 06:45:59.342 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:45:59.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":87,"anonymousAndSwapKb":569244,"rssKb":701656,"nativeHeapKb":228114,"phoneTotalKb":7802376,"phoneFreeKb":4529132}
+12-23 06:46:00.374 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0.18511308614058813,"texelBytesDone":17695712,"texelBytesTotal":33555424,"fraction":0.5273577231508086,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":8.093922861,"stalled":false},"group":"detail"}
+12-23 06:46:00.388 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:00.989 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":88,"anonymousAndSwapKb":578884,"rssKb":711376,"nativeHeapKb":219125,"phoneTotalKb":7802376,"phoneFreeKb":4521604}
+12-23 06:46:01.365 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":19137504,"texelBytesTotal":33555424,"fraction":0.5703252028643715,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":9.085108173,"stalled":false},"group":"detail"}
+12-23 06:46:01.375 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":19137504,"texelBytesTotal":33555424,"fraction":0.5703252028643715,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":9.095604892000003,"stalled":false},"group":"detail"}
+12-23 06:46:01.380 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:01.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":89,"anonymousAndSwapKb":570136,"rssKb":698660,"nativeHeapKb":190589,"phoneTotalKb":7802376,"phoneFreeKb":4529336}
+12-23 06:46:02.232 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":20710368,"texelBytesTotal":33555424,"fraction":0.6171988170973491,"current":{"address":"<gltf> image 2","reason":"full-chain","seconds":9.082350361000005,"stalled":false},"group":"detail"}
+12-23 06:46:02.244 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":36,"total":54,"unit":"pipelines"}
+12-23 06:46:02.248 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:02.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":90,"anonymousAndSwapKb":551508,"rssKb":684284,"nativeHeapKb":202369,"phoneTotalKb":7802376,"phoneFreeKb":4540056}
+12-23 06:46:03.272 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":22283232,"texelBytesTotal":33555424,"fraction":0.6640724313303268,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":10.121223851000002,"stalled":false},"group":"detail"}
+12-23 06:46:03.276 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":22283232,"texelBytesTotal":33555424,"fraction":0.6640724313303268,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":10.12377734,"stalled":false},"group":"detail"}
+12-23 06:46:03.279 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":37,"total":54,"unit":"pipelines"}
+12-23 06:46:03.290 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:03.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":91,"anonymousAndSwapKb":547292,"rssKb":684200,"nativeHeapKb":204594,"phoneTotalKb":7802376,"phoneFreeKb":4511084}
+12-23 06:46:04.338 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":23856096,"texelBytesTotal":33555424,"fraction":0.7109460455633044,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":11.18850687099999,"stalled":false},"group":"detail"}
+12-23 06:46:04.340 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":23856096,"texelBytesTotal":33555424,"fraction":0.7109460455633044,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":11.188996088999993,"stalled":false},"group":"detail"}
+12-23 06:46:04.350 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:05.007 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":92,"anonymousAndSwapKb":572844,"rssKb":705672,"nativeHeapKb":220112,"phoneTotalKb":7802376,"phoneFreeKb":4508372}
+12-23 06:46:05.507 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":24904672,"texelBytesTotal":33555424,"fraction":0.7421951217186229,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":12.356662391999999,"stalled":false},"group":"detail"}
+12-23 06:46:05.525 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:05.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":93,"anonymousAndSwapKb":570792,"rssKb":699544,"nativeHeapKb":227477,"phoneTotalKb":7802376,"phoneFreeKb":4509496}
+12-23 06:46:06.539 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":27132896,"texelBytesTotal":33555424,"fraction":0.8085994085486746,"current":{"address":"<gltf> image 1","reason":"full-chain","seconds":12.575147442999995,"stalled":false},"group":"detail"}
+12-23 06:46:06.557 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:06.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":94,"anonymousAndSwapKb":566040,"rssKb":699048,"nativeHeapKb":211377,"phoneTotalKb":7802376,"phoneFreeKb":4506920}
+12-23 06:46:07.484 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":28181472,"texelBytesTotal":33555424,"fraction":0.839848484703993,"current":{"address":"<gltf> image 0","reason":"full-chain","seconds":13.520737860000008,"stalled":false},"group":"detail"}
+12-23 06:46:07.500 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:07.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":95,"anonymousAndSwapKb":541896,"rssKb":670956,"nativeHeapKb":197090,"phoneTotalKb":7802376,"phoneFreeKb":4519920}
+12-23 06:46:08.465 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":29885408,"texelBytesTotal":33555424,"fraction":0.8906282334563854,"current":{"address":"<gltf> image 2","reason":"full-chain","seconds":14.501777078,"stalled":false},"group":"detail"}
+12-23 06:46:08.480 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":39,"total":54,"unit":"pipelines"}
+12-23 06:46:08.486 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:08.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":96,"anonymousAndSwapKb":568532,"rssKb":697840,"nativeHeapKb":218179,"phoneTotalKb":7802376,"phoneFreeKb":4511676}
+12-23 06:46:09.492 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":31458272,"texelBytesTotal":33555424,"fraction":0.9375018476893632,"current":{"address":"<gltf> image 4","reason":"full-chain","seconds":15.528357493999996,"stalled":false},"group":"detail"}
+12-23 06:46:09.492 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":31458272,"texelBytesTotal":33555424,"fraction":0.9375018476893632,"current":{"address":"<gltf> image 4","reason":"full-chain","seconds":15.528849629000003,"stalled":false},"group":"detail"}
+12-23 06:46:09.502 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:09.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":97,"anonymousAndSwapKb":574744,"rssKb":704056,"nativeHeapKb":213020,"phoneTotalKb":7802376,"phoneFreeKb":4510120}
+12-23 06:46:10.450 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-decode {"done":42,"total":42,"unit":"textures","perSecond":0.9137412940648357,"fraction":1,"group":"detail"}
+12-23 06:46:10.450 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS texture-upload {"done":42,"total":42,"unit":"textures","perSecond":0,"texelBytesDone":33555424,"texelBytesTotal":33555424,"fraction":1,"group":"detail"}
+12-23 06:46:11.004 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":98,"anonymousAndSwapKb":570348,"rssKb":699908,"nativeHeapKb":231393,"phoneTotalKb":7802376,"phoneFreeKb":4510000}
+12-23 06:46:11.642 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:11.987 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":99,"anonymousAndSwapKb":580164,"rssKb":709716,"nativeHeapKb":231862,"phoneTotalKb":7802376,"phoneFreeKb":4501904}
+12-23 06:46:12.653 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:12.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":100,"anonymousAndSwapKb":581344,"rssKb":711016,"nativeHeapKb":189897,"phoneTotalKb":7802376,"phoneFreeKb":4498672}
+12-23 06:46:13.557 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:13.989 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":101,"anonymousAndSwapKb":553804,"rssKb":683732,"nativeHeapKb":204597,"phoneTotalKb":7802376,"phoneFreeKb":4519448}
+12-23 06:46:14.543 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":40,"total":54,"unit":"pipelines"}
+12-23 06:46:14.547 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:14.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":102,"anonymousAndSwapKb":557448,"rssKb":687496,"nativeHeapKb":206513,"phoneTotalKb":7802376,"phoneFreeKb":4503280}
+12-23 06:46:15.566 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":41,"total":54,"unit":"pipelines"}
+12-23 06:46:15.572 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:16.004 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":103,"anonymousAndSwapKb":572740,"rssKb":702256,"nativeHeapKb":230991,"phoneTotalKb":7802376,"phoneFreeKb":4505108}
+12-23 06:46:16.743 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:16.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":104,"anonymousAndSwapKb":580504,"rssKb":710640,"nativeHeapKb":211175,"phoneTotalKb":7802376,"phoneFreeKb":4498956}
+12-23 06:46:17.799 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:17.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":105,"anonymousAndSwapKb":564080,"rssKb":694352,"nativeHeapKb":221291,"phoneTotalKb":7802376,"phoneFreeKb":4513444}
+12-23 06:46:18.769 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:18.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":106,"anonymousAndSwapKb":565772,"rssKb":696100,"nativeHeapKb":210335,"phoneTotalKb":7802376,"phoneFreeKb":4499076}
+12-23 06:46:19.783 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":42,"total":54,"unit":"pipelines"}
+12-23 06:46:19.788 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:19.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":107,"anonymousAndSwapKb":569236,"rssKb":699836,"nativeHeapKb":222979,"phoneTotalKb":7802376,"phoneFreeKb":4507828}
+12-23 06:46:20.789 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":43,"total":54,"unit":"pipelines"}
+12-23 06:46:20.795 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:20.993 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":108,"anonymousAndSwapKb":574532,"rssKb":705136,"nativeHeapKb":226676,"phoneTotalKb":7802376,"phoneFreeKb":4503500}
+12-23 06:46:21.954 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:21.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":109,"anonymousAndSwapKb":578904,"rssKb":709564,"nativeHeapKb":221154,"phoneTotalKb":7802376,"phoneFreeKb":4500272}
+12-23 06:46:22.992 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":110,"anonymousAndSwapKb":578300,"rssKb":708960,"nativeHeapKb":215921,"phoneTotalKb":7802376,"phoneFreeKb":4495188}
+12-23 06:46:23.031 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:23.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":111,"anonymousAndSwapKb":569852,"rssKb":700688,"nativeHeapKb":204331,"phoneTotalKb":7802376,"phoneFreeKb":4503152}
+12-23 06:46:23.996 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:24.923 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":44,"total":54,"unit":"pipelines"}
+12-23 06:46:24.925 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:24.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":112,"anonymousAndSwapKb":538628,"rssKb":669464,"nativeHeapKb":210639,"phoneTotalKb":7802376,"phoneFreeKb":4520676}
+12-23 06:46:25.872 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":45,"total":54,"unit":"pipelines"}
+12-23 06:46:25.875 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:25.992 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":113,"anonymousAndSwapKb":557568,"rssKb":688608,"nativeHeapKb":217783,"phoneTotalKb":7802376,"phoneFreeKb":4512268}
+12-23 06:46:26.984 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":114,"anonymousAndSwapKb":562240,"rssKb":693280,"nativeHeapKb":201470,"phoneTotalKb":7802376,"phoneFreeKb":4505412}
+12-23 06:46:27.033 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":46,"total":54,"unit":"pipelines"}
+12-23 06:46:27.037 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:27.916 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":47,"total":54,"unit":"pipelines"}
+12-23 06:46:27.919 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:27.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":115,"anonymousAndSwapKb":540624,"rssKb":671912,"nativeHeapKb":192906,"phoneTotalKb":7802376,"phoneFreeKb":4529224}
+12-23 06:46:28.857 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":48,"total":54,"unit":"pipelines"}
+12-23 06:46:28.862 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:28.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":116,"anonymousAndSwapKb":539548,"rssKb":670880,"nativeHeapKb":202388,"phoneTotalKb":7802376,"phoneFreeKb":4525772}
+12-23 06:46:29.911 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":50,"total":54,"unit":"pipelines"}
+12-23 06:46:29.914 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:29.983 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":117,"anonymousAndSwapKb":539664,"rssKb":671020,"nativeHeapKb":202699,"phoneTotalKb":7802376,"phoneFreeKb":4504728}
+12-23 06:46:30.831 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":52,"total":54,"unit":"pipelines"}
+12-23 06:46:30.835 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:30.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":118,"anonymousAndSwapKb":549384,"rssKb":680804,"nativeHeapKb":213472,"phoneTotalKb":7802376,"phoneFreeKb":4514012}
+12-23 06:46:31.923 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":53,"total":54,"unit":"pipelines"}
+12-23 06:46:31.926 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:31.985 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":119,"anonymousAndSwapKb":554352,"rssKb":685788,"nativeHeapKb":218036,"phoneTotalKb":7802376,"phoneFreeKb":4507020}
+12-23 06:46:32.792 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:32.990 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":120,"anonymousAndSwapKb":552956,"rssKb":684424,"nativeHeapKb":197189,"phoneTotalKb":7802376,"phoneFreeKb":4508352}
+12-23 06:46:33.662 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:33.676 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE growing {"done":1,"total":2}
+12-23 06:46:33.677 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE growing {"done":2,"total":2}
+12-23 06:46:33.991 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":121,"anonymousAndSwapKb":553020,"rssKb":684540,"nativeHeapKb":197255,"phoneTotalKb":7802376,"phoneFreeKb":4510280}
+12-23 06:46:34.539 23559 23599 I null3d  : [info] NULL3D_CREEK_PROGRESS pipelines {"done":54,"total":54,"unit":"pipelines"}
+12-23 06:46:34.543 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:34.992 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":122,"anonymousAndSwapKb":553052,"rssKb":684560,"nativeHeapKb":197341,"phoneTotalKb":7802376,"phoneFreeKb":4509932}
+12-23 06:46:35.429 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:35.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":123,"anonymousAndSwapKb":553096,"rssKb":684728,"nativeHeapKb":197350,"phoneTotalKb":7802376,"phoneFreeKb":4509692}
+12-23 06:46:36.988 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:36.993 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":124,"anonymousAndSwapKb":553120,"rssKb":685024,"nativeHeapKb":197231,"phoneTotalKb":7802376,"phoneFreeKb":4509804}
+12-23 06:46:37.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":125,"anonymousAndSwapKb":553180,"rssKb":684980,"nativeHeapKb":197381,"phoneTotalKb":7802376,"phoneFreeKb":4509324}
+12-23 06:46:38.533 23559 23599 I null3d  : [info] NULL3D_CREEK_SETTLED {"present":{"frames":63,"surfacePresents":63,"surfacePresentFailures":0},"canvas":{"width":540,"height":1081},"growing":{"done":2,"total":2},"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true}}
+12-23 06:46:38.538 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:38.556 23559 23594 I Null3DCreek: NULL3D_CREEK_SCENE_OK
+12-23 06:46:38.611 23559 23594 I Null3DCreek: NULL3D_CREEK_HOLDS ready memory_kb=553332 threads=42 files=136 binder=6 gpu_workers=4 heat=0 headroom=0.699
+12-23 06:46:38.988 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":126,"anonymousAndSwapKb":552132,"rssKb":684008,"nativeHeapKb":197438,"phoneTotalKb":7802376,"phoneFreeKb":4511684}
+12-23 06:46:39.986 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":127,"anonymousAndSwapKb":552132,"rssKb":684008,"nativeHeapKb":197441,"phoneTotalKb":7802376,"phoneFreeKb":4511412}
+12-23 06:46:40.112 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:40.991 23559 23585 I Null3DCreek: NULL3D_CREEK_LOAD_MEMORY {"second":128,"anonymousAndSwapKb":549848,"rssKb":681780,"nativeHeapKb":197230,"phoneTotalKb":7802376,"phoneFreeKb":4512564}
+12-23 06:46:41.709 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:41.724 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":0,"anonymousAndSwapKb":552128,"rssKb":684068,"nativeHeapKb":197195,"phoneTotalKb":7802376,"phoneFreeKb":4512924}
+12-23 06:46:43.313 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:44.872 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:46.481 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:48.038 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:49.658 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:51.262 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:51.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":10,"anonymousAndSwapKb":539296,"rssKb":671724,"nativeHeapKb":197477,"phoneTotalKb":7802376,"phoneFreeKb":4524260}
+12-23 06:46:52.885 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:54.501 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:56.078 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:57.629 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:46:59.148 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:00.656 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:01.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":20,"anonymousAndSwapKb":551908,"rssKb":684376,"nativeHeapKb":197469,"phoneTotalKb":7802376,"phoneFreeKb":4520608}
+12-23 06:47:02.105 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:03.530 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:04.941 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:06.369 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:07.730 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:09.041 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:10.306 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:11.549 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:11.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":30,"anonymousAndSwapKb":538792,"rssKb":671580,"nativeHeapKb":197476,"phoneTotalKb":7802376,"phoneFreeKb":4527544}
+12-23 06:47:12.773 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:13.962 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:15.163 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:16.349 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:17.511 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:18.670 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:19.812 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:20.935 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:21.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":40,"anonymousAndSwapKb":539044,"rssKb":671964,"nativeHeapKb":197488,"phoneTotalKb":7802376,"phoneFreeKb":4524912}
+12-23 06:47:22.062 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:23.188 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:24.317 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:25.412 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:26.510 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:27.607 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:28.725 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:29.863 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:31.040 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:31.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":50,"anonymousAndSwapKb":536816,"rssKb":669808,"nativeHeapKb":197466,"phoneTotalKb":7802376,"phoneFreeKb":4527492}
+12-23 06:47:32.235 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:33.457 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:34.696 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:35.971 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:37.305 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:38.661 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:40.059 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:41.501 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:41.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":60,"anonymousAndSwapKb":536900,"rssKb":670096,"nativeHeapKb":197515,"phoneTotalKb":7802376,"phoneFreeKb":4525648}
+12-23 06:47:42.990 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:44.538 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:44.567 23559 23599 I null3d  : [info] NULL3D_CREEK_RUN_START {"secondsExact":61.24738846600002,"frames":47,"presentedFps":0.748,"refreshHz":60,"slowMs":50,"slowFrames":47,"preset":"low"}
+12-23 06:47:46.109 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:47.679 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:49.261 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:50.867 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:51.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":70,"anonymousAndSwapKb":537388,"rssKb":670648,"nativeHeapKb":197492,"phoneTotalKb":7802376,"phoneFreeKb":4523712}
+12-23 06:47:52.501 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:54.201 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:55.887 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:57.556 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:47:59.231 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:00.940 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:01.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":80,"anonymousAndSwapKb":556788,"rssKb":690024,"nativeHeapKb":197503,"phoneTotalKb":7802376,"phoneFreeKb":4519872}
+12-23 06:48:02.659 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:04.395 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:06.125 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:07.863 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:09.601 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:11.329 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:11.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":90,"anonymousAndSwapKb":554920,"rssKb":688180,"nativeHeapKb":197476,"phoneTotalKb":7802376,"phoneFreeKb":4514972}
+12-23 06:48:13.068 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:14.776 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:16.439 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:18.104 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:19.709 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:21.343 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:21.726 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":100,"anonymousAndSwapKb":554292,"rssKb":687560,"nativeHeapKb":197471,"phoneTotalKb":7802376,"phoneFreeKb":4513808}
+12-23 06:48:23.004 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:24.588 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:26.155 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:27.711 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:29.258 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:30.763 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:31.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":110,"anonymousAndSwapKb":554876,"rssKb":688144,"nativeHeapKb":197475,"phoneTotalKb":7802376,"phoneFreeKb":4511296}
+12-23 06:48:32.269 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:33.732 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:35.184 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:36.637 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:38.081 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:39.493 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:40.907 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:41.734 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":120,"anonymousAndSwapKb":555572,"rssKb":688840,"nativeHeapKb":197494,"phoneTotalKb":7802376,"phoneFreeKb":4508740}
+12-23 06:48:42.334 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:43.759 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:45.180 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:46.602 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:48.026 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:49.446 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:50.894 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:51.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":130,"anonymousAndSwapKb":556248,"rssKb":689528,"nativeHeapKb":197493,"phoneTotalKb":7802376,"phoneFreeKb":4523288}
+12-23 06:48:52.360 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:53.822 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:55.267 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:56.822 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:58.325 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:48:59.833 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:01.358 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:01.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":140,"anonymousAndSwapKb":554460,"rssKb":687760,"nativeHeapKb":197454,"phoneTotalKb":7802376,"phoneFreeKb":4511124}
+12-23 06:49:02.908 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:04.452 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:06.044 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:07.671 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:09.280 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:10.908 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:11.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":150,"anonymousAndSwapKb":554372,"rssKb":687680,"nativeHeapKb":197478,"phoneTotalKb":7802376,"phoneFreeKb":4506028}
+12-23 06:49:12.535 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:14.143 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:15.778 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:17.403 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:19.001 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:20.623 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:21.732 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":160,"anonymousAndSwapKb":554904,"rssKb":688220,"nativeHeapKb":197482,"phoneTotalKb":7802376,"phoneFreeKb":4505904}
+12-23 06:49:22.226 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:23.851 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:25.464 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:27.080 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:28.685 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:29.875 23997 23997 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:49:30.188 24048 24048 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:49:30.330 24111 24111 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:49:30.394 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:31.726 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":170,"anonymousAndSwapKb":555524,"rssKb":688840,"nativeHeapKb":197484,"phoneTotalKb":7802376,"phoneFreeKb":4491484}
+12-23 06:49:32.056 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:33.650 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:35.255 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:36.826 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:38.372 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:39.894 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:40.332 24189 24189 E libc    : Access denied finding property "ro.odm.prev.product.name"
+12-23 06:49:40.673 24189 24208 E libc    : Access denied finding property "persist.adb.tls_server.enable"
+12-23 06:49:40.673 24189 24208 E libc    : Access denied finding property "service.adb.tls.port"
+12-23 06:49:41.463 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:41.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":180,"anonymousAndSwapKb":568368,"rssKb":701780,"nativeHeapKb":197366,"phoneTotalKb":7802376,"phoneFreeKb":4466556}
+12-23 06:49:42.944 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:44.434 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:45.941 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:47.397 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:48.845 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:50.248 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:51.641 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:51.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":190,"anonymousAndSwapKb":567940,"rssKb":701312,"nativeHeapKb":197380,"phoneTotalKb":7802376,"phoneFreeKb":4472556}
+12-23 06:49:53.002 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:54.369 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:55.745 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:57.110 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:57.615 24277 24277 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:49:58.492 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:49:59.863 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:01.234 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:01.412 24287 24287 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:50:01.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":200,"anonymousAndSwapKb":568612,"rssKb":701984,"nativeHeapKb":197387,"phoneTotalKb":7802376,"phoneFreeKb":4447852}
+12-23 06:50:02.605 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:03.939 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:05.270 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:06.590 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:07.890 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:09.166 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:10.428 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:11.659 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:11.724 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":210,"anonymousAndSwapKb":568176,"rssKb":701548,"nativeHeapKb":197394,"phoneTotalKb":7802376,"phoneFreeKb":4467036}
+12-23 06:50:12.903 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:14.102 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:15.275 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:16.454 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:17.618 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:18.744 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:19.857 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:20.940 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:21.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":220,"anonymousAndSwapKb":562196,"rssKb":695568,"nativeHeapKb":197308,"phoneTotalKb":7802376,"phoneFreeKb":4469876}
+12-23 06:50:22.052 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:23.128 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:24.185 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:25.206 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:26.209 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:27.201 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:28.184 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:29.180 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:30.167 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:31.148 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:31.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":230,"anonymousAndSwapKb":562928,"rssKb":696300,"nativeHeapKb":197301,"phoneTotalKb":7802376,"phoneFreeKb":4469580}
+12-23 06:50:32.152 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:33.170 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:34.188 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:35.191 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:36.182 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:37.169 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:38.152 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:39.135 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:40.113 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:41.068 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:41.732 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":240,"anonymousAndSwapKb":572912,"rssKb":706288,"nativeHeapKb":197338,"phoneTotalKb":7802376,"phoneFreeKb":4490648}
+12-23 06:50:42.003 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:42.912 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:43.801 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:44.639 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:45.469 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:46.285 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:47.077 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:47.848 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:48.615 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:49.368 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:50.064 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:50.741 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:51.418 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:51.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":250,"anonymousAndSwapKb":524716,"rssKb":658176,"nativeHeapKb":144352,"phoneTotalKb":7802376,"phoneFreeKb":4538528}
+12-23 06:50:52.104 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:52.780 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:53.417 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:54.059 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:54.692 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:55.319 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:55.920 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:56.504 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:57.085 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:57.656 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:58.223 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:58.789 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:59.344 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:50:59.920 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:00.492 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:01.057 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:01.618 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:01.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":260,"anonymousAndSwapKb":523268,"rssKb":656728,"nativeHeapKb":144328,"phoneTotalKb":7802376,"phoneFreeKb":4536952}
+12-23 06:51:02.183 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:02.717 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:03.272 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:03.817 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:04.339 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:04.837 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:05.355 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:05.890 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:06.423 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:06.956 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:07.512 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:08.077 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:08.679 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:09.289 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:09.905 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:10.535 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:11.195 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:11.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":270,"anonymousAndSwapKb":524700,"rssKb":658176,"nativeHeapKb":144332,"phoneTotalKb":7802376,"phoneFreeKb":4539200}
+12-23 06:51:11.866 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:12.547 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:13.263 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:13.985 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:14.690 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:15.407 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:16.147 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:16.902 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:17.680 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:18.459 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:19.258 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:20.092 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:20.891 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:21.696 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:21.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":280,"anonymousAndSwapKb":526108,"rssKb":659556,"nativeHeapKb":144309,"phoneTotalKb":7802376,"phoneFreeKb":4537132}
+12-23 06:51:23.242 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:24.019 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:24.778 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:25.542 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:26.321 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:27.118 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:27.915 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:28.694 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:29.487 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:30.289 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:31.098 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:31.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":290,"anonymousAndSwapKb":524204,"rssKb":657660,"nativeHeapKb":144293,"phoneTotalKb":7802376,"phoneFreeKb":4536528}
+12-23 06:51:31.915 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:32.765 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:33.660 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:34.553 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:35.474 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:36.418 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:37.384 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:38.387 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:39.400 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:40.422 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:41.465 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:41.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":300,"anonymousAndSwapKb":530876,"rssKb":664332,"nativeHeapKb":144277,"phoneTotalKb":7802376,"phoneFreeKb":4536440}
+12-23 06:51:42.480 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:43.476 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:44.419 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:45.346 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:46.291 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:47.228 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:48.202 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:49.188 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:50.197 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:51.226 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:51.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":310,"anonymousAndSwapKb":531952,"rssKb":665416,"nativeHeapKb":144305,"phoneTotalKb":7802376,"phoneFreeKb":4553368}
+12-23 06:51:52.310 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:53.432 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:54.597 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:55.814 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:57.033 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:58.243 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:51:59.461 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:00.720 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:01.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":320,"anonymousAndSwapKb":530716,"rssKb":664184,"nativeHeapKb":144260,"phoneTotalKb":7802376,"phoneFreeKb":4551624}
+12-23 06:52:02.007 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:03.284 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:04.563 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:05.843 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:07.125 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:08.413 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:09.666 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:10.924 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:11.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":330,"anonymousAndSwapKb":532124,"rssKb":665592,"nativeHeapKb":144288,"phoneTotalKb":7802376,"phoneFreeKb":4547856}
+12-23 06:52:12.196 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:13.471 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:14.751 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:16.067 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:17.406 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:18.748 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:20.080 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:21.415 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:21.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":340,"anonymousAndSwapKb":533576,"rssKb":667044,"nativeHeapKb":144297,"phoneTotalKb":7802376,"phoneFreeKb":4553720}
+12-23 06:52:22.733 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:24.022 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:25.343 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:27.907 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:29.198 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:30.505 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:31.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":350,"anonymousAndSwapKb":534620,"rssKb":668088,"nativeHeapKb":144299,"phoneTotalKb":7802376,"phoneFreeKb":4568360}
+12-23 06:52:31.816 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:33.111 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:34.425 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:35.737 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:37.057 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:38.397 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:39.748 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:41.096 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:41.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":360,"anonymousAndSwapKb":536072,"rssKb":669544,"nativeHeapKb":144298,"phoneTotalKb":7802376,"phoneFreeKb":4565336}
+12-23 06:52:42.454 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:43.802 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:45.158 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:46.512 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:47.196 24408 24408 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:52:47.877 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:49.267 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:50.661 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:51.450 24418 24418 E libc    : Access denied finding property "persist.vendor.debug.en.drpcrpt"
+12-23 06:52:51.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":370,"anonymousAndSwapKb":534296,"rssKb":667772,"nativeHeapKb":144279,"phoneTotalKb":7802376,"phoneFreeKb":4534464}
+12-23 06:52:52.049 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:53.442 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:54.813 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:56.178 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:57.537 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:52:58.888 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:00.269 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:01.669 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:01.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":380,"anonymousAndSwapKb":535708,"rssKb":669184,"nativeHeapKb":144288,"phoneTotalKb":7802376,"phoneFreeKb":4545780}
+12-23 06:53:03.090 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:04.538 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:06.012 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:07.499 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:09.000 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:10.515 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:11.731 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":390,"anonymousAndSwapKb":536832,"rssKb":670308,"nativeHeapKb":144284,"phoneTotalKb":7802376,"phoneFreeKb":4543692}
+12-23 06:53:12.038 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:13.572 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:15.108 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:16.655 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:18.210 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:19.768 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:21.304 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:21.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":400,"anonymousAndSwapKb":538084,"rssKb":671560,"nativeHeapKb":144288,"phoneTotalKb":7802376,"phoneFreeKb":4538940}
+12-23 06:53:22.856 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:24.238 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:25.624 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:27.143 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:28.665 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:30.188 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:31.665 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:31.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":410,"anonymousAndSwapKb":539348,"rssKb":672824,"nativeHeapKb":144302,"phoneTotalKb":7802376,"phoneFreeKb":4534888}
+12-23 06:53:33.137 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:34.594 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:36.041 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:37.476 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:38.888 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:40.295 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:41.680 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:41.726 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":420,"anonymousAndSwapKb":540624,"rssKb":674100,"nativeHeapKb":144313,"phoneTotalKb":7802376,"phoneFreeKb":4531376}
+12-23 06:53:43.048 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:44.430 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:45.813 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:47.229 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:48.671 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:50.148 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:51.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":430,"anonymousAndSwapKb":538596,"rssKb":672080,"nativeHeapKb":144279,"phoneTotalKb":7802376,"phoneFreeKb":4530068}
+12-23 06:53:53.085 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:54.571 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:56.047 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:57.634 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:53:59.125 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:00.631 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:01.732 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":440,"anonymousAndSwapKb":539688,"rssKb":673184,"nativeHeapKb":144280,"phoneTotalKb":7802376,"phoneFreeKb":4539604}
+12-23 06:54:02.150 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:03.681 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:05.223 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:06.756 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:08.319 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:09.841 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:11.359 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:11.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":450,"anonymousAndSwapKb":540908,"rssKb":674392,"nativeHeapKb":144293,"phoneTotalKb":7802376,"phoneFreeKb":4514344}
+12-23 06:54:12.896 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:14.408 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:15.917 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:17.448 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:18.986 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:20.519 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:21.734 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":460,"anonymousAndSwapKb":541980,"rssKb":675464,"nativeHeapKb":144303,"phoneTotalKb":7802376,"phoneFreeKb":4509228}
+12-23 06:54:22.045 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:23.575 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:25.092 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:26.640 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:28.187 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:29.745 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:31.309 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:31.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":470,"anonymousAndSwapKb":541928,"rssKb":675412,"nativeHeapKb":144315,"phoneTotalKb":7802376,"phoneFreeKb":4503892}
+12-23 06:54:32.883 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:34.454 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:36.034 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:37.632 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:39.219 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:40.814 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:41.733 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":480,"anonymousAndSwapKb":544336,"rssKb":677828,"nativeHeapKb":144313,"phoneTotalKb":7802376,"phoneFreeKb":4515512}
+12-23 06:54:42.406 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:43.991 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:45.603 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:47.235 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:48.888 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:50.520 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:51.734 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":490,"anonymousAndSwapKb":545412,"rssKb":678904,"nativeHeapKb":144328,"phoneTotalKb":7802376,"phoneFreeKb":4514328}
+12-23 06:54:52.149 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:53.779 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:55.410 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:57.034 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:54:58.605 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:00.167 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:01.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":500,"anonymousAndSwapKb":543560,"rssKb":677052,"nativeHeapKb":144282,"phoneTotalKb":7802376,"phoneFreeKb":4512896}
+12-23 06:55:01.732 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:03.271 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:04.772 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:06.225 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:07.661 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:09.083 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:10.463 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:11.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":510,"anonymousAndSwapKb":544780,"rssKb":678280,"nativeHeapKb":144285,"phoneTotalKb":7802376,"phoneFreeKb":4509396}
+12-23 06:55:11.832 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:13.183 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:14.505 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:15.771 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:16.988 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:18.169 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:19.329 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:20.490 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:21.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":520,"anonymousAndSwapKb":546000,"rssKb":679500,"nativeHeapKb":144283,"phoneTotalKb":7802376,"phoneFreeKb":4503312}
+12-23 06:55:22.703 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:23.826 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:24.923 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:25.997 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:27.057 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:28.114 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:29.159 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:30.193 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:31.287 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:31.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":530,"anonymousAndSwapKb":547868,"rssKb":681368,"nativeHeapKb":144272,"phoneTotalKb":7802376,"phoneFreeKb":4500660}
+12-23 06:55:32.397 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:33.530 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:34.677 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:35.853 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:37.040 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:38.256 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:39.494 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:40.747 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:41.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":540,"anonymousAndSwapKb":549304,"rssKb":682804,"nativeHeapKb":144293,"phoneTotalKb":7802376,"phoneFreeKb":4500316}
+12-23 06:55:42.019 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:43.321 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:44.655 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:46.033 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:47.454 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:48.941 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:50.459 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:51.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":550,"anonymousAndSwapKb":547912,"rssKb":681412,"nativeHeapKb":144268,"phoneTotalKb":7802376,"phoneFreeKb":4498804}
+12-23 06:55:52.002 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:53.550 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:55.138 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:56.714 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:58.297 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:55:59.887 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:01.492 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:01.728 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":560,"anonymousAndSwapKb":549172,"rssKb":682672,"nativeHeapKb":144284,"phoneTotalKb":7802376,"phoneFreeKb":4494108}
+12-23 06:56:03.120 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:04.774 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:06.393 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:08.005 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:09.651 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:11.294 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:11.729 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":570,"anonymousAndSwapKb":550288,"rssKb":683800,"nativeHeapKb":144294,"phoneTotalKb":7802376,"phoneFreeKb":4504948}
+12-23 06:56:12.936 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:14.643 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:16.323 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:18.009 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:19.673 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:21.334 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:21.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":580,"anonymousAndSwapKb":551356,"rssKb":684892,"nativeHeapKb":144296,"phoneTotalKb":7802376,"phoneFreeKb":4514148}
+12-23 06:56:22.951 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:24.580 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:26.196 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:27.808 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:29.432 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:31.064 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:31.727 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":590,"anonymousAndSwapKb":552320,"rssKb":685856,"nativeHeapKb":144310,"phoneTotalKb":7802376,"phoneFreeKb":4514396}
+12-23 06:56:32.659 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:34.251 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:35.853 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:37.437 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:39.005 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:40.562 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:41.732 23559 23594 I Null3DCreek: NULL3D_CREEK_MEMORY {"second":600,"anonymousAndSwapKb":551076,"rssKb":684616,"nativeHeapKb":144272,"phoneTotalKb":7802376,"phoneFreeKb":4513612}
+12-23 06:56:42.134 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:43.680 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:45.217 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:46.746 23559 23599 I null3d  : [info] NULL3D_CREEK_STEADY {"inlineWorkers":false,"inputProbe":false,"urlOptions":null,"userAgent":"Mozilla/5.0 (Linux; Android 11; CPH2333) null3D","seconds":60.577,"secondsExact":60.577189560999976,"frameTimeMs":1553.261,"frames":39,"presentedFrames":39,"presentedFps":0.632,"updatedFps":0.632,"cpuMs":{"count":39,"median":23.757707595825195,"p95":30.9910569190979,"p99":31.89266809463501,"max":32.01796913146973,"min":11.477604866027832,"mean":21.458154384906475},"intervalMs":{"count":39,"median":1600.22998046875,"p95":1686.023779296875,"p99":1700.3860815429687,"max":1700.4171142578125,"min":1300.13330078125,"mean":1581.0634108323318},"gpuMs":{"count":3,"median":1600.4547119140625,"p95":1671.1155883789063,"p99":1677.3965551757813,"max":1678.966796875,"min":1588.658203125,"mean":1622.6932373046875},"gpuLatencyMs":{"count":39,"median":3180.5712890625,"p95":3290.8914306640627,"p99":3325.3541796874997,"max":3335.151611328125,"min":2622.396240234375,"mean":3141.99615635016},"refreshHz":60,"drawCalls":{"count":39,"median":707,"p95":711.1,"p99":712,"max":712,"min":701,"mean":706.7948717948718},"triangles":{"count":39,"median":211172,"p95":263388.4,"p99":264776.08,"max":264808,"min":181632,"mean":217857.64102564103},"uploadBytes":{"count":39,"median":455040,"p95":456329.6,"p99":456554.88,"max":456640,"min":72432,"mean":425939.28205128206},"slowMs":50,"slowFrames":39,"gpuLosses":1,"updateErrors":0,"perSecond":[{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":1,"completedFps":0},{"presentedFps":0,"completedFps":1},{"presentedFps":1,"completedFps":1},{"presentedFps":0,"completedFps":0},{"presentedFps":1,"completedFps":1}],"phases":{"update":{"count":39,"median":4.839687824249268,"p95":7.782635974884034,"p99":13.966684303283667,"max":17.59958267211914,"min":2.6922919750213623,"mean":5.189066520104041},"commands":{"count":39,"median":0.031665999442338943,"p95":0.04994800165295601,"p99":0.07847782209515561,"max":0.09567700326442719,"min":0.017707999795675278,"mean":0.03206066677394586},"transforms
+12-23 06:56:46.746 23559 23599 I null3d  : ":{"count":39,"median":0.037397000938653946,"p95":0.06357800215482712,"p99":0.08522165998816483,"max":0.09656199812889099,"min":0.020886000245809555,"mean":0.037919205255233325},"batches":{"count":39,"median":0.0923440009355545,"p95":0.158291694521904,"p99":0.1927455264329909,"max":0.21265600621700287,"min":0.05171800032258034,"mean":0.09123005106663093},"cull":{"count":39,"median":0.11859399825334549,"p95":0.17330779731273657,"p99":0.21850201845169065,"max":0.2224999964237213,"min":0.07229200005531311,"mean":0.1147262562925999},"record":{"count":39,"median":2.5774478912353516,"p95":5.66865634918213,"p99":7.671724805831903,"max":8.674687385559082,"min":0.553957998752594,"mean":3.641563811363318},"replay":{"count":39,"median":9.993073463439941,"p95":18.912510681152344,"p99":19.30028793334961,"max":19.34770965576172,"min":7.626666069030762,"mean":12.274495161496676}},"view":{"canvasWidth":540,"canvasHeight":1081,"cssWidth":360,"cssHeight":720.6666870117188,"rectWidth":360,"rectHeight":720.667,"pixelRatio":3,"innerWidth":360,"innerHeight":720.6666870117188,"hidden":false,"hostVisible":true,"hostFocused":true},"visibility":{"hiddenAtStart":false,"changes":0,"hiddenAtEnd":false},"inputProbeStats":null,"inputProbeError":null,"mainThread":null,"mode":{"build":"single","latency":"single","sketchThread":"main","renderThread":"main","jobWorkers":0,"hold":null,"preset":"low","presetCheck":null,"crashedStarts":0,"webgpuRefusal":null,"memoryMaximumMiB":null,"renderFallback":null,"keepTextureCopies":true},"capabilities":{"tier":"webgpu","sceneColorRounding":"toward-zero","threaded":false,"features":["core-features-and-limits","depth-clip-control","depth32float-stencil8","dual-source-blending","float32-blendable","indirect-first-instance","primitive-index","rg11b10ufloat-renderable","texture-component-swizzle","texture-compression-astc","texture-compression-astc-sliced-3d","texture-compression-etc2","texture-compression-unaligned","texture-formats-tier1","texture-formats-tier2","timestamp-query"],"limits":{"maxBindGroups":4,"maxBindGroupsPlusVertexBuffers":24,"maxBindingsPerBindGroup":1000,"maxBufferSize":1073741824,"maxColorAttachmentBytesPerSample":256,"maxColorAttachments":8,"maxComputeInvocationsPerWorkgroup":1024,"maxComputeWorkgroupSizeX":1024,"maxComputeWorkgroupSizeY":1024,"maxComputeWorkgroupSizeZ":64,"maxComputeWorkgroupStorageSize":16384,"maxComputeWorkgroupsPerDimension":65535,"maxDynamicStorageBuffersPerPipelineLayout":16,"maxDynamicUniformBuffersPerPipelineLayout":16,"maxInterStageShaderVariables":26,"maxSampledTexturesPerShaderStage":48,"maxSamplersPerShaderStage":16,"maxStorageBufferBindingSize":536870912,"maxStorageBuffersPerShaderStage":16,"maxStorageBuffersInVertexStage":16,"maxStorageBuffersInFragmentStage":16,"maxStorageTexturesPerShaderStage":8,"maxStorageTexturesInVertexStage":8,"maxStorageTexturesInFragmentStage":8,"maxTextureArrayLayers":2048,"maxTextureDimension1D":16384,"maxTextureDimension2D":16384,"maxTextureDimension3D":2048,"maxUniformBufferBindingSize":65536,"maxUniformBuffersPerShaderStage":12,"maxVertexAttributes":16,"maxVertexBufferArrayStride":2048,"maxVertexBuffers":8,"minStorageBufferOffsetAlignment":64,"minUniformBufferOffsetAlignment":64,"maxImmediateSize":64},"hdr":true,"halfPrecision":false,"maxInstances":8388480,"maxMaterials":1024,"maxCanvasSize":8192,"depth":"reversed","directDraws":false,"drawPath":"no-probe"},"camera":{"before":[-43.23276901245117,17.978069305419922,15.603474617004395],"after":[24.78093719482422,18.46626853942871,-38.309085845947266],"delta":68.01370620727539}}
+12-23 06:56:46.746 23559 23599 I null3d  : [info] NULL3D_CREEK_REPLAY_PROFILE {"inlineWorkers":false,"jsWrapped":true,"error":null,"recording":{"count":0},"finish":{"count":0},"submitCall":{"count":0},"onSubmittedWorkDone":{"count":0},"native":{"submitCalls":482,"submitMs":2186.194118000001,"presentCalls":474,"presentMs":596073.5830490001,"processEventsCalls":1015,"processEventsMs":780.653296999999}}
+12-23 06:56:46.761 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true
+12-23 06:56:48.289 23559 23594 I Null3DCreek: NULL3D_CREEK_PROBE_MEMORY {"steadySeconds":600,"elapsedMs":605096,"inputProbe":false,"pssBeforeKb":721788,"pssAfterKb":706250,"rssBeforeKb":684588,"rssAfterKb":685184,"nativeHeapBeforeBytes":201955224,"nativeHeapAfterBytes":147756224,"gcCountDelta":14,"gcTimeMsDelta":325,"javaAllocatedBytesDelta":40805888,"javaFreedBytesDelta":39034632}
+12-23 06:56:48.289 23559 23594 I Null3DCreek: NULL3D_CREEK_STEADY_PROBE_OK
+12-23 06:56:49.816 23559 23599 I null3d  : [info] NULL3D_CREEK_MESSAGE hud visible=true

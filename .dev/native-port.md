@@ -942,6 +942,15 @@ Each service is one part of the host interface:
   test allows one level per channel between None and Default, while a wrong colour space differs by
   15 levels or more. Omitted `premultiplyAlpha` means None, and `imageOrientation: 'none'` is rejected.
 - **Helper thread.** A second JavaScript context for the work of the web build's workers.
+- **Page storage.** The native host keeps the engine's local notes in one file, `web-storage.local`,
+  in the app's no-backup folder (`Context.getNoBackupFilesDir()`, passed at host creation). It writes
+  a temporary file, flushes it and renames it over the old one, so an interrupted write leaves the
+  previous file whole. Session notes stay in memory for one host process; a new host starts empty.
+  A missing or damaged file reads as empty; a write that fails throws, which the engine counts as a
+  start without stored notes. `storageGetItem`, `storageSetItem`, `storageRemoveItem`,
+  `storageClear` and `storageKeys` are the hooks; `tests/native/web-storage.cpp` and
+  `tests/native/host.js` check them. The calibration, start-marker, check, path and pipeline stores
+  use local notes, and the play note uses session notes.
 - **Compression.** The `zlibInflate` and `zlibDeflate` hooks read and write gzip, deflate and
   deflate-raw with the platform's zlib, in every context. The native streams service answers the
   engine's whole-array `decompress` and `compress` with them. A decompress with a limit asks for one
@@ -1194,7 +1203,9 @@ of each piece, and it compiles again when the sum does not fit. The store adds w
   calibration ends without a result and leaves a note to measure without the store; a start after a
   crash that the guard saw with old pieces carries the same fact in its start options. A start that
   finds the note asks the store to read nothing and write nothing: the file stays whole, the pieces it
-  makes are gone at its end, and an open suspicion is still answered and may drop the file.
+  makes are gone at its end, and an open suspicion is still answered and may drop the file. A later
+  menu calibration on a settled result leaves the same note when it loses its GPU on old pieces; a
+  loss during play at the stored result leaves it alone.
 - **Writes.** One thread writes, at the lowest priority for processor and disk. While the scene loads, it
   writes at most every 20 seconds, and only when the new pieces are worth it. It writes once when the
   scene comes to rest. After that it writes only when the app leaves the screen, and then at normal
@@ -2321,8 +2332,7 @@ Sound has no picture, so it has three checks of its own:
   add-on may log no warning, or the rain could hide a file that did not load. `--silent` plays only
   the non-positional rain loop at level zero, which the check must refuse for silence alone. One
   added underrun, a missing second, a stopped output, a silent second, an equal-power reading after
-  the first 5 seconds and a file that did not load must each fail too. One run of the finished app
-  at High on a phone for the timing rule (D-499, limits 3 and 4) is open.
+  the first 5 seconds and a file that did not load must each fail too.
 
 The app of commit 3354959d5 passes on a Pixel 9 with Android 17 and on a Galaxy S20 with Android 10.
 Each played 60 seconds with no underrun, and at most 1.7% of a second was silent. The silent run on the
@@ -2333,6 +2343,30 @@ The app of commit 3cfaa516 passes the same check on a Pixel 9 with Android 17. I
 readings with no underrun and at most 1.7% of a second silent. Its silent run was refused for silence
 alone. The records are `bench/native-h2/sound/results/sound-phone-pixel9-3cfaa516.json` and
 `sound-phone-pixel9-silent-3cfaa516.json`.
+
+A High-preset timing run of the live app on a Pixel 9 with Android 17 measured panning in the real
+sound callback. It compared plain panning in the same run. The control's middle part passed limit 1
+(median wall 0.1783 ms) and limit 2 (mean CPU 0.1743 ms). It also passed limit 3, whole-mixer wall
+slowest 1% 1.0494 ms.
+
+All three 16-voice ear-model parts failed limits 1-3. They had median wall 0.6401 to 0.6973 ms and
+mean CPU 0.6059 to 0.6716 ms. Whole-mixer wall slowest 1% was 1.5657 to 1.6802 ms.
+
+Gaps passed, 0 against 0, and the planted-stop part counted 277 gaps. The run was not broken.
+
+The ear model adds about 0.46 ms per block over plain panning, about 0.03 ms per ear voice. The
+sketch chose High through `ctx.quality.setPreset('high')`. High makes the ear panners, so audio stats
+`hrtf` reads true in 442 of 443 started seconds. Control blocks are proven equal-power by `earVoices`
+0.
+
+The control passes, so shared probe overhead cannot explain the fail. Even subtracting about
+0.14 ms of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms, and
+whole-mixer p99 over 1.333 ms.
+
+The ear model stays for the 16 loudest placed sounds on High and Ultra with this measured cost. The
+record is `bench/native-h2/sound/results/d499-high-pixel9.json`. The raw log, judge and trial note
+are `d499-high-pixel9-raw.log`, `d499-high-pixel9-judge.txt` and
+`d499-high-pixel9-trial-2.txt`. This is Pixel 9 only; other High-capable phones remain unmeasured.
 
 An emulator on a busy computer fails this check. Three runs of the same app failed on an Android 16
 emulator while the computer's load was 43 to 55: they took 45.4, 30.0 and 13.7 seconds of samples, with 2
