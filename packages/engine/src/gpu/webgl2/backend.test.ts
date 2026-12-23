@@ -66,6 +66,58 @@ function fakeContext(
 	return { gl: gl as WebGL2RenderingContext, calls, invalidates, log };
 }
 
+/** The two stages of a program whose code stands for itself. */
+const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
+
+/**
+ * A backend that compiles its first programs of `count` surfaces that read the sun's shadow, while
+ * the last two wait. The code of the soft edges counts as there once `join.ready` is true, and the
+ * programs that compile are ready once `done.now` is.
+ */
+async function backendWithWaitingPrograms(images = new ImageTable()) {
+	const done = { now: false };
+	const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+	const { gl, log } = fakeContext(false, (name, args) =>
+		name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
+			? parallel
+			: name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR
+				? done.now
+				: undefined,
+	);
+	const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+	const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed', images);
+	const permutation = G.PERMUTATION_RECEIVE_SHADOWS;
+	const count = COMPILES_AT_ONCE + 2;
+	const list = Array.from({ length: count }, (_, k) => {
+		const glsl = { main: { vertex: stage('vertex'), fragment: stage(`hard ${k};`) } };
+		const shader: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
+		return [G.OP_CREATE_RENDER_PIPELINE, G.TEMPLATE_CUSTOM_FIRST + k, permutation, ...target];
+	});
+	// The code of the soft edges arrives once the first programs compile and the last two wait.
+	const join = { ready: false, news: true };
+	const soften = (source: string) => source.replace('hard', 'soft');
+	Object.assign(backend, {
+		sunJoin: {
+			asked: true,
+			waits: () => false,
+			arrived: () => {
+				const news = join.ready && join.news;
+				if (news) join.news = false;
+				return news;
+			},
+			glsl: (program: GlslProgram) =>
+				join.ready && program.fragment.source.startsWith('hard')
+					? { ...program, fragment: stage(soften(program.fragment.source)) }
+					: program,
+		},
+	});
+	log.length = 0;
+	backend.buildEarly(Uint32Array.from(list.flat()));
+	return { backend, log, done, join, count, permutation };
+}
+
 describe('WebGL2Backend', () => {
 	it('takes flat values from the first vertex where the device lets it choose', async () => {
 		// ANGLE on Metal rewrites the whole bound index buffer before each draw with a flat value
@@ -646,47 +698,7 @@ describe('WebGL2Backend', () => {
 	});
 
 	it('gives a program that waits the soft shadow edges in place, and builds a started one again', async () => {
-		const done = { now: false };
-		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
-		const { gl, log } = fakeContext(false, (name, args) =>
-			name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile'
-				? parallel
-				: name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR
-					? done.now
-					: undefined,
-		);
-		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
-		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
-		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
-		const permutation = G.PERMUTATION_RECEIVE_SHADOWS;
-		const count = COMPILES_AT_ONCE + 2;
-		const list = Array.from({ length: count }, (_, k) => {
-			const glsl = { main: { vertex: stage('vertex'), fragment: stage(`hard ${k};`) } };
-			const shader: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
-			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
-			const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, G.STATE_CULL_NONE, 0, 0, 0];
-			return [G.OP_CREATE_RENDER_PIPELINE, G.TEMPLATE_CUSTOM_FIRST + k, permutation, ...target];
-		});
-		// The code of the soft edges arrives once the first programs compile and the last two wait.
-		const join = { ready: false, news: true };
-		const soften = (source: string) => source.replace('hard', 'soft');
-		Object.assign(backend, {
-			sunJoin: {
-				asked: true,
-				waits: () => false,
-				arrived: () => {
-					const news = join.ready && join.news;
-					if (news) join.news = false;
-					return news;
-				},
-				glsl: (program: GlslProgram) =>
-					join.ready && program.fragment.source.startsWith('hard')
-						? { ...program, fragment: stage(soften(program.fragment.source)) }
-						: program,
-			},
-		});
-		log.length = 0;
-		backend.buildEarly(Uint32Array.from(list.flat()));
+		const { backend, log, done, join, count } = await backendWithWaitingPrograms();
 		join.ready = true;
 		// While the first frame holds the builds, the soft edges start none.
 		backend.holdBuilds = true;
@@ -705,6 +717,27 @@ describe('WebGL2Backend', () => {
 		expect(compiled.sort()).toEqual(
 			[...each(0, COMPILES_AT_ONCE, 'hard'), ...each(0, count, 'soft')].sort(),
 		);
+		backend.destroy();
+	});
+
+	it('gives the soft shadow edges to the edited shader of a program that waits', async () => {
+		const images = new ImageTable();
+		const { backend, log, done, join, count, permutation } =
+			await backendWithWaitingPrograms(images);
+		const last = G.TEMPLATE_CUSTOM_FIRST + count - 1;
+		const glsl = { main: { vertex: stage('vertex'), fragment: stage('hard edited;') } };
+		const variants: ShaderVariants = { table: { permutation, wgsl: null, glsl } };
+		const shader = (): CustomShader => ({ variants, locations: [], textures: 0 });
+		images.shaders.set(last, shader());
+		images.setShader(last, shader());
+		expect(backend.building).toBe(true);
+		join.ready = true;
+		done.now = true;
+		for (let frame = 0; backend.building && frame < 20; frame++);
+		expect(backend.building).toBe(false);
+		const compiled = log.filter(([call]) => call === 'shaderSource').map(([, , text]) => text);
+		expect(compiled).toContain('soft edited;');
+		expect(compiled).not.toContain('hard edited;');
 		backend.destroy();
 	});
 
