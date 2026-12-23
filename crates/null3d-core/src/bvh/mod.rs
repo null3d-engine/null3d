@@ -567,6 +567,12 @@ impl BoxQuery {
         }
         hit
     }
+
+    /// True when the box `b` touches the query box.
+    #[inline(always)]
+    pub(crate) fn touches(&self, b: &Aabb) -> bool {
+        (0..3).all(|k| b.min[k] <= self.max[k][0] && b.max[k] >= self.min[k][0])
+    }
 }
 
 /// A sphere in every lane, for the four-box overlap tests.

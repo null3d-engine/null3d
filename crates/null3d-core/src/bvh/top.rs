@@ -7,7 +7,9 @@
 //! 64-bit floats, moves it into each cell's frame, and tests the cells' boxes first; a ray
 //! visits cells nearest first and stops once a hit lies nearer than the next cell.
 //!
-//! Leaves hold one item each, so every item's box takes one lane of the four-box test, and a
+//! A Morton build's leaves hold one item each, so every item's box takes one lane of the four-box
+//! test. A SAH build's leaves hold up to four, which takes about a quarter of the nodes; a query
+//! that enters such a leaf tests each item's own box before it reaches the item. Either way a
 //! query reaches only the items whose boxes it meets. The query then calls the caller's test for
 //! each such item with the ray in the item's cell frame: the caller moves it into the object's
 //! space and tests the mesh tree.
@@ -16,7 +18,7 @@
 //! moves. [`TopTree::build_morton`] suits items that move every frame: it runs on the job
 //! workers. A build allocates only the first time it meets more items, or for the SAH build a
 //! larger tree, than any build before it. The SAH build holds exactly the nodes that its tree
-//! has, so a tree over many items holds about a third of a node per item, not the node per item
+//! has, so a tree over many items holds about a tenth of a node per item, not the node per item
 //! that room for any split would take.
 
 use std::collections::TryReserveError;
@@ -35,6 +37,11 @@ use crate::shared::SharedMut;
 
 /// Items per chunk when [`TopTree::update_parallel`] splits its work.
 pub const UPDATE_CHUNK: u32 = 1024;
+
+/// The most items that a leaf of the SAH build holds. The items rarely change, so the tree is
+/// built for its memory: a leaf of up to four items takes about a quarter of the nodes that
+/// leaves of one take, and each item's own box still decides whether a query reaches it.
+const STATIC_LEAF_ITEMS: u32 = 4;
 
 /// The direction lengths whose squared parts keep full precision in 64-bit floats, well inside
 /// the range where squares neither underflow nor overflow.
@@ -373,14 +380,11 @@ impl TopTree {
             |id| boxes[id as usize],
             &mut self.order[..n],
             &self.groups,
-            1,
+            STATIC_LEAF_ITEMS,
             &mut self.group_roots,
             &mut self.nodes,
             &mut self.sah,
         );
-        // The working space holds a box of 32 bytes per item, and the tree builds again only when
-        // the scene lists its items again, so the space goes once the tree is built.
-        self.sah = SahScratch::default();
         self.finish(table, built)
     }
 
@@ -484,6 +488,9 @@ impl TopTree {
                 |first, count, limit| {
                     let mut limit = limit;
                     for &item in &self.order[first as usize..(first + count) as usize] {
+                        if count > 1 && boxes.entry(&self.boxes[item as usize], limit).is_none() {
+                            continue;
+                        }
                         let id = self.ids[item as usize];
                         if let Some(t) = hit(id, &local.with_max(limit)) {
                             limit = t;
@@ -526,7 +533,13 @@ impl TopTree {
                     |first, count| {
                         self.order[first as usize..(first + count) as usize]
                             .iter()
-                            .any(|&item| hit(self.ids[item as usize], &local))
+                            .any(|&item| {
+                                (count == 1
+                                    || boxes
+                                        .entry(&self.boxes[item as usize], local.t_max)
+                                        .is_some())
+                                    && hit(self.ids[item as usize], &local)
+                            })
                     },
                 )
         })
@@ -571,7 +584,9 @@ impl TopTree {
                 |n| query.test(n),
                 |first, count| {
                     for &item in &self.order[first as usize..(first + count) as usize] {
-                        visit(self.ids[item as usize], &local);
+                        if count == 1 || query.touches(&self.boxes[item as usize]) {
+                            visit(self.ids[item as usize], &local);
+                        }
                     }
                     false
                 },
@@ -599,7 +614,10 @@ impl TopTree {
                 |n| query.test(n),
                 |first, count| {
                     for &item in &self.order[first as usize..(first + count) as usize] {
-                        visit(self.ids[item as usize], local);
+                        let item_box = &self.boxes[item as usize];
+                        if count == 1 || super::sphere_touches_box(local, radius, item_box) {
+                            visit(self.ids[item as usize], local);
+                        }
                     }
                     false
                 },
