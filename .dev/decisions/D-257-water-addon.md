@@ -599,3 +599,10 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   drawn again at 3.003, 1.021 and 1.149 per cent of their pixels moved. The software set is owed.
   Those three pictures show the previous tour until a CI run of this range draws them, so a software
   image run is red until then.
+- Low views of far water read the mirror on the near side of the horizon alone. The waves bend the
+  lookup by more rows than the far water covers, and past the horizon the mirror holds bare sky,
+  which drew a pale band along the far shore. Each read, with every tap of the gather, now folds back
+  before the horizon, on the lake and on the open sea (`hold_below`). In a view 2.4 m above a lake
+  among dark hills, at 1600 x 900, pale pixels at the shore fell from 83,165 to 29. The rest are the
+  sun's own glitter: they go when the sun is off. `water-edge` and `water-edge-sea` draw the two
+  cases. A margin around the mirror was not chosen: the sky lies past the horizon at any size.

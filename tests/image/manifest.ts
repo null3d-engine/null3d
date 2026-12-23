@@ -1688,8 +1688,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		(search): ImageTest => ({
 			name: search === '' ? 'water-edge' : 'water-edge-sea',
 			sketch: `tests/pages/sketches/water-edge-sketch.ts${search}`,
-			hold: 1,
-			size: [480, 270],
+			hold: 0,
 		}),
 	),
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy

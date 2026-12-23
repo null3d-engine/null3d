@@ -239,6 +239,18 @@
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
 	},
+	"chromium-swiftshader/compat/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/compat/water-edge.png": {
+		"test": "water-edge",
+		"tier": "compat",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/compat/weather.png": {
 		"test": "weather",
 		"tier": "compat",
@@ -479,6 +491,18 @@
 		"date": "2026-10-29",
 		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
 	},
+	"chromium-swiftshader/webgl2/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgl2/water-edge.png": {
+		"test": "water-edge",
+		"tier": "webgl2",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
 	"chromium-swiftshader/webgl2/weather.png": {
 		"test": "weather",
 		"tier": "webgl2",
@@ -706,6 +730,18 @@
 		"tier": "webgpu",
 		"date": "2026-10-29",
 		"reason": "the band hand-over and the water bounds view were drawn before a CI run; CI draws this set again on the next push"
+	},
+	"chromium-swiftshader/webgpu/water-edge-sea.png": {
+		"test": "water-edge-sea",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
+	},
+	"chromium-swiftshader/webgpu/water-edge.png": {
+		"test": "water-edge",
+		"tier": "webgpu",
+		"date": "2026-12-23",
+		"reason": "drawn on a Mac's SwiftShader with CI=1 for a new scene of the water add-on; CI's own drawing replaces it if it differs"
 	},
 	"chromium-swiftshader/webgpu/weather.png": {
 		"test": "weather",
