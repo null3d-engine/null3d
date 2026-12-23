@@ -1008,25 +1008,28 @@ describe('the governor in the frame loop', () => {
 	});
 
 	it('gives its windows to the watch for headroom, also while the governor is off', () => {
-		const told: number[] = [];
-		const { run, resolution } = loop();
-		resolution.governor.setOn(false);
-		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
-		run(BUDGET, BUDGET / 2, 3000);
-		// A frame whose GPU needs most of the budget starts the stretch again.
-		run(BUDGET, 0.9 * BUDGET, 2 * WINDOW_MS);
-		run(BUDGET, BUDGET / 2, 3000);
-		expect(told).toEqual([]);
-		run(BUDGET, BUDGET / 2, 1500);
-		expect(told).toEqual([1]);
-		run(BUDGET, BUDGET / 2, 10_000);
-		expect(told).toEqual([1]);
+		// With delays capped at the line, the watch counts the frames past it that the loop finds.
+		for (const capped of [false, true]) {
+			const told: number[] = [];
+			const { run, resolution } = loop();
+			resolution.governor.setOn(false);
+			resolution.watchHeadroom(new HeadroomWatch(4000, capped, () => told.push(1)));
+			run(BUDGET, BUDGET / 2, 3000);
+			// A frame whose GPU needs most of the budget starts the stretch again.
+			run(BUDGET, 0.9 * BUDGET, 2 * WINDOW_MS);
+			run(BUDGET, BUDGET / 2, 3000);
+			expect([capped, told]).toEqual([capped, []]);
+			run(BUDGET, BUDGET / 2, 1500);
+			expect([capped, told]).toEqual([capped, [1]]);
+			run(BUDGET, BUDGET / 2, 10_000);
+			expect([capped, told]).toEqual([capped, [1]]);
+		}
 	});
 
 	it('shows no headroom while the governor has lowered a step', () => {
 		const told: number[] = [];
 		const { run, resolution } = loop();
-		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
 		run(2 * BUDGET, BUDGET, GRACE_MS + DROP_AFTER_MS + WINDOW_MS);
 		expect(resolution.governor.full).toBe(false);
 		// The frames have room now, but the step stays until the wait of a step up.
@@ -1175,7 +1178,7 @@ describe('the governor in the frame loop', () => {
 		const told: number[] = [];
 		const { run, resolution, scene } = loop();
 		resolution.governor.setOn(false);
-		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
 		run(BUDGET, BUDGET / 2, 3000);
 		// A build that starts and ends between two frames shows only in the count.
 		scene.started += 1;
@@ -1194,7 +1197,7 @@ describe('the governor in the frame loop', () => {
 		const told: number[] = [];
 		const { run, resolution, scene } = loop();
 		resolution.governor.setOn(false);
-		resolution.watchHeadroom(new HeadroomWatch(4000, () => told.push(1)));
+		resolution.watchHeadroom(new HeadroomWatch(4000, false, () => told.push(1)));
 		run(BUDGET, BUDGET / 2, 3000);
 		scene.started += 1;
 		scene.building = true;

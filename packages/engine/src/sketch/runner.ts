@@ -1310,7 +1310,9 @@ export class SketchRunner {
 				: undefined;
 		const { roomMs } = sketch.quality;
 		if (roomMs !== undefined)
-			this.governorLoop?.watchHeadroom(new HeadroomWatch(roomMs, () => this.heardRoom()));
+			this.governorLoop?.watchHeadroom(
+				new HeadroomWatch(roomMs, sketch.capabilities.tier === 'webgl2', () => this.heardRoom()),
+			);
 		// Alpha to coverage fades a mask's edges only on targets with MSAA.
 		this.preloads = new ShaderPreloads(sketch.sendPreload);
 		this.preloads.setUsable('coverage', device.antialias === ANTIALIAS_MSAA);

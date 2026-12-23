@@ -364,7 +364,7 @@ export function calibrationTable(): string {
 		['Measurement of each preset', `${CALIBRATION_WINDOW_MS} ms`],
 		[
 			'Lasting headroom that calibrates again at the next start',
-			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU finishing ${HEADROOM_FRAMES_PERCENT}% of the frames or more within ${HEADROOM_DELAY_PERCENT}% of their time`,
+			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU finishing the frames within ${HEADROOM_DELAY_PERCENT}% of their time on average, or ${HEADROOM_FRAMES_PERCENT}% of them or more on WebGL2`,
 		],
 		[
 			'Age that calibrates again',

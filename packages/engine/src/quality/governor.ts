@@ -1484,6 +1484,7 @@ export class GovernorLoop {
 					headroom?.judge(
 						now,
 						window[FRAME_US] as number,
+						window[GPU_DELAY_US] as number,
 						window[BUDGET_US] as number,
 						governor.full,
 						doneFrames,
