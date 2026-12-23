@@ -1,6 +1,13 @@
 // A wrong option stops the call with an error that names the option and says what it takes.
 import { expect, test } from 'bun:test';
-import { checkMove, checkOptions, type Rules } from './options';
+import {
+	checkApart,
+	checkArea,
+	checkHeadings,
+	checkMove,
+	checkOptions,
+	type Rules,
+} from './options';
 
 const RULES: Rules = { at: 'places', size: 'size', through: 'share', edge: 'edge' };
 const check = (options: object) => () => checkOptions('flag', options, RULES, ['at']);
@@ -69,4 +76,28 @@ test('names an anchor of a move that it cannot use', () => {
 	const sheet = (to: object) => () => checkMove('sheet move', to, { corners: 'corners' });
 	expect(sheet({ corners })).toThrow('"corners"');
 	expect(sheet({ corners: [...corners, [0, 1, 0]] })).not.toThrow();
+});
+
+test('names a line with both ends in one place', () => {
+	expect(() => checkApart('rope', [1, 2, 3], [1, 2, 3])).toThrow('rope() got one place, [1,2,3]');
+	expect(() => checkApart('rope', [1, 2, 3], [1, 0, 3])).not.toThrow();
+});
+
+test('names corners with no area between them', () => {
+	const area = (...corners: [number, number, number][]) =>
+		checkArea('sheet', corners as unknown as Parameters<typeof checkArea>[1]);
+	expect(() => area([0, 1, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0])).not.toThrow();
+	expect(() => area([0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0])).toThrow('no area between them');
+	expect(() => area([0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0])).toThrow('no area between them');
+});
+
+test('names a list of headings that is not as long as the list of places', () => {
+	const two = [
+		[0, 1, 2],
+		[3, 4, 5],
+	] as const;
+	expect(() => checkHeadings('awning', two, [1])).toThrow('1 heading(s) for 2 place(s)');
+	expect(() => checkHeadings('awning', two, [1, 2])).not.toThrow();
+	expect(() => checkHeadings('awning', two, 1)).not.toThrow();
+	expect(() => checkHeadings('awning', [0, 1, 2], undefined)).not.toThrow();
 });
