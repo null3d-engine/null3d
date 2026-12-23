@@ -28,8 +28,16 @@ export interface Shape extends Stuff {
 	bends: Float32Array;
 	links: Float32Array;
 	triangles: Float32Array;
-	/** The points along each row of a grid that is drawn finer than it is solved, or 0. */
+	/** The points along each row of a woven piece that the solver moves, or 0. */
 	columns: number;
+	/** How often the drawn grid doubles the solved one's columns. */
+	doubles: number;
+	/** The drawn row where an edge cut in scallops starts, and the scallops along it, or 0. */
+	edgeRow: number;
+	scallops: number;
+	/** The give of a woven piece across its weave, and against a fold along a row and down the rows. */
+	skew: number;
+	folds: readonly [number, number];
 	/** Each vertex's place in the bend. */
 	looks: Float32Array;
 	/** The width and the height of the whole texture on the cloth, in meters, or 0 for no hem. */
@@ -84,11 +92,18 @@ export class Cutter {
 	private readonly ropeMass: number[] = [];
 	hangs: number[] = [];
 	columns = 0;
+	doubles = 0;
+	edgeRow = 0;
+	scallops = 0;
+	folds: readonly [number, number];
 	gap = 0;
 	rope = 0;
 	ropeArea = 0;
 
-	constructor(private readonly stuff: Stuff) {}
+	constructor(private readonly stuff: Stuff) {
+		const fold = give(FOLDS, stuff);
+		this.folds = [fold, fold];
+	}
 
 	/** Adds a point at rest with its place in the bend, and gives its number. */
 	point(at: Point, bend: readonly [number, number, number, number], pinned = false): number {
@@ -129,52 +144,44 @@ export class Cutter {
 	}
 
 	/**
-	 * Cuts a grid of cloth from a place for each share across and down. A `smooth` grid is drawn
-	 * twice as fine as it is solved, on the curves through its points. `down` gives the texture's
-	 * place down the cloth where the rows are not even.
+	 * Cuts a grid of cloth in rows that run away from its pins. `at` gives the place of each share
+	 * along a row and down the rows, and `drawn` the same for the mesh where the two differ. A piece
+	 * that is solved is drawn finer than its points, on the curves through them.
 	 */
-	grid(
-		columns: number,
-		rows: number,
-		at: (u: number, v: number) => Point,
-		bend: (u: number, v: number) => readonly [number, number, number, number],
-		pinned: (column: number, row: number) => boolean,
-		smooth: boolean,
-		down: (v: number) => number = (v) => v,
-	): void {
-		const [skew, fold] = [give(SKEWS, this.stuff), give(FOLDS, this.stuff)];
-		const wide = columns + 1;
+	grid(cut: {
+		columns: number;
+		rows: number;
+		at: (u: number, v: number) => Point;
+		drawn?: (u: number, v: number) => Point;
+		bend: (u: number, v: number) => readonly [number, number, number, number];
+		pinned: (column: number, row: number) => boolean;
+		uv?: (u: number, v: number) => readonly [number, number];
+		/** How often the mesh doubles the columns, or undefined for a piece that is never solved. */
+		doubles: number | undefined;
+	}): void {
+		const { columns, rows, at, bend, pinned, doubles } = cut;
+		const drawn = cut.drawn ?? at;
+		const uv = cut.uv ?? ((u, v) => [u, v]);
+		const share = doubles === undefined ? 1 : 2;
+		const wide = columns * 2 ** (doubles ?? 0);
 		for (let row = 0; row <= rows; row++)
 			for (let column = 0; column <= columns; column++) {
 				const [u, v] = [column / columns, row / rows];
 				this.point(at(u, v), bend(u, v), pinned(column, row));
 			}
-		for (let row = 0; row <= rows; row++)
-			for (let column = 0; column <= columns; column++) {
-				const here = row * wide + column;
-				const join = (right: number, down: number, give: number) => {
-					const to = column + right;
-					if (to >= 0 && to <= columns && row + down <= rows)
-						this.link(here, here + down * wide + right, give);
-				};
-				join(1, 0, TIGHT);
-				join(0, 1, TIGHT);
-				join(1, 1, skew);
-				join(-1, 1, skew);
-				join(2, 0, fold);
-				join(0, 2, fold);
-			}
 		checker(columns, rows, (a, b, c) => this.triangles.push(a, b, c));
-		const share = smooth ? 2 : 1;
-		if (smooth) this.columns = wide;
+		if (doubles !== undefined) {
+			this.columns = columns + 1;
+			this.doubles = doubles;
+		}
 		for (let row = 0; row <= rows * share; row++)
-			for (let column = 0; column <= columns * share; column++) {
-				const [u, v] = [column / (columns * share), row / (rows * share)];
-				this.vertices.push(this.vertices.length / VERTEX, 0, 0, ...at(u, v));
-				this.uvs.push(u, down(v));
+			for (let column = 0; column <= wide; column++) {
+				const [u, v] = [column / wide, row / (rows * share)];
+				this.vertices.push(this.vertices.length / VERTEX, 0, 0, ...drawn(u, v));
+				this.uvs.push(...uv(u, v));
 				this.looks.push(...bend(u, v));
 			}
-		checker(columns * share, rows * share, (a, b, c) => this.indices.push(a, b, c));
+		checker(wide, rows * share, (a, b, c) => this.indices.push(a, b, c));
 	}
 
 	/** Strings a rope from end to end through a point at each share of `us`, and draws it as a tube. */
@@ -283,8 +290,14 @@ export class Cutter {
 			rest,
 			bends: Float32Array.from(this.bends),
 			links: Float32Array.from(this.links),
-			triangles: Float32Array.from(this.triangles),
+			// The solver reads a woven piece's cells from its grid.
+			triangles: Float32Array.from(this.columns > 0 ? [] : this.triangles),
 			columns: this.columns,
+			doubles: this.doubles,
+			edgeRow: this.edgeRow,
+			scallops: this.scallops,
+			skew: give(SKEWS, this.stuff),
+			folds: this.folds,
 			gap: this.gap,
 			looks: Float32Array.from(this.looks),
 			size: waves.size ?? [0, 0],
@@ -345,19 +358,21 @@ export const vertexCount = (s: Shape): number => s.vertices.length / VERTEX;
 const cells = (length: number, size: number, most: number): number =>
 	Math.min(most, Math.max(4, Math.round(length / size)));
 
-/** A flag that flies from its left edge. Its own space starts at the top of the hoist. */
+/** A flag that flies from its left edge. Its own space starts at the top of the hoist. The rows run
+ * down the wind from the pole, and each goes up the hoist. */
 export function cutFlag(size: readonly [number, number], stuff: Stuff, fine: boolean): Shape {
 	const [width, height] = size;
 	const cutter = new Cutter(stuff);
-	const cell = Math.max(width, height) / (fine ? 28 : 16);
-	cutter.grid(
-		cells(width, cell, 28),
-		cells(height, cell, 20),
-		(u, v) => [u * width, -v * height, 0],
-		(u, v) => [u * width, v * height, 0, u],
-		(column) => column === 0,
-		fine,
-	);
+	const cell = Math.max(width, height) / (fine ? 22 : 16);
+	cutter.grid({
+		columns: cells(height, cell, 20),
+		rows: cells(width, cell, 28),
+		at: (u, v) => [v * width, (u - 1) * height, 0],
+		bend: (u, v) => [v * width, (1 - u) * height, 0, v],
+		pinned: (_, row) => row === 0,
+		uv: (u, v) => [v, 1 - u],
+		doubles: fine ? 1 : undefined,
+	});
 	cutter.gap = cell * 0.45;
 	const wave = (2 * Math.PI) / width;
 	return cutter.finish({ flies: true, span: width, across: 0.35 * wave, along: 1.6 * wave, size });
@@ -372,12 +387,17 @@ export function cutAwning(
 	const { width, depth, drop, valance, scallops } = size;
 	const cutter = new Cutter(stuff);
 	const slope = Math.hypot(depth, drop);
-	const cell = Math.max(width, slope) / (fine ? 24 : 12);
-	// Whole cells in each scallop give every one the same curve.
-	const each = scallops > 0 ? Math.max(1, Math.round(width / cell / scallops)) : 0;
-	const columns = each > 0 ? Math.min(scallops * each, 36) : cells(width, cell, 24);
-	const down = cells(slope, cell, 12);
-	const below = valance > 0 ? (fine ? 4 : 3) : 0;
+	// A scallop takes a whole number of the mesh's columns, so every one has the same curve.
+	const round = scallops > 0 && valance > 0;
+	const doubles = round ? 2 : 1;
+	const each = Math.max(
+		1,
+		Math.min(2, Math.round(width / scallops / 0.16), Math.floor(28 / scallops)),
+	);
+	const across = round ? scallops * each : cells(width, width / 16, 16);
+	const columns = fine ? across : across * (round ? 4 : 1);
+	const down = fine ? 5 : 4;
+	const below = valance > 0 ? (fine ? 3 : 2) : 0;
 	const rows = down + below;
 	const where = (v: number) => {
 		const row = v * rows;
@@ -388,18 +408,23 @@ export function cutAwning(
 	};
 	const reach = (u: number) =>
 		valance *
-		(scallops > 0 ? 0.62 + 0.38 * Math.sqrt(Math.abs(Math.sin(Math.PI * u * scallops))) : 1);
-	cutter.grid(
-		columns,
-		rows,
-		(u, v) => {
+		(round ? SCALLOP + (1 - SCALLOP) * Math.sqrt(Math.abs(Math.sin(Math.PI * u * scallops))) : 1);
+	const place =
+		(long: (u: number) => number) =>
+		(u: number, v: number): Point => {
 			const { t, hang } = where(v);
 			// The canvas is cut a little long, so it sags between the wall and the bar, and more in the
 			// middle than at the arms.
 			const sag = SAG * slope * Math.sin(Math.PI * t) * (0.45 + 0.55 * Math.sin(Math.PI * u));
-			return [(u - 0.5) * width, -t * drop - sag - hang * reach(u), t * depth];
-		},
-		(u, v) => {
+			return [(u - 0.5) * width, -t * drop - sag - hang * long(u), t * depth];
+		};
+	cutter.grid({
+		columns,
+		rows,
+		// The solver moves a straight edge, and the mesh cuts the scallops out of it.
+		at: place(() => valance),
+		drawn: place(reach),
+		bend: (u, v) => {
 			const { t, hang } = where(v);
 			// The canvas breathes between its bars, and the valance flaps free.
 			return [
@@ -409,27 +434,38 @@ export function cutAwning(
 				hang > 0 ? hang : 0.12 * Math.sin(Math.PI * t),
 			];
 		},
-		(_, row) => row === 0 || row === down,
-		fine,
-		(v) => {
+		pinned: (_, row) => row === 0 || row === down,
+		uv: (u, v) => {
 			const { t, hang } = where(v);
-			return (t * slope + hang * valance) / (slope + valance);
+			return [u, (t * slope + hang * valance) / (slope + valance)];
 		},
-	);
+		doubles: fine ? doubles : undefined,
+	});
+	if (round) {
+		cutter.edgeRow = down * 2;
+		cutter.scallops = scallops;
+	}
 	const span = Math.max(valance, 0.2);
 	return cutter.finish({ span, across: 5.5, along: 0.8 / span, size: [width, slope + valance] });
 }
 
+/** The least part of a scalloped edge's height that hangs between two scallops, which the solver's
+ * `drawn.rs` shares. */
+const SCALLOP = 0.62;
+
 /** How far an awning's canvas sags, as a share of its length down the slope. */
 const SAG = 0.035;
 
-/** The metal that carries an awning: a rail on the wall, the front bar and an arm at each side. */
-export function awningFrame(size: { width: number; depth: number; drop: number }) {
-	const { width, depth, drop } = size;
-	const positions: number[] = [];
-	const normals: number[] = [];
-	const indices: number[] = [];
-	const bar = (from: Point, to: Point, radius: number) => {
+/** Collects the round bars that carry a piece. */
+class Bars {
+	private readonly positions: number[] = [];
+	private readonly normals: number[] = [];
+	private readonly colors: number[] = [];
+	private readonly indices: number[] = [];
+
+	/** Adds a bar with closed ends. Its shade darkens the material's color. */
+	add(from: Point, to: Point, radius: number, shade = 1): void {
+		const { positions, normals, indices } = this;
 		const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]] as const;
 		const l = Math.hypot(...d);
 		// A bar runs along x or across it, which gives its first side.
@@ -455,6 +491,7 @@ export function awningFrame(size: { width: number; depth: number; drop: number }
 				const out = [0, 1, 2].map((n) => (side[n] as number) * c + (up[n] as number) * s);
 				positions.push(...out.map((x, n) => (end[n] as number) + x * radius));
 				normals.push(...(sign === 0 ? out : d.map((x) => (x / l) * sign)));
+				this.colors.push(...[shade, shade, shade, 1].map((x) => Math.round(x * 255)));
 			}
 			if (sign !== 0)
 				for (let k = 2; k < BAR_SIDES; k++)
@@ -466,27 +503,68 @@ export function awningFrame(size: { width: number; depth: number; drop: number }
 			const [a, b] = [first + k, first + ((k + 1) % BAR_SIDES)];
 			indices.push(a, b, a + BAR_SIDES, a + BAR_SIDES, b, b + BAR_SIDES);
 		}
-	};
-	const half = width / 2;
-	// The bars lie just below the cloth, so the canvas rests on them.
-	const front: Point = [half, -drop - BAR, depth - BAR];
-	bar([-half, -BAR, BAR], [half, -BAR, BAR], BAR * 0.8);
-	bar([-front[0], front[1], front[2]], front, BAR);
-	for (const x of [-half + 2 * BAR, half - 2 * BAR])
-		bar([x, -drop - depth * 0.55, 0.01], [x, front[1], front[2]], BAR * 0.8);
-	return {
-		positions: Float32Array.from(positions),
-		normals: Float32Array.from(normals),
-		indices: Uint16Array.from(indices),
-	};
+	}
+
+	finish() {
+		return {
+			positions: Float32Array.from(this.positions),
+			normals: Float32Array.from(this.normals),
+			colors: Uint8Array.from(this.colors),
+			indices: Uint16Array.from(this.indices),
+		};
+	}
 }
 
-/** The radius of an awning's front bar in meters, and the sides that it is drawn with. */
+/** The metal that carries an awning: a rail on the wall, the front bar, and an arm at each side that
+ * ends in a plate on the wall. */
+export function awningFrame(size: { width: number; depth: number; drop: number }) {
+	const { width, depth, drop } = size;
+	const bars = new Bars();
+	const half = width / 2;
+	// The bars lie just below the cloth, so the canvas rests on them.
+	const [y, z] = [-drop - BAR, depth - BAR];
+	bars.add([-half, -BAR, BAR], [half, -BAR, BAR], BAR * 0.8);
+	bars.add([-half, y, z], [half, y, z], BAR);
+	for (const x of [-half + 2 * BAR, half - 2 * BAR]) {
+		const foot = -drop - depth * 0.55;
+		bars.add([x, foot, 0.01], [x, y, z], BAR * 0.8);
+		bars.add([x, foot, 0], [x, foot, 0.014], BAR * 3);
+	}
+	return bars.finish();
+}
+
+/** The radius of an awning's front bar in meters, and the sides that a bar is drawn with. */
 const BAR = 0.017;
 const BAR_SIDES = 10;
 
+/** The line that a sheet hangs on and the pegs that hold it there, in the sheet's own space. */
+export function sheetPegs(corners: readonly [Point, Point, Point, Point]) {
+	const [a, b] = corners;
+	const bars = new Bars();
+	const count = pegCount(corners);
+	bars.add(a, b, 0.004, 0.75);
+	for (let k = 0; k < count; k++) {
+		// The outer pegs stand a little in from the sheet's corners.
+		const u = Math.min(1 - 0.012, Math.max(0.012, k / (count - 1)));
+		const [x, y, z] = [0, 1, 2].map(
+			(c) => (a[c] as number) + ((b[c] as number) - (a[c] as number)) * u,
+		) as [number, number, number];
+		for (const side of [-1, 1])
+			bars.add([x, y - 0.045, z + side * 0.009], [x, y + 0.03, z + side * 0.006], 0.0055);
+	}
+	return bars.finish();
+}
+
+const apart = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+
+const pegCount = ([a, b, c, d]: readonly [Point, Point, Point, Point]) =>
+	Math.max(2, Math.round(Math.max(apart(a, b), apart(c, d)) / PEG_GAP) + 1);
+
 /** The gap between two pegs on a line, in meters. */
 const PEG_GAP = 0.42;
+/** How far the cloth between two pegs swells out of the line, as a share of the gap. The cloth is
+ * then about an eighth wider than the line that it hangs on. */
+const SLACK = 0.22;
 
 /** A sheet between four corners, held where `pins` says. */
 export function cutSheet(
@@ -499,17 +577,16 @@ export function cutSheet(
 ): Shape {
 	const [a, b, c, d] = size.corners;
 	const cutter = new Cutter(stuff);
-	const length = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-	const width = Math.max(length(a, b), length(c, d));
-	const height = Math.max(length(a, d), length(b, c));
-	const pegs = Math.max(2, Math.round(width / PEG_GAP) + 1);
+	const width = Math.max(apart(a, b), apart(c, d));
+	const height = Math.max(apart(a, d), apart(b, c));
+	const pegs = pegCount(size.corners);
 	const both = size.pins === 'corners' || size.pins === 'topBottom';
-	const cell = Math.max(width, height) / (fine ? 24 : 14);
+	const cell = Math.max(width, height) / (fine ? 18 : 14);
 	// Whole cells between two pegs put a point of the cloth at each peg.
 	const columns = both
-		? cells(width, cell, 24)
-		: Math.min(28, Math.max(2, Math.round(width / cell / (pegs - 1))) * (pegs - 1));
-	const rows = cells(height, cell, 24);
+		? cells(width, cell, 18)
+		: Math.max(2, Math.min(6, Math.floor(36 / (pegs - 1)))) * (pegs - 1);
+	const rows = cells(height, cell, 16);
 	const mid = (p: number, q: number, t: number) => p + (q - p) * t;
 	const at = (u: number, v: number): Point =>
 		[0, 1, 2].map((k) =>
@@ -535,13 +612,13 @@ export function cutSheet(
 	const fold = (u: number, v: number): Point => {
 		const p = at(u, v);
 		if (both) return p;
+		// No two folds are alike, and each wanders a little on its way down to the hem.
 		const turn = Math.PI * u * (pegs - 1);
-		// No two folds are alike. Those at the pegs are narrow, and lower down they join into wider ones.
 		const gap = Math.min(pegs - 2, Math.floor(u * (pegs - 1)));
-		const own = 0.75 + 0.5 * Math.abs(Math.sin(gap * 2.4 + 1));
-		const narrow = own * Math.sin(turn) * (1 - 0.55 * v);
-		const wide = 0.8 * v * Math.sin(0.55 * turn + 0.9);
-		const swell = PEG_GAP * 0.17 * (narrow + wide * Math.min(1, 4 * u, 4 * (1 - u)));
+		const own = 0.85 + 0.3 * Math.abs(Math.sin(gap * 2.4 + 1));
+		const wander = 0.5 * v * Math.sin(1.7 * turn + 0.6);
+		const swell =
+			PEG_GAP * SLACK * own * (Math.sin(turn + wander) + 0.25 * v * Math.sin(2.3 * turn + 1.1));
 		const dip = size.pins === 'top' ? PEG_GAP * 0.13 * Math.sin(turn) ** 2 * (1 - v) ** 2 : 0;
 		return [0, 1, 2].map(
 			(k) =>
@@ -551,17 +628,19 @@ export function cutSheet(
 		) as unknown as Point;
 	};
 	cutter.gap = cell * 0.45;
-	cutter.grid(
+	// The folds run down the cloth, so it holds its shape along a row and bends freely down the rows.
+	if (!both) cutter.folds = [cutter.folds[0] * 0.05, cutter.folds[1]];
+	cutter.grid({
 		columns,
 		rows,
-		fold,
-		(u, v) => {
+		at: fold,
+		bend: (u, v) => {
 			const x = (u - 0.5) * width;
 			return both
 				? [x, 0, 0.25 * height * Math.sin(Math.PI * v), 0.5 * Math.sin(Math.PI * v)]
 				: [x, v * height, 0, v];
 		},
-		(column, row) => {
+		pinned: (column, row) => {
 			const corner = column === 0 || column === columns;
 			if (row === 0)
 				return size.pins === 'top'
@@ -572,8 +651,8 @@ export function cutSheet(
 			if (row !== rows || !both) return false;
 			return size.pins === 'topBottom' || corner;
 		},
-		fine,
-	);
+		doubles: fine ? 1 : undefined,
+	});
 	const wave = (2 * Math.PI) / height;
 	return cutter.finish({
 		span: height,

@@ -14,7 +14,6 @@ declare const shader: CompiledMaterial<
 		readonly swing: 'f32';
 		readonly rope: 'f32';
 		readonly size: 'vec2f';
-		readonly wrinkle: 'f32';
 	},
 	'cloth' | 'weave'
 >;

@@ -65,7 +65,7 @@ cloth.rope({
 });
 ```
 
-A sheet hangs from pegs along its top. `pins` holds it another way: `'topEdge'` for a curtain, `'corners'` for a sail, and `'topBottom'` for a blind.
+A sheet hangs from pegs along its top, and falls in folds from peg to peg. The add-on draws the pegs and the line between them. `pegs` sets their color, or `false` leaves them to the page. `pins` holds it another way: `'topEdge'` for a curtain, `'corners'` for a sail, and `'topBottom'` for a blind.
 
 ## The look
 
@@ -85,7 +85,7 @@ Every maker of cloth takes these options.
 | `swayDistance` | The distance past which the piece's shadow keeps still, in meters | The preset's |
 | `castShadows` | False for a piece that casts no shadow | True |
 
-The cloth shows its weave up close, a few creases, and a hem that passes less light than one layer. The light that passes through uses the material's [diffuse transmission](material-layers.md#light-through-thin-surfaces).
+The cloth shows its weave up close, and a hem that passes less light than one layer. The light that passes through uses the material's [diffuse transmission](material-layers.md#light-through-thin-surfaces).
 
 Laundry in a lane gets less wind than a flag on a roof. The add-on knows nothing of the walls, so give such a piece an `exposure` below 1.
 
@@ -131,7 +131,7 @@ Each preset sets how many pieces the solver moves at once.
 | Setting | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
 | Solved pieces | 6 | 12 | 24 | 32 |
-| Small steps in each step | 6 | 8 | 8 | 10 |
+| Small steps in each step | 4 | 5 | 5 | 6 |
 | Reach, in radii of the piece | 10 | 14 | 20 | 28 |
 | `swayDistance`, in meters | 12 | 20 | 30 | 45 |
 
@@ -142,7 +142,8 @@ Where the frame-budget governor runs, it lowers the count of solved pieces when 
 <details>
 <summary>Technical details: how a frame moves the cloth</summary>
 
-- The solver runs 60 steps a second whatever the frame rate, and the shader blends between two of them. The motion is the same on every machine.
+- The solver runs 30 steps a second whatever the frame rate. The shader draws a smooth curve through the last three of them, so the motion is the same on every machine.
+- The mesh is finer than the grid that the solver moves, and lies on the smooth curves through its points.
 - A frame sends at most one request to the job workers, for the step that the answer's frame needs. The sketch's thread never waits.
 - The solver holds points with mass, links that keep their lengths, and pins. Each step takes several small ones with one pass over the links.
 - The solver is Rust, compiled to the add-on's own WebAssembly module. The same module runs on WebGPU and WebGL2.

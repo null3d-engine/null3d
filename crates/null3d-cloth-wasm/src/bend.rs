@@ -2,7 +2,7 @@
 //! formula, so a piece that passes between the bend and the solver keeps its shape.
 
 /// The fixed steps in a second.
-pub const RATE: f32 = 60.0;
+pub const RATE: f32 = 30.0;
 /// The phase wraps where every ripple has turned a whole number of times.
 pub const PHASE_WRAP: f32 = 20.0 * std::f32::consts::PI;
 /// The air's speed at which the ripples reach half their height, in meters a second.

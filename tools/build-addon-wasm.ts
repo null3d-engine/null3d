@@ -33,32 +33,46 @@ const MODULES = [
 		crate: 'null3d-cloth-wasm',
 		built: 'null3d_cloth_wasm.wasm',
 		out: 'packages/cloth/dist/cloth.wasm',
+		// The solver spends its time in long sums, so it takes four numbers at once, as the engine's
+		// own modules do, and keeps the optimizer's faster code.
+		wide: true,
 	},
 ] as const;
 
 // The modules name no folder of the machine that builds them, so no page downloads such a name.
 const machine = rustMachine(root);
-execFileSync(
-	'cargo',
-	[
-		'build',
-		'--release',
-		'--target',
-		TARGET,
-		...MODULES.flatMap(({ crate }) => ['--package', crate]),
-	],
-	{
-		cwd: root,
-		stdio: 'inherit',
-		env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: machine.options.join('\x1f') },
-	},
-);
+for (const wide of [false, true])
+	execFileSync(
+		'cargo',
+		[
+			'build',
+			'--release',
+			'--target',
+			TARGET,
+			...MODULES.filter((module) => 'wide' in module === wide).flatMap(({ crate }) => [
+				'--package',
+				crate,
+			]),
+		],
+		{
+			cwd: root,
+			stdio: 'inherit',
+			env: {
+				...process.env,
+				CARGO_ENCODED_RUSTFLAGS: [
+					...machine.options,
+					...(wide ? ['-Ctarget-feature=+simd128'] : []),
+				].join('\x1f'),
+			},
+		},
+	);
 
 for (const module of MODULES) {
 	const built = join(root, 'target', TARGET, 'release', module.built);
 	// The same optimizer that the engine's own WebAssembly takes, which carries each module well
 	// under the budget of a file that an add-on loads after the start.
-	execFileSync(join(root, 'node_modules/.bin/wasm-opt'), ['-Oz', built, '-o', built], {
+	const options = 'wide' in module ? ['-O3', '--enable-simd'] : ['-Oz'];
+	execFileSync(join(root, 'node_modules/.bin/wasm-opt'), [...options, built, '-o', built], {
 		stdio: 'inherit',
 	});
 	checkNoMachineFolders(readFileSync(built), machine.folders, module.out);

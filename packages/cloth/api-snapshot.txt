@@ -135,6 +135,7 @@ export interface RopeOptions extends Pick<ClothLook, 'castShadows' | 'color' | '
 
 export interface SheetOptions extends ClothLook {
 	corners: readonly [Point, Point, Point, Point];
+	pegs?: ColorInput | false;
 	pins?: 'corners' | 'top' | 'topBottom' | 'topEdge';
 	stripes?: number;
 }
