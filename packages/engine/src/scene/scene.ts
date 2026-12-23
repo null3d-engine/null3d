@@ -4158,7 +4158,11 @@ export class Scene implements ViewHolder {
 	/** @internal */
 	constructor(
 		/** @internal */ readonly core: CoreMemory,
-		private readonly time: { readonly frame: number; readonly held?: boolean },
+		private readonly time: {
+			readonly frame: number;
+			readonly held?: boolean;
+			readonly setUp?: boolean;
+		},
 		/** True when the engine draws with WebGL2, whose devices draw fewer rows than WebGPU's. */
 		private readonly webgl2: boolean,
 		private readonly warmUpScene: () => Promise<void> = () => Promise.resolve(),
@@ -6659,11 +6663,11 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * @internal Brings the scene's world output up to date before a query that runs before the
-	 * runner's first frame, as a bake in a sketch's setup does, and before the lighting rules judge
-	 * places then: the commands that the sketch queued apply, and the transforms and instance
+	 * @internal Brings the scene's world output up to date before a query that runs in a setup or
+	 * before the runner's first frame, as a bake does, and before the lighting rules judge places
+	 * then. A setup that warmed up has drawn frames already, and so has one that a scene swap runs: the commands that the sketch queued apply, and the transforms and instance
 	 * batches update, as at the start of the frame that the runner would record next. The query
-	 * then finds everything that the sketch has built so far. After the first frame the runner
+	 * then finds everything that the sketch has built so far. After the setup the runner
 	 * keeps the world current, and this costs a compare.
 	 *
 	 * A settle with no new command since the last one is skipped: a bake casts many batches of
@@ -6672,7 +6676,7 @@ export class Scene implements ViewHolder {
 	 * next.
 	 */
 	settleWorld(): void {
-		if (this.time.frame !== 0) return;
+		if (this.time.frame !== 0 && this.time.setUp !== false) return;
 		const commands = this.commandBatches;
 		if (this.settledCommands === commands) return;
 		this.settledCommands = commands;

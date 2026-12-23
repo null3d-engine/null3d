@@ -869,7 +869,14 @@ export class SketchRunner {
 	/** True once the current stall reached the page, so it reports once. */
 	private uploadStallReported = false;
 	/** True once the setup function has returned. */
-	private setUp = false;
+	private get setUp(): boolean {
+		return this.recorded.setUp;
+	}
+
+	private set setUp(done: boolean) {
+		this.recorded.setUp = done;
+	}
+
 	/** The downloads of the sketch's list, once a live setup began or took them. */
 	private listed: Promise<Downloads> | undefined;
 	/**
@@ -900,9 +907,10 @@ export class SketchRunner {
 	 * The engine's number of the frame it recorded last. The setup's frames, for warm-ups and the
 	 * preset check, count here but not in `time.frame`. The core, the draw lists and the thread that
 	 * draws use these numbers. `held` is true while hold mode steps the frames, so a mesh that
-	 * makes its planned levels one a frame takes them all at once.
+	 * makes its planned levels one a frame takes them all at once. `setUp` is false until the scene's
+	 * setup has ended, so a query in it brings the scene up to date first.
 	 */
-	private readonly recorded = { frame: 0, held: false };
+	private readonly recorded = { frame: 0, held: false, setUp: false };
 	/** The sketch's `engine.viewport`, which each frame updates in place when the canvas changed. */
 	private readonly viewport = { width: 0, height: 0, pixelRatio: 1 };
 	/** The page's count of canvas size changes when the viewport last read them. */

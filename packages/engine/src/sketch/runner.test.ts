@@ -2111,6 +2111,39 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it('brings the world up to date for a query in the setup of a swapped scene', async () => {
+		let starting: string[] = [];
+		const { runner, control, stopDrawing } = await start(
+			(_, steps) => {
+				starting = steps;
+				return {};
+			},
+			undefined,
+			{ drawing: { presentedMs: 16, completedMs: 16 } },
+		);
+		try {
+			Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+			Atomics.notify(control.slots, Slot.FramesPublished);
+			let settled: string[] = [];
+			await runner.swap(
+				defineSketch(({ scene }) => {
+					scene.createGroup();
+					const before = starting.length;
+					scene.raycastAny([0, 0, 0], [0, 0, -1]);
+					settled = starting.slice(before);
+					return {};
+				}),
+				'http://localhost/swapped.ts',
+				undefined,
+				{ stage: () => {} },
+			);
+			// The engine has drawn the old scene, and the ray still finds what this setup made.
+			expect(settled).toEqual(['beginFrame', 'updateTransforms', 'updateBatches']);
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('clears the post tables that a swap frees before the textures go', async () => {
 		const cleared: string[] = [];
 		const { runner, stopDrawing } = await start(() => ({}), undefined, {
