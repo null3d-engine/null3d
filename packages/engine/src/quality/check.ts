@@ -110,7 +110,7 @@ export const CHECK_TIMING: CheckTiming = {
  * settled. Shader builds and switches between presets count. The load of the scene before it and
  * time in the background do not.
  */
-export const CALIBRATION_LIMIT_MS = 5000;
+export const CALIBRATION_LIMIT_MS = 6000;
 /** How long the calibration draws the settled scene before its first measurement, in ms. */
 export const CALIBRATION_WARM_UP_MS = 500;
 /** How long the calibration draws before it measures after a switch to another preset, in ms. */

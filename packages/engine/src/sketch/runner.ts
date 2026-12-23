@@ -4177,6 +4177,10 @@ export class SketchRunner {
 		this.textures.pollProgress();
 		this.checkResidency();
 		this.checkSettled();
+		// While the calibration runs, the meshes that arrived since the scene's last query get the
+		// trees that queries search, so that no query of the trial pays for them.
+		if (this.calibrating && glue.buildQueryTrees() !== 0)
+			this.report(coreFailure(glue, 'the calibration'));
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const probe = this.takeProbe(built);
 		const loadsOnly = probe || this.loadsOnlyFrame(play);

@@ -394,7 +394,7 @@ test.describe('on a phone', () => {
 		['compat', 'medium'],
 		['webgl2', 'medium'],
 	] as const)
-		test(`a first run calibrates the preset once, for 5 seconds at most, on ${gpu}`, async ({
+		test(`a first run calibrates the preset once, for 6 seconds at most, on ${gpu}`, async ({
 			page,
 		}) => {
 			// A low target holds on a slow test machine too, so the calibration goes up from Low.

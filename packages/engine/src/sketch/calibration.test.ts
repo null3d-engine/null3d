@@ -243,7 +243,7 @@ test('says that it is unfinished when its time ends before the next preset was m
 		true,
 	]);
 	// Medium held so late that no trial of High fits, so no switch to it begins.
-	const late = await calibrate({ buildMs: { medium: 2000 } });
+	const late = await calibrate({ buildMs: { medium: 3000 } });
 	expect(late.result).toMatchObject({ endedAt: 'medium', unfinished: true });
 	expect(late.reports.map(([, , preset]) => preset)).not.toContain('high');
 	// The heaviest preset held, or a preset was measured and missed.

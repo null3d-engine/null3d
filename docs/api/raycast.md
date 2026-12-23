@@ -264,7 +264,7 @@ A direction can have any length above 0, from 10^-300 to 10^300. The engine make
 
 ## How queries find objects
 
-- The first query after a mesh is created builds that mesh's tree. A large mesh can make that first query slow.
+- The first query after a mesh is created builds that mesh's tree. A large mesh can make that first query slow. While the engine calibrates its preset, a scene that has run a query gets the trees of its new meshes in the calibration's frames, so no query of the measure pays for them.
 - Static objects are cheap to move. Creating or destroying objects rebuilds the static tree at the next query.
 - Dynamic objects, dynamic batches, sprites, points and lines are rebuilt in each frame that runs a query. A large dynamic batch of particles adds to each such frame. A frame without queries builds nothing.
 - A raycast on layers that hold pixel-sized sprites, points or lines costs more. Keep them on their own layers to keep other raycasts fast.

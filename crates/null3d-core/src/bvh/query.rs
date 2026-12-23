@@ -28,7 +28,9 @@
 //! from a model file can bring the tree that the asset tool stored
 //! ([`SceneQueries::store_mesh_bvh`]), which the sync then uses instead of building one. A mesh
 //! whose vertices change loses its tree too ([`SceneQueries::mesh_changed`]), and the next sync
-//! builds a new one.
+//! builds a new one. A scene that has queried can have the trees of its new meshes built before
+//! its next query ([`SceneQueries::build_new_mesh_trees`]), as the engine does while it measures
+//! the frame rate, so that no query of the measure pays for them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -183,6 +185,8 @@ pub struct SceneQueries {
     batch: Vec<Option<QueryHit>>,
     /// True while a query tests both faces of every triangle, whatever its material says.
     all_faces: bool,
+    /// True once a sync has run: the scene queries.
+    synced: bool,
 }
 
 #[inline(always)]
@@ -462,7 +466,8 @@ impl SceneQueries {
         view: &QueryScene<'_, M>,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
-        self.build_mesh_trees(view.meshes, jobs)?;
+        self.synced = true;
+        self.build_mesh_trees(view.meshes, jobs, true)?;
         let trees = &self.trees;
         let bounds = |mesh: u32| match mesh.checked_sub(1) {
             Some(i) => trees.get(i as usize).map_or(Aabb::EMPTY, MeshBvh::bounds),
@@ -471,20 +476,44 @@ impl SceneQueries {
         self.bvh.sync(view.scene, view.batches, jobs, &bounds)
     }
 
-    fn build_mesh_trees<M: QueryMeshes>(
+    /// Builds the trees of the meshes made since the last sync, on the job workers, when a sync
+    /// has run before: the next query then finds them built. A scene that never queried builds
+    /// none, and a mesh whose vertices changed, or that took a removed mesh's id, waits for the
+    /// next sync as before, so a mesh that changes in every frame does not build in every frame.
+    ///
+    /// # Errors
+    /// [`CoreError::OutOfMemory`] when a tree cannot grow.
+    pub fn build_new_mesh_trees<M: QueryMeshes>(
         &mut self,
         meshes: &M,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
+        if !self.synced {
+            return Ok(());
+        }
+        self.build_mesh_trees(meshes, jobs, false)
+    }
+
+    /// Builds the trees of the meshes that have none: the new ones, and with `taken` those of
+    /// removed or changed meshes whose ids new meshes took.
+    fn build_mesh_trees<M: QueryMeshes>(
+        &mut self,
+        meshes: &M,
+        jobs: &JobSystem,
+        taken: bool,
+    ) -> Result<(), CoreError> {
         let first = self.trees.len() as u32;
         let count = meshes.count().max(first);
         // The ids to build: those of removed meshes that new meshes took, then the new ones.
-        let mut ids: Vec<u32> = self
-            .forgotten
-            .iter()
-            .copied()
-            .filter(|&id| meshes.mesh(id).is_some())
-            .collect();
+        let mut ids: Vec<u32> = if taken {
+            self.forgotten
+                .iter()
+                .copied()
+                .filter(|&id| meshes.mesh(id).is_some())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let reused = ids.len();
         if reused == 0 && count == first {
             return Ok(());
@@ -497,9 +526,10 @@ impl SceneQueries {
         ids.try_reserve_exact(more).map_err(|_| oom(more))?;
         self.trees.resize_with(count as usize, MeshBvh::default);
         ids.extend(first + 1..=count);
-        // Stored trees take their places, and the jobs build the others.
+        // Stored trees take their places, and the jobs build the others. A build of the new meshes
+        // alone keeps the stored trees of taken ids for the sync that builds those.
         let mut built = vec![false; ids.len()];
-        for (id, tree) in self.stored.drain(..) {
+        for (id, tree) in std::mem::take(&mut self.stored) {
             let k = match id.checked_sub(first + 1) {
                 Some(new) => Some(reused + new as usize),
                 None => ids[..reused].iter().position(|&i| i == id),
@@ -507,6 +537,8 @@ impl SceneQueries {
             if let Some(done) = k.and_then(|k| built.get_mut(k)) {
                 self.trees[id as usize - 1] = tree;
                 *done = true;
+            } else if !taken && self.forgotten.contains(&id) {
+                self.stored.push((id, tree));
             }
         }
         let failed = AtomicBool::new(false);

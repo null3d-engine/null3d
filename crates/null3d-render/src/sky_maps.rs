@@ -144,8 +144,14 @@ const FLAT_HEIGHT: f32 = 0.5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MapSky {
     /// The analytic sky, whose light frames take times `gain`: 1, or the factor that matches the
-    /// analytic sky to the physical sky that it stands in for.
-    Analytic { sky: Sky, gain: f32 },
+    /// analytic sky to the physical sky that it stands in for. A stand-in carries in `matched` the
+    /// physical sky's mean light from its sun and from its moon, which the factor and the second
+    /// sky's weight match.
+    Analytic {
+        sky: Sky,
+        gain: f32,
+        matched: Option<(f32, f32)>,
+    },
     /// The physical sky, seen from `height` kilometers above the ground.
     Physical { atmosphere: Atmosphere, height: f32 },
 }
@@ -153,7 +159,11 @@ pub enum MapSky {
 impl MapSky {
     /// The analytic sky as it is.
     pub fn analytic(sky: Sky) -> Self {
-        Self::Analytic { sky, gain: 1.0 }
+        Self::Analytic {
+            sky,
+            gain: 1.0,
+            matched: None,
+        }
     }
 
     /// The core sky's cloud coverage, cloud density, cloud elevation and cloud scale, which a
@@ -211,14 +221,37 @@ impl MapSky {
     /// clouds' pattern.
     fn compares(&self, other: &Self, turn: f32, drift: f32, clouds: f32) -> bool {
         match (self, other) {
-            (Self::Analytic { sky: a, gain: ga }, Self::Analytic { sky: b, gain: gb }) => {
+            (
+                Self::Analytic {
+                    sky: a,
+                    gain: ga,
+                    matched: ma,
+                },
+                Self::Analytic {
+                    sky: b,
+                    gain: gb,
+                    matched: mb,
+                },
+            ) => {
+                // A stand-in's factor and second sky's weight match the mean light of its clouds,
+                // which moves as they drift, and the clouds' own step governs that drift. The
+                // physical light that the two match is what a stand-in compares in their place.
+                let lights = match (ma, mb) {
+                    (Some((sa, moon_a)), Some((sb, moon_b))) => {
+                        within(*sa, *sb, drift) && within(*moon_a, *moon_b, drift)
+                    }
+                    (None, None) => {
+                        within(a.second_sky_weight, b.second_sky_weight, drift)
+                            && within(*ga, *gb, drift)
+                    }
+                    _ => false,
+                };
                 same_direction(a.sun_position, b.sun_position, turn)
                     && within(rayleigh_coefficient(a), rayleigh_coefficient(b), drift)
                     && within(a.turbidity, b.turbidity, drift)
                     && within(a.mie_coefficient, b.mie_coefficient, drift)
                     && within(a.mie_directional_g, b.mie_directional_g, drift)
-                    && within(a.second_sky_weight, b.second_sky_weight, drift)
-                    && within(*ga, *gb, drift)
+                    && lights
                     && same_clouds(a, b, drift, clouds)
                     && (a.second_sky_weight <= 0.0
                         || same_direction(a.second_sun_position, b.second_sun_position, turn))

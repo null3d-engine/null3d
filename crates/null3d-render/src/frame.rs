@@ -3377,7 +3377,11 @@ impl SceneSettings {
                 } else {
                     let (sky, gain) = self.stand_in_cache.stand_in(&atmosphere, model);
                     self.stand_in = Some((sky, gain));
-                    self.sky_maps.set_sky(MapSky::Analytic { sky, gain });
+                    self.sky_maps.set_sky(MapSky::Analytic {
+                        sky,
+                        gain,
+                        matched: self.stand_in_cache.light(),
+                    });
                 }
             }
             _ => {}
