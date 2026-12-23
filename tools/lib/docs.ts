@@ -32,7 +32,10 @@ import {
 	LOW_MEMORY_GB,
 	TIER_CEILINGS,
 } from '../../packages/engine/src/quality/chooser.ts';
-import { HEADROOM_DELAY_PERCENT } from '../../packages/engine/src/quality/headroom.ts';
+import {
+	HEADROOM_DELAY_PERCENT,
+	HEADROOM_FRAMES_PERCENT,
+} from '../../packages/engine/src/quality/headroom.ts';
 import {
 	CHANGE_DOCS,
 	DEVICE_DOCS,
@@ -361,7 +364,7 @@ export function calibrationTable(): string {
 		['Measurement of each preset', `${CALIBRATION_WINDOW_MS} ms`],
 		[
 			'Lasting headroom that calibrates again at the next start',
-			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU within ${HEADROOM_DELAY_PERCENT}% of each frame`,
+			`${RECALIBRATE_ROOM_MS} ms without a break: every setting of the preset on, the frames at the target, the GPU finishing ${HEADROOM_FRAMES_PERCENT}% of the frames or more within ${HEADROOM_DELAY_PERCENT}% of their time`,
 		],
 		[
 			'Age that calibrates again',

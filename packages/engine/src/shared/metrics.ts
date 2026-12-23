@@ -912,6 +912,10 @@ export class RingSums {
 	 * spanned a gap. The sums leave them out, apart from the longest busy time.
 	 */
 	spans = 0;
+	/** A busy time in ms past which a record of the sums counts in `late`; none by default. */
+	lateMs = Number.POSITIVE_INFINITY;
+	/** The window's records, of those that the sums hold, whose busy time passed `lateMs`. */
+	late = 0;
 	private readonly views: MetricsViews;
 	private next: number;
 	/** The greatest common divisor of `stepCounter`'s values over the records added, or 0. */
@@ -994,6 +998,7 @@ export class RingSums {
 			}
 			sums[SUM_RECORDS] = (sums[SUM_RECORDS] as number) + 1;
 			sums[SUM_BUSY_MS] = (sums[SUM_BUSY_MS] as number) + busy;
+			if (busy > this.lateMs) this.late++;
 			sums[SUM_INTERVAL_MS] = (sums[SUM_INTERVAL_MS] as number) + interval;
 			if (detail)
 				for (let k = 0; k < DETAIL_VALUES; k++)
@@ -1011,6 +1016,7 @@ export class RingSums {
 		this.laterRecords = 0;
 		this.laterSums = 0;
 		this.spans = 0;
+		this.late = 0;
 		this.step = 0;
 	}
 }

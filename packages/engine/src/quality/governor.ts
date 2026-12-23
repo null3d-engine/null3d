@@ -1396,6 +1396,7 @@ export class GovernorLoop {
 	/** Gives the windows to `watch` too, until it tells, or `undefined` to stop. */
 	watchHeadroom(watch: HeadroomWatch | undefined): void {
 		this.headroom = watch;
+		this.completed.lateMs = watch?.lineMs(this.budgetUs()) ?? Number.POSITIVE_INFINITY;
 	}
 
 	/**
@@ -1483,9 +1484,10 @@ export class GovernorLoop {
 					headroom?.judge(
 						now,
 						window[FRAME_US] as number,
-						window[GPU_DELAY_US] as number,
 						window[BUDGET_US] as number,
 						governor.full,
+						doneFrames,
+						completed.late,
 					);
 			}
 		}
@@ -1495,6 +1497,7 @@ export class GovernorLoop {
 		this.pausedInWindow = false;
 		presented.clear();
 		completed.clear();
+		if (headroom) completed.lateMs = headroom.lineMs(this.budgetUs());
 	}
 
 	/**

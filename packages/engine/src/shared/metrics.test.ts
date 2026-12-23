@@ -330,6 +330,29 @@ describe('frame records', () => {
 		expect(sums.spans).toBe(0);
 	});
 
+	it('count the records of the sums whose busy time passed a line', () => {
+		const buffer = createMetricsBuffer(false, 0);
+		const completion = new FrameRecorder(buffer, Role.Completion);
+		const sums = new RingSums(buffer, Role.Completion, false, -1, false, 500);
+		sums.lateMs = 10;
+		for (const [frame, interval, busy] of [
+			[1, 16, 4],
+			[2, 16, 10],
+			[3, 16, 16.7],
+			[4, 900, 2100],
+		] as const) {
+			completion.begin(frame);
+			completion.interval(interval);
+			completion.commit(busy);
+		}
+		sums.add();
+		// A record at the line is within it, and a frame that spanned a gap counts in neither.
+		expect(sums.late).toBe(1);
+		sums.clear();
+		expect(sums.late).toBe(0);
+		expect(sums.lateMs).toBe(10);
+	});
+
 	it('sum each phase and counter of a window with detail', () => {
 		const buffer = createMetricsBuffer(false, 0);
 		const render = new FrameRecorder(buffer, Role.Render);
