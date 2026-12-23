@@ -699,6 +699,11 @@ mod ids {
     pub const LIGHT_DEPTH_CLEAR_MS: u32 = 19;
     /// The fit that light clustering runs first, which writes the grid's header.
     pub const LIGHT_FIT: u32 = 20;
+    /// The order of each view's culled instances, and the two passes that order a large
+    /// bucket's.
+    pub const CULL_ORDER: u32 = 21;
+    pub const CULL_ORDER_PREFIX: u32 = 22;
+    pub const CULL_ORDER_PLACE: u32 = 23;
 
     /// Each view's bind groups: the frame group of its render pipelines, its culling group, and
     /// the group of the pipelines that read their instances by index.

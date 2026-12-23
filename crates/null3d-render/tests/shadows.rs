@@ -155,9 +155,10 @@ fn each_cascade_culls_the_casters_and_draws_their_depth_into_its_layer() {
         assert_eq!(view[1..], [map[0], 0, layer as u32]);
     }
 
-    // One culling dispatch for the camera and one per cascade. Each cascade then draws into the
-    // view of its layer, with no color, before the camera's pass samples the map.
-    assert_eq!(count(&commands, Op::Dispatch), 4);
+    // The camera's culling dispatch and its order pass, and one culling dispatch per cascade.
+    // Each cascade then draws into the view of its layer, with no color, before the camera's pass
+    // samples the map.
+    assert_eq!(count(&commands, Op::Dispatch), 5);
     let passes = operands(&commands, Op::BeginRenderPass);
     let depth_only: Vec<u32> = passes
         .iter()
@@ -328,7 +329,8 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
         "the views of its layers go"
     );
     assert_eq!(bind_groups(&commands, layout::FRAME).len(), 1);
-    assert_eq!(count(&commands, Op::Dispatch), 1);
+    // The camera's culling and its order pass.
+    assert_eq!(count(&commands, Op::Dispatch), 2);
     let passes = operands(&commands, Op::BeginRenderPass);
     assert!(passes.iter().all(|p| p[0] != NO_TARGET));
     let pipelines = operands(&commands, Op::CreateRenderPipeline);
@@ -352,7 +354,8 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
     let commands = world.commands();
     assert_eq!(shadow_maps(&commands)[0][1..4], [512, 512, 2]);
     assert_eq!(operands(&commands, Op::CreateTextureView).len(), 2);
-    assert_eq!(count(&commands, Op::Dispatch), 3);
+    // The camera's culling and its order pass, and the culling of each cascade.
+    assert_eq!(count(&commands, Op::Dispatch), 4);
 
     // A still frame makes nothing again, and draws both cascades.
     world.frame = 4;
@@ -361,7 +364,7 @@ fn turning_shadows_off_rebuilds_the_tables_and_leaves_a_map_of_one_texel() {
     let commands = world.commands();
     assert!(shadow_maps(&commands).is_empty());
     assert_eq!(count(&commands, Op::CreateBindGroup), 0);
-    assert_eq!(count(&commands, Op::Dispatch), 3);
+    assert_eq!(count(&commands, Op::Dispatch), 4);
     assert_eq!(count(&commands, Op::ExecuteBundles), 3);
 }
 
@@ -716,15 +719,16 @@ fn far_cascades_cull_and_draw_in_turn_and_keep_their_layers_in_between() {
         turns.push(drawn(&world.step(&mut mock, false)));
     }
     // The first frame draws every cascade. Then the near one culls and draws in every frame, and
-    // the far ones take turns: the camera's culling and one per cascade that draws.
+    // the far ones take turns: the camera's culling and its order pass, and one culling per
+    // cascade that draws.
     assert_eq!(
         turns,
         [
-            (vec![0, 1, 2], 4),
-            (vec![0, 2], 3),
-            (vec![0, 1], 3),
-            (vec![0, 2], 3),
-            (vec![0, 1], 3)
+            (vec![0, 1, 2], 5),
+            (vec![0, 2], 4),
+            (vec![0, 1], 4),
+            (vec![0, 2], 4),
+            (vec![0, 1], 4)
         ]
     );
     // New GPU objects draw every cascade again.

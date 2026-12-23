@@ -243,13 +243,14 @@ fn the_camera_draws_last_frames_depth_then_builds_its_pyramid_and_culls_before_i
     );
     let depth_bundle = bundles[0];
 
-    // The pyramid's levels, one dispatch each, then the late phase, in one compute pass.
+    // The pyramid's levels, one dispatch each, then the late phase and the order of the copies it
+    // kept, in one compute pass.
     let Pass::Compute(late) = &passes[early + 2] else {
         panic!("a compute pass follows the occluders' pass: {passes:?}")
     };
     let (width, height) = world.canvas;
     let mut expected = vec![template::DEPTH_PYRAMID; batches(&levels(width, height)).len()];
-    expected.push(template::OCCLUSION_LATE);
+    expected.extend([template::OCCLUSION_LATE, template::CULL_ORDER]);
     assert_eq!(late, &expected);
 
     // The opaque pass starts its targets and draws once, as without occlusion culling.
@@ -382,7 +383,7 @@ fn with_the_depth_prepass_the_prepass_draws_what_the_second_phase_kept() {
     let Pass::Compute(late) = &passes[early + 2] else {
         panic!("the pyramid and the late phase follow: {passes:?}")
     };
-    assert_eq!(late.last(), Some(&template::OCCLUSION_LATE));
+    assert!(late.ends_with(&[template::OCCLUSION_LATE, template::CULL_ORDER]));
     // The prepass and the opaque pass replay their bundles in the render pass after the late
     // phase, and both draw the second set of draws.
     let Pass::Render { bundles, .. } = &passes[early + 3] else {
@@ -582,8 +583,10 @@ fn every_opaque_object_may_hide_others_without_a_mark() {
         phases,
         [
             template::OCCLUSION_EARLY,
+            template::CULL_ORDER,
             template::DEPTH_PYRAMID,
-            template::OCCLUSION_LATE
+            template::OCCLUSION_LATE,
+            template::CULL_ORDER
         ]
     );
 }
@@ -603,8 +606,9 @@ fn a_scene_whose_objects_all_opt_out_culls_once_as_without_occlusion_culling() {
             Pass::Render { .. } => Vec::new(),
         })
         .collect();
-    // The camera culls once with the plain culling pipeline, as without occlusion culling.
-    assert_eq!(dispatched, [template::CULL]);
+    // The camera culls once with the plain culling pipeline, as without occlusion culling, and
+    // orders the copies that it kept.
+    assert_eq!(dispatched, [template::CULL, template::CULL_ORDER]);
     let renders = passes
         .iter()
         .filter(|p| matches!(p, Pass::Render { bundles, .. } if !bundles.is_empty()))
@@ -686,7 +690,10 @@ fn the_camera_culls_once_until_occlusion_cullings_pipelines_are_built() {
     for _ in 0..3 {
         let waiting = world.step(&mut mock, false);
         templates.extend(pipeline_templates(&waiting));
-        assert_eq!(dispatched(&waiting, &templates), [template::CULL]);
+        assert_eq!(
+            dispatched(&waiting, &templates),
+            [template::CULL, template::CULL_ORDER]
+        );
         let renders = passes(&waiting, &templates)
             .iter()
             .filter(|p| matches!(p, Pass::Render { bundles, .. } if !bundles.is_empty()))
@@ -702,8 +709,10 @@ fn the_camera_culls_once_until_occlusion_cullings_pipelines_are_built() {
         phases,
         [
             template::OCCLUSION_EARLY,
+            template::CULL_ORDER,
             template::DEPTH_PYRAMID,
-            template::OCCLUSION_LATE
+            template::OCCLUSION_LATE,
+            template::CULL_ORDER
         ]
     );
 }

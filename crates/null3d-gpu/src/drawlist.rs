@@ -2399,6 +2399,17 @@ pub mod template {
     pub const CLOUD_MARCH_LAYERS: u32 = 115;
     /// [`BACKGROUND_CLOUDS_ATMOSPHERE_HISTORY`] for the layered clouds.
     pub const BACKGROUND_CLOUD_LAYERS_HISTORY: u32 = 116;
+    /// The order of a view's culled instances: the culling shader's `order_copies` entry point,
+    /// which puts each bucket's slice of the compacted instances in the order of its copies'
+    /// sources, so that every draw takes its instances in the same order in every frame and every
+    /// run. It binds the view's culling group.
+    pub const CULL_ORDER: u32 = 117;
+    /// The order of a large bucket's copies, which wait in its table of sources: the culling
+    /// shader's `order_prefix` entry point, which counts the copies before each block of the
+    /// table, then its `order_place` entry point, which writes each copy in its place. Both bind
+    /// the view's culling group.
+    pub const CULL_ORDER_PREFIX: u32 = 118;
+    pub const CULL_ORDER_PLACE: u32 = 119;
 
     /// The blend of the one-sample layer over the scene color: one triangle that reads the layer,
     /// one texel per pixel, with the layout [`VIEW_COPY`](super::layout::VIEW_COPY), and returns
@@ -2437,7 +2448,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 114] = [
+    pub const NAMES: [(&str, u32); 117] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2557,6 +2568,9 @@ pub mod template {
         ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
         ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
         ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
+        ("CULL_ORDER", CULL_ORDER),
+        ("CULL_ORDER_PREFIX", CULL_ORDER_PREFIX),
+        ("CULL_ORDER_PLACE", CULL_ORDER_PLACE),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2721,6 +2735,9 @@ pub mod groups {
         (template::SPRITE_MAP, MESH),
         (template::OCCLUSION_EARLY, own!(layout::CULL)),
         (template::OCCLUSION_LATE, own!(layout::CULL)),
+        (template::CULL_ORDER, own!(layout::CULL)),
+        (template::CULL_ORDER_PREFIX, own!(layout::CULL)),
+        (template::CULL_ORDER_PLACE, own!(layout::CULL)),
         (template::EXPOSURE_ADAPT, own!(layout::EFFECT)),
         (template::EXPOSURE_HISTOGRAM, own!(layout::EXPOSURE)),
         (template::DEPTH_PYRAMID, own!(layout::DEPTH_PYRAMID)),

@@ -62,6 +62,11 @@ use crate::tone_mask::tone_key;
 pub(super) const BUCKET_WORDS: u32 = sizes::BUCKET_WORDS;
 /// Bytes of one bucket record.
 const BUCKET_BYTES: u32 = BUCKET_WORDS * 4;
+/// The copies that one workgroup of the order pass puts in order in place, and the sources that
+/// one block of a large bucket's table stands for, as the culling shader's `ORDER_TILE` holds.
+pub(super) const ORDER_TILE: u32 = 1024;
+/// Words of one block of a large bucket's table: its count of copies, then a word per source.
+const ORDER_BLOCK_WORDS: u32 = ORDER_TILE + 1;
 /// Bytes of one world matrix: three rows of four floats.
 const MATRIX_BYTES: u32 = (MATRIX_FLOATS * 4) as u32;
 /// The index entries that fit in the bytes of one copied instance.
@@ -507,6 +512,14 @@ fn cull_entry(entry: u32) -> u32 {
     }
 }
 
+/// Widens bucket `bucket`'s range of sources in `ranges` to take the sources from `first` to before
+/// `end`, or leaves them all for a bucket past the list, such as one that hides.
+fn widen(ranges: &mut [[u32; 2]], bucket: u32, first: u32, end: u32) {
+    if let Some(range) = ranges.get_mut(bucket as usize) {
+        *range = [range[0].min(first), range[1].max(end)];
+    }
+}
+
 /// Writes the CPU culling's copy of the bucket of every source in `rows` from their entries.
 fn sync_cull(cull_buckets: &mut [u32], entries: &[u32], rows: Range<u32>) {
     let range = rows.start as usize..rows.end as usize;
@@ -597,6 +610,24 @@ pub(super) struct Layout {
     /// view's compacted instance buffer holds after the copies.
     pub(super) copied: u32,
     pub(super) indexed: u32,
+    /// The first source and the source past the last of the sources whose home is each bucket,
+    /// by bucket, or an empty range for none.
+    home_ranges: Vec<[u32; 2]>,
+    /// The buckets whose slice may hold more copies than one workgroup orders in place, which a
+    /// view that orders its copies places through a table of sources (see [`Layout::place_tables`]).
+    pub(super) large: Vec<u32>,
+    /// The start of a view's list of large buckets, which goes up with the view's other values in
+    /// each frame while the layout has large buckets: the count of buckets and of large ones, a
+    /// word for each bucket, its place in the list plus one or 0, then for each large bucket the
+    /// bucket, the source that its table's first entry stands for, its blocks, and where its table
+    /// starts in words from the list's start.
+    pub(super) order_list: Vec<u32>,
+    /// Words of a view's list of large buckets and their tables, in the view's indirect draws.
+    pub(super) order_words: u32,
+    /// The range of sources that the layout may place in each bucket, and a level set's buckets,
+    /// which `place_tables` keeps between calls so that it allocates nothing once warm.
+    order_ranges: Vec<[u32; 2]>,
+    order_set: Vec<u32>,
     /// Every bucket's draws, bucket by bucket; a draw's place is its indirect draw's.
     pub(super) draws: Vec<Draw>,
     /// The buckets in the order that a pass draws them: each bucket's pieces in its place, and the
@@ -2046,6 +2077,11 @@ impl Layout {
         }
         self.scene_layers_default = scene.common_layers().is_some();
         self.batch_rows.clear();
+        self.home_ranges.clear();
+        self.home_ranges.resize(self.buckets.len(), [u32::MAX, 0]);
+        for (s, &home) in self.home_buckets.iter().enumerate() {
+            widen(&mut self.home_ranges, home, s as u32, s as u32 + 1);
+        }
         for (id, batch) in batches.iter() {
             let bucket = bucket_of(batch_key(batch));
             let (active, layers) = (batch.frame_active_count(parity), batch.layers());
@@ -2061,6 +2097,13 @@ impl Layout {
             if rows_occlude && !batch.not_occluder() {
                 self.occluders += 1;
             }
+            let first = self.instance_buckets.len() as u32;
+            widen(
+                &mut self.home_ranges,
+                bucket,
+                first,
+                first + batch.capacity(),
+            );
             self.instance_buckets.extend(
                 (0..batch.capacity())
                     .map(|row| row_entry(bucket, batch, row, active, rows_occlude)),
@@ -2201,6 +2244,7 @@ impl Layout {
                 bucket.capacity,
             ]);
         }
+        self.place_tables();
         self.records_dirty = Some(0..self.buckets.len() as u32);
         self.built = true;
         Ok(())
@@ -2467,6 +2511,80 @@ impl Layout {
     }
 
     /// Marks the records of buckets `range` to upload again this frame.
+    /// Gives each large bucket a table of sources in a view's list of large buckets, and writes
+    /// the list (see `order_list`). A bucket is large when its slice may hold more copies than one
+    /// workgroup of the order pass puts in order in place. Its table holds a word for each source
+    /// that the layout may place in it: those whose home is a bucket of its level set, or of the
+    /// set whose pieces it draws.
+    pub(super) fn place_tables(&mut self) {
+        let count = self.buckets.len();
+        let mut ranges = std::mem::take(&mut self.order_ranges);
+        let mut set = std::mem::take(&mut self.order_set);
+        ranges.clear();
+        ranges.resize(count, [u32::MAX, 0]);
+        for home in 0..count {
+            let [first, end] = self.home_ranges.get(home).copied().unwrap_or([u32::MAX, 0]);
+            if first >= end {
+                continue;
+            }
+            set.clear();
+            if self.level_links.len() == count {
+                self.set_buckets(home as u32, &mut set);
+            } else {
+                set.push(home as u32);
+            }
+            for k in 0..set.len() {
+                if let Some((piece, pieces)) = self.buckets[set[k] as usize].pieces {
+                    set.extend(piece..piece + pieces);
+                }
+            }
+            for &b in &set {
+                widen(&mut ranges, b, first, end);
+            }
+        }
+        let large = |b: usize| {
+            let [first, end] = ranges[b];
+            let bucket = &self.buckets[b];
+            (bucket.capacity > ORDER_TILE && bucket.pieces.is_none() && first < end)
+                .then(|| (first, (end - first).div_ceil(ORDER_TILE)))
+        };
+        self.large.clear();
+        self.large
+            .extend((0..count).filter(|&b| large(b).is_some()).map(|b| b as u32));
+        self.order_list.clear();
+        self.order_words = 0;
+        if !self.large.is_empty() {
+            self.order_list
+                .extend([count as u32, self.large.len() as u32]);
+            self.order_list.resize(2 + count, 0);
+            for (place, &b) in self.large.iter().enumerate() {
+                self.order_list[2 + b as usize] = place as u32 + 1;
+            }
+            let mut at = (self.order_list.len() + 4 * self.large.len()) as u32;
+            for k in 0..self.large.len() {
+                let b = self.large[k];
+                let (first, blocks) = large(b as usize).unwrap_or_default();
+                self.order_list.extend([b, first, blocks, at]);
+                at += blocks * ORDER_BLOCK_WORDS;
+            }
+            self.order_words = at;
+        }
+        self.order_ranges = ranges;
+        self.order_set = set;
+    }
+
+    /// The most blocks of any large bucket's table, which the order pass's dispatch spans.
+    pub(super) fn large_blocks(&self) -> u32 {
+        let entries = 2 + self.buckets.len();
+        let list = self.order_list.get(entries..).unwrap_or(&[]);
+        list.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|entry| entry[2])
+            .max()
+            .unwrap_or(0)
+    }
+
     pub(super) fn mark_records(&mut self, range: Range<u32>) {
         self.records_dirty = Some(match self.records_dirty.take() {
             Some(dirty) => dirty.start.min(range.start)..dirty.end.max(range.end),
@@ -2825,6 +2943,58 @@ mod tests {
     use crate::geometry::box_geometry;
     use crate::gpu_driven::{RendererConfig, scene_settings};
     use crate::materials::Shading;
+
+    /// A bucket whose slice may hold more copies than one workgroup orders gets a table of the
+    /// sources that the layout may place in it: its own sources, and for a coarser level, those of
+    /// its level set's base. A small bucket, a bucket that draws pieces in its place and a large
+    /// bucket that no source calls home take none.
+    #[test]
+    fn a_large_bucket_takes_a_table_of_the_sources_that_may_land_in_it() {
+        let bucket = |capacity: u32| Bucket {
+            capacity,
+            ..Bucket::default()
+        };
+        let mut layout = Layout {
+            buckets: vec![
+                bucket(10),
+                bucket(3000),
+                Bucket {
+                    pieces: Some((0, 1)),
+                    ..bucket(2000)
+                },
+                bucket(1500),
+                bucket(1200),
+                bucket(4000),
+            ],
+            ..Layout::default()
+        };
+        layout.level_links = vec![LevelLink::NONE; 6];
+        // The fourth bucket's level set has a coarser level in the fifth.
+        layout.level_links[3].next = 4;
+        let none = [u32::MAX, 0];
+        layout.home_ranges = vec![[0, 10], [5, 3005], [3005, 5005], [6000, 7500], none, none];
+        layout.place_tables();
+        assert_eq!(layout.large, [1, 3, 4]);
+        let mut list = vec![6, 3, 0, 1, 0, 2, 3, 0];
+        let first_table = list.len() as u32 + 3 * 4;
+        let blocks = |sources: u32| sources.div_ceil(ORDER_TILE);
+        list.extend([1, 5, blocks(3000), first_table]);
+        let second = first_table + blocks(3000) * ORDER_BLOCK_WORDS;
+        list.extend([3, 6000, blocks(1500), second]);
+        let third = second + blocks(1500) * ORDER_BLOCK_WORDS;
+        list.extend([4, 6000, blocks(1500), third]);
+        assert_eq!(layout.order_list, list);
+        assert_eq!(layout.order_words, third + blocks(1500) * ORDER_BLOCK_WORDS);
+        assert_eq!(layout.large_blocks(), 3);
+
+        // With every slice small again, the layout keeps no list.
+        for bucket in &mut layout.buckets {
+            bucket.capacity = ORDER_TILE;
+        }
+        layout.place_tables();
+        assert!(layout.large.is_empty() && layout.order_list.is_empty());
+        assert_eq!(layout.order_words, 0);
+    }
 
     /// A matrix write copies its rows into the upload arena: the page reads the bytes the sketch
     /// had when the frame recorded them, not the live world rows that the sketch rewrites.

@@ -217,7 +217,9 @@ struct CullParams {
     /// The first word is 1 while the levels debug view draws, whose copies carry each source's
     /// level code in place of the fade value. The second is 1 for a view whose positions start at
     /// its eye, where pieces take the cone test. The third holds the bits of the camera's card
-    /// factor, which thins leaf cards in every view, 0 where cards never thin. The last is spare.
+    /// factor, which thins leaf cards in every view, 0 where cards never thin. The last is the word of
+    /// the indirect draws' buffer where the view's list of large buckets starts, in a view that
+    /// orders its copies while its layout has large buckets, or 0 (see `large_entry`).
     debug: vec4u,
     /// Each run: its first position in the cell order, its end, and its first workgroup.
     ranges: array<vec4u, MAX_RANGES>,
@@ -738,7 +740,16 @@ fn piece_shows(s: Survivor, p: u32, cone: bool) -> bool {
 /// level code that the view's shader reads in place of the fade value.
 fn append_copy(s: Survivor, b: u32, draws_before: u32, fade: f32, hidden: bool) {
     let bucket = buckets[b];
+    let large = large_entry(b);
+    let ordered = large.w != 0u;
+    let k = s.index - large.y;
     let first = (draws_before + bucket.first_draw) * INDIRECT_WORDS + 1u;
+    // A large bucket's table holds the sources that the layout may place in the bucket, so a
+    // source past it, which the layout never places there, stays out as a slice's overflow does.
+    if ordered && k >= large.z * ORDER_BLOCK {
+        atomicAdd(&indirect[arrayLength(&indirect) - 1u], 1u);
+        return;
+    }
     let slot = atomicAdd(&indirect[first], 1u);
     if slot >= bucket.capacity {
         atomicSub(&indirect[first], 1u);
@@ -749,8 +760,27 @@ fn append_copy(s: Survivor, b: u32, draws_before: u32, fade: f32, hidden: bool) 
     for (var d = 1u; d < bucket.draws; d++) {
         atomicAdd(&indirect[first + d * INDIRECT_WORDS], 1u);
     }
+    var fourth = bitcast<u32>(fade);
+    if bucket.indices == 0u && params.debug.x != 0u {
+        fourth = level_code(bucket.level, hidden, fade);
+    }
+    // A large bucket of a view that orders its copies takes the copy's source in its table, and
+    // the order pass writes the copy in its place.
+    if ordered {
+        let block = large.w + (k / ORDER_BLOCK) * ORDER_BLOCK_WORDS;
+        atomicAdd(&indirect[block], 1u);
+        atomicStore(&indirect[block + 1u + k % ORDER_BLOCK], fourth + 1u);
+        return;
+    }
+    write_copy(s, b, slot, fourth);
+}
+
+/// Writes the copy of an instance in the view in place `slot` of bucket `b`'s slice, with the
+/// word `fourth`: the fade value's bits, or the level code that the levels debug view reads.
+fn write_copy(s: Survivor, b: u32, slot: u32, fourth: u32) {
+    let bucket = buckets[b];
     if bucket.indices != 0u {
-        visible[bucket.base + slot] = vec4u(s.index, bitcast<u32>(fade), 0u, 0u);
+        visible[bucket.base + slot] = vec4u(s.index, fourth, 0u, 0u);
         return;
     }
     var first_joint = bucket.first_joint;
@@ -766,10 +796,6 @@ fn append_copy(s: Survivor, b: u32, draws_before: u32, fade: f32, hidden: bool) 
     visible[dst] = bitcast<vec4u>(s.r0);
     visible[dst + 1u] = bitcast<vec4u>(s.r1);
     visible[dst + 2u] = bitcast<vec4u>(s.r2);
-    var fourth = bitcast<u32>(fade);
-    if params.debug.x != 0u {
-        fourth = level_code(bucket.level, hidden, fade);
-    }
     visible[dst + 3u] = vec4u(bucket.material, first_joint, s.index, fourth);
 }
 
@@ -1056,3 +1082,270 @@ fn occluded(center: vec3f, radius: f32) -> bool {
     return bounds.nearest < farthest(shape, t0, t1);
 }
 #endif
+
+/// Copies of one bucket's slice that one workgroup puts in order: the workgroup holds their keys.
+const ORDER_TILE: u32 = 1024u;
+/// Copies of the tile that each thread of the order pass moves.
+const ORDER_PER_THREAD: u32 = ORDER_TILE / WORKGROUP_SIZE;
+/// A key past every copy's, which the tile's unused entries hold so that they sort last.
+const ORDER_PAST: vec2u = vec2u(0xffffffffu, 0xffffffffu);
+/// Each entry's key, its source then the word after it, and the slot it came from.
+var<workgroup> order_keys: array<vec2u, ORDER_TILE>;
+var<workgroup> order_slots: array<u32, ORDER_TILE>;
+/// The copies that the workgroup's bucket holds, which every thread then reads as one value.
+var<workgroup> order_count: u32;
+
+/// Vector words of one copy of the build's compacted instances, and the word that holds its ids.
+const ORDER_STRIDE: u32 = 4u;
+const ORDER_IDS: u32 = 3u;
+
+/// True when key `a` sorts before key `b`: by source, then by the word after it.
+fn order_before(a: vec2u, b: vec2u) -> bool {
+    return a.x < b.x || (a.x == b.x && a.y < b.y);
+}
+
+/// Puts each bucket's slice of the compacted instances in the order of its copies' sources, so a
+/// draw takes its instances in the same order in every frame and every run, whatever order the
+/// culling's threads appended them in. One workgroup orders one bucket. The rasterizer may pack
+/// the fragments of neighboring triangles into one 2x2 group, and does so in the order the
+/// instances arrive, so the order moves the derivatives, and with them the mip levels that a
+/// texture read picks.
+@compute @workgroup_size(128)
+fn order_copies(
+    @builtin(workgroup_id) group: vec3u,
+    @builtin(num_workgroups) dispatched: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let layers = dispatched.z;
+    let bucket = buckets[group.x];
+    if (bucket.indices & PIECED) != 0u {
+        return;
+    }
+    // A dispatch two deep orders the early phase's first set of draws, in the workgroups of the
+    // second layer, and leaves the first layer idle.
+    let draws_before = select(params.occlusion.info.y, 0u, layers == 2u);
+    if layers == 2u && group.z == 0u {
+        return;
+    }
+    let indexed = bucket.indices != 0u;
+    // One thread reads the count of copies, which every thread then shares: the GPU writes it, so
+    // a branch on each thread's own read would not be uniform. A large bucket counts as empty here,
+    // as its copies wait in its table for the passes that place them.
+    if lane == 0u {
+        var copies = 0u;
+        if large_entry(group.x).w == 0u {
+            let first = (draws_before + bucket.first_draw) * INDIRECT_WORDS + 1u;
+            copies = min(atomicLoad(&indirect[first]), bucket.capacity);
+        }
+        order_count = copies;
+    }
+    let count = workgroupUniformLoad(&order_count);
+    if count < 2u || count > ORDER_TILE {
+        return;
+    }
+    var size = 2u;
+    while size < count {
+        size *= 2u;
+    }
+    for (var k = 0u; k < ORDER_PER_THREAD; k++) {
+        let at = lane + k * WORKGROUP_SIZE;
+        if at < size {
+            var key = ORDER_PAST;
+            if at < count {
+                if indexed {
+                    key = visible[bucket.base + at].xy;
+                } else {
+                    key = visible[(bucket.base + at) * ORDER_STRIDE + ORDER_IDS].zw;
+                }
+            }
+            order_keys[at] = key;
+            order_slots[at] = at;
+        }
+    }
+    workgroupBarrier();
+    // A bitonic sort of the tile's keys: each step compares and swaps pairs `step` apart, in runs
+    // of `run` that sort up or down by turns.
+    for (var run = 2u; run <= size; run *= 2u) {
+        for (var step = run / 2u; step > 0u; step /= 2u) {
+            for (var pair = lane; pair < size / 2u; pair += WORKGROUP_SIZE) {
+                let low = (pair / step) * step * 2u + pair % step;
+                let high = low + step;
+                let up = (low & run) == 0u;
+                let a = order_keys[low];
+                let b = order_keys[high];
+                if order_before(b, a) == up {
+                    order_keys[low] = b;
+                    order_keys[high] = a;
+                    let slot = order_slots[low];
+                    order_slots[low] = order_slots[high];
+                    order_slots[high] = slot;
+                }
+            }
+            workgroupBarrier();
+        }
+    }
+    // Every thread reads the copies it moves before any thread writes one, so no copy is written
+    // over before it is read.
+    var held: array<array<vec4u, ORDER_STRIDE>, ORDER_PER_THREAD>;
+    for (var k = 0u; k < ORDER_PER_THREAD; k++) {
+        let at = lane + k * WORKGROUP_SIZE;
+        if at < count {
+            let source_slot = order_slots[at];
+            if indexed {
+                held[k][0] = visible[bucket.base + source_slot];
+            } else {
+                for (var w = 0u; w < ORDER_STRIDE; w++) {
+                    held[k][w] = visible[(bucket.base + source_slot) * ORDER_STRIDE + w];
+                }
+            }
+        }
+    }
+    storageBarrier();
+    workgroupBarrier();
+    for (var k = 0u; k < ORDER_PER_THREAD; k++) {
+        let at = lane + k * WORKGROUP_SIZE;
+        if at < count && order_slots[at] != at {
+            if indexed {
+                visible[bucket.base + at] = held[k][0];
+            } else {
+                for (var w = 0u; w < ORDER_STRIDE; w++) {
+                    visible[(bucket.base + at) * ORDER_STRIDE + w] = held[k][w];
+                }
+            }
+        }
+    }
+}
+
+/// Sources that one block of a large bucket's table stands for: one workgroup places a block.
+const ORDER_BLOCK: u32 = ORDER_TILE;
+/// Words of one block of a table: the copies that the block holds, then a word for each source,
+/// 0 for a source without a copy, or the copy's last word plus one.
+const ORDER_BLOCK_WORDS: u32 = ORDER_BLOCK + 1u;
+/// Each thread's sum, which the workgroup turns into the sums of every thread before it and its own.
+var<workgroup> order_sums: array<u32, WORKGROUP_SIZE>;
+
+/// Turns each thread's value `own` in `order_sums` into the sum of its own and every value before
+/// it, in the order of the threads.
+fn order_scan(lane: u32, own: u32) {
+    order_sums[lane] = own;
+    workgroupBarrier();
+    for (var d = 1u; d < WORKGROUP_SIZE; d *= 2u) {
+        var before = 0u;
+        if lane >= d {
+            before = order_sums[lane - d];
+        }
+        workgroupBarrier();
+        order_sums[lane] += before;
+        workgroupBarrier();
+    }
+}
+
+/// The entry of the large bucket at place `k` in the view's list (see `large_entry`).
+fn list_entry(k: u32) -> vec4u {
+    let at = params.debug.w + 2u + atomicLoad(&indirect[params.debug.w]) + 4u * k;
+    let words = vec4u(
+        atomicLoad(&indirect[at]),
+        atomicLoad(&indirect[at + 1u]),
+        atomicLoad(&indirect[at + 2u]),
+        atomicLoad(&indirect[at + 3u]),
+    );
+    return vec4u(words.xyz, params.debug.w + words.w);
+}
+
+/// The entry of bucket `b` in the view's list of large buckets: the bucket, the source that its
+/// table's first word stands for, the table's blocks, and the word where the table starts; or
+/// zeros for a bucket that is not large, or in a view that keeps no list. The list starts with
+/// the layout's count of buckets and the count of large ones, then a word for each bucket, its
+/// place in the list plus one or 0, then four words for each large bucket, and then their tables.
+fn large_entry(b: u32) -> vec4u {
+    if params.debug.w == 0u {
+        return vec4u(0u);
+    }
+    let place = atomicLoad(&indirect[params.debug.w + 2u + b]);
+    if place == 0u {
+        return vec4u(0u);
+    }
+    return list_entry(place - 1u);
+}
+
+/// Turns the count of copies in each block of a large bucket's table into the count in every block
+/// before it, where the block's copies start in the bucket's slice. One workgroup takes one bucket
+/// of the view's list.
+@compute @workgroup_size(128)
+fn order_prefix(
+    @builtin(workgroup_id) group: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let large = list_entry(group.x);
+    // One thread reads the table's blocks, which every thread then shares: the GPU writes the
+    // list, so a loop bound read by each thread would not be uniform.
+    if lane == 0u {
+        order_count = large.z;
+    }
+    let blocks = workgroupUniformLoad(&order_count);
+    let table = large.w;
+    let per = (blocks + WORKGROUP_SIZE - 1u) / WORKGROUP_SIZE;
+    var own = 0u;
+    for (var k = 0u; k < per; k++) {
+        let block = lane * per + k;
+        if block < blocks {
+            own += atomicLoad(&indirect[table + block * ORDER_BLOCK_WORDS]);
+        }
+    }
+    order_scan(lane, own);
+    var running = order_sums[lane] - own;
+    for (var k = 0u; k < per; k++) {
+        let block = lane * per + k;
+        if block < blocks {
+            let at = table + block * ORDER_BLOCK_WORDS;
+            let copies = atomicLoad(&indirect[at]);
+            atomicStore(&indirect[at], running);
+            running += copies;
+        }
+    }
+}
+
+/// Writes the copies of one block of a large bucket's table in the bucket's slice, in the order of
+/// their sources: each copy goes after the copies of the blocks before its own and of the sources
+/// before its own in the block. The copy is made again from its source, as the culling would make
+/// it, with the last word that the table holds. A large slice would take more copies than one
+/// workgroup orders in place, so its copies take no slice of their own while they wait. Each
+/// workgroup then clears its block, so the table is clear for the next culling.
+@compute @workgroup_size(128)
+fn order_place(
+    @builtin(workgroup_id) group: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let large = list_entry(group.x);
+    // One thread reads the table's blocks, which every thread then shares, as in `order_prefix`.
+    if lane == 0u {
+        order_count = large.z;
+    }
+    if group.y >= workgroupUniformLoad(&order_count) {
+        return;
+    }
+    let b = large.x;
+    let at = large.w + group.y * ORDER_BLOCK_WORDS;
+    let first = at + 1u + lane * ORDER_PER_THREAD;
+    var words: array<u32, ORDER_PER_THREAD>;
+    var held = 0u;
+    for (var k = 0u; k < ORDER_PER_THREAD; k++) {
+        words[k] = atomicLoad(&indirect[first + k]);
+        held += u32(words[k] != 0u);
+    }
+    let start = atomicLoad(&indirect[at]);
+    order_scan(lane, held);
+    var slot = start + order_sums[lane] - held;
+    let source = large.y + group.y * ORDER_BLOCK + lane * ORDER_PER_THREAD;
+    for (var k = 0u; k < ORDER_PER_THREAD; k++) {
+        if words[k] != 0u {
+            write_copy(survivor(source + k), b, slot, words[k] - 1u);
+            atomicStore(&indirect[first + k], 0u);
+            slot++;
+        }
+    }
+    workgroupBarrier();
+    if lane == 0u {
+        atomicStore(&indirect[at], 0u);
+    }
+}

@@ -191,9 +191,16 @@ fn push_offsets_group(
     Ok(())
 }
 
-/// Records the creation of the culling pipeline.
+/// Records the creation of the culling pipeline and of the order passes'.
 pub(super) fn create_pipeline(list: &mut DrawList) -> Result<(), RecordError> {
-    list.push(Op::CreateComputePipeline, &[ids::CULL, template::CULL, 0])?;
+    for (id, template) in [
+        (ids::CULL, template::CULL),
+        (ids::CULL_ORDER, template::CULL_ORDER),
+        (ids::CULL_ORDER_PREFIX, template::CULL_ORDER_PREFIX),
+        (ids::CULL_ORDER_PLACE, template::CULL_ORDER_PLACE),
+    ] {
+        list.push(Op::CreateComputePipeline, &[id, template, 0])?;
+    }
     Ok(())
 }
 
@@ -222,6 +229,26 @@ pub(super) const fn motion_group(parity: usize) -> u32 {
 /// alone. The shader also skips the test for an orthographic lens.
 pub(super) fn view_takes_cones(view: ViewId) -> bool {
     view == ViewId::CAMERA
+}
+
+/// True for a view whose copies the order pass puts in the order of their sources: a view that
+/// shades its surfaces, whose texture reads pick their mip levels from derivatives. A GPU may pack
+/// the fragments of neighboring triangles into one 2x2 group in the order their instances arrive,
+/// so the culling's order, which changes from frame to frame, would move those derivatives. The
+/// views of shadows, of the motion vectors and of the outline and tone masks draw no texture whose
+/// mip level shows, so they keep the order that their culling appends in.
+pub(super) fn view_orders(view: ViewId) -> bool {
+    view.is_camera() || view == ViewId::SUBSURFACE
+}
+
+/// The word of a view's indirect draws where its list of large buckets starts, after its counts,
+/// for a view that orders its copies while the layout has large buckets; 0 otherwise.
+fn order_list_word(view: ViewId, layout: &Layout, two_phases: bool) -> u32 {
+    if view_orders(view) && !layout.large.is_empty() {
+        (counts_offset(layout, two_phases) + COUNTS_BYTES) / 4
+    } else {
+        0
+    }
 }
 
 /// The part of the render size's larger side that an occluder's bounds span at least. Smaller
@@ -435,6 +462,9 @@ impl Culling {
         } else {
             (1, COUNTS_BYTES)
         };
+        // A view that orders its copies keeps its list of large buckets and their tables after
+        // its counts.
+        let history = history + u32::from(view_orders(view)) * layout.order_words * 4;
         let draws = layout.draws.len() as u32 * phases;
         let rebind = shared_recreated || buffers.occlusion != occlusion;
         buffers.occlusion = occlusion;
@@ -540,7 +570,7 @@ impl Culling {
                 u32::from(drawn.codes),
                 u32::from(view_takes_cones(view)),
                 detail.cards.to_bits(),
-                0,
+                order_list_word(view, drawn, buffers.occlusion),
             ],
         };
         let (at, bytes) = arena.push(words_as_bytes(header.as_words()))?;
@@ -588,6 +618,14 @@ impl Culling {
                 list.push(Op::WriteBuffer, &[ids::indirect(view), bytes, at, bytes])?;
             }
         }
+        let list_word = order_list_word(view, drawn, buffers.occlusion);
+        if list_word != 0 {
+            let (at, bytes) = arena.push(words_as_bytes(&drawn.order_list))?;
+            list.push(
+                Op::WriteBuffer,
+                &[ids::indirect(view), list_word * 4, at, bytes],
+            )?;
+        }
         Ok(())
     }
 
@@ -626,8 +664,10 @@ impl Culling {
         })
     }
 
-    /// Records a view's culling dispatch for `phase`, or nothing when no bucket draws or no
-    /// source is in a cell the view can see.
+    /// Records a view's culling dispatch for `phase`, or nothing when no bucket draws or no source
+    /// is in a cell the view can see. In a view that orders its copies ([`view_orders`]), the
+    /// order pass follows, which puts each bucket's slice in the order of its copies' sources,
+    /// then the two passes that place the copies of the large buckets in that order.
     pub(super) fn record(
         &self,
         list: &mut DrawList,
@@ -650,6 +690,22 @@ impl Culling {
         list.push(Op::SetComputePipeline, &[pipeline])?;
         list.push(Op::SetBindGroup, &[0, group, 0])?;
         list.push(Op::Dispatch, &[groups, 1, 1])?;
+        if matches!(phase, Phase::Motion(_)) || !view_orders(view) {
+            return Ok(());
+        }
+        // The order pass's third dimension names the set of draws it orders: 1 for the early
+        // phase's first set, 0 for the set that every other phase counts into.
+        let set = u32::from(phase == Phase::Early);
+        list.push(Op::SetComputePipeline, &[ids::CULL_ORDER])?;
+        list.push(Op::Dispatch, &[layout.buckets.len() as u32, 1, 1 + set])?;
+        let large = layout.large.len() as u32;
+        if large > 0 {
+            let blocks = layout.large_blocks();
+            list.push(Op::SetComputePipeline, &[ids::CULL_ORDER_PREFIX])?;
+            list.push(Op::Dispatch, &[large, 1, 1])?;
+            list.push(Op::SetComputePipeline, &[ids::CULL_ORDER_PLACE])?;
+            list.push(Op::Dispatch, &[large, blocks, 1])?;
+        }
         Ok(())
     }
 

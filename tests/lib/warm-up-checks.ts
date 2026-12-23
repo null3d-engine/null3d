@@ -53,7 +53,8 @@ export interface WarmUpResult {
  *
  * WebGL2 also builds each scene pipeline with a prepass pair, so ten materials give twenty; WebGPU
  * builds them once each, with a depth pipeline for each of the scene's four vertex formats where the
- * screen texture reads depth, and the GPU-driven path's culling step. The light clustering's four
+ * screen texture reads depth, and the GPU-driven path's culling step with the three passes that
+ * order its copies. The light clustering's four
  * compute pipelines and its depth reduction's four build behind the first frame, because this scene
  * holds no point, spot or area light. Every path also builds the final pass's full-precision build;
  * its 8-bit upscale variant comes after the first frame when the frame draws at the whole scale and
@@ -64,8 +65,8 @@ export interface WarmUpResult {
  * A WebGPU device that draws directly culls on the CPU: it builds no culling pipeline, and the
  * engine turns GPU occlusion culling off for it, which the High and Ultra presets otherwise add
  * seven pipelines for. Its first frame therefore builds 11 pipelines at Low and Medium and 21 at
- * High and Ultra. The indirect count at High is 29 on a desktop GPU, whose device kind allows GPU
- * occlusion culling; a phone or tablet keeps that off at High, so it builds 22, and a direct device
+ * High and Ultra. The indirect count at High is 32 on a desktop GPU, whose device kind allows GPU
+ * occlusion culling; a phone or tablet keeps that off at High, so it builds 25, and a direct device
  * builds 21 either way. Safari 26 on an Apple GPU takes the direct path: its first frame builds 21
  * at High and 11 at Medium.
  */
@@ -77,9 +78,11 @@ const DIRECT_FIRST_FRAME_PIPELINES: Readonly<Record<string, number>> = {
 };
 const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 	webgl2: { low: 21, medium: 27, high: 27, ultra: 27 },
-	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
-	'webgpu-compat': { low: 12, medium: 12, high: 12, ultra: 12 },
+	webgpu: { low: 15, medium: 15, high: 32, ultra: 32 },
+	'webgpu-compat': { low: 15, medium: 15, high: 15, ultra: 15 },
 };
+/** The GPU-driven path's culling pipelines: the culling, and the three passes that order its copies. */
+const CULLING_PIPELINES = 4;
 /** Pixels the added quad covers at the least, in the page's 320 x 180 capture. */
 const ADDED_PIXELS = 100;
 /** True at High and Ultra. */
@@ -128,11 +131,11 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	};
 	if (firstFramePreset === null) unknown('the first frame', result.firstFramePreset);
 	else {
-		// A WebGL2 or compatibility-mode device that culls on the CPU builds no culling pipeline.
-		// The direct WebGPU table already leaves that pipeline out.
+		// A compatibility-mode device that culls on the CPU builds no culling pipeline. The direct
+		// WebGPU table already leaves those pipelines out, and WebGL2 builds none.
 		const expected =
 			(counts[firstFramePreset] as number) -
-			(result.directDraws === true && tier !== 'webgpu' ? 1 : 0);
+			(result.directDraws === true && tier === 'webgpu-compat' ? CULLING_PIPELINES : 0);
 		// A slow device can drop the render scale before the first frame ends, which builds the final
 		// pass's 8-bit variant beside its full-precision one: the count may hold one more.
 		if (result.firstFramePipelines !== expected && result.firstFramePipelines !== expected + 1)

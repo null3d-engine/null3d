@@ -132,6 +132,9 @@ import {
 	TEMPLATE_CLOUD_MARCH_LAYERS,
 	TEMPLATE_CLUSTER,
 	TEMPLATE_CULL,
+	TEMPLATE_CULL_ORDER,
+	TEMPLATE_CULL_ORDER_PLACE,
+	TEMPLATE_CULL_ORDER_PREFIX,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -434,6 +437,26 @@ const HEIGHT_BINDING = 2 * SIZE_MAP_SLOTS;
 
 /** The culling shader's compute entry point. */
 const CULL_ENTRY_POINT = 'main';
+
+/**
+ * The entry points of the culling shader's order passes, by template: the order of each bucket's
+ * slice, and the two passes that place a large bucket's copies.
+ */
+const CULL_ORDER_ENTRY_POINTS: Readonly<Record<number, string>> = {
+	[TEMPLATE_CULL_ORDER]: 'order_copies',
+	[TEMPLATE_CULL_ORDER_PREFIX]: 'order_prefix',
+	[TEMPLATE_CULL_ORDER_PLACE]: 'order_place',
+};
+
+/** True for a template that the culling shader's build of the start runs: culling or its order. */
+function isCullTemplate(template: number): boolean {
+	return template === TEMPLATE_CULL || CULL_ORDER_ENTRY_POINTS[template] !== undefined;
+}
+
+/** The culling shader's entry point that a culling template runs. */
+function cullEntryPoint(template: number): string {
+	return CULL_ORDER_ENTRY_POINTS[template] ?? CULL_ENTRY_POINT;
+}
 
 /** The entry points of occlusion culling's two phases, in the culling shader's occlusion build. */
 const OCCLUSION_ENTRY_POINTS: Readonly<Record<number, string>> = {
@@ -2606,13 +2629,14 @@ export class Pipelines {
 				shader,
 			);
 		}
-		if (template === TEMPLATE_CULL) {
+		if (isCullTemplate(template)) {
 			if (!this.cull) throw missingShaderError('culling', 0);
+			const entryPoint = cullEntryPoint(template);
 			return this.computed(
 				{
-					label: 'cull',
+					label: entryPoint === CULL_ENTRY_POINT ? 'cull' : `cull ${entryPoint}`,
 					layout: this.cullLayout,
-					compute: { module: this.module('cull', this.cull), entryPoint: CULL_ENTRY_POINT },
+					compute: { module: this.module('cull', this.cull), entryPoint },
 				},
 				this.cull,
 			);
