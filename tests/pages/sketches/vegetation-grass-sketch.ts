@@ -61,6 +61,9 @@ const CULL = new URL(import.meta.url).searchParams.get('cull') !== 'off';
 /** True when a cost row measures the scene with no grass at all, which gives its base frame. */
 const GRASS_OFF = new URL(import.meta.url).searchParams.get('grass') === 'off';
 
+/** True lays the shade of small, low clouds over the grass and its ground. */
+const CLOUDS = new URL(import.meta.url).searchParams.has('clouds');
+
 export default defineSketch(async (ctx) => {
 	const { scene, geometry, materials } = ctx;
 	scene.setBackground('#a9c7e6');
@@ -71,6 +74,16 @@ export default defineSketch(async (ctx) => {
 		color: '#ffe9c8',
 		castShadows: SHADOWS,
 	});
+	if (CLOUDS)
+		scene.setCloudShadows({
+			distance: 60,
+			clouds: {
+				wind: 0,
+				layers: [
+					{ kind: 'cumulus', base: 40, thickness: 60, coverage: 0.5, size: 200, density: 4 },
+				],
+			},
+		});
 	const camera = scene.createPerspectiveCamera({
 		fov: 45,
 		near: 0.1,

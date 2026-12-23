@@ -1284,6 +1284,15 @@ pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# The map of the shadows that the sky's clouds cast: the layered clouds' field, seen from the sun (see
+# the SHADOW_MAP parts of sky_volume_layers.wgsl).
+[shaders.cloud_shadow]
+file = "sky_volume_layers.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs_accumulate", fragment = "fs_shadow" }
+variants.webgpu = { defs = ["SHADOW_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP"], targets = ["glsl"] }
+
 # The soft edges of the sun's shadow, which the engine joins as text into the shaders of the scene's
 # materials when a light first asks for them. No pipeline draws with these builds.
 [shaders.sun_join]
@@ -1319,6 +1328,10 @@ shaders = ["sky_volume", "sky_volume_physical"]
 # A page downloads the layered clouds with the first frame that draws them.
 [first_use.cloud_layers]
 shaders = ["sky_volume_layers"]
+
+# A page downloads the map of the clouds' shadows when the sketch first turns the shadows on.
+[first_use.cloud_shadow]
+shaders = ["cloud_shadow"]
 
 # The physical sky's lookup tables and its panorama for the sky's environment (see
 # sky_tables.wgsl): one shader, whose draw's first vertex names the table it draws.

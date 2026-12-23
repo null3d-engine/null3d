@@ -167,6 +167,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads:
 			'with the first physical sky background with layered clouds (`atmosphere.clouds`) while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that marches the layers after `quality.set({ cloudSteps })`. A page whose preset draws the layers as flat planes downloads none of it',
 	},
+	cloud_shadow: {
+		group: 'Sky and background',
+		downloads:
+			"with the first `scene.setCloudShadows` call that turns the clouds' shadows on, together with the code of the soft shadow edges",
+	},
 	physical_sky: {
 		group: 'Sky and background',
 		downloads: 'with the first physical sky background (`atmosphere`)',

@@ -331,6 +331,14 @@ export interface CloudLayers {
 	windOffset?: number;
 }
 
+export interface CloudShadowOptions {
+	clouds?: CloudLayers;
+	distance?: number;
+	height?: number;
+	intensity?: number;
+	time?: number;
+}
+
 export type ColorInput = number | readonly [number, number, number] | string;
 
 export interface CompiledWgsl {
@@ -2686,6 +2694,7 @@ declare class Scene implements ViewHolder {
 	raycastBatch(rays: ArrayLike<number>, options: RaycastOptions | undefined, out: RaycastBatchHits): number;
 	setActiveCamera(camera: Camera): void;
 	setBackground(background: BackgroundSource | ColorInput, options?: BackgroundOptions): void;
+	setCloudShadows(options: CloudShadowOptions | null): void;
 	setDecalLayers(mask: number): void;
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void;
 	setFog(fog: FogOptions | null): void;
@@ -4526,6 +4535,7 @@ declare const SHADER_FEATURES: readonly [
 	"bump",
 	"cards",
 	"cloud_layers",
+	"cloud_shadow",
 	"clouds",
 	"cluster_levels",
 	"coat_sheen",

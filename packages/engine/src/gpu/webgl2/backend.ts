@@ -70,8 +70,11 @@ import {
 	type Program,
 	type ProgramHost,
 	ProgramQueue,
+	type ProgramRole,
 	prepareProgram,
 	programHost,
+	programKey,
+	programRole,
 	refusedProgram,
 	relink,
 	slotOf,
@@ -887,7 +890,7 @@ export class WebGL2Backend {
 				const permutation = words[i + 3] as number;
 				try {
 					if (!this.joins.joined(template) && this.templateReady(template, permutation))
-						this.programOf(template, permutation, true);
+						this.programOf(template, permutation, true, programRole(words, i + 1));
 				} catch {
 					// The pipeline's own command meets the error.
 				}
@@ -976,7 +979,7 @@ export class WebGL2Backend {
 			for (const key of this.programs.keys()) {
 				const [owner, permutation, role] = key.split(' ');
 				if (Number(owner) !== template) continue;
-				this.linkBehind(key, defined, Number(permutation), role === 'mask', NEW_WGSL_REFUSED);
+				this.linkBehind(key, defined, Number(permutation), role as ProgramRole, NEW_WGSL_REFUSED);
 			}
 		}
 	}
@@ -992,10 +995,13 @@ export class WebGL2Backend {
 			const [owner, permutation, role] = key.split(' ');
 			const template = this.templates[Number(owner)];
 			if (!template || !readsSun(Number(permutation)) || !held.source) continue;
-			const soft = this.sunJoin.glsl(held.source);
+			// The program of a surface that takes the clouds' shadows alone read none until now, so
+			// it needs another build.
+			const clouds = role === 'clouds';
+			const soft = clouds ? undefined : this.sunJoin.glsl(held.source);
 			if (soft === held.source) continue;
-			if (held.waiting && !this.swapping.has(key)) held.source = soft;
-			else this.linkBehind(key, template, Number(permutation), role === 'mask', SOFT_REFUSED);
+			if (soft && held.waiting && !this.swapping.has(key)) held.source = soft;
+			else this.linkBehind(key, template, Number(permutation), role as ProgramRole, SOFT_REFUSED);
 		}
 	}
 
@@ -1004,13 +1010,13 @@ export class WebGL2Backend {
 		key: string,
 		template: GlslTemplate,
 		permutation: number,
-		mask: boolean,
+		role: ProgramRole,
 		refusal: string,
 	): void {
 		const earlier = this.swapping.get(key);
 		if (earlier) this.deleteProgram(earlier.program);
 		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, template, permutation, mask, waits, this.sunJoin);
+		const program = createProgram(this.gl, template, permutation, role, waits, this.sunJoin);
 		program.background = true;
 		this.queue?.add(program);
 		this.swapping.set(key, { program, relinked: false, refusal });
@@ -1108,7 +1114,7 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			this.compileEarly(template, permutation, true);
+			this.compileEarly(template, permutation, true, programRole(operands, 0));
 			return null;
 		});
 	}
@@ -1117,12 +1123,17 @@ export class WebGL2Backend {
 	 * Starts to compile a program ahead of the pipelines that may take it. No frame waits for it
 	 * until one does. `listed` marks one of the last start's list, whose use ends with the first frame.
 	 */
-	private compileEarly(template: number, permutation: number, listed = false): void {
-		const key = `${template} ${permutation}`;
+	private compileEarly(
+		template: number,
+		permutation: number,
+		listed = false,
+		role?: ProgramRole,
+	): void {
+		const key = programKey(template, permutation, role);
 		if (this.programs.has(key)) return;
 		const glsl = this.need(this.templates, template, 'render pipeline template');
 		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, glsl, permutation, false, waits, this.sunJoin);
+		const program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
 		program.early = listed ? 'listed' : 'preloaded';
 		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 		this.queue?.add(program);
@@ -1185,9 +1196,7 @@ export class WebGL2Backend {
 	private createPipeline(words: Uint32Array, a: number, background: boolean): void {
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
-		// draws: its program writes the material's diffuse share rather than shading the surface.
-		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
+		const role = programRole(words, a);
 		if (DEV) this.buildVersions?.note(words, a);
 		try {
 			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
@@ -1199,7 +1208,7 @@ export class WebGL2Backend {
 				this.counts.pipelines++;
 				return;
 			}
-			this.installPipeline(words, a, this.programOf(template, permutation, background, mask));
+			this.installPipeline(words, a, this.programOf(template, permutation, background, role));
 		} catch (error) {
 			if (!(error instanceof ShaderLoadError)) throw error;
 			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
@@ -1676,22 +1685,22 @@ export class WebGL2Backend {
 
 	/**
 	 * The program of a template and permutation, which starts compiling the first time, in the
-	 * background when `background` is set and the context can. With `mask`, the program draws the
-	 * depth prepass's surface term into the bounce light's `r8unorm` target.
+	 * background when `background` is set and the context can. `role` says what else than its
+	 * template's shading it draws.
 	 */
 	private programOf(
 		template: number,
 		permutation: number,
 		background: boolean,
-		mask = false,
+		role?: ProgramRole,
 	): Program {
-		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
+		const key = programKey(template, permutation, role);
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
 			const waits = this.queue !== undefined && (background || this.joins.joined(template));
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask, waits, this.sunJoin);
+				program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.

@@ -1381,6 +1381,10 @@ export class SketchRunner {
 		this.scene = scene;
 		geometry.users = scene;
 		scene.needSoftSun = () => this.preloads.needSoftSun();
+		scene.needCloudShadows = () => {
+			this.preloads.need('cloud_shadow');
+			this.preloads.needCloudShadows();
+		};
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,

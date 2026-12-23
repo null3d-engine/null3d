@@ -14,6 +14,7 @@
 
 import { EngineError } from '../../errors/engine-error';
 import {
+	FORMAT_R8_UNORM,
 	PERMUTATION_PREPASS,
 	TEMPLATE_ACCUMULATE,
 	TEMPLATE_AO,
@@ -35,6 +36,7 @@ import {
 	TEMPLATE_CLOUD_MARCH,
 	TEMPLATE_CLOUD_MARCH_ATMOSPHERE,
 	TEMPLATE_CLOUD_MARCH_LAYERS,
+	TEMPLATE_CLOUD_SHADOW_LAYERS,
 	TEMPLATE_DEBUG_LINES,
 	TEMPLATE_DEBUG_LIT_CHANNEL,
 	TEMPLATE_DEBUG_LIT_CHANNEL_MAPS,
@@ -126,7 +128,7 @@ import type { CustomShader } from '../../shared/images';
 import type { BuildTimes } from '../build-times';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
-import type { SunJoin } from '../sun-join';
+import { cloudsOnly, type SunJoin } from '../sun-join';
 import { listedWord, MissingVariantError, missingVariant, variantFor } from '../variants';
 import type { DepthSetup } from './depth';
 
@@ -435,6 +437,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader: shaders.sky_volume_layers,
 		pipeline: 'composite',
 	};
+	templates[TEMPLATE_CLOUD_SHADOW_LAYERS] = { shader: shaders.cloud_shadow, pipeline: 'main' };
 	templates[TEMPLATE_SKY_TABLE] = { shader: shaders.sky_tables, pipeline: 'main' };
 	// WebGL2's depth step always reads one sample: the backend keeps a copy of one sample of a
 	// multisampled depth target that a shader reads.
@@ -562,28 +565,49 @@ function link(
 }
 
 /**
+ * What a program draws in place of its template's shading. A `mask` draws the depth prepass's surface
+ * term, the bounce light's diffuse share: the template's own mask build where it has one, else the
+ * prepass fragment that writes one. The `clouds` program shades a surface that takes the shadows of
+ * the sky's clouds and no other.
+ */
+export type ProgramRole = 'mask' | 'clouds' | undefined;
+
+/** The role of the program of a create command whose operands start with its id at `a`. */
+export function programRole(words: Uint32Array, a: number): ProgramRole {
+	// The bounce light's surface term is the one `r8unorm` color target that a mesh template draws.
+	if (words[a + 3] === FORMAT_R8_UNORM) return 'mask';
+	return cloudsOnly(words[a + 2] as number, words[a + 6] as number) ? 'clouds' : undefined;
+}
+
+/** The key of a program among the programs of a backend's pipelines. */
+export function programKey(template: number, permutation: number, role: ProgramRole): string {
+	return `${template} ${permutation}${role ? ` ${role}` : ''}`;
+}
+
+/**
  * Starts compiling and linking a template's program, in the shader variant that the permutation
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
- * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
- * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
- * has one, else the prepass fragment that writes one. With `waits`, the program compiles once
- * `startProgram` runs. `sunJoin` gives a shader that reads the sun's shadow its soft edges.
+ * shader of its build with the prepass's fragment shader. `role` names what else it draws. With
+ * `waits`, the program compiles once `startProgram` runs. `sunJoin` gives a shader that reads the
+ * sun's shadow its soft edges.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
-	mask = false,
+	role?: ProgramRole,
 	waits = false,
 	sunJoin?: SunJoin,
 ): Program {
-	const build = buildPermutation(template, permutation);
+	const clouds = role === 'clouds';
+	const shaded = sunJoin?.buildOf(permutation, clouds) ?? permutation;
+	const build = buildPermutation(template, shaded);
 	const variant = variantFor(template.shader, build, 'glsl');
-	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
+	const maskPipeline = role === 'mask' && variant?.glsl?.mask !== undefined;
 	const picked = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
-	const shading = picked && (sunJoin?.glsl(picked) ?? picked);
+	const shading = picked && (sunJoin?.glsl(picked, clouds) ?? picked);
 	const source =
-		shading && build !== permutation && !maskPipeline
+		shading && build !== shaded && !maskPipeline
 			? { ...shading, fragment: PREPASS_FRAGMENT }
 			: shading;
 	if (!source)

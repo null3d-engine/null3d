@@ -10,6 +10,7 @@ import {
 	PERMUTATION_MOTION,
 	PERMUTATION_PREPASS,
 	PERMUTATION_RECEIVE_SHADOWS,
+	STATE_CLOUD_SHADOWS_ONLY,
 } from '../generated/gpu';
 import type { GlslProgram, ShaderVariants, WgslShader } from '../generated/shaders';
 import { SUN_JOIN_PRELOAD } from '../shared/images';
@@ -33,6 +34,11 @@ export function readsSun(permutation: number): boolean {
 	return (permutation & PERMUTATION_RECEIVE_SHADOWS) !== 0 && (permutation & shades) === 0;
 }
 
+/** True for a pipeline whose surface takes the shadows of the sky's clouds and no other. */
+export function cloudsOnly(permutation: number, stateFlags: number): boolean {
+	return (stateFlags & STATE_CLOUD_SHADOWS_ONLY) !== 0 && readsSun(permutation);
+}
+
 /** What the console says before why a pipeline could not take the soft edges. */
 export const SOFT_REFUSED =
 	'null3D could not build a material with soft sun shadows on this GPU, so its objects keep the hard edges';
@@ -47,6 +53,8 @@ export class SunJoin {
 	private news = false;
 	/** The shader with soft edges for each shader that a pipeline picked. */
 	private readonly shaders = new WeakMap<object, WgslShader | GlslProgram>();
+	/** The shader that reads the clouds' shadows alone, for each shader with soft edges. */
+	private readonly clouded = new WeakMap<object, WgslShader | GlslProgram>();
 
 	constructor(
 		private readonly target: 'wgsl' | 'glsl',
@@ -87,19 +95,60 @@ export class SunJoin {
 		return news;
 	}
 
-	/** `shader` with soft edges, or itself when it reads no sun shadow or no light asked for them. */
-	wgsl(shader: WgslShader): WgslShader {
-		if (!shader.source.includes(READS_SUN)) return shader;
-		return this.joined(shader, (joiner) => ({ ...shader, source: joiner.join(shader.source) }));
+	/**
+	 * The build to pick for a pipeline of `permutation`. Until the code has arrived, a surface that
+	 * takes the clouds' shadows alone draws the build that receives none.
+	 */
+	buildOf(permutation: number, clouds: boolean): number {
+		return clouds && !this.ready ? (permutation & ~PERMUTATION_RECEIVE_SHADOWS) >>> 0 : permutation;
 	}
 
-	/** `program` with soft edges, or itself when it reads no sun shadow or no light asked for them. */
-	glsl(program: GlslProgram): GlslProgram {
+	/**
+	 * `shader` with soft edges, or itself when it reads no sun shadow or no light asked for them. With
+	 * `clouds`, it reads the shadows of the sky's clouds alone.
+	 */
+	wgsl(shader: WgslShader, clouds = false): WgslShader {
+		if (!shader.source.includes(READS_SUN)) return shader;
+		const soft = this.joined(shader, (joiner) => ({
+			...shader,
+			source: joiner.join(shader.source),
+		}));
+		return clouds
+			? this.cloudy(shader, soft, (joiner) => ({ ...soft, source: joiner.cloudsOnly(soft.source) }))
+			: soft;
+	}
+
+	/** `program` with soft edges, as `wgsl` gives them to a shader. */
+	glsl(program: GlslProgram, clouds = false): GlslProgram {
 		if (!program.fragment.source.includes(READS_SUN)) return program;
-		return this.joined(program, (joiner) => ({
+		const soft = this.joined(program, (joiner) => ({
 			...program,
 			fragment: joiner.joinStage(program.fragment),
 		}));
+		return clouds
+			? this.cloudy(program, soft, (joiner) => ({
+					...soft,
+					fragment: { ...soft.fragment, source: joiner.cloudsOnly(soft.fragment.source) },
+				}))
+			: soft;
+	}
+
+	/**
+	 * The shader that `make` turns `soft` into, once for each shader. A `shader` that took no soft
+	 * edges lacks the clouds' functions too, so it stays as it is.
+	 */
+	private cloudy<Shader extends WgslShader | GlslProgram>(
+		shader: Shader,
+		soft: Shader,
+		make: (joiner: SunJoiner) => Shader,
+	): Shader {
+		if (!this.joiner || soft === shader) return soft;
+		let made = this.clouded.get(soft) as Shader | undefined;
+		if (!made) {
+			made = make(this.joiner);
+			this.clouded.set(soft, made);
+		}
+		return made;
 	}
 
 	private joined<Shader extends WgslShader | GlslProgram>(
