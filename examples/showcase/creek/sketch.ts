@@ -117,6 +117,24 @@ const CAUSTICS: Record<Mood, [number, number, number]> = {
 	Night: [0, 0, 0],
 	Studio: [0.08, 0.08, 0.08],
 };
+/**
+ * The view under the water. The water swallows red first, so the far bed fades into blue green, and
+ * the surface's underside mirrors the bed. The bed's own surface draws the ripples' light on it.
+ */
+const UNDER_WATER = {
+	density: 0.24,
+	absorption: [2.1, 0.85, 0.75],
+	color: [0.1, 0.34, 0.36],
+	mirror: 1,
+	bedCaustics: 0,
+} as const;
+/** The blue light that stays in the water when the air is dark, a linear color. */
+const DEEP_LIGHT = [0.02, 0.05, 0.1] as const;
+/** How strongly the ripples light the bed under a sun of that color: a low, red sun hardly does. */
+const rippleLight = (sun: readonly number[]): number => {
+	const total = (color: readonly number[]) => color.reduce((sum, part) => sum + part, 0);
+	return (total(sun) / total(CAUSTICS.Midday)) ** 2;
+};
 /** The least change of a look's share that Auto writes to the scene. */
 const LOOK_STEP = 0.005;
 /** The point that the camera looks at, over the garden's middle. */
@@ -335,6 +353,8 @@ function createCreekWater(
 		// The stones' own trails carry the foam downstream both ways from the pool, so the map draws
 		// round marks with no stretch of its own: a trail as long as the reach adds none. On High its
 		// texels are 2 cm, so no step shows in the foam's outline close up.
+		// A slow stream carries thin foam, which its bed shows through.
+		foamOpacity: 0.5,
 		foam: foamMap(
 			ctx,
 			obstacles.map((stone) => ({
@@ -533,7 +553,7 @@ export default defineSketch(async (ctx) => {
 				REFLECT_SCALE as 0.25 | 0.5 | 1 | undefined,
 				wind.field,
 			);
-	const underwater = water && createUnderwater(ctx, camera, water);
+	const underwater = water && createUnderwater(ctx, camera, water, UNDER_WATER);
 	// A fall at each lip, where the creek's sheet ends: it leaves with the creek's own width, drops
 	// close to the rock under the lip and into the cloud. It lies past the water's edge, so the
 	// reflection leaves it out.
@@ -557,6 +577,8 @@ export default defineSketch(async (ctx) => {
 						// The cloud draws the bright mist at each fall's foot, so the fall makes none of its
 						// own, which its spray light would draw greyer over the cloud's.
 						mist: 0,
+						// White water in open shade is a pale grey blue, so its ropes and its froth show.
+						material: { color: '#c2ced4' },
 						layers: UNREFLECTED_LAYER,
 						wind: wind.field,
 					});
@@ -595,6 +617,8 @@ export default defineSketch(async (ctx) => {
 	const STUDIO: MoodMix = { from: 'Studio', to: 'Studio', share: 0 };
 	/** The light of the caustics on the stream's bed, blended between the look's moods. */
 	const caustics: [number, number, number] = [0, 0, 0];
+	/** The light that the water scatters in the view under it: the air's, and a little of its own. */
+	const underAir: [number, number, number] = [0, 0, 0];
 	quality.onChange(() => {
 		fit();
 	});
@@ -606,7 +630,7 @@ export default defineSketch(async (ctx) => {
 	/** Lights the fireflies that the hour calls for. */
 	const showFireflies = () =>
 		flora.nightLights(fireflies ? moodShare(look, 'Night') + moodShare(look, 'Dusk') : 0);
-	/** Gives the scene a look: its fireflies, its air and its water's caustics. */
+	/** Gives the scene a look: its fireflies, its air and the ripples' light on the stream's bed. */
 	const showLook = (mix: MoodMix): void => {
 		look.from = mix.from;
 		look.to = mix.to;
@@ -620,7 +644,9 @@ export default defineSketch(async (ctx) => {
 		const a = CAUSTICS[look.from];
 		const b = CAUSTICS[look.to];
 		for (let c = 0; c < 3; c++) caustics[c] = math.lerp(a[c] as number, b[c] as number, look.share);
-		water?.setCaustics(caustics);
+		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
+		// water's surface lays none of its own over it.
+		land.setRipples(rippleLight(caustics));
 	};
 	const choose = (mood: Mood) => {
 		stage.set(mood);
@@ -769,7 +795,9 @@ export default defineSketch(async (ctx) => {
 				camera.lookAt(tx, ty, tz);
 			}
 			// After the camera moves, so the view under the water turns the frame the camera dips.
-			underwater?.update(stage.airColor, caustics);
+			for (let c = 0; c < 3; c++)
+				underAir[c] = (stage.airColor[c] as number) + (DEEP_LIGHT[c] as number);
+			underwater?.update(underAir, caustics);
 			const lens = controls.lens();
 			if (lens) post.set(lens);
 			water?.update();

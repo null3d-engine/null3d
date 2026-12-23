@@ -26,8 +26,8 @@ import {
 	statueYaw,
 	TERRACE,
 } from './land';
-import { MOSS_MUTE, mossy, TEXTURED_MOSS } from './stones';
-import { mossyRock, type Scans } from './surfaces';
+import { mossy, TEXTURED_MOSS } from './stones';
+import { boulderRock, mossyRock, type Scans } from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -57,6 +57,8 @@ export async function loadGarden(
 	{ assets }: SketchContext,
 	options: LoadGltfOptions = {},
 ): Promise<GardenModels> {
+	// The steps, the slab and the roof show at a slant, where a plain filter blurs them.
+	const sharp: LoadGltfOptions = { anisotropy: 8, ...options };
 	const [statue, lantern, gate, dragon, first, second, third] = await Promise.all(
 		[
 			GARDEN_FILES.statue,
@@ -66,7 +68,7 @@ export async function loadGarden(
 			GARDEN_FILES.boulder1,
 			GARDEN_FILES.boulder2,
 			GARDEN_FILES.boulder3,
-		].map((file) => assets.loadGltf(file, options)),
+		].map((file) => assets.loadGltf(file, sharp)),
 	);
 	const statueParts = partsOf(statue);
 	return {
@@ -718,12 +720,13 @@ export function createGarden(
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
 	standPart(ctx, models.lantern, places.lanterns, models.lantern.material);
+	const boulders = boulderRock(materials, scans);
 	for (const model of [0, 1] as const)
 		standPart(
 			ctx,
 			models.boulders[model],
 			[...places.rocks, ...places.ring].filter((rock) => rock.model === model),
-			tintedPart(materials, models.boulders[model], MOSS_MUTE, 0.95),
+			boulders,
 		);
 	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
 	// for variety, with the cliff rock's grain.

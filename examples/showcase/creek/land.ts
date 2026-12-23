@@ -756,9 +756,9 @@ function rakeMap(textures: SketchContext['textures']) {
  * Soil and fallen leaves show where the moss thins, and the creek's bed and its shore are gravel.
  */
 const groundWgsl = /* wgsl */ `
-#import null3d::noise::{fbm3, value3}
+#import null3d::noise::{fbm3, value2, value3}
 
-struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32 }
+struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -779,6 +779,40 @@ const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
 const GRAVEL_MEAN: vec3f = vec3f(0.27, 0.25, 0.185);
 /// The dry leaves and soil between the moss.
 const SOIL_TONE: vec3f = vec3f(0.115, 0.07, 0.036);
+
+/// How many of the light net's cells cross a meter of the bed.
+const NET_CELLS: f32 = 5.0;
+/// The net's mean, which a bed too far off to show the lines keeps.
+const NET_MEAN: f32 = 0.3;
+
+/// The light that the water's ripples focus on the bed, from 0 to 1: thin lines between cells whose
+/// middles wander, bent by a slow noise, and broken where a second noise lets them fade.
+fn light_net(at: vec2f, t: f32) -> f32 {
+    let slow = vec2f(value2(at * 2.3 + vec2f(t * 0.35, 0.0)), value2(at * 2.3 + vec2f(5.2, t * 0.3))) - 0.5;
+    let quick = vec2f(value2(at * 8.1 + vec2f(1.7, t * 0.6)), value2(at * 8.1 - vec2f(t * 0.5, 6.4))) - 0.5;
+    let q = at * NET_CELLS + slow * 1.8 + quick * 0.75;
+    let cell = floor(q);
+    var nearest = 9.0;
+    var second = 9.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let c = cell + vec2f(f32(i), f32(j));
+            let turn = 6.2831853 * vec2f(value2(c + vec2f(0.5, 0.5)), value2(c + vec2f(31.5, 17.5)));
+            let away = c + 0.5 + 0.42 * sin(turn * 2.0 + vec2f(t * 1.1, t * 0.9)) - q;
+            let d = length(away);
+            if (d < nearest) {
+                second = nearest;
+                nearest = d;
+            } else {
+                second = min(second, d);
+            }
+        }
+    }
+    // The lines swell and thin along their length, so none closes round a whole cell.
+    let width = 0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22));
+    let line = 1.0 - smoothstep(0.0, width, second - nearest);
+    return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
+}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
@@ -878,7 +912,17 @@ fn surface(input: SurfaceInput) -> Surface {
     // The shore stays wet: darker, and smooth enough to catch the sky.
     let wet = (1.0 - smoothstep(material.water + 0.02, material.water + 0.2, p.y + 0.15 * fine)) * (1.0 - raked);
     s.baseColor *= 1.0 - 0.4 * wet;
-    s.roughness = mix(d.z, 0.32, 0.75 * wet);
+    // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
+    let sunk = material.water - p.y;
+    if (material.ripples > 0.0 && sunk > 0.0) {
+        let across = max(length(dx), length(dy)) * NET_CELLS;
+        let net = mix(light_net(p.xz, frame.time), NET_MEAN * 0.5, smoothstep(0.12, 0.45, across));
+        let reach = smoothstep(0.02, 0.16, sunk) * exp(-1.7 * sunk);
+        s.baseColor *= 1.0 + material.ripples * reach * (2.6 * net - 0.35);
+    }
+    // Seen through water the bed is darker, and it has next to no shine of its own.
+    s.baseColor *= mix(1.0, 0.68, smoothstep(0.0, 0.25, sunk));
+    s.roughness = mix(mix(d.z, 0.32, 0.75 * wet), 1.0, smoothstep(-0.01, 0.04, sunk));
     s.occlusion = d.w;
     return s;
 }
@@ -888,6 +932,8 @@ fn surface(input: SurfaceInput) -> Surface {
 export interface Land {
 	/** The rim's vertices, x, y and z, in order up the bearings: where the walls hang from. */
 	readonly rim: Float32Array;
+	/** Sets how strongly the sun, through the water's ripples, lights the bed, from 0. */
+	setRipples(share: number): void;
 }
 
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
@@ -916,26 +962,36 @@ export function createLand(
 	scans: Scans,
 ): Land {
 	const { arrays, rim } = landArrays(quads);
+	const material = materials.shader({
+		wgsl: groundWgsl,
+		vertexColors: true,
+		roughness: 1,
+		uniforms: {
+			gravel: [0.44, 0.33, 0.27],
+			spacing: RAKE.spacing,
+			box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
+			water: WATER,
+			ripples: 0,
+		},
+		textures: {
+			scanColor: scans.color,
+			scanDetail: scans.detail,
+			rake: rakeMap(textures),
+		},
+	});
 	scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
-		material: materials.shader({
-			wgsl: groundWgsl,
-			vertexColors: true,
-			roughness: 1,
-			uniforms: {
-				gravel: [0.44, 0.33, 0.27],
-				spacing: RAKE.spacing,
-				box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
-				water: WATER,
-			},
-			textures: {
-				scanColor: scans.color,
-				scanDetail: scans.detail,
-				rake: rakeMap(textures),
-			},
-		}),
+		material,
 		receiveShadows: true,
 		castShadows: true,
 	});
-	return { rim };
+	let shown = 0;
+	return {
+		rim,
+		setRipples(share) {
+			if (share === shown) return;
+			shown = share;
+			material.set({ ripples: share });
+		},
+	};
 }

@@ -10,7 +10,7 @@ import {
 	quat,
 	type SketchContext,
 } from '@null3d/engine';
-import { type Part, placedTurned, tintedPart } from '../../lib/blender-models';
+import { type Part, placedTurned } from '../../lib/blender-models';
 import { Noise, random, rock, within } from '../../lib/procedural';
 import {
 	bearingOf,
@@ -25,13 +25,15 @@ import {
 	UNREFLECTED_LAYER,
 	WATER,
 } from './land';
-import { mossyRock, type Scans } from './surfaces';
+import { boulderRock, mossyRock, type Scans } from './surfaces';
 
 /** A stone where it breaks the water: its middle and its radius at the water's height. */
 export interface Obstacle {
 	x: number;
 	z: number;
 	r: number;
+	/** How thick its foam is, from 0 to 1. */
+	strength: number;
 }
 
 /** Pebbles at each preset, over all their batches. */
@@ -42,8 +44,11 @@ const WET = 1.25;
 const IN_STREAM = 1.0;
 /** How far under the surface a stone's top may lie and still break the water white, in meters. */
 const SHALLOW = 0.32;
-/** The foam's trail behind a stone in the current: its links, the meters between them, and its width. */
-const TRAIL = { links: 18, step: 0.4, width: 2.6 } as const;
+/**
+ * The foam's trail behind a stone in the current: its links, the meters between them, its width, and
+ * how thick the foam is near the stone and at the trail's end, where it breaks up into clear water.
+ */
+const TRAIL = { links: 18, step: 0.4, width: 2.6, near: 0.82, far: 0.3 } as const;
 /**
  * The share of a mark's radius that each arm's foam takes. The drawn round took the east from 30.4
  * to 11.5 per cent against the concept's 14, so its marks take 0.5; the west overshot from 19.8 to
@@ -122,9 +127,6 @@ export function mossy(
 	}
 	return { ...arrays, colors };
 }
-
-/** The warm tint that mutes the finished rock models' golden moss to the concept's olive, seen from afar. */
-export const MOSS_MUTE = '#bab6a2';
 
 /** A turn about y by an angle, as the four numbers of a quaternion. */
 const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
@@ -356,6 +358,7 @@ export function createStones(
 								x: px,
 								z: pz,
 								r: r * TRAIL.width * wake * spread * foamArmFactor(x),
+								strength: TRAIL.near + (TRAIL.far - TRAIL.near) * (k / links),
 							});
 						}
 					}
@@ -367,8 +370,8 @@ export function createStones(
 
 	// The bank row from the finished rock models: mostly the bank stone, with now and then a small copy
 	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
-	// stands for, tipped a little and sunk unevenly into the bank. A warm, muted copy of each model's
-	// material keeps its moss olive rather than golden from afar. The row takes its draws after the
+	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned
+	// rock and moss of the stream's stones, so both read as one stone. The row takes its draws after the
 	// rock's from the one seeded sequence, so it stands in the same places whenever the models land.
 	const standBank = (models: BankModels): void => {
 		const bank = places
@@ -377,12 +380,13 @@ export function createStones(
 				const pick = next();
 				return { ...place, model: pick < BANK.mix[0] ? 0 : pick < BANK.mix[1] ? 1 : 2 };
 			});
+		const coarse = boulderRock(materials, scans);
 		for (const model of [0, 1, 2] as const) {
 			const part = models[model];
 			const mine = bank.filter((place) => place.model === model);
 			if (mine.length === 0) continue;
 			const batch = scene.createInstances(part.mesh, mine.length, {
-				material: tintedPart(materials, part, MOSS_MUTE, 0.95),
+				material: coarse,
 				castShadows: true,
 				receiveShadows: true,
 			});
@@ -419,10 +423,10 @@ export function createStones(
 	const capacity = Math.ceil(PEBBLES.ultra / 6);
 	const pebbles = pebblePlaces(capacity * 6);
 	const pebbleBatches = pebbleShapes.flatMap((mesh, shape) =>
-		tints.map((color, tint) => {
+		tints.map((tone, tint) => {
 			const batch = scene.createInstances(mesh, capacity, {
-				// Pebbles at the water's edge and under it: warm and matte, as the bank's stones are.
-				material: materials.standard({ color, roughness: 0.85 }),
+				// The bare scanned rock, in warm tones, a little darkened by the water at the shore.
+				material: mossyRock(materials, scans, { rockTile: 0.5, tone, growth: 0, wet: 0.2 }),
 				receiveShadows: true,
 				layers: UNREFLECTED_LAYER,
 			});

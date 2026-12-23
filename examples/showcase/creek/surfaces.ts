@@ -5,6 +5,7 @@
 // autumn palette.
 import type { Material, SketchContext, Texture } from '@null3d/engine';
 import { sampleUrl } from '../../lib/samples';
+import { WATER } from './land';
 
 /** The two arrays of the scanned surfaces. */
 export interface Scans {
@@ -14,7 +15,10 @@ export interface Scans {
 
 /** Loads the scanned surfaces. */
 export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Promise<Scans> {
-	const tiled = { wrap: 'repeat', anisotropy: 8 } as const;
+	const tiled = {
+		wrap: 'repeat',
+		anisotropy: 8,
+	} as const;
 	const [color, detail] = await Promise.all([
 		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-color.ktx2'), tiled),
 		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-detail.ktx2'), tiled),
@@ -30,7 +34,7 @@ export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Prom
 const mossyRockWgsl = /* wgsl */ `
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32 }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32 }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -124,7 +128,8 @@ fn surface(input: SurfaceInput) -> Surface {
     s.diffuseNormal = bent;
     s.ambientNormal = bent;
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - 0.45 * material.wet);
-    s.roughness = mix(roughness, 0.3, material.wet);
+    // Wet rock shines above the water alone.
+    s.roughness = mix(roughness, 0.3, material.wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
     return s;
 }
@@ -147,9 +152,11 @@ export interface MossyRock {
 	readonly growth?: number;
 	/** How much moss grows on ledges of bare rock, from 0 to 1. */
 	readonly ledges?: number;
+	/** The stone's color, for a mesh that carries no vertex colors. */
+	readonly tone?: string;
 }
 
-/** The rock that wears moss, on a mesh whose vertex colors set its tones. */
+/** The rock that wears moss, on a mesh whose vertex colors set its tones, or in one `tone`. */
 export const mossyRock = (
 	materials: SketchContext['materials'],
 	scans: Scans,
@@ -162,11 +169,16 @@ export const mossyRock = (
 		wet = 0,
 		growth = 1,
 		ledges = 0,
+		tone,
 	}: MossyRock = {},
 ): Material =>
 	materials.shader({
 		wgsl: mossyRockWgsl,
-		vertexColors: true,
-		uniforms: { rockTile, mossTile, relief, moss, cracks, wet, growth, ledges },
+		...(tone === undefined ? { vertexColors: true } : { color: tone }),
+		uniforms: { rockTile, mossTile, relief, moss, cracks, wet, growth, ledges, water: WATER },
 		textures: { scanColor: scans.color, scanDetail: scans.detail },
 	});
+
+/** The pale, weathered stone of the finished rock models, with moss on what faces up. */
+export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
+	mossyRock(materials, scans, { rockTile: 1.2, tone: '#7a7468', ledges: 0.9 });
