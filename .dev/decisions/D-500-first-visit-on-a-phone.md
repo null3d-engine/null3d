@@ -119,6 +119,17 @@ The meshopt files are not needed before the first frame. They load when a mesh o
 
 The stored pipeline list ([D-391](D-391-early-pipeline-builds.md)) held the engine's version and the sketch's hashed file name, so each release of the site or the engine threw it away. It now survives both.
 
+The wait from the setup's end to the first frame, three runs each:
+
+| Device | First visit | Repeat visit | After a site release | After the update from 0.3.5 |
+| --- | --- | --- | --- | --- |
+| iPhone 17 Pro Max, WebGPU | about 9 s | 0.11 s | 0.12 to 0.16 s | 0.12 to 0.15 s |
+| iPhone 13, WebGL2 | 8.03, 8.78, 9.21 s | 5.24, 5.52, 5.49 s | 4.79, 4.87, 4.81 s | 4.99, 4.97, 5.28 s |
+| Pixel 9, WebGPU | 2.04, 1.96, 1.89 s | 1.45, 1.41, 1.18 s | 1.71, 1.64, 1.65 s | 1.59, 1.61, 1.64 s |
+| Galaxy S23, WebGPU | 1.45, 1.55, 1.58 s | 1.18, 1.15, 1.12 s | 1.43, 1.41, 1.16 s | 1.18, 1.30, 1.42 s |
+
+The files with changed content download again, so the setup itself takes as long as on a first visit.
+
 ### One shader built many times
 
 Creek's plant shader on WebGPU at High, counted from the pipelines that the page asked for in Chrome on a Mac. The count does not depend on the device.

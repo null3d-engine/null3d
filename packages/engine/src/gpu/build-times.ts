@@ -11,6 +11,15 @@ import {
 	PERMUTATION_PREPASS,
 } from '../generated/gpu';
 
+declare const __NULL3D_DEV__: boolean | undefined;
+
+/**
+ * True in development builds. This file reads the constant itself, because it loads apart from the
+ * start's files: a check through the shared constant would keep these warnings in the files of a
+ * production build. A check that folds within this file drops them.
+ */
+const DEV: boolean = typeof __NULL3D_DEV__ === 'undefined' ? true : __NULL3D_DEV__;
+
 /** The wait for the first frame's pipelines from which a development build warns, in ms. */
 export const LONG_WAIT_MS = 3000;
 
@@ -35,15 +44,21 @@ export class BuildTimes {
 	}
 }
 
+/** In development builds, a count of how long each shader's pipelines take to build. */
+export const newBuildTimes = (): BuildTimes | undefined => (DEV ? new BuildTimes() : undefined);
+
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-/** The warning for a first frame that waited `ms` for its `pipelines`, or undefined for a short wait. */
+/**
+ * The warning for a first frame that waited `ms` for its `pipelines`, or undefined for a short wait
+ * and in a production build.
+ */
 export function longWaitWarning(
 	ms: number,
 	pipelines: number,
 	slowest: readonly string[],
 ): string | undefined {
-	if (ms < LONG_WAIT_MS) return undefined;
+	if (!DEV || ms < LONG_WAIT_MS) return undefined;
 	const names = slowest.length > 0 ? ` The slowest: ${slowest.join(', ')}.` : '';
 	return `null3D: the first frame waited ${seconds(ms)} for its ${pipelines} pipelines.${names} A key such as src/sketch.ts#2 gives a file and the place of the WGSL in it, from 0. Keep a loading stage for this wait, and see "Pipelines on phones" in docs/guides/start-time.md for ways to shorten it.`;
 }
@@ -133,6 +148,10 @@ export class BuildVersions {
 		return found;
 	}
 }
+
+/** In development builds, a count of the builds of each of the sketch's shaders. */
+export const newBuildVersions = (programs = false): BuildVersions | undefined =>
+	DEV ? new BuildVersions(programs) : undefined;
 
 const count = (n: number, one: string, many: string) =>
 	n === 0 ? undefined : `${n} ${n === 1 ? one : many}`;

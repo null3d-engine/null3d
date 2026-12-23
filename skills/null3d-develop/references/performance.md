@@ -467,7 +467,7 @@ Each layer keeps something different, and most are in place already:
 | Chrome's code cache | The machine code that Chrome compiled from the engine core, written once a visit has run a few seconds past its start (Chrome 157 and later) | The host: `.wasm` files sent as `Content-Type: application/wasm`, with nothing after it, and kept by the HTTP cache (`getting-started/hosting`, "Let Chrome keep the compiled core") |
 | The stored preset check | The preset that the check chose, for a week, or the rounds of a check that the viewer left; a lowering counts after a second start measures it | The engine, in the page's `localStorage` (`concepts/quality-presets`) |
 | The cache of derived data | Data that the engine and add-ons make from files, such as each KTX2 file's transcoded texels, and the arrays that your sketch makes | The engine, with no setup. `assets.cache(name, version)` gives your sketch a namespace of its own (`api/assets`, "The cache of derived data") |
-| Compiled shaders | Shaders that the browser compiled before | The browser alone: no page can store or read them |
+| Compiled shaders | Shaders that the browser compiled before, also after a site release or an engine update that leaves their text the same | The browser alone: no page can store or read them (`guides/start-time#a-visit-after-a-release`) |
 | Offline files | The build and your own files | Your service worker (`guides/offline-play`) |
 | A view of a single-page app | The running engine | `engine.detach()` and `engine.attach()` (`references/content-pages.md`) |
 | A scene change in one page | The running engine: its workers, WebAssembly core, GPU device, texture decoder and shared pipelines | `engine.swapScene` (`api/engine`, "Change the scene without a cold start") |

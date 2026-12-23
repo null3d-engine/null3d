@@ -218,6 +218,21 @@ The engine also keeps the work done on those files. A repeat load of a glTF mode
 
 On the engine's test page, a repeat visit took 160 ms to the first frame with the compiled core kept. It took 176 to 180 ms with only the file kept. Chrome recompiled 3 functions in the first case, and 273 in the second.
 
+### A visit after a release
+
+A returning visitor keeps the compiled shaders when you release the site again, and when the release brings a new engine version. The browser finds them by the shader's own content, and the engine keeps its list of pipelines. Only the files whose content changed download again. So keep the site on the same address, because a new domain starts every visitor from nothing.
+
+The wait from the setup's end to the first frame, on the engine's first-visit test scene with 10 custom materials, three runs each:
+
+| Device and GPU path | First visit | Repeat visit | First visit after a site release | First visit after the update from 0.3.5 to the next release |
+| --- | --- | --- | --- | --- |
+| iPhone 17 Pro Max, Safari, WebGPU | about 9 s | 0.1 s | 0.1 to 0.2 s | 0.1 to 0.2 s |
+| iPhone 13, Safari, WebGL2 | 8.0 to 9.2 s | 5.2 to 5.5 s | 4.8 to 4.9 s | 5.0 to 5.3 s |
+| Pixel 9, Chrome, WebGPU | 1.9 to 2.0 s | 1.2 to 1.5 s | 1.6 to 1.7 s | 1.6 s |
+| Galaxy S23, Chrome, WebGPU | 1.5 to 1.6 s | 1.1 to 1.2 s | 1.2 to 1.4 s | 1.2 to 1.4 s |
+
+A release that changes a shader builds that shader again. An engine version can change the shaders of all lit materials, so measure a returning visit after an engine update.
+
 ## Serve over HTTP/2
 
 Over HTTP/1.1, a browser opens at most six connections to a host. The page, every engine worker and every download share them. A large download holds a connection, and the other requests wait in a queue. Over HTTP/2 or HTTP/3, one connection carries every request at once. Cloudflare Pages, Netlify, Vercel and most CDNs serve HTTP/2. The network panel's Protocol column shows `h2` or `h3` for each file.

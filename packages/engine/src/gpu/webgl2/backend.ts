@@ -24,7 +24,7 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
-import { BuildTimes, BuildVersions } from '../build-times';
+import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
 import { JOINED_SHADER, JoinedBuilds } from '../effect-join';
@@ -584,8 +584,8 @@ export class WebGL2Backend {
 	 */
 	holdBuilds = false;
 	/** In development builds, how long each shader's programs took to build. */
-	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
-	private readonly buildVersions = DEV ? new BuildVersions(true) : undefined;
+	private readonly buildTimes = newBuildTimes();
+	private readonly buildVersions = newBuildVersions(true);
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The compiles of the programs that the last start's first frame built, until this first frame. */

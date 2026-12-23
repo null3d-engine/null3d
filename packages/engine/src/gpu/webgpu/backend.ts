@@ -11,7 +11,7 @@ import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import { BuildTimes, BuildVersions } from '../build-times';
+import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import {
 	type EarlyBuild,
@@ -312,8 +312,8 @@ export class WebGPUBackend {
 	 */
 	holdBuilds = false;
 	/** In development builds, how long each shader's render pipelines took to build. */
-	private readonly buildTimes = DEV ? new BuildTimes() : undefined;
-	private readonly buildVersions = DEV ? new BuildVersions() : undefined;
+	private readonly buildTimes = newBuildTimes();
+	private readonly buildVersions = newBuildVersions();
 	/** The create commands of the pipelines that the lists before the first frame create. */
 	private readonly listing = new PipelineListing();
 	/** The builds of the pipelines that the last start's first frame built, until this first frame. */
