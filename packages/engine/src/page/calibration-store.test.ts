@@ -595,6 +595,32 @@ describe('CalibrationStore, calibrating again', () => {
 		expect([start().preset, start().plan.roomMs]).toEqual(['medium', 2 * RECALIBRATE_ROOM_MS]);
 	});
 
+	it('keeps the stored preset, and backs off, when a calibration again vanished and rested', () => {
+		const { storage } = memoryStorage();
+		let page = 100;
+		const store = () => new CalibrationStore(GAME, { storage, page: ++page });
+		new CalibrationStore(GAME, { storage }).save(LOW, true, 60);
+		const watched = store();
+		watched.plan(NO_HISTORY, undefined, ENGINE);
+		watched.markRoom();
+		// The calibration again climbs from Low, holds Medium, and its page vanishes in High's trial.
+		const trial = store();
+		expect(trial.plan(NO_HISTORY, undefined, ENGINE).calibrates).toBe(true);
+		trial.begin();
+		trial.save(CHECK, false, 60);
+		const vanished = page;
+		const after = store().plan({ crashed: 1, page: vanished }, undefined, ENGINE);
+		expect(after.calibrates).toBe(false);
+		// Each start rests until the rest is used up. Then Low stays, with its rounds alone, and the
+		// next calibration again waits twice as long.
+		let plan = store().plan(NO_HISTORY, undefined, ENGINE);
+		for (let k = 0; k < 8 && plan.roomMs === undefined; k++)
+			plan = store().plan(NO_HISTORY, undefined, ENGINE);
+		expect(plan.result?.check.endedAt).toBe('low');
+		expect(plan.result?.check.rounds.map((round) => round.preset)).toEqual(['low']);
+		expect([plan.calibrates, plan.roomMs]).toEqual([false, 2 * RECALIBRATE_ROOM_MS]);
+	});
+
 	it('calibrates again once the result is old and enough starts ran it, and can move down', () => {
 		const { start } = stored();
 		const age = RECALIBRATE_AGE_MS / DAY_MS;

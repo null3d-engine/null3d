@@ -39,6 +39,21 @@ const RESTS = [1, 2, 4] as const;
 /** A check that names the preset to run. */
 type CheckWithPreset = PresetCheck & { endedAt: QualityPreset };
 
+/**
+ * `check` of a calibration again that began at `from`, as a result at `from` with the rounds that
+ * measured it, where the calibration had climbed above it. A lighter preset stays: the calibration
+ * measured the preset it began from, and that preset missed.
+ */
+function beganAt(check: CheckWithPreset, from: QualityPreset): CheckWithPreset {
+	if (presetIndex(check.endedAt) <= presetIndex(from)) return check;
+	const climbed = check.rounds.findIndex((round) => round.preset !== from);
+	return {
+		...check,
+		endedAt: from,
+		rounds: climbed < 0 ? check.rounds : check.rounds.slice(0, climbed),
+	};
+}
+
 /** What the store keeps for a game. */
 interface StoredCalibration {
 	/** The calibration's rounds, and in `endedAt` the preset to run. Absent before one held. */
@@ -319,12 +334,21 @@ export class CalibrationStore {
 			this.write({ ...stored, rests: Math.max(rests, RESTS[0]) });
 	}
 
-	/** Uses up a rest, or else forgets a calibration that the player left or that rested enough. */
+	/**
+	 * Uses up a rest, or else forgets a calibration that the player left or that rested enough. A
+	 * calibration again ends at the preset that it began from, as when it gives no result, so the
+	 * stored preset and the back-off stay.
+	 */
 	private restOrForget(): void {
 		const { rests = 0, ...stored } = this.stored();
 		this.rested = rests > 0;
 		if (this.rested) this.write({ ...stored, rests: rests - 1 });
-		else if (!stored.ended) this.write(this.blank());
+		else if (!stored.ended)
+			this.write(
+				stored.again && stored.check
+					? this.keep(beganAt(stored.check, stored.again))
+					: this.blank(),
+			);
 	}
 
 	/** The preset that a start runs with the result `check`, on this GPU path. */
