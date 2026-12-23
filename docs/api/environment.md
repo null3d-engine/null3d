@@ -374,7 +374,7 @@ Development builds throw E1203, E1108 and E1213 for values that they refuse, and
 
 ## The light probe grid
 
-`setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light, and the environment keeps its reflections.
+`setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light. The environment keeps its reflections, which a grid with a live bounce dims in shade.
 
 A grid baked elsewhere passes in through `LightProbeGridData`, which packs its coefficients and its two masks into the texture. Each probe holds four RGB coefficients, 12 numbers: L0, then L1 along y, z and x. It also holds a validity and a sky visibility. The validity is 1 where the probe stands in open space and 0 where geometry encloses it, which stops its light leaking through the wall around it.
 
@@ -500,6 +500,7 @@ The light of a live grid is an approximation. In the two demos measured, the lig
 - **A low sun in a street.** The wall next to the sun is a little too bright, and the wall across from it a little too dim. The grid knows how much sky a surface sees, and not which surfaces the sun reaches.
 - **Upright rock with probes 2 m apart.** Its shade takes too much sky light. In a rocky garden, probes 1 m apart cut the average error from 45% to 31%, and the grid held seven times as many probes.
 - **A closed room inside an outdoor grid.** A little sky light leaks in, also through thick walls. Give the room's surfaces `environmentDiffuse: false`, or leave the room outside the box.
+- **Mirror images in shade.** A live grid takes the sky out of reflections where walls close it off, and puts the surroundings' light there. A probe holds soft light in four numbers per color, so it cannot tell a dark wall from a bright road close by. Closer probes do not change that. A puddle seen from above keeps a part of the sky that it mirrors, and one seen along a narrow lane comes out too dark. Use a [reflection probe](#reflection-probes) where the image matters. A clear coat and wet or glossy decals keep the whole reflection.
 - **Surfaces outside the box.** They read the probes at its edge.
 
 [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) says how the live bounce works.

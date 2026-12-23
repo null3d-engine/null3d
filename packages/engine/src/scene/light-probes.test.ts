@@ -135,7 +135,7 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	const source = readFileSync(SHADER_FILE, 'utf8');
 	const presence = source.slice(
 		source.indexOf('fn has_probe_grid'),
-		source.indexOf('fn probe_grid_irradiance'),
+		source.indexOf('fn probe_grid_light'),
 	);
 	expect(presence).toContain('grid.origin.w');
 	expect(presence).not.toContain('grid.bounce');
