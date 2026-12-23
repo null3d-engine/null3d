@@ -1,0 +1,242 @@
+// The scanned surfaces that the garden's ground, stones, cliff and moss mounds share: soft moss, leaf
+// litter on soil, mossy layered rock and gravel. Two texture arrays hold them, one layer each: a
+// color with its height, and the normal with the roughness and the occlusion. The scans keep their
+// own detail, while each mesh's vertex colors set the tone, so moss, rock and maples stay in one
+// autumn palette.
+import type { Material, SketchContext, Texture } from '@null3d/engine';
+import { sampleUrl } from '../../lib/samples';
+import { WATER } from './land';
+
+/** The two arrays of the scanned surfaces. */
+export interface Scans {
+	readonly color: Texture;
+	readonly detail: Texture;
+}
+
+/** Loads the scanned surfaces. */
+export async function loadScans({ assets }: Pick<SketchContext, 'assets'>): Promise<Scans> {
+	const tiled = {
+		wrap: 'repeat',
+		anisotropy: 8,
+	} as const;
+	const [color, detail] = await Promise.all([
+		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-color.ktx2'), tiled),
+		assets.loadTexture(sampleUrl('sources/materials/creek-ground/ground-detail.ktx2'), tiled),
+	]);
+	return { color, detail };
+}
+
+/**
+ * Rock that wears moss. Both scans lie along the world's axes, so they never stretch down a wall or
+ * swim over a copied stone. The vertex color's own hue tells moss from stone: moss holds little
+ * blue. The two scans meet by height, so moss fills the rock's cracks first and its border is uneven.
+ */
+const mossyRockWgsl = /* wgsl */ `
+#import null3d::noise::{value3}
+
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32 }
+
+var scanColor: texture_2d_array<f32>;
+var scanDetail: texture_2d_array<f32>;
+
+const MOSS: i32 = 0;
+const ROCK: i32 = 2;
+/// Each scan's mean linear color, which turns the scan into a share about one.
+const MOSS_MEAN: vec3f = vec3f(0.069, 0.13, 0.015);
+/// The olive of moss that grows where the mesh's own colors name bare rock.
+const OLIVE: vec3f = vec3f(0.12, 0.112, 0.045);
+const ROCK_MEAN: vec3f = vec3f(0.08, 0.072, 0.061);
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let p = input.worldPosition;
+    let n = normalize(input.normal);
+    let tone = s.baseColor;
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    // The faces of the world's axes that the surface looks along, sharpened so few pixels mix them.
+    // Where the mesh turns sharply, its smooth normal leaves the true face. A scan laid along an axis
+    // that the face stands beside would smear down it, so that axis gives way.
+    let face = abs(cross(dx, dy));
+    let facing = face / max(length(face), 1e-20);
+    var axes = pow(abs(n) + 0.05, vec3f(6.0)) * (smoothstep(vec3f(0.12), vec3f(0.4), facing) + 1e-4);
+    axes /= axes.x + axes.y + axes.z;
+
+    var rock = vec4f(0.0);
+    var rockDetail = vec2f(0.0);
+    var rockBump = vec3f(0.0);
+    let r = 1.0 / material.rockTile;
+    if (axes.x > 0.03) {
+        let c = textureSampleGrad(scanColor, scanColorSampler, p.zy * r, ROCK, dx.zy * r, dy.zy * r);
+        let d = textureSampleGrad(scanDetail, scanDetailSampler, p.zy * r, ROCK, dx.zy * r, dy.zy * r);
+        rock += c * axes.x;
+        rockDetail += d.zw * axes.x;
+        rockBump += vec3f(0.0, d.y * 2.0 - 1.0, d.x * 2.0 - 1.0) * axes.x;
+    }
+    if (axes.y > 0.03) {
+        let c = textureSampleGrad(scanColor, scanColorSampler, p.xz * r, ROCK, dx.xz * r, dy.xz * r);
+        let d = textureSampleGrad(scanDetail, scanDetailSampler, p.xz * r, ROCK, dx.xz * r, dy.xz * r);
+        rock += c * axes.y;
+        rockDetail += d.zw * axes.y;
+        rockBump += vec3f(d.x * 2.0 - 1.0, 0.0, d.y * 2.0 - 1.0) * axes.y;
+    }
+    if (axes.z > 0.03) {
+        let c = textureSampleGrad(scanColor, scanColorSampler, p.xy * r, ROCK, dx.xy * r, dy.xy * r);
+        let d = textureSampleGrad(scanDetail, scanDetailSampler, p.xy * r, ROCK, dx.xy * r, dy.xy * r);
+        rock += c * axes.z;
+        rockDetail += d.zw * axes.z;
+        rockBump += vec3f(d.x * 2.0 - 1.0, d.y * 2.0 - 1.0, 0.0) * axes.z;
+    }
+
+    let broad = value3(p * 0.6);
+    let fine = value3(p * 3.1);
+    let hue = tone.b / max(max(tone.r, tone.g), 1e-4);
+    let painted = (1.0 - smoothstep(0.36, 0.68, hue)) * material.growth;
+    // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
+    let ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
+    var share = max(max(painted, ledge), material.moss) + 0.22 * fine;
+    var color = tone * rock.rgb / ROCK_MEAN;
+    var roughness = rockDetail.x;
+    var occlusion = rockDetail.y;
+    var bump = rockBump * material.relief;
+    // Thin shaded cracks run down the face, and break its broad planes.
+    let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
+    color *= 1.0 - material.cracks * seam;
+    // Moss holds on in the wider cracks, in stretches where the water keeps them damp.
+    if (material.crevices > 0.0) {
+        let crevice = 1.0 - smoothstep(0.03, 0.12, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
+        let damp = smoothstep(0.42, 0.62, value3(vec3f(p.x * 0.7, p.y * 0.3, p.z * 0.7) + 29.0));
+        share = max(share, material.crevices * crevice * damp + 0.22 * fine);
+    }
+    if (share > 0.05) {
+        // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
+        let m = 1.0 / material.mossTile;
+        let steep = axes.y < 0.4;
+        let side = axes.x > axes.z;
+        let uv = select(p.xz, select(p.xy, p.zy, side), steep) * m;
+        let ux = select(dx.xz, select(dx.xy, dx.zy, side), steep) * m;
+        let uy = select(dy.xz, select(dy.xy, dy.zy, side), steep) * m;
+        let c = textureSampleGrad(scanColor, scanColorSampler, uv, MOSS, ux, uy);
+        let d = textureSampleGrad(scanDetail, scanDetailSampler, uv, MOSS, ux, uy);
+        let t = d.xy * 2.0 - 1.0;
+        let w = smoothstep(0.35, 0.65, share + 0.45 * (c.a - rock.a));
+        // The scan's green is held back, so the moss keeps the garden's olive.
+        let ratio = c.rgb / MOSS_MEAN;
+        var muted = mix(vec3f(dot(ratio, vec3f(0.3, 0.6, 0.1))), ratio, 0.35);
+        // Old growth lies in darker, browner patches through the fresh.
+        muted *= mix(vec3f(0.82, 0.98, 0.9), vec3f(0.72, 0.46, 0.55), smoothstep(0.45, 0.75, value3(p * 1.3 + 7.0)));
+        // The hollows between the cushions of moss lie in shade.
+        muted *= mix(0.6, 1.3, smoothstep(0.45, 0.95, c.a));
+        color = mix(color, mix(OLIVE, tone, max(painted, material.moss)) * muted, w);
+        roughness = mix(roughness, 0.92, w);
+        occlusion = mix(occlusion, 0.5 + 0.5 * d.w, w);
+        let along = select(vec3f(t.x, 0.0, t.y), select(vec3f(t.x, t.y, 0.0), vec3f(0.0, t.y, t.x), side), steep);
+        bump = mix(bump, along * 1.7, w);
+    }
+    // Damp streaks, where water seeps out and runs down the face: broad, with ragged sides.
+    var wet = material.wet;
+    if (material.seeps > 0.0) {
+        let run = value3(vec3f(p.x * 0.5, p.y * 0.035, p.z * 0.5) + 3.0);
+        let ragged = value3(vec3f(p.x * 3.3, p.y * 0.14, p.z * 3.3));
+        let steep = 1.0 - smoothstep(0.35, 0.7, n.y);
+        // More of them start at the turf, whose soil lets its water go, and dry out on the way down.
+        let fed = material.weeps * smoothstep(-7.0, 0.5, p.y + 4.0 * (ragged - 0.5));
+        wet = max(wet, material.seeps * steep * smoothstep(0.6, 0.74, run + 0.12 * fed + 0.22 * (ragged - 0.5)));
+    }
+    let bent = normalize(n + bump - n * dot(bump, n));
+    s.normal = bent;
+    s.diffuseNormal = bent;
+    s.ambientNormal = bent;
+    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(0.45, 0.62, material.weeps) * wet);
+    // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
+    // damp up, so it turns dark and cool and gains no shine.
+    if (material.damp > 0.0) {
+        let height = p.y + 5.0 * (value3(vec3f(p.x * 0.45, p.y * 0.1, p.z * 0.45) + 17.0) - 0.5) + 1.2 * (fine - 0.5);
+        let soaked = material.damp * (1.0 - smoothstep(material.dampTo, material.dampFrom, height));
+        s.baseColor *= mix(vec3f(1.0), vec3f(0.3, 0.34, 0.38), soaked);
+    }
+    // Wet rock shines above the water alone.
+    s.roughness = mix(roughness, 0.3, wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    s.occlusion = occlusion;
+    return s;
+}
+`;
+
+/** How a mesh wears the mossy rock. */
+export interface MossyRock {
+	/** The meters that one repeat of the rock and of the moss cover. */
+	readonly rockTile?: number;
+	readonly mossTile?: number;
+	/** How deep the rock's relief reads: 1 for the scan's own. */
+	readonly relief?: number;
+	/** The least share of moss, from 0, where the colors alone decide, to 1, all moss. */
+	readonly moss?: number;
+	/** How dark the thin cracks run down the rock, from 0 to 1. */
+	readonly cracks?: number;
+	/** How wet the rock is, from 0 to 1: wet rock is darker and smoother. */
+	readonly wet?: number;
+	/** How wet the streaks are where water seeps down a steep face, from 0, for none, to 1. */
+	readonly seeps?: number;
+	/** How many more of the streaks start under the turf at the cliff's rim, from 0 to 1. */
+	readonly weeps?: number;
+	/** How much moss grows in the cracks that run down the face, from 0 to 1. */
+	readonly crevices?: number;
+	/**
+	 * How dark the rock turns toward its damp foot, from 0, for none, to 1, and the heights at which
+	 * it starts to and is as dark as it gets.
+	 */
+	readonly damp?: { readonly share: number; readonly from: number; readonly to: number };
+	/** How much of the moss that the colors paint grows, from 0 to 1. */
+	readonly growth?: number;
+	/** How much moss grows on ledges of bare rock, from 0 to 1. */
+	readonly ledges?: number;
+	/** The stone's color, for a mesh that carries no vertex colors. */
+	readonly tone?: string;
+}
+
+/** The rock that wears moss, on a mesh whose vertex colors set its tones, or in one `tone`. */
+export const mossyRock = (
+	materials: SketchContext['materials'],
+	scans: Scans,
+	{
+		rockTile = 1.6,
+		mossTile = 0.9,
+		relief = 1,
+		moss = 0,
+		cracks = 0,
+		wet = 0,
+		seeps = 0,
+		weeps = 0,
+		crevices = 0,
+		damp = { share: 0, from: 1, to: 0 },
+		growth = 1,
+		ledges = 0,
+		tone,
+	}: MossyRock = {},
+): Material =>
+	materials.shader({
+		wgsl: mossyRockWgsl,
+		...(tone === undefined ? { vertexColors: true } : { color: tone }),
+		uniforms: {
+			rockTile,
+			mossTile,
+			relief,
+			moss,
+			cracks,
+			wet,
+			growth,
+			ledges,
+			water: WATER,
+			seeps,
+			damp: damp.share,
+			dampFrom: damp.from,
+			dampTo: damp.to,
+			weeps,
+			crevices,
+		},
+		textures: { scanColor: scans.color, scanDetail: scans.detail },
+	});
+
+/** The dark, weathered stone of the finished rock models, with moss on what faces up. */
+export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
+	mossyRock(materials, scans, { rockTile: 1.2, tone: '#4d4a45', ledges: 1.3 });

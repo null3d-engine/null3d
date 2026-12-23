@@ -113,11 +113,11 @@ describe("the walls' map", () => {
 	});
 });
 
-test("the cloud and the dome hold the same copy of the cloud's light", () => {
+test("the cloud, the floor and the dome hold the same copy of the cloud's light", () => {
 	const source = readFileSync(new URL('./clouds.ts', import.meta.url), 'utf8');
 	const copies = [...source.matchAll(/\/\/ light \{\n([\s\S]*?)\/\/ \} light/g)].map((m) => m[1]);
-	expect(copies).toHaveLength(2);
-	expect(copies[0]).toBe(copies[1]);
+	expect(copies).toHaveLength(3);
+	for (const copy of copies) expect(copy).toBe(copies[0] as string);
 });
 
 describe("the falls' feet in the cloud", () => {
