@@ -984,7 +984,8 @@ export class WebGL2Backend {
 	/**
 	 * Compiles each program with hard shadow edges again once the code of the soft edges has arrived,
 	 * as `swapReplaced` does for a new shader. A program that still waits for its turn has compiled
-	 * nothing yet, so it takes the soft edges in place.
+	 * nothing yet, so it takes the soft edges in place, unless an edited shader's program is there to
+	 * take over from it, which is made again in its turn.
 	 */
 	private swapHardEdged(): void {
 		for (const [key, held] of this.programs) {
@@ -993,7 +994,7 @@ export class WebGL2Backend {
 			if (!template || !readsSun(Number(permutation)) || !held.source) continue;
 			const soft = this.sunJoin.glsl(held.source);
 			if (soft === held.source) continue;
-			if (held.waiting) held.source = soft;
+			if (held.waiting && !this.swapping.has(key)) held.source = soft;
 			else this.linkBehind(key, template, Number(permutation), role === 'mask', SOFT_REFUSED);
 		}
 	}
