@@ -1,8 +1,10 @@
 // Frames the GPU finished, and the time from each frame's submit to its completion. A frame counter
 // built on frame callbacks keeps counting at the display rate while the GPU falls behind, so the
 // engine also counts completions. WebGPU reports them through the queue. WebGL2 reports them
-// through a fence, which the thread that draws checks at the start of a frame callback and never
-// waits on, so a fence's time rounds up to that callback. Tracking runs on every frame, all the
+// through a fence, which the thread that draws never waits on. It checks the fences at the start of
+// each frame callback, and once more half way to the next submit, so a frame that the GPU finishes
+// early shows it. A fence's time is that of the first check that found it signaled: never before
+// the frame's real finish, and after it by no more than the wait for that check. Tracking runs on every frame, all the
 // time: the thread that draws holds back new frames while too many are unfinished, and the quality
 // governor and the warm-up benchmark read the records during play. Each frame costs one browser
 // object: the queue's promise on WebGPU, or the fence on WebGL2.
@@ -52,6 +54,23 @@ const LAST_DONE = 0;
 const SLOWEST = 1;
 /** The moment the tracker last gave a frame up, or -1 before the first. */
 const GIVEN_UP = 2;
+
+/**
+ * The share of the time since the previous submit after which the thread that draws checks the
+ * WebGL2 fences once more. A frame finished by then records the check's time, under the share of the
+ * frame budget at which play shows headroom. A timer that runs late only makes the time longer.
+ */
+const EARLY_CHECK_SHARE = 0.5;
+/** The longest time between two submits, in ms, after which a submit still sets an early check. */
+const EARLY_CHECK_GAP_MS = 250;
+
+// The times that `FenceCompletion` keeps, by index.
+/** When the thread last checked the fences. */
+const CHECKED = 0;
+/** When the thread last submitted a frame, or -1 before the first. */
+const SUBMITTED = 1;
+/** 1 while an early check waits, else 0. */
+const CHECK_WAITS = 2;
 
 /** Submit times and frame numbers of the tracked frames in flight, in submit order, and their records. */
 class InFlight {
@@ -246,14 +265,26 @@ export class QueueCompletion {
 	}
 }
 
-/** WebGL2: a fence after each frame, checked without waiting before the next frame is drawn. */
+/**
+ * WebGL2: a fence after each frame, checked without waiting before the next frame is drawn, and
+ * once between two frames.
+ */
 export class FenceCompletion {
 	private readonly frames: InFlight;
 	private readonly fences: (WebGLSync | null)[] = new Array(SLOTS).fill(null);
-	/** When the thread last checked the fences, in a typed array, as a property would allocate. */
-	private readonly seen = new Float64Array(1);
+	/**
+	 * The times that the tracker keeps, by index, in a typed array, as a property would allocate:
+	 * when the thread last checked the fences, when it last submitted a frame, and whether an early
+	 * check waits.
+	 */
+	private readonly seen = new Float64Array([0, -1, 0]);
 	private head = 0;
 	private tail = 0;
+	/** The early check of the fences, made once so that setting it allocates nothing. */
+	private readonly earlyCheck = () => {
+		this.seen[CHECK_WAITS] = 0;
+		this.collect();
+	};
 
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
@@ -262,21 +293,48 @@ export class FenceCompletion {
 		this.frames = new InFlight(new FrameRecorder(metrics, Role.Completion));
 	}
 
-	/** Places a fence after the frame just submitted. */
+	/**
+	 * Places a fence after the frame just submitted. Unless an early check already waits, it sets
+	 * one for a share of the time since the previous submit.
+	 */
 	afterSubmit(frame: number): void {
+		const { seen } = this;
+		const at = performance.now();
+		const before = seen[SUBMITTED] as number;
+		seen[SUBMITTED] = at;
 		if (!this.frames.push(frame)) return;
 		this.fences[this.head++ % SLOTS] = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
 		this.gl.flush();
+		const gap = at - before;
+		if (seen[CHECK_WAITS] !== 0 || before < 0 || gap <= 0 || gap > EARLY_CHECK_GAP_MS) return;
+		seen[CHECK_WAITS] = 1;
+		setTimeout(this.earlyCheck, gap * EARLY_CHECK_SHARE);
 	}
 
 	/**
-	 * Records the frames whose fences have signaled, oldest first, and returns the frames still
-	 * unfinished, apart from those given up. The frames it finds finished together share the time
-	 * since the last completion. A forgotten frame's fence is deleted unchecked.
+	 * Records the frames whose fences have signaled, and returns the frames still unfinished, apart
+	 * from those given up. A forgotten frame's fence is deleted unchecked.
 	 */
 	unfinished(): number {
 		const { gl } = this;
-		this.seen[0] = performance.now();
+		this.collect();
+		const unfinished = this.frames.unfinished();
+		for (let forgotten = this.frames.takeForgotten(); forgotten > 0; forgotten--) {
+			const slot = this.tail++ % SLOTS;
+			const fence = this.fences[slot] ?? null;
+			if (fence) gl.deleteSync(fence);
+			this.fences[slot] = null;
+		}
+		return unfinished;
+	}
+
+	/**
+	 * Records the frames whose fences have signaled, oldest first, as finished now. The frames it
+	 * finds finished together share the time since the last completion.
+	 */
+	private collect(): void {
+		const { gl } = this;
+		this.seen[CHECKED] = performance.now();
 		let done = 0;
 		while (this.tail < this.head) {
 			const slot = this.tail % SLOTS;
@@ -289,19 +347,11 @@ export class FenceCompletion {
 			done++;
 		}
 		this.frames.finish(done);
-		const unfinished = this.frames.unfinished();
-		for (let forgotten = this.frames.takeForgotten(); forgotten > 0; forgotten--) {
-			const slot = this.tail++ % SLOTS;
-			const fence = this.fences[slot] ?? null;
-			if (fence) gl.deleteSync(fence);
-			this.fences[slot] = null;
-		}
-		return unfinished;
 	}
 
 	/** See `InFlight.longestUnproved`. */
 	longestUnproved(at: number, after: number): number | undefined {
-		return this.frames.longestUnproved(at, after, this.seen[0]);
+		return this.frames.longestUnproved(at, after, this.seen[CHECKED]);
 	}
 }
 

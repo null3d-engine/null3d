@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import {
 	createMetricsBuffer,
+	RingFrames,
 	RingSums,
 	Role,
 	SUM_BUSY_MS,
@@ -13,9 +14,17 @@ import { FenceCompletion, QueueCompletion } from './completion';
 /** The time that `performance.now` gives, which the tests move. */
 let now = 0;
 
+/** The timers that the code under test set, with when each is due, which the tests run. */
+let timers: { run: () => void; at: number }[] = [];
+
 beforeEach(() => {
 	now = 0;
+	timers = [];
 	spyOn(performance, 'now').mockImplementation(() => now);
+	spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms: number) => {
+		timers.push({ run, at: now + ms });
+		return 0;
+	}) as unknown as typeof setTimeout);
 });
 
 afterEach(() => mock.restore());
@@ -95,6 +104,93 @@ describe('the WebGL2 completion tracker', () => {
 		expect(sums.sums[SUM_BUSY_MS]).toBe(80);
 		expect(sums.sums[SUM_LONGEST_BUSY_MS]).toBe(45);
 		expect(sums.sums[SUM_INTERVAL_MS]).toBe(20);
+	});
+
+	it('records a frame that the GPU finishes early at the check half way to the next submit', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		completions.afterSubmit(1);
+		// The first submit has no submit before it to time an early check from.
+		expect(timers).toHaveLength(0);
+		now = 4;
+		finish(1);
+		now = 16;
+		expect(completions.unfinished()).toBe(0);
+		completions.afterSubmit(2);
+		expect(timers.map((timer) => timer.at)).toEqual([24]);
+		now = 20;
+		finish(1);
+		now = 24;
+		timers.shift()?.run();
+		expect(records.step()).toBe(true);
+		// The frame finished 4 ms after its submit. The check found it 8 ms after, which is under
+		// the 60 per cent of a 60 Hz budget at which play shows headroom, where the next callback
+		// would have found it a whole frame after.
+		expect([records.frame, records.busyUs]).toEqual([2, 8000]);
+		completions.afterSubmit(3);
+		expect(timers).toHaveLength(1);
+	});
+
+	it('never records a finish before the real one, whatever the GPU takes and the timers wait', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const records = new RingFrames(metrics, Role.Completion);
+		const { gl, finish } = fakeGl();
+		const completions = new FenceCompletion(gl, metrics);
+		const callbackMs = 1000 / 60;
+		const submitted: number[] = [];
+		const finished: number[] = [];
+		let signaled = 0;
+		let seed = 7;
+		/** A number from 0 to 1 that repeats from run to run. */
+		const next = () => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed / 2147483648;
+		};
+		/** The GPU signals the fence of each frame that it finished by now. */
+		const signal = () => {
+			let count = 0;
+			while (signaled + count < finished.length && (finished[signaled + count] as number) <= now)
+				count++;
+			finish(count);
+			signaled += count;
+		};
+		let checked = 0;
+		let early = 0;
+		const read = () => {
+			while (records.step()) {
+				const real =
+					(finished[records.frame - 1] as number) - (submitted[records.frame - 1] as number);
+				expect(records.busyUs).toBeGreaterThanOrEqual(Math.round(real * 1000));
+				checked++;
+				if (records.busyUs < 0.6 * callbackMs * 1000) early++;
+			}
+		};
+		for (let callback = 1; callback <= 60 * 20; callback++) {
+			const at = callback * callbackMs;
+			// The early checks due before this callback run first, each up to 10 ms late.
+			timers.sort((a, b) => a.at - b.at);
+			while (timers.length > 0 && (timers[0]?.at as number) <= at) {
+				const timer = timers.shift() as { run: () => void; at: number };
+				now = Math.min(at, timer.at + 10 * next());
+				signal();
+				timer.run();
+			}
+			now = at;
+			signal();
+			if (completions.unfinished() < 2) {
+				submitted.push(now);
+				const start = Math.max(now, finished.at(-1) ?? 0);
+				finished.push(start + 1 + 39 * next());
+				completions.afterSubmit(submitted.length);
+			}
+			read();
+		}
+		expect(checked).toBeGreaterThan(500);
+		// Frames that the GPU finished early, and whose check ran on time, record a time under the
+		// headroom mark.
+		expect(early).toBeGreaterThan(10);
 	});
 
 	it('gives up a frame the GPU has not finished after a second, so drawing goes on', () => {

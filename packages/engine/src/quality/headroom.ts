@@ -5,8 +5,9 @@
 // target on average, as for a step up of the governor. Any other window, a pause or a load starts
 // the stretch again. The watch tells once, and then watches no more.
 //
-// WebGL2 reports a frame's completion at the next frame callback, so its GPU delay is never well
-// inside the budget, and play there shows no headroom: the calibration again by age covers it.
+// On WebGL2 the delay is the time to the first check of the frame's fence that found it signaled,
+// and one check comes half way between two submits, so a GPU that finishes early shows headroom
+// there too.
 
 import { ROOM_PERCENT, WINDOW_MS } from './governor';
 

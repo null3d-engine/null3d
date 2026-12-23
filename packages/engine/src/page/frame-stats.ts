@@ -173,8 +173,9 @@ export interface FrameSummary {
 	/**
 	 * Time from a frame's submit to the GPU finishing it. The engine lets at most two frames wait
 	 * unfinished on the GPU, so when the GPU falls behind, the figure grows to about two completed
-	 * frame intervals. With a WebGL2 fence, the engine sees completion at its next frame callback,
-	 * so the figure rounds up to frame intervals. The figure ends when the thread that draws sees
+	 * frame intervals. With a WebGL2 fence, the engine sees completion at the first check that found
+	 * the fence signaled: half way between two submits, or the next frame callback, so the figure
+	 * rounds up to one of them. The figure ends when the thread that draws sees
 	 * the finish, so it also counts time that the thread spends blocked. In Safari, the copy of a
 	 * worker's frame to the page blocks the worker until the GPU has finished the frame.
 	 */

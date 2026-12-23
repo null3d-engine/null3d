@@ -202,8 +202,8 @@ export const QUEUED_PERCENT = 200;
 export const ROOM_PERCENT = 102;
 /**
  * A GPU delay within this percentage of the budget means that the GPU finishes each frame within
- * about one. A WebGL2 fence's time rounds up to the next frame callback, so a lower figure would
- * never show room there.
+ * about one. A WebGL2 frame that finishes after the check of its fence half way to the next submit
+ * shows at the next frame callback, so a lower figure would show no room for such frames there.
  */
 export const ROOM_DELAY_PERCENT = 125;
 /**
