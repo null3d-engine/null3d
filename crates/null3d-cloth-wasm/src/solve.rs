@@ -21,6 +21,11 @@ pub const DAMPING: f32 = 0.35;
 const SKIN: f32 = 0.01;
 /// The fastest that a point may move, in meters a second.
 pub const FASTEST: f32 = 40.0;
+/// The speed of sound along a cord, in meters a second, which says how far a pull stretches it: a
+/// bare rope's, about that of nylon, and that of the cord that carries pennants. The pennants'
+/// threads give by themselves, and a long line of them shakes on a cord that gives as much as a rope.
+const ROPE_SOUND: f32 = 2000.0;
+const PENNANT_SOUND: f32 = 16000.0;
 
 /// The air at a piece over one step: its velocity at three places across the piece, and the
 /// ripples that the piece itself sheds into it.
@@ -166,7 +171,16 @@ pub struct Chain {
 impl Chain {
     /// Brings every link of a chain to its length at once, however long the chain is. One pass over
     /// the links alone would leave a taut rope longer than it is. The lengths are `long` times theirs.
-    pub fn hold(&mut self, places: &mut [V3], weights: &[f32], lengths: &[f32], long: f32) {
+    /// Each link gives a little to its pull, as a cord does: `reach` is how far sound runs along the
+    /// cord in a small step. A straight chain between two pins has no single answer without that give.
+    pub fn hold(
+        &mut self,
+        places: &mut [V3],
+        weights: &[f32],
+        lengths: &[f32],
+        long: f32,
+        reach: f32,
+    ) {
         self.links.clear();
         // The link before: its way, 1 over what it carries, and its pull.
         let mut last = ([0.0; 3], 0.0, 0.0);
@@ -177,7 +191,9 @@ impl Chain {
             // Two links share the point between them, so a pull on one moves the other's end.
             let tie = -dot(last.0, way) * weights[k];
             let share = tie * last.1;
-            let carries = 1.0 / (weights[k] + weights[k + 1] - tie * share).max(1e-9);
+            let share_of_reach = lengths[k] * long / reach;
+            let give = 1.0 + 0.5 * share_of_reach * share_of_reach;
+            let carries = 1.0 / ((weights[k] + weights[k + 1]) * give - tie * share).max(1e-9);
             let pull = (lengths[k] * long - l - tie * last.2) * carries;
             if let Some(link) = self.links.last_mut() {
                 link.1 = share;
@@ -233,6 +249,12 @@ pub fn step(
         &shape[pattern[P_TRIANGLE_AT] as usize..][..pattern[P_TRIANGLES] as usize * TRIANGLE];
     let h = 1.0 / (RATE * substeps as f32);
     let keep = 1.0 - DAMPING * h;
+    let sound = if triangles.is_empty() {
+        ROPE_SOUND
+    } else {
+        PENNANT_SOUND
+    };
+    let reach = sound * h;
     let rope = pattern[P_ROPE] as usize;
     let push = 0.5 * AIR * h;
     let ripple = air.shed * pattern[P_RIPPLE] * SHED;
@@ -335,7 +357,7 @@ pub fn step(
             cord.places.clear();
             cord.places.extend((0..rope).map(|p| v3(points, p * POINT)));
             cord.chain
-                .hold(&mut cord.places, &cord.weights, &cord.lengths, long);
+                .hold(&mut cord.places, &cord.weights, &cord.lengths, long, reach);
             for (p, place) in cord.places.iter().enumerate() {
                 put(points, p * POINT, *place);
             }

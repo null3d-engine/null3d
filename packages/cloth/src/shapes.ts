@@ -836,7 +836,7 @@ const MOST_STEPS = 16;
 const LEAST_SAG = 0.005;
 /** The gap from point to point of a rope, and from pennant to pennant, in meters, at which a line
  * needs as many small steps as the root of its pull. */
-const ROPE_GAP = 0.08;
+const ROPE_GAP = 0.1;
 const PENNANT_GAP = 0.3;
 
 /**

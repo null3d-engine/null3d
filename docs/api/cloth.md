@@ -195,7 +195,10 @@ Low solves few pieces, so more of the cloth on screen is the shader's bend. The 
   - A flag of 0.3 kg or more sags like rubber in a wind of 1 to 3 m/s, by up to 40% at that corner. Give a heavy flag more wind, or a lower `mass`.
   - A sail can stretch by a fifth at its corners, and one of 1 to 3 m by a third.
 - A line of pennants or a rope comes to rest in still air at every length. A long or tight one takes more small steps, so it costs more. A line of 30 m takes about six times the solver's time of one of 8 m.
+  - A rope with the default sag and few lanterns takes the preset's own small steps. One of 8 m with `sag: 0` takes 8 with 40 lanterns, and 16, the most, with 100.
+  - A tight rope of 40 m or more bounces for up to ten seconds before it hangs still.
 - A line hangs by at least 0.5% of its length, also with `sag: 0`. Past 120 m, a line with the default pennants and sag hangs deeper than you ask.
+- A tight line with many pennants hangs deeper too. With `sag: 0`, a line of 30 m hangs by 1.5%, and by 13% with a pennant every 0.1 m.
 - String pennants no steeper than 45 degrees. On a steeper line they lie along the cord, and their threads stretch in the wind.
 - One piece takes at most 16 colliders.
 - A piece inside its `swayDistance` draws its shadow again in each frame, as [Shadows](../concepts/shadows.md) explains for materials with a vertex offset.
