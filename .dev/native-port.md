@@ -2317,8 +2317,9 @@ The control passes, so shared probe overhead cannot explain the fail. Even subtr
 0.14 ms of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms, and
 whole-mixer p99 over 1.333 ms.
 
-The record is `bench/native-h2/sound/results/d499-high-pixel9.json`. The raw log, judge and trial
-note are `d499-high-pixel9-raw.log`, `d499-high-pixel9-judge.txt` and
+The ear model stays for the 16 loudest placed sounds on High and Ultra with this measured cost. The
+record is `bench/native-h2/sound/results/d499-high-pixel9.json`. The raw log, judge and trial note
+are `d499-high-pixel9-raw.log`, `d499-high-pixel9-judge.txt` and
 `d499-high-pixel9-trial-2.txt`. This is Pixel 9 only; other High-capable phones remain unmeasured.
 
 An emulator on a busy computer fails this check. Three runs of the same app failed on an Android 16

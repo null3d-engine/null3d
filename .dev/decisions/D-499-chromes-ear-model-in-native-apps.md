@@ -51,8 +51,8 @@ The final rule measured the real sound thread on the two phones. It gave no resu
 log, on the Tab A9 Plus, is empty, and there is no Nova run or judge output. Under its rule, no
 result is not a pass, so it did not pass on both phones. The owner ruled: "Let's enable it where
 possible." The preset gate makes it possible on a device that reaches High or Ultra, and a weaker
-device pays nothing. A person listening on headphones remains open. The High run of the finished app
-on a Pixel 9 failed limits 1-3, as Consequences records.
+device pays nothing. Listening on headphones remains open. The High run of the finished app on a
+Pixel 9 failed limits 1-3, as Consequences records.
 
 ## Decision
 
@@ -90,8 +90,8 @@ Rejected:
 - With the control passing, shared probe overhead cannot explain the fail. Subtracting about 0.14 ms
   of shared probe overhead leaves the model median near 0.50 ms, over 0.267 ms. Whole-mixer p99
   stays over 1.333 ms.
-- What follows (fewer ear voices, the model under the preset gate, or no model) is open for the
-  owner. Other High-capable phones remain unmeasured. The record is
-  `bench/native-h2/sound/results/d499-high-pixel9.json`, with its raw log, judge and trial note beside
-  it.
+- The owner chose to keep the ear model for the 16 loudest placed sounds on High and Ultra with this
+  measured cost. Other High-capable phones remain unmeasured. Listening on headphones remains open.
+  The record is `bench/native-h2/sound/results/d499-high-pixel9.json`, with its raw log, judge and
+  trial note beside it.
 - Chrome's newer code changes direction less often while a sound moves up or down. When Chrome releases it, the sound check fails, and the copy follows.
