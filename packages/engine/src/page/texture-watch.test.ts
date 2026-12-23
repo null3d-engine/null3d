@@ -1,17 +1,21 @@
 import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
+import { Slot } from '../shared/control';
+import { TEXTURE_STALL_SECONDS } from '../shared/texture-progress';
 import { createEngine } from './engine';
+import { type SceneStart, textureWarning } from './texture-warning';
 import { TextureLoadWatch } from './texture-watch';
 
 afterEach(() => {
 	jest.useRealTimers();
 });
 
-function watcher() {
+function watcher(start?: SceneStart) {
 	const warnings: string[] = [];
 	let hidden = false;
 	const watch = new TextureLoadWatch({
 		warn: (message) => warnings.push(message),
 		hidden: () => hidden,
+		explain: start && ((current) => textureWarning(current, start)),
 	});
 	return {
 		warnings,
@@ -48,7 +52,7 @@ describe('texture load watch', () => {
 		jest.advanceTimersByTime(1);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/press.ktx2');
-		expect(warnings[0]).toContain('its first map to upload');
+		expect(warnings[0]).toContain('(upload)');
 		watch.destroy();
 	});
 
@@ -65,8 +69,7 @@ describe('texture load watch', () => {
 		jest.advanceTimersByTime(30_000);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/later.glb');
-		expect(warnings[0]).toContain('its turn behind an earlier residency group');
-		expect(warnings[0]).toContain('may be blocked');
+		expect(warnings[0]).toContain('(turn)');
 		watch.destroy();
 	});
 
@@ -231,6 +234,59 @@ describe('texture load watch', () => {
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/named.ktx2');
 		watch.destroy();
+	});
+});
+
+describe('the warning of a development build', () => {
+	/** The warning of a start that reports nothing but `address`, if one is given. */
+	function warningOf(start: Partial<SceneStart>, address?: string): string {
+		jest.useFakeTimers();
+		const { warnings, watch } = watcher({
+			setupStarted: true,
+			slots: new Int32Array(Slot.PipelinesStarted + Slot.PipelinesPending + 1),
+			buildsBefore: 0,
+			...start,
+		});
+		watch.begin();
+		if (address !== undefined)
+			watch.report('first-view', 0.5, { address, reason: 'turn', seconds: 4, stalled: false });
+		jest.advanceTimersByTime(TEXTURE_STALL_SECONDS * 1000);
+		watch.destroy();
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain(`for ${TEXTURE_STALL_SECONDS} seconds`);
+		return warnings[0] as string;
+	}
+
+	/** Slots that hold `started` pipeline builds, of which `pending` still run. */
+	function builds(started: number, pending: number): Int32Array {
+		const slots = new Int32Array(Slot.PipelinesStarted + Slot.PipelinesPending + 1);
+		slots[Slot.PipelinesStarted] = started;
+		slots[Slot.PipelinesPending] = pending;
+		return slots;
+	}
+
+	test('says that the setup has not started, and points at the dev server', () => {
+		const warning = warningOf({ setupStarted: false });
+		expect(warning).toContain("the scene's setup has not started");
+		expect(warning).toContain("the server's console");
+		expect(warning).not.toContain('may be blocked');
+	});
+
+	test('counts the GPU programs that a scene still builds, without those of the scene before', () => {
+		const warning = warningOf({ slots: builds(30, 4), buildsBefore: 20 });
+		expect(warning).toContain('still builds 4 of 10 GPU programs');
+		expect(warning).not.toContain('may be blocked');
+	});
+
+	test('names the item that a report named and what it waited for, builds or not', () => {
+		const warning = warningOf({ slots: builds(30, 4) }, '/later.glb');
+		expect(warning).toContain('/later.glb');
+		expect(warning).toContain('its turn behind an earlier residency group');
+		expect(warning).toContain('may be blocked');
+	});
+
+	test('says that the thread may be blocked when nothing else explains the silence', () => {
+		expect(warningOf({})).toContain('may be blocked');
 	});
 });
 
