@@ -468,7 +468,15 @@ describe('WebGPUBackend', () => {
 		expect(backend.building).toBe(false);
 	});
 
-	it('builds a listed pipeline with hard shadow edges anew when a light has asked for soft ones since', async () => {
+	/** The operands after its id of a lit pipeline that receives shadows. */
+	const RECEIVER = [
+		...[G.TEMPLATE_INSTANCED_LIT, G.PERMUTATION_RECEIVE_SHADOWS, G.FORMAT_RGBA8_UNORM],
+		...[G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
+	];
+	const HARD_BUILD = 'background build rgba8unorm';
+
+	/** A backend whose shaders all receive shadows, and the way for a light to ask for soft edges. */
+	const receiving = async () => {
 		const { device, log } = fakeDevice();
 		const images = new ImageTable();
 		const shader = { main: { ...SHADER.main, permutation: G.PERMUTATION_RECEIVE_SHADOWS } };
@@ -476,19 +484,45 @@ describe('WebGPUBackend', () => {
 		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shaders, undefined, images);
 		await settle();
 		log.length = 0;
-		const operands = [
-			...[G.TEMPLATE_INSTANCED_LIT, G.PERMUTATION_RECEIVE_SHADOWS, G.FORMAT_RGBA8_UNORM],
-			...[G.FORMAT_DEPTH32_FLOAT, 1, 0, G.VERTEX_ALL, 0, 0],
-		];
-		// The last start drew hard edges, so the listed build does not wait for the soft ones.
-		backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...operands));
-		expect(log).toEqual(['background build rgba8unorm']);
-		images.preloads.add(SUN_JOIN_PRELOAD);
-		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...operands]);
-		backend.prepare(words, 0, words.length);
-		for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
-		expect(backend.building).toBe(false);
-		expect(log).toEqual(['background build rgba8unorm', 'background build rgba8unorm']);
+		const built = async () => {
+			for (let tries = 0; backend.building && tries < 200; tries++) await Bun.sleep(5);
+			expect(backend.building).toBe(false);
+		};
+		return { backend, log, built, soften: () => images.preloads.add(SUN_JOIN_PRELOAD) };
+	};
+
+	// A list from a release that knew no soft edges carries no mark, as a list of hard edges.
+	it('takes the builds of an unmarked list while the edges are hard, and builds anew once a light has asked for soft ones', async () => {
+		for (const soft of [false, true]) {
+			const { backend, log, built, soften } = await receiving();
+			backend.buildEarly(Uint32Array.of(G.OP_CREATE_RENDER_PIPELINE, ...RECEIVER));
+			expect(log).toEqual([HARD_BUILD]);
+			if (soft) soften();
+			const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+			backend.prepare(words, 0, words.length);
+			await built();
+			expect(log).toEqual(soft ? [HARD_BUILD, HARD_BUILD] : [HARD_BUILD]);
+		}
+	});
+
+	it('builds a pipeline inside the frame anew when its build ahead had hard edges and soft ones came since', async () => {
+		for (const soft of [false, true]) {
+			const { backend, log, built, soften } = await receiving();
+			const words = drawList(
+				[G.OP_BEGIN_COMPUTE_PASS],
+				[G.OP_END_COMPUTE_PASS],
+				[G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER],
+			);
+			const from = backend.prepare(words, 0, words.length);
+			expect(log).toEqual([HARD_BUILD]);
+			if (soft) soften();
+			await built();
+			await Bun.sleep(soft ? 50 : 0);
+			await built();
+			log.length = 0;
+			replayFrom(backend, words, from);
+			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(soft ? 1 : 0);
+		}
 	});
 
 	it('builds a stored list of a custom shader once the shader arrives, and drops what no command took', async () => {

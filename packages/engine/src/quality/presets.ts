@@ -124,7 +124,7 @@ export const QUALITY_SETTINGS = {
 	// size. The radius that the taps fill grows with their count, and a wider edge reads a coarser
 	// cascade, so fewer taps keep an edge's width and lose its detail. 0 keeps the fixed filter of
 	// `shadowFilter` at any angular size, as phones on Low draw. The taps live in a uniform block, so
-	// a change makes no GPU object (D-499).
+	// a change makes no GPU object (D-508).
 	softShadowSamples: {
 		presets: [0, 16, 24, 32],
 		changes: 'live',

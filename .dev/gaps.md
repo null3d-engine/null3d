@@ -38,6 +38,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Fog: one color and one height layer. Volumetric fog has no local volumes and no light from the probe grid. docs/api/environment.md. The physical sky's aerial perspective colors far land by direction.
 - Directional lights take no light picture, and lamps take no IES profile. docs/api/lights.md. Draw the profile into a spot light's `map`.
 - A shadow starts a little away from the foot of its caster. The gap grows with the shadow map's texel, and no bias setting removes it. docs/concepts/shadows.md. A shorter `distance` or a larger `mapSize` narrows it.
+- Soft sun shadows pass a surface point's position through a struct, whose numbers some Adreno drivers on WebGL2 keep at half precision ([Driver bugs](driver-bugs.md)). An edge far from the camera could then show steps. Not seen on a device. docs/concepts/shadows.md. No workaround.
 - Spot and point lights: no shadow edges that soften with distance. docs/concepts/shadows.md. No workaround.
 - No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
