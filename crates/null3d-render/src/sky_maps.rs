@@ -784,10 +784,32 @@ impl SkyMaps {
     /// The diffuse light of the sky map in `texture` and the factor of its light, once frames draw
     /// with its levels, or none for a texture that is not a full sky map. A map that a sky layer
     /// drew takes the light that its own texels gave, once a capture landed: the layer's light is
-    /// part of the map, so the light and the reflections hold the same sky.
+    /// part of the map, so the light and the reflections hold the same sky. A map of a stand-in
+    /// takes the factor of the sky as it is now ([`SkyMaps::live_gain`]).
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
-        map.eased()
+        let (sh, gain) = map.eased()?;
+        Some((sh, self.live_gain(map).unwrap_or(gain)))
+    }
+
+    /// The factor of the light that frames take from `map` now, where the sky that the map shows
+    /// and the sky as it is both stand in for the physical sky: the latter's. A stand-in's texels
+    /// and diffuse light leave the factor out, so frames apply it where they read the map, one
+    /// value a frame. The factor follows the mean light of the drifting clouds, and a change of it
+    /// alone fills no map, so the light never lags it by a cloud step.
+    fn live_gain(&self, map: &SkyMap) -> Option<f32> {
+        let stands_in = |sky: &MapSky| {
+            matches!(
+                sky,
+                MapSky::Analytic {
+                    matched: Some(_),
+                    ..
+                }
+            )
+        };
+        let (shown, ..) = map.shown.as_ref()?;
+        let sky = self.sky.as_ref()?;
+        (stands_in(shown) && stands_in(sky)).then(|| sky.gain())
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -1178,6 +1200,29 @@ mod tests {
             retries: 0,
             since: 0,
         }
+    }
+
+    /// A stand-in's factor follows the sky at each read of its map, and a change of the factor
+    /// alone fills nothing. A map of the analytic sky that stands in for nothing keeps its own.
+    #[test]
+    fn a_stand_ins_factor_follows_the_sky_at_each_read_and_fills_nothing() {
+        let texture = Handle::from_raw(1);
+        let stand_in = |gain| MapSky::Analytic {
+            sky: Sky::default(),
+            gain,
+            matched: Some((1.0, 0.0)),
+        };
+        let mut maps = SkyMaps::default();
+        maps.add(texture, 20, 17);
+        maps.maps[0].shown = Some((stand_in(0.0623), None, sh(1.0)));
+        maps.set_sky(stand_in(0.0723));
+        assert!(
+            stand_in(0.0623).near(&stand_in(0.0723)),
+            "the factor alone fills no map"
+        );
+        assert_eq!(maps.light(texture), Some((sh(1.0), 0.0723)));
+        maps.maps[0].shown = Some((MapSky::analytic(Sky::default()), None, sh(1.0)));
+        assert_eq!(maps.light(texture), Some((sh(1.0), 1.0)));
     }
 
     /// The light that frames draw with stays the shown fill's while a refresh runs, even once the

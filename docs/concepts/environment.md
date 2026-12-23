@@ -108,7 +108,7 @@ A material's `envIntensity` scales the environment's light on that material alon
 
   A sun that turns less than half a degree leaves the map as it is. A color value that drifts by less than 2% does the same. Slowly drifting clouds wait too, and their changes add up. One last refresh captures the sky exactly once it stops changing.
 
-  On Low, the analytic sky stands in for the physical sky, with a factor that matches its mean brightness to the physical sky's. That factor moves as the clouds drift. So the map compares the physical sky's light, which the factor matches, and refreshes on the same steps as the physical sky's map.
+  On Low, the analytic sky stands in for the physical sky, with a factor that matches its mean brightness to the physical sky's. That factor moves as the clouds drift. So the map compares the physical sky's light, which the factor matches, and refreshes on the same steps as the physical sky's map. Frames apply the factor of the sky as it is when they read the map, so the map's light never lags the drift.
 
   A half-degree turn starts to show 20 frames later, about 330 ms at 60 frames per second. It shows in full 39 frames later, about 650 ms. A change during a refresh waits until it ends, so it can take up to 39 frames to start to show. The next refresh can run during a blend, and it ends no sooner than the blend.
 
