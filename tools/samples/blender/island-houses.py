@@ -1131,13 +1131,24 @@ def measured_error(fine, coarse):
     return up if up[0] >= down[0] else down
 
 
-def measure(levels, form):
-    """Each lower level's worst measured surface error against the nearest level, in meters."""
-    errors = []
-    for index in (1, 2):
-        error, where = measured_error(levels[0], levels[index])
-        print(f'ISLAND-HOUSES {form}: level {index} measured error {error:.3f} m at {where}')
-        errors.append(error)
+def measure(levels):
+    """
+    Each part's worst measured surface error at each lower level against its own nearest level, in
+    meters, by the part's name. A part switches where its own change is too small to see, so a
+    shutter's slats do not wait for the balcony, which changes the most.
+    """
+    errors = {}
+    for part in levels[0]:
+        own = []
+        for index in (1, 2):
+            coarse = [o for o in levels[index] if o.name == f'{part.name}-{index}']
+            if not coarse:
+                break
+            error, _ = measured_error([part], coarse)
+            # Round up, so the file never claims a level closer than it draws, and keep them rising.
+            own.append(max(math.ceil(error * 200) / 200, own[-1] + 0.005 if own else 0.005))
+        errors[part.name] = tuple(own)
+        print(f'ISLAND-HOUSES {part.name}: errors {own}')
     return errors
 
 
@@ -1237,14 +1248,10 @@ def main():
         near[form] = levels[0]
         levels_by_form[form] = levels
         everything += [o for level in levels for o in level]
-    # The measured error of each lower level, from the nearest level's surface, sets where a view
-    # switches to it. Round up, so the file never claims a level closer than it draws.
-    errors = [0.0, 0.0]
-    for form, levels in levels_by_form.items():
-        measured = measure(levels, form)
-        errors = [max(a, b) for a, b in zip(errors, measured)]
-    errors = [math.ceil(value * 20) / 20 for value in errors]
-    print(f'ISLAND-HOUSES level errors: {errors[0]:.2f} m, {errors[1]:.2f} m')
+    # The measured error of each part's lower levels sets where a view switches to them.
+    errors = {}
+    for levels in levels_by_form.values():
+        errors.update(measure(levels))
     rounded(everything)
     report = export(os.path.join(out, 'houses.glb'), everything, set(), errors)
     for form, _ in FORMS:

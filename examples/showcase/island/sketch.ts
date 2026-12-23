@@ -460,6 +460,9 @@ export default defineSketch(
 			// The walls, the roads and the crowns are seen across the ground at a glancing angle, where a
 			// texture without anisotropy blurs into its own average.
 			maxAnisotropy: 16,
+			// The sun's disk blurs a shadow's edge over more than a texel or two of its map, so a caster may
+			// change by that much unseen. The town's shutters and tiles then cast from their plain levels.
+			lodShadowThreshold: 2,
 		});
 
 		// The mood: a summer morning at its start, with a little cloud and a thin haze for depth. `Auto`

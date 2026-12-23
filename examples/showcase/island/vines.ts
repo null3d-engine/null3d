@@ -245,7 +245,10 @@ const LEAVES: SwayLook = {
 	translucency: { share: 0.28, color: [0.34, 0.36, 0.2] },
 };
 
-/** Stands the plants over their places. */
+/** How far from the camera a climbing plant's shadow draws, in meters. Past it, it covers few pixels. */
+const SHADE_REACH = 130;
+
+/** Stands the plants over their places, near ones with their shadows and far ones without. */
 export function standVines(
 	ctx: SketchContext,
 	sway: Sway,
@@ -256,8 +259,17 @@ export function standVines(
 		const stands = places.forms[form];
 		if (stands.length === 0) continue;
 		const { wood, leaves } = vines.forms[form];
-		markPlant(standPart(ctx, wood, stands, swayingPart(sway, wood, WOOD, false)));
-		markPlant(standPart(ctx, leaves, stands, swayingPart(sway, leaves, LEAVES, true)));
+		for (const [part, look, cutout] of [
+			[wood, WOOD, false],
+			[leaves, LEAVES, true],
+		] as const) {
+			const material = swayingPart(sway, part, look, cutout);
+			markPlant(standPart(ctx, part, stands, material)).setDrawRange(0, SHADE_REACH);
+			markPlant(standPart(ctx, part, stands, material, false)).setDrawRange(
+				SHADE_REACH,
+				Number.POSITIVE_INFINITY,
+			);
+		}
 	}
 	if (places.petals.length > 0)
 		markPlant(standPart(ctx, vines.petals, places.petals, vines.petals.material, false));
