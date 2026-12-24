@@ -1363,12 +1363,12 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * The builds that the browser runs now and started less than `STUCK_BUILD_MS` ago, from the
-	 * start of each to its end or failure: none that waits for its shader file, a hold or its
-	 * retry, and none that seems stuck. Read it after `building`.
+	 * The builds that the browser runs now, from the start of each to its end or failure: none that
+	 * waits for its shader file, a hold or its retry. None once none has ended for a stuck build's
+	 * time (`STUCK_BUILD_MS`). Read it after `building`.
 	 */
 	get buildsCompiling(): number {
-		return this.runs.young();
+		return this.runs.compiling();
 	}
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */

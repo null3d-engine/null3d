@@ -1,37 +1,39 @@
 /**
- * How long, in ms, a pipeline build may compile before it counts as stuck. A measurement waits
- * while a build compiles for less than this, and leaves out one that compiles longer, such as one
- * that a driver never ends. It is longer than the longest frame that one pipeline's build held on
- * an iPhone 17, 2.09 s.
+ * How long, in ms, the builds may run with none ending before they count as stuck. A measurement
+ * waits while builds run, and leaves them out once none has ended for this long, such as when a
+ * driver never ends one. Each build that ends starts the wait again, so a chain or a queue of
+ * normal builds keeps it, however long the browser takes to start each. It is longer than the
+ * longest frame that one pipeline's build held on an iPhone 17, 2.09 s.
  */
 export const STUCK_BUILD_MS = 2500;
 
-/** When each pipeline build that the browser runs now started. */
+/** The pipeline builds that the browser runs now, and when they last made progress. */
 export class RunningBuilds {
 	private next = 0;
-	private readonly since = new Map<number, number>();
+	private readonly running = new Set<number>();
+	/** When the last build ended, or when builds began to run after none ran. */
+	private progressAt = 0;
 
 	/** Notes a build that starts now, and returns the token that ends it. */
 	start(): number {
+		if (this.running.size === 0) this.progressAt = performance.now();
 		const token = ++this.next;
-		this.since.set(token, performance.now());
+		this.running.add(token);
 		return token;
 	}
 
 	/** Notes the end or failure of the build that `token` names. */
 	end(token: number): void {
-		this.since.delete(token);
+		if (this.running.delete(token)) this.progressAt = performance.now();
 	}
 
 	/** The builds that run now. */
 	get size(): number {
-		return this.since.size;
+		return this.running.size;
 	}
 
-	/** The builds that run now and started less than `STUCK_BUILD_MS` before `now`. */
-	young(now = performance.now()): number {
-		let young = 0;
-		for (const since of this.since.values()) if (now - since < STUCK_BUILD_MS) young++;
-		return young;
+	/** The builds that run now, or none once none has ended for `STUCK_BUILD_MS` before `now`. */
+	compiling(now = performance.now()): number {
+		return now - this.progressAt < STUCK_BUILD_MS ? this.running.size : 0;
 	}
 }

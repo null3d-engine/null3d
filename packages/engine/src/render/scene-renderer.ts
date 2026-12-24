@@ -55,9 +55,9 @@ interface SceneBackend {
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
 	/**
-	 * The builds that run now and started less than `STUCK_BUILD_MS` ago, from the start of each to
-	 * its end or failure: none that waits for its shader file or a hold, and none that seems stuck.
-	 * Read it after `building`.
+	 * The builds that run now, from the start of each to its end or failure: none that waits for
+	 * its shader file or a hold. None once none has ended for a stuck build's time
+	 * (`STUCK_BUILD_MS`). Read it after `building`.
 	 */
 	readonly buildsCompiling: number;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */

@@ -6,20 +6,28 @@ describe('RunningBuilds', () => {
 		(performance.now as unknown as { mockRestore?: () => void }).mockRestore?.();
 	});
 
-	it('counts each build that runs until a stuck build time has gone by since its start', () => {
+	it('counts the builds that run until none has ended for a stuck build time', () => {
 		let now = 1000;
 		spyOn(performance, 'now').mockImplementation(() => now);
 		const builds = new RunningBuilds();
-		const first = builds.start();
-		now += 1500;
-		const second = builds.start();
-		expect([builds.size, builds.young()]).toEqual([2, 2]);
-		// The first has compiled for longer than a stuck build, so it no longer counts.
-		now += STUCK_BUILD_MS - 1000;
-		expect([builds.size, builds.young()]).toEqual([2, 1]);
-		builds.end(second);
-		expect([builds.size, builds.young()]).toEqual([1, 0]);
-		builds.end(first);
+		// A queue of three builds that the browser runs one after another, 2 s each.
+		const queue = [builds.start(), builds.start(), builds.start()];
+		for (const token of queue.slice(0, 2)) {
+			now += 2000;
+			expect(builds.compiling()).toBe(builds.size);
+			builds.end(token);
+		}
+		// Each build that ended started the wait again, so the last still counts, 4 s in.
+		now += 2000;
+		expect([builds.size, builds.compiling()]).toEqual([1, 1]);
+		// It then runs on with none ending, so it counts as stuck.
+		now += STUCK_BUILD_MS - 2000;
+		expect([builds.size, builds.compiling()]).toEqual([1, 0]);
+		builds.end(queue[2] as number);
 		expect(builds.size).toBe(0);
+		// A build that starts after none ran waits afresh.
+		now += 10_000;
+		builds.start();
+		expect(builds.compiling()).toBe(1);
 	});
 });

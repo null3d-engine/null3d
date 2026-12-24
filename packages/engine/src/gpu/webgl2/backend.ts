@@ -555,8 +555,8 @@ export class WebGL2Backend {
 	private readonly parallel: KHR_parallel_shader_compile | null;
 	/** Programs that may still be compiling in the background. */
 	private readonly compiling: Program[] = [];
-	/** When each program of `compiling` began to compile. */
-	private readonly compileSince = new WeakMap<Program, number>();
+	/** When a program of `compiling` last compiled, or when they began to compile after none did. */
+	private compileProgressAt = 0;
 	/** Runs the background compiles a few at a time, where the context compiles in the background. */
 	private readonly queue: ProgramQueue | undefined;
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
@@ -987,6 +987,7 @@ export class WebGL2Backend {
 				if (program.joined) this.joinCompiled(program);
 				compiling[k] = compiling[compiling.length - 1] as Program;
 				compiling.pop();
+				this.compileProgressAt = performance.now();
 			}
 		}
 		return compiling.length > 0 || this.parked.size > this.heldAhead() || this.swapping.size > 0;
@@ -1045,16 +1046,13 @@ export class WebGL2Backend {
 	}
 
 	/**
-	 * The programs that compile now and began less than `STUCK_BUILD_MS` ago, from the start of
-	 * each compile to its end or failure: none that waits for its shader file or a hold, and none
-	 * that seems stuck. Read it after `building`.
+	 * The programs that compile now, queued ones included, from the start of each compile to its
+	 * end or failure: none that waits for its shader file or a hold. None once none has compiled
+	 * for a stuck build's time (`STUCK_BUILD_MS`). Read it after `building`.
 	 */
 	get buildsCompiling(): number {
-		const now = performance.now();
-		let young = this.swapping.size;
-		for (const program of this.compiling)
-			if (now - (this.compileSince.get(program) ?? now) < STUCK_BUILD_MS) young++;
-		return young;
+		const stuck = performance.now() - this.compileProgressAt >= STUCK_BUILD_MS;
+		return (stuck ? 0 : this.compiling.length) + this.swapping.size;
 	}
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
@@ -1791,8 +1789,8 @@ export class WebGL2Backend {
 			if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 			if (waits) {
 				program.background = true;
+				if (this.compiling.length === 0) this.compileProgressAt = performance.now();
 				this.compiling.push(program);
-				this.compileSince.set(program, performance.now());
 				this.queue?.add(program);
 			} else if (joined && this.replayed) {
 				// Without background compiles, the first draw would wait for the compile, so the
@@ -1805,8 +1803,8 @@ export class WebGL2Backend {
 			program.early = undefined;
 			if (background && this.queue) {
 				program.background = true;
+				if (this.compiling.length === 0) this.compileProgressAt = performance.now();
 				this.compiling.push(program);
-				this.compileSince.set(program, performance.now());
 				this.queue.hurry(program);
 			}
 		}

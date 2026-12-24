@@ -100,7 +100,7 @@ export interface CheckHost {
 	/**
 	 * True while the thread that draws compiles a pipeline: from the start of its build to its end
 	 * or failure. A pipeline that waits for its shader file, or that a stall holds, compiles nothing,
-	 * and one that compiled longer than a stuck build's time (`STUCK_BUILD_MS`) counts as stuck.
+	 * and builds with none ending for a stuck build's time (`STUCK_BUILD_MS`) count as stuck.
 	 */
 	pipelinesBuilding?(): boolean;
 	/**
@@ -251,8 +251,8 @@ export function checkStart(
  * timer queries where the GPU path has them. The timer times every frame from the grace until the
  * window ends.
  * A round during which the page was hidden, or a pipeline built, measures again while `repeats`
- * allows it, and gives null otherwise. A build that compiled longer than a stuck build's time
- * (`STUCK_BUILD_MS`) no longer counts as a build. Undefined when the engine stopped.
+ * allows it, and gives null otherwise. Builds with none ending for a stuck build's time
+ * (`STUCK_BUILD_MS`) no longer count. Undefined when the engine stopped.
  */
 export async function measure(
 	host: CheckHost,

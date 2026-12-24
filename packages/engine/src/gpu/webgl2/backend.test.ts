@@ -683,6 +683,56 @@ describe('WebGL2Backend', () => {
 		expect(compiled('pass')).toBe(6);
 	});
 
+	it('counts queued programs that compile one after another as compiling while each ends in time', async () => {
+		const programs: object[] = [];
+		const linked = new Set<object>();
+		const parallel = { COMPLETION_STATUS_KHR: 0x91b1 };
+		const { gl } = fakeContext(false, (name, args) => {
+			if (name === 'getExtension' && args[0] === 'KHR_parallel_shader_compile') return parallel;
+			if (name === 'createProgram') {
+				const program = {};
+				programs.push(program);
+				return program;
+			}
+			if (name === 'getProgramParameter' && args[1] === parallel.COMPLETION_STATUS_KHR)
+				return linked.has(args[0] as object);
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const count = 12;
+		for (let k = 0; k < count; k++)
+			backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST + k, { shader, pipeline: 'main' });
+		let now = performance.now();
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			// Twelve programs, more than the queue compiles at once, which the browser links one
+			// after another, 1 s each, as Safari does.
+			const list = Uint32Array.from(
+				Array.from({ length: count }, (_, k) => [
+					G.OP_CREATE_RENDER_PIPELINE | (11 << 8),
+					...[k + 1, G.TEMPLATE_CUSTOM_FIRST + k, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+					...[1, G.STATE_CULL_NONE, 0, 0, 0],
+				]).flat(),
+			);
+			const first = programs.length;
+			backend.prepare(list, 0, list.length);
+			expect(programs.length - first).toBe(count);
+			for (let k = 0; k < count; k++) {
+				now += 1000;
+				expect([backend.building, backend.buildsCompiling]).toEqual([true, count - k]);
+				linked.add(programs[first + k] as object);
+			}
+			expect([backend.building, backend.buildsCompiling]).toEqual([false, 0]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it('keeps a held list waiting for the programs of its scene, and for builds ahead only where it draws with them', async () => {
 		const programs: object[] = [];
 		const linked = new Set<unknown>();
