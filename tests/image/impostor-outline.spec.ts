@@ -1,0 +1,175 @@
+// A card blends the outlines of the three baked views nearest the camera. The blend must be clean:
+// one edge about the tree, with no dots from a view of another shape, and light with no seam. It must be smooth too: a small
+// move of the camera changes a few pixels, and never swaps one view's shape for the next one's. The
+// page draws one tree as its card and as its mesh, or the shadow of each. The spec needs no reference
+// picture.
+import { expect, type Page, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result.ts';
+
+interface Frame {
+	error?: string;
+	width: number;
+	height: number;
+	pixels: string;
+}
+
+/** The longest that one page may take to draw its image, for a slow software GPU. */
+const PAGE_MS = 180_000;
+/** The most lone pixels that a card may show, as a share of the pixels that it covers. */
+const MOST_DOTS = 0.01;
+/** The most of the shadow that may differ from the mesh's own, as a share of it. */
+const MOST_SHADOW = 0.035;
+/** The highest view, in degrees, that shows the foot of every trunk under its crown. */
+const STANDS = 44;
+/** The most pixels that a card's foot may stand above its mesh's, about a sixteenth of the tree. */
+const MOST_SHORT = 12;
+/** The most pixels of a smooth tree that may stand out from their neighbours, as a share of it. */
+const MOST_SEAM = 0.001;
+/** The most of the card that may change for one degree of the camera's way. */
+const MOST_CHANGE = 0.06;
+
+/** The page's picture with these switches. */
+async function drawn(page: Page, gpu: string, switches: string) {
+	const sketch = encodeURIComponent(`/tests/pages/sketches/impostor-outline-sketch.ts?${switches}`);
+	await page.goto(
+		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=320x240&sketch=${sketch}`,
+	);
+	const frame = await pageResult<Frame>(page, PAGE_MS);
+	expect(frame.error).toBeUndefined();
+	const pixels = Buffer.from(frame.pixels, 'base64');
+	return { pixels, width: frame.width, height: frame.height };
+}
+
+/**
+ * The share of a lit tree's pixels that are lighter or darker than both of the pixels a little to
+ * their left and right, on a tree whose light runs smoothly across it. Pixels near the outline do
+ * not count.
+ */
+async function seams(page: Page, gpu: string, switches: string): Promise<number> {
+	const { pixels, width, height } = await drawn(page, gpu, `show=light&${switches}`);
+	const red = (x: number, y: number) => pixels[(y * width + x) * 4] as number;
+	let covered = 0;
+	let out = 0;
+	for (let y = 6; y < height - 6; y++)
+		for (let x = 6; x < width - 6; x++) {
+			const inside = [-6, -3, 0, 3, 6].every((by) => red(x + by, y) > 20 && red(x, y + by) > 20);
+			if (!inside) continue;
+			covered++;
+			const [left, here, right] = [red(x - 3, y), red(x, y), red(x + 3, y)];
+			if (here > Math.max(left, right) + 8 || here < Math.min(left, right) - 8) out++;
+		}
+	expect(covered).toBeGreaterThan(300);
+	return out / covered;
+}
+
+/** The pixels that the tree, or its shadow, covers in the page with these switches. */
+async function shown(page: Page, gpu: string, switches: string) {
+	const { pixels, width, height } = await drawn(page, gpu, switches);
+	const shadow = switches.includes('show=shadow');
+	const covers = (x: number, y: number) =>
+		x >= 0 &&
+		y >= 0 &&
+		x < width &&
+		y < height &&
+		(pixels[(y * width + x) * 4] as number) > 127 !== shadow;
+	let covered = 0;
+	let dots = 0;
+	let foot = 0;
+	const mask = new Uint8Array(width * height);
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const here = covers(x, y);
+			if (here) {
+				covered++;
+				foot = y;
+				mask[y * width + x] = 1;
+			}
+			const beside = [covers(x - 1, y), covers(x + 1, y), covers(x, y - 1), covers(x, y + 1)];
+			// A pixel that at least three of its four neighbours disagree with is a dot or a hole.
+			if (beside.filter((other) => other !== here).length >= 3) dots++;
+		}
+	expect(covered).toBeGreaterThan(300);
+	return { covered, dots: dots / covered, foot, mask };
+}
+
+type Shown = Awaited<ReturnType<typeof shown>>;
+
+/** The pixels that differ between two pictures, as a share of the pixels that the second covers. */
+function differs(a: Shown, b: Shown): number {
+	let count = 0;
+	for (let i = 0; i < a.mask.length; i++) if (a.mask[i] !== b.mask[i]) count++;
+	return count / b.covered;
+}
+
+for (const gpu of ['webgpu', 'compat', 'webgl2']) {
+	test(`impostor-outline: a card has one clean edge at every angle on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 3);
+		let most = 0;
+		let short = 0;
+		for (const shape of ['slim', 'cone', 'flat']) {
+			const said: string[] = [];
+			for (let el = 0; el <= 88; el += 11) {
+				const card = await shown(page, gpu, `shape=${shape}&el=${el}&az=33`);
+				const mesh = await shown(page, gpu, `shape=${shape}&el=${el}&az=33&as=mesh`);
+				most = Math.max(most, card.dots);
+				if (el <= STANDS) short = Math.max(short, mesh.foot - card.foot);
+				const off = differs(card, mesh);
+				said.push(
+					`${el}: ${(100 * card.dots).toFixed(1)}/${(100 * off).toFixed(0)}/${(card.covered / mesh.covered).toFixed(2)}`,
+				);
+				// A slim tree differs little between its views, so its card must be the mesh's shape.
+				if (shape === 'slim') expect(off).toBeLessThan(0.12);
+			}
+			console.log(`OUTLINE ${gpu} ${shape}: dots %/off mesh %/cover ${said.join(', ')}`);
+		}
+		console.log(`OUTLINE ${gpu} feet: ${short} pixels short`);
+		expect(most).toBeLessThan(MOST_DOTS);
+		expect(short).toBeLessThanOrEqual(MOST_SHORT);
+	});
+
+	test(`impostor-outline: a card's edge moves with the camera on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 3);
+		for (const [way, angles] of [
+			['climb', (step: number) => `el=${10 + step}&az=33`],
+			['turn', (step: number) => `el=20&az=${step}`],
+		] as const) {
+			let most = 0;
+			let before: Shown | undefined;
+			for (let step = 0; step <= 20; step++) {
+				const card = await shown(page, gpu, `shape=flat&${angles(step)}`);
+				if (before) most = Math.max(most, differs(card, before));
+				before = card;
+			}
+			console.log(`OUTLINE ${gpu} ${way}: ${(100 * most).toFixed(1)}% changes in one degree`);
+			expect(most).toBeLessThan(MOST_CHANGE);
+		}
+	});
+
+	test(`impostor-outline: a card's light has no seam from any side on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 3);
+		const said: string[] = [];
+		let most = 0;
+		for (let az = 0; az < 360; az += 30)
+			for (const el of [12, 40]) {
+				const share = await seams(page, gpu, `shape=slim&el=${el}&az=${az + 7}`);
+				said.push((100 * share).toFixed(2));
+				most = Math.max(most, share);
+			}
+		const mesh = await seams(page, gpu, 'shape=slim&el=12&az=187&as=mesh');
+		console.log(`OUTLINE ${gpu} seams %: ${said.join(' ')}, mesh ${(100 * mesh).toFixed(2)}`);
+		expect(most).toBeLessThan(MOST_SEAM);
+	});
+
+	test(`impostor-outline: a card's shadow has one clean edge on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 2);
+		for (const shape of ['slim', 'cone', 'flat']) {
+			const card = await shown(page, gpu, `show=shadow&shape=${shape}&el=52&az=33`);
+			const mesh = await shown(page, gpu, `show=shadow&shape=${shape}&el=52&az=33&as=mesh`);
+			console.log(
+				`OUTLINE ${gpu} shadow ${shape}: dots ${(100 * card.dots).toFixed(2)}%, off the mesh's ${(100 * differs(card, mesh)).toFixed(0)}%, cover ${(card.covered / mesh.covered).toFixed(2)}`,
+			);
+			expect(card.dots).toBeLessThan(MOST_DOTS);
+			expect(differs(card, mesh)).toBeLessThan(MOST_SHADOW);
+		}
+	});
+}
