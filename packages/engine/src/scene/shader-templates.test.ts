@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
-import type { CustomShader } from '../shared/images';
+import type { BuildsSender, CustomShader } from '../shared/images';
 import { ShaderTemplates } from './shader-templates';
 
 /** A build for one GPU path. */
@@ -36,7 +36,7 @@ const SKIN = 64;
 /** Templates that record what they send, for the GPU path `target` and a device that tone maps. */
 function recording(target?: 'wgsl' | 'glsl') {
 	const sent: [number, CustomShader][] = [];
-	const builds: [number, number, ShaderVariants | string][] = [];
+	const builds: Parameters<BuildsSender>[] = [];
 	const templates = new ShaderTemplates(
 		(template, sentShader) => sent.push([template, sentShader]),
 		target,
@@ -126,6 +126,18 @@ describe('the templates of compiled WGSL', () => {
 		expect(builds).toEqual([[template, TONE_MAP, 'the network failed']]);
 	});
 
+	test('send the fault in the WGSL of a build as the dev server gives it', async () => {
+		const { templates, builds } = recording('wgsl');
+		const fault = { fault: 'line 3: no such name' };
+		const template = templates.of(
+			{},
+			() => [shader(true)],
+			() => Promise.resolve(fault),
+		);
+		await settle();
+		expect(builds).toEqual([[template, TONE_MAP, fault]]);
+	});
+
 	test('give compiled WGSL of one content key one template, however many values carry it', () => {
 		const { templates, sent } = recording('wgsl');
 		// A literal in a function that runs twice unpacks two values of the same compiled WGSL.
@@ -168,6 +180,53 @@ describe('the templates of compiled WGSL', () => {
 			sent.filter(([sentTo]) => sentTo === template).map(([, sentShader]) => sentShader.locations);
 		expect(locationsOf(material)).toEqual([[0], [0, 1]]);
 		expect(locationsOf(later)).toEqual([[0]]);
+	});
+
+	/** A shader whose builds load one by one, on the dev server. */
+	const byWord = (): CustomShader => ({ ...shader(true), words: true });
+
+	test('wait for the thread that draws before they load a build of the dev server', async () => {
+		const { templates, builds } = recording('wgsl');
+		const loads: number[] = [];
+		const later = async (_: string, word: number) => {
+			loads.push(word);
+			return { build: wgsl(word) } as unknown as ShaderVariants;
+		};
+		const template = templates.of({ key: 'a' }, () => [byWord()], later);
+		expect(loads).toEqual([]);
+		templates.answer(template, SKIN | 1);
+		await settle();
+		expect(loads).toEqual([SKIN | 1]);
+		expect(builds).toHaveLength(1);
+	});
+
+	test('never send a build of the old WGSL after a hot update, and load each again from the new', async () => {
+		const { templates, builds } = recording('wgsl');
+		let arrive = (_: ShaderVariants) => {};
+		const old = () =>
+			new Promise<ShaderVariants>((resolve) => {
+				arrive = resolve;
+			});
+		const next = async (_: string, word: number) =>
+			({ newer: wgsl(word) }) as unknown as ShaderVariants;
+		const template = templates.of({ key: 'a', hot: 'a.wgsl' }, () => [byWord()], old);
+		templates.answer(template, SKIN);
+		templates.update('a.wgsl', [byWord()], next);
+		arrive({ older: wgsl(SKIN) } as unknown as ShaderVariants);
+		await settle();
+		expect(builds).toEqual([]);
+		templates.answer(template, SKIN);
+		await settle();
+		expect(builds.map(([, , sent]) => Object.keys(sent))).toEqual([['newer']]);
+		// A module that runs again after the update draws with the update's builds.
+		const { templates: fresh, builds: got } = recording('wgsl');
+		fresh.update('a.wgsl', [byWord()], next);
+		fresh.answer(
+			fresh.of({ key: 'a', hot: 'a.wgsl' }, () => [byWord()], old),
+			SKIN,
+		);
+		await settle();
+		expect(got.map(([, , sent]) => Object.keys(sent))).toEqual([['newer']]);
 	});
 
 	test('answer an ask for a template without such builds with a reason', () => {
