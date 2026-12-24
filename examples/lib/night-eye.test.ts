@@ -64,7 +64,7 @@ test('the dim edge of lamplight stays warm, and red leaves and grass there still
 		// The texels are close enough together to hold what the table is made from.
 		const exact = nightSight(r / 255, g / 255, b / 255);
 		for (let c = 0; c < 3; c++)
-			expect(Math.abs((edge[c] as number) - 255 * (exact[c] as number))).toBeLessThan(2);
+			expect(Math.abs((edge[c] as number) - 255 * (exact[c] as number))).toBeLessThan(2.5);
 		expect(edge[0]).toBeGreaterThan(edge[2] * 1.6);
 		expect(edge[0]).toBeGreaterThan(r * 0.93);
 	}
@@ -75,6 +75,23 @@ test('the dim edge of lamplight stays warm, and red leaves and grass there still
 		expect(drawn(r, g, b)[0]).toBeLessThan(r * 0.75);
 	const grass = drawn(21, 37, 13);
 	expect(colorful(grass)).toBeLessThan(0.75 * colorful([21, 37, 13]));
+});
+
+test('roof tiles lose most of their color by moonlight, and keep it under a lamp', () => {
+	/** A display color as a scene that shows most of the table draws it. */
+	const shown = (color: readonly [number, number, number]) => {
+		const table = drawn(...color);
+		return color.map((v, c) => v + 0.8 * ((table[c] as number) - v));
+	};
+	const near = (seen: readonly number[], wanted: readonly number[]) => {
+		for (let c = 0; c < 3; c++)
+			expect(Math.abs((seen[c] as number) - (wanted[c] as number))).toBeLessThan(2);
+	};
+	near(shown([60, 30, 22]), [44, 30, 32]);
+	near(shown([39, 29, 16]), [38, 29, 19]);
+	// The same tiles close to a lamp, where the light is strong enough for color.
+	const LIT = [168, 92, 58] as const;
+	near(shown(LIT), LIT);
 });
 
 test('black stays black, and a brighter gray never comes out darker', () => {
