@@ -14,13 +14,22 @@ import {
 	CHECK_SETTLE_INTERVAL_MS,
 	CHECK_SETTLE_WAIT_MS,
 	type CheckTiming,
+	checkTargetFps,
 	frameRate,
 	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
-import { markCheckMeasures, RingSums, Role, SUM_INTERVAL_MS, SUM_RECORDS } from '../shared/metrics';
+import {
+	gpuDelaySumMs,
+	markCheckMeasures,
+	RefreshRate,
+	RingSums,
+	Role,
+	SUM_INTERVAL_MS,
+	SUM_RECORDS,
+} from '../shared/metrics';
 
 /** The page's latest reading of the display, as `CheckHost.pageDisplay` gives it. */
 export interface PageDisplay {
@@ -156,6 +165,17 @@ const rounded = (fps: number) => Math.round(fps * 10) / 10;
 const rateOf = (sums: RingSums) =>
 	rounded(frameRate(sums.sums[SUM_RECORDS] as number, sums.sums[SUM_INTERVAL_MS] as number));
 
+/**
+ * The ms that the GPU took for each frame that `completed` took in, on average, less the time that
+ * the news of each finish takes, at most its share of a frame at `fps`; undefined without frames.
+ */
+export function gpuDelayMs(host: CheckHost, completed: RingSums, fps: number): number | undefined {
+	const frames = completed.sums[SUM_RECORDS] as number;
+	if (!(frames > 0)) return undefined;
+	const reportMs = new RefreshRate(host.metrics).reportMs;
+	return gpuDelaySumMs(completed.sums, reportMs, 1000 / fps) / frames;
+}
+
 /** Where a calibration starts: its first preset, its target so far and its rounds so far. */
 export type CheckStart = Pick<PresetCheck, 'from' | 'targetFps' | 'rounds'>;
 
@@ -178,7 +198,7 @@ export function checkStart(
 
 /**
  * Measures one sustained window of the preset that runs, after a short grace and while textures
- * upload. A round during which the page was hidden measures again while `repeats` allows it, and
+ * upload, with the GPU's delay for each frame. A round during which the page was hidden measures again while `repeats` allows it, and
  * gives null otherwise. Undefined when the engine stopped.
  */
 export async function measure(
@@ -211,10 +231,12 @@ export async function measure(
 			if (repeats()) continue;
 			return null;
 		}
+		const delayMs = gpuDelayMs(host, completed, checkTargetFps(0, host.maxTargetFps));
 		return {
 			preset: host.preset,
 			presentedFps: rateOf(presented),
 			completedFps: rateOf(completed),
+			...(delayMs !== undefined && { gpuDelayMs: Math.round(delayMs * 10) / 10 }),
 		};
 	}
 }

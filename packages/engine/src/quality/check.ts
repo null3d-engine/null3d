@@ -158,6 +158,12 @@ export interface PresetCheckRound {
 	/** Frames per second that the GPU finished. */
 	completedFps: number;
 	/**
+	 * The ms that the GPU took for each frame on average: the time from a frame's submit until the
+	 * news that the GPU finished it, less the time that such news takes, which counts at most a
+	 * tenth of the full rate's frame time.
+	 */
+	gpuDelayMs?: number;
+	/**
 	 * For a round of a first run's calibration that follows a switch to its preset: the ms from the
 	 * switch until the preset drew at play's rate, before the round's own grace and window.
 	 */
@@ -283,6 +289,24 @@ export function roundRate(round: PresetCheckRound): number {
 /** True when the lower of a round's two rates reaches the share of the target that holds it. */
 export function holdsTarget(round: PresetCheckRound, targetFps: number): boolean {
 	return roundRate(round) >= targetFps * CHECK_HOLD_SHARE;
+}
+
+/**
+ * True when `round` holds the display's rate, `displayHz`, which is slower than the target
+ * `targetFps`, and the GPU's work for each frame fits in the target's frame time by the same share
+ * as a rate that holds. Such a display holds the frames, not the preset's cost.
+ */
+export function holdsDisplay(
+	round: PresetCheckRound,
+	displayHz: number,
+	targetFps: number,
+): boolean {
+	return (
+		displayHz > 0 &&
+		holdsTarget(round, displayHz) &&
+		round.gpuDelayMs !== undefined &&
+		round.gpuDelayMs * targetFps <= 1000 * CHECK_HOLD_SHARE
+	);
 }
 
 /** True when `round` misses the target `targetFps` too far for a second round to make it hold. */

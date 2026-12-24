@@ -526,13 +526,14 @@ test('a slow display counts as one where the GPU kept up once the report delay i
 
 test('behind the loading screen, a display held slow through the warm-up is no target', async () => {
 	// The phone holds its display at 30 Hz under the game's loading screen through the whole
-	// calibration, and every preset holds 30 frames a second but not 60.
+	// calibration, and every preset holds 30 frames a second. The GPU's work for each frame fits
+	// 30 but not 60.
 	const held = (viewShown: boolean) =>
 		calibratePreset(
 			fakeCheckHost({
 				start: 'low',
 				refreshHz: 30,
-				busyMs: 10,
+				busyMs: 20,
 				settledAt: 2000,
 				page: { hz: 30, blockMs: 1000 },
 				rates: { low: 30, medium: 30, high: 30 },
@@ -553,6 +554,54 @@ test('behind the loading screen, a display held slow through the warm-up is no t
 		start: checkStart('low', 0, Number.POSITIVE_INFINITY),
 	});
 	expect(result).toMatchObject({ targetFps: 120, endedAt: 'medium' });
+});
+
+test('a preset that a slow display holds passes where its GPU work fits the full rate', async () => {
+	// A display limited to 30 Hz, where the frames of every preset hold 30 a second.
+	const limited = (busyMs: number, start: QualityPreset = 'low') =>
+		calibratePreset(
+			fakeCheckHost({
+				start,
+				refreshHz: 30,
+				busyMs,
+				rates: { low: 30, medium: 30, high: 30 },
+			}),
+			{ highest: 'high', start: checkStart(start, 30, 60) },
+		);
+	// The GPU's work takes 5 ms a frame, within 60's frame time with room to spare: the
+	// calibration climbs to High, and a desktop that starts at High keeps it.
+	expect(await limited(5)).toMatchObject({ targetFps: 60, endedAt: 'high' });
+	const desktop = await limited(5, 'high');
+	expect(desktop).toMatchObject({ targetFps: 60, endedAt: 'high' });
+	expect(desktop?.rounds.map((round) => round.preset)).toEqual(['high']);
+	expect(desktop?.rounds[0]?.gpuDelayMs).toBeCloseTo(5, 0);
+	// Work that needs nearly all of 60's frame time leaves no room, so the frames' rate decides.
+	const full = await limited(16);
+	expect(full).toMatchObject({ targetFps: 60, endedAt: 'low' });
+	expect(full?.rounds.map((round) => round.preset)).toEqual(['low']);
+	// Where the page's own callbacks read the display at 60, the drawing thread itself held the
+	// frames to 30, and the preset misses.
+	const held = fakeCheckHost({
+		start: 'low',
+		refreshHz: 30,
+		busyMs: 5,
+		settledAt: 2000,
+		page: { hz: 60, blockMs: 533 },
+		rates: { low: 30, medium: 30, high: 30 },
+	});
+	expect(
+		await calibratePreset(held, { highest: 'high', start: checkStart('low', 30, 60) }),
+	).toMatchObject({ targetFps: 60, endedAt: 'low' });
+	// A GPU that holds a phone's frames to 30 a second still steps down to Low.
+	const phone = fakeCheckHost({
+		start: 'medium',
+		refreshHz: 30,
+		busyMs: 40,
+		rates: { medium: 30 },
+	});
+	expect(
+		await calibratePreset(phone, { highest: 'high', start: checkStart('medium', 30, 60) }),
+	).toMatchObject({ targetFps: 60, endedAt: 'low' });
 });
 
 test('a page that asks for 30 frames a second calibrates at 30', async () => {

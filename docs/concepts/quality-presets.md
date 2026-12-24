@@ -153,7 +153,7 @@ await engine.presetChecked;
 const calibration = engine.mode.presetCheck;
 if (calibration && calibration.from !== engine.mode.preset)
   console.log(`the calibration moved ${calibration.from} to ${engine.mode.preset}`);
-// calibration.rounds: [{ preset: 'high', presentedFps: 31, completedFps: 29.6 }, ...]
+// calibration.rounds: [{ preset: 'high', presentedFps: 31, completedFps: 29.6, gpuDelayMs: 33.1 }, ...]
 // calibration.reused: true when the engine took the stored result of an earlier start
 ```
 
@@ -178,7 +178,7 @@ A whole number, such as `targetFps: 90`, caps the target at that rate. The targe
 
 Until the engine has measured the display's rate, the target is 60, or the option's rate when that is lower. The [stats overlay](../api/stats.md#stats-overlay-and-frame-figures) shows the display's rate beside the target.
 
-The calibration's target depends on what shows while it measures. A still loading screen lets a phone slow its display: on a Galaxy S24, the rate read 24 Hz and then 30 Hz under Creek's loading screen, and 60 Hz once the scene drew. The engine cannot see whether your loading screen covers the canvas, so a calibration that the engine starts itself, behind the loading screen, measures against the full rate: 60 frames a second, or your page's own target. Only a faster display raises it. A display that truly runs slower, as a phone that saves power at 30 Hz does, then gets a lighter preset, and the governor follows the slower display in play.
+The calibration's target depends on what shows while it measures. A still loading screen lets a phone slow its display: on a Galaxy S24, the rate read 24 Hz and then 30 Hz under Creek's loading screen, and 60 Hz once the scene drew. The engine cannot see whether your loading screen covers the canvas, so a calibration that the engine starts itself, behind the loading screen, measures against the full rate: 60 frames a second, or your page's own target. Only a faster display raises it. A display that truly runs slower, as a phone that saves power at 30 Hz does, holds every preset's frames at its own rate. A preset then holds where its frames keep the display's rate and the GPU's work for each frame fits in the full rate's frame time with the same margin, so a desktop on a screen limited to 30 Hz keeps High. A GPU that holds the frames to 30 still misses. The governor follows the slower display in play.
 
 A calibration that your game calls during play, with its own view shown, takes its target from the display's rate over its warm-up, while the scene's own frames draw. A GPU that falls behind slows the frame callbacks too, so the rate measured under the engine's own load can read as a slower display. On a Galaxy Tab A9 Plus with a 90 Hz display, that rate read 30 to 45 while the [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) drew. So where a worker draws, the target is the display's rate that the page's own frame callbacks measure, which the GPU does not hold back, from callbacks that came after the warm-up began: the calibration draws on for up to 3 seconds until such a reading came. Where the page's thread draws, a slower rate counts where the GPU finished the warm-up's frames within the full rate's frame time, or where the rate read before the calibration was as slow. A display that truly runs slower sets the target at its own rate, and the calibration measures the presets against it. The calibration never lowers its target while it runs, and play starts with the governor at the calibration's target.
 

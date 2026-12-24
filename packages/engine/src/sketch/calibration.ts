@@ -20,6 +20,7 @@ import {
 	CHECK_SETTLE_WAIT_MS,
 	checkTargetFps,
 	clearlyMisses,
+	holdsDisplay,
 	holdsTarget,
 	improved,
 	type PresetCheck,
@@ -28,19 +29,13 @@ import {
 	settleIntervalMs,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
-import {
-	gpuDelaySumMs,
-	RefreshRate,
-	RingSums,
-	Role,
-	refreshRate,
-	SUM_RECORDS,
-} from '../shared/metrics';
+import { RingSums, Role, refreshRate } from '../shared/metrics';
 import {
 	type CheckHost,
 	type CheckStart,
 	drawFor,
 	drawWhile,
+	gpuDelayMs,
 	measure,
 	settle,
 	waitSettled,
@@ -123,9 +118,8 @@ async function lightFor(host: CheckHost, ms: number, fps: number): Promise<boole
 	const completed = new RingSums(host.metrics, Role.Completion);
 	if (!(await drawFor(host, ms))) return undefined;
 	completed.add();
-	const frames = completed.sums[SUM_RECORDS] as number;
-	const delayMs = gpuDelaySumMs(completed.sums, new RefreshRate(host.metrics).reportMs, 1000 / fps);
-	return frames > 0 && delayMs * fps <= frames * 1000;
+	const delayMs = gpuDelayMs(host, completed, fps);
+	return delayMs !== undefined && delayMs * fps <= 1000;
 }
 
 /**
@@ -220,6 +214,11 @@ export async function calibratePreset(
 			const round = { ...measured, startMs, endMs: since() };
 			rounds.push(k === 0 && switched ? { ...round, ...switched } : round);
 			if (holdsTarget(round, targetFps)) return 'holds';
+			// A display slower than the target holds the frames of a preset whose GPU work fits the
+			// target, so such a preset holds. The page's own callbacks read the display where another
+			// thread draws; elsewhere the meter reads it.
+			const displayHz = host.pageDisplay?.().hz || refreshRate(host.metrics);
+			if (holdsDisplay(round, displayHz, targetFps)) return 'holds';
 			found = 'misses';
 			if (clearlyMisses(round, targetFps)) break;
 		}
