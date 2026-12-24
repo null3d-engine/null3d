@@ -29,6 +29,12 @@ export interface FoamObstacle {
 	 * water shows between them.
 	 */
 	readonly strength?: number;
+	/**
+	 * How far this obstacle's foam turns into white water, from 0 to 1. It is 0 by default, where the
+	 * foam lies in flecks. A higher value draws strands along the current with torn edges, as where a
+	 * stream breaks over a step in its bed.
+	 */
+	readonly solid?: number;
 }
 
 /**
@@ -85,13 +91,16 @@ export function foamMap(
 	// The map's cells are square, so one texel covers the same distance along both axes.
 	const texel = size[0] / width;
 	const near = new Float32Array(width * height);
-	for (const { x, z, r, reach: own, strength = 1 } of obstacles) {
+	const closed = new Float32Array(width * height);
+	for (const { x, z, r, reach: own, strength = 1, solid = 0 } of obstacles) {
 		// Each mark reaches as far as it names, and as far as the map names without one.
 		const mark = own ?? reach;
 		if (!(mark > 0) || !Number.isFinite(mark))
 			throw new Error('@null3d/water: a foam reach must be a finite number above 0');
 		if (!(strength >= 0 && strength <= 1))
 			throw new Error('@null3d/water: a foam strength must be a number from 0 to 1');
+		if (!(solid >= 0 && solid <= 1))
+			throw new Error('@null3d/water: a solid foam share must be a number from 0 to 1');
 		// Downstream the foam fades out at the end that the mark's reach gives the trail, which the
 		// radius stretches: the loop must run to there, or the map cuts a tail that still foams. A mark
 		// with no trail leaves a ring, which reaches its reach past the edge on every side.
@@ -107,15 +116,22 @@ export function foamMap(
 				const edge = Math.hypot(along, dz) - r;
 				const value = strength * (1 - Math.min(Math.max(edge / mark, 0), 1));
 				const k = j * width + i;
-				if (edge > -r && value > (near[k] as number)) near[k] = value;
+				if (edge > -r) {
+					near[k] = Math.max(near[k] as number, value);
+					closed[k] = Math.max(closed[k] as number, value * solid);
+				}
 			}
 		}
 	}
 	const data = new Uint8Array(width * height * 4);
-	for (let k = 0; k < near.length; k++) data[k * 4] = Math.round((near[k] as number) * 255);
+	for (let k = 0; k < near.length; k++) {
+		data[k * 4] = Math.round((near[k] as number) * 255);
+		data[k * 4 + 1] = Math.round((closed[k] as number) * 255);
+	}
 	return {
 		texture: textures.fromData({ width, height, data, colorSpace: 'linear' }),
 		origin: [origin[0], origin[1]],
 		size: [size[0], size[1]],
+		solid: obstacles.some(({ solid = 0 }) => solid > 0),
 	};
 }

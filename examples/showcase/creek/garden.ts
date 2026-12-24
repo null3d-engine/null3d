@@ -8,10 +8,11 @@
 // detail. Places follow the concept picture, read from the opening view onto this land, and every
 // model is seated on the lowest ground under its footprint, so no part of it hangs over a slope.
 import { type LoadGltfOptions, type MeshArrays, quat, type SketchContext } from '@null3d/engine';
+import { groundedMaterial } from '@null3d/engine/ground';
 import { type Part, partsOf, type Stand, standPart, tintedPart } from '../../lib/blender-models';
 import { Noise, random, rock } from '../../lib/procedural';
 import { sampleUrl } from '../../lib/samples';
-import { rockMaps } from './cliff';
+import { bronze } from './bronze';
 import {
 	alongFlight,
 	bearingOf,
@@ -26,7 +27,15 @@ import {
 	statueYaw,
 	TERRACE,
 } from './land';
-import { MOSS_MUTE, mossy, TEXTURED_MOSS } from './stones';
+import { mossy, TEXTURED_MOSS } from './stones';
+import {
+	boulderCaster,
+	boulderRock,
+	castInside,
+	mossyRock,
+	type Scans,
+	standRock,
+} from './surfaces';
 
 /** The models that the garden places. */
 export interface GardenModels {
@@ -56,6 +65,8 @@ export async function loadGarden(
 	{ assets }: SketchContext,
 	options: LoadGltfOptions = {},
 ): Promise<GardenModels> {
+	// The steps, the slab and the roof show at a slant, where a plain filter blurs them.
+	const sharp: LoadGltfOptions = { anisotropy: 8, ...options };
 	const [statue, lantern, gate, dragon, first, second, third] = await Promise.all(
 		[
 			GARDEN_FILES.statue,
@@ -65,7 +76,7 @@ export async function loadGarden(
 			GARDEN_FILES.boulder1,
 			GARDEN_FILES.boulder2,
 			GARDEN_FILES.boulder3,
-		].map((file) => assets.loadGltf(file, options)),
+		].map((file) => assets.loadGltf(file, sharp)),
 	);
 	const statueParts = partsOf(statue);
 	return {
@@ -146,6 +157,13 @@ const LANTERNS: readonly (readonly [number, number, number])[] = [
 	[3.6, 23.6, 0.4],
 ];
 
+/** How high a lantern's fire box stands over its foot, in meters at the model's own size. */
+const FLAME_HEIGHT = 1.12;
+
+/** Where each lantern's flame burns: the gate's two, then the others. */
+export const lanternFlames = (): readonly (readonly [number, number, number])[] =>
+	gardenPlaces().lanterns.map(({ x, y, z, size }) => [x, y + FLAME_HEIGHT * size, z]);
+
 /** A rock that the garden stands: which boulder, its place, its turn, its size and its sink. */
 interface RockPlace {
 	model: 0 | 1;
@@ -168,6 +186,11 @@ const BOULDERS: readonly RockPlace[] = [
 	{ model: 1, x: 4.2, z: -11.5, yaw: 1.2, size: 0.55, sink: 0.06 },
 	{ model: 0, x: 15.2, z: -12.5, yaw: 3.3, size: 0.45, sink: 0.06 },
 	{ model: 1, x: 6.4, z: 5.8, yaw: 5.1, size: 0.4, sink: 0.06 },
+	// The steep back of the statue's hill, which the camera sees from outside the rim.
+	{ model: 0, x: 5.4, z: -22.6, yaw: 0.9, size: 0.62, sink: 0.35 },
+	{ model: 1, x: 11.2, z: -23.4, yaw: 2.6, size: 0.7, sink: 0.35 },
+	{ model: 1, x: 8, z: -22.2, yaw: 4, size: 0.5, sink: 0.4 },
+	{ model: 0, x: 13.6, z: -22, yaw: 5.2, size: 0.5, sink: 0.35 },
 ];
 
 /**
@@ -179,12 +202,12 @@ const BOULDERS: readonly RockPlace[] = [
  * middle, in meters.
  */
 const HILL = {
-	groups: 12,
-	group: [2, 4],
-	spread: 1.6,
+	groups: 22,
+	group: [3, 5],
+	spread: 1.5,
 	reach: [TERRACE.top + 0.2, TERRACE.top + TERRACE.slope * 0.85],
-	size: [0.22, 0.55],
-	sink: [0.3, 0.55],
+	size: [0.26, 0.8],
+	sink: [0.32, 0.58],
 	stairs: STAIRS.half + 1.4,
 	landing: LANDING.radius + 0.6,
 } as const;
@@ -232,7 +255,7 @@ function hillRocks(walls: readonly TerracePoint[][]): RockPlace[] {
 	const band = TERRACE_WALLS.size[1] * (TERRACE_WALLS.back + TERRACE_WALLS.reach);
 	const onWall = (x: number, z: number, reach: number) =>
 		walls.some((wall) => wall.some((point) => Math.hypot(x - point.x, z - point.z) < reach + band));
-	const next = random(97);
+	const next = random(101);
 	const rocks: RockPlace[] = [];
 	for (let group = 0, tries = 0; group < HILL.groups && tries < HILL.groups * 40; tries++) {
 		const bearing = next() * Math.PI * 2;
@@ -488,7 +511,7 @@ export function terraceStones(): TerraceStone[] {
 				if (underRock(x, z, reach)) continue;
 				const ground = lowestGround(x, z, reach);
 				// The top course rests on the rows under it; the rows stand on the lowest ground under them.
-				const y = row === 'top' ? groundHeight(x, z) + size * 0.55 : ground + size * 0.02;
+				const y = row === 'top' ? groundHeight(x, z) + size * 0.48 : ground + size * 0.02;
 				stones.push({
 					x,
 					y,
@@ -624,7 +647,6 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 	const noise = new Noise(95);
 	const positions: number[] = [];
 	const colors: number[] = [];
-	const uvs: number[] = [];
 	const indices: number[] = [];
 	const n = ledge.outline.length;
 	// The rings, from the top's middle out and down: the top's rim, the chamfer, and the foot.
@@ -633,7 +655,7 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 		{ out: 0.08, down: 0.1, moss: 0.6 },
 		{ out: 0.2, down: ledge.top - ledge.foot, moss: 0 },
 	];
-	const add = (x: number, y: number, z: number, moss: number, u: number, v: number) => {
+	const add = (x: number, y: number, z: number, moss: number) => {
 		const shade = 0.8 + 0.35 * noise.value2(x * 2.3, z * 2.3 + y);
 		const m = Math.min(1, Math.max(0, moss + 0.35 * noise.value2(x * 1.4 + 3, z * 1.4)));
 		positions.push(x, y, z);
@@ -643,28 +665,24 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 					((TEXTURED_MOSS[c] as number) - (LEDGE_ROCK[c] as number)) * m) *
 					shade,
 			);
-		uvs.push(u, v);
 	};
 	// The top: a fan from the middle, flat, bare under the slab and mossy in the band round it.
-	add(ledge.x, ledge.top, ledge.z, 0, ledge.x * 0.4, ledge.z * 0.4);
+	add(ledge.x, ledge.top, ledge.z, 0);
 	for (let k = 0; k < n; k++) {
 		const [x, z] = ledgePoint(ledge, ledge.outline[k] as readonly [number, number]);
-		add(x, ledge.top, z, 0.85, x * 0.4, z * 0.4);
+		add(x, ledge.top, z, 0.85);
 	}
 	for (let k = 0; k < n; k++) indices.push(0, 1 + ((k + 1) % n), 1 + k);
 	// The sides: each ring of the outline pushed out and down, with rough wander, joined by quads.
 	const side = positions.length / 3;
-	let around = 0;
 	for (let k = 0; k <= n; k++) {
 		const point = ledge.outline[k % n] as readonly [number, number];
 		const length = Math.hypot(point[0], point[1]);
-		const prev = ledge.outline[(k + n - 1) % n] as readonly [number, number];
-		if (k > 0) around += Math.hypot(point[0] - prev[0], point[1] - prev[1]);
 		rings.forEach(({ out, down, moss }, ring) => {
 			const wander = ring === 0 ? 0 : 0.06 * noise.value2(k * 0.7, ring * 3.1);
 			const grow = (length + out + wander) / length;
 			const [x, z] = ledgePoint(ledge, [point[0] * grow, point[1] * grow]);
-			add(x, ledge.top - down, z, moss, around * 0.4, (ledge.top - down) * 0.4);
+			add(x, ledge.top - down, z, moss);
 		});
 	}
 	const per = rings.length;
@@ -677,7 +695,6 @@ function ledgeArrays(ledge: Ledge): MeshArrays {
 	return {
 		positions: new Float32Array(positions),
 		colors: new Float32Array(colors),
-		uvs: new Float32Array(uvs),
 		indices: new Uint32Array(indices),
 		computeNormals: true,
 	};
@@ -692,51 +709,42 @@ export function createGarden(
 	ctx: SketchContext,
 	models: GardenModels,
 	detail: number,
-	textureSize: number,
+	scans: Scans,
 ): (x: number, z: number) => boolean {
-	const { scene, geometry, materials, textures } = ctx;
+	const { scene, geometry, materials } = ctx;
+	const stoneMaterial = mossyRock(materials, scans, { foot: 0.12 });
 	const places = gardenPlaces();
-	scene.createMesh({
-		mesh: geometry.fromArrays(ledgeArrays(places.ledge)),
-		material: materials.standard({
-			vertexColors: true,
-			...rockMaps(textures, textureSize),
-			roughness: 0.95,
-		}),
-		castShadows: true,
-		receiveShadows: true,
-	});
+	standRock(scene, geometry.fromArrays(ledgeArrays(places.ledge)), stoneMaterial);
 	// The slab's stone reads grey, as the concept's does, under a cool tint over its warm texture,
 	// on a copy of its material, which it shares with the statue.
 	standPart(ctx, models.slab, [places.statue], tintedPart(materials, models.slab, SLAB_TINT, 0.85));
-	standPart(ctx, models.statue, [places.statue], models.statue.material);
+	standPart(ctx, models.statue, [places.statue], bronze(materials, models.statue));
 	standPart(ctx, models.gate, [places.gate], models.gate.material);
 	standPart(ctx, models.dragon, places.dragons, models.dragon.material);
-	standPart(ctx, models.lantern, places.lanterns, models.lantern.material);
-	for (const model of [0, 1] as const)
-		standPart(
-			ctx,
-			models.boulders[model],
-			[...places.rocks, ...places.ring].filter((rock) => rock.model === model),
-			tintedPart(materials, models.boulders[model], MOSS_MUTE, 0.95),
-		);
+	// The ground's moss climbs each lantern's foot.
+	const { map, normalMap } = models.lantern.maps;
+	const lantern = groundedMaterial(ctx, {
+		ground: scans.ground,
+		...(map && { map }),
+		...(normalMap && { normalMap }),
+		roughness: 0.92,
+		height: 0.1,
+	});
+	standPart(ctx, models.lantern, places.lanterns, lantern);
+	const boulders = boulderRock(materials, scans);
+	const caster = boulderCaster(materials, scans);
+	for (const model of [0, 1] as const) {
+		const part = models.boulders[model];
+		const mine = [...places.rocks, ...places.ring].filter((rock) => rock.model === model);
+		castInside(scene, part.mesh, standPart(ctx, part, mine, boulders), mine, caster);
+	}
 	// The terrace walls: broken grey stones with moss on their tops and in their seams, two shapes
 	// for variety, with the cliff rock's grain.
 	const stones = terraceStones();
-	const stoneMaterial = materials.standard({
-		vertexColors: true,
-		...rockMaps(textures, textureSize),
-		roughness: 0.95,
-	});
 	for (const shape of [0, 1]) {
 		const mine = stones.filter((_, k) => k % 2 === shape);
 		const mesh = geometry.fromArrays(
-			mossy(
-				rock(91 + shape, Math.max(1, detail - 2), [1, 0.7, 0.85], 0.15),
-				93 + shape,
-				0.55,
-				TERRACE_TONES,
-			),
+			mossy(rock(91 + shape, detail, [1, 0.7, 0.85], 0.04), 93 + shape, 0.55, TERRACE_TONES),
 		);
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: stoneMaterial,

@@ -421,7 +421,7 @@ One plant shader in an engine demo needed 18 builds. On an iPhone 17, they held 
 To need fewer builds:
 
 - Give the meshes that share a shader the same attributes. Export every model of a kind with the same set.
-- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits.
+- Give those attributes the same number format too, because a UV set in 32-bit floats and one in 16-bit integers make two layouts. The asset tool keeps floats for a UV set with a value outside 0 to 1, or with triangles too narrow for 16 bits. It keeps floats for vertex colors with a value above 1 too. Store such colors at half strength, and double them again with each copy's instance color.
 - Give every batch of a shader `colors: true`, or none. White changes no color. In the demo above, this step alone cut 18 builds to 12.
 - Pass a choice as a uniform where both sides cost little, instead of making a second material with another option.
 - Keep a cut-out apart from solid parts. The cut-out test on solid parts slows every frame on a phone.

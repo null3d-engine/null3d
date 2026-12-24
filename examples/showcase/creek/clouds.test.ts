@@ -75,6 +75,11 @@ describe.each([
 });
 
 describe("the walls' map", () => {
+	test("the shader reads the rim's radius over the range that the map stores", () => {
+		const source = readFileSync(new URL('./clouds.ts', import.meta.url), 'utf8');
+		expect(source).toContain(`vec4f(${RIM_RANGE.low}.0 + ${RIM_RANGE.span}.0 * w.r,`);
+	});
+
 	const data = wallData();
 	const bearing = (k: number) => (k / RIM_TEXELS - 0.5) * Math.PI * 2;
 	const turn = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -113,11 +118,11 @@ describe("the walls' map", () => {
 	});
 });
 
-test("the cloud and the dome hold the same copy of the cloud's light", () => {
+test("the cloud, the floor and the dome hold the same copy of the cloud's light", () => {
 	const source = readFileSync(new URL('./clouds.ts', import.meta.url), 'utf8');
 	const copies = [...source.matchAll(/\/\/ light \{\n([\s\S]*?)\/\/ \} light/g)].map((m) => m[1]);
-	expect(copies).toHaveLength(2);
-	expect(copies[0]).toBe(copies[1]);
+	expect(copies).toHaveLength(3);
+	for (const copy of copies) expect(copy).toBe(copies[0] as string);
 });
 
 describe("the falls' feet in the cloud", () => {

@@ -502,6 +502,29 @@ test('a mood’s own sun hour lowers its sun, and no other mood’s', () => {
 	expect(height(late.last)).toBeCloseTo(height(plain.last), 3);
 });
 
+test('an afterglow lights the land after sunset from a low height, and no other mood', () => {
+	const plain = staged();
+	const glowing = staged({ afterglow: { color: [1, 0.4, 0.2], intensity: 0.9, height: 0.15 } });
+	const show = (mood: Mood) => {
+		for (const { stage, frames } of [plain, glowing]) {
+			stage.set(mood);
+			frames(240);
+		}
+	};
+	show('Dusk');
+	expect(plain.last.sunIntensity as number).toBeLessThan(0.1);
+	expect(glowing.last.sunIntensity as number).toBeGreaterThan(0.5);
+	// The light comes from low over the horizon, so it still travels down.
+	expect(glowing.last.dir?.[1] as number).toBeLessThan(0);
+	expect(glowing.last.dir?.[1] as number).toBeGreaterThan(-0.3);
+	for (const mood of ['Dawn', 'Midday', 'Golden', 'Night'] as const) {
+		show(mood);
+		// Each light still eases a little from where Dusk left it.
+		expect(glowing.last.sunIntensity).toBeCloseTo(plain.last.sunIntensity as number, 2);
+		expect(glowing.last.dir?.[1]).toBeCloseTo(plain.last.dir?.[1] as number, 2);
+	}
+});
+
 test('layered clouds and the air’s haze reach the sky only when a scene asks for them', () => {
 	const sky = (last: { background?: unknown }) =>
 		(last.background as { atmosphere: Record<string, unknown> }).atmosphere;

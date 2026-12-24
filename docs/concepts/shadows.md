@@ -271,6 +271,8 @@ Both faces can also give a saw-tooth edge between light and shade. A normal map,
 
 The fade suits smooth, even shapes. A sculpted stone of few triangles, with hollows in its shape, can still show large dark triangles on its lit side. Give it `'auto'`. The fade also darkens a flat top in a very low sun.
 
+With `'auto'`, light can still leak in under a stone whose foot leans out over the ground. A second, hidden caster closes that gap. Add a copy of the mesh at about 94% of its size, inside the stone, with `castShadows: true` and a material with `shadowSide: 'both'`. Put the copy on a layer that the light has and the camera does not ([render layers](render-layers.md)). It darkens the ground up to the foot, and it lies under the skin, so it puts no dark triangles on the lit side. It adds its triangles to each shadow map that draws it.
+
 ### Ground that casts shadows
 
 By default, a material casts the faces that point away from the light, or both faces when it has `doubleSided`. That suits closed objects. A ground is an open sheet, and neither choice suits it:
