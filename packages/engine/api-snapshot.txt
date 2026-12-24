@@ -4810,13 +4810,20 @@ interface HostNetwork {
 	fetch(input: URL | string, init?: HostRequestInit): Promise<HostResponseLike>;
 }
 
+type HostRequestBody = HostResponseBody | HostURLSearchParams;
+
 interface HostRequestInit {
 	[key: string]: unknown;
-	body?: HostResponseBody;
+	body?: HostRequestBody;
 	cache?: string;
+	credentials?: string;
 	headers?: HostHeadersInit;
+	integrity?: string;
+	keepalive?: boolean;
 	method?: string;
+	mode?: string;
 	priority?: string;
+	redirect?: string;
 	signal?: HostAbortSignalLike;
 }
 
@@ -4854,6 +4861,23 @@ interface HostStreams {
 interface HostTransformStreamLike {
 	readonly readable: unknown;
 	readonly writable: unknown;
+}
+
+declare class HostURLSearchParams {
+	[Symbol.iterator](): IterableIterator<[string, string]>;
+	append(name: string, value: string): void;
+	delete(name: string, value?: string): void;
+	entries(): IterableIterator<[string, string]>;
+	forEach(callback: (value: string, name: string, params: HostURLSearchParams) => void): void;
+	get(name: string): null | string;
+	getAll(name: string): string[];
+	has(name: string, value?: string): boolean;
+	keys(): IterableIterator<string>;
+	set(name: string, value: string): void;
+	get size(): number;
+	sort(): void;
+	toString(): string;
+	values(): IterableIterator<string>;
 }
 
 interface HostWritableLike {
