@@ -26,7 +26,7 @@ import { glTFIO, readModelToInspect } from './pipeline.js';
 import { shownBytes } from './report.js';
 
 /** @import { Document, Material, Primitive, Texture, TextureInfo } from '@gltf-transform/core' */
-/** @import { ImpostorBakeMap, ImpostorBakePart } from '@null3d/impostors/bake' */
+/** @import { ImpostorBakeMap, ImpostorBakeOptions, ImpostorBakePart } from '@null3d/impostors/bake' */
 
 /** The views when the command names none: a five by five grid, which a far crown needs. */
 export const DEFAULT_VIEWS = 25;
@@ -40,6 +40,9 @@ const OPTIONS = /** @type {const} */ ({
 	out: { type: 'string' },
 	views: { type: 'string', default: String(DEFAULT_VIEWS) },
 	texels: { type: 'string', default: String(DEFAULT_TEXELS) },
+	occlusion: { type: 'string', default: '0' },
+	'normal-trim-viewer': { type: 'string', default: '0' },
+	'normal-trim-up': { type: 'string', default: '0' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -59,7 +62,24 @@ optimize wrote with KTX2 textures.
 Options:
   --out <folder>     The folder for the three files (the model's folder)
   --views <count>    The fewest views in the grid: the squarest grid that holds them (${DEFAULT_VIEWS})
-  --texels <count>   The texels on each side of a cell (${DEFAULT_TEXELS})`;
+  --texels <count>   The texels on each side of a cell (${DEFAULT_TEXELS})
+  --occlusion <share>
+                     How strongly the crown's own shade darkens the colour, from 0 to 1 (0)
+  --normal-trim-viewer <share>
+                     The share to take off each normal's part toward the viewer, from 0 to below 1,
+                     for a loose crown that draws too bright with the sun behind the viewer (0)
+  --normal-trim-up <share>
+                     The share to take off each normal's vertical part, from 0 to below 1, for a
+                     flat crown that draws too bright under a high sun (0)
+
+For a tree, start with --occlusion 0.7 --normal-trim-viewer 0.2 and compare the card with its mesh.
+The impostors page of the docs says how to find the values.`;
+
+/**
+ * How a baked card takes the light: the bake's own `occlusion` and `normalTrim`.
+ *
+ * @typedef {Pick<ImpostorBakeOptions, 'occlusion' | 'normalTrim'>} CardLight
+ */
 
 /**
  * @typedef {object} ImpostorArgs
@@ -67,6 +87,7 @@ Options:
  * @property {string} out
  * @property {number} views
  * @property {number} texels
+ * @property {CardLight} light
  * @property {boolean} help
  */
 
@@ -78,7 +99,7 @@ Options:
  */
 export function parseImpostorArgs(args) {
 	const { values, positionals } = readArguments(args, OPTIONS, true);
-	if (values.help) return { input: '', out: '', views: 1, texels: 1, help: true };
+	if (values.help) return { input: '', out: '', views: 1, texels: 1, light: {}, help: true };
 	if (positionals.length !== 1)
 		throw new UsageError(`it takes one model file, not ${counted(positionals.length, 'argument')}`);
 	const input = resolve(/** @type {string} */ (positionals[0]));
@@ -92,6 +113,13 @@ export function parseImpostorArgs(args) {
 		out: values.out === undefined ? dirname(input) : resolve(values.out),
 		views: wholeNumber('--views', values.views),
 		texels: wholeNumber('--texels', values.texels),
+		light: {
+			occlusion: share('--occlusion', values.occlusion, true),
+			normalTrim: {
+				viewer: share('--normal-trim-viewer', values['normal-trim-viewer'], false),
+				up: share('--normal-trim-up', values['normal-trim-up'], false),
+			},
+		},
 		help: false,
 	};
 }
@@ -106,6 +134,22 @@ function wholeNumber(option, text) {
 	const value = text.trim() === '' ? Number.NaN : Number(text);
 	if (!(Number.isInteger(value) && value >= 1))
 		throw new UsageError(`${option} takes a whole number from 1, such as 32, not "${text}"`);
+	return value;
+}
+
+/**
+ * A share from 0 to 1 that an option gives, or a usage error. `whole` says whether 1 is allowed.
+ *
+ * @param {string} option
+ * @param {string} text
+ * @param {boolean} whole
+ */
+function share(option, text, whole) {
+	const value = text.trim() === '' ? Number.NaN : Number(text);
+	if (!(value >= 0 && (whole ? value <= 1 : value < 1)))
+		throw new UsageError(
+			`${option} takes a number from 0 to ${whole ? '1' : 'below 1'}, such as 0.4, not "${text}"`,
+		);
 	return value;
 }
 
@@ -327,13 +371,14 @@ export function uprightImage({ width, height, data }) {
  * @param {string} out The folder for the files.
  * @param {number} views The fewest views in the grid.
  * @param {number} texels The texels on each side of a cell.
+ * @param {CardLight} [light] How the card takes the light, or the bake's defaults.
  * @returns {Promise<{ json: string, color: string, surface: string, bytes: number, atlas: { columns: number, rows: number } }>}
  */
-export async function bakeModelImpostor(input, out, views, texels) {
+export async function bakeModelImpostor(input, out, views, texels, light = {}) {
 	const doc = await readModelToInspect(await glTFIO(), input);
 	const { parts, min, max } = impostorParts(doc);
 	const atlas = octahedralAtlas(views);
-	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max });
+	const bake = bakeImpostorAtlas({ atlas, texels, parts, min, max, ...light });
 	const names = impostorFileNames(input);
 	const color = encodeSmallPng(uprightImage(bake.color));
 	const surface = encodeSmallPng(uprightImage(bake.surface));
@@ -371,7 +416,7 @@ export async function bakeModelImpostor(input, out, views, texels) {
  * @returns {Promise<number>}
  */
 export async function run(args) {
-	const { input, out, views, texels, help } = parseImpostorArgs(args);
+	const { input, out, views, texels, light, help } = parseImpostorArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
@@ -379,7 +424,7 @@ export async function run(args) {
 	const start = performance.now();
 	let written;
 	try {
-		written = await bakeModelImpostor(input, out, views, texels);
+		written = await bakeModelImpostor(input, out, views, texels, light);
 	} catch (error) {
 		console.error(`${shownPath(input)}: ${error instanceof Error ? error.message : String(error)}`);
 		return 1;

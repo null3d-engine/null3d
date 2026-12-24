@@ -110,6 +110,7 @@ describe('parseImpostorArgs', () => {
 		expect(args.out.endsWith('models')).toBe(true);
 		expect(args.views).toBe(25);
 		expect(args.texels).toBe(64);
+		expect(args.light).toEqual({ occlusion: 0, normalTrim: { viewer: 0, up: 0 } });
 	});
 
 	it('refuses a bad count, a second file and a model it cannot read', () => {
@@ -117,6 +118,19 @@ describe('parseImpostorArgs', () => {
 		expect(() => parseImpostorArgs(['pine.glb', '--texels', '2.5'])).toThrow(UsageError);
 		expect(() => parseImpostorArgs(['pine.glb', 'fir.glb'])).toThrow(UsageError);
 		expect(() => parseImpostorArgs(['pine.obj'])).toThrow('assets convert');
+	});
+
+	it('takes the light settings within the ranges that the bake takes', () => {
+		const light = (option: string, value: string) =>
+			parseImpostorArgs(['pine.glb', `${option}=${value}`]).light;
+		expect(light('--occlusion', '1').occlusion).toBe(1);
+		expect(light('--normal-trim-viewer', '0.4').normalTrim).toEqual({ viewer: 0.4, up: 0 });
+		expect(light('--normal-trim-up', '0.5').normalTrim).toEqual({ viewer: 0, up: 0.5 });
+		for (const value of ['-0.1', '1.1', 'much', ''])
+			expect(() => light('--occlusion', value)).toThrow('--occlusion takes a number from 0 to 1');
+		for (const option of ['--normal-trim-viewer', '--normal-trim-up'])
+			for (const value of ['-0.1', '1', 'much', ''])
+				expect(() => light(option, value)).toThrow(UsageError);
 	});
 
 	it('names the three files after the model', () => {
@@ -387,6 +401,50 @@ describe('assets impostor', () => {
 		// The square faces +z, so the front view draws it red, and some texels stay empty.
 		expect(color.data.some((byte, i) => i % 4 === 0 && byte === 255)).toBe(true);
 		expect(color.data.some((byte, i) => i % 4 === 3 && byte === 0)).toBe(true);
+	});
+
+	it('hands each light setting to the bake', async () => {
+		// A second square leans over the first, so the two shade each other and face partly up.
+		const io = await glTFIO();
+		const doc = await io.read(await squareModel('lean'));
+		const [scene] = doc.getRoot().listScenes();
+		const [mesh] = doc.getRoot().listMeshes();
+		if (!scene || !mesh) throw new Error('the model has no scene or no mesh');
+		scene.addChild(
+			doc
+				.createNode()
+				.setMesh(mesh)
+				.setRotation([Math.sin(-0.4), 0, 0, Math.cos(-0.4)]),
+		);
+		const path = join(scratch, 'leaning.glb');
+		await io.write(path, doc);
+		const { parts, min, max } = impostorParts(doc);
+		const atlas = octahedralAtlas(9);
+		const seen = new Set<string>();
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+		try {
+			for (const [options, light] of [
+				[[], {}],
+				[['--occlusion', '0.8'], { occlusion: 0.8 }],
+				[['--normal-trim-viewer', '0.4'], { normalTrim: { viewer: 0.4 } }],
+				[['--normal-trim-up', '0.5'], { normalTrim: { up: 0.5 } }],
+			] as const) {
+				const out = join(scratch, 'light-out');
+				expect(await run([path, '--out', out, '--views', '9', '--texels', '16', ...options])).toBe(
+					0,
+				);
+				const bake = bakeImpostorAtlas({ atlas, texels: 16, parts, min, max, ...light });
+				const color = readPng(join(out, 'leaning-impostor-color.png')).data;
+				const surface = readPng(join(out, 'leaning-impostor-surface.png')).data;
+				expect(Array.from(color)).toEqual(Array.from(uprightImage(bake.color).data));
+				expect(Array.from(surface)).toEqual(Array.from(uprightImage(bake.surface).data));
+				seen.add(`${Bun.hash(color)} ${Bun.hash(surface)}`);
+			}
+		} finally {
+			log.mockRestore();
+		}
+		// Every setting changes the atlases, so none is lost on the way.
+		expect(seen.size).toBe(4);
 	});
 
 	it('reads a model that requires KHR_meshopt_compression as it reads its EXT copy', async () => {

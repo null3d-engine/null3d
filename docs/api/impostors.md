@@ -295,9 +295,14 @@ The bake decides the result:
 
 ### Find the light settings for a new tree
 
-Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light:
+Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light. The [bake command](../cli/null3d.md#assets) takes the settings as options, and `bakeImpostorAtlas` takes them as `occlusion` and `normalTrim: { viewer, up }`:
 
-1. Bake the card with `occlusion: 0.7` and `normalTrim: { viewer: 0.2 }`.
+```sh
+bunx @null3d/cli assets impostor models/pine.glb --out public/trees \
+  --occlusion 0.7 --normal-trim-viewer 0.2
+```
+
+1. Bake the card with an occlusion of 0.7 and a viewer trim of 0.2, as below.
 2. Draw the mesh and the card at the size where the card takes over. Turn on the shadows, and turn off the fog, the bloom, the automatic exposure and the tone mapping. Keep every pixel below white.
 3. Take four pictures of each: a high sun and a low sun, each behind the viewer and ahead of the viewer. Average a few angles around each one.
 4. Turn the pixels into linear light and add up the light of the plant. Divide by the area that it covers, so that a card with a different outline still compares. Then divide the card's figure by the mesh's.
@@ -305,14 +310,12 @@ Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them agai
 
 | What you see | What to change |
 |---|---|
-| The card is too bright in all four pictures | Raise `occlusion` |
-| The card is too dark in all four pictures | Lower `occlusion` |
-| Too bright with the sun behind the viewer, too dark ahead of it | Raise `normalTrim.viewer` |
-| Too bright under the high sun, too dark under the low one | Raise `normalTrim.up`, and lower `occlusion` a little |
+| The card is too bright in all four pictures | Raise `--occlusion` |
+| The card is too dark in all four pictures | Lower `--occlusion` |
+| Too bright with the sun behind the viewer, too dark ahead of it | Raise `--normal-trim-viewer` |
+| Too bright under the high sun, too dark under the low one | Raise `--normal-trim-up`, and lower `--occlusion` a little |
 
 Aim for 5% with the sun behind the viewer, and for 10% ahead of the viewer. A flat crown can miss that, because it shades itself more under a high sun than under a low one. Settle in the middle, and judge by the pictures.
-
-`bunx @null3d/cli assets impostor` does not take these two settings. A tree that needs them bakes with `bakeImpostorAtlas`.
 
 ## Bake several views, not one side
 
