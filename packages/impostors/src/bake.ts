@@ -2,13 +2,12 @@
 // surface atlas that the cards read. The work runs on the CPU, so one bake gives the same two
 // atlases on WebGPU and on WebGL2, and a picture test can hold both paths to one reference. The
 // color atlas holds the unlit color, which the card material lights, and the surface atlas holds
-// each point's normal in the object's own frame, its depth and its coverage, which
-// `encodeImpostorSurface` writes.
+// each point's normal in the picture's frame, its depth and its distance from the view's outline.
 //
 // The view of a cell looks from the cell's direction at the middle of the object's bounds, with the
-// world's up kept upright. A point's normal comes from the mesh's own normals, which already lie in
-// the object's frame, so no turn of the view enters the stored surface. The card's turn turns that
-// frame toward the camera at draw time.
+// world's up kept upright. A point's normal comes from the mesh's own normals, and is stored in the
+// picture's frame: across it, up it and toward the viewer. The card knows each view's direction, so
+// it turns the normal back into the object's frame at draw time, and then by its own turn.
 //
 // A cell's picture fills a square atlas cell. The card stands on the object's origin and turns
 // about the object's vertical axis, so every view centres on the middle of the bounds, which the
@@ -128,8 +127,9 @@ export interface ImpostorBakeOptions {
 	 * texel keep their share of the picture instead of showing or vanishing whole. A sample that a
 	 * part's map covers past its cutoff counts whole, as the cut-out mesh draws it. At any number of
 	 * samples, each view's texels then turn whole or empty, so that each part of the view keeps the
-	 * object's cover there (`spreadCover`). An empty texel beside the object takes its neighbours'
-	 * color, normal and depth with no coverage, so the card's filtered edge keeps the object's color.
+	 * object's cover there (`spreadCover`). An empty texel near the object takes the color, normal
+	 * and depth of the nearest covered one with no coverage, so the card's edge keeps the object's
+	 * color.
 	 */
 	readonly samples?: number;
 	/**
@@ -426,8 +426,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 	for (let bottom = 0; bottom < height; bottom += texels)
 		for (let left = 0; left < width; left += texels) {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
-			for (let ring = 0; ring < EDGE_RINGS; ring++)
-				fillEdge(resolved.color, resolved.surface, width, left, bottom, texels);
+			storeOutline(resolved.color, resolved.surface, width, left, bottom, texels);
 		}
 	return {
 		atlas,
@@ -819,6 +818,7 @@ function occlude(
 	const up: [number, number, number] = [0, 0, 0];
 	const uv: OctahedralUv = [0, 0];
 	const normal: [number, number, number] = [0, 0, 0];
+	const stored: [number, number, number] = [0, 0, 0];
 	const point: [number, number, number] = [0, 0, 0];
 	const ray: [number, number, number] = [0, 0, 0];
 	for (let frame = 0; frame < atlas.columns * atlas.rows; frame++) {
@@ -842,7 +842,12 @@ function occlude(
 						(direction[axis] as number) * z;
 				uv[0] = ((surface[at] as number) / 255) * 2 - 1;
 				uv[1] = ((surface[at + 1] as number) / 255) * 2 - 1;
-				decodeOctahedral(uv, normal);
+				decodeOctahedral(uv, stored);
+				for (let axis = 0; axis < 3; axis++)
+					normal[axis] =
+						(right[axis] as number) * stored[0] +
+						(up[axis] as number) * stored[1] +
+						(direction[axis] as number) * stored[2];
 				// Start the rays beyond the stored surface, whose depth rounds to a byte.
 				for (let axis = 0; axis < 3; axis++)
 					point[axis] = (point[axis] as number) + (normal[axis] as number) * bias;
@@ -875,8 +880,11 @@ function occlude(
 	}
 }
 
-/** The rings of empty texels around the object that take its neighbours' color. */
-const EDGE_RINGS = 2;
+/**
+ * How far from the outline a view stores distances, as a share of the view's side. The card blends
+ * the distances of its views, so an outline can move this far from one view to the next.
+ */
+const OUTLINE_REACH = 1 / 8;
 
 /**
  * The steps of the plastic number's two-dimensional sequence (Roberts' R2), which spreads the
@@ -915,10 +923,92 @@ export function spreadCover(
 }
 
 /**
- * Gives each empty texel of one view that touches a covered or filled one the mean color, normal
- * and depth of those neighbours, with no coverage.
+ * The nearest covered texel of each texel of one view, as an index into the view, or -1 for a view
+ * with none. It walks each column for the nearest covered row, then takes the lower envelope of
+ * the squared distances along each row (Felzenszwalb and Huttenlocher, 2012), so its time grows
+ * with the texels alone.
  */
-export function fillEdge(
+function nearestCovered(covered: (x: number, y: number) => boolean, texels: number): Int32Array {
+	const rows = new Int32Array(texels * texels).fill(-1);
+	for (let x = 0; x < texels; x++) {
+		for (let y = 0; y < texels; y++)
+			rows[y * texels + x] = covered(x, y)
+				? y
+				: y > 0
+					? (rows[(y - 1) * texels + x] as number)
+					: -1;
+		for (let y = texels - 2; y >= 0; y--) {
+			const here = rows[y * texels + x] as number;
+			const below = rows[(y + 1) * texels + x] as number;
+			if (below >= 0 && (here < 0 || below - y < y - here)) rows[y * texels + x] = below;
+		}
+	}
+	const nearest = new Int32Array(texels * texels).fill(-1);
+	/** The columns whose parabolas make the envelope, and where each one starts to be the lowest. */
+	const columns = new Int32Array(texels);
+	const starts = new Float64Array(texels);
+	for (let y = 0; y < texels; y++) {
+		const row = y * texels;
+		const height = (x: number) => ((rows[row + x] as number) - y) ** 2 + x * x;
+		let count = 0;
+		for (let x = 0; x < texels; x++) {
+			if ((rows[row + x] as number) < 0) continue;
+			let start = Number.NEGATIVE_INFINITY;
+			while (count > 0) {
+				const last = columns[count - 1] as number;
+				start = (height(x) - height(last)) / (2 * (x - last));
+				if (start > (starts[count - 1] as number)) break;
+				count--;
+				start = Number.NEGATIVE_INFINITY;
+			}
+			columns[count] = x;
+			starts[count] = start;
+			count++;
+		}
+		for (let x = 0, at = 0; count > 0 && x < texels; x++) {
+			while (at + 1 < count && (starts[at + 1] as number) <= x) at++;
+			const column = columns[at] as number;
+			nearest[row + x] = (rows[row + column] as number) * texels + column;
+		}
+	}
+	return nearest;
+}
+
+/**
+ * How thick the object is at each covered texel of one view: the radius of the largest circle that
+ * holds the texel and fits inside the outline, up to `reach`. `distances` holds how far each texel
+ * lies inside the outline, and 0 or less outside it.
+ */
+function thicknesses(distances: Float32Array, texels: number, reach: number): Float32Array {
+	const thick = new Float32Array(texels * texels);
+	const deep = (x: number, y: number) =>
+		x >= 0 && y >= 0 && x < texels && y < texels && (distances[y * texels + x] as number) >= reach;
+	for (let y = 0; y < texels; y++)
+		for (let x = 0; x < texels; x++) {
+			const radius = Math.min(distances[y * texels + x] as number, reach);
+			if (radius <= 0) continue;
+			thick[y * texels + x] = Math.max(thick[y * texels + x] as number, radius);
+			// A point deep inside a thick part has neighbours that cover all that its circle does.
+			if (deep(x - 1, y) && deep(x + 1, y) && deep(x, y - 1) && deep(x, y + 1)) continue;
+			const span = Math.ceil(radius);
+			for (let v = Math.max(y - span, 0); v <= Math.min(y + span, texels - 1); v++)
+				for (let u = Math.max(x - span, 0); u <= Math.min(x + span, texels - 1); u++)
+					if ((u - x) ** 2 + (v - y) ** 2 < (radius + 0.5) ** 2)
+						thick[v * texels + u] = Math.max(thick[v * texels + u] as number, radius);
+		}
+	return thick;
+}
+
+/**
+ * Stores one view's outline in the surface atlas's alpha: how far each texel lies from it, with one
+ * half on the outline, more inside the object and less outside. Outside, the scale reaches 0 at
+ * `OUTLINE_REACH` of the view's side. Inside, it reaches 1 at the middle of the part that holds the
+ * texel, or at that reach in a thicker part. So a trunk a few texels wide weighs as much as a crown
+ * where the card blends its views, and it does not fade between two of them. The texels past the view's edge count as empty. An empty texel
+ * inside that reach takes the color, normal and depth of the nearest covered one, since the card's
+ * outline between two views can pass there.
+ */
+export function storeOutline(
 	color: Uint8Array,
 	surface: Uint8Array,
 	width: number,
@@ -926,48 +1016,40 @@ export function fillEdge(
 	bottom: number,
 	texels: number,
 ): void {
-	const filled: [number, number[], number[]][] = [];
-	for (let y = bottom; y < bottom + texels; y++)
-		for (let x = left; x < left + texels; x++) {
-			const at = (y * width + x) * 4;
-			if (color[at + 3] !== 0 || hasColor(color, surface, at)) continue;
-			const sums = [0, 0, 0, 0, 0, 0];
-			let count = 0;
-			for (let dy = -1; dy <= 1; dy++)
-				for (let dx = -1; dx <= 1; dx++) {
-					const nx = x + dx;
-					const ny = y + dy;
-					if (nx < left || ny < bottom || nx >= left + texels || ny >= bottom + texels) continue;
-					const near = (ny * width + nx) * 4;
-					if (color[near + 3] === 0 && !hasColor(color, surface, near)) continue;
-					for (let k = 0; k < 3; k++) {
-						sums[k] = (sums[k] as number) + (color[near + k] as number);
-						sums[k + 3] = (sums[k + 3] as number) + (surface[near + k] as number);
-					}
-					count++;
-				}
-			if (count === 0) continue;
-			filled.push([
-				at,
-				sums.slice(0, 3).map((v) => Math.round(v / count)),
-				sums.slice(3).map((v) => Math.round(v / count)),
-			]);
+	const place = (x: number, y: number) => ((bottom + y) * width + left + x) * 4;
+	const covers = (x: number, y: number) => (color[place(x, y) + 3] as number) > 127;
+	const inside = nearestCovered(covers, texels);
+	const outside = nearestCovered((x, y) => !covers(x, y), texels);
+	const reach = Math.max(texels * OUTLINE_REACH, 2);
+	const away = (x: number, y: number, to: number) =>
+		to < 0 ? Number.POSITIVE_INFINITY : Math.hypot((to % texels) - x, Math.floor(to / texels) - y);
+	const distances = new Float32Array(texels * texels);
+	for (let y = 0; y < texels; y++)
+		for (let x = 0; x < texels; x++) {
+			const cell = y * texels + x;
+			const from = inside[cell] as number;
+			const edge = Math.min(x + 1, y + 1, texels - x, texels - y);
+			// The outline runs between a covered texel's middle and an empty one's, half a texel from each.
+			const distance = covers(x, y)
+				? Math.min(away(x, y, outside[cell] as number), edge) - 0.5
+				: 0.5 - away(x, y, from);
+			distances[cell] = distance;
+			if (covers(x, y) || from < 0 || distance < -reach - 1) continue;
+			const to = place(x, y);
+			const near = place(from % texels, Math.floor(from / texels));
+			for (let channel = 0; channel < 3; channel++) {
+				color[to + channel] = color[near + channel] as number;
+				surface[to + channel] = surface[near + channel] as number;
+			}
 		}
-	for (const [at, rgb, code] of filled) {
-		color.set(rgb, at);
-		surface.set(code, at);
-		// A filled texel whose values are all zero takes the least depth step, so the next ring
-		// counts it as filled.
-		if (surface[at] === 0 && surface[at + 1] === 0 && surface[at + 2] === 0) surface[at + 2] = 1;
-	}
-}
-
-/** True for a texel that holds a color or a surface: a covered one, or one that a ring filled. */
-function hasColor(color: Uint8Array, surface: Uint8Array, at: number): boolean {
-	return (
-		(color[at] as number) + (color[at + 1] as number) + (color[at + 2] as number) > 0 ||
-		(surface[at] as number) + (surface[at + 1] as number) + (surface[at + 2] as number) > 0
-	);
+	const thick = thicknesses(distances, texels, reach);
+	for (let y = 0; y < texels; y++)
+		for (let x = 0; x < texels; x++) {
+			const cell = y * texels + x;
+			const distance = distances[cell] as number;
+			const share = distance / (distance > 0 ? (thick[cell] as number) : reach);
+			surface[place(x, y) + 3] = Math.round(255 * (0.5 + 0.5 * Math.min(1, Math.max(-1, share))));
+		}
 }
 
 /** The values that one cell's draw needs. */
@@ -1337,8 +1419,15 @@ function draw(
 				color[t4 + 2] = linearToSrgb(b * tintB);
 				color[t4 + 3] = 255;
 				// The depth runs from 0 at the view's front, the largest z, to 1 at its back.
+				// The normal goes into the picture's own frame. A surface that shows there faces the viewer,
+				// so its code stays off the octahedral square's folds, across which a filtered read would
+				// mix two far apart codes into a normal of neither.
 				encodeImpostorSurface(
-					[nr, ng, nb],
+					[
+						nr * right[0] + ng * right[1] + nb * right[2],
+						nr * up[0] + ng * up[1] + nb * up[2],
+						nr * direction[0] + ng * direction[1] + nb * direction[2],
+					],
 					Math.max(0, Math.min(1, (cell.near - z) / cell.span)),
 					1,
 					sample,

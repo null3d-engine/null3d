@@ -55,7 +55,7 @@ bun add @null3d/engine @null3d/impostors
 
 The batch draws as any batch does, on WebGPU and WebGL2.
 
-The card cuts out at one half of its stored coverage. The atlas has no mipmaps, so a far card reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
+The card cuts out at its outline, which the surface atlas stores as distances. The atlas has no mipmaps, so a far card reads several texels a pixel. On a preset with MSAA, the card's material fades that cut with `alphaToCoverage: 'centered'` ([Alpha to coverage](materials.md#alpha-to-coverage)). The fade covers the share of each pixel that the cut keeps, so a card keeps its crown's cover as it shrinks.
 
 The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
 
@@ -102,7 +102,7 @@ The options give the atlases, the cards and their look:
 | `tint` | A color that multiplies every card's view | None |
 | `roughness`, `metalness` | How the cards light, as the standard material's options | The standard material's |
 | `alphaMode` | How a card uses its alpha | `mask` |
-| `alphaCutoff` | The alpha under which a masked card draws nothing | 0.5 |
+| `alphaCutoff` | The outline value under which a masked card draws nothing. A lower one widens the card's shape | 0.5 |
 | `room` | How many times taller a view's picture is than a card's height | 1 |
 | `depth` | The object's depth along a view on a card of `size`, which its stored depth spans | The card's width |
 | `offset` | The middle of the object's bounds in its own frame, where every view's picture is centered | Half the card's height, which centers a painted picture |
@@ -117,7 +117,15 @@ The cards are a static batch. After you change cards' positions, sizes, turns or
 
 `trees.setViews(1)` draws each card from its nearest view alone. That reads each atlas once instead of three times, and it hops from view to view as the eye turns. The default, `setViews(3)`, blends the three nearest views. A field of cards far away saves its blend's cost with one view, where a seam between views shows little.
 
-The blend mixes the three views' colors, normals and depths by their weights, but not their outlines. A cut of the blended coverage would keep one view's outline until the weights pass a half and then jump to the next one's. Each pixel takes its coverage from one of the three views instead, picked by the view's weight against a threshold that changes from pixel to pixel. So the share of the pixels that each outline cuts follows its weight, and a card's cover changes smoothly as the eye moves between views. The shadow caster picks its coverage the same way, from one read.
+The blend mixes the three views' colors, normals and depths by their weights, and it blends their outlines too. The surface atlas's alpha holds how far each texel lies from its view's outline. The card blends the three distances and cuts once, so its outline is clean and moves from one view's to the next one's as the eye moves. The shadow caster cuts the same blended outline, from three reads, or one with `setViews(1)`.
+
+A tall tree is shorter in a view from above than in a level one. Before the card reads the three views, it stretches each one up or down, so that all three have the height that the tree has from the camera. Their outlines then agree much better, and no dots stand around the top and foot of a cypress. The card finds that height from the bake's `size` and `room`. A picture with no `room` keeps its own height.
+
+A view that is empty at a pixel gives it no color, normal or depth. Only the views that show the tree there take part.
+
+A distance is as fine as the atlas's texels. A twig or a gap thinner than one texel has no distance of its own, so between two views it can fade, or join the leaves beside it. Bake more texels for a plant whose thin parts matter, or keep its mesh for longer.
+
+Block compression makes the distances coarser still. On three baked trees at 128 texels a view, UASTC and ETC1S moved some texels across the outline: 2.5% to 9.2% of the texels that the tree covers. Keep the surface atlas as PNG for a plant with thin twigs.
 
 The `depth` option is the object's depth along a view, in world units, on a card of `size`: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows. A card that `trees.batch.scales` makes taller or shorter than `size` scales its depth with its height, so pass the bake's `depth` with the bake's `size`.
 
@@ -135,7 +143,7 @@ The cards cast a shadow only if you ask. Give the batch `castShadows: true` and 
 
 Card shadows from a caster-only batch.
 
-In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored coverage. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
+In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored outline. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
 
 Cards receive shadow-map shadows only; contact shadows leave them out.
 
@@ -169,9 +177,9 @@ A bake needs the direction of each cell and one view per cell, looking from that
 
 ## The surface atlas
 
-The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its coverage. The normal lies in the object's own frame, so a turned copy lights correctly and the cell's own view does not enter it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its distance from the view's outline. One half lies on the outline, and 0 lies an eighth of the view's side outside the object. Inside, 1 lies as deep, or along the middle of a thinner part. A trunk a few texels wide then stays whole between two views. The normal lies in the picture's frame: x across it, y up it and z toward the viewer. The card turns it into the object's frame, and then by the copy's own turn, so a turned copy lights correctly. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
 
-`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
+`encodeImpostorSurface(normal, depth, outline, out)` writes those four bytes. For a picture that you paint, 1 inside and 0 outside is enough when every view shows the same shape. Views of different shapes need the distances, or the card jumps between them. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows.
 
 The bake also returns `depth`, the distance that the stored depth spans in every view. It is the width of the sphere about the view's middle that holds the object. The card's own plane lies halfway through it.
 
@@ -209,7 +217,7 @@ It returns the middle of the bounds as `offset`, which every view is centered on
 
 The bake then makes each texel whole or empty. A texel stays covered when its coverage passes a threshold, which an even pattern spreads over the view. So each part of the view keeps the object's cover there, at any sample count. A sparse rim stays a scatter of texels as wide as the object, and a dense core keeps its gaps.
 
-The bake also gives the empty texels around the object the object's color with no coverage, so the card's filtered edge keeps that color.
+The bake then stores each texel's distance from the outline of that picture. An empty texel within an eighth of the view's side takes the color, normal and depth of the nearest covered one, since the card's outline can pass there between two views.
 
 `keep` thins a part's leaf cards before the bake, from the share of the cards to keep, past 0 and up to 1. A part with `records` draws only the cards that the share keeps: the cards under the share grow about the anchors that the records hold, and the next ones shrink away over the band past it, exactly as the engine thins a leaf-card mesh. Pass the share that the mesh keeps where it hands over to the card, so the picture shows the crown that the hand-over replaces. A part without records draws whole, and the default is 1.
 
@@ -243,7 +251,7 @@ The images load from the JSON file's folder, with no mipmaps. The color atlas lo
 
 The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
-The bake stores each point's normal in the object's own frame. At draw time the card turns that normal by the copy's turn and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none. On the back face of a part that draws both sides, it turns the normal toward the eye, as the engine's materials do.
+The bake stores each point's normal in the frame of its picture. At draw time the card turns that normal into the object's frame and by the copy's turn, and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none. On the back face of a part that draws both sides, it turns the normal toward the eye, as the engine's materials do.
 
 ## Make a card read as its mesh
 
@@ -255,7 +263,7 @@ The bake decides the result:
   coarsest level that draws before it, at the size that the card draws.
 - Bake the color unlit, in sRGB, and with no sun. The engine lights the card, so a baked sun doubles
   the light and fixes it to one hour.
-- Store a normal for every texel, in the object's own frame, in the surface atlas. Without it a card
+- Store a normal for every texel, in the frame of its picture, in the surface atlas. Without it a card
   catches the sun everywhere. It reads flat and bright, and its trunk lights like a crown.
 - Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
   middle as brightly as its rim, where the mesh's crown shades its inside.
