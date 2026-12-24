@@ -102,6 +102,50 @@ for (const gpu of ['webgpu', 'webgl2'])
 		expect(heard.filter((item) => item === 'fill spent').length).toBe(6);
 	});
 
+/** The result of the page whose squares move while full memory stops the frames. */
+interface StoppedResult {
+	error?: string;
+	heard?: string[];
+	whileFull?: string;
+	answerMs?: number;
+	tier?: string;
+	quarters?: Record<'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight', number>;
+}
+
+/** The longest that a capture may take to say that every frame stops, in milliseconds. */
+const ANSWER_MS = 10_000;
+
+// The GPU never hears of a change made in a frame that stopped, and the frames after it do not name
+// the change, so the next frame that draws uploads every row again. The squares move once, in the
+// first frame that stops or in a later one, on both ends of the thread switch. A capture meanwhile
+// has no frame to draw, and says so at once.
+for (const [tier, gpu] of [
+	['webgpu', 'webgpu'],
+	['webgpu-compat', 'compat'],
+	['webgl2', 'webgl2'],
+] as const)
+	for (const threads of ['on', 'off'])
+		for (const move of ['first', 'later'])
+			test(`what moves in a ${move} stopped frame draws in its new place, on ${tier}, threads ${threads}`, async ({
+				page,
+				browserName,
+			}) => {
+				test.skip(gpu !== 'webgl2' && browserName !== 'chromium', 'the path needs WebGPU');
+				await page.goto(
+					`/tests/pages/memory-stopped.html?gpu=${gpu}&threads=${threads}&move=${move}`,
+				);
+				const result = await pageResult<StoppedResult>(page, 60_000);
+				expect(result.error).toBeUndefined();
+				expect(result.tier).toBe(tier);
+				expect(result.heard?.join('\n')).toContain('E1109');
+				expect(result.whileFull).toContain('E1109');
+				expect(result.answerMs).toBeLessThan(ANSWER_MS);
+				// Each square covers a part of its quarter, and the quarter that they left is empty.
+				expect(result.quarters?.topLeft).toBeLessThan(1);
+				for (const quarter of ['topRight', 'bottomLeft', 'bottomRight'] as const)
+					expect(result.quarters?.[quarter], quarter).toBeGreaterThan(10);
+			});
+
 /** The result that the texture stall page publishes. */
 interface TextureStallResult {
 	ok?: boolean;

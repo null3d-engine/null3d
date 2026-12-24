@@ -4794,8 +4794,8 @@ impl FrameBuilder for GpuDrivenRenderer {
         self.lists.list(frame)
     }
 
-    fn skip(&mut self, frame: u32) {
-        self.lists.skip(frame);
+    fn skip(&mut self, frame: u32) -> bool {
+        self.lists.skip(frame)
     }
 
     fn plan_epoch(&self) -> u32 {

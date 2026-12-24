@@ -1409,9 +1409,10 @@ pub fn record_frame(
         record_whole_frame(frame, width, height, scale, built, draws)
     };
     if failed != 0 {
-        // Every failure ends here, so no frame publishes the list that its parity held before.
+        // Every failure ends here, so no frame publishes the list that its parity held before, and
+        // the next frame uploads what this one did not.
         with_engine(|e| {
-            e.renderer.skip(frame);
+            e.structure_changed |= e.renderer.skip(frame);
             e.renderer.settings_mut().materials_mut().end_frame();
             0
         });

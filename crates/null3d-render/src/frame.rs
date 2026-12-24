@@ -559,9 +559,12 @@ pub trait FrameBuilder {
     fn allow_motion(&mut self, one_sample: bool, multisampled: bool);
     /// The list recorded for a frame's parity, as the render worker replays it.
     fn list(&self, frame: u32) -> &DrawList;
-    /// Empties the list of a frame that stops before it records, so the thread that draws replays
-    /// nothing for it. The builder's own state stays as the last recorded frame left it.
-    fn skip(&mut self, frame: u32);
+    /// Empties the list of a frame that failed or that stops before it records, so the thread that
+    /// draws replays nothing for it. What changed in that frame then never reached the GPU, and the
+    /// next frame's changes do not name it. So it returns true when the next frame must build its
+    /// tables and upload every row again, as after a structure change. It returns false for a
+    /// builder that a failure halted, which starts again from nothing once it records.
+    fn skip(&mut self, frame: u32) -> bool;
     /// The generation of the plan's texture list. A list recorded under an older generation names
     /// textures that a later plan replaced, so the thread that draws skips that frame.
     fn plan_epoch(&self) -> u32;
@@ -1164,13 +1167,15 @@ impl ParityLists {
 
     /// Empties the list of the frame's parity, for a frame that failed or that stops before it
     /// records. Without this the parity would publish the list of two frames ago again, which makes
-    /// and copies objects that the lists after it replaced or destroyed.
-    pub(crate) fn skip(&mut self, frame: u32) {
+    /// and copies objects that the lists after it replaced or destroyed. Returns what
+    /// [`FrameBuilder::skip`] does.
+    pub(crate) fn skip(&mut self, frame: u32) -> bool {
         let parity = (frame & 1) as usize;
         self.lists[parity].clear();
         // The frame compared nothing: the next frame of this parity starts again.
         self.snapshots[parity].forget();
         self.still = self.still.after(false);
+        self.halted.is_none()
     }
 
     /// Lets frames record again, which the builder fills from the start: a new GPU device holds
