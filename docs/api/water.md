@@ -260,8 +260,8 @@ swimmer floats and drifts with the water under it. Where a river meets a lake, `
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
 and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
-factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
-nothing.
+factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions,
+so the call allocates nothing.
 
 The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
 which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
@@ -279,6 +279,9 @@ the view comes close to. The table's river also gets more sections `across` it a
 
 A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
 between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
+
+The object's `level`, `ripple`, `waveAmplitude` and `windLift` hold the numbers that the surface was made with. Code that
+moves many floating things gives them to its own form of the waves, in place of a call for each thing.
 
 ## The tint of the water
 
