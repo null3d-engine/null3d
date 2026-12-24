@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { bakeImpostorAtlas, type ImpostorBakePart, spreadCover, storeOutline } from './bake';
-import { frameDirection, impostorFrame, octahedralAtlas } from './octahedral';
+import { decodeOctahedral, frameDirection, impostorFrame, octahedralAtlas } from './octahedral';
 
 /** A square from (-0.5, 0) to (0.5, 1) in the xy plane, facing +z, in two triangles. */
 const SQUARE: ImpostorBakePart = {
@@ -528,6 +528,68 @@ describe('bakeImpostorAtlas', () => {
 			expect(() => bakeImpostorAtlas({ ...options, occlusion })).toThrow(RangeError);
 		for (const occlusionReach of [0, -0.5, Number.POSITIVE_INFINITY, Number.NaN])
 			expect(() => bakeImpostorAtlas({ ...options, occlusionReach })).toThrow(RangeError);
+	});
+
+	test('trims the normals toward the viewer and along the vertical axis, and nothing else', () => {
+		const third = Math.sqrt(1 / 3);
+		const slope: ImpostorBakePart = {
+			positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
+			normals: [0, 1, 2, 3].flatMap(() => [third, third, third]),
+			colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			indices: [0, 1, 2, 0, 2, 3],
+		};
+		const options = { atlas: FRONT, texels: 8, parts: [slope], ...BOUNDS };
+		const plain = bakeImpostorAtlas(options);
+		const trimmed = bakeImpostorAtlas({ ...options, normalTrim: { viewer: 0.5, up: 0.25 } });
+		const at = (4 * 8 + 4) * 4;
+		const normal = decodeOctahedral([
+			((trimmed.surface.data[at] as number) / 255) * 2 - 1,
+			((trimmed.surface.data[at + 1] as number) / 255) * 2 - 1,
+		]);
+		expect(normal[1] / normal[0]).toBeCloseTo(0.75, 1);
+		expect(normal[2] / normal[0]).toBeCloseTo(0.5, 1);
+		expect(trimmed.color.data).toEqual(plain.color.data);
+		for (let texel = 0; texel < plain.surface.data.length; texel += 4)
+			expect(trimmed.surface.data.slice(texel + 2, texel + 4)).toEqual(
+				plain.surface.data.slice(texel + 2, texel + 4),
+			);
+	});
+
+	test('trims along the vertical axis of the object in the view from above', () => {
+		const flat: ImpostorBakePart = {
+			positions: [-0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5],
+			normals: [0, 1, 2, 3].flatMap(() => [0.6, 0.8, 0]),
+			colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+			indices: [0, 1, 2, 0, 2, 3],
+		};
+		const atlas = octahedralAtlas(9);
+		const bake = bakeImpostorAtlas({
+			atlas,
+			texels: 16,
+			parts: [flat],
+			min: [-0.5, 0, -0.5],
+			max: [0.5, 1, 0.5],
+			normalTrim: { up: 0.5 },
+		});
+		const at = ((16 + 8) * 48 + 16 + 8) * 4;
+		const normal = decodeOctahedral([
+			((bake.surface.data[at] as number) / 255) * 2 - 1,
+			((bake.surface.data[at + 1] as number) / 255) * 2 - 1,
+		]);
+		// Straight above, the vertical axis points at the viewer.
+		expect(normal[2] / Math.hypot(normal[0], normal[1])).toBeCloseTo(0.4 / 0.6, 1);
+	});
+
+	test('refuses a normal trim outside 0 to below 1', () => {
+		const options = { atlas: FRONT, texels: 4, parts: [SQUARE], ...BOUNDS };
+		for (const share of [-0.1, 1, Number.NaN]) {
+			expect(() => bakeImpostorAtlas({ ...options, normalTrim: { viewer: share } })).toThrow(
+				RangeError,
+			);
+			expect(() => bakeImpostorAtlas({ ...options, normalTrim: { up: share } })).toThrow(
+				RangeError,
+			);
+		}
 	});
 
 	test('refuses bounds of no height, bounds below the origin and an atlas past the size limit', () => {

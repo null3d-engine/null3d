@@ -19,6 +19,7 @@
 import { matchCover } from './cover';
 import {
 	decodeOctahedral,
+	encodeOctahedral,
 	frameDirection,
 	type OctahedralAtlas,
 	type OctahedralUv,
@@ -106,6 +107,26 @@ export interface ImpostorBakePart {
 }
 
 /**
+ * The shares that a bake takes off a crown's stored normals, each from 0, the default, to below 1. A
+ * crown's leaves face every side and shade each other, but a texel stores one normal for many of
+ * them and a card casts no shadow on itself.
+ *
+ * @category api/impostors
+ */
+export interface NormalTrim {
+	/**
+	 * The share off the part toward the viewer. The card then draws less bright with the sun behind
+	 * the viewer, and less dark against it.
+	 */
+	readonly viewer?: number;
+	/**
+	 * The share off the part along the object's vertical axis. The card then takes less light from a
+	 * high sun, as a flat crown whose top leaves shade the others does.
+	 */
+	readonly up?: number;
+}
+
+/**
  * What `bakeImpostorAtlas` takes: the grid, its cells' size, and the object.
  *
  * @category api/impostors
@@ -155,6 +176,11 @@ export interface ImpostorBakeOptions {
 	 * and a longer one shades a leaf that a neighbour far away covers.
 	 */
 	readonly occlusionReach?: number;
+	/**
+	 * The shares to take off the stored normals, so a loose crown lights as its mesh does. Leave it
+	 * out for a solid object.
+	 */
+	readonly normalTrim?: NormalTrim;
 }
 
 /**
@@ -296,6 +322,7 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		keep = 1,
 		occlusion = 0,
 		occlusionReach = 0.5,
+		normalTrim,
 	} = options;
 	if (!(Number.isInteger(atlas.columns) && atlas.columns >= 1))
 		throw new RangeError(
@@ -323,6 +350,15 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		throw new RangeError(
 			`bakeImpostorAtlas() got an occlusion reach of ${occlusionReach}. Give a length past 0, as a share of the object's radius.`,
 		);
+	const { viewer: trimViewer = 0, up: trimUp = 0 } = normalTrim ?? {};
+	for (const [name, share] of [
+		['viewer', trimViewer],
+		['up', trimUp],
+	] as const)
+		if (!(share >= 0 && share < 1))
+			throw new RangeError(
+				`bakeImpostorAtlas() got a normalTrim.${name} of ${share}. Give a share from 0 to below 1.`,
+			);
 	if (parts.length === 0)
 		throw new RangeError('bakeImpostorAtlas() got no parts. Give at least one.');
 	for (let axis = 0; axis < 3; axis++)
@@ -424,6 +460,9 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 			occlusionReach * radius,
 			radius * OCCLUSION_BIAS,
 		);
+	// The occlusion rays start along the object's own normals, so the trim comes after it.
+	if (trimViewer > 0 || trimUp > 0)
+		trimNormals(resolved.color, resolved.surface, width, atlas, texels, trimViewer, trimUp);
 	for (let bottom = 0; bottom < height; bottom += texels)
 		for (let left = 0; left < width; left += texels) {
 			spreadCover(resolved.color, resolved.surface, width, left, bottom, texels);
@@ -440,6 +479,48 @@ export function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake {
 		offset: center,
 		roughness: meanRoughness(roughness, depth),
 	};
+}
+
+/**
+ * Takes the share `viewer` off the part toward the viewer, and the share `up` off the part along the
+ * object's vertical axis, of every covered texel's normal.
+ */
+function trimNormals(
+	color: Uint8Array,
+	surface: Uint8Array,
+	width: number,
+	atlas: OctahedralAtlas,
+	texels: number,
+	viewer: number,
+	up: number,
+): void {
+	const uv: OctahedralUv = [0, 0];
+	const normal: [number, number, number] = [0, 0, 0];
+	const direction: [number, number, number] = [0, 0, 0];
+	const right: [number, number, number] = [0, 0, 0];
+	const above: [number, number, number] = [0, 0, 0];
+	for (let frame = 0; frame < atlas.columns * atlas.rows; frame++) {
+		frameDirection(frame, atlas, direction);
+		viewFrame(direction, right, above);
+		const left = (frame % atlas.columns) * texels;
+		const bottom = (atlas.rows - 1 - Math.floor(frame / atlas.columns)) * texels;
+		for (let y = bottom; y < bottom + texels; y++)
+			for (let x = left; x < left + texels; x++) {
+				const at = (y * width + x) * 4;
+				if (color[at + 3] === 0) continue;
+				uv[0] = ((surface[at] as number) / 255) * 2 - 1;
+				uv[1] = ((surface[at + 1] as number) / 255) * 2 - 1;
+				decodeOctahedral(uv, normal);
+				// The picture's own axes hold these parts of the object's vertical axis.
+				const rise = normal[0] * right[1] + normal[1] * above[1] + normal[2] * direction[1];
+				normal[0] -= up * rise * right[1];
+				normal[1] -= up * rise * above[1];
+				normal[2] = (normal[2] - up * rise * direction[1]) * (1 - viewer);
+				encodeOctahedral(normal, uv);
+				surface[at] = Math.round((uv[0] * 0.5 + 0.5) * 255);
+				surface[at + 1] = Math.round((uv[1] * 0.5 + 0.5) * 255);
+			}
+	}
 }
 
 /** The mean roughness of the samples that the object covers in every view, or 1 for none. */

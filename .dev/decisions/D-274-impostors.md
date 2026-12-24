@@ -350,10 +350,31 @@ that darkens itself.
     The matching has a price at the foot of a thin trunk, because the trunks of neighbouring views
     then overlap less. The flat test tree with 25 views shows it. Its crown covers up to 18% too
     much without the matching and up to 8% with it, by calculation. In the browser its trunk ends 9
-    pixels too high without the matching, 5% of the tree's height, and 15 to 16 pixels with it, 8%.
-    So the browser test allows 16 pixels on 25 views, where 12 is enough without the matching. On 49
-    views the trunk ends within 3%, and that test allows 6 pixels. A tree with a bare trunk under a
-    flat crown takes 49 views.
+    pixels too high without the matching, 5% of the tree's height, and 14 to 15 pixels with it, 8%.
+    So the browser test allows 17 pixels on 25 views: the worst measured value and two pixels for the
+    rounding of another GPU. Without the matching, 12 is enough. On 49 views the trunk ends within 3%,
+    and that test allows 6 pixels. A tree with a bare trunk under a flat crown takes 49 views.
+19. The bake trims the stored normals and shades the color, and each plant sets its own strengths. A
+    texel stores one normal for many leaves, so a card drew too bright with the sun behind the viewer
+    and too dark against it. And no part of a card shades another, so a high sun lit the whole
+    crown, where the mesh's top leaves shade the others. `normalTrim` takes a share off each normal's part
+    toward the viewer and one off its vertical part. `occlusion` darkens the color. Both act in the
+    bake alone, so the shader reads nothing more.
+
+    A browser test drew the Island's plants and their cards at the hand-over's size, under the
+    Island's own sun and sky, with shadows. The sun stood 49 degrees up at Midday and 5 at the Golden
+    hour. The mean brightness of the card against the plant's:
+
+    | Sun | Olive | Stone pine | Holm oak | Cypress |
+    |---|---|---|---|---|
+    | Behind the viewer, Midday | 1.02 | 1.08 | 1.04 | 1.02 |
+    | Behind the viewer, Golden | 0.94 | 0.91 | 0.98 | 1.01 |
+    | Ahead of the viewer, Midday | 1.03 | 0.85 | 0.87 | 0.96 |
+    | Ahead of the viewer, Golden | 0.99 | 0.93 | 0.93 | 0.91 |
+
+    The sky gives 23 to 40% of a plant's light when the sun stands behind the viewer. The stone
+    pine's flat crown shades itself much more under a high sun than under a low one. One baked shade
+    cannot follow that, so its values sit between the two.
 
 ## Ruled out
 
