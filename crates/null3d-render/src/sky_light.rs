@@ -176,8 +176,7 @@ fn light(d: Vec3, w: &Whole, sky: &Sky) -> Vec3 {
         let density =
             (cloud_fbm(uv.map(|c| c * 1000.0), drift * 300.0) * 0.7 + 0.5).clamp(0.0, 1.0);
         let region = cloud_noise(uv.map(|c| c * 300.0)) * 0.37 + 0.5;
-        let cover = (coverage + (region - 0.5) * 0.6).clamp(0.0, 1.0);
-        let threshold = 1.0 - cover;
+        let (density, threshold) = cloud_heights(density, region, coverage);
         let horizon_fade = smoothstep(0.0, 0.03 + 0.06 * sky.cloud_elevation, d[1]);
         let mask = smoothstep(threshold, threshold + 0.3, density) * horizon_fade;
         let depth = (density - threshold).max(0.0);
@@ -199,6 +198,20 @@ fn light(d: Vec3, w: &Whole, sky: &Sky) -> Vec3 {
         }
     }
     color
+}
+
+/// The flat cloud layer's density and the threshold above which its clouds stand, for the noise's
+/// `density`, the slow field's `region` and the sky's `coverage`, as the shaders' `cloud_cover` works
+/// them out. The clouds close as the coverage nears 1.
+pub(crate) fn cloud_heights(density: f32, region: f32, coverage: f32) -> (f32, f32) {
+    const CLOUD_CLOSES: f32 = 0.9;
+    const CLOSED_EXCESS: f32 = 0.3;
+    const CLOSED_RELIEF: f32 = 0.5;
+    let closing = smoothstep(CLOUD_CLOSES, 1.0, coverage);
+    let cover = (coverage + (region - 0.5) * 0.6 * (1.0 - closing)).clamp(0.0, 1.0);
+    let threshold = 1.0 - cover;
+    let lift = closing * (CLOSED_EXCESS - (1.0 - CLOSED_RELIEF) * (density - threshold)).max(0.0);
+    (density + lift, threshold)
 }
 
 /// The nine basis functions at a unit direction, in three.js's order and scale.
