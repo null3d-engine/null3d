@@ -2449,6 +2449,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
 		sameOnEveryTier: true,
 	},
+	// The characters with a full shader that shows their world normals. The skinning pass moves their
+	// vertices on WebGPU, and the instance's matrix holds each vertex's skin on WebGL2.
+	{
+		name: 'skinning-full-shader',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?full&shadows',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+		sameOnEveryTier: true,
+	},
 	// The characters with joints turned on top of the clip: rotations set and added, and look-ats
 	// of chains at full and half weight, which the job workers apply before the skinning matrices.
 	{

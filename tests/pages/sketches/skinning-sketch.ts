@@ -13,7 +13,8 @@
 // of stripes along their height, at texture coordinates from their positions, so custom materials'
 // textures must follow each way to skin. ?normalmap gives the characters tangents and the standard
 // material a normal map of grooves around their bodies, so the tangents that each way skins must
-// light the grooves alike: the skinning pass stores them in 8 bits. ?still holds every character
+// light the grooves alike: the skinning pass stores them in 8 bits. ?full draws the characters with a
+// full shader that shows their world normals, which every way to skin must turn alike. ?still holds every character
 // in the clip's first pose, and the render scale at the whole canvas with the governor off, so
 // frames of play compare pixel for pixel whenever they come: on a slow GPU the governor lowers the
 // scale once its grace ends.
@@ -24,7 +25,9 @@
 // ?late adds the characters during play, on the page's 'characters' message, and posts 'added'
 // once their pipelines are built: the first skinned mesh downloads the skinning shader file. With
 // ?extras the same message also turns bloom on and makes a line batch, two more features whose
-// shaders load on first use. The engine cannot load animated models yet, so the rig comes from the
+// shaders load on first use. ?clouds turns the clouds' shadows on during play, on the page's 'clouds'
+// message, and posts 'added' in the same way: they add nothing to a full shader's color, and its
+// objects must go on drawing. The engine cannot load animated models yet, so the rig comes from the
 // engine's internal loader calls.
 import { type Animator, defineSketch } from '@null3d/engine';
 import { animateObject, createAnimationRig, skinObject } from '@null3d/engine/internal';
@@ -51,6 +54,7 @@ const BLEND = params.has('blend');
 const OUTLINE = params.has('outline');
 const TEXTURED = params.has('textured');
 const NORMAL_MAPPED = params.has('normalmap');
+const FULL = params.has('full');
 const STILL = params.has('still');
 const LATE = params.has('late');
 const EXTRAS = params.has('extras');
@@ -128,6 +132,27 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
+/** The world normals as colors, for ?full. */
+const NORMALS = /* wgsl */ `
+#import null3d::mesh::{InstanceIn, clip_position, find_instance, finish, world_normal}
+
+struct Varyings {
+    @builtin(position) clip: vec4f,
+    @location(0) normal: vec3f,
+}
+
+@vertex
+fn vs(@location(0) position: vec3f, @location(1) normal: vec3f, i: InstanceIn) -> Varyings {
+    let found = find_instance(i);
+    return Varyings(clip_position(found, position), world_normal(found, normal));
+}
+
+@fragment
+fn fs(in: Varyings) -> @location(0) vec4f {
+    return finish(normalize(in.normal) * 0.5 + 0.5, in.clip.xy);
+}
+`;
+
 export default defineSketch(({ scene, materials, geometry, post, textures, page, quality }) => {
 	// This picture holds the skin alone, and must match on every GPU path. The bounce light's noise differs
 	// between them.
@@ -202,18 +227,21 @@ export default defineSketch(({ scene, materials, geometry, post, textures, page,
 				filter: 'linear',
 			})
 		: undefined;
+	const whole = FULL ? materials.shader({ wgsl: NORMALS }) : undefined;
 	const addCharacters = () => {
 		for (const [k, character] of CHARACTERS.entries()) {
 			const seeThrough = BLEND && k === 1 ? { alphaMode: 'blend' as const, opacity: 0.6 } : {};
 			const object = scene.createMesh({
 				mesh,
-				material: stripes
-					? materials.shader({ wgsl: STRIPED, color: character.color, textures: { stripes } })
-					: materials.standard({
-							color: character.color,
-							...seeThrough,
-							...(grooves && { normalMap: grooves, roughness: 0.4 }),
-						}),
+				material:
+					whole ??
+					(stripes
+						? materials.shader({ wgsl: STRIPED, color: character.color, textures: { stripes } })
+						: materials.standard({
+								color: character.color,
+								...seeThrough,
+								...(grooves && { normalMap: grooves, roughness: 0.4 }),
+							})),
 				position: [...character.position],
 				castShadows: SHADOWS,
 				receiveShadows: SHADOWS,
@@ -225,11 +253,13 @@ export default defineSketch(({ scene, materials, geometry, post, textures, page,
 			if (JOINTS) turnJoints(animator, k);
 		}
 	};
-	if (!LATE) {
-		addCharacters();
-		return;
-	}
+	if (!LATE) addCharacters();
 	page.onMessage((message) => {
+		if (message === 'clouds') {
+			const layers = [{ kind: 'cumulus', base: 500, coverage: 0.5, size: 500 } as const];
+			scene.setCloudShadows({ clouds: { layers } });
+			void scene.warmUp().then(() => page.post('added', null));
+		}
 		if (message !== 'characters') return;
 		addCharacters();
 		const extras = EXTRAS ? addExtras() : Promise.resolve();
