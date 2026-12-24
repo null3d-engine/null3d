@@ -499,17 +499,19 @@ export default defineSketch(
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
 				Golden: 2,
-				Dusk: 5,
+				Dusk: 4.2,
 				Night: 0.8,
 			},
 			// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
 			// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
 			// lead. The sky's light makes up for a part of it in the town.
 			sunAt: { Night: 0.5 },
-			sunTintAt: { Night: [1.55, 1.35, 1] },
+			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
+			// the sea.
+			sunTintAt: { Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
 			environmentAt: { Night: 1.8 },
 			// The haze is gray at dusk, and would cover the last light over the sea.
-			haze: { Golden: 0.7, Dusk: 0.03 },
+			haze: { Golden: 0.35, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
