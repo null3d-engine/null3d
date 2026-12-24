@@ -1679,10 +1679,13 @@ export class SketchRunner {
 
 	/**
 	 * True while no frame steps: a scene swap frees the old scene and builds the new one, or the
-	 * thread that draws loads the shaders of a debug view that the next frame shows.
+	 * thread that draws loads the shaders of a debug view that the first frame shows.
 	 */
 	get stepsWait(): boolean {
-		return this.swappingNow || (DEV && this.debugDraw?.viewLoading !== undefined);
+		return (
+			this.swappingNow ||
+			(DEV && this.recorded.frame === 0 && this.debugDraw?.viewLoading !== undefined)
+		);
 	}
 
 	/** Settles when the wait in progress has ended, or at once when none runs. */
@@ -1697,6 +1700,30 @@ export class SketchRunner {
 	 */
 	private async debugViewLoaded(): Promise<void> {
 		while (DEV && this.debugDraw?.viewLoading) await this.debugDraw.viewLoading;
+	}
+
+	/**
+	 * Waits for the debug view that the sketch asked for, for a session whose picture must show it.
+	 * Throws when its shaders did not load, as the picture would show another view.
+	 */
+	private async heldViewLoaded(): Promise<void> {
+		await this.debugViewLoaded();
+		const failed = this.debugDraw?.viewFailed;
+		if (failed) throw failed;
+	}
+
+	/**
+	 * Waits for the debug view that the held frame's own code asked for, which one more frame shows,
+	 * and resolves with true. Throws when the session `drewBefore` that frame, as it then draws no more.
+	 */
+	private async lateViewLoaded(drewBefore: boolean): Promise<boolean> {
+		await this.heldViewLoaded();
+		if (drewBefore)
+			throw new EngineError(
+				'E1451',
+				'the sketch asked for a debug view in the last frame of a session that draws the frame before it too, and the shaders came after both. Ask for the view in an earlier frame.',
+			);
+		return true;
 	}
 
 	/**
@@ -2704,6 +2731,7 @@ export class SketchRunner {
 		this.channel = undefined;
 		// Before the check below: a runner whose core stopped first still stops hearing add-ons.
 		if (DEV) this.stopAddonNotes?.();
+		if (DEV) this.debugDraw?.end();
 		if (this.core.stopped) return;
 		try {
 			this.callbacks.onDestroy?.();
@@ -3470,6 +3498,7 @@ export class SketchRunner {
 			releasePlans();
 			if (tasksPending() > 0) await this.settleTasks();
 			for (let step = 0; step <= steps; step++) {
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.holdStep(step, steps, seconds);
 				const now = this.clock.now;
 				// Input and property writes land before the frame at their time, so the frame reads
@@ -3501,7 +3530,6 @@ export class SketchRunner {
 					this.gpuEpoch = -1;
 				}
 				this.checkNamedWork();
-				if (DEV && this.debugDraw?.viewLoading) await this.debugViewLoaded();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 				for (const one of this.scriptDumps) this.dumpScriptStep(one, dumps, problems);
@@ -3515,7 +3543,10 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (this.wantsSettleFrame(held - first)) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -3566,13 +3597,15 @@ export class SketchRunner {
 	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
 	 * one needs none: the held frame read what they prepared, and the tasks settled before each of
 	 * them. The thread that draws keeps two frames' lists, and a third would write over the list of
-	 * the first, which creates every GPU object that the others name.
+	 * the first, which creates every GPU object that the others name. `viewed` says that a debug view
+	 * loaded after the held frame.
 	 */
-	private wantsSettleFrame(earlier: number): boolean {
+	private wantsSettleFrame(earlier: number, viewed: boolean): boolean {
 		const { glue } = this.sketch;
 		return (
 			earlier === 0 &&
-			(glue.readsLastFrame() !== 0 ||
+			(viewed ||
+				glue.readsLastFrame() !== 0 ||
 				glue.probesWaiting() !== 0 ||
 				glue.lightImagesWaiting() !== 0 ||
 				tasksPending() > 0)
@@ -3656,6 +3689,7 @@ export class SketchRunner {
 			for (let at = 0; at < frames; at++) {
 				const step = program.steps[at] as number;
 				now += step;
+				if (DEV && this.debugDraw?.viewMissing) await this.heldViewLoaded();
 				this.clock.replayStep(now, step);
 				const start = program.starts[at] as number;
 				const count = program.counts[at] as number;
@@ -3674,13 +3708,15 @@ export class SketchRunner {
 					glue.setTextureOption(TEXTURE_OPTION_UPLOAD_ALL, 1);
 					this.gpuEpoch = -1;
 				}
-				if (DEV && this.debugDraw?.viewLoading) await this.debugViewLoaded();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (this.wantsSettleFrame(held - first)) {
+			// A view that the held frame's own code asked for shows in the settle frame.
+			let viewed = false;
+			if (DEV && this.debugDraw?.viewMissing) viewed = await this.lateViewLoaded(held !== first);
+			if (this.wantsSettleFrame(held - first, viewed)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, jest, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import * as C from '../generated/core';
@@ -614,6 +614,108 @@ describe('debug.view', () => {
 		expect(draw.viewLoading).toBeUndefined();
 		expect(asked).toEqual([['debug_view'], ['debug_view']]);
 		expect(views).toEqual([C.DEBUG_VIEW_NORMALS, C.DEBUG_VIEW_DEPTH]);
+	});
+
+	test('gives up on shaders that never arrive, and asks again with the next call', async () => {
+		const answers: ((failure?: string) => void)[] = [];
+		const failed: string[] = [];
+		const { draw, views } = fakeCore([], {
+			loadDebugShaders: () => new Promise((resolve) => answers.push(resolve)),
+			failed: (error) => failed.push(error.message),
+		});
+		jest.useFakeTimers();
+		try {
+			draw.view('normals');
+			const loading = draw.viewLoading;
+			jest.advanceTimersByTime(60_000);
+			await loading;
+		} finally {
+			jest.useRealTimers();
+		}
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toContain('did not arrive within');
+		expect(draw.viewFailed?.code).toBe('E1451');
+		expect(views).toEqual([]);
+		// A late answer changes nothing by itself.
+		answers[0]?.();
+		await Bun.sleep(0);
+		expect(views).toEqual([]);
+		draw.view('normals');
+		expect(draw.viewFailed).toBeUndefined();
+		answers[1]?.();
+		await draw.viewLoading;
+		expect(views).toEqual([C.DEBUG_VIEW_NORMALS]);
+	});
+
+	test('an answer for a view that a later call replaced changes nothing', async () => {
+		const answers: ((failure?: string) => void)[] = [];
+		const failed: string[] = [];
+		const { draw, views } = fakeCore([], {
+			loadDebugShaders: () => new Promise((resolve) => answers.push(resolve)),
+			failed: (error) => failed.push(error.message),
+		});
+		draw.view('normals');
+		const replaced = draw.viewLoading;
+		draw.view('lit');
+		// A frame that waited for the first view goes on.
+		await replaced;
+		answers[0]?.();
+		await Bun.sleep(0);
+		draw.view('motion');
+		draw.view('lit');
+		answers[1]?.('the file did not load');
+		await Bun.sleep(0);
+		expect(views).toEqual([C.DEBUG_VIEW_LIT, C.DEBUG_VIEW_LIT]);
+		expect(failed).toEqual([]);
+		expect(draw.viewFailed).toBeUndefined();
+	});
+
+	test('the end of the sketch ends the load of a view and its timer', async () => {
+		for (const answer of [undefined, 'the file did not load']) {
+			let answerLoad: (failure?: string) => void = () => {};
+			const failed: string[] = [];
+			const { draw, views } = fakeCore([], {
+				loadDebugShaders: () =>
+					new Promise((resolve) => {
+						answerLoad = resolve;
+					}),
+				failed: (error) => failed.push(error.message),
+			});
+			jest.useFakeTimers();
+			try {
+				draw.view('normals');
+				expect(jest.getTimerCount()).toBe(1);
+				const loading = draw.viewLoading;
+				draw.end();
+				expect(jest.getTimerCount()).toBe(0);
+				await loading;
+				answerLoad(answer);
+				// The sketch's last code runs after that, and starts no load.
+				draw.view('normals');
+				expect(jest.getTimerCount()).toBe(0);
+			} finally {
+				jest.useRealTimers();
+			}
+			await Bun.sleep(0);
+			expect(views).toEqual([]);
+			expect(failed).toEqual([]);
+			expect(draw.viewMissing).toBe(false);
+		}
+	});
+
+	test('a pixel probe keeps the view that still loads', async () => {
+		const answers: ((failure?: string) => void)[] = [];
+		const { draw, views } = fakeCore([], {
+			loadDebugShaders: () => new Promise((resolve) => answers.push(resolve)),
+			probePixel: () => Promise.reject(new Error('no picture')),
+		});
+		draw.view('normals');
+		const probe = draw.probePixel(1, 1).catch(() => undefined);
+		await Bun.sleep(5);
+		answers[0]?.();
+		await probe;
+		expect(draw.viewLoading).toBeUndefined();
+		expect(views.at(-1)).toBe(C.DEBUG_VIEW_NORMALS);
 	});
 
 	test('shows the view asked for last, whichever file arrives first', async () => {
