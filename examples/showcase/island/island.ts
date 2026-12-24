@@ -566,6 +566,44 @@ export function quayWallZ(x: number): number {
 	return (QUAY_STREET[QUAY_STREET.length - 1] as readonly [number, number])[1] + QUAY_OFF;
 }
 
+/** The harbour's stone moles: each one's two ends, by x and z, and its half width. */
+export const MOLES = [
+	{ a: [52, 334], b: [8, 372], half: 3.4 },
+	{ a: [-92, 281], b: [-92, 322], half: 2.6 },
+	// The causeway from the quay's west end to the breakwater's root.
+	{ a: [-212, 310.7], b: [-250, 392], half: 2.5 },
+] as const;
+
+/** How far a place lies from the nearest harbour wall, over the water, in meters. */
+function wallGap(x: number, z: number): number {
+	const past = z - quayWallZ(x);
+	let gap = past > 0 && x > QUAY_FROM && x < QUAY_TO ? past : Number.POSITIVE_INFINITY;
+	for (const { a, b, half } of MOLES) {
+		const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+		const t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
+		const on = Math.min(1, Math.max(0, t));
+		gap = Math.min(gap, hypot(x - a[0] - dx * on, z - a[1] - dz * on) - half);
+	}
+	return Math.max(0, gap);
+}
+
+/**
+ * The top of the rubble that the harbour's walls stand on: a mound that starts at the bed's depth by
+ * the quay and falls away to the deep on a broken slope.
+ */
+function rubbleMound(x: number, z: number): number {
+	if (x < -262 || x > 66 || z < 270 || z > 402) return Number.NEGATIVE_INFINITY;
+	const gap = wallGap(x, z);
+	const rough = noise.fbm2(x * 0.11 + 21, z * 0.11, 3) * 2.2 * smoothstep(gap, 0, 6);
+	return -QUAY_BED - gap * MOUND_SLOPE - Math.max(0, rough);
+}
+
+/** The harbour's bed by its walls: deep enough at the quay for boats, on the rubble of the walls' foot. */
+function harbourBed(x: number, z: number, height: number): number {
+	const bed = quayBed(x, z, height);
+	return bed > -QUAY_BED ? bed : Math.max(bed, Math.min(-QUAY_BED, rubbleMound(x, z)));
+}
+
 /** The harbour's bed drops straight down at the quay's wall, so boats float right up to it. */
 function quayBed(x: number, z: number, height: number): number {
 	if (x < QUAY_FROM - 8 || x > QUAY_TO + 8) return height;
@@ -581,6 +619,8 @@ function quayBed(x: number, z: number, height: number): number {
 
 /** How deep the water stands right at the quay's wall, in meters. */
 const QUAY_BED = 4;
+/** How fast the rubble by the harbour's walls falls away, as a rise over a run. */
+const MOUND_SLOPE = 0.5;
 
 /**
  * How far out from the beach the sand alone makes the bed, and how far out the bay's own floor has
@@ -685,7 +725,7 @@ export function formHeight(x: number, z: number): number {
 		// The harbour's floor runs out through its mouth and sinks slowly into the deep.
 		const level = Math.max(11, depth * 0.3);
 		const held = depth + (level - depth) * (depth > level ? harbourMouth(x, z) : harbour);
-		return quayBed(x, z, -Math.min(46, held) - 0.15 * (1 - bay));
+		return harbourBed(x, z, -Math.min(46, held) - 0.15 * (1 - bay));
 	}
 	// Cliffs stand over the water wherever the coast is not sand or quay, with broken strata in them.
 	const crag = 1 + 0.45 * noise.fbm2(x * 0.02 + 5, z * 0.02, 2);
@@ -733,7 +773,7 @@ export function formHeight(x: number, z: number): number {
 	const across = Math.abs(x - townMiddle(z)) / townWidth(z);
 	const town = (1 - smoothstep(across, 1, 2.6)) * smoothstep(z, 10, 80);
 	const level = Math.min(townLevel(z), 2.2 + d * 0.45);
-	return quayBed(x, z, height + (level - height) * town);
+	return harbourBed(x, z, height + (level - height) * town);
 }
 
 /** The land's own height at a point, in meters, before roads and plots cut it. */

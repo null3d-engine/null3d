@@ -63,6 +63,10 @@ TEXTURE_SIDE = 1024
 
 # The parts, the colour rules that cut them, and the sizes the finished models stand at.
 VILLAGER_HEIGHT = 1.75
+# Between which heights the villager's shirt folds under at its hem, as shares of his height.
+VILLAGER_HEM = (0.438, 0.482)
+# The box around the coarse side of the villager's collar, in meters.
+VILLAGER_COLLAR = ((-0.125, -0.3, 1.34), (-0.012, -0.03, 1.436))
 # Each lower level keeps this share of its part's triangles.
 LOD_SHARES = (0.4, 0.12)
 # The parts of a person, in the order that the raw models' texels name them.
@@ -174,9 +178,11 @@ def villager_part(rgb, z, height):
     h = z / height if height else 0.0
     if h < 0.07 and warm(rgb):
         return 'shoes'
-    if h > 0.80 and neutral(rgb) and luminance(rgb) < 0.62:
+    if h > 0.87 and neutral(rgb) and luminance(rgb) < 0.62:
         return 'hair'
-    if blue(rgb):
+    # The collar's inside and the hem's underside are so dark that they hold no hue of their own.
+    shaded = luminance(rgb) < 0.2 and rgb[0] - rgb[2] < 0.05 and h < 0.87
+    if blue(rgb) or shaded:
         if h > 0.59:
             return 'shirt'
         if h < 0.52:
@@ -223,6 +229,9 @@ def youngman_part(rgb, z, height):
     if h > 0.40 and light > 0.62 and spread < 0.14:
         return 'shirt'
     if 0.28 < h < 0.62 and rgb[0] - rgb[1] < 0.14 and rgb[0] - rgb[2] > 0.10 and light > 0.34:
+        return 'trousers'
+    # Khaki in a fold's shade is as dark as skin, but its green stays close to its red.
+    if 0.28 < h < 0.56 and light < 0.4 and rgb[1] > 0.78 * rgb[0]:
         return 'trousers'
     return 'body'
 
@@ -327,6 +336,48 @@ def smooth_labels(me, labels, rounds=2):
     return labels
 
 
+# The largest patch of one part that counts as stray inside another, in square meters.
+STRAY_AREA = 0.004
+
+
+def fold_strays(object, labels):
+    """Gives each small patch that lies inside another part to the part around it.
+
+    Faces join where their corners share a place, since the texture's seams split the mesh.
+    """
+    me = object.data
+    matrix = object.matrix_world
+    size = abs(matrix.to_3x3().determinant()) ** (2 / 3)
+    spots = {}
+    for face in me.polygons:
+        for v in face.vertices:
+            spots.setdefault(tuple(round(c, 5) for c in me.vertices[v].co), []).append(face.index)
+    near = [set() for _ in me.polygons]
+    for faces in spots.values():
+        for index in faces:
+            near[index].update(faces)
+    seen = [False] * len(labels)
+    out = list(labels)
+    for start in range(len(labels)):
+        if seen[start]:
+            continue
+        seen[start] = True
+        patch, votes, area = [start], {}, 0.0
+        for index in patch:
+            area += me.polygons[index].area * size
+            for other in near[index]:
+                if labels[other] != labels[start]:
+                    votes[labels[other]] = votes.get(labels[other], 0) + 1
+                elif not seen[other]:
+                    seen[other] = True
+                    patch.append(other)
+        if area < STRAY_AREA and votes:
+            around = max(votes, key=votes.get)
+            for index in patch:
+                out[index] = around
+    return out
+
+
 def raw_labels(object, classify, smooth=False):
     """Each face's part from its texture colour and height, and the faces' world centres."""
     me = object.data
@@ -342,14 +393,70 @@ def raw_labels(object, classify, smooth=False):
         centre = sum((world[v].z for v in face.vertices), 0.0) / len(face.vertices)
         labels.append(classify(colours[index], centre, height))
     if smooth:
-        labels = smooth_labels(me, labels)
+        labels = fold_strays(object, smooth_labels(me, labels))
     return labels, world
 
 
-def cut_borders(object, classify, rounds=2):
+# How far down a hem's fold a face must point, as the height of its normal.
+HEM_FOLD = -0.3
+# Into how many directions around the body the hem's height divides.
+HEM_WAYS = 24
+# How far under the fold's own height its cloth may reach, as a share of the person's height.
+HEM_SLACK = 0.006
+
+
+def part_at_hem(object, labels, hem):
+    """Ends the shirt at the fold of its own hem, and gives the trousers the cloth past it.
+
+    `hem` holds the lowest and the highest place of the fold, as shares of the person's height. The
+    shirt runs from its chest over every joined face of cloth, and stops at the faces that turn under.
+    Where the fold has a gap, it goes no lower than the fold on either side.
+    """
+    me = object.data
+    matrix = object.matrix_world
+    turn = matrix.to_3x3().inverted().transposed()
+    world = [(matrix @ v.co).z for v in me.vertices]
+    low, height = min(world), max(world) - min(world)
+    places = [matrix @ f.center for f in me.polygons]
+    centres = [(p.z - low) / height for p in places]
+    cloth = [name in ('shirt', 'trousers') for name in labels]
+    folds = [hem[0] < h < hem[1] and (turn @ f.normal).normalized().z < HEM_FOLD
+             for h, f in zip(centres, me.polygons)]
+    waist = [p for p, h, worn in zip(places, centres, cloth) if worn and hem[0] < h < hem[1]]
+    middle = sum(waist, Vector()) / len(waist)
+
+    def way(p):
+        return int((math.atan2(p.y - middle.y, p.x - middle.x) / math.tau % 1.0) * HEM_WAYS) % HEM_WAYS
+
+    rows = [[] for _ in range(HEM_WAYS)]
+    for place, h, fold, worn in zip(places, centres, folds, cloth):
+        if fold and worn:
+            rows[way(place)].append(h)
+    around = [rows[k - 1] + rows[k] + rows[(k + 1) % HEM_WAYS] for k in range(HEM_WAYS)]
+    lowest = [median(row) - HEM_SLACK if row else hem[0] for row in around]
+    spots = [tuple(round(c, 5) for c in v.co) for v in me.vertices]
+    sides = {}
+    for face in me.polygons:
+        for a, b in face.edge_keys:
+            sides.setdefault(frozenset((spots[a], spots[b])), []).append(face.index)
+    open_faces = [i for i, h in enumerate(centres) if cloth[i] and h > hem[1]]
+    shirt = set(open_faces)
+    while open_faces:
+        for a, b in me.polygons[open_faces.pop()].edge_keys:
+            for other in sides[frozenset((spots[a], spots[b]))]:
+                if (other not in shirt and cloth[other] and not folds[other]
+                        and centres[other] > lowest[way(places[other])]):
+                    shirt.add(other)
+                    open_faces.append(other)
+    return fold_strays(object, [
+        ('shirt' if i in shirt else 'trousers') if cloth[i] else name for i, name in enumerate(labels)])
+
+
+def cut_borders(object, classify, rounds=2, hem=None):
     """Cuts the mesh finer along the borders of its parts, and gives each face its part.
 
-    A shirt ends on a level line, at the middle of the border that the texture's colors give it. The
+    A shirt ends at the fold of its own hem where `hem` says at which heights to look for it. Without
+    one it ends on a level line, at the middle of the border that the texture's colors give it. The
     mesh's own normals and weights carry over to the new corners.
     """
     me = object.data
@@ -375,8 +482,9 @@ def cut_borders(object, classify, rounds=2):
     up = (object.matrix_world.to_3x3().transposed() @ Vector((0, 0, 1))).normalized()
     bm = bmesh.new()
     bm.from_mesh(me)
-    bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=1e-5,
-                           plane_co=to_mesh @ Vector((0, 0, waist)), plane_no=up)
+    if not hem:
+        bmesh.ops.bisect_plane(bm, geom=[*bm.verts, *bm.edges, *bm.faces], dist=1e-5,
+                               plane_co=to_mesh @ Vector((0, 0, waist)), plane_no=up)
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.to_mesh(me)
     labels, _ = raw_labels(object, parted, smooth=True)
@@ -400,6 +508,8 @@ def cut_borders(object, classify, rounds=2):
     kept /= np.maximum(np.linalg.norm(kept, axis=1, keepdims=True), 1e-6)
     me.attributes.remove(me.attributes['kept_normal'])
     me.normals_split_custom_set([tuple(n) for n in kept])
+    if hem:
+        return part_at_hem(object, labels, hem)
     # The labels' smoothing may carry a part a face past the level line, which the line takes back.
     matrix = object.matrix_world
     for face in me.polygons:
@@ -613,7 +723,37 @@ def static_proxy(source, name):
     return proxy
 
 
-def build_person(prefix, walk, classify, height=None, far_static=None, far_texture=None):
+def smooth_patch(object, classify, box, rounds=4):
+    """Evens out the coarse teeth of a person's shirt inside `box`, a low and a high corner in meters.
+
+    Corners that touch another part stay where they are, so the shirt keeps its line on the skin.
+    Corners that share a place move as one, so the texture's seams stay closed.
+    """
+    me = object.data
+    matrix = object.matrix_world
+    back = matrix.inverted()
+    spots = [tuple(round(c, 5) for c in v.co) for v in me.vertices]
+    place = {spot: matrix @ v.co for spot, v in zip(spots, me.vertices)}
+    near = {spot: set() for spot in place}
+    for edge in me.edges:
+        a, b = (spots[v] for v in edge.vertices)
+        if a != b:
+            near[a].add(b)
+            near[b].add(a)
+    labels, _ = raw_labels(object, classify, smooth=True)
+    edge = {spots[v] for f in me.polygons if labels[f.index] != 'shirt' for v in f.vertices}
+    low, high = box
+    inside = [spot for spot, p in place.items() if spot not in edge and near[spot]
+              and all(l < c < h for l, c, h in zip(low, p, high))]
+    for _ in range(rounds):
+        moved = {spot: place[spot].lerp(sum((place[n] for n in near[spot]), Vector()) / len(near[spot]), 0.5)
+                 for spot in inside}
+        place.update(moved)
+    for spot, v in zip(spots, me.vertices):
+        v.co = back @ place[spot]
+
+
+def build_person(prefix, walk, classify, height=None, far_static=None, far_texture=None, hem=None, rough=None):
     """One person's walking parts and the standing parts that a scene draws far off.
 
     `height` scales the model to that height, or leaves its own when it is None. `far_static` names
@@ -644,7 +784,9 @@ def build_person(prefix, walk, classify, height=None, far_static=None, far_textu
     rest = None if far_static else static_proxy(body, f'{prefix}-rest')
 
     parts = NamedParts(prefix, VILLAGER_PARTS)
-    labels = cut_borders(body, classify)
+    if rough:
+        smooth_patch(body, classify, rough)
+    labels = cut_borders(body, classify, hem=hem)
     counts = assign_parts(body, parts, labels, CLOTHING)
     pieces = split(body, parts)
 
@@ -662,6 +804,8 @@ def build_person(prefix, walk, classify, height=None, far_static=None, far_textu
 
     far_parts = NamedParts(f'{prefix}-far', VILLAGER_PARTS)
     far_labels, _ = raw_labels(proxy, classify, smooth=True)
+    if hem:
+        far_labels = part_at_hem(proxy, far_labels, hem)
     far_counts = assign_parts(proxy, far_parts, far_labels, CLOTHING)
     far_pieces = split(proxy, far_parts)
     far_objects, errors = [], [0.0, 0.0]
@@ -732,13 +876,13 @@ def main():
 
     # The three people: the villager, the woman and the young man. Each walks with its own clip and
     # has standing parts for the copies that a scene draws far off.
-    for prefix, walk, classify, height, far_static, far_texture in (
+    for prefix, walk, classify, height, far_static, far_texture, hem, rough in (
         ('villager', os.path.join(raw, 'villager-walk', 'model.glb'), villager_part, VILLAGER_HEIGHT,
-         os.path.join(raw, 'villager', 'model.glb'), 512),
-        ('woman', os.path.join(raw, 'woman', 'model.glb'), woman_part, None, None, None),
-        ('youngman', os.path.join(raw, 'youngman', 'model.glb'), youngman_part, None, None, None),
+         os.path.join(raw, 'villager', 'model.glb'), 512, VILLAGER_HEM, VILLAGER_COLLAR),
+        ('woman', os.path.join(raw, 'woman', 'model.glb'), woman_part, None, None, None, None, None),
+        ('youngman', os.path.join(raw, 'youngman', 'model.glb'), youngman_part, None, None, None, None, None),
     ):
-        made = build_person(prefix, walk, classify, height, far_static, far_texture)
+        made = build_person(prefix, walk, classify, height, far_static, far_texture, hem, rough)
         near[prefix] = made['pieces']
         near[f'{prefix}-far'] = made['far']
         everything += list(made['pieces'].values()) + made['far_objects']
