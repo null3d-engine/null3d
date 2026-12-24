@@ -10,6 +10,11 @@
 //
 // One such round holds at most `ROUND_BYTES`. A frame that writes more takes more rounds, and each
 // one after the first gives the buffer new storage, which waits for no copy of the round before.
+//
+// A round knows only the textures that hold texels when it starts. A texture that the list makes
+// takes every write of that round straight from engine memory. The texels are right, and a browser
+// may wait once for a draw that reads the texture between two of those writes. A write larger than
+// a round goes the same way.
 
 import * as G from '../../generated/gpu';
 import type { GpuMemory } from '../memory';
@@ -23,38 +28,45 @@ const RING = 3;
 const ALIGNMENT = 16;
 /** The most bytes of a round, and so the largest that a buffer grows. */
 export const ROUND_BYTES = 8 << 20;
-/** The frames after which a buffer far larger than any round among them gets smaller. */
+/** The frames after which a buffer that no round among them filled to half gets half as large. */
 export const SHRINK_FRAMES = 300;
-/** The words of a texture write before its operands, and the operands that a round reads. */
-const OPERANDS = 1;
-const SOURCE = 8;
-const BYTES = 9;
+/** The words of a texture write that a round reads, counted from the write's header. */
+const TEXTURE = 1;
+const SOURCE = 9;
+const BYTES = 10;
 
 /** What the rounds ask of the backend. */
 interface RewriteHost {
 	/** True for a texture that takes its writes through a buffer, by its id. */
 	rewrites(texture: number): boolean;
-	/** Writes bytes of engine memory from `source` into the buffer bound at `target`. */
-	write(target: number, offset: number, source: number, bytes: number): void;
+	/** Writes bytes of engine memory from `source` into the bound unpack buffer. */
+	write(offset: number, source: number, bytes: number): void;
+}
+
+/** One buffer of the ring. */
+interface RingBuffer {
+	buffer: WebGLBuffer | null;
+	size: number;
+	/** The frames that took this buffer since a round last filled more than half of it. */
+	idle: number;
 }
 
 /** The rounds of texture rewrites of each replayed frame. */
 export class TextureRewrites {
-	private readonly buffers: (WebGLBuffer | null)[] = new Array(RING).fill(null);
-	private readonly sizes = new Array<number>(RING).fill(0);
+	private readonly ring = Array.from(
+		{ length: RING },
+		(): RingBuffer => ({ buffer: null, size: 0, idle: 0 }),
+	);
 	/** The ring's buffer of the replay under way, and whether a round has gone into it. */
-	private slot = 0;
+	private current = this.ring[0] as RingBuffer;
+	private frame = 0;
 	private used = false;
 	/** The word of each write of the round, in the order of the list, and its place in the buffer. */
-	private words = new Int32Array(64);
-	private places = new Int32Array(64);
+	private readonly words: number[] = [];
+	private readonly places: number[] = [];
 	private count = 0;
 	/** The first write of the round that the replay has not reached. */
 	private next = 0;
-	/** The largest round of the frames counted so far, and of the span of frames before them. */
-	private largest = 0;
-	private lastLargest = ROUND_BYTES;
-	private frames = 0;
 
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
@@ -64,22 +76,15 @@ export class TextureRewrites {
 
 	/** Starts a replayed frame, in the next buffer of the ring. */
 	begin(): void {
-		this.slot = (this.slot + 1) % RING;
+		const current = this.ring[this.frame++ % RING] as RingBuffer;
+		this.current = current;
 		this.used = false;
 		this.count = 0;
 		this.next = 0;
-		if (++this.frames === SHRINK_FRAMES) {
-			this.frames = 0;
-			this.lastLargest = this.largest;
-			this.largest = 0;
-		}
-		// A scene that loads writes far more than it does later, so its room goes back. A size within
-		// twice of the need stays, as a need that swings would otherwise move the buffer again and
-		// again.
-		const need = Math.max(this.largest, this.lastLargest);
-		if ((this.sizes[this.slot] as number) > 2 * need) {
+		// A scene that loads writes far more than it does later, so its room goes back.
+		if (current.size > 0 && ++current.idle > SHRINK_FRAMES / RING) {
 			this.bind();
-			this.resize(need);
+			this.resize(current.size >> 1);
 			this.gl.bindBuffer(this.gl.PIXEL_UNPACK_BUFFER, null);
 		}
 	}
@@ -87,34 +92,25 @@ export class TextureRewrites {
 	/**
 	 * Binds the buffer that holds the bytes of the texture write at word `at` of the list, and
 	 * returns their place in it. The first write of a round brings the bytes of those after it, up to
-	 * word `end`. Returns -1, and binds nothing, for a write that the round under way did not expect,
-	 * as for a texture made in this frame: the caller then writes it straight from engine memory. The
-	 * caller unbinds the buffer.
+	 * word `end`. Returns -1, and binds nothing, for a write larger than a round, and for one that
+	 * the round under way did not expect, as for a texture made in this frame. The caller then writes
+	 * it straight from engine memory. Otherwise the caller unbinds the buffer.
 	 */
 	place(list: Uint32Array, at: number, end: number): number {
 		while (this.next < this.count && (this.words[this.next] as number) < at) this.next++;
 		if (this.next === this.count) this.fill(list, at, end);
-		else if (this.words[this.next] !== at) return -1;
-		else this.bind();
+		if (this.next === this.count || this.words[this.next] !== at) return -1;
+		this.bind();
 		return this.places[this.next++] as number;
-	}
-
-	/** Puts one piece of a write that is larger than a round into the buffer, as a round of its own. */
-	placeAlone(source: number, bytes: number): void {
-		this.count = 0;
-		this.next = 0;
-		this.startRound(bytes);
-		this.host.write(this.gl.PIXEL_UNPACK_BUFFER, 0, source, bytes);
 	}
 
 	/** Deletes the buffers. */
 	destroy(): void {
-		for (let slot = 0; slot < RING; slot++) {
-			const buffer = this.buffers[slot];
-			if (buffer) this.gl.deleteBuffer(buffer);
-			this.buffers[slot] = null;
-			this.gpuMemory.addBuffers(-(this.sizes[slot] as number));
-			this.sizes[slot] = 0;
+		for (const kept of this.ring) {
+			this.gl.deleteBuffer(kept.buffer);
+			this.gpuMemory.addBuffers(-kept.size);
+			kept.buffer = null;
+			kept.size = 0;
 		}
 	}
 
@@ -127,63 +123,46 @@ export class TextureRewrites {
 			const header = list[i] as number;
 			const length = header >>> 8;
 			if (length === 0) break;
-			const a = i + OPERANDS;
 			if (
 				(header & 0xff) === G.OP_WRITE_TEXTURE &&
-				(i === at || this.host.rewrites(list[a] as number))
+				(i === at || this.host.rewrites(list[i + TEXTURE] as number))
 			) {
-				const place = Math.ceil(total / ALIGNMENT) * ALIGNMENT;
-				const bytes = list[a + BYTES] as number;
+				const place = (total + ALIGNMENT - 1) & -ALIGNMENT;
+				const bytes = list[i + BYTES] as number;
 				if (place + bytes > ROUND_BYTES) break;
-				this.push(i, place);
+				this.words[this.count] = i;
+				this.places[this.count++] = place;
 				total = place + bytes;
 			}
 			i += length;
 		}
-		this.startRound(total);
+		if (this.count === 0) return;
+		this.bind();
+		// The buffer needs new storage when it is too small, and when a copy still reads it.
+		const { size } = this.current;
+		const larger = total > size ? Math.min(ROUND_BYTES, Math.max(total, 2 * size)) : size;
+		if (this.used || larger > size) this.resize(larger);
+		if (2 * total > size) this.current.idle = 0;
+		this.used = true;
 		for (let k = 0; k < this.count; k++) {
-			const a = (this.words[k] as number) + OPERANDS;
+			const word = this.words[k] as number;
 			this.host.write(
-				this.gl.PIXEL_UNPACK_BUFFER,
 				this.places[k] as number,
-				list[a + SOURCE] as number,
-				list[a + BYTES] as number,
+				list[word + SOURCE] as number,
+				list[word + BYTES] as number,
 			);
 		}
-	}
-
-	/** Adds a write to the round. */
-	private push(word: number, place: number): void {
-		if (this.count === this.words.length) {
-			const [words, places] = [this.words, this.places];
-			this.words = new Int32Array(2 * words.length);
-			this.places = new Int32Array(2 * words.length);
-			this.words.set(words);
-			this.places.set(places);
-		}
-		this.words[this.count] = word;
-		this.places[this.count++] = place;
-	}
-
-	/** Binds the frame's buffer with room for `bytes`, none of which a copy still reads. */
-	private startRound(bytes: number): void {
-		this.bind();
-		const size = this.sizes[this.slot] as number;
-		if (bytes > size) this.resize(Math.min(ROUND_BYTES, Math.max(bytes, 2 * size)));
-		else if (this.used) this.resize(size);
-		this.used = true;
-		this.largest = Math.max(this.largest, bytes);
 	}
 
 	/** Gives the bound buffer new storage of `bytes`. */
 	private resize(bytes: number): void {
 		this.gl.bufferData(this.gl.PIXEL_UNPACK_BUFFER, bytes, this.gl.STREAM_DRAW);
-		this.gpuMemory.addBuffers(bytes - (this.sizes[this.slot] as number));
-		this.sizes[this.slot] = bytes;
+		this.gpuMemory.addBuffers(bytes - this.current.size);
+		this.current.size = bytes;
 	}
 
 	private bind(): void {
-		this.buffers[this.slot] ??= this.gl.createBuffer();
-		this.gl.bindBuffer(this.gl.PIXEL_UNPACK_BUFFER, this.buffers[this.slot] as WebGLBuffer);
+		this.current.buffer ??= this.gl.createBuffer();
+		this.gl.bindBuffer(this.gl.PIXEL_UNPACK_BUFFER, this.current.buffer);
 	}
 }

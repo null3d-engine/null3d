@@ -21,7 +21,7 @@ function setup() {
 	} as unknown as WebGL2RenderingContext;
 	const rewrites = new TextureRewrites(gl, gpuMemory, {
 		rewrites: (id) => id < 100,
-		write: (_, offset, source, bytes) => log.push(`write ${source}+${bytes} at ${offset}`),
+		write: (offset, source, bytes) => log.push(`write ${source}+${bytes} at ${offset}`),
 	});
 	/** The calls since the last look. */
 	const calls = () => log.splice(0);
@@ -58,6 +58,7 @@ describe('TextureRewrites', () => {
 			'write 1000+20 at 0',
 			'write 2000+16 at 32',
 			'write 4000+8 at 48',
+			'bind 0',
 		]);
 		expect(rewrites.place(list, at[1] as number, end)).toBe(32);
 		expect(rewrites.place(list, at[3] as number, end)).toBe(48);
@@ -110,6 +111,22 @@ describe('TextureRewrites', () => {
 			`write 2+${part} at 0`,
 		]);
 		expect(gpuMemory.bytes[1]).toBe(ROUND_BYTES);
+	});
+
+	it('sends a write larger than a round straight from memory, and starts a round after it', () => {
+		const { rewrites, calls } = setup();
+		const { list, at, end } = listOf([
+			[1, 1000, 16],
+			[1, 2000, ROUND_BYTES + 16],
+			[1, 3000, 16],
+		]);
+		rewrites.begin();
+		expect(rewrites.place(list, at[0] as number, end)).toBe(0);
+		calls();
+		expect(rewrites.place(list, at[1] as number, end)).toBe(-1);
+		expect(calls()).toEqual([]);
+		expect(rewrites.place(list, at[2] as number, end)).toBe(0);
+		expect(calls()).toEqual(['bind 0', 'size 16', 'write 3000+16 at 0', 'bind 0']);
 	});
 
 	it('gives the room back once a scene writes far less than while it loaded', () => {
