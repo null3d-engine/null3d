@@ -383,6 +383,8 @@ fn tuft_kept(place: vec3f, eye: vec3f) -> bool {
 /// A tuft's reach from its root, in meters: the farthest that a blade of the biggest tuft lies from
 /// the root, which a view's edge test keeps wholly.
 const TUFT_REACH: f32 = 1.0;
+/// How far a tuft spreads out from its root for each whole width that its blades gain.
+const TUFT_SPREAD: f32 = 0.17;
 /// A blade's own swing after a long gust, in hertz: grass is light and springs back quickly.
 const GRASS_SPRING: f32 = 1.4;
 /// A blade's share of the damping that would stop its swing at once.
@@ -460,9 +462,11 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     }
     // Widen the blade about its middle, so the far share covers the ground that the tufts it
     // leaves out would have covered. The mesh's color holds the way from the middle to the vertex.
-    let side = (input.colors.rg - 0.5) * (width - 1.0);
-    offset.x += side.x;
-    offset.z += side.y;
+    // Wide blades that stand close hide each other, so the tuft also spreads out from its root.
+    let side = input.colors.rg - 0.5;
+    let wider = (side + (input.position.xz - side) * TUFT_SPREAD) * (width - 1.0);
+    offset.x += wider.x;
+    offset.z += wider.y;
     return offset;
 }
 
