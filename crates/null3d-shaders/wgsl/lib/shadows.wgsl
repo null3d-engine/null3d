@@ -1,6 +1,9 @@
 #define_import_path null3d::shadows
 
 #import null3d::mesh::{CASTER_OFFSET_TEXELS}
+#ifdef SUN_JOIN
+#import null3d::tables::{light_tables, environment_sampler}
+#endif
 
 // The shadows of the main directional light, which lit templates read where a surface receives
 // shadows. Each frame the core fits up to four cascades to the camera's view, near ones small and
@@ -108,6 +111,27 @@ struct ShadowHero {
     params: vec4f,
 }
 
+#ifdef SUN_JOIN
+/// What a receiver reads of the shadows that the sky's clouds cast, as the renderer's
+/// `cloud_shadow` module writes it. Their map takes the first layer of the light tables: each texel
+/// stands for one ray of the sun, and each channel holds the share of the light that one layer of
+/// clouds lets through along the whole ray.
+struct SunSoftClouds {
+    /// The direction along each side of the map, both across the sun's rays: the first with the
+    /// shadows' strength after it, 0 for none, and the second with one over the distance from the
+    /// camera that they reach.
+    along: vec4f,
+    down: vec4f,
+    /// The camera's own place in the map, from 0 to 1 along each side, one over the map's width in
+    /// the scene's units, and the map's share of its layer's width.
+    place: vec4f,
+    /// The share of each layer of clouds that lies above a receiver at the camera's height,
+    /// unclamped, and how much of it a receiver loses for each unit it climbs.
+    above: vec4f,
+    climb: vec4f,
+}
+#endif
+
 /// The frame's shadow settings: the sun's cascades, the point and spot lights' tiles and the sun's
 /// hero in one block (D-146). One block rather than two frees binding 10 of the frame's group for
 /// the light probe grid, and the parts are uploaded together whenever one changes.
@@ -115,6 +139,9 @@ struct ShadowSettings {
     cascades: ShadowCascades,
     tiles: ShadowTiles,
     hero: ShadowHero,
+#ifdef SUN_JOIN
+    clouds: SunSoftClouds,
+#endif
 }
 
 @group(0) @binding(6) var<uniform> shadows: ShadowSettings;
@@ -490,7 +517,12 @@ fn sun_shadow(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, to_light:
         1.0,
         sun_shadow_unmixed(relative, mesh_normal, face_normal, to_light),
         shadows.cascades.biases.w,
+#ifdef SUN_JOIN
+    // The clouds' shadows have a strength of their own, which the light's leaves alone.
+    ) * sun_soft_clouds(relative);
+#else
     );
+#endif
 }
 
 /// The shadow lookup that `sun_shadow` mixes, with the light's own shadow strength left out.
@@ -758,6 +790,65 @@ fn sun_shadow_unmixed(relative: vec3f, mesh_normal: vec3f, face_normal: vec3f, t
         return sun_soft_fixed(relative, mesh_normal, face_normal, to_light);
     }
     return sun_soft_light(SunSoftReceiver(relative, mesh_normal, face_normal, to_light));
+}
+
+/// Texels along each side of the map of the clouds' shadows.
+const SUN_SOFT_CLOUD_TEXELS: f32 = 256.0;
+
+fn sun_soft_cloud_map(uv: vec2f) -> vec4f {
+    return textureSampleLevel(light_tables, environment_sampler, uv, 0, 0.0);
+}
+
+/// The share of the sun's light that each layer of clouds lets through along the ray that reaches the
+/// point at `relative`, from the map, which covers every point within the shadows' reach.
+fn sun_soft_cloud_layers(relative: vec3f) -> vec4f {
+    let clouds = shadows.clouds;
+    let across = vec2f(dot(relative, clouds.along.xyz), dot(relative, clouds.down.xyz));
+    let place = across * clouds.place.z + clouds.place.xy;
+    // The map's texels are tens of meters wide, and a blend of four of them shows their corners. The
+    // cubic B-spline blends sixteen, in four samples between texels, and leaves no corner.
+    let at = clamp(place * SUN_SOFT_CLOUD_TEXELS, vec2f(2.0), vec2f(SUN_SOFT_CLOUD_TEXELS - 2.0)) - 0.5;
+    let f = fract(at);
+    let g = 1.0 - f;
+    let first = g * g * g / 6.0;
+    let last = f * f * f / 6.0;
+    let near = first + (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    let far = 1.0 - near;
+    let scale = clouds.place.w / SUN_SOFT_CLOUD_TEXELS;
+    let low = (floor(at) + 0.5 - first / near) * scale;
+    let high = (floor(at) + 1.5 + last / far) * scale;
+    return near.y * (near.x * sun_soft_cloud_map(low) + far.x * sun_soft_cloud_map(vec2f(high.x, low.y))) +
+        far.y * (near.x * sun_soft_cloud_map(vec2f(low.x, high.y)) + far.x * sun_soft_cloud_map(high));
+}
+
+/// The mean light that each layer lets through, over many clouds round the camera, which the map
+/// holds in a block of its first corner. Each sample blends four of the block's texels.
+fn sun_soft_cloud_mean() -> vec4f {
+    let texel = shadows.clouds.place.w / SUN_SOFT_CLOUD_TEXELS;
+    return 0.25 * (sun_soft_cloud_map(vec2f(1.0) * texel) + sun_soft_cloud_map(vec2f(3.0) * texel) +
+        sun_soft_cloud_map(vec2f(1.0, 3.0) * texel) + sun_soft_cloud_map(vec2f(3.0, 1.0) * texel));
+}
+
+/// The share of the sun's light that the sky's clouds let through to the point at `relative`: all of
+/// it above the clouds. Past the shadows' reach each layer gives its mean, so far land under much
+/// cloud is as dark as the land near the camera.
+fn sun_soft_clouds(relative: vec3f) -> f32 {
+    let clouds = shadows.clouds;
+    if clouds.along.w <= 0.0 {
+        return 1.0;
+    }
+    let past = smoothstep(0.75, 1.0, length(relative) * clouds.down.w);
+    var through = vec4f(1.0);
+    if past > 0.0 {
+        through = sun_soft_cloud_mean();
+    }
+    if past < 1.0 {
+        through = mix(sun_soft_cloud_layers(relative), through, past);
+    }
+    // A point inside a layer takes the shadow of the part of the layer above it.
+    let above = clamp(clouds.above - clouds.climb * relative.y, vec4f(0.0), vec4f(1.0));
+    let open = mix(vec4f(1.0), through, above);
+    return 1.0 - clouds.along.w * (1.0 - open.x * open.y * open.z * open.w);
 }
 
 /// The most meters of gap between a caster and a receiver that widen an edge, and the widest radius
