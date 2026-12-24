@@ -15,7 +15,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { acquireLock, cacheRoot, HOLDER_WATCH } from './lib/build-cache';
 import { refuseInQuietWindow } from './lib/quiet-window';
-import { ensureShaderModules, shaderModulesUnlessBusy } from './lib/shader-modules';
+import { checkSunJoin, ensureShaderModules, shaderModulesUnlessBusy } from './lib/shader-modules';
 
 const ROOT = join(import.meta.dirname, '..');
 
@@ -43,6 +43,9 @@ export const PROJECTS = [
 	'packages/terrain/tsconfig.test.json',
 	'packages/three-compat',
 	'packages/three-compat/tsconfig.test.json',
+	'packages/cloth',
+	'packages/cloth/tsconfig.test.json',
+	'packages/cloth/tsconfig.page.json',
 	'packages/water',
 	'packages/water/tsconfig.test.json',
 	'packages/water/tsconfig.page.json',
@@ -160,6 +163,7 @@ function acquireTypecheckLock(): () => void {
 async function main(shaders: boolean, projects: readonly string[]): Promise<Checked[]> {
 	refuseInQuietWindow('The type check');
 	const shadersMatch = !shaders || shaderModulesUnlessBusy(ROOT);
+	if (shaders && shadersMatch) checkSunJoin(ROOT);
 	if (shaders && shadersMatch) console.log('The shader modules match their sources.');
 	const release = acquireTypecheckLock();
 	let results: Checked[];
@@ -177,6 +181,7 @@ async function main(shaders: boolean, projects: readonly string[]): Promise<Chec
 		'A project failed against the modules in place, so this builds them and checks again.',
 	);
 	ensureShaderModules(ROOT);
+	checkSunJoin(ROOT);
 	const again = acquireTypecheckLock();
 	try {
 		return await checkAll(projects, undefined, report);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -35,6 +35,7 @@ import {
 	MATERIAL_FEATURE_ANISOTROPY,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_CASTER_COVERAGE,
+	MATERIAL_FEATURE_CASTS_BOTH_FACES,
 	MATERIAL_FEATURE_COAT_SHEEN,
 	MATERIAL_FEATURE_DECAL,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
@@ -128,6 +129,7 @@ import type { CustomShader } from '../shared/images';
 import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
+import { checkListsRead } from './missing-lists';
 import {
 	type InternalShaderOptions,
 	type MapChanges,
@@ -792,6 +794,21 @@ describe('Material.set', () => {
 		materials.shader({ wgsl: compiledMaterial(), castsStill: false });
 		materials.shader({ wgsl: compiledMaterial() });
 		expect(features).toEqual([MATERIAL_FEATURE_STILL_CASTER, 0, 0]);
+	});
+
+	test('passes the faces that cast shadows, and refuses a side it does not know', () => {
+		const { features, materials } = fakeCore();
+		materials.standard({ shadowSide: 'both' });
+		materials.unlit({ shadowSide: 'both' });
+		materials.standard({ shadowSide: 'auto' });
+		expect(features).toEqual([
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			MATERIAL_FEATURE_CASTS_BOTH_FACES,
+			0,
+		]);
+		expect(() => materials.standard({ shadowSide: 'back' as 'both' })).toThrow(
+			"E1217: materials.standard() got the shadow side \"back\"; it takes 'auto' or 'both'.",
+		);
 	});
 
 	test('passes the blend alpha mode with each blending', () => {
@@ -2468,6 +2485,18 @@ describe('materials.shader', () => {
 		expect(sent).toEqual([
 			[SHADING_CUSTOM_FIRST, { variants: {}, locations: [0, 1, 5], textures: 0 }],
 		]);
+	});
+
+	test('names itself where a mesh lacks a list that its shader reads', () => {
+		const said = spyOn(console, 'error').mockImplementation(() => {});
+		const { materials } = fakeCore();
+		const wgsl = { ...compiledMaterial(), attributes: VERTEX_COLOR };
+		const custom = materials.shader({ wgsl, name: 'cloth' });
+		checkListsRead({}, () => ({ count: 4, format: 0 }), custom, 'createMesh');
+		expect(String(said.mock.calls[0]?.[0])).toStartWith(
+			'E1206: createMesh() got a mesh of 4 vertices that is valid but lacks the vertex list colors, which the shader of cloth reads',
+		);
+		said.mockRestore();
 	});
 
 	test('takes every standard option, and set changes the standard values', () => {

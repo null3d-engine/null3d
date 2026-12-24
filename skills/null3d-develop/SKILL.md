@@ -89,7 +89,19 @@ export default defineSketch(({ scene, geometry, materials }) => {
 7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones do.
 8. Summarize what changed, how you verified it (images, numbers), and the engine and device limits.
 
-For a review, answer the eight questions in `references/performance.md` section 13 in order.
+### A first visit on a phone
+
+For scenes that phones open. Computers hide these faults.
+
+1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
+2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
+3. Create the first view's materials, with a mesh and placeholder maps, before textures, terrain and placement. (`guides/loading-screens#pipelines-and-warm-up`)
+4. Keep custom materials few, and heed the console's build warnings. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
+5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
+6. After deploying, check the core's compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
+7. Time first and repeat visits on a real iPhone and Android phone, or say you did not. (`guides/start-time#pipelines-on-phones`)
+
+To optimize or review a scene, follow `references/performance.md` section 13: load, frames and content.
 
 Tests: push suites force no GPU path, read no pixels (`references/scene-testing.md`). Use builder and adversarial reviewer subagents, with a five-minute check-in (`references/agent-teams.md`).
 
@@ -143,16 +155,17 @@ Check this table before you write a generator, control, effect or loader. Each a
 | Orbit, map, fly or first-person cameras, and drag, rotate or scale handles | `@null3d/controls` | `api/controls` |
 | Torus knots, polyhedra, lathes, extrusions and tubes | `@null3d/geometry` | `api/geometry` |
 | Far objects as camera-facing cards, or one mesh per far grid cell | `@null3d/impostors` | `api/impostors` |
-| Fire, smoke, sparks, rain and other particle effects | `@null3d/particles` | `api/particles` |
+| Fire, smoke, sparks, rain, particles | `@null3d/particles` | `api/particles` |
 | Gaussian splats from SPZ or `KHR_gaussian_splatting` files | `@null3d/splats` | `api/splats` |
-| Hills, valleys and other ground from a height field | `@null3d/terrain` | `api/terrain` |
-| Grass that sways in the wind | `@null3d/grass` | `api/grass` |
+| Ground from a height field | `@null3d/terrain` | `api/terrain` |
+| Grass in the wind | `@null3d/grass` | `api/grass` |
 | Rigid bodies, joints and character movement | Rapier or cannon-es, run in the sketch worker; null3D has no physics API | `guides/physics` (recipe 11) |
 | Text in the scene | HTML labels with `ui.trackLabel`, a text texture, or a text mesh baked into glTF; null3D draws no text of its own | `api/ui` |
-| A river, a lake or a waterfall, with waves, foam, soft shores and a surface seen from below | `@null3d/water` | `api/water` |
-| An open sea whose waves come from GPU-transformed spectra | `@null3d/water` | `api/water` |
+| Flags, laundry, awnings and ropes in the wind | `@null3d/cloth` | `api/cloth` (recipe 27) |
+| A river, a lake or a waterfall, with foam, soft shores and an underwater view | `@null3d/water` | `api/water` |
+| An open sea of wave spectra | `@null3d/water` | `api/water` |
 | Trees that sway in the wind | a glTF or code-made mesh, with a material that reads `@null3d/wind`'s field | `api/wind` (recipe 24) |
-| Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | `api/wind` |
+| Wind that plants, cloth and smoke read, with gusts and pushes | `@null3d/wind` | `api/wind` |
 | Sound placed in the scene, from a sea bed to a street of cars | `@null3d/sound` | `api/sound` |
 | three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline. It runs no three.js code: port a scene with null3d-port-threejs | `@null3d/three-compat` | `api/three-compat` |
 
@@ -194,7 +207,7 @@ Interaction:
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
 | A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
-| A scene on an existing website | Engine and sketch as one static folder; load with `webpackIgnore` | `guides/existing-websites` |
+| A scene on an existing website | Engine and sketch as one static folder; start before hydration (section 3) | `guides/existing-websites` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:
@@ -210,8 +223,9 @@ Effects:
 | Ambient occlusion | `post.set({ ao: { radius, intensity } })`, with `quality.set({ aoScale: 0.5 })` on phones and tablets | `api/post`, `concepts/post-processing` |
 | Wet streets, polished floors and metal that reflect the scene | `post.set({ ssr: { maxDistance, thickness } })` with smooth materials; `ssrScale` 0 on Low; an environment shows where rays miss. A flat mirror: a reflection pass | `api/post`, `concepts/post-processing` |
 | Depth of field, a camera's lens | `camera.setFocalLength(mm)` and `post.set({ dof: { aperture, focusDistance or focusPoint } })`; quality setting `dofSamples`, 0 on Low | `api/post`, `api/cameras`, `concepts/post-processing` |
-| An eye that adapts from bright to dark places, automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
-| Crisper edges and fine detail | `post.set({ sharpen })`, 0 to 1; 0.5 is a good start | `api/post` |
+| Motion blur | `post.set({ motionBlur })`, `post.cut()` | `api/post` |
+| Automatic exposure | `post.set({ autoExposure: { minEv, maxEv, speedUp, speedDown, compensation } })`, from the camera's `exposure` or `ev100`; quality setting `exposureMeter` | `api/post`, `concepts/post-processing` |
+| Crisper edges and detail | `post.set({ sharpen })`, 0 to 1, from 0.5 | `api/post` |
 | A custom full-screen effect, a tone curve of your own, or a lens look of grain, fringes, a streak and a speed blur | `post.addEffect({ wgsl, uniforms, order })` or `post.set({ toneMapping: wgsl })`; the lens-kit example add-on for a look | `guides/custom-passes`, `guides/lens-kit` |
 | Render to a texture: a minimap, a camera's screen | `render.addPass({ kind: 'scene', camera, writes, size })` and `textures.fromPass(pass)` | `api/render`, `guides/custom-passes` |
 | Water, mirrors and polished floors that reflect the scene | `render.addPass({ kind: 'reflection', writes, plane: { point } })`, and a custom material that sets `s.reflection` | `api/render`, `shaders/surface-functions`, `guides/custom-passes` |

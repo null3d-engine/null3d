@@ -248,7 +248,7 @@ test('null3d bench start reads every mark of a cold start under a phone and a de
 		expect(start.pipelineLists).toHaveLength(1);
 		// The canvas and the stored list count the same pipelines.
 		expect([start.listedPipelines, start.pipelinesAgree]).toEqual([start.pipelines, true]);
-		const [, tier, , preset] = JSON.parse(start.pipelineLists[0]?.conditions ?? '[]');
+		const [tier, , preset] = JSON.parse(start.pipelineLists[0]?.conditions ?? '[]');
 		expect(Object.values(REPORTED_TIERS)).toContain(tier);
 		// A phone starts at the Low preset, and a desktop above it.
 		expect(preset === 'low').toBe(profile === phone);

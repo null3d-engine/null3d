@@ -54,6 +54,7 @@ import {
 	setJobTasks,
 	taskTakers,
 } from '../shared/task-host';
+import { taskEnded, taskStarted } from '../shared/task-pending';
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import {
@@ -122,6 +123,8 @@ const KEPT_ARGUMENTS = new Set([
 	'setMorphTargets',
 	'setCanvasOutput',
 	'drawDebugLines',
+	'setBounceRays',
+	'setContactSteps',
 ]);
 
 /** How the log shows a change of one of the core's texture settings. */
@@ -824,6 +827,7 @@ async function start(
 				indexInstances: false,
 				shadowDepthBits: 16,
 				largeWorld: false,
+				leaveOut: [],
 				expectedObjects: 0,
 				gpuOcclusion: false,
 				directDraws: false,
@@ -2111,6 +2115,39 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it('brings the world up to date for a query in the setup of a swapped scene', async () => {
+		let starting: string[] = [];
+		const { runner, control, stopDrawing } = await start(
+			(_, steps) => {
+				starting = steps;
+				return {};
+			},
+			undefined,
+			{ drawing: { presentedMs: 16, completedMs: 16 } },
+		);
+		try {
+			Atomics.store(control.slots, Slot.FramesPublished, runner.step(0));
+			Atomics.notify(control.slots, Slot.FramesPublished);
+			let settled: string[] = [];
+			await runner.swap(
+				defineSketch(({ scene }) => {
+					scene.createGroup();
+					const before = starting.length;
+					scene.raycastAny([0, 0, 0], [0, 0, -1]);
+					settled = starting.slice(before);
+					return {};
+				}),
+				'http://localhost/swapped.ts',
+				undefined,
+				{ stage: () => {} },
+			);
+			// The engine has drawn the old scene, and the ray still finds what this setup made.
+			expect(settled).toEqual(['beginFrame', 'updateTransforms', 'updateBatches']);
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('clears the post tables that a swap frees before the textures go', async () => {
 		const cleared: string[] = [];
 		const { runner, stopDrawing } = await start(() => ({}), undefined, {
@@ -2332,21 +2369,22 @@ describe('SketchRunner', () => {
 		expect(record?.[4]).toBe(1000);
 	});
 
-	it("gives the core the preset's shadow filter, far cascade interval, moving casters and cascade blend, and each change", async () => {
+	it("gives the core the preset's shadow filter, far cascade interval, moving casters, soft samples and cascade blend, and each change", async () => {
 		const { runner, calls } = await start(({ quality }) => ({
 			onUpdate: () => {
 				quality.set({
 					shadowFilter: 3,
 					farCascadeInterval: 1,
 					followMovingCasters: false,
+					softShadowSamples: 32,
 					shadowCascadeBlend: 0.2,
 				});
 			},
 		}));
 		const shadowCalls = () => calls.filter((call) => call[0] === 'setShadowQuality');
-		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 0.1]]);
+		expect(shadowCalls()).toEqual([['setShadowQuality', 5, 3, true, 16, 0.1]]);
 		runner.step(0);
-		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 0.2]);
+		expect(shadowCalls().at(-1)).toEqual(['setShadowQuality', 3, 1, false, 32, 0.2]);
 	});
 
 	it("moves the canvas to the lower preset's anti-aliasing mode when the check lowers the preset", async () => {
@@ -2385,6 +2423,19 @@ describe('SketchRunner', () => {
 		runner.step(1000 / 60);
 		runner.step(2000 / 60);
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA, false]]);
+	});
+
+	it("draws the preset's contact shadows and bounce light, and neither once the page leaves out the screen's light", async () => {
+		const settings = { ...presetSettings('high'), contactShadowSteps: 8, bounceRays: 8 } as const;
+		const quality: QualityStart = { ...MEDIUM, preset: 'high', settings };
+		const steps = async (device: Partial<CoreDevice>) => {
+			const { calls } = await start(() => ({}), undefined, { quality, device });
+			const last = (name: string) => calls.findLast((call) => call[0] === name)?.[1];
+			return [last('setContactSteps'), last('setBounceRays')];
+		};
+		expect(await steps({})).toEqual([8, 8]);
+		expect(await steps({ leaveOut: ['environment'] })).toEqual([8, 8]);
+		expect(await steps({ leaveOut: ['screen_light'] })).toEqual([0, 0]);
 	});
 
 	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {
@@ -5962,6 +6013,65 @@ describe('the held frames that draw', () => {
 		const { lines } = await drawnFrames({ holdsFrameBefore: () => 1 });
 		expect(lines).toEqual(['0.000 false', '0.017 false', '0.033 true', '0.050 true']);
 	});
+
+	it('draws two frames, and no settle frame, when a pass reads the frame before and another the motion', async () => {
+		// The thread that draws keeps two frames' lists, and the first drawn frame's list makes every
+		// GPU object, so a third frame would lose them.
+		const { control } = await start(() => ({}), undefined, {
+			holdSeconds: 0.05,
+			readsLastFrame: () => 1,
+			answers: { holdsFrameBefore: () => 1 },
+		});
+		const slot = (at: number) => Atomics.load(control.slots, at);
+		expect(slot(Slot.HeldFrame)).toBe(4);
+		expect([slot(Slot.HeldFrom), slot(Slot.FramesPublished)]).toEqual([3, 4]);
+	});
+
+	it.each([
+		['a task in every frame', false],
+		['one task at a time', true],
+	])(
+		'gives both frames that show the motion the answers of the frame before, with %s',
+		async (_, single) => {
+			// One task still waits after the last step. Both drawn frames read the answer to the frame
+			// before them, so the motion between them is one step, as in a live page.
+			const queueing = (seen: string[]) => (context: SketchContext) => {
+				let answered = 0;
+				let queued = 0;
+				return {
+					onUpdate: () => {
+						const { frame, drawn } = context.time;
+						seen.push(`${frame} ${drawn} ${answered}`);
+						if (single && queued !== answered) return;
+						queued = frame;
+						taskStarted();
+						setTimeout(() => {
+							answered = frame;
+							taskEnded();
+						}, 0);
+					},
+				};
+			};
+			const motion = { answers: { holdsFrameBefore: () => 1 } };
+			const drawnOf = ({ control: { slots } }: { control: { slots: Int32Array } }) => [
+				Atomics.load(slots, Slot.HeldFrom),
+				Atomics.load(slots, Slot.FramesPublished),
+			];
+			const held: string[] = [];
+			const hold = await start(queueing(held), undefined, { holdSeconds: 0.1, ...motion });
+			expect(held.slice(0, 4)).toEqual(['1 false 0', '2 false 0', '3 false 0', '4 false 0']);
+			expect(held.slice(5)).toEqual(['6 true 5', '7 true 6']);
+			expect(drawnOf(hold)).toEqual([6, 7]);
+
+			const session = await start(() => ({}), undefined, { record: true });
+			for (const at of [0, 16, 32, 48, 64, 80, 96]) session.runner.step(at);
+			const replay = decodeRecording((await session.runner.saveRecording()) as Uint8Array);
+			const replayed: string[] = [];
+			const run = await start(queueing(replayed), undefined, { replay, ...motion });
+			expect(replayed).toEqual(held);
+			expect(drawnOf(run)).toEqual([6, 7]);
+		},
+	);
 
 	it('runs no update in the settle frame after the held one, so the held update is the one drawn', async () => {
 		// The thread that draws draws a settle frame when a pass reads the frame before, but the

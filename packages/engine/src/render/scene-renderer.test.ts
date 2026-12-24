@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
@@ -23,6 +23,7 @@ function fakeBackend() {
 	return {
 		building: false,
 		pendingBuilds: 0,
+		holdBuilds: false,
 		replayed: 0,
 		prepared: [] as number[],
 		replayedFrom: [] as number[],
@@ -93,6 +94,86 @@ describe('FrameReplay', () => {
 		places().fill(0);
 		replay.publishBuilds(0);
 		expect(Array.from(places())).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+	});
+
+	it('says how many builds are left while the first frame waits for them', () => {
+		const { slots, backend, replay } = setup();
+		const published = () => [
+			Atomics.load(slots, Slot.PipelinesStarted),
+			Atomics.load(slots, Slot.PipelinesPending),
+			Atomics.load(slots, Slot.PipelinesBuilding),
+		];
+		backend.counts.pipelines = 5;
+		Object.assign(backend, { building: true, pendingBuilds: 5 });
+		expect(replay.prepare(1)).toBe(false);
+		expect(published()).toEqual([5, 5, 1]);
+		Object.assign(backend, { pendingBuilds: 2 });
+		expect(replay.prepare(1)).toBe(false);
+		expect(published()).toEqual([5, 2, 1]);
+		Object.assign(backend, { building: false, pendingBuilds: 0 });
+		expect(replay.prepare(1)).toBe(true);
+		expect(published()).toEqual([5, 0, 0]);
+		// The frame that draws adds its builds to the total once.
+		replay.publishBuilds(5);
+		expect(published()).toEqual([5, 0, 0]);
+	});
+
+	it('holds the builds of later frames until the GPU has finished the first one', async () => {
+		const control = createControlBuffer(false);
+		const backend = fakeBackend();
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		for (const end of ['finished', 'lost', 'failed']) {
+			const wait = Promise.withResolvers<boolean>();
+			const replay = new FrameReplay(backend, memory, control, {}, () => wait.promise);
+			replay.prepare(1);
+			// A frame that only loads draws nothing, so nothing of it waits for the screen.
+			replay.replay(1, false);
+			expect(backend.holdBuilds).toBe(false);
+			replay.replay(2);
+			expect(backend.holdBuilds).toBe(true);
+			if (end === 'failed') wait.reject(new Error('no answer'));
+			else wait.resolve(end === 'finished');
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(backend.holdBuilds).toBe(false);
+		}
+	});
+
+	it('names the slowest shaders when the first frame of a start waits long for them', () => {
+		const warned: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((text) => void warned.push(text));
+		const clock = spyOn(performance, 'now');
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const start = (waited: number, slowest: string[], { listed = true, software = false } = {}) => {
+			const backend = Object.assign(fakeBackend(), {
+				building: true,
+				slowestBuilds: () => slowest,
+			});
+			const lists = {
+				...(listed && { listBuilds: () => {} }),
+				device: { softwareRenderer: software, leaveOut: [] },
+			};
+			const replay = new FrameReplay(backend, memory, createControlBuffer(false), lists);
+			clock.mockReturnValue(1000);
+			replay.prepare(1);
+			clock.mockReturnValue(1000 + waited);
+			backend.building = false;
+			replay.prepare(1);
+			replay.replay(1);
+			return warned.splice(0);
+		};
+		try {
+			const [text] = start(8000, ['src/sketch.ts#2 (2.5 s)']);
+			expect(text).toContain('waited 8.0 s');
+			expect(text).toContain('src/sketch.ts#2 (2.5 s)');
+			expect(start(500, ['src/sketch.ts#2 (0.1 s)'])).toEqual([]);
+			// A software renderer turns the warning off, and a recording keeps no list.
+			expect(start(8000, [], { software: true })).toEqual([]);
+			expect(start(8000, [], { listed: false })).toEqual([]);
+		} finally {
+			clock.mockRestore();
+			warn.mockRestore();
+		}
 	});
 
 	it("builds the last start's list at once, and gives the list of the first frame once it has drawn", () => {

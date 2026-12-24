@@ -141,6 +141,7 @@ use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MeshMoves, MeshSlot, MeshStorage, Packing};
 use crate::moment::MomentIds;
 use crate::motion::MotionIds;
+use crate::motion_blur::MotionBlurIds;
 use crate::occlusion::Occluders;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
@@ -176,6 +177,7 @@ mod ids {
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::moment::MomentIds;
+    use crate::motion_blur::STEPS as MOTION_BLUR_STEPS;
     use crate::particles::ParticleIds;
     use crate::single_layer::SingleIds;
     use crate::subsurface::STEPS as SUBSURFACE_STEPS;
@@ -220,8 +222,10 @@ mod ids {
     pub const MOTION_VIEW: u32 = DOF + 1;
     /// The motion pass's block: the last frame's view and clock.
     pub const MOTION_BLOCK: u32 = MOTION_VIEW + 1;
+    /// The uniform buffer of motion blur's steps.
+    pub const MOTION_BLUR: u32 = MOTION_BLOCK + 1;
     /// The particle systems' buffers, three for each system from here.
-    pub const PARTICLE_BUFFERS: u32 = MOTION_BLOCK + 1;
+    pub const PARTICLE_BUFFERS: u32 = MOTION_BLUR + 1;
     /// The table of object ranges, which the vertex shaders of custom materials that read an
     /// instance's index or an object's id search.
     pub const OBJECT_RANGES: u32 = PARTICLE_BUFFERS + ParticleIds::BUFFERS;
@@ -430,8 +434,10 @@ mod ids {
     pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
     /// The sampler of the texel that particle systems without a wind field bind.
     pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
+    /// The linear sampler of motion blur's steps.
+    pub const MOTION_BLUR_SAMPLER: u32 = PARTICLE_WIND_SAMPLER + 1;
     /// The samplers of materials' maps.
-    pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
+    pub const SAMPLERS: u32 = MOTION_BLUR_SAMPLER + 1;
 
     /// Each view's bind groups: a frame group per slot of the light textures' ring, the draw
     /// record group, then the groups of its instance textures, one per pair of ring slots.
@@ -541,8 +547,10 @@ mod ids {
     /// The bind group of GPU picking's resolve pass, after the one-sample layer's. It numbers with
     /// the other groups, not with the buffers, so that a view's group cannot take its id.
     pub const PICK_GROUP: u32 = SINGLE_GROUPS + SingleIds::GROUPS;
-    /// The bind groups of materials' maps, after the pick's.
-    pub const TEXTURE_GROUPS: u32 = PICK_GROUP + 1;
+    /// The bind group of each step of motion blur, after the pick's.
+    pub const MOTION_BLUR_GROUPS: u32 = PICK_GROUP + 1;
+    /// The bind groups of materials' maps, after motion blur's.
+    pub const TEXTURE_GROUPS: u32 = MOTION_BLUR_GROUPS + MOTION_BLUR_STEPS as u32;
 }
 
 /// The group index of the decal pass's scene depth in the decal templates on WebGL2: after the
@@ -888,6 +896,11 @@ impl CpuCulledRenderer {
                             buffer: ids::DOF,
                             sampler: ids::DOF_SAMPLER,
                             first_group: ids::DOF_GROUPS,
+                        },
+                        motion_blur: MotionBlurIds {
+                            buffer: ids::MOTION_BLUR,
+                            sampler: ids::MOTION_BLUR_SAMPLER,
+                            first_group: ids::MOTION_BLUR_GROUPS,
                         },
                         fog: FogVolumeIds {
                             buffer: ids::FOG_VOLUME,
@@ -1974,6 +1987,11 @@ impl CpuCulledRenderer {
             self.settings
                 .dof_frame(input.scene, input.parity(), input.canvas),
         );
+        self.graph.set_motion_blur(self.settings.motion_blur_frame(
+            input.scene,
+            input.parity(),
+            input.canvas,
+        ));
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
             input.scene,
             input.parity(),
@@ -2017,7 +2035,7 @@ impl CpuCulledRenderer {
         self.graph.set_transmission(self.sorted.transmits());
         let motion = self.settings.motion_wanted();
         let motion_frame = match (motion, self.culling.frame(ViewId::CAMERA)) {
-            (true, Some(camera)) => Some(self.motion.advance(camera)),
+            (true, Some(camera)) => Some(self.motion.advance(camera, self.graph.jump_test())),
             _ => {
                 if !motion {
                     self.motion.stop();
@@ -2025,7 +2043,8 @@ impl CpuCulledRenderer {
                 None
             }
         };
-        self.graph.set_motion(motion, motion_frame);
+        self.graph
+            .set_motion(self.settings.motion_shown(), motion_frame);
         self.graph.set_weighted(self.sorted.weighs());
         self.graph.set_moment(self.sorted.moments());
         self.graph.set_single(self.sorted.singles());
@@ -2312,7 +2331,9 @@ impl CpuCulledRenderer {
                 Opaque::bind_frame(list, ViewId::SUBSURFACE, Some(camera))?;
             }
         }
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        let (probe_grid, grid_uniform) = self
+            .settings
+            .probe_grid_map(ids::BLANK_PROBE_GRID, &uniform);
         if probe_grid != self.bound_probe_grid {
             self.bound_probe_grid = probe_grid;
             lit.probe_grid = probe_grid;

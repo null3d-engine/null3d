@@ -63,13 +63,14 @@ use crate::materials::{
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
+use crate::motion_blur::{self, BlurHistory, MotionBlur, MotionBlurFrame};
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
 use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
-use crate::probe_grid::{ProbeGrid, ProbeGridUniform};
+use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
 use crate::shadows::{
@@ -814,10 +815,10 @@ impl UploadArena {
             self.make_room(0)?;
         }
         // Each view's uniform carries the frame's volatile ranges, the clock and a still view's
-        // jitter, so the list holds at most two for each view id: room for them here keeps a frame
-        // from growing the list while it records.
+        // jitter, the motion block two more, and each step of motion blur one: room for them here
+        // keeps a frame from growing the list while it records.
         self.volatile
-            .try_reserve_exact(2 * crate::view::MAX_VIEW_IDS)
+            .try_reserve_exact(2 * (crate::view::MAX_VIEW_IDS + 1) + motion_blur::STEPS)
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
     }
 
@@ -1299,6 +1300,12 @@ pub struct SceneSettings {
     dof: Option<Dof>,
     /// The taps of depth of field's gather, which the quality settings set.
     dof_taps: u32,
+    /// Motion blur's settings while the sketch turns it on.
+    motion_blur: Option<MotionBlur>,
+    /// The taps of motion blur's gather, which the quality settings set: 0 draws none.
+    motion_blur_samples: u32,
+    /// What the camera saw in the last frame that motion blur drew.
+    blur_history: BlurHistory,
     /// The taps of each step of the subsurface blur, which the quality settings set: 0 draws none.
     subsurface_taps: u32,
     /// Screen-space reflections' settings while the sketch turns them on.
@@ -1484,6 +1491,15 @@ impl Default for LevelQuality {
     }
 }
 
+/// The depth bias of a caster that draws both its faces, away from the light. The part that grows
+/// with the face's depth slope covers the reach of the widest filter, so a lookup beside a texel
+/// does not find the face's own depth in front of it. The steps of stored depth cover the rounding
+/// of a face that the light meets head on, which has no slope.
+const BOTH_FACES_BIAS: DepthBias = DepthBias {
+    constant: -4,
+    slope_bits: (-3.0f32).to_bits(),
+};
+
 impl SceneSettings {
     /// Settings with no scene content yet, whose cascades' shadow map stores `cascade_depth`.
     pub fn new(
@@ -1542,6 +1558,9 @@ impl SceneSettings {
             contact_steps: 0,
             dof: None,
             dof_taps: dof::TAP_COUNTS[1],
+            motion_blur: None,
+            motion_blur_samples: motion_blur::SAMPLE_COUNTS[1],
+            blur_history: BlurHistory::default(),
             subsurface_taps: subsurface::TAP_COUNTS[1],
             ssr: None,
             ssr_scale: ao::MAX_SCALE,
@@ -2101,15 +2120,16 @@ impl SceneSettings {
     }
 
     /// Screen-space bounce light's settings while it draws: while the quality settings ask for
-    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid.
-    /// The copy that its rays read holds the display's color on the 8-bit path, which is no
-    /// radiance to bounce, and the grid is the engine's global illumination, which already holds
-    /// one bounce and replaces the environment's diffuse light.
+    /// rays, the scene color is HDR, no debug view draws, and the scene sets no light probe grid
+    /// whose bounce its bake lit. The copy that its rays read holds the display's color on the
+    /// 8-bit path, which is no radiance to bounce. Such a grid holds the bounce of one hour. A
+    /// grid with a live bounce goes on beside it: the screen's light takes the place of the grid's
+    /// bounce first, and of its sky only past that.
     pub fn bounce(&self) -> Option<Bounce> {
         (self.bounce_rays > 0
             && self.canvas.scene_color.is_hdr()
             && !self.debug_view.is_debug()
-            && self.probe_grid.is_none())
+            && self.probe_grid.is_none_or(|grid| grid.live_bounce))
         .then(|| Bounce {
             rays: self.bounce_rays,
             ..Bounce::default()
@@ -2215,6 +2235,71 @@ impl SceneSettings {
     /// on.
     pub fn set_dof(&mut self, dof: Option<Dof>) {
         self.dof = dof;
+    }
+
+    /// Motion blur's settings while it draws: while the sketch turns it on, its gather has taps, and
+    /// no debug view draws.
+    pub fn motion_blur(&self) -> Option<MotionBlur> {
+        self.motion_blur
+            .filter(|_| self.motion_blur_samples > 0 && !self.debug_view.is_debug())
+    }
+
+    /// Turns motion blur on with its settings, or off with `None`, from the next recorded frame on.
+    pub fn set_motion_blur(&mut self, blur: Option<MotionBlur>) {
+        self.motion_blur = blur;
+    }
+
+    /// Sets the taps of motion blur's gather, one of [`motion_blur::SAMPLE_COUNTS`] or 0, which
+    /// draws none, from the next recorded frame on. A count above 0 changes only the gather's block,
+    /// so it makes no GPU object.
+    pub fn set_motion_blur_samples(&mut self, samples: u32) {
+        self.motion_blur_samples = samples;
+    }
+
+    /// Says that the camera or the scene jumps before the next recorded frame, so that frame draws
+    /// no motion blur and temporal anti-aliasing starts its history again.
+    pub fn cut(&mut self) {
+        self.blur_history.forget();
+        self.taa_last = None;
+        self.taa_frames = 0;
+    }
+
+    /// What motion blur draws with in this frame of `scene`'s positions of `parity`, for the
+    /// camera's view of a canvas of `canvas` pixels, or `None` while it is off or without a camera.
+    /// It keeps what the camera sees for the next frame. Call it once per recorded frame, before
+    /// the camera's view takes the offset of temporal anti-aliasing.
+    pub(crate) fn motion_blur_frame(
+        &mut self,
+        scene: &SceneStorage,
+        parity: usize,
+        canvas: (u32, u32),
+    ) -> Option<MotionBlurFrame> {
+        let Some(blur) = self.motion_blur() else {
+            self.blur_history.forget();
+            return None;
+        };
+        let (_, inverse_projection) = self.camera_projection(canvas)?;
+        let aspect = canvas.0 as f32 / canvas.1.max(1) as f32;
+        let view = self.views.first()?;
+        let (object, _) = view.camera()?;
+        let camera = view.transform(scene, parity, aspect)?;
+        let seconds = self.clock[1];
+        let reproject = self.blur_history.advance(
+            object,
+            &camera.view_proj,
+            camera.cell.absolute(),
+            [2, 6, 10].map(|k| -camera.view[k]),
+            [camera.projection[0], camera.projection[5]],
+            seconds,
+        );
+        Some(MotionBlurFrame::new(
+            blur,
+            self.motion_blur_samples,
+            canvas,
+            inverse_projection,
+            reproject,
+            seconds,
+        ))
     }
 
     /// The automatic exposure's settings while it adapts: while the sketch turns it on and no debug
@@ -2662,14 +2747,33 @@ impl SceneSettings {
 
     /// The GPU id of the grid's 3D texture, once its texels are on the GPU, or `blank` while the
     /// scene has no grid, with the grid's part of the frame uniform, whose intensity takes the
-    /// frame's exposure. A frame builder asks after the frame's uploads, so a held frame, which
-    /// uploads everything, draws with the grid.
-    pub(crate) fn probe_grid_map(&self, blank: u32) -> (u32, ProbeGridUniform) {
+    /// frame's exposure. The frame's `environment` and its directional lights color the bounce of a
+    /// grid with a live bounce. A frame builder asks after the frame's uploads, so a held frame,
+    /// which uploads everything, draws with the grid.
+    pub(crate) fn probe_grid_map(
+        &self,
+        blank: u32,
+        environment: &EnvironmentUniform,
+    ) -> (u32, ProbeGridUniform) {
         match self
             .probe_grid
             .and_then(|grid| Some((grid, self.textures.ready_volume(grid.texture)?)))
         {
-            Some((grid, (map, _))) => (map, grid.uniform(self.drawn_output().exposure)),
+            Some((grid, (map, _))) => {
+                let lighting = &self.lighting;
+                let mut suns = [([0.0; 4], [0.0; 4]); MAX_FILL_DIRECTIONAL_LIGHTS + 1];
+                suns[0] = (lighting.sun_direction, lighting.sun_color);
+                let fills = lighting.fill_direction.iter().zip(&lighting.fill_color);
+                for (sun, (direction, color)) in suns[1..].iter_mut().zip(fills) {
+                    *sun = (*direction, *color);
+                }
+                let count = 1 + lighting.sun_color[3] as usize;
+                let live = LiveLight {
+                    environment,
+                    suns: &suns[..count],
+                };
+                (map, grid.uniform(self.drawn_output().exposure, &live))
+            }
             None => (blank, ProbeGridUniform::default()),
         }
     }
@@ -4168,6 +4272,8 @@ impl SceneSettings {
             distance,
             filter: quality.filter,
             blend: quality.blend,
+            angular_size: shadow.angular_size,
+            soft_taps: quality.soft_taps,
         };
         let [x, y, z, _] = self.lighting.sun_direction;
         let position = scene.cell_position(slot, parity);
@@ -4247,9 +4353,17 @@ impl SceneSettings {
     /// ([`permutation::CASTER`]), which move each vertex by the offset, cut the shape that the
     /// coverage or the alpha leaves, read the rows' values where the pair reads them, and bind the
     /// material's textures. A displaced standard material casts the same way, moving each vertex by
-    /// its displacement map, with its whole shape. A wireframe material casts its lines.
+    /// its displacement map, with its whole shape. A wireframe material casts its lines. A material
+    /// that casts both its faces draws them moved away from the light ([`BOTH_FACES_BIAS`]).
     pub fn caster_of(&self, pipeline: DrawKey, material: u32) -> (DrawKey, u32) {
-        let (faces, mut permutation) = if pipeline.state & state_flags::CULL_NONE != 0 {
+        let both = self.materials.features(material - 1) & feature::CASTS_BOTH_FACES != 0;
+        // A pipeline that draws lines takes no depth bias.
+        let bias = if both && !self.materials.wireframe(material - 1) {
+            BOTH_FACES_BIAS
+        } else {
+            DepthBias::NONE
+        };
+        let (faces, mut permutation) = if both || pipeline.state & state_flags::CULL_NONE != 0 {
             (state_flags::CULL_NONE, 0)
         } else {
             (state_flags::CULL_FRONT, permutation::CASTER_OFFSET)
@@ -4281,7 +4395,7 @@ impl SceneSettings {
                     | mask,
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4297,7 +4411,7 @@ impl SceneSettings {
                 permutation: permutation | permutation::CASTER | (pipeline.permutation & moved),
                 vertex_format: pipeline.vertex_format,
                 state: faces | lines,
-                bias: DepthBias::NONE,
+                bias,
             };
             return (key, self.texture_group(material, pipeline));
         }
@@ -4322,7 +4436,7 @@ impl SceneSettings {
             permutation,
             vertex_format: pipeline.vertex_format,
             state: faces | lines,
-            bias: DepthBias::NONE,
+            bias,
         };
         (key, group)
     }
@@ -4357,9 +4471,14 @@ impl SceneSettings {
         Some((key, group))
     }
 
-    /// True while a pass of the frame reads the motion target: in development builds, the motion
-    /// debug view.
+    /// True while a pass of the frame reads the motion target: motion blur, or in development
+    /// builds the motion debug view.
     pub fn motion_wanted(&self) -> bool {
+        self.motion_shown() || self.motion_blur().is_some()
+    }
+
+    /// True while the motion debug view shows.
+    pub(crate) fn motion_shown(&self) -> bool {
         self.debug_view == DebugView::Motion
     }
 

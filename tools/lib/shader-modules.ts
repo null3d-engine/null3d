@@ -33,14 +33,23 @@
 // comments and without the white space between tokens, so an edit that leaves every token in place
 // reuses the entry.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { copyInPlace, linkInPlace } from './atomic-files';
 import {
 	acquireLock,
 	cacheDir,
 	cacheOff,
 	cacheRoot,
+	cargoTargetBase,
 	copyFolderAtomic,
 	filesIn,
 	hashFiles,
@@ -896,18 +905,20 @@ function compilerCache(root: string): CompilerCache {
 function shaderProgram(root: string, entries?: string): string {
 	const kept = entries === undefined ? undefined : keptProgram(entries);
 	if (kept !== undefined && existsSync(kept)) return kept;
-	// runCargo names the checkout's own target folder, so this build never writes another's.
+	// The build folder is the checkout's own unless the override names another, so this build never
+	// writes another checkout's, and the program is read from the folder that cargo wrote.
+	const targetDir = cargoTargetBase(root, process.env.NULL3D_CARGO_TARGET);
 	const { status, error } = runCargo(
 		root,
 		['build', '--quiet', '--profile', 'shader', '-p', 'null3d-shaders', '--bin', 'shader-build'],
-		{ stdio: ['ignore', 2, 2] },
+		{ stdio: ['ignore', 2, 2], targetDir },
 	);
 	if (error)
 		throw new Error(
 			`could not run cargo (${error.message}). The shader modules are not in git, and building them needs the Rust toolchain that rust-toolchain.toml names.`,
 		);
 	if (status !== 0) throw new Error('the shader build did not compile; its output is above');
-	const built = join(root, 'target', 'shader', PROGRAM);
+	const built = join(targetDir, 'shader', PROGRAM);
 	if (kept !== undefined) copyInPlace(built, kept);
 	return built;
 }
@@ -937,6 +948,35 @@ function runShaderBuild(root: string, extra: readonly string[] = [], cache?: Com
 	const { status, error } = spawnSync(program, buildArgs, { cwd: root, stdio: ['ignore', 2, 2] });
 	if (error) throw new Error(`could not run the shader build ${program} (${error.message})`);
 	if (status !== 0) throw new Error('the shader build failed; its output is above');
+}
+
+/** The files that decide whether the soft edges of the sun's shadow fit a set of shaders. */
+const SUN_JOIN_SOURCES = ['packages/engine/src/gpu/sun-joiner.ts', 'tools/lib/sun-join-check.ts'];
+
+/**
+ * Stops the build when the soft edges of the sun's shadow do not fit the shaders in place
+ * (`sun-join-check.ts`), which must match their sources. A check that passed leaves a note in the
+ * shared cache, so it runs again only after a change of the shaders or of the code that joins the
+ * edges. A run that takes the modules from the build job leaves the check to that job. The check
+ * runs apart, because what it reads of the modules stays in memory until its process ends.
+ */
+export function checkSunJoin(root: string): void {
+	if (freshShadersRequired()) return;
+	const sources = SUN_JOIN_SOURCES.map((file) => readFileSync(join(root, file)));
+	const passed = join(cacheRoot(), 'sun-join-checks', hashOf(inputHash(root), ...sources));
+	if (existsSync(passed)) return;
+	const check = join(import.meta.dirname, 'sun-join-check.ts');
+	const { status, error } = spawnSync(process.execPath, [check, join(root, MODULE_DIR)], {
+		cwd: root,
+		stdio: ['ignore', 2, 2],
+	});
+	if (error) throw new Error(`could not run ${check} (${error.message})`);
+	if (status !== 0)
+		throw new Error(
+			"the soft edges of the sun's shadow do not fit the shaders; the output is above",
+		);
+	mkdirSync(dirname(passed), { recursive: true });
+	writeFileSync(passed, '');
 }
 
 /** The entry files in a folder of the per-entry cache, in order: none when it does not exist. */

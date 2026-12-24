@@ -118,7 +118,7 @@ for (const { gpu, tier } of [
 		console.log(
 			`${gpu}: the dev server's first frame built ${dev.count} pipelines (${kinds(dev)}), the production build's ${production.count} (${kinds(production)})`,
 		);
-		// Both starts ran under the same conditions: engine version, GPU path, the device's shader
+		// Both starts ran under the same conditions: GPU path, the device's shader
 		// bits, preset and screen format. A build that ignored a switch fails here.
 		expect(production.conditions).toEqual(dev.conditions);
 		expect(production.pipelines).toEqual(dev.pipelines);

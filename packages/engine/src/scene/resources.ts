@@ -51,6 +51,7 @@ import {
 	MATERIAL_FEATURE_ANISOTROPY,
 	MATERIAL_FEATURE_BLEND,
 	MATERIAL_FEATURE_CASTER_COVERAGE,
+	MATERIAL_FEATURE_CASTS_BOTH_FACES,
 	MATERIAL_FEATURE_COAT_SHEEN,
 	MATERIAL_FEATURE_DECAL,
 	MATERIAL_FEATURE_DOUBLE_SIDED,
@@ -185,6 +186,7 @@ import {
 	type VertexLayout,
 	valuesOf,
 } from './mesh-arrays';
+import { checkListsRead, noteListsRead } from './missing-lists';
 import { ShaderPreloads } from './shader-preloads';
 import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
@@ -986,6 +988,7 @@ export class MeshGeometry {
 	 * takes no automatic levels from then on, and drops the ones it has.
 	 */
 	drawnWith(material: Material, copies: number, call: string): void {
+		if (DEV) checkListsRead(this, () => this.vertexLayout(), material, call);
 		// Copies count toward the levels and the pieces where their material draws the mesh's own
 		// shape in buckets: one that moves the vertices draws another shape, and one that blends or
 		// lets light through draws the base level whole and sorted.
@@ -2422,6 +2425,14 @@ export interface StandardMaps {
 }
 
 /**
+ * Which faces of a material cast shadows: `'auto'` for the faces that its other options pick, or
+ * `'both'`.
+ *
+ * @category api/materials
+ */
+export type ShadowSide = 'auto' | 'both';
+
+/**
  * The options that choose how a material's shader and pipeline draw it. They are fixed when the
  * material is created, as most of them would need a new pipeline.
  *
@@ -2430,6 +2441,13 @@ export interface StandardMaps {
 export interface MaterialFeatures {
 	/** Draws both faces of each triangle. Back faces light as if they faced the camera. The default is false. */
 	doubleSided?: boolean;
+	/**
+	 * Which faces cast shadows. The default, `'auto'`, casts the faces that point away from the
+	 * light, or both faces of a double-sided material. `'both'` casts both faces, moved a little
+	 * away from the light, for ground that is an open sheet or has hills: its sunny slopes then
+	 * cast too, so no light shows through a hill when the sun is low.
+	 */
+	shadowSide?: ShadowSide;
 	/**
 	 * Multiplies the base color by the mesh's vertex colors, and the alpha by their alpha, on
 	 * meshes that have them. The default is false.
@@ -2854,6 +2872,7 @@ function customShader(compiled: CompiledMaterial): CustomShader {
 		variants: compiled.variants,
 		locations: compiled.locations,
 		textures: compiled.textures.length,
+		...(DEV && compiled.hot !== undefined && { label: compiled.hot }),
 		...(compiled.meshless === true && { meshless: true }),
 		...(compiled.sceneDepth === true && { sceneDepth: true }),
 		...(compiled.functions.includes('coverage') && { coverage: true }),
@@ -4131,6 +4150,12 @@ function checkFeatures(options: StandardOptions, call: string): void {
 			'E1217',
 			`${call}() got the alpha mode ${JSON.stringify(alphaMode)}; it takes 'opaque', 'mask', 'hash' or 'blend'.`,
 		);
+	const { shadowSide } = options;
+	if (shadowSide !== undefined && shadowSide !== 'auto' && shadowSide !== 'both')
+		throw new EngineError(
+			'E1217',
+			`${call}() got the shadow side ${JSON.stringify(shadowSide)}; it takes 'auto' or 'both'.`,
+		);
 	const coverage = options.alphaToCoverage;
 	if (
 		coverage !== undefined &&
@@ -4267,6 +4292,7 @@ const bumps = (options: StandardOptions): boolean =>
 function featureBits(options: StandardOptions): number {
 	return (
 		(options.doubleSided ? MATERIAL_FEATURE_DOUBLE_SIDED : 0) |
+		(options.shadowSide === 'both' ? MATERIAL_FEATURE_CASTS_BOTH_FACES : 0) |
 		(options.vertexColors ? MATERIAL_FEATURE_VERTEX_COLORS : 0) |
 		(options.flatShading ? MATERIAL_FEATURE_FLAT_SHADING : 0) |
 		ALPHA_MODES[options.alphaMode ?? 'opaque'] |
@@ -5691,6 +5717,7 @@ export class Materials {
 	 * objects, and the scene's fog leaves it alone. It takes no texture maps.
 	 */
 	shadowCatcher(options: ShadowCatcherOptions = {}): Material<ShadowCatcherValues> {
+		if (DEV) this.core.checkLeftOut('shadow_catcher', 'materials.shadowCatcher');
 		return this.create<ShadowCatcherValues>(
 			SHADING_LIT,
 			{ ...options, color: options.color ?? '#000000', alphaMode: 'blend' },
@@ -5841,6 +5868,7 @@ export class Materials {
 		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
 		this.made.add(material);
 		material.givenName = nameOf(options, call);
+		if (DEV) noteListsRead(material, compiled.attributes);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

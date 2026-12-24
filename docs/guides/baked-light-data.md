@@ -70,9 +70,10 @@ A probe grid file holds the values of `LightProbeGridData`. They are the grid's 
 | `origin` | The grid's corner of least x, y and z, in meters: three numbers |
 | `spacing` | The distance between probes along each axis, in meters: three numbers above 0 |
 | `counts` | The probes along each axis: three whole numbers of 2 or more |
-| `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian |
+| `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian. [`half-float`](#a-probe-grid-with-a-live-bounce) makes them 16-bit |
 | `validity` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
 | `skyVisibility` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
+| `closed` | Optional. `true` where no probe inside the bake's box sees the sky, as in a closed room. The environment then lights nothing past the grid's box |
 
 The probes run x fastest, then y, then z. Each probe holds four RGB coefficients in the order that the shader reads them:
 
@@ -88,6 +89,17 @@ The coefficients hold the light that the surfaces around the probe bounce back. 
 The sky visibility is the share of the sky that the probe's rays reached. The engine weights it by how much a surface faces the sky above the horizon. It multiplies that by the environment's live light, so the hour needs no new bake.
 
 A file without the two masks reads as one that baked the sky into its coefficients. Every probe is valid, and no probe adds the live sky. A bake tool that writes a probe grid without them keeps the look that its coefficients alone give.
+
+### A probe grid with a live bounce
+
+A grid that `bakeProbes` baked with [`liveBounce`](../api/environment.md#a-bounce-that-follows-the-sun) writes the same members, with two names in `requires`:
+
+| Name | What it says |
+| --- | --- |
+| `live-bounce` | The coefficients hold the light that the surroundings send back under a white sky, and the engine multiplies them by the live sky and sun. `skyVisibility` holds four numbers for each probe |
+| `half-float` | The base64 members hold 16-bit floats in place of 32-bit floats, so the file is about half the size |
+
+The four numbers of `skyVisibility` give the sky that a surface sees by its direction. The first is the average share. The other three are the change along y, z and x, for a surface that faces that axis. An engine that lacks either feature refuses the file and names the feature.
 
 ## A light map
 
@@ -673,6 +685,8 @@ The loader also raises warnings, which leave the map loaded. Each prints as `nul
 - W1442: texels of the direction file whose length lies more than 2 steps from 127, so they are not unit vectors.
 - W1444: a map whose metadata sets `proofOnly: true`. The message starts "proof-only light map; do not judge the venue" and names the map. A bake marks a map so while it checks its pipeline. Any other value of `proofOnly`, such as `"yes"` or `1`, raises nothing.
 - W1445: a map whose two levels, with the levels of other light-map loads in progress, need more engine memory than is left under its maximum, or whose levels, with those of other light-map loads in progress and the textures that the engine holds, take more GPU memory than the texture memory budget. The held textures count at the fewest levels that the budget can leave them. The budget drops levels only of a texture from a file, which the page can load again, and keeps every level of a light map or of a texture made from data. A destroyed texture stops counting. The engine core counts the memory that it holds, so the room is what a large request can still take; an engine without a memory maximum, such as one on a single thread, checks the budget alone. The message names the map, the bytes it needs, the limit, and the most that the load's arrays take on the JavaScript heap. These figures leave out what the browser and the device hold besides, such as a driver's copy of an upload.
+
+`bakeProbes` raises one more, W1450, for a bake whose rays met no surface: its grid is empty. It raises it in development builds.
 
 A development build raises W1440, W1441 and W1442, and so does any build for a load with `report: true`. Those checks read every texel, so a production load downloads and runs them only on request. Every build raises W1444 and W1445. They read the metadata alone, before the payloads download, and a proof map or a page past its memory is a fault that a shipped build must show.
 

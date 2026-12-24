@@ -60,7 +60,7 @@ import {
 } from '../page/limits';
 import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
-import { Governor, GovernorLoop } from '../quality/governor';
+import { FEWEST_SOFT_SAMPLES, Governor, GovernorLoop } from '../quality/governor';
 import {
 	lowestTierCuts,
 	lowestTierSettings,
@@ -191,9 +191,10 @@ const TASK_SETTLE_LIMIT_MS = 10_000;
 /**
  * How long a held frame waits for the level plans of meshes made in code. A plan of a million
  * triangles takes about six seconds of one job worker on an idle machine, and far longer on a busy
- * one or behind other tasks, so the limit is a guard against a plan that never answers. A held
- * frame never draws without the levels that its meshes plan: past the limit, hold mode fails and
- * names the meshes.
+ * one or behind other tasks, so the limit is a guard against a plan that never answers. Past the
+ * limit, hold mode fails and names the meshes, so a held frame draws the levels that its meshes
+ * plan. The exception is a mesh that first draws in a held frame that shows its motion: no frame
+ * follows it, so that mesh draws without levels.
  */
 const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
@@ -869,7 +870,14 @@ export class SketchRunner {
 	/** True once the current stall reached the page, so it reports once. */
 	private uploadStallReported = false;
 	/** True once the setup function has returned. */
-	private setUp = false;
+	private get setUp(): boolean {
+		return this.recorded.setUp;
+	}
+
+	private set setUp(done: boolean) {
+		this.recorded.setUp = done;
+	}
+
 	/** The downloads of the sketch's list, once a live setup began or took them. */
 	private listed: Promise<Downloads> | undefined;
 	/**
@@ -900,9 +908,10 @@ export class SketchRunner {
 	 * The engine's number of the frame it recorded last. The setup's frames, for warm-ups and the
 	 * preset check, count here but not in `time.frame`. The core, the draw lists and the thread that
 	 * draws use these numbers. `held` is true while hold mode steps the frames, so a mesh that
-	 * makes its planned levels one a frame takes them all at once.
+	 * makes its planned levels one a frame takes them all at once. `setUp` is false until the scene's
+	 * setup has ended, so a query in it brings the scene up to date first.
 	 */
-	private readonly recorded = { frame: 0, held: false };
+	private readonly recorded = { frame: 0, held: false, setUp: false };
 	/** The sketch's `engine.viewport`, which each frame updates in place when the canvas changed. */
 	private readonly viewport = { width: 0, height: 0, pixelRatio: 1 };
 	/** The page's count of canvas size changes when the viewport last read them. */
@@ -1016,6 +1025,9 @@ export class SketchRunner {
 	private followMovers = true;
 	/** The `shadowCascadeBlend` setting, which the governor's shadow steps keep. */
 	private cascadeBlend = 0;
+	/** The samples of soft shadow edges, and the shadow filter, as the settings give them. */
+	private softShadows = 0;
+	private shadowFilter = 0;
 	/** The settings of the levels of detail, which the governor's detail steps keep. */
 	private lodThreshold = 1;
 	private lodShadowThreshold = 1;
@@ -1200,6 +1212,7 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
+		this.core.leftOut = device.leaveOut;
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
@@ -1367,6 +1380,7 @@ export class SketchRunner {
 		);
 		this.scene = scene;
 		geometry.users = scene;
+		scene.needSoftSun = () => this.preloads.needSoftSun();
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
 			floatTargets: device.occlusionTargets,
@@ -2958,6 +2972,9 @@ export class SketchRunner {
 		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
+		this.softShadows = settings.softShadowSamples;
+		this.preloads.setSoftSunUsable(settings.softShadowSamples > 0);
+		this.shadowFilter = settings.shadowFilter;
 		this.lodThreshold = settings.lodThreshold;
 		this.lodShadowThreshold = settings.lodShadowThreshold;
 		this.cardThinning = settings.cardThinning;
@@ -2973,7 +2990,9 @@ export class SketchRunner {
 		governor.setSsr(this.ssrOn, this.ssrSetting);
 		this.fogSetting = settings.fogSlices;
 		governor.setFog(this.fogOn, this.fogSetting);
-		governor.setContact(settings.contactShadowSteps);
+		// Shaders without the code of the screen's light would never read what these passes draw.
+		const screenLight = !this.core.leftOut.includes('screen_light');
+		governor.setContact(screenLight ? settings.contactShadowSteps : 0);
 		governor.setAnimation(settings.farAnimationInterval);
 		this.stepChanges = governor.stepChanges;
 		const { glue } = this.sketch;
@@ -2983,9 +3002,10 @@ export class SketchRunner {
 			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
 			glue.setAoScale(governor.aoScale) !== 0 ||
 			glue.setSsrQuality(governor.ssrScale, this.ssrStepSetting) !== 0 ||
-			glue.setBounceRays(settings.bounceRays) !== 0 ||
+			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
 			glue.setContactSteps(governor.contactSteps) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
+			glue.setMotionBlurSamples(settings.motionBlurSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
 			glue.setExposureMeter(EXPOSURE_METERS[settings.exposureMeter]) !== 0 ||
 			glue.setFogSlices(settings.fogSlices) !== 0 ||
@@ -3040,7 +3060,8 @@ export class SketchRunner {
 	 * settings return.
 	 */
 	private applyQualityGates(settings: QualitySettings): void {
-		this.scene.setQualityShadows(settings.castShadows);
+		// Standard depth stores the shadow maps the other way round from the shaders' depths.
+		this.scene.setQualityShadows(settings.castShadows && this.sketch.device.depth !== 'standard');
 		this.post.setQualityBloom(settings.bloom);
 	}
 
@@ -3114,7 +3135,8 @@ export class SketchRunner {
 
 	/**
 	 * Gives the core the shadow filter and the far cascades' interval after the governor's steps,
-	 * whether far cascades follow moving casters, and the blend between cascades. Returns the
+	 * whether far cascades follow moving casters, the samples of soft edges, which the governor's
+	 * filter step holds at the fewest, and the blend between cascades. Returns the
 	 * core's result: 0 when it took them.
 	 */
 	private setShadowQuality(): number {
@@ -3124,6 +3146,9 @@ export class SketchRunner {
 			governor.filter,
 			governor.farInterval,
 			this.followMovers,
+			governor.filter < this.shadowFilter
+				? Math.min(this.softShadows, FEWEST_SOFT_SAMPLES)
+				: this.softShadows,
 		);
 	}
 
@@ -3367,12 +3392,13 @@ export class SketchRunner {
 	/**
 	 * Hold mode: steps the sketch from time 0 to `seconds` in fixed steps, with no frame loop, and
 	 * publishes the last frame for the thread that draws. That thread draws none of the earlier
-	 * frames, so the last one creates every GPU object and uploads the whole scene, as after a GPU
+	 * frames, except the one before the last when a pass reads the motion between the two. The first
+	 * frame that it draws creates every GPU object and uploads the whole scene, as after a GPU
 	 * loss, textures included. It waits for the area lights' tables to load and for every texture
 	 * image to reach that thread first. When that frame draws with what the frame before it drew, as
 	 * screen-space reflections read the frame before's color, or a reflection probe waits for its
-	 * capture, it steps the sketch once more at the
-	 * same time, and that thread draws both frames in turn. The first failure in the sketch or the
+	 * capture, it records one more frame at the same time without the sketch's code, and that thread
+	 * draws both in turn. A frame that shows its motion has no such extra frame. The first failure in the sketch or the
 	 * core stops the hold with E1408.
 	 *
 	 * A timed script that the page gave is performed alongside the steps: its input events reach the
@@ -3419,6 +3445,7 @@ export class SketchRunner {
 				// The thread that draws draws only the frames from the first held one on, so the steps
 				// before it tell the sketch that their GPU work never runs.
 				this.time.drawn = before || step === steps;
+				if (this.settlesForMotion(steps - step, first)) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
@@ -3446,12 +3473,7 @@ export class SketchRunner {
 			// A task that the sketch queued in a frame answers between frames, so the last frame that
 			// the loop ran may have drawn what the task had not yet written. Once the tasks settle, one
 			// more frame at the same time draws what they wrote.
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.holdStep(steps, steps, seconds);
 				// The settle frame draws what the held frame prepared, such as the light that a pass
@@ -3482,6 +3504,37 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.HeldFrom, first);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
+	}
+
+	/**
+	 * True when the tasks settle before the frame that has `left` frames after it, because the last
+	 * frame shows its motion. Such a frame draws once, so the tasks settle before it, before the
+	 * frame ahead of it and before the frame ahead of that one. Both drawn frames then draw the answers
+	 * of the frame before them. That holds for a sketch that queues a task in every frame, and for one
+	 * that queues the next task only when the last one has answered. `first` is the first frame that
+	 * draws, or 0 while none has.
+	 */
+	private settlesForMotion(left: number, first: number): boolean {
+		if (left > 2 || tasksPending() === 0) return false;
+		return left === 0 ? first !== 0 : this.sketch.glue.holdsFrameBefore() !== 0;
+	}
+
+	/**
+	 * True when one more frame at the held time draws what the held frame prepared, such as the light
+	 * that a pass reads from the frame before. A session that drew `earlier` frames before the held
+	 * one needs none: the held frame read what they prepared, and the tasks settled before each of
+	 * them. The thread that draws keeps two frames' lists, and a third would write over the list of
+	 * the first, which creates every GPU object that the others name.
+	 */
+	private wantsSettleFrame(earlier: number): boolean {
+		const { glue } = this.sketch;
+		return (
+			earlier === 0 &&
+			(glue.readsLastFrame() !== 0 ||
+				glue.probesWaiting() !== 0 ||
+				glue.lightImagesWaiting() !== 0 ||
+				tasksPending() > 0)
+		);
 	}
 
 	/**
@@ -3570,6 +3623,7 @@ export class SketchRunner {
 				// before it, as screen-space reflections do, draws the frame before the last too.
 				const before = at === frames - 2 && glue.holdsFrameBefore() !== 0;
 				this.time.drawn = before || at === frames - 1;
+				if (this.settlesForMotion(frames - 1 - at, first)) await this.settleTasks();
 				if (first === 0 && this.time.drawn) {
 					await this.context.scene.imagesSettled();
 					await this.context.scene.areaTablesSettled();
@@ -3583,12 +3637,7 @@ export class SketchRunner {
 			}
 			held = frame;
 			Atomics.store(slots, Slot.HeldFrom, frame);
-			if (
-				glue.readsLastFrame() !== 0 ||
-				glue.probesWaiting() !== 0 ||
-				glue.lightImagesWaiting() !== 0 ||
-				tasksPending() > 0
-			) {
+			if (this.wantsSettleFrame(held - first)) {
 				if (tasksPending() > 0) await this.settleTasks();
 				this.clock.replayStep(now, 0);
 				// The settle frame draws what the recording's last frame prepared, such as a

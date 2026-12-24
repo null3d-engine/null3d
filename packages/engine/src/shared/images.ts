@@ -116,6 +116,8 @@ export interface CustomShader {
 	 * from its effects' pieces, at its first pipeline.
 	 */
 	readonly variants: ShaderVariants;
+	/** On the dev server, where the project wrote the WGSL, as its hot update key gives it. */
+	readonly label?: string;
 	readonly locations: readonly number[];
 	/**
 	 * True for a draw shader, whose vertex stage makes every vertex and every copy from its
@@ -177,6 +179,12 @@ function isGenerator(image: ImageBitmap | GeneratorSource): image is GeneratorSo
  * generator, among the features to preload.
  */
 export const GENERATORS_PRELOAD = 'environment-generator';
+
+/**
+ * The name that asks the thread that draws for the soft edges of the sun's shadow, among the
+ * features to preload.
+ */
+export const SUN_JOIN_PRELOAD = 'sun-join';
 
 /** The images, texture generators and custom materials' shaders that the thread that draws holds. */
 export class ImageTable {

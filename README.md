@@ -203,7 +203,7 @@ flowchart LR
 2. **The Rust core works in parallel.** Job workers update transforms, sample animation and cull objects over flat arrays, with SIMD instructions that work on several numbers at once. Then they record binary draw lists.
 3. **One worker owns the GPU.** The render worker replays the draw lists and runs no sketch code, so a garbage-collection pause in your code does not hold up the GPU.
 
-On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 640 KB after Brotli compression, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
+On WebGPU, the GPU then culls the objects and counts the draws itself. The core's WebAssembly file stays under 500 KB after Brotli compression, and the build fails a larger one. [Architecture: threads and the frame](https://null3d.dev/docs/concepts/architecture/) explains each part.
 
 ## Where it runs
 
@@ -248,7 +248,7 @@ Every demo runs live in your browser at [null3d.dev/demos](https://null3d.dev/de
 
 ## Features
 
-- **Materials.** [Physically based materials](https://null3d.dev/docs/api/materials/), with [layers](https://null3d.dev/docs/api/material-layers/) for clear coat, sheen, transmission, iridescence, anisotropy and light under the surface. [Decals](https://null3d.dev/docs/api/materials/#decals) project onto any surface, and the engine works in [linear color](https://null3d.dev/docs/concepts/color-management/).
+- **Materials.** [Physically based materials](https://null3d.dev/docs/api/materials/), with [layers](https://null3d.dev/docs/api/material-layers/) for clear coat, sheen, transmission, iridescence, anisotropy and light under the surface. [Decals](https://null3d.dev/docs/api/materials/#decals) project onto any surface, and the engine works in [linear color](https://null3d.dev/docs/concepts/color-management/). [Ground blending](https://null3d.dev/docs/api/ground/) lets grass and moss climb the foot of rocks, walls and roots.
 - **Lights and shadows.** Point, spot, area and hemisphere [lights](https://null3d.dev/docs/api/lights/), and [shadows](https://null3d.dev/docs/concepts/shadows/) that blend between cascades. [Sky, fog and environment light](https://null3d.dev/docs/api/environment/), with layered clouds, reflection probes, a light probe grid and one setting for the time of day. The engine also loads [baked light maps and probe grids](https://null3d.dev/docs/guides/baked-light-data/).
 - **Post effects.** [Bloom, ambient occlusion, screen-space reflections](https://null3d.dev/docs/api/post/), depth of field, automatic exposure, outlines and color grading. The [lens kit](https://null3d.dev/docs/guides/lens-kit/) example adds film grain, color fringes and an anamorphic streak.
 - **Custom shaders and passes.** You write [WGSL](https://null3d.dev/docs/guides/custom-shaders/) once, and the build translates it for WebGL2. A surface function changes a material's look and keeps the engine's lighting. [Custom passes](https://null3d.dev/docs/guides/custom-passes/) add full-screen effects, compute work, reflections and drawing into textures.
@@ -274,9 +274,10 @@ Add-on packages add more to the world:
 | [`@null3d/controls`](packages/controls) | Orbit, map, fly and first-person camera controls, and gizmos that move, turn and scale objects |
 | [`@null3d/geometry`](packages/geometry) | Shape generators: torus knots, polyhedra, lathes, extrusions and tubes |
 | [`@null3d/water`](packages/water) | Rivers and lakes with waves, ripples, caustics, foam and a view from under the surface |
-| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with a surface painted from several materials |
+| [`@null3d/terrain`](packages/terrain) | Terrain from a height field, with up to four layers of full material maps, hidden repeats, variation and wet ground |
 | [`@null3d/grass`](packages/grass) | Grass that the GPU builds, and that sways in the wind |
 | [`@null3d/wind`](packages/wind) | One field of air that plants, flags, smoke and water read |
+| [`@null3d/cloth`](packages/cloth) | Flags, awnings, laundry, sails, bunting and ropes that move in the wind |
 | [`@null3d/particles`](packages/particles) | GPU particles: emitters, bursts, sub-emitters, soft particles and flipbooks |
 | [`@null3d/splats`](packages/splats) | Gaussian splats, with levels of detail and depth mixing with meshes |
 | [`@null3d/impostors`](packages/impostors) | Stand-in cards and merged far geometry for many distant objects |

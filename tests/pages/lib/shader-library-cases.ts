@@ -1994,10 +1994,13 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [-0.5, -0.5, 0.5, 1]),
 			// A point at or behind the last camera's plane has no motion.
 			new Inputs().setF(0, [0.5, 0.5, 0.5, 1]).setF(1, [0.25, -0.25, 0.5, 0]),
+			// Two places of all zeros are an object that jumped, which gets the mark.
+			new Inputs().setF(0, [0, 0, 0, 0]).setF(1, [0, 0, 0, 0]),
 		],
 		expected: (i) => {
 			const still = i.f(0);
 			const last = i.f(1);
+			if (still[3] === 0 && last[3] === 0) return floats([4096, 0, 0, 0]);
 			if (still[3]! <= 1e-6 || last[3]! <= 1e-6) return floats([0, 0, 0, 0]);
 			const place = (c: V4): V2 => [(c[0]! / c[3]!) * 0.5 + 0.5, 0.5 - (c[1]! / c[3]!) * 0.5];
 			const now = place(still);
@@ -2102,11 +2105,6 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => scalar(backgroundShare(i)),
 	},
 	{
-		name: 'fog::background_clear',
-		cases: (random) => backgroundCases(random),
-		expected: (i) => scalar(1 - backgroundShare(i)),
-	},
-	{
 		name: 'fog::fogged_background',
 		cases: (random) =>
 			[0, 0.5, 1].flatMap((share) =>
@@ -2199,6 +2197,254 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		],
 		expected: (i) => floats(cardPlace(xyz(i.f(0)), i.f(1), i.f(2)[0] as number)),
 		tolerance: 1e-3,
+	},
+	// null3d::fog, a cloud over the background: a half-opaque cloud of known light with no fog keeps
+	// that light, the same cloud in full fog takes the fog's color, a nearly clear pixel grows no
+	// speck, and a dense cloud covers the background whole.
+	{
+		name: 'fog::fogged_cloud',
+		cases: (random) => {
+			const cloudIn = (
+				share: number,
+				density: number,
+				light: V3,
+				opacity: number,
+				exposure: number,
+			) =>
+				new Inputs()
+					.setF(0, [0.6, 0.7, 0.8, density])
+					.setU(1, [FOG_CURVE_EXPONENTIAL])
+					.setF(2, [0, 100, 0, 1])
+					.setF(3, [0, 1, share, 0])
+					.setF(4, [0, 0, -1, opacity])
+					.setF(5, [1000, ...scale(light, opacity)])
+					.setF(6, [0, -1, 0, exposure])
+					.setF(7, [0, 0, 0]);
+			return [
+				cloudIn(0, 0, [2, 1.5, 1], 0.5, 1),
+				cloudIn(1, 1, [2, 1.5, 1], 0.5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 1e-5, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0, 1),
+				cloudIn(0, 0, [2, 1.5, 1], 0.95, 0.25),
+				...[0, 0.5, 1].flatMap((share) =>
+					samples((r) =>
+						sceneFog(r, FOG_CURVE_EXPONENTIAL, 0)
+							.setF(3, [between(r, 0, 2), between(r, 1, 32), share, 0])
+							.setF(4, [...unit(r), between(r, 0, 1)])
+							.setF(5, [between(r, 10, 500), ...values(r, 3, 0, 1)])
+							.setF(6, [...unit(r), between(r, 0.1, 4)])
+							.setF(7, values(r, 3, 0, 4)),
+					)(random),
+				),
+			];
+		},
+		expected: (i) => floats(foggedCloud(i)),
+	},
+	// null3d::ground: texels of the ground's picture, and how an object near it wears its maps.
+	{
+		name: 'ground::ground_height',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -9, 9)).setF(1, values(r, 1, -9, 9))),
+		expected: (i) => scalar(i.f(0)[0] + i.f(0)[1] + i.f(1)[0]),
+	},
+	// The first layer takes what the other three leave, and nothing where they pass one.
+	{
+		name: 'ground::ground_weights',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 0.5))),
+		expected: (i) => {
+			const [a, b, c] = i.f(0);
+			return floats([saturate(1 - a - b - c), a, b, c]);
+		},
+	},
+	{
+		name: 'ground::ground_tint',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0, 1))),
+		expected: (i) => floats([...scale(xyz(i.f(0)), 2), i.f(0)[3]]),
+	},
+	{
+		name: 'ground::ground_normal',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, -2, 2))),
+		expected: (i) => floats(normalize([-i.f(0)[2], 1, -i.f(0)[3]])),
+	},
+	// Each order of the four weights, two equal ones, and three equal ones, which all stay.
+	{
+		name: 'ground::ground_strongest',
+		cases: (random) =>
+			[
+				[0.5, 0.3, 0.15, 0.05],
+				[0.05, 0.15, 0.5, 0.3],
+				[0.3, 0.05, 0.5, 0.15],
+				[1, 0, 0, 0],
+				[0.5, 0.5, 0, 0],
+				[0.3, 0.3, 0.3, 0.1],
+				values(random, 4, 0, 1),
+				values(random, 4, 0, 1),
+			].map((weights) => new Inputs().setF(0, weights)),
+		expected: (i) => {
+			const weights = i.f(0);
+			const third = [...weights].sort((a, b) => b - a)[2] as number;
+			const kept = weights.map((w) => Math.max(w - third, 0));
+			const total = kept.reduce((sum, w) => sum + w, 0);
+			return floats(total > 1e-3 ? kept.map((w) => w / total) : weights);
+		},
+	},
+	{
+		name: 'ground::ground_distance',
+		cases: samples((r) => new Inputs().setF(0, [...unit(r), between(r, -2, 2)])),
+		expected: (i) => scalar(i.f(0)[3] * i.f(0)[1]),
+	},
+	// Above the ground, at the contact, a little way under it and deep under it.
+	{
+		name: 'ground::ground_away',
+		cases: () =>
+			[0.3, 0, -0.1, -0.2, -0.5, -3].map((distance) => new Inputs().setF(0, [distance, 0.2])),
+		expected: (i) => {
+			const [distance, reach] = i.f(0);
+			return scalar(Math.max(distance, -distance - reach, 0));
+		},
+	},
+	// The object's unit normal and the height, then the place that sets the noise.
+	{
+		name: 'ground::ground_reach',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0.05, 1)]).setF(1, values(r, 3, -20, 20)),
+		),
+		expected: (i) => {
+			const [, up, , height] = i.f(0);
+			const place = xyz(i.f(1));
+			const uneven = 0.5 + 0.6 * value(scale(place, 2.3), 3) + 0.4 * value(scale(place, 9.7), 3);
+			return scalar(height * uneven * mix(0.2, 1, smooth(-0.8, -0.2, up)));
+		},
+		tolerance: 1e-3,
+	},
+	{
+		name: 'ground::ground_sides',
+		cases: samples((r) => new Inputs().setF(0, unit(r))),
+		expected: (i) => {
+			const shares = map3(xyz(i.f(0)), (n) => Math.max(Math.abs(n) ** 5 - 0.02, 0));
+			return floats(scale(shares, 1 / (shares[0] + shares[1] + shares[2])));
+		},
+	},
+	// Every side of a normal that points to each quarter of the ground.
+	{
+		name: 'ground::ground_fold',
+		cases: () =>
+			[0, 1, 2].flatMap((side) =>
+				[
+					[0.6, 0.5, 0.4],
+					[-0.6, 0.5, -0.4],
+				].map((normal) => new Inputs().setF(0, normal).setU(1, [side])),
+			),
+		expected: (i) => {
+			const [x, , z] = i.f(0);
+			const side = i.u(1)[0];
+			return floats([side === 0 ? Math.sign(x) : 0, side === 2 ? Math.sign(z) : 0]);
+		},
+	},
+	{
+		name: 'ground::ground_place',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 4, -9, 9)).setF(1, fold)),
+		expected: (i) => {
+			const [x, , z, above] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : -a * above, b === 0 ? z : -b * above]);
+		},
+	},
+	{
+		name: 'ground::ground_tilt',
+		cases: (random) =>
+			[
+				[1, 0],
+				[0, -1],
+				[0, 0],
+			].map((fold) => new Inputs().setF(0, values(random, 2, -1, 1)).setF(1, fold)),
+		expected: (i) => {
+			const [x, z] = i.f(0);
+			const [a, b] = i.f(1);
+			return floats([a === 0 ? x : 0, -(x * a + z * b), b === 0 ? z : 0]);
+		},
+	},
+	// The distance and the reach, the two maps' heights and the softness. The last case lies under
+	// the ground, where the object shows the ground alone.
+	{
+		name: 'ground::ground_share',
+		cases: (random) => [
+			...samples((r) =>
+				new Inputs()
+					.setF(0, [between(r, 0, 0.4), between(r, 0.1, 0.3), ...values(r, 2, 0, 1)])
+					.setF(1, [between(r, 0.05, 1)]),
+			)(random),
+			new Inputs().setF(0, [-0.2, 0.1, 0, 1]).setF(1, [0.3]),
+		],
+		expected: (i) => {
+			const [away, reach, ground, own] = i.f(0);
+			const soft = i.f(1)[0];
+			const lead = 1 - Math.max(away, 0) / reach;
+			return scalar(smooth(-soft, soft, lead * 2.2 + 1.2 * (ground - own)));
+		},
+	},
+	{
+		name: 'ground::ground_turn',
+		cases: samples((r) =>
+			new Inputs().setF(0, [...unit(r), between(r, 0, 0.5)]).setF(1, [between(r, 0.1, 0.4)]),
+		),
+		expected: (i) => {
+			const [, up, , away] = i.f(0);
+			return scalar((1 - smooth(0.4, 1.6, away / i.f(1)[0])) * smooth(-0.95, -0.55, up));
+		},
+	},
+	{
+		name: 'ground::ground_beside',
+		cases: samples((r) =>
+			new Inputs()
+				.setF(0, [...unit(r), between(r, -0.1, 0.4)])
+				.setF(1, [between(r, 0.1, 0.4), between(r, 0, 1)]),
+		),
+		expected: (i) => {
+			const [x, up, z, above] = i.f(0);
+			const [reach, rise] = i.f(1);
+			const flat = Math.max(Math.hypot(x, z), 0.05);
+			const step =
+				Math.max(above, 0) * Math.min(Math.abs(up) / flat, 1.5) +
+				(0.2 + 0.4 * smooth(0.7, 0.94, rise)) * reach;
+			return floats([(x / flat) * step, 0.05 * reach - above, (z / flat) * step]);
+		},
+	},
+	{
+		name: 'ground::ground_wet',
+		cases: samples((r) => new Inputs().setF(0, values(r, 2, 0, 1))),
+		expected: (i) => scalar(saturate(i.f(0)[0] * 1.6 - i.f(0)[1] * 0.6)),
+	},
+	{
+		name: 'ground::ground_soak',
+		cases: samples((r) => new Inputs().setF(0, values(r, 4, 0.01, 1))),
+		expected: (i) => {
+			const color = xyz(i.f(0));
+			const bright = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+			return floats(
+				map3(color, (c) => c * Math.max(bright * 0.7 + c * 0.3, 1e-4) ** (0.6 * i.f(0)[3])),
+			);
+		},
+		tolerance: 1e-3,
+	},
+	// In the middle, near one edge, on it and past it.
+	{
+		name: 'ground::ground_known',
+		cases: () =>
+			[
+				[0.5, 0.4],
+				[0.5, 0.985],
+				[0, 0.5],
+				[0.5, 1.2],
+			].map((at) => new Inputs().setF(0, at)),
+		expected: (i) => {
+			const [x, y] = i.f(0);
+			return scalar(smooth(0, 0.03, Math.min(x, 1 - x, y, 1 - y)));
+		},
 	},
 ];
 
@@ -2302,6 +2548,26 @@ function foggedBackground(i: Inputs): V3 {
 	const toward = Math.max(dot(normalize(relative), scale(xyz(i.f(6)), -1)), 0);
 	const fogged = add(xyz(i.f(0)), scale(xyz(i.f(7)), glow * toward ** exponent));
 	return mix3([r, g, b], fogged, backgroundShare(i));
+}
+
+/** A premultiplied cloud's own light after the background's fog, and the opacity that it blends with. */
+function foggedCloud(i: Inputs): [number, number, number, number] {
+	const [far, r, g, b] = i.f(5);
+	const [, , , opacity] = i.f(4);
+	const [x, y, z, exposure] = i.f(6);
+	const own = exposure / Math.max(opacity, 1e-3);
+	const drawn = new Inputs()
+		.setF(0, i.f(0))
+		.setU(1, i.u(1))
+		.setF(2, i.f(2))
+		.setF(3, i.f(3))
+		.setF(4, i.f(4))
+		.setF(5, [far, r * own, g * own, b * own])
+		.setF(6, [x, y, z])
+		.setF(7, i.f(7));
+	const t = Math.min(Math.max((opacity - 0.8) / 0.14, 0), 1);
+	const cover = t * t * (3 - 2 * t);
+	return [...foggedBackground(drawn), opacity + (1 - opacity) * cover];
 }
 
 /** Cases of the background fog: each curve, shares from none to all, a direction and a far plane. */

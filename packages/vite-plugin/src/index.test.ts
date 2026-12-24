@@ -222,7 +222,7 @@ function earlyProject(files: Readonly<Record<string, string>> = {}): string {
 			},
 		}),
 		[`${engine}/lib/index.js`]:
-			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+			"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url)];\n",
 		[`${engine}/src/page/early-core.ts`]: readFileSync(
 			join(import.meta.dir, '../../engine/src/page/early-core.ts'),
 			'utf8',
@@ -232,9 +232,11 @@ function earlyProject(files: Readonly<Record<string, string>> = {}): string {
 			'utf8',
 		),
 		[`${engine}/dist/wasm/threaded/null3d.js`]: 'x',
-		[`${engine}/dist/wasm/threaded/null3d_bg.wasm`]: 'x',
+		[`${engine}/dist/wasm/threaded/null3d_bg-webgpu.wasm`]: 'x',
+		[`${engine}/dist/wasm/threaded/null3d_bg-webgl2.wasm`]: 'x',
 		[`${engine}/dist/wasm/single/null3d.js`]: 'x',
-		[`${engine}/dist/wasm/single/null3d_bg.wasm`]: 'x',
+		[`${engine}/dist/wasm/single/null3d_bg-webgpu.wasm`]: 'x',
+		[`${engine}/dist/wasm/single/null3d_bg-webgl2.wasm`]: 'x',
 		...files,
 	});
 }
@@ -337,7 +339,7 @@ describe('the early core script', () => {
 		earlyProject({
 			'node_modules/@null3d/engine/lib/render/webgpu-renderers.js': `export const renderer = ${renderer};\n`,
 			'node_modules/@null3d/engine/lib/index.js':
-				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+				"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url)];\n",
 			'main.js': "import { core, path } from '@null3d/engine';\nconsole.log(core, path);\n",
 		});
 
@@ -417,6 +419,39 @@ describe('the early core script', () => {
 		},
 	);
 
+	it('names two sketches of one file name apart, and each the same after its code changed', async () => {
+		const names = async (first: string) => {
+			const root = realpathSync(
+				earlyProject({
+					'a/sketch.ts': first,
+					'b/sketch.ts': 'export default 3;\n',
+					'main.js': `import { core } from '@null3d/engine';
+const start = (sketch) => console.log(core, sketch.href);
+start(new URL('./a/sketch.ts', import.meta.url));
+start(new URL('./b/sketch.ts?level=2', import.meta.url));
+`,
+				}),
+			);
+			await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+			const out = join(root, 'dist');
+			const early = filesIn(out).find((path) => /early-core-[\w-]+\.js$/.test(path)) as string;
+			const text = readFileSync(early, 'utf8');
+			expect(text).not.toContain('a/sketch');
+			const found = /"sketches":(\{[^}]*\})/.exec(text)?.[1] ?? '{}';
+			const sketches = JSON.parse(found) as Record<string, string>;
+			for (const file of Object.keys(sketches))
+				expect(existsSync(join(dirname(early), file))).toBe(true);
+			return sketches;
+		};
+		const [before, after] = [
+			await names('export default 1;\n'),
+			await names('export default 2;\n'),
+		];
+		expect(new Set(Object.values(before)).size).toBe(2);
+		expect(Object.values(after).sort()).toEqual(Object.values(before).sort());
+		expect(Object.keys(after).sort()).not.toEqual(Object.keys(before).sort());
+	});
+
 	it("lists a start shader file's tables beside it, which the file imports at once", async () => {
 		const root = realpathSync(
 			earlyProject({
@@ -484,7 +519,7 @@ describe('earlyCoreTag', () => {
 	it('adds the early script to a page whose chunks load the core, first in its head', () => {
 		expect(earlyCoreTag(early, page, loadsCore, 'tests/pages/engine.html', './')).toEqual({
 			tag: 'script',
-			attrs: { type: 'module', async: true, src: '../../assets/early-core-AbCd1234.js' },
+			attrs: { type: 'module', src: '../../assets/early-core-AbCd1234.js' },
 			injectTo: 'head-prepend',
 		});
 	});
@@ -561,7 +596,7 @@ export const register = (...values) => table.push(core, ...values);
 `,
 		[`${ENGINE}/lib/table.js`]: 'export const table = (globalThis.null3dTable ??= []);\n',
 		[`${ENGINE}/lib/core.js`]: `import { URL_SWITCHES } from '../src/shared/dev.ts';
-export const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];
+export const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url)];
 `,
 	};
 	const EARLY = /^assets\/early-core-[\w-]{8}\.js$/;
@@ -956,7 +991,7 @@ describe('the list of files for offline play', () => {
 				'node_modules/@null3d/engine/lib/render/webgpu-renderers.js':
 					'export const renderer = 1;\n',
 				'node_modules/@null3d/engine/lib/index.js':
-					"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg.wasm', import.meta.url)];\n",
+					"import { URL_SWITCHES } from '../src/shared/dev.ts';\nexport const path = () => import('./render/webgpu-renderers.js');\nexport const core = [URL_SWITCHES, new URL('../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url)];\n",
 				'main.js': `import { core, path } from '@null3d/engine';
 import { a } from './a.js';
 import { b } from './b.js';

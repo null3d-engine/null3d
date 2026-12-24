@@ -327,6 +327,52 @@ function dofTests(): ImageTest[] {
 	];
 }
 
+/** The sketch of the motion blur tests: a ball, a lamp and a turning bar behind a still post. */
+const MOTION_BLUR_SKETCH = 'tests/pages/sketches/motion-blur-sketch.ts';
+
+/**
+ * Motion blur on every tier: things that move past a still camera, a camera that turns, and long
+ * streaks of a ball that comes out from behind the still post, whose edge stays sharp. A camera cut
+ * and a small jump that `post.cut()` tells of draw the scene where nothing moves. That scene is the
+ * one without blur, except in compatibility mode, where blur moves the engine to HDR color with
+ * another edge smoothing. A device with no HDR target draws no blur: the page's switch that turns
+ * HDR off stands in for one. At half the render scale the steps draw into the corners of the same
+ * targets.
+ */
+function motionBlurTests(): ImageTest[] {
+	const test = (name: string, query: string): ImageTest => ({
+		name: `motion-blur-${name}`,
+		sketch: `${MOTION_BLUR_SKETCH}${query}`,
+		hold: 1,
+		size: DOF_SIZE,
+	});
+	return [
+		test('off', ''),
+		test('objects', '?blur'),
+		test('pan', '?blur&pan'),
+		test('follow', '?blur&chase=50'),
+		test('rotor', '?blur&spin=80'),
+		test('jump', '?blur&jump'),
+		test('weapon', '?blur&weapon&shutter=2&max=0.2'),
+		test('inset', '?blur&pan&inset&shutter=2&max=0.2'),
+		{ ...test('behind', '?blur&shutter=2&max=0.2'), hold: 0.97 },
+		{ ...test('cut', '?blur&cut'), reference: 'motion-blur-still' },
+		{ ...test('told-cut', '?blur&nudge'), reference: 'motion-blur-still' },
+		{ ...test('swap', '?blur&swap'), reference: 'motion-blur-still' },
+		{ ...test('still', '?blur&still'), samePicture: 'motion-blur-off' },
+		test('scale-50', '?scale=0.5&blur'),
+		{
+			...test('8-bit', '?blur'),
+			tiers: ['webgpu', 'webgl2'],
+			switches: ['hdr=off'],
+			reference: 'motion-blur-off',
+			expect: { hdr: false },
+			tolerance: EIGHT_BIT_TOLERANCE,
+			deviceTolerance: EIGHT_BIT_TOLERANCE,
+		},
+	];
+}
+
 /** The sketch of the automatic exposure tests: boxes and a lamp under a sun. */
 const EXPOSURE_SKETCH = 'tests/pages/sketches/exposure-sketch.ts';
 
@@ -1691,6 +1737,60 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 		}),
 	),
+	// Thin foam round a ball. Close up, a correct picture shows lace with clear water in its holes, and
+	// from further off an even, faint white in its place.
+	{
+		name: 'water-foam-lace',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=lace',
+		hold: 1,
+	},
+	{
+		name: 'water-foam-thin',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=thin',
+		hold: 1,
+	},
+	// Three balls whose foam has three strengths: scattered flecks, broken foam and a full ring.
+	{
+		name: 'water-foam-strength',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=strength',
+		hold: 1,
+	},
+	// Far balls seen from just above the water, each with its own color in the water under it.
+	{
+		name: 'water-ball',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=ball',
+		hold: 1,
+	},
+	// The bed and the balls in the underside of the surface, and the same without the mirror, where the
+	// surface over the water shows none of the light that lies on the bed.
+	{
+		name: 'water-mirror',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-off',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=mirror&plain',
+		hold: 1,
+	},
+	// The mirror with the camera half in the water, and with the camera above the still level but under
+	// the crest of a wave: the bed shows in both, and never one flat color.
+	{
+		name: 'water-mirror-line',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=waterline',
+		hold: 1,
+	},
+	{
+		name: 'water-mirror-crest',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=crest',
+		hold: 4,
+	},
+	// Water that swallows red first over a bed that keeps its own light.
+	{
+		name: 'water-absorption',
+		sketch: 'tests/pages/sketches/water-options-sketch.ts?view=absorption',
+		hold: 1,
+	},
 	// A creek that falls 18 m off the edge of a cliff, drawn by the water add-on's waterfall: glassy
 	// at the lip, then white ropes of streaks with ragged edges that thin into mist, with spray at the
 	// lip, mist down the fall and a plume at its foot. The sheet's material moves its streaks from
@@ -1848,6 +1948,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	},
 	...bloomTests(),
 	...dofTests(),
+	...motionBlurTests(),
 	...exposureTests(),
 	...fogVolumeTests(),
 	...effectsTests(),
@@ -2221,6 +2322,36 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		size: [640, 360],
 		switches: ['shadowTiles=12', 'shadowTileSize=1024', 'pointLightShadows'],
 	},
+	// Sun shadows whose edges soften with the distance to the caster. The first scene holds posts,
+	// slabs and leaves at rising heights, whose edges must widen and stay free of specks. The second
+	// draws one shadow across every kind of material, whose shaders each join the soft edges in turn,
+	// so a kind that misses them breaks the shadow at its seam. The third is terrain under a low sun,
+	// where neither stripes nor sunlit triangles may show in the shade.
+	{
+		name: 'soft-shadows',
+		sketch: 'tests/pages/sketches/soft-shadows-sketch.ts?angle=0.02',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'soft-shadow-materials',
+		sketch: 'tests/pages/sketches/soft-shadow-materials-sketch.ts',
+		hold: 0,
+		size: [640, 360],
+	},
+	{
+		name: 'low-sun',
+		sketch: 'tests/pages/sketches/low-sun-sketch.ts?sun=8&angle=0.0093',
+		hold: 0,
+		size: [640, 360],
+	},
+	// The skinned characters' own shadows, with soft edges.
+	{
+		name: 'skinning-soft-shadows',
+		sketch: 'tests/pages/sketches/skinning-sketch.ts?shadows&soft',
+		hold: SKINNING_HOLD,
+		size: [SKINNING_IMAGE.width, SKINNING_IMAGE.height],
+	},
 	// Skinning: three characters skinned to chains of joints, each in another pose of one clip. The
 	// parity test compares the image with three.js's SkinnedMesh. Every tier skins them in the
 	// vertex shader of each pass. ?shadows stands them on a ground under a sun whose shadows must
@@ -2532,6 +2663,19 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [320, 180],
 			timeoutSeconds: 60,
+		}),
+	),
+	// The same room with a sun through its open top and a bounce that follows it. The high sun lights
+	// the red wall, which sends red light into the shade. ?live-low draws the same bake under a low
+	// sun from the other side, and ?live-file draws the grid from its file, as the same picture.
+	...(['live', 'live-low', 'live-file'] as const).map(
+		(variant): ImageTest => ({
+			name: `probe-grid-${variant}`,
+			sketch: `tests/pages/sketches/probe-grid-sketch.ts?${variant}`,
+			hold: 0,
+			size: [320, 180],
+			timeoutSeconds: 60,
+			...(variant === 'live-file' && { reference: 'probe-grid-live' }),
 		}),
 	),
 	// Screen-space bounce light in the room that the light probe grid's tests use (D-284): the
@@ -3060,6 +3204,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 		modes: ALL_MODES,
+		reports: 'lacks the vertex list colors, which the shader of',
 	},
 	{
 		name: 'custom-builtins',
@@ -3266,6 +3411,49 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-sketch.ts',
 		hold: 1,
 	},
+	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
+	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
+	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the
+	// slopes, and a dark, smooth band at the water line.
+	{
+		name: 'terrain-maps',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts',
+		hold: 1,
+	},
+	// The same ground from higher up at the Low preset, whose reads are fewer: slopes that show several
+	// layers and sides at once keep soft joins, with no edge where a small layer or side drops out.
+	{
+		name: 'terrain-maps-low',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?view=high',
+		switches: ['preset=low'],
+		hold: 1,
+	},
+	// Layers packed from texels that the page gives: rows of studs whose normals and occlusion the
+	// add-on makes from their height, beside two layers that it makes in code.
+	{
+		name: 'terrain-maps-own',
+		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
+		hold: 1,
+	},
+	// Stones, a wall and the root of a tree that wear the ground's own maps near their feet. A correct
+	// picture shows grass that climbs each foot with an uneven edge and soil where soil lies, with no
+	// hard line along the ground, and with bare stone, brick and bark above.
+	{
+		name: 'grounded',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
+	// The same stones close up in a low sun, whose steep feet must not catch more light than the ground
+	// beside them.
+	{
+		name: 'grounded-low-sun',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts?view=stone&sun=low',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
 	// picture carries those folds as bands of light and shade across each coarse block, on the
@@ -3363,6 +3551,48 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'wind-cards-later',
 		sketch: 'packages/wind/page/sketch.ts?camera=still',
 		hold: 1.6,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The cloth add-on's five kinds of piece. The solver moves the near ones, and the wind bend the far
+	// ones. A camera that goes out hands each piece from the solver to the bend, so the picture is the
+	// one of a camera that stood far from the start. A camera that comes back hands them over the
+	// other way, and each piece has had two seconds in the solver.
+	{
+		name: 'cloth-near',
+		sketch: 'packages/cloth/page/sketch.ts',
+		hold: 2,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-near-to-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=out',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+		reference: 'cloth-far',
+	},
+	{
+		name: 'cloth-far-to-near',
+		sketch: 'packages/cloth/page/sketch.ts?camera=back',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The solved and the bent shape both give the frame before, so the cloth moves in the motion view.
+	{
+		name: 'cloth-motion',
+		sketch: 'packages/cloth/page/sketch.ts?view=motion&only=flag&speed=14',
+		hold: 2,
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},

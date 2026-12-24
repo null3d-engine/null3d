@@ -13,7 +13,17 @@
 //
 // The coefficients leave the sky out. The fourth sub-volume's second number holds the share of the
 // sky that each probe sees, which the live environment's light multiplies here, so an hour that
-// moves the sky needs no new bake.
+// moves the sky needs no new bake. A grid with a live bounce holds that sky by direction, in all four
+// numbers of the sub-volume, and its enclosed probes hold the light of the open ones around them.
+//
+// The frame gives the factor of the coefficients: the grid's own intensity where they hold the
+// bounce itself, or the live light of the sky and the sun where a white sky lit the bake. The sun's
+// part depends on which way a surface faces, so the factor is linear in the normal.
+
+/// The least share, or length, that a number here divides by.
+const LEAST_SHARE: f32 = 1e-4;
+/// How far the edge of the open sky's cone spreads to either side, in the cosine of the angle.
+const CONE_SOFTNESS: f32 = 0.7;
 
 @group(0) @binding(10) var probe_grid_map: texture_3d<f32>;
 
@@ -23,16 +33,57 @@ fn has_probe_grid(grid: ProbeGrid) -> bool {
     return grid.origin.w > 0.5;
 }
 
-/// The irradiance that the scene's probe grid gives a surface at world position `world`, whose
+/// What the probe grid gives a surface: its irradiance, and for its reflection the share of the sky
+/// that is open around the reflected direction, and the light that the surroundings send from there.
+/// `weight` is the share of the environment's light that the grid takes over at the surface.
+struct GridLight {
+    irradiance: vec3f,
+    open: f32,
+    around: vec3f,
+    weight: f32,
+}
+
+/// The share of the grid's light that a surface at world position `world` takes. It is 1 among
+/// the probes and up to one spacing past the last of them, and falls smoothly to 0 over the next
+/// spacing. A bake places as many probes as fit its box, so the box can reach almost a spacing past
+/// them, and the walls around it stand there. An axis one probe deep counts in meters.
+///
+/// A grid whose probes see none of the sky gives 1 everywhere, because the environment beyond it
+/// would light a closed room as if it stood outdoors.
+fn probe_grid_share(grid: ProbeGrid, world: vec3f) -> f32 {
+    if grid.inverse_spacing.w < 0.5 {
+        return 1.0;
+    }
+    let inverse = select(vec3f(1.0), grid.inverse_spacing.xyz, grid.inverse_spacing.xyz > vec3f(0.0));
+    let at = (world - grid.origin.xyz) * inverse;
+    let past = saturate(max(-at, at - (grid.counts.xyz - 1.0)) - 1.0);
+    let left = 1.0 - past * past * (3.0 - 2.0 * past);
+    return left.x * left.y * left.z;
+}
+
+/// The light that the scene's probe grid gives a surface at world position `world`, whose
 /// unit normal is `normal`, times the grid's intensity: the light that the probes baked from their
-/// surroundings, and the live environment's light `environment` times the sky each probe sees.
-/// Zero where the scene sets no grid.
-fn probe_grid_irradiance(
+/// surroundings times the frame's factor, and the live environment's light `environment` times the
+/// sky each probe sees. `covered` is the share of the surface's directions that the screen's bounce
+/// light answers, which the caller adds: the irradiance leaves that share out.
+///
+/// A grid with a live bounce also answers for the reflection along the unit direction `reflected`.
+/// Its open share is the sky that the probes see that way, over the sky that open ground sees that
+/// way, so a surface in the open keeps the whole sky. Any other grid leaves the reflection whole.
+///
+/// `level` is the upward part of the mesh's own unit normal. A level surface, such as a puddle,
+/// keeps more of the sky that it mirrors overhead.
+///
+/// Past the grid's box, the weight falls to 0, and the environment lights the surface alone.
+fn probe_grid_light(
     grid: ProbeGrid,
     world: vec3f,
     normal: vec3f,
+    reflected: vec3f,
+    level: f32,
     environment: vec3f,
-) -> vec3f {
+    covered: f32,
+) -> GridLight {
     // The caller checks the grid is set, so this runs only where its light applies.
     let counts = grid.counts.xyz;
     // An axis one probe deep has an inverse spacing of 0, and its probe alone is what the clamp
@@ -54,7 +105,7 @@ fn probe_grid_irradiance(
     let step = vec3f(0.0, 0.0, stride / depth);
     // One filtered read per sub-volume: stage 0 holds L0's rgb and L1y's r, stage 1 the rest of
     // L1y and L1z, stage 2 the rest of L1z and L1x, and stage 3 the probe's validity and sky
-    // visibility.
+    // visibility, or the sky that it sees by direction.
     let s0 = textureSampleLevel(probe_grid_map, environment_sampler, uv, 0.0);
     let s1 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step, 0.0);
     let s2 = textureSampleLevel(probe_grid_map, environment_sampler, uv + step * 2.0, 0.0);
@@ -69,7 +120,46 @@ fn probe_grid_irradiance(
     // The live environment's light, times the sky that the probes see: the baked bounce takes the
     // grid's intensity and the sky its own, and the tilt fades the sky's share as it wraps around
     // the probe. A probe that geometry encloses lends no light, so the walls do not leak.
+    //
+    // A grid with a live bounce holds the sky by direction, so the share is linear in the normal, and
+    // its probes light at their full strength.
+    let live = grid.origin.w > 1.5;
     let tilt = min(1.0, 2.0 * (1.0 - mask.y));
-    let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));
-    return saturate(mask.x) * (bounce * grid.params.x + sky * grid.params.z);
+    let guess = mask.y * (1.0 + normal.y * tilt);
+    let seen = select(guess, mask.x + dot(mask.yzw, normal.yzx), live);
+    let sky = environment * saturate(seen);
+    let light = grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z;
+    // A probe's few coefficients can send a surface that faces away from the light less than none,
+    // which would take light from the lamps around it.
+    let sent = select(bounce * light, max(bounce * light, vec3f(0.0)), live);
+    // The screen's light first takes the place of the bounce, which comes from the directions where
+    // the surface sees no sky. Only what it covers past those directions takes the sky's place. With
+    // nothing covered, both stay whole.
+    let open = saturate(seen);
+    let keep_bounce = max(0.0, 1.0 - covered / max(1.0 - open, LEAST_SHARE));
+    let keep_sky = min(1.0, (1.0 - covered) / max(open, LEAST_SHARE));
+    let irradiance = select(saturate(mask.x), 1.0, live) * (sent * keep_bounce + sky * grid.bounce_x.w * keep_sky);
+    // A reflection toward the ground takes the openness of the horizon under it. The direction keeps
+    // its shorter length there, so the horizon's side fades out as the reflection turns straight
+    // down, where it has no side.
+    let up = max(reflected.y, 0.0);
+    let toward = vec3f(reflected.x, up, reflected.z);
+    let soft_open = saturate((mask.x + dot(mask.yzw, toward.yzx)) / (0.5 + 0.5 * up));
+    // The probes' soft sky spreads a strip of open sky over the walls beside it, so a puddle that
+    // mirrors the strip would turn dark. A level surface that mirrors the sky overhead therefore
+    // reads the open sky as a cone around its middle, as wide as the open share, with a wide soft
+    // edge. The part over open ground divides it, as it divides the soft share. The cone fades in
+    // over the reflection's height and over how level the surface is, so no edge shows.
+    let edge = 1.0 - 2.0 * mask.x;
+    let middle = mask.yzw / max(length(mask.yzw), LEAST_SHARE);
+    let cone = smoothstep(edge - CONE_SOFTNESS, edge + CONE_SOFTNESS, dot(middle, toward.yzx))
+        / smoothstep(-CONE_SOFTNESS, CONE_SOFTNESS, up);
+    let overhead = smoothstep(0.3, 0.9, up) * smoothstep(0.8, 0.98, level);
+    let reflected_open = mix(soft_open, max(soft_open, min(cone, 1.0)), overhead);
+    // The probes' light along the reflection, as the radiance of a wide lobe.
+    var around = s0.xyz * 0.886227;
+    around += 1.023328 * (c1 * reflected.y + c2 * reflected.z + c3 * reflected.x);
+    let around_light = grid.bounce.xyz + grid.bounce_x.xyz * reflected.x + grid.bounce_z.xyz * reflected.z;
+    let around_sent = max(around * around_light, vec3f(0.0)) * 0.318310;
+    return GridLight(irradiance, select(1.0, reflected_open, live), around_sent, grid.bounce.w * probe_grid_share(grid, world));
 }

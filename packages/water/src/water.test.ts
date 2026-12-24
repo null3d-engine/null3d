@@ -122,7 +122,7 @@ describe('the water’s waves', () => {
 		expect(waves).toContain('sqrt(lost)');
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		expect(surface).toContain('let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;');
-		expect(surface).toContain('slope * MIRROR_SLOPE, cone, rise)');
+		expect(surface).toContain('slope * MIRROR_SLOPE,\ncone,\nrise,\nabs(input.viewDirection.y),');
 	});
 
 	it('holds a tap that a compact source lights far above the gather’s level, so it draws once', () => {
@@ -138,23 +138,67 @@ describe('the water’s waves', () => {
 		for (const name of ['p', 'n', 'q', 'r'])
 			expect(gather).toContain(`mirror_tap(${name}, l${name}, level)`);
 		// The center still weighs twice, so a flat mirror stays flat.
-		expect(gather).toContain('var sum = center * 2.0;');
-		expect(gather).toContain('return sum / 6.0;');
+		expect(gather).toContain('var sum = center * (2.0 * middle.z);');
+		expect(gather).toContain('return vec4f(sum / max(kept, 1e-3), min(0.5 * kept, 1.0));');
 	});
 
-	it('folds each read of the mirror back below the horizon, on the lake and on the open sea', () => {
+	it('holds each read of the mirror below the horizon, on the lake and on the open sea', () => {
 		const surface = read('water.wgsl');
 		const gather = wgslFunction(surface, 'mirror_at');
 		expect(gather.match(/textureSampleLevel\(/g)).toHaveLength(5);
-		expect(gather.match(/uv \+ hold_below\(offset( [+-] [ab])?, rise\)/g)).toHaveLength(5);
+		expect(gather).toContain(
+			'let middle = in_view(hold_below(offset, rise), rise, place, distance);',
+		);
+		expect(
+			gather.match(/= in_view\(fold_below\(middle\.xy [+-] [ab], rise\), rise, place, distance\)/g),
+		).toHaveLength(4);
 		const sea = read('ocean.wgsl');
 		expect(wgslFunction(sea, 'surface')).toContain('hold_below(');
-		for (const name of ['below_eye', 'to_horizon', 'hold_below', 'off_the_shore'])
+		for (const name of [
+			'below_eye',
+			'to_horizon',
+			'hold_below',
+			'off_the_shore',
+			'hides_water',
+			'in_view',
+		])
 			expect(wgslFunction(sea, name)).toBe(wgslFunction(surface, name));
-		for (const name of ['MIRROR_RISE', 'MIRROR_LIFT', 'MIRROR_LIFT_SPAN', 'MIRROR_FALL']) {
-			const value = new RegExp(`const ${name}: f32 = [0-9.]+;`);
+		for (const name of [
+			'MIRROR_RISE',
+			'MIRROR_LIFT',
+			'MIRROR_LIFT_SPAN',
+			'MIRROR_FALL',
+			'MIRROR_FRONT',
+			'MIRROR_LOOKS',
+			'MIRROR_STEPS',
+			'MIRROR_HALVES',
+			'MIRROR_STEP',
+			'MIRROR_RIM',
+		]) {
+			const value = new RegExp(`const ${name}: [fi]32 = [0-9.]+;`);
 			expect(value.exec(sea)?.[0]).toBe(value.exec(surface)?.[0] ?? 'missing');
 		}
+	});
+
+	it('shortens a lookup that nears the horizon without turning it, and leaves the others alone', () => {
+		const surface = read('water.wgsl');
+		const share = Number(/const MIRROR_RISE: f32 = ([0-9.]+);/.exec(surface)?.[1]);
+		// The function's own arithmetic, with its two dot products and one scale written out.
+		const held = wgslFunction(surface, 'hold_below');
+		expect(held).toContain('let toward = dot(offset, rise) / reach;');
+		expect(held).toContain('return offset * (MIRROR_RISE / max(toward, MIRROR_RISE));');
+		const hold = (offset: readonly number[], rise: readonly number[]) => {
+			const dot = (a: readonly number[], b: readonly number[]) =>
+				(a[0] as number) * (b[0] as number) + (a[1] as number) * (b[1] as number);
+			const scale = share / Math.max(dot(offset, rise) / dot(rise, rise), share);
+			return offset.map((value) => value * scale);
+		};
+		const rise = [0, -0.02];
+		expect(hold([0.01, 0.05], rise)).toEqual([0.01, 0.05]);
+		expect(hold([0.01, -0.004], rise)).toEqual([0.01, -0.004]);
+		const [x, y] = hold([0.03, -0.06], rise) as [number, number];
+		expect(y).toBeCloseTo(-0.02 * share, 9);
+		expect(x / y).toBeCloseTo(0.03 / -0.06, 9);
 	});
 
 	it('gives the long waves and the wind’s lift the surface’s height factor, and the fine ripples none', () => {
@@ -431,6 +475,27 @@ describe('the view from under the water', () => {
 		deep.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
 		expect(deep.effects[0]?.uniforms).toMatchObject({ red: 2, green: 0.8, blue: 0.7, mirror: 1 });
 		expect(deep.effects[0]?.uniforms.caustics).toEqual([0, 0, 0]);
+	});
+
+	it('refuses a mirror, an absorption and caustics that it cannot draw, as it is made', () => {
+		const refuse = (options: UnderwaterOptions) => expect(() => viewAt(0.5, 0, options));
+		for (const mirror of [-0.1, 1.1, Number.NaN]) refuse({ mirror }).toThrow('mirror');
+		for (const bedCaustics of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+			refuse({ bedCaustics }).toThrow('bedCaustics');
+		for (const absorption of [
+			[1, 1],
+			[1, 1, -1],
+			[Number.NaN, 1, 1],
+		])
+			refuse({ absorption: absorption as unknown as [number, number, number] }).toThrow(
+				'absorption',
+			);
+	});
+
+	it('knows the depth of the deepest trough of its long waves', () => {
+		const depth = Number(/const WAVE_DEPTH: f32 = ([0-9.]+);/.exec(read('underwater.wgsl'))?.[1]);
+		const deepest = LONG_WAVES.reduce((sum, [, , number]) => sum + 0.05 / number, 0);
+		expect(depth).toBeCloseTo(deepest, 3);
 	});
 
 	it('adds its effect only near or under the surface, where it asks for the surface’s height', () => {

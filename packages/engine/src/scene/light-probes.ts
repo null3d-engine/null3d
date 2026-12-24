@@ -1,11 +1,14 @@
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
+import { raiseWarning } from '../errors/warn';
 import {
 	LIGHT_PROBE_VALUE_COUNT,
 	LIGHT_PROBE_VALUE_COUNTS,
 	LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT,
 	LIGHT_PROBE_VALUE_INTENSITY,
+	LIGHT_PROBE_VALUE_LIVE_BOUNCE,
 	LIGHT_PROBE_VALUE_ORIGIN,
+	LIGHT_PROBE_VALUE_SEES_SKY,
 	LIGHT_PROBE_VALUE_SPACING,
 } from '../generated/core';
 import type { Environment, EnvironmentOptions } from './environment';
@@ -31,9 +34,12 @@ import type { Texture, Textures } from './textures';
 // A probe's coefficients hold the light that its surroundings bounce back. They leave out the sky
 // itself, which no longer has to bake: the fourth sub-volume holds how much sky the probe sees, and
 // the shader weights that by the surface's tilt toward the sky and multiplies it by the live
-// environment's light, so time of day needs no new bake. A probe that lies inside geometry cannot
-// light anything, and its validity is 0, which keeps its light from leaking through the wall around
-// it.
+// environment's light, so time of day needs no new bake. A bake with a live bounce goes further: its
+// coefficients hold the bounce of a plain white sky, and the renderer multiplies them by the live
+// sky and the scene's directional lights. Its fourth sub-volume holds the sky that the probe sees as
+// an L1 expansion, so a wall takes the sky in front of it, and a filled probe lights as an open one
+// does, so uneven ground draws no dark patches over the probes inside it. In a plain grid a probe that lies inside geometry cannot light anything,
+// and its validity is 0, which keeps its light from leaking through the wall around it.
 
 /** The sub-volumes of a probe's texture along Z: three of coefficients and one of its masks. */
 export const PROBE_SUBVOLUMES = 4;
@@ -56,8 +62,13 @@ export const MOST_PROBES: ProbeCounts = [
 /** The floats of one probe's four RGB coefficients. */
 export const PROBE_FLOATS = 12;
 
-/** The channels that a sample interpolates: twelve coefficients, the validity and the sky visibility. */
-export const PROBE_CHANNELS = PROBE_FLOATS + 2;
+/** The channels that a sample interpolates: twelve coefficients and the four of the masks. */
+export const PROBE_CHANNELS = PROBE_FLOATS + 4;
+
+/** The numbers that hold the sky a probe sees: its share, and in a live grid also its direction. */
+export function skyFloats(live: boolean): number {
+	return live ? 4 : 1;
+}
 
 /** The probes along each axis. */
 export type ProbeCounts = [number, number, number];
@@ -112,14 +123,16 @@ export function l1Irradiance(
 /**
  * The irradiance that a grid of `counts` probes gives a surface at world position `(px, py, pz)`
  * with unit normal `(nx, ny, nz)`, as the shader reads it. `origin` and `spacing` place the grid,
- * `coefficients` holds four RGB coefficients per probe, `validity` and `skyVisibility` hold one
- * number per probe, and the sample point moves half a probe spacing along the normal, so light does
- * not leak across a wall. `work` holds at least 14 numbers, the interpolated channels. Writes four
+ * `coefficients` holds four RGB coefficients per probe, `validity` holds one number per probe and
+ * `skyVisibility` as many as `skyFloats` says, and the sample point moves half a probe spacing along the normal, so light does
+ * not leak across a wall. `work` holds at least 16 numbers, the interpolated channels. Writes four
  * numbers into `out`: the light of the coefficients, and the share of the environment's own light
- * that the sky gives, both weighted by the interpolated validity. The caller multiplies the
+ * that the sky gives, both weighted by the interpolated validity unless the grid is `live`. The caller multiplies the
  * environment's irradiance by the latter, so the sky needs no bake. The share weights the
  * interpolated sky visibility by the surface's tilt toward the sky above the horizon, because the
- * visibility counts the whole sphere and the irradiance covers one hemisphere.
+ * visibility counts the whole sphere and the irradiance covers one hemisphere. A `live` grid holds the
+ * sky by direction and needs no such guess. A place outside the grid reads its nearest edge, where
+ * the shader fades the grid out if its probes see the sky.
  */
 export function sampleGrid(
 	coefficients: Float32Array,
@@ -136,6 +149,7 @@ export function sampleGrid(
 	nz: number,
 	work: Float32Array,
 	out: Float32Array,
+	live = false,
 ): void {
 	// The sample point moves half a spacing along the normal, then clamps into the grid.
 	const gx = clampGrid(
@@ -162,23 +176,31 @@ export function sampleGrid(
 	const where = (i: number, j: number, k: number) => (k * counts[1] + j) * counts[0] + i;
 	// The eight probes' channels interpolate first: irradiance is linear in the coefficients, so
 	// this gives the same light as interpolating its value at each of the eight.
-	for (let c = 0; c < PROBE_CHANNELS; c++) {
-		const read = (i: number, j: number, k: number) =>
-			c < PROBE_FLOATS
-				? (coefficients[at(i, j, k) + c] as number)
-				: c === PROBE_FLOATS
-					? (validity[where(i, j, k)] as number)
-					: (skyVisibility[where(i, j, k)] as number);
+	const masks = live ? 4 : 2;
+	for (let c = 0; c < PROBE_FLOATS + masks; c++) {
+		const read = (i: number, j: number, k: number) => {
+			if (c < PROBE_FLOATS) return coefficients[at(i, j, k) + c] as number;
+			const probe = where(i, j, k);
+			if (live) return skyVisibility[probe * 4 + c - PROBE_FLOATS] as number;
+			return (c === PROBE_FLOATS ? validity : skyVisibility)[probe] as number;
+		};
 		const x0 = mix(read(i0, j0, k0), read(i1, j0, k0), fx);
 		const x1 = mix(read(i0, j1, k0), read(i1, j1, k0), fx);
 		const x2 = mix(read(i0, j0, k1), read(i1, j0, k1), fx);
 		const x3 = mix(read(i0, j1, k1), read(i1, j1, k1), fx);
 		work[c] = mix(mix(x0, x1, fy), mix(x2, x3, fy), fz);
 	}
-	const valid = work[PROBE_FLOATS] as number;
-	const sky = work[PROBE_FLOATS + 1] as number;
 	l1Irradiance(work, 0, nx, ny, nz, out);
-	for (let c = 0; c < 3; c++) out[c] = (out[c] as number) * valid;
+	const first = work[PROBE_FLOATS] as number;
+	const sky = work[PROBE_FLOATS + 1] as number;
+	if (live) {
+		for (let c = 0; c < 3; c++) out[c] = Math.max(0, out[c] as number);
+		const toward =
+			sky * ny + (work[PROBE_FLOATS + 2] as number) * nz + (work[PROBE_FLOATS + 3] as number) * nx;
+		out[3] = Math.min(1, Math.max(0, first + toward));
+		return;
+	}
+	for (let c = 0; c < 3; c++) out[c] = (out[c] as number) * first;
 	// The visibility counts the whole sphere and the environment's irradiance the hemisphere around
 	// the normal, so a surface that faces a sky above the horizon takes twice the share. The weight
 	// fades as the sky wraps around the probe.
@@ -187,7 +209,7 @@ export function sampleGrid(
 	// twice the visibility, which can exceed one before the clamp, and that is what keeps a probe
 	// that sees half the sphere from giving half the light.
 	const share = Math.min(1, Math.max(0, sky * (1 + ny * tilt)));
-	out[3] = valid * share;
+	out[3] = first * share;
 }
 
 function mix(a: number, b: number, t: number): number {
@@ -216,6 +238,9 @@ export function gridBytes(counts: ProbeCounts): number {
  * of a probe holds L0's red, green and blue and L1y's red, the first texel of the fourth sub-volume
  * holds the probe's validity and sky visibility, and the padding slices stay zero, so a filter
  * across one fades to no light instead of to a neighbour's coefficients.
+ *
+ * With `live`, the fourth sub-volume holds the sky that the probe sees in four numbers instead: its
+ * share, and its direction along y, z and x.
  */
 export function packProbes(
 	counts: ProbeCounts,
@@ -224,6 +249,7 @@ export function packProbes(
 	skyVisibility: Float32Array,
 	texels: Uint16Array,
 	toHalf: (value: number) => number,
+	live = false,
 ): void {
 	const [nx, ny, nz] = counts;
 	const coefficientVolumes = PROBE_SUBVOLUMES - 1;
@@ -238,8 +264,13 @@ export function packProbes(
 						texels[texel * 4 + c] = toHalf(coefficients[at + s * 4 + c] as number);
 				}
 				const mask = ((coefficientVolumes * (nz + 2) + 1 + k) * ny + j) * nx + i;
-				texels[mask * 4] = toHalf(validity[probe] as number);
-				texels[mask * 4 + 1] = toHalf(skyVisibility[probe] as number);
+				if (live) {
+					for (let c = 0; c < 4; c++)
+						texels[mask * 4 + c] = toHalf(skyVisibility[probe * 4 + c] as number);
+				} else {
+					texels[mask * 4] = toHalf(validity[probe] as number);
+					texels[mask * 4 + 1] = toHalf(skyVisibility[probe] as number);
+				}
 			}
 		}
 	}
@@ -310,6 +341,8 @@ export class SceneLightProbeGrid implements ViewHolder {
 			}
 			values[LIGHT_PROBE_VALUE_INTENSITY] = intensity;
 			values[LIGHT_PROBE_VALUE_ENVIRONMENT_WEIGHT] = environmentWeight;
+			values[LIGHT_PROBE_VALUE_LIVE_BOUNCE] = grid.texture.liveBounce ? 1 : 0;
+			values[LIGHT_PROBE_VALUE_SEES_SKY] = grid.texture.seesSky ? 1 : 0;
 		}
 		const status = this.core.glue.setLightProbeGrid(grid ? grid.texture.handle : 0);
 		this.core.check(status, CALL, 'a light probe grid', true);
@@ -418,12 +451,25 @@ export interface BakeProbesOptions {
 	spacing?: number | readonly [number, number, number];
 	/** The directions cast from each probe: 8 to 1024, the default 64. */
 	samples?: number;
+	/**
+	 * The layers whose objects the rays meet, as a 32-bit mask like `Object3D.setLayers` takes. The
+	 * default is layer 0. Put leaves, grass and what moves on other layers, so they shade no probe.
+	 */
+	layers?: number;
 	/** How far a ray reaches before it counts as the sky, in meters. The default is the box's diagonal. */
 	distance?: number;
 	/**
+	 * Bakes a bounce that follows the hour: the sun, the moon and the sky light it in each frame,
+	 * with no new bake. Turn it on for every outdoor scene with a sun. The bake then lights the
+	 * surroundings with a plain white sky and reads no `environment`. It casts more rays from each
+	 * surface that a ray hits, so the bake takes several times as long. The default is false, for a scene that
+	 * a fixed environment lights alone, such as a room.
+	 */
+	liveBounce?: boolean;
+	/**
 	 * The scene's environment: the light that a surface sends back when a ray hits it. Without
-	 * one, the bake counts no bounce light. The sky itself never bakes, because the shader reads
-	 * the environment's live light for it.
+	 * one, and without `liveBounce`, the bake counts no bounce light. The sky itself never bakes,
+	 * because the shader reads the environment's live light for it.
 	 */
 	environment?: Environment | null;
 	/**
@@ -434,11 +480,11 @@ export interface BakeProbesOptions {
 	/**
 	 * The color a ray takes when it hits a surface, for one colored bounce: the surface sends
 	 * back that share of the environment's light at its normal, as a matte surface does. The
-	 * bounce sees the whole sky, so the light of a hit has no occlusion of its own, and the bake
-	 * counts no lamps. A ray whose hit has no color gives no bounce light, so a scene without this
-	 * bakes the probes' sky visibility and validity alone. `normal` is reused from hit to hit, so
-	 * copy what you keep, and return the same array each time where you can: the bake calls this
-	 * for every hit.
+	 * bounce sees the whole sky, so the light of a hit has no occlusion of its own, unless
+	 * `liveBounce` is on. The bake counts no lamps. A ray whose hit has no color gives no bounce
+	 * light, so a scene without this bakes the probes' sky visibility and validity alone. `normal`
+	 * is reused from hit to hit, so copy what you keep, and return the same array each time where
+	 * you can: the bake calls this for every hit.
 	 */
 	albedo?: (
 		object: QueryTarget | null,
@@ -466,12 +512,28 @@ export class LightProbeGridData {
 		/**
 		 * One number per probe: 1 where the probe stands in open space and 0 where geometry
 		 * encloses it. A probe with 0 gives no light, which keeps it from leaking through the
-		 * wall around it.
+		 * wall around it. With `liveBounce` it gives the light of the open probes around it.
 		 */
 		readonly validity: Float32Array,
-		/** One number per probe: the share of the sky that its rays reached, 0 to 1. */
+		/**
+		 * One number per probe: the share of the sky that its rays reached, 0 to 1. With
+		 * `liveBounce`, four numbers per probe: that share, then how far the sky it sees leans
+		 * along y, z and x.
+		 */
 		readonly skyVisibility: Float32Array,
+		/**
+		 * True where the coefficients hold the bounce of a plain white sky, which the live sky and
+		 * the scene's directional lights color. The grid's texture carries it to the scene.
+		 */
+		readonly liveBounce = false,
 	) {}
+
+	/**
+	 * @internal True for a bake whose box holds probes in open space and none of them sees the sky.
+	 * The bake may put its last probes past the box, on the far side of a wall, and what those see
+	 * says nothing about the room.
+	 */
+	closed = false;
 
 	/** The `rgba16float` 3D texture that `scene.setLightProbeGrid` takes. */
 	toTexture(textures: Textures): Texture {
@@ -484,8 +546,9 @@ export class LightProbeGridData {
 			this.skyVisibility,
 			texels,
 			toHalfFloat,
+			this.liveBounce,
 		);
-		return textures.fromVolumeData(
+		const texture = textures.fromVolumeData(
 			width,
 			height,
 			depth,
@@ -493,6 +556,11 @@ export class LightProbeGridData {
 			texels,
 			'LightProbeGridData.toTexture',
 		);
+		texture.liveBounce = this.liveBounce;
+		const each = skyFloats(this.liveBounce);
+		texture.seesSky =
+			!this.closed && this.skyVisibility.some((value, at) => at % each === 0 && value > 0);
+		return texture;
 	}
 }
 
@@ -543,6 +611,11 @@ function inverseRotation(rotation: readonly [number, number, number], out: Float
 	]);
 }
 
+/** The rays toward the sky from each surface that a ray of a live bounce's bake hits. */
+const SKY_RAYS = 8;
+/** How far those rays start above the surface, in meters, so they do not meet it again. */
+const SKY_RAY_LIFT = 0.01;
+
 /**
  * A progressive bake of a light probe grid: `step` bakes the next probes and `finish` gives the
  * grid. Bake a few probes a frame from `onUpdate`, so a loading screen can show progress, or call
@@ -571,15 +644,26 @@ export class ProbeBake {
 	private readonly intensity: number;
 	/** The rows that turn a world direction into the environment map's. */
 	private readonly turn = new Float32Array(9);
-	private readonly rayOptions: { maxDistance: number };
+	private readonly rayOptions: { maxDistance: number; layers?: number };
 	/** The hit normal that the albedo callback reads, reused from hit to hit. */
 	private readonly hitNormal = new Float32Array(3);
 	/** The neighbours of the probe that the fill reads, reused from probe to probe. */
 	private readonly near = new Uint32Array(6);
 	/** The neighbours that the fill's queue reads, kept apart from the list that a visit writes. */
 	private readonly around = new Uint32Array(6);
+	/** The rays from the hits of a live bounce toward the sky, and what they met. */
+	private readonly skyRays: Float32Array | undefined;
+	private readonly skyHits: RaycastBatchHits | undefined;
+	private readonly skyFaces: Uint8Array | undefined;
+	/** The probes along each axis that stand inside the box. */
+	private readonly inside: [number, number, number] = [0, 0, 0];
+	/** Whether a probe inside the box stands in open space, and whether one there sees the sky. */
+	private insideOpen = false;
+	private insideSky = false;
 	private next = 0;
 	private filled = false;
+	/** True once a ray met a surface. A bake whose rays all miss is empty, which is a mistake. */
+	private met = false;
 
 	/** @internal */
 	constructor(
@@ -597,6 +681,8 @@ export class ProbeBake {
 			const span = Math.max((max[k] as number) - (min[k] as number), 0.01);
 			spacing[k] = Math.max(per[k] as number, 0.01);
 			counts[k] = Math.max(FEWEST_PROBES, Math.round(span / (spacing[k] as number)) + 1);
+			// The margin keeps a probe on the box's own side inside it, whatever the division rounds to.
+			this.inside[k] = Math.floor(span / (spacing[k] as number) + 1e-3) + 1;
 			diagonal += span * span;
 		}
 		const shown = counts as ProbeCounts;
@@ -610,8 +696,15 @@ export class ProbeBake {
 			shown,
 			new Float32Array(this.total * PROBE_FLOATS),
 			new Float32Array(this.total).fill(1),
-			new Float32Array(this.total),
+			new Float32Array(this.total * skyFloats(options.liveBounce === true)),
+			options.liveBounce === true,
 		);
+		if (options.liveBounce && options.albedo) {
+			const count = this.samples * SKY_RAYS;
+			this.skyRays = new Float32Array(count * 6);
+			this.skyHits = { distances: new Float32Array(count) };
+			this.skyFaces = new Uint8Array(count);
+		}
 		this.directions = new Float32Array(this.samples * 3);
 		fibonacciDirections(this.samples, this.directions);
 		this.rays = new Float32Array(this.samples * 6);
@@ -631,7 +724,7 @@ export class ProbeBake {
 		this.sky = options.environment ? options.environment.sh : null;
 		this.intensity = options.environmentOptions?.intensity ?? 1;
 		inverseRotation(options.environmentOptions?.rotation ?? [0, 0, 0], this.turn);
-		this.rayOptions = { maxDistance: this.distance };
+		this.rayOptions = { maxDistance: this.distance, layers: options.layers };
 	}
 
 	/** How many probes are baked. */
@@ -645,6 +738,12 @@ export class ProbeBake {
 		if (this.next < this.total) return false;
 		if (!this.filled) {
 			this.filled = true;
+			if (DEV && !this.met)
+				raiseWarning(
+					'W1450',
+					'bakeProbes() met no surface with any ray, so the grid is empty. Create the objects before the bake, and check its box, distance and layers.',
+				);
+			this.grid.closed = this.insideOpen && !this.insideSky;
 			this.fill();
 		}
 		return true;
@@ -664,9 +763,12 @@ export class ProbeBake {
 		const { origin, spacing, counts, coefficients, validity, skyVisibility } = this.grid;
 		const columns = counts[0];
 		const rows = counts[1];
-		const x = (origin[0] as number) + (index % columns) * (spacing[0] as number);
-		const y = (origin[1] as number) + (Math.floor(index / columns) % rows) * (spacing[1] as number);
-		const z = (origin[2] as number) + Math.floor(index / (columns * rows)) * (spacing[2] as number);
+		const column = index % columns;
+		const row = Math.floor(index / columns) % rows;
+		const layer = Math.floor(index / (columns * rows));
+		const x = (origin[0] as number) + column * (spacing[0] as number);
+		const y = (origin[1] as number) + row * (spacing[1] as number);
+		const z = (origin[2] as number) + layer * (spacing[2] as number);
 		const { rays, directions, backFacing } = this;
 		for (let s = 0; s < this.samples; s++) {
 			rays[s * 6] = x;
@@ -682,14 +784,22 @@ export class ProbeBake {
 		// Monte Carlo projection over the whole sphere: each direction stands for 4 pi / samples.
 		const scale = (4 * Math.PI) / this.samples;
 		const { normals, hitNormal } = this;
+		const live = this.grid.liveBounce;
+		if (this.skyRays) this.castSkyRays(index, this.skyRays);
+		let front = 0;
 		let sky = 0;
+		let [skyX, skyY, skyZ] = [0, 0, 0];
 		let enclosed = 0;
 		for (let s = 0; s < this.samples; s++) {
 			const dx = directions[s * 3] as number;
 			const dy = directions[s * 3 + 1] as number;
 			const dz = directions[s * 3 + 2] as number;
-			if ((this.distances[s] as number) < 0) {
+			if ((this.distances[s] as number) >= 0) this.met = true;
+			else {
 				sky++;
+				skyX += dx;
+				skyY += dy;
+				skyZ += dz;
 				continue;
 			}
 			// A ray that met the back of a surface came from inside geometry, and the light it
@@ -699,6 +809,7 @@ export class ProbeBake {
 				continue;
 			}
 			if (!this.options.albedo) continue;
+			const place = front++;
 			hitNormal[0] = normals[s * 3] as number;
 			hitNormal[1] = normals[s * 3 + 1] as number;
 			hitNormal[2] = normals[s * 3 + 2] as number;
@@ -709,11 +820,13 @@ export class ProbeBake {
 			);
 			if (!albedo) continue;
 			// A matte surface sends back albedo times its irradiance over pi.
-			const light = this.environmentIrradiance(
-				hitNormal[0] as number,
-				hitNormal[1] as number,
-				hitNormal[2] as number,
-			);
+			const light = live
+				? this.whiteIrradiance(place)
+				: this.environmentIrradiance(
+						hitNormal[0] as number,
+						hitNormal[1] as number,
+						hitNormal[2] as number,
+					);
 			const red = ((albedo[0] as number) * (light[0] as number)) / Math.PI;
 			const green = ((albedo[1] as number) * (light[1] as number)) / Math.PI;
 			const blue = ((albedo[2] as number) * (light[2] as number)) / Math.PI;
@@ -734,10 +847,77 @@ export class ProbeBake {
 			coefficients[at + 10] = (coefficients[at + 10] as number) + green * x1;
 			coefficients[at + 11] = (coefficients[at + 11] as number) + blue * x1;
 		}
-		skyVisibility[index] = sky / this.samples;
+		const held = index * skyFloats(live);
+		skyVisibility[held] = sky / this.samples;
+		if (live) {
+			// The share of an open sky that a surface sees is linear in its normal, to the first order.
+			skyVisibility[held + 1] = (2 * skyY) / this.samples;
+			skyVisibility[held + 2] = (2 * skyZ) / this.samples;
+			skyVisibility[held + 3] = (2 * skyX) / this.samples;
+		}
 		// A probe that most rays enter from behind stands inside geometry. Its light is the solid's,
 		// so it takes none, and the fill below hands it the light of the probes around it.
-		validity[index] = enclosed * 2 > this.samples ? 0 : 1;
+		const open = enclosed * 2 <= this.samples;
+		validity[index] = open ? 1 : 0;
+		const [across, up, deep] = this.inside;
+		if (open && column < across && row < up && layer < deep) {
+			this.insideOpen = true;
+			this.insideSky ||= sky > 0;
+		}
+	}
+
+	/**
+	 * Casts the rays that find how much of a white sky the surfaces around probe `index`
+	 * see, from each point where its rays hit a surface's front, in the order of the rays. Their
+	 * directions follow the cosine about the surface's normal, so the share that gets away is the share of the
+	 * light. A sequence that spreads evenly gives each hit its own directions, so the many hits of a
+	 * probe smooth out the few rays of each. The sequence runs on from probe to probe, since rays
+	 * that every probe shares would leave the whole grid one false tint.
+	 */
+	private castSkyRays(index: number, rays: Float32Array): void {
+		const { distances, points, normals, backFacing } = this;
+		let count = 0;
+		for (let s = 0; s < this.samples; s++) {
+			if ((distances[s] as number) < 0 || backFacing[s] !== 0) continue;
+			const nx = normals[s * 3] as number;
+			const ny = normals[s * 3 + 1] as number;
+			const nz = normals[s * 3 + 2] as number;
+			// Two axes across the normal, with no branch where the normal is nearly along an axis.
+			const side = nz >= 0 ? 1 : -1;
+			const a = -1 / (side + nz);
+			const b = nx * ny * a;
+			for (let r = 0; r < SKY_RAYS; r++) {
+				const at = count++ * 6;
+				const order = (index * this.samples + s) * SKY_RAYS + r + 1;
+				const out = (order * 0.7548776662466927) % 1;
+				const turn = 2 * Math.PI * ((order * 0.5698402909980532) % 1);
+				const across = Math.sqrt(out);
+				const u = across * Math.cos(turn);
+				const v = across * Math.sin(turn);
+				const w = Math.sqrt(1 - out);
+				rays[at] = (points[s * 3] as number) + nx * SKY_RAY_LIFT;
+				rays[at + 1] = (points[s * 3 + 1] as number) + ny * SKY_RAY_LIFT;
+				rays[at + 2] = (points[s * 3 + 2] as number) + nz * SKY_RAY_LIFT;
+				rays[at + 3] = u * (1 + side * nx * nx * a) + v * b + w * nx;
+				rays[at + 4] = u * side * b + v * (side + ny * ny * a) + w * ny;
+				rays[at + 5] = -u * side * nx - v * ny + w * nz;
+			}
+		}
+		if (count === 0) return;
+		this.scene.raycastBatchFaces(
+			rays.subarray(0, count * 6),
+			this.rayOptions,
+			this.skyHits as RaycastBatchHits,
+			this.skyFaces as Uint8Array,
+		);
+	}
+
+	/** The irradiance of a white sky of radiance 1 at the surface of a probe's hit `place`. */
+	private whiteIrradiance(place: number): Float32Array {
+		const distances = (this.skyHits as RaycastBatchHits).distances;
+		let free = 0;
+		for (let r = 0; r < SKY_RAYS; r++) if ((distances[place * SKY_RAYS + r] as number) < 0) free++;
+		return SKY.fill((Math.PI * free) / SKY_RAYS);
 	}
 
 	/**
@@ -761,27 +941,30 @@ export class ProbeBake {
 				state[p] = 1;
 				queue[tail++] = p;
 			}
+		const average = (
+			values: Float32Array,
+			size: number,
+			p: number,
+			count: number,
+			resolved: number,
+		) => {
+			for (let c = 0; c < size; c++) {
+				let sum = 0;
+				for (let q = 0; q < count; q++) {
+					const other = near[q] as number;
+					if ((state[other] as number) !== 0) sum += values[other * size + c] as number;
+				}
+				values[p * size + c] = sum / resolved;
+			}
+		};
 		const visit = (p: number) => {
 			if (state[p] !== 0) return;
 			const count = neighbours(p, nx, ny, nz, near);
 			let resolved = 0;
 			for (let q = 0; q < count; q++) if ((state[near[q] as number] as number) !== 0) resolved++;
 			if (resolved === 0) return;
-			for (let c = 0; c < PROBE_FLOATS; c++) {
-				let sum = 0;
-				for (let q = 0; q < count; q++) {
-					const other = near[q] as number;
-					if ((state[other] as number) !== 0)
-						sum += coefficients[other * PROBE_FLOATS + c] as number;
-				}
-				coefficients[p * PROBE_FLOATS + c] = sum / resolved;
-			}
-			let sky = 0;
-			for (let q = 0; q < count; q++) {
-				const other = near[q] as number;
-				if ((state[other] as number) !== 0) sky += skyVisibility[other] as number;
-			}
-			skyVisibility[p] = sky / resolved;
+			average(coefficients, PROBE_FLOATS, p, count, resolved);
+			average(skyVisibility, skyFloats(this.grid.liveBounce), p, count, resolved);
 			state[p] = 2;
 			queue[tail++] = p;
 		};

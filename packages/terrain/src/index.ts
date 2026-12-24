@@ -7,9 +7,24 @@ import { VERSION } from './version';
 
 checkAddonVersion('@null3d/terrain', VERSION);
 
+export type { TerrainGround } from './ground-source';
 export type { HeightfieldOptions } from './heightfield';
 export { createHeightfield, Heightfield } from './heightfield';
-export type { SplatFunction, TerrainLayer, TerrainOptions } from './terrain';
+export type {
+	TerrainLayerMaps,
+	TerrainMapSource,
+	TerrainMaps,
+	TerrainMapsOptions,
+} from './layer-maps';
+export { terrainMaps } from './layer-maps';
+export type { TerrainLayerName } from './layer-samples';
+export type {
+	SplatFunction,
+	TerrainLayer,
+	TerrainOptions,
+	TerrainVariation,
+	TerrainWetness,
+} from './terrain';
 export { createTerrain, Terrain } from './terrain';
 export type { TerrainTextureOptions, TerrainTextures } from './textures';
 export { terrainTextures } from './textures';

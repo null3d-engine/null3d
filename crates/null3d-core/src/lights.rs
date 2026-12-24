@@ -148,8 +148,12 @@ pub mod value {
     /// How much of a light's shadow it draws, from 0 for none to 1, the default, for all of it.
     /// The shader mixes each lookup's shadow toward full light by the rest.
     pub const SHADOW_INTENSITY: u32 = 16;
+    /// The angular size in radians of a directional light, as a viewer on the ground sees its disc
+    /// across. Its shadows' edges soften with the gap between the caster and the receiver. The
+    /// default is 0, which keeps every edge at the filter's own width.
+    pub const SHADOW_ANGULAR_SIZE: u32 = 17;
     /// The last number.
-    pub const LAST: u32 = SHADOW_INTENSITY;
+    pub const LAST: u32 = SHADOW_ANGULAR_SIZE;
 }
 
 /// The shadow distance that follows the farthest visible receiver: the render worker finds the
@@ -186,6 +190,7 @@ const DEFAULT_VALUES: [f32; value::LAST as usize + 1] = [
     0.0,
     1024.0,
     1.0,
+    0.0,
 ];
 
 /// The cone cosines of a point light's [`VisibleLight`] record. Every direction's cosine is above
@@ -411,6 +416,8 @@ pub struct SunShadow {
     pub hero: Option<u32>,
     /// Texels on each side of the hero's tile.
     pub hero_size: u32,
+    /// The light's angular size in radians, or 0 for edges of the filter's own width.
+    pub angular_size: f32,
 }
 
 impl SunShadow {
@@ -431,6 +438,7 @@ impl SunShadow {
             layers,
             hero,
             hero_size: whole(value::HERO_SIZE, 256.0, 16_384.0),
+            angular_size: values[value::SHADOW_ANGULAR_SIZE as usize].max(0.0),
         }
     }
 }

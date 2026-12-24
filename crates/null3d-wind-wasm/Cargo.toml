@@ -10,5 +10,8 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[dependencies]
+null3d-wind = { path = "../null3d-wind" }
+
 [lints]
 workspace = true

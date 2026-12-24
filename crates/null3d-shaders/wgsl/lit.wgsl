@@ -149,7 +149,7 @@ enable draw_index;
 #import null3d::gtao::{screen_occlusion, screen_read}
 #import null3d::ibl::{environment_irradiance, environment_radiance, has_environment}
 #ifdef PROBE_GRID
-#import null3d::probe_grid::{has_probe_grid, probe_grid_irradiance}
+#import null3d::probe_grid::{has_probe_grid, probe_grid_light}
 #endif
 #import null3d::ibl::{reflected_direction}
 #import null3d::lighting::{horizon_occlusion, indirect_specular, specular_occlusion}
@@ -215,7 +215,7 @@ fn pick_color(key: u32) -> vec4f {
 #import null3d::mesh::{caster_clip}
 #endif
 #ifdef MOTION
-#import null3d::motion::{last_transform, motion_block}
+#import null3d::motion::{last_places, last_transform, motion_block}
 #import null3d::motion_math::surface_motion
 #import null3d::vertex::{transform_point}
 #ifndef WEBGL2
@@ -274,6 +274,10 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef RECEIVE_SHADOWS
 #import null3d::shadows::{sun_shadow}
+#ifdef CUSTOM_FACE_SHADE
+#import null3d::lights::{face_light, face_shade}
+#import null3d::shadows::{shadows}
+#endif
 #endif
 #ifdef COAT_SHEEN
 #import null3d::globals::{MaterialCoatSheen}
@@ -1133,6 +1137,20 @@ struct Surface {
     /// stored depth sets it to that depth along the view, so the card takes the shadow that falls
     /// on the surface it shows rather than on its own plane.
     shadowOffset: vec3f,
+#ifdef CUSTOM_LAMP_OFFSET
+    /// Where the point, spot and area lights light the surface, relative to it and in world space:
+    /// their distance, their cone and their shadow all count from there. It is zero unless the
+    /// function sets it. A surface that shows something beside it, such as grass on the foot of a
+    /// stone, then takes the light and the shade of that place.
+    lampOffset: vec3f,
+#endif
+#ifdef CUSTOM_FACE_SHADE
+    /// How far each light that casts shadows fades, from 0 to 1, where the mesh's own normal turns
+    /// away from it. A normal map can light a triangle that faces away from the light, and a material
+    /// that casts both faces then shows the triangle's dark shape. The fade reaches zero before the
+    /// first such triangle. It is zero unless the function sets it.
+    faceShade: f32,
+#endif
     /// The unit normal that lights the surface's diffuse and ambient light, in world space, where a
     /// surface function names one of its own. It is the mesh's normal unless the function sets it,
     /// so a crown of leaves can light as the volume it stands for and keep each leaf's own normal
@@ -1593,6 +1611,12 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     s.reflection = vec4f(0.0);
     s.lobe = vec4f(0.0);
     s.shadowOffset = vec3f(0.0);
+#ifdef CUSTOM_LAMP_OFFSET
+    s.lampOffset = vec3f(0.0);
+#endif
+#ifdef CUSTOM_FACE_SHADE
+    s.faceShade = 0.0;
+#endif
     // The diffuse light takes the surface's own normal unless the function names another.
     s.diffuseNormal = input.normal;
 #ifdef CUSTOM_AMBIENT_NORMAL
@@ -1800,11 +1824,11 @@ fn vs(v: VertexIn, i: InstanceIn, l: LastIn) -> MotionOut {
 #else
     let last = last_transform(found, l);
 #endif
-    let then = transform_point(last, position + vertexOffset(input));
+    let places = last_places(found, last, now, position + vertexOffset(input));
     var out: MotionOut;
     out.clip = clip_of(found, now);
-    out.still = motion_block.last_view_proj * vec4f(now, 1.0);
-    out.last = motion_block.last_view_proj * vec4f(then, 1.0);
+    out.still = places.still;
+    out.last = places.last;
 #ifdef ALPHA_MASK
     out.material = found.material;
     out.relative = now;
@@ -2065,6 +2089,9 @@ fn vs(v: VertexIn, i: InstanceIn) -> VertexOut {
 struct Surrounding {
     radiance: vec3f,
     irradiance: vec3f,
+    // The environment's part of the radiance, and the share of the reflection that it answers for.
+    sky: vec3f,
+    sky_share: f32,
 }
 
 /// The normal along which the surface reflects the light around it. An anisotropic lobe reflects
@@ -2096,6 +2123,8 @@ fn probe_surrounding(
         radiance = environment_radiance(env, to_view, radiance_normal, roughness);
         irradiance = environment_irradiance(env, normal);
     }
+    var sky = radiance;
+    var sky_share = 1.0;
     // A decal modulates the surface under it, which reflects the probes already, so the decal
     // build reads none: that keeps its fragment stage within WebGL2's texture units.
 #ifndef DECAL
@@ -2108,12 +2137,14 @@ fn probe_surrounding(
 #else
         let local = probe_light(relative, reflected, radiance_normal, roughness);
 #endif
-        radiance = local.radiance + radiance * (1.0 - local.weight);
+        sky_share = 1.0 - local.weight;
+        sky = radiance * sky_share;
+        radiance = local.radiance + sky;
         irradiance = local.irradiance + irradiance * (1.0 - local.weight);
     }
 #endif
     let strength = material_row.uv_u.w;
-    return Surrounding(radiance * strength, irradiance * strength);
+    return Surrounding(radiance * strength, irradiance * strength, sky * strength, sky_share * strength);
 }
 
 /// True when a surface has light around it to read: the environment's, the probes', or both. A
@@ -2209,7 +2240,8 @@ fn clustered_lobed_light(
 /// off the triangle's own stored face.
 /// `contact` is the share of the sun's light that the sun's contact shadows let through. `relative`
 /// is the surface's position relative to the camera, and `shadow_offset` a distance from it that
-/// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `to_view`
+/// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `lamp_offset`,
+/// from `Surface.lampOffset`, moves the point that the clustered lights light. `to_view`
 /// points from the surface toward the camera, and `dfg` holds the split-sum terms at the surface's
 /// roughness and view angle.
 /// `reflection` holds light from the mirror direction and its share, from screen-space
@@ -2227,6 +2259,9 @@ fn light_surface(
     m: PbrMaterial,
     relative: vec3f,
     shadow_offset: vec3f,
+#ifdef CUSTOM_LAMP_OFFSET
+    lamp_offset: vec3f,
+#endif
     normal: vec3f,
     diffuse_normal: vec3f,
 #ifdef CUSTOM_AMBIENT_NORMAL
@@ -2255,7 +2290,8 @@ fn light_surface(
     let sun_face = select(face_normal, sun_side, both_faces);
     let own_face = select(face_normal, vec3f(0.0), both_faces);
     // The sun's shadow reads the point that the surface names, which a card moves to the surface
-    // that it shows. Every other light and probe reads the point itself.
+    // that it shows. The clustered lights read a point of their own where the surface names one, and
+    // the other lights and the probes read the surface itself.
     let shadow_point = relative + shadow_offset;
     var sun_color = engine_frame.sun_color.rgb;
 #ifdef RECEIVE_SHADOWS
@@ -2279,6 +2315,12 @@ fn light_surface(
 #endif
     if facing > 0.0 {
         sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
+#ifdef CUSTOM_FACE_SHADE
+        // The fade follows the strength of the sun's shadow, and a sun without shadows has none.
+        if shadows.cascades.forward.w > 0.0 {
+            sun_color *= mix(1.0, face_light(to_sun), shadows.cascades.biases.w);
+        }
+#endif
     }
 #endif
 #endif
@@ -2334,12 +2376,50 @@ fn light_surface(
     gather_back_light(normal, to_sun, sun_color);
     back_indirect = ambient_light(-normal) * occlusion;
 #endif
+#ifdef CUSTOM_LAMP_OFFSET
+    // The mesh's triangle does not lie at a moved point, so the shadow lookup there takes the
+    // shading normal, which the surface function gives for that place.
+    let lamp_moved = any(lamp_offset != vec3f(0.0));
+    let lamp_vertex_normal = select(vertex_normal, normal, lamp_moved);
+    let lamp_face = select(own_face, normal, lamp_moved);
+#endif
 #ifdef CUSTOM_LOBE
     // The material's own lobe answers each light, so the cluster's point and spot lights run
     // through the loop of this file.
-    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, own_face, to_view, compensation, lobe_values);
+    let clustered = clustered_lobed_light(
+        m,
+#ifdef CUSTOM_LAMP_OFFSET
+        relative + lamp_offset,
+        normal,
+        lamp_vertex_normal,
+        lamp_face,
 #else
-    let clustered = clustered_light(m, relative, normal, vertex_normal, own_face, to_view, compensation);
+        relative,
+        normal,
+        vertex_normal,
+        own_face,
+#endif
+        to_view,
+        compensation,
+        lobe_values,
+    );
+#else
+    let clustered = clustered_light(
+        m,
+#ifdef CUSTOM_LAMP_OFFSET
+        relative + lamp_offset,
+        normal,
+        lamp_vertex_normal,
+        lamp_face,
+#else
+        relative,
+        normal,
+        vertex_normal,
+        own_face,
+#endif
+        to_view,
+        compensation,
+    );
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
     // Screen-space bounce light adds to the ambient and hemisphere lights. It takes the place of
@@ -2384,19 +2464,30 @@ fn light_surface(
         // The bounce light's share takes the environment's diffuse light with it, so the two do not
         // count the same light twice.
         var irradiance = around.irradiance * (1.0 - bounce_share);
-        let radiance = mix(around.radiance, reflection.rgb, mirrored);
-        // The probe grid takes the environment's diffuse light over where the sketch sets one.
+        var surrounding_radiance = around.radiance;
+        // The probe grid takes the environment's diffuse light over where the sketch sets one. It
+        // knows how much sky the surface sees, so the bounce light's share takes the place of the
+        // grid's own bounce first.
 #ifdef PROBE_GRID
         if has_probe_grid(engine_frame.probe_grid) {
             // `relative` is from this view's own camera, so a reflection's view reads its own place.
             let world = engine_frame.camera_world.xyz + relative;
+            let reflected = reflected_direction(to_view, reflection_normal(m, normal, to_view), m.roughness);
 #ifdef CUSTOM_AMBIENT_NORMAL
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, ambient_normal, environment_irradiance(env, ambient_normal)), engine_frame.probe_grid.params.y);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, ambient_normal, reflected, vertex_normal.y, environment_irradiance(env, ambient_normal), bounce_share);
 #else
-            irradiance = mix(irradiance, probe_grid_irradiance(engine_frame.probe_grid, world, normal, environment_irradiance(env, normal)), engine_frame.probe_grid.params.y);
+            let grid_light = probe_grid_light(engine_frame.probe_grid, world, normal, reflected, vertex_normal.y, environment_irradiance(env, normal), bounce_share);
 #endif
+            irradiance = mix(irradiance, grid_light.irradiance, grid_light.weight);
+            // Where the sky is closed off, the light of the surroundings takes the place of its
+            // reflection. The reflection probes keep their share.
+            if grid_light.open < 1.0 {
+                let closed = (1.0 - grid_light.open) * grid_light.weight;
+                surrounding_radiance += closed * (grid_light.around * around.sky_share - around.sky);
+            }
         }
 #endif
+        let radiance = mix(surrounding_radiance, reflection.rgb, mirrored);
         var image = indirect_specular(m, radiance, irradiance, dfg);
         // A surface whose light map holds the light around it takes only the reflection, and the
         // reflection's multiple scattering, which reads the irradiance, stays whole: the diffuse
@@ -2405,8 +2496,9 @@ fn light_surface(
         image.diffuse *= surrounding_diffuse;
 #ifdef DEBUG_CHANNEL
         // The environment's and the probes' light alone: their irradiance and their reflection,
-        // without the bounce light's share, the grid's irradiance, or a screen-space or planar
-        // reflection that takes the reflection's place in the frame.
+        // without the bounce light's share, the grid's irradiance, the grid's dimming of the
+        // reflection, or a screen-space or planar reflection that takes the reflection's place in
+        // the frame.
         var environment_image = indirect_specular(
             m,
             around.radiance,
@@ -2661,10 +2753,18 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         s.occlusionByMinimum,
     );
 #endif
+#ifdef CUSTOM_FACE_SHADE
+#ifdef RECEIVE_SHADOWS
+    face_shade = vec4f(input.normal, saturate(s.faceShade));
+#endif
+#endif
     let reflected = light_surface(
         pbr,
         input.relativePosition,
         shadow_offset,
+#ifdef CUSTOM_LAMP_OFFSET
+        s.lampOffset,
+#endif
         normal,
         diffuse_normal,
 #ifdef CUSTOM_AMBIENT_NORMAL

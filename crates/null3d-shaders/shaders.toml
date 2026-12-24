@@ -665,6 +665,33 @@ variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
 [first_use.dof]
 shaders = ["dof", "dof_ms"]
 
+# Motion blur's steps (see motion_blur.wgsl): `setup` writes each pixel's streak at the render size
+# from the motion target and the depth, `longest` keeps two streaks of each block of texels,
+# `spread` two of each tile and its neighbors, and `gather` blurs the scene's color along the
+# streaks. The WebGL2 variant reads a copy of one depth sample that its backend keeps.
+[shaders.motion_blur]
+file = "motion_blur.wgsl"
+by_device = true
+pipelines.setup = { vertex = "vs", fragment = "setup" }
+pipelines.longest = { vertex = "vs", fragment = "longest" }
+pipelines.spread = { vertex = "vs", fragment = "spread" }
+pipelines.gather = { vertex = "vs", fragment = "gather" }
+variants.webgpu = { targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2"], targets = ["glsl"] }
+
+# The setup from a multisampled depth target, of which it takes the nearest sample. Only WebGPU reads
+# multisampled textures.
+[shaders.motion_blur_ms]
+file = "motion_blur.wgsl"
+by_device = true
+pipelines.setup = { vertex = "vs", fragment = "setup" }
+variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
+
+# A page downloads motion blur's steps when the sketch first turns it on. The frames draw without it
+# until the steps' pipelines are built.
+[first_use.motion_blur]
+shaders = ["motion_blur", "motion_blur_ms"]
+
 # The subsurface blur's steps (see subsurface.wgsl): `across` blurs the skin pass's light along the
 # rows, and `down` blurs that along the columns and adds the change to a copy of the scene color,
 # where the skin is the surface in front. The WebGL2 variant reads a copy of one depth sample that
@@ -1257,6 +1284,15 @@ pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# The soft edges of the sun's shadow, which the engine joins as text into the shaders of the scene's
+# materials when a light first asks for them. No pipeline draws with these builds.
+[shaders.sun_join]
+file = "sun_join.wgsl"
+first_use = true
+pipelines.main = { vertex = "vs", fragment = "fs" }
+variants.webgpu = { defs = ["SUN_JOIN"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["SUN_JOIN", "WEBGL2"], targets = ["glsl"] }
+
 # The analytic sky map's cloud tier: the environment generator's sky step, which draws the clear sky
 # and the volumetric clouds over it, packed as the other steps pack their texels.
 [shaders.sky_volume_env]
@@ -1341,6 +1377,7 @@ variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl", "glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl", "glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl", "glsl"] }
 variants.fog = { defs = ["FOG"], targets = ["wgsl", "glsl"] }
+variants.ground = { defs = ["GROUND"], targets = ["wgsl", "glsl"] }
 # The lighting's split-sum table sits in the material table on WebGL2 and in the texture of a
 # material's custom values on WebGPU, so its GLSL build has the def of the engine's WebGL2 builds.
 variants.lighting = { defs = ["LIGHTING"], targets = ["wgsl"] }

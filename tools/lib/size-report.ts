@@ -216,8 +216,14 @@ export function mergeSizeParts(parts: readonly SizePart[]): Map<string, SizeEntr
 /** The core's two builds: with threads and shared memory, and without. */
 export const CORE_BUILDS = ['threaded', 'single'] as const;
 
-/** The files of each core build that a page downloads: the module and its generated glue. */
-export const CORE_FILES = ['null3d_bg.wasm', 'null3d.js'] as const;
+/** The GPU paths that each core build has a WebAssembly file for. */
+export const CORE_PATHS = ['webgpu', 'webgl2'] as const;
+
+/** The name of a GPU path's WebAssembly file in a core build's folder. */
+export const coreFile = (path: (typeof CORE_PATHS)[number]) => `null3d_bg-${path}.wasm` as const;
+
+/** The files of each core build: a module for each GPU path, and the generated glue they share. */
+export const CORE_FILES = [...CORE_PATHS.map(coreFile), 'null3d.js'] as const;
 
 /** A built JavaScript file: its name, its text and the source files that its source map lists. */
 export interface BuiltFile {
@@ -269,7 +275,7 @@ export interface EnginePart {
  * `drawing` names the part that holds the thread's frame loops. Each GPU path's renderers load once
  * the thread knows its path, with the code that both paths share beside them. The thread loads the
  * WebGL call timing, the texture generators of both paths, the reader of the GPU-culled draws'
- * counts and the joiner of custom effects on first use.
+ * counts and the joiners of custom effects and of soft sun shadows on first use.
  */
 function drawingParts(prefix: string, drawing: string): EnginePart[] {
 	const webgpu = `${prefix}-webgpu.js`;
@@ -298,6 +304,9 @@ function drawingParts(prefix: string, drawing: string): EnginePart[] {
 			loadedBy: drawing,
 		},
 		{ name: `${prefix}-effect-joiner.js`, module: 'gpu/effect-joiner.ts', loadedBy: shared },
+		// The code that puts the soft edges of the sun's shadow into the shaders, for either path. It
+		// loads with the first light that casts shadows and has an angular size.
+		{ name: `${prefix}-sun-joiner.js`, module: 'gpu/sun-joiner.ts', loadedBy: webgpu },
 	];
 }
 

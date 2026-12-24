@@ -192,6 +192,7 @@ use crate::materials::{MATERIAL_FLOATS, MATERIAL_TEXELS};
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Packing};
 use crate::moment::MomentIds;
 use crate::motion::MotionIds;
+use crate::motion_blur::MotionBlurIds;
 use crate::output::{Antialias, SceneColor};
 use crate::particles::{ParticleIds, ParticlePass};
 use crate::physical_sky::{self, PhysicalSkyIds, PhysicalSkyPass};
@@ -283,6 +284,7 @@ mod ids {
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
     use crate::moment::MomentIds;
+    use crate::motion_blur::STEPS as MOTION_BLUR_STEPS;
     use crate::particles::ParticleIds;
     use crate::single_layer::SingleIds;
     use crate::subsurface::STEPS as SUBSURFACE_STEPS;
@@ -423,8 +425,10 @@ mod ids {
     pub const MOTION_BLOCK: u32 = DOF + 1;
     /// The uniform buffer of the motion debug view's step.
     pub const MOTION_VIEW: u32 = MOTION_BLOCK + 1;
+    /// The uniform buffer of motion blur's steps.
+    pub const MOTION_BLUR: u32 = MOTION_VIEW + 1;
     /// The two copies of the last frame's world matrices, one for each frame parity.
-    const LAST_MATRICES: u32 = MOTION_VIEW + 1;
+    const LAST_MATRICES: u32 = MOTION_BLUR + 1;
 
     pub const fn last_matrices(copy: usize) -> u32 {
         LAST_MATRICES + copy as u32
@@ -667,8 +671,10 @@ mod ids {
     pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
     /// The sampler of the texel that particle systems without a wind field bind.
     pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
+    /// The linear sampler of motion blur's steps.
+    pub const MOTION_BLUR_SAMPLER: u32 = PARTICLE_WIND_SAMPLER + 1;
     /// The samplers of materials' maps.
-    pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
+    pub const SAMPLERS: u32 = MOTION_BLUR_SAMPLER + 1;
 
     pub const CULL: u32 = 1;
     /// The light clustering pass's pipelines, in the order it dispatches them.
@@ -862,8 +868,10 @@ mod ids {
     /// The bind group of GPU picking's resolve pass, after the light clustering groups. It numbers
     /// with the other groups, not with the buffers, so that a view's cull group cannot take its id.
     pub const PICK_GROUP: u32 = CLUSTER_GROUPS + MAX_VIEW_IDS as u32;
-    /// The bind groups of materials' maps, after the pick's.
-    pub const TEXTURE_GROUPS: u32 = PICK_GROUP + 1;
+    /// The bind group of each step of motion blur, after the pick's.
+    pub const MOTION_BLUR_GROUPS: u32 = PICK_GROUP + 1;
+    /// The bind groups of materials' maps, after motion blur's.
+    pub const TEXTURE_GROUPS: u32 = MOTION_BLUR_GROUPS + MOTION_BLUR_STEPS as u32;
 
     pub const fn bundle(view: ViewId) -> u32 {
         1 + view.index() as u32
@@ -1293,6 +1301,11 @@ impl GpuDrivenRenderer {
                             buffer: ids::DOF,
                             sampler: ids::DOF_SAMPLER,
                             first_group: ids::DOF_GROUPS,
+                        },
+                        motion_blur: MotionBlurIds {
+                            buffer: ids::MOTION_BLUR,
+                            sampler: ids::MOTION_BLUR_SAMPLER,
+                            first_group: ids::MOTION_BLUR_GROUPS,
                         },
                         fog: FogVolumeIds {
                             buffer: ids::FOG_VOLUME,
@@ -2223,6 +2236,11 @@ impl GpuDrivenRenderer {
         );
         self.graph
             .set_dof(self.settings.dof_frame(input.scene, parity, input.canvas));
+        self.graph.set_motion_blur(self.settings.motion_blur_frame(
+            input.scene,
+            parity,
+            input.canvas,
+        ));
         self.graph.set_exposure(self.settings.exposure_frame());
         created_pipelines |= self.graph.create_exposure_pipelines(list, input.frame)?;
         self.graph.set_fog_volume(self.settings.fog_volume_frame(
@@ -2261,7 +2279,7 @@ impl GpuDrivenRenderer {
         );
         self.graph.set_transmission(self.sorted.transmits());
         let motion_frame = match (motion, camera.as_ref()) {
-            (true, Some(frame)) => Some(self.motion.advance(frame)),
+            (true, Some(frame)) => Some(self.motion.advance(frame, self.graph.jump_test())),
             _ => {
                 if !motion {
                     self.motion.stop();
@@ -2269,7 +2287,8 @@ impl GpuDrivenRenderer {
                 None
             }
         };
-        self.graph.set_motion(motion, motion_frame);
+        self.graph
+            .set_motion(self.settings.motion_shown(), motion_frame);
         self.graph.set_weighted(self.sorted.weighs());
         self.graph.set_moment(self.sorted.moments());
         self.graph.set_single(self.sorted.singles());
@@ -2680,7 +2699,7 @@ impl GpuDrivenRenderer {
         // grid is read again before any rebind uses it.
         let (environment, lit) = self.settings.environment_map(ids::BLANK_ENVIRONMENT);
         let probes = self.settings.probes().array();
-        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID);
+        let (probe_grid, grid_uniform) = self.settings.probe_grid_map(ids::BLANK_PROBE_GRID, &lit);
         if environment != self.bound_environment
             || probes != self.bound_probes
             || probe_grid != self.bound_probe_grid

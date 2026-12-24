@@ -133,7 +133,7 @@ the bed at a point, and the current there.
 | `shapes` | A shape or a list of shapes | Required | The bodies of water that the surface draws |
 | `level` | A number, in meters | 0 | The height of the water's surface |
 | `foam` | A `FoamMap` | None | The map of the foam around what breaks the surface. `foamMap(ctx, obstacles, { origin, size })` makes one |
-| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace |
+| `foamOpacity` | A number from 0 to 1 | 1 | How much of the water a full fleck of foam covers. At 1 the foam is thick white water. A lower value draws thin foam: the bed shows through it, and close up it breaks into lace. The lace fades in between 1 and 0.75. `createWater` refuses a value outside the range |
 | `ripple` | A number from 0 | 1 | The height of the ripples, as a factor of their base height |
 | `waveAmplitude` | A number from 0 | 1 | The height of the long waves and of the wind's lift, as a factor of their base height. The fine ripples keep the strength that `ripple` gives them, so a small value gives a nearly flat surface that still ripples |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
@@ -280,8 +280,8 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 | `density` | A number from 0 | 0.07 | How much of the light the water swallows for each meter along the view |
 | `color` | Three numbers from 0 to 1 | `[0.22, 0.42, 0.4]` | The water's own color, as a share of the air's color at the horizon |
 | `absorption` | Three numbers from 0 | `[1, 1, 1]` | How fast the water swallows red, green and blue, as factors of `density`. Real water swallows red first, so `[2, 0.8, 0.7]` turns far things blue green |
-| `mirror` | A number from 0 to 1 | 0 | How strongly the surface's underside mirrors the bed outside the window overhead |
-| `bedCaustics` | A number from 0 | 1 | The share of the caustics that the effect lays over the bed. Give 0 when the bed's own material draws them |
+| `mirror` | A number from 0 to 1 | 0 | How strongly the surface's underside mirrors the bed outside the window overhead. It suits a bed up to about 10 m under the surface |
+| `bedCaustics` | A number from 0 | 1 | The share of the caustics that the effect lays over the bed and the things under the surface. The surface itself takes none. Give 0 when the bed's own material draws them |
 | `ready` | A number, in meters | 0.6 | How near above the surface the camera comes before the effect is added |
 | `release` | A number, in meters | 1 | How far above the surface the camera goes before the effect is removed |
 
@@ -291,7 +291,17 @@ follows the surface. The surface seen from below shows the world above through a
 and turns the light back past that window's edge.
 
 With `mirror`, that turned-back light shows the bed and the stones. The effect finds them in the
-picture itself, so a thing outside the view has no mirror image, and the water's color stands there.
+picture itself, so a thing outside the view has no mirror image. Past a side of the picture, the bed
+at that side stands in, blurred and half lost in the water's color.
+
+The mirror suits water that a camera can see across. The image of a thing fades between about 9 m
+and 20 m from the surface that mirrors it. The mirror also fades with distance from the camera, and
+past 40 m the water's color alone stands there. At the default `density`, water 30 m thick keeps
+about an eighth of the light, so the water itself hides that end. In much clearer water, or over a
+deeper bed, the surface far off reads as the plain color of the water.
+
+`createUnderwater` throws an error for a `mirror` outside 0 to 1. It also throws for a `bedCaustics`
+or an `absorption` below 0 or without a finite value.
 
 The camera under the water adds the effect, and sets the caustics on the bed:
 
@@ -503,6 +513,7 @@ near the eye and spends its vertices far away.
   colors and the surface reads that instead, for a bed that the scene states rather than draws.
 - **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor, where it runs, doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
+- **Things over the water.** A bridge or a branch that hangs over the water can leave a little of its color on the water just behind it. In rough water, it can also leave faint streaks far behind it, up to the far shore. Things that stand in the water leave no color just behind them.
 - **The reflection's cost in the overlay.** The stats overlay shows the cadence as `reflectionEvery`, the pass's GPU time and its share of a frame as the water row's budget, and its memory. The pass costs no pipeline of its own, and its texture goes with `destroy`.
 - **Levels of detail.** The river, lake and ocean meshes take `levels: false`, because the waves
   move their vertices in the shader. The engine plans no levels for them.

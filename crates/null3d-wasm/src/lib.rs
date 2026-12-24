@@ -1,6 +1,6 @@
-//! The WebAssembly entry point. The same source builds twice: the threaded build uses shared
-//! memory and atomics, and the single-threaded build runs where the page is not cross-origin
-//! isolated.
+//! The WebAssembly entry point. The threaded build uses shared memory and atomics, and the
+//! single-threaded build runs where the page is not cross-origin isolated. Each builds once for each
+//! GPU path, with the frame builder of that path alone.
 //!
 //! The sketch thread (the sketch worker, or the page in single-threaded mode) owns the engine: the
 //! scene, the instance batches, meshes, materials and the frame builder. TypeScript reads and
@@ -11,7 +11,7 @@
 //! Functions that can fail return an error code (0 for success), or 0 in place of a handle or an
 //! address; `lastErrorCode` and `lastErrorDetail` then describe the failure with the codes of the
 //! engine's error table.
-#![feature(alloc_error_hook)]
+#![cfg_attr(not(panic = "immediate-abort"), feature(alloc_error_hook))]
 
 use std::alloc::Layout;
 use std::cell::{Cell, UnsafeCell};
@@ -77,6 +77,7 @@ use null3d_render::materials::{self, CustomShading, LayerMap, MapSlot, MaterialE
 use null3d_render::meshes::{MeshError, MeshSlot, MeshStorage, UpdateError};
 use null3d_render::mirror::Mirror;
 use null3d_render::morph::{ARRAY_VALUES, MAX_DELTA_TEXELS, MorphError, MorphTargets};
+use null3d_render::motion_blur::{self, MotionBlur};
 use null3d_render::outline::Outline;
 use null3d_render::output::{Antialias, Output, SceneColor, ToneMapping};
 use null3d_render::patches::{PatchError, PatchTree};
@@ -133,6 +134,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = globalThis, js_name = __null3dWantJobWorkers)]
     fn want_job_workers();
     /// The browser's console, for the message of a panic, which a trap would otherwise lose.
+    #[cfg(not(panic = "immediate-abort"))]
     #[wasm_bindgen(js_namespace = console, js_name = error)]
     fn console_error(text: &str);
 }
@@ -327,13 +329,14 @@ struct Engine {
 /// exposure's percentile mean between 10% and 90%, center weight of 0.5, speeds of 3 and 1 stops
 /// per second, range of 4 stops either way and no compensation, then screen-space reflections'
 /// full intensity, most distance of 100, thickness of 0.5 and most roughness of 0.5, then no
-/// sharpening.
+/// sharpening, then motion blur's shutter of half of 1/60 of a second and streaks of at most 5% of
+/// the image's height.
 const POST_DEFAULTS: [f32; constants::post_value::COUNT as usize] = {
     let mut values = [
         1.0, 0.15, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0,
         16.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.0, 0.0, 0.0, 2.0, 0.0, 10.0, 2.8, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.9, 0.5,
-        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0,
+        3.0, 1.0, -4.0, 4.0, 0.0, 1.0, 100.0, 0.5, 0.5, 0.0, 0.5, 0.05,
     ];
     let mut level = 0;
     while level < bloom::LEVELS {
@@ -694,6 +697,30 @@ pub fn set_memory_maximum(mib: u32) {
     null3d_core::alloc::set_memory_maximum(mib);
 }
 
+/// Prints the message of each panic and of each failed allocation to the console, since both stop the
+/// core with a bare trap. A shipped core is built to stop at once, with no message in it: the messages
+/// and the code that writes them would take a tenth of the download.
+#[cfg(not(panic = "immediate-abort"))]
+fn print_traps() {
+    std::panic::set_hook(Box::new(|info| {
+        console_error(&format!("null3D core: {info}"))
+    }));
+    // A failed allocation stops with a trap and no panic, so the panic hook never sees it. The heap
+    // has just refused a request here, so the message is written on the stack.
+    std::alloc::set_alloc_error_hook(|layout| {
+        let mut digits = [0u8; 20];
+        let mut at = digits.len();
+        let mut left = layout.size();
+        while left > 0 || at == digits.len() {
+            at -= 1;
+            digits[at] = b'0' + (left % 10) as u8;
+            left /= 10;
+        }
+        console_error("null3D core: the heap refused a request of this many bytes:");
+        console_error(std::str::from_utf8(&digits[at..]).unwrap_or("?"));
+    });
+}
+
 #[wasm_bindgen(js_name = initEngine)]
 #[allow(clippy::too_many_arguments)]
 pub fn init_engine(
@@ -724,24 +751,13 @@ pub fn init_engine(
     if let Err(bytes) = heap::take_reserve() {
         return out_of_memory(bytes as u64);
     }
-    // A panic stops the core with a bare trap, so its message and place go to the console first.
-    std::panic::set_hook(Box::new(|info| {
-        console_error(&format!("null3D core: {info}"))
-    }));
-    // A failed allocation stops with a trap and no panic, so the hook above never sees it. The heap
-    // has just refused a request here, so the message is written on the stack.
-    std::alloc::set_alloc_error_hook(|layout| {
-        let mut digits = [0u8; 20];
-        let mut at = digits.len();
-        let mut left = layout.size();
-        while left > 0 || at == digits.len() {
-            at -= 1;
-            digits[at] = b'0' + (left % 10) as u8;
-            left /= 10;
-        }
-        console_error("null3D core: the heap refused a request of this many bytes:");
-        console_error(std::str::from_utf8(&digits[at..]).unwrap_or("?"));
-    });
+    #[cfg(not(panic = "immediate-abort"))]
+    print_traps();
+    // A core holds the frame builder of its own GPU path, and none of the other's code.
+    let builds = [cfg!(feature = "webgpu"), cfg!(feature = "webgl2")];
+    if !builds[usize::from(webgl2)] {
+        return fail(codes::NOT_READY, [1, 0]);
+    }
     // SAFETY: as in `with_engine`; no other call on the sketch thread runs while this one does.
     let cell = unsafe { &mut *ENGINE.0.get() };
     if cell.is_some() {
@@ -5045,10 +5061,16 @@ pub fn set_level_quality(bands: bool, governed: bool) -> u32 {
 
 /// The shadow settings that the quality settings give every light: the texels on each side of the
 /// shadow filter, how many frames pass between two draws of a far cascade, whether a far cascade
-/// draws in every frame while a moving caster touches it, and, as the first call value, the share
-/// of each cascade's length over which it blends into the next. The TypeScript API checks them.
+/// draws in every frame while a moving caster touches it, the taps of the disc that blends the soft
+/// edges of a light with an angular size, and, as the first call value, the share of each
+/// cascade's length over which it blends into the next. The TypeScript API checks them.
 #[wasm_bindgen(js_name = setShadowQuality)]
-pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -> u32 {
+pub fn set_shadow_quality(
+    filter: u32,
+    far_interval: u32,
+    follow_movers: bool,
+    soft_taps: u32,
+) -> u32 {
     with_engine(|e| {
         let [blend] = e.call_values();
         let quality = ShadowQuality {
@@ -5056,6 +5078,7 @@ pub fn set_shadow_quality(filter: u32, far_interval: u32, follow_movers: bool) -
             far_interval,
             follow_movers,
             blend,
+            soft_taps,
         };
         e.renderer.settings_mut().set_shadow_quality(quality);
         0
@@ -5430,6 +5453,43 @@ pub fn set_dof(on: bool) -> u32 {
     })
 }
 
+/// Turns motion blur on with its shutter and its longest streak from the post-processing values, or
+/// off, from the next frame on. The TypeScript API checks the values.
+#[wasm_bindgen(js_name = setMotionBlur)]
+pub fn set_motion_blur(on: bool) -> u32 {
+    with_engine(|e| {
+        use constants::post_value as place;
+        let blur = on.then(|| MotionBlur {
+            shutter: e.post_value(place::MOTION_BLUR_SHUTTER),
+            max_blur: e.post_value(place::MOTION_BLUR_MAX),
+        });
+        e.renderer.settings_mut().set_motion_blur(blur);
+        0
+    })
+}
+
+/// Sets the taps of motion blur's gather, which the quality settings set, from the next frame on:
+/// one of 6, 10, 16 or 24, or 0, which draws no motion blur. Other counts take the next count up,
+/// at most 24.
+#[wasm_bindgen(js_name = setMotionBlurSamples)]
+pub fn set_motion_blur_samples(samples: u32) -> u32 {
+    with_engine(|e| {
+        let samples = count_up(&motion_blur::SAMPLE_COUNTS, samples);
+        e.renderer.settings_mut().set_motion_blur_samples(samples);
+        0
+    })
+}
+
+/// Says that the camera or the scene jumps before the next frame, so that frame draws no motion
+/// blur, and temporal anti-aliasing starts its history again.
+#[wasm_bindgen(js_name = cutPost)]
+pub fn cut_post() -> u32 {
+    with_engine(|e| {
+        e.renderer.settings_mut().cut();
+        0
+    })
+}
+
 /// Turns automatic exposure on with its metering, percentiles, center weight, speeds, range and
 /// compensation from the post-processing values, or off, from the next frame on. The TypeScript
 /// API checks the values.
@@ -5490,19 +5550,26 @@ pub fn set_exposure_meter(meter: u32) -> u32 {
     })
 }
 
+/// The first of `counts`, which rise, that is at least `asked`, or the last of them. 0 stays 0.
+fn count_up(counts: &[u32], asked: u32) -> u32 {
+    if asked == 0 {
+        return 0;
+    }
+    let most = counts.last().copied().unwrap_or(0);
+    counts
+        .iter()
+        .copied()
+        .find(|&count| count >= asked)
+        .unwrap_or(most)
+}
+
 /// Sets the taps of depth of field's gather, which the quality settings set, from the next frame
 /// on: one of 16, 22, 43 or 71, or 0, which draws no depth of field. Other counts take the next
 /// count up, at most 71.
 #[wasm_bindgen(js_name = setDofTaps)]
 pub fn set_dof_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let taps = match taps {
-            0 => 0,
-            _ => dof::TAP_COUNTS
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(dof::TAP_COUNTS[dof::TAP_COUNTS.len() - 1]),
-        };
+        let taps = count_up(&dof::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_dof_taps(taps);
         0
     })
@@ -5514,14 +5581,7 @@ pub fn set_dof_taps(taps: u32) -> u32 {
 #[wasm_bindgen(js_name = setSubsurfaceTaps)]
 pub fn set_subsurface_taps(taps: u32) -> u32 {
     with_engine(|e| {
-        let counts = subsurface::TAP_COUNTS;
-        let taps = match taps {
-            0 => 0,
-            _ => counts
-                .into_iter()
-                .find(|&count| count >= taps)
-                .unwrap_or(counts[counts.len() - 1]),
-        };
+        let taps = count_up(&subsurface::TAP_COUNTS, taps);
         e.renderer.settings_mut().set_subsurface_taps(taps);
         0
     })
@@ -5727,6 +5787,8 @@ pub fn set_light_probe_grid(texture: u32) -> u32 {
             counts,
             intensity: value(at::INTENSITY),
             environment_weight: value(at::ENVIRONMENT_WEIGHT),
+            live_bounce: value(at::LIVE_BOUNCE) > 0.0,
+            sees_sky: value(at::SEES_SKY) > 0.0,
         }));
         0
     })
@@ -5804,8 +5866,8 @@ pub fn allow_motion(one_sample: bool, multisampled: bool) -> u32 {
     })
 }
 
-/// 1 when the frame's passes read the motion since the frame before, as the motion debug view
-/// does, so that hold mode draws the frame before the held one first, else 0.
+/// 1 when the frame's passes read the motion since the frame before, as motion blur and the motion
+/// debug view do, so that hold mode draws the frame before the held one first, else 0.
 #[wasm_bindgen(js_name = holdsFrameBefore)]
 pub fn holds_frame_before() -> u32 {
     value_with_engine(|e| Ok(u32::from(e.renderer.settings().motion_wanted())))
@@ -7011,16 +7073,16 @@ fn row_query(input: &[f64]) -> RowQuery {
 /// The parts of the engine that a query uses, with the scene's trees brought up to date.
 struct QueryParts<'a> {
     queries: &'a mut SceneQueries,
-    view: QueryScene<'a, SceneSettings>,
+    view: &'a QueryScene<'a, SceneSettings>,
     input: &'a [f64; query::INPUT_FLOATS as usize],
     hits: &'a mut Vec<f64>,
     rays: &'a [f64],
     jobs: &'static JobSystem,
 }
 
-/// Runs a query on the engine after a sync of its trees; returns its hit count, or
-/// `query::FAILED` with the last error set.
-fn run_query(f: impl FnOnce(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
+/// Runs a query on `layers` on the engine after a sync of its trees, and again once the trees that it asked
+/// for are built; returns its hit count, or `query::FAILED` with the last error set.
+fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
     let Some(jobs) = JOBS.get() else {
         fail(codes::NOT_READY, [0, 0]);
         return query::FAILED;
@@ -7035,23 +7097,26 @@ fn run_query(f: impl FnOnce(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
         };
         e.queries
             .set_all_faces(e.query_input[query::INPUT_ALL_FACES as usize] > 0.5);
-        if let Err(error) = e.queries.sync(&view, jobs) {
+        if let Err(error) = e.queries.sync(&view, jobs, layers) {
             return core_failure(error);
         }
-        let parts = QueryParts {
-            queries: &mut e.queries,
-            view,
-            input: &e.query_input,
-            hits: &mut e.query_hits,
-            rays: &e.query_rays,
-            jobs,
-        };
-        match f(parts) {
-            Ok(n) => {
+        let answer = e.queries.ask(&view, jobs, |queries| {
+            f(QueryParts {
+                queries,
+                view: &view,
+                input: &e.query_input,
+                hits: &mut e.query_hits,
+                rays: &e.query_rays,
+                jobs,
+            })
+        });
+        match answer {
+            Ok(Ok(n)) => {
                 count = n;
                 0
             }
-            Err(code) => code,
+            Ok(Err(code)) => code,
+            Err(error) => core_failure(error),
         }
     });
     if status == 0 { count } else { query::FAILED }
@@ -7287,16 +7352,16 @@ pub fn reserve_rays(count: u32) -> u32 {
 /// Casts the input's ray on the layers of `layers`.
 #[wasm_bindgen(js_name = raycast)]
 pub fn raycast(kind: u32, layers: u32) -> u32 {
-    run_query(|q| {
+    run_query(layers, |q| {
         let input = q.input;
         let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) else {
             return Ok(0);
         };
         match kind {
-            query::ANY => Ok(u32::from(q.queries.raycast_any(&q.view, &ray, layers))),
-            query::ALL => write_hits(q.hits, q.queries.raycast_all(&q.view, &ray, layers)),
+            query::ANY => Ok(u32::from(q.queries.raycast_any(q.view, &ray, layers))),
+            query::ALL => write_hits(q.hits, q.queries.raycast_all(q.view, &ray, layers)),
             _ => {
-                let hit = q.queries.raycast(&q.view, &ray, layers);
+                let hit = q.queries.raycast(q.view, &ray, layers);
                 write_hit(&mut q.hits[..query::HIT_FLOATS as usize], hit.as_ref());
                 Ok(u32::from(hit.is_some()))
             }
@@ -7307,7 +7372,7 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
 /// Casts the first `count` rays of the ray array on the job workers.
 #[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {
-    run_query(|q| {
+    run_query(layers, |q| {
         let (ray_floats, hit_floats) = (query::RAY_FLOATS as usize, query::HIT_FLOATS as usize);
         let room = (q.rays.len() / ray_floats).min(q.hits.len() / hit_floats) as u32;
         if count > room {
@@ -7320,7 +7385,7 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
         let at = |i: u32| ray_from(&rays[i as usize * ray_floats..], t_max);
         let results = q
             .queries
-            .raycast_batch(&q.view, q.jobs, count, &at, layers)
+            .raycast_batch(q.view, q.jobs, count, &at, layers)
             .map_err(core_failure)?;
         let mut found = 0;
         for (record, hit) in q.hits.chunks_exact_mut(hit_floats).zip(results) {
@@ -7334,15 +7399,15 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
 /// Finds the objects on the layers of `layers` with a triangle in the input's sphere or box.
 #[wasm_bindgen(js_name = overlap)]
 pub fn overlap(kind: u32, layers: u32) -> u32 {
-    run_query(|q| {
+    run_query(layers, |q| {
         let input = q.input;
         let a = [input[0], input[1], input[2]];
         let found = if kind == query::BOX {
             q.queries
-                .overlap_box(&q.view, a, [input[3], input[4], input[5]], layers)
+                .overlap_box(q.view, a, [input[3], input[4], input[5]], layers)
         } else {
             let radius = input[query::INPUT_LIMIT as usize] as f32;
-            q.queries.overlap_sphere(&q.view, a, radius, layers)
+            q.queries.overlap_sphere(q.view, a, radius, layers)
         };
         write_hits(q.hits, found)
     })

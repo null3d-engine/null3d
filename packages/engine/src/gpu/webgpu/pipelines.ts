@@ -186,6 +186,11 @@ import {
 	TEMPLATE_MOMENT_UNLIT,
 	TEMPLATE_MOMENT_UNLIT_MAP,
 	TEMPLATE_MOTION,
+	TEMPLATE_MOTION_BLUR_GATHER,
+	TEMPLATE_MOTION_BLUR_LONGEST,
+	TEMPLATE_MOTION_BLUR_SETUP,
+	TEMPLATE_MOTION_BLUR_SETUP_MS,
+	TEMPLATE_MOTION_BLUR_SPREAD,
 	TEMPLATE_MOTION_VIEW,
 	TEMPLATE_OCCLUSION_EARLY,
 	TEMPLATE_OCCLUSION_LATE,
@@ -246,9 +251,11 @@ import {
 	type WgslShader,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
+import type { SunJoin } from '../sun-join';
 import {
 	listedWord,
 	MissingVariantError,
@@ -263,6 +270,7 @@ import {
 	vertexAttribute,
 	vertexStride,
 } from '../vertex-format';
+import { leaveOut } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -769,6 +777,8 @@ export class Pipelines {
 	constructor(
 		private readonly device: GPUDevice,
 		shaders: DeviceShaders,
+		private readonly sunJoin?: SunJoin,
+		private readonly leftOut: readonly LeftOutPart[] = [],
 	) {
 		const fragment = GPUShaderStage.FRAGMENT;
 		// The frame's constants and the material table, which depth-only pipelines read too, then
@@ -1655,6 +1665,41 @@ export class Pipelines {
 				LAYOUT_DOF_COMPOSITE_MS,
 			],
 			[
+				TEMPLATE_MOTION_BLUR_SETUP,
+				'motion blur setup',
+				shaders.motion_blur,
+				'setup',
+				LAYOUT_EFFECT,
+			],
+			[
+				TEMPLATE_MOTION_BLUR_SETUP_MS,
+				'motion blur setup ms',
+				shaders.motion_blur_ms,
+				'setup',
+				LAYOUT_EFFECT_DEPTH_MS,
+			],
+			[
+				TEMPLATE_MOTION_BLUR_LONGEST,
+				'motion blur longest',
+				shaders.motion_blur,
+				'longest',
+				LAYOUT_BLOOM,
+			],
+			[
+				TEMPLATE_MOTION_BLUR_SPREAD,
+				'motion blur spread',
+				shaders.motion_blur,
+				'spread',
+				LAYOUT_BLOOM,
+			],
+			[
+				TEMPLATE_MOTION_BLUR_GATHER,
+				'motion blur gather',
+				shaders.motion_blur,
+				'gather',
+				LAYOUT_DOF_COMPOSITE,
+			],
+			[
 				TEMPLATE_SUBSURFACE_BLUR,
 				'subsurface across',
 				shaders.subsurface_blur,
@@ -2247,7 +2292,10 @@ export class Pipelines {
 		let entry = this.modules.get(shader);
 		if (!entry) {
 			entry = {
-				module: this.device.createShaderModule({ label, code: shader.source }),
+				module: this.device.createShaderModule({
+					label,
+					code: leaveOut(shader.source, this.leftOut),
+				}),
 				uses: 0,
 			};
 			this.modules.set(shader, entry);
@@ -2330,12 +2378,13 @@ export class Pipelines {
 			ownPrepass && t.prepassCutout === true && (permutation & PERMUTATION_ALPHA_MASK) !== 0;
 		const build =
 			ownPrepass && !cutoutPrepass ? (permutation & ~PERMUTATION_PREPASS) >>> 0 : permutation;
-		const shader = variantFor(t.shader, build, 'wgsl')?.wgsl;
-		if (!shader)
+		const picked = variantFor(t.shader, build, 'wgsl')?.wgsl;
+		if (!picked)
 			throw new MissingVariantError(
 				listedWord(build),
 				`render template ${template}: ${missingVariant(build)}`,
 			);
+		const shader = this.sunJoin?.wgsl(picked) ?? picked;
 		const module = this.module(t.label, shader);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair

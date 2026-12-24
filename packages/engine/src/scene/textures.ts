@@ -550,6 +550,16 @@ export class Texture {
 	 * lighting report names for a light map, or empty for a texture that no load of a file made.
 	 */
 	source = '';
+	/**
+	 * @internal True for the texels of a light probe grid with a live bounce, whose numbers mean
+	 * something else than a plain grid's. The texture carries it, so no caller has to say it.
+	 */
+	liveBounce = false;
+	/**
+	 * @internal True for the texels of a light probe grid whose probes see some of the sky, so the
+	 * environment lights what lies past the grid's box.
+	 */
+	seesSky = false;
 
 	/** @internal */
 	constructor(

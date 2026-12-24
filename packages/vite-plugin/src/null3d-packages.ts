@@ -12,6 +12,7 @@ import { engineVersion } from './shader-cache.ts';
 export const NULL3D_PACKAGE_IDS: readonly string[] = [
 	'@null3d/baked-light',
 	'@null3d/cli',
+	'@null3d/cloth',
 	'@null3d/controls',
 	'@null3d/engine',
 	'@null3d/geometry',

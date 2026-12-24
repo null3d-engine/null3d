@@ -99,7 +99,7 @@ Rejected: nodes of two children. They need twice the nodes and one box test per 
 
 | Tree | Build | When |
 | --- | --- | --- |
-| A mesh's triangles | SAH, one thread, nodes in one block with no gaps | When the mesh loads, on a job worker, or in the asset tool |
+| A mesh's triangles | SAH, one thread, nodes in one block with no gaps | When a query first meets the mesh, on a job worker ([D-30](D-30-scene-queries.md)), or in the asset tool |
 | Static objects | SAH, subtrees of up to 1,024 objects on the job workers | After objects are created or destroyed, change between static and dynamic, or a static object changes cell. A static object that moves in its cell only refits the boxes |
 | Dynamic objects | Morton codes and the radix sort that clusters already use; subtrees of up to 1,024 objects on the job workers | In each frame that runs a query, and only then |
 
@@ -135,7 +135,7 @@ three.js's `Raycaster` tests each object's bounding sphere and box, then each tr
 
 - `crates/null3d-core/src/bvh/` holds the trees, the queries, the capsules and the stored format. `SceneBvh` keeps the scene's two top-level trees. `SceneStorage` has `structure_epoch()` and `created()`. The trees follow structural changes through them, and leave the renderer's flag alone.
 - M2-D2 builds the public queries on `SceneBvh`, `TopTree` and `MeshBvh`, and adds instance batch rows to the top level. It writes the "how queries find objects" part of the `api/raycast` docs page from this record. [D-30](D-30-scene-queries.md) records those queries. Each item takes the box of its mesh, moved by its world matrix, not the box around its bounding sphere.
-- M2-A2 keeps the CPU copy of a mesh's positions and indices when queries need them, and builds its tree on a job worker at load.
+- M2-A2 keeps the CPU copy of a mesh's positions and indices when queries need them, and builds its tree on a job worker when a query first meets it.
 - The asset tool stores trees for large meshes with `MeshBvh::to_bytes()` ([D-50](D-50-blockers-and-stored-trees.md)). When the reader refuses a stored tree, the mesh builds one instead.
 - Queries will take the capsules from the joint matrices of the skinning tasks. Without them, queries test a skinned character in its bind pose.
 - The benchmarks in `crates/null3d-core/tests/bench.rs` measure the budgets again after any change to the builds.

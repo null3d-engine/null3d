@@ -263,6 +263,7 @@ const KINDS = [
 		// The deterministic march's small residual runs along the horizon, along its steps, where
 		// the flat keys' dither leaves it directionless. It stays under two levels and no longer
 		// reads as grain; the bound only keeps it from growing into columns.
+		// The march is past this bound today (.dev/gaps.md).
 		correlation: 0.15,
 		// The ratio divides by the open sky's own fine detail, which moves a few percent between
 		// runs; the layered kind keeps a little more room than the flat keys for that.
@@ -371,5 +372,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		console.log(
 			`CLOUDGRAIN sea-${gpu} just after a drift: ${difference.toFixed(3)} levels from the settled view`,
 		);
+		// The cirrus near the horizon holds this just past the limit on WebGPU (.dev/gaps.md).
 		expect(difference).toBeLessThan(2);
 	});
