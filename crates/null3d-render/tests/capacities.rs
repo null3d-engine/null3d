@@ -155,6 +155,8 @@ fn fails_whole_until_the_scene_changes<B: FrameBuilder>(builder: impl Fn(usize) 
     let objects = add_distinct_meshes(&mut world, OBJECTS);
     let error = refused(&mut world);
     assert_eq!(error, RecordError::DrawListFull { megabytes: 0 });
+    // Building the tables again would not help a builder that a failure halted.
+    assert!(!world.renderer.skip(world.frame - 1));
 
     // The builder's state no longer matches the GPU's. A frame whose scene changed records again
     // from the start, and its list replaces every object that the failed frame would have made.
@@ -181,12 +183,13 @@ fn a_skipped_frame_publishes_nothing<B: FrameBuilder>(builder: B) {
     assert!(count(&first, Op::CreateTexture) > 0);
     world.step(&mut mock, false);
     assert!(!world.renderer.list(world.frame).is_empty());
-    world.renderer.skip(world.frame);
+    // The GPU missed what changed in the frame, so the next one builds its tables again.
+    assert!(world.renderer.skip(world.frame));
     assert!(world.renderer.list(world.frame).is_empty());
     world.frame += 1;
-    // The builder still knows what the GPU holds, so the next frames only draw.
-    for _ in 0..2 {
-        let next = world.step(&mut mock, false);
+    // The builder still knows what the GPU holds, so the next frames make nothing.
+    for structure_changed in [true, false] {
+        let next = world.step(&mut mock, structure_changed);
         assert_eq!(count(&next, Op::CreateTexture), 0);
         assert!(count(&next, Op::Submit) > 0);
     }
