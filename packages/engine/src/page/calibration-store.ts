@@ -24,6 +24,8 @@ import {
 	RECALIBRATE_BACK_OFFS,
 	RECALIBRATE_ROOM_MS,
 	RECALIBRATE_STARTS,
+	type SwitchTimes,
+	slowestSwitches,
 } from '../quality/check';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
 import { isCheck } from './preset-store';
@@ -181,6 +183,8 @@ export interface CalibrationPlan {
 	 * preset above first.
 	 */
 	resumes?: CheckWithPreset;
+	/** In a start that calibrates, the slowest switches of the calibrations that the store keeps. */
+	switches?: SwitchTimes;
 }
 
 /** How a start chooses its preset, which the plan of its calibration follows. */
@@ -245,8 +249,11 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
-		if (!result) return { result, calibrates: true, resumes: fresh ? undefined : this.resumes() };
-		if (this.dueAgain(ceiling)) return { result, calibrates: true };
+		const { check, unfinished } = this.stored();
+		const switches = slowestSwitches([...(check?.rounds ?? []), ...(unfinished?.rounds ?? [])]);
+		const calibrates = { calibrates: true, ...(switches && { switches }) };
+		if (!result) return { result, ...calibrates, resumes: fresh ? undefined : this.resumes() };
+		if (this.dueAgain(ceiling)) return { result, ...calibrates };
 		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
 	}
 

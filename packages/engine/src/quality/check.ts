@@ -200,6 +200,30 @@ export interface PresetCheckRound {
 	endMs?: number;
 }
 
+/** The slowest switches of the calibrations that a device stored, which a later one builds by. */
+export interface SwitchTimes {
+	/** The longest switch, in ms. */
+	switchMs: number;
+	/** The longest time of a switch for each pipeline that it started, in ms, or 0 for none. */
+	pipelineMs: number;
+}
+
+/**
+ * The slowest switches of `rounds`, or undefined where none switched. A later start finds in the
+ * browser's cache the pipelines of the presets that it measured before, so the switches of the
+ * earlier runs give the time of each pipeline that the next switch builds.
+ */
+export function slowestSwitches(rounds: readonly PresetCheckRound[]): SwitchTimes | undefined {
+	let found: SwitchTimes | undefined;
+	for (const { switchMs, pipelines } of rounds) {
+		if (switchMs === undefined) continue;
+		found ??= { switchMs: 0, pipelineMs: 0 };
+		found.switchMs = Math.max(found.switchMs, switchMs);
+		if (pipelines) found.pipelineMs = Math.max(found.pipelineMs, switchMs / pipelines);
+	}
+	return found;
+}
+
 /**
  * Where the time limit of a first run's calibration went, in ms, as `PresetCheck.times` gives it.
  * The rounds give their own start and end, and each switch its length.

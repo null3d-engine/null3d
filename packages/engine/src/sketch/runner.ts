@@ -2221,6 +2221,7 @@ export class SketchRunner {
 			viewShown,
 			report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
 			resumes: this.sketch.quality.calibrationResumes,
+			switches: this.sketch.quality.calibrationSwitches,
 		});
 	}
 

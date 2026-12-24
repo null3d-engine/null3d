@@ -4073,6 +4073,7 @@ async function startEngine(
 			calibrateTo: calibrates ? calibrateTo : undefined,
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
 			calibrationResumes: resumes,
+			calibrationSwitches: choosesItself && calibrates ? plan?.switches : undefined,
 			roomMs: plan?.roomMs,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',

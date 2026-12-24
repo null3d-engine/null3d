@@ -12,7 +12,8 @@
 // whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. Where each preset builds its pipelines
 // at the switch, its build must fit too: the pipelines that the start counted for that preset, at
-// the slowest time for each pipeline of the run's switches so far, or else the longest switch. A
+// the slowest time for each pipeline of the switches so far, the stored calibrations' included, or
+// else the longest switch. A
 // build that leaves no time to measure the preset would freeze the frames for nothing. A run that ends with a preset still to
 // measure says that it is unfinished. A preset that holds climbs on only while its frame cost
 // leaves room for the next preset up, by the least cost ratio of that step that phones measured. The next start goes on from a preset that such a run held:
@@ -33,6 +34,7 @@ import {
 	type PresetCheckRound,
 	raiseTarget,
 	roomAbove,
+	type SwitchTimes,
 	settleIntervalMs,
 } from '../quality/check';
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
@@ -166,6 +168,12 @@ export interface CalibrationPlan {
 	 * counts the preset as held without a trial, and tries the preset above.
 	 */
 	resumes?: PresetCheck;
+	/**
+	 * The slowest switches of the calibrations that the device stored. A start that calibrates again
+	 * or goes on from an earlier run finds the presets that it measured before in the browser's
+	 * cache, so its own switches can come too late, or never, to time the next one up.
+	 */
+	switches?: SwitchTimes;
 }
 
 /**
@@ -185,6 +193,7 @@ export async function calibratePreset(
 		viewShown = false,
 		report = () => {},
 		resumes,
+		switches,
 	}: CalibrationPlan,
 ): Promise<PresetCheck | undefined> {
 	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
@@ -199,10 +208,13 @@ export async function calibratePreset(
 	const { from } = resumes ?? start;
 	let { targetFps } = start;
 	let losses = host.losses();
-	/** The longest switch of this run, in ms. */
-	let longestSwitchMs = 0;
-	/** The longest time of a switch of this run for each pipeline that it built, in ms. */
-	let pipelineMs = 0;
+	/** The longest switch of this run and of the device's stored calibrations, in ms. */
+	let longestSwitchMs = switches?.switchMs ?? 0;
+	/**
+	 * The longest time of a switch for each pipeline that it built, in ms, of this run and of the
+	 * device's stored calibrations.
+	 */
+	let pipelineMs = switches?.pipelineMs ?? 0;
 	/**
 	 * The time that the switch to `to` would take to build, in ms: the pipelines that the start
 	 * counted for it, at the slowest time for each pipeline of this run's switches, or else the

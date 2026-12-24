@@ -570,6 +570,37 @@ describe('CalibrationStore, calibrating again', () => {
 		]);
 	});
 
+	it('hands a start that calibrates again or goes on the slowest stored switches', () => {
+		// Medium's switch built 2 pipelines in 833 ms, and High's 20 in 1.5 s.
+		const switched: PresetCheck = {
+			...CHECK,
+			rounds: [
+				round('low'),
+				{ ...round('medium'), switchMs: 833, pipelines: 2 },
+				{ ...round('high', 20), switchMs: 1500, pipelines: 20 },
+			],
+		};
+		const slowest = { switchMs: 1500, pipelineMs: 416.5 };
+		const { storage } = memoryStorage();
+		const at = () => new CalibrationStore(GAME, { storage });
+		calibrate(at(), { ...switched, unfinished: true });
+		expect(at().plan(NO_HISTORY, undefined, ENGINE)).toMatchObject({
+			calibrates: true,
+			switches: slowest,
+		});
+		// A start that calibrates again after lasting headroom gets them too.
+		const ended = at();
+		ended.begin();
+		ended.save(switched, true);
+		ended.startLived();
+		expect(at().plan(NO_HISTORY, undefined, ENGINE).calibrates).toBe(false);
+		at().markRoom();
+		expect(at().plan(NO_HISTORY, undefined, ENGINE)).toMatchObject({
+			calibrates: true,
+			switches: slowest,
+		});
+	});
+
 	it('never calibrates again without the mark while the result is young', () => {
 		const { start } = stored();
 		for (let k = 0; k < 3 * RECALIBRATE_STARTS; k++) expect(start().plan.calibrates).toBe(false);

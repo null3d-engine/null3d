@@ -8,6 +8,7 @@ import {
 	CHECK_CLEAR_MISS_SHARE,
 	CHECK_HOLD_SHARE,
 	type PresetCheckRound,
+	slowestSwitches,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
 import { FrameRecorder, Role } from '../shared/metrics';
@@ -877,6 +878,25 @@ test('estimates a switch at the slowest time for each pipeline of the switches b
 	expect(measured).toEqual(['low', 'medium', 'high']);
 	expect(result).toMatchObject({ endedAt: 'high', unfinished: true });
 	expect(host.restoreCalls).not.toContain('ultra');
+});
+
+test('estimates the next switch of a run that goes on from an earlier one by the stored switches', async () => {
+	// The earlier run's switch to Medium built 2 pipelines in about 3 s, and its time ended there.
+	const builds = { buildsAtSwitch: true, switchPipelines: { medium: 2, high: 16 } };
+	const earlier = await calibrate({ ...builds, buildMs: { medium: 3000 } });
+	expect(earlier.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(earlier.result?.rounds.find((round) => round.switchMs !== undefined)?.pipelines).toBe(2);
+	// The next start runs Medium with no switch of its own. High's 16 pipelines at the stored time
+	// for each would take far longer than the run's time, so High's switch does not start.
+	const resumes = earlier.result;
+	const switches = slowestSwitches(resumes?.rounds ?? []);
+	expect(switches?.pipelineMs).toBeGreaterThan(1000);
+	const next = await calibrate({ ...builds, start: 'medium' }, { resumes, switches });
+	expect(next.host.restoreCalls).not.toContain('high');
+	expect(next.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	// Without the stored switches, the run has no time for a pipeline, and High's switch starts.
+	const blind = await calibrate({ ...builds, start: 'medium' }, { resumes });
+	expect(blind.host.restoreCalls).toContain('high');
 });
 
 test('takes the pipelines of a switch from its count where a stall held them before it', async () => {
