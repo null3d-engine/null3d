@@ -186,6 +186,7 @@ import { watchPreferences } from './preferences';
 import { checkedPreset, readPresetChoice, savePresetChoice } from './preset-store';
 import { ReadinessMarks } from './readiness-marks';
 import {
+	heldMaterialsFor,
 	materialFilesFor,
 	prefetchStartFiles,
 	type StartFileRole,
@@ -4216,6 +4217,9 @@ async function startEngine(
 		);
 		// The setup asks for its custom materials' shaders only once it runs, after the core.
 		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
+		// A build without a list of its shaders names them in a file that the sketch reads only
+		// while marked work holds the first frame, so no page downloads them at its start.
+		const heldMaterials = heldMaterialsFor();
 		if (sketchOnPage) prefetchStartFiles(materialFiles);
 		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
@@ -4499,6 +4503,7 @@ async function startEngine(
 					...senders,
 					pageUrl: pageUrl ?? sketchUrl,
 					sketchUrl,
+					heldMaterials,
 					data: modes.sketchData,
 					maxTargetFps: maxTarget,
 					threads: engineThreads,
@@ -4582,6 +4587,7 @@ async function startEngine(
 				type: 'init',
 				...handoff,
 				sketchUrl,
+				heldMaterials,
 				pageUrl: pageUrl ?? sketchUrl,
 				data: modes.sketchData,
 				keyCodes: KEY_CODES,

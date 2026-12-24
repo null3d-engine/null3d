@@ -299,6 +299,11 @@ export interface SketchCore {
 	pageUrl: string;
 	/** The sketch module's address, which a recording keeps and a replay compares. */
 	sketchUrl: string;
+	/**
+	 * The address of the file that lists the sketch's custom materials, which the runner downloads
+	 * while marked work holds the first sight (`heldMaterialsFor`).
+	 */
+	heldMaterials?: string;
 	/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
 	data?: string;
 	/**
@@ -941,6 +946,8 @@ export class SketchRunner {
 	private sightHolds = 0;
 	/** True once a held first sight started the model loaders' downloads (`warmLoaders`). */
 	private loadersWarmed = false;
+	/** True once a held first sight started the transcoder's compile (`warmTranscoder`). */
+	private transcoderWarmed = false;
 	/** The first frame of play that the held start recorded, or 0 before it. */
 	private sightFrame = 0;
 	/** When the held start last became quiet, on the sketch's clock, or -1 while work runs. */
@@ -2393,9 +2400,10 @@ export class SketchRunner {
 	 */
 	private checkFirstSight(): void {
 		const { slots } = this.sketch.control;
-		if (this.sightHeld && !this.loadersWarmed && Atomics.load(slots, Slot.BuildsAheadStall) !== 0)
-			this.warmLoaders();
+		const stalls = this.sightHeld && Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
+		if (stalls && !this.loadersWarmed) this.warmLoaders();
 		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
+		if (stalls && !this.transcoderWarmed) this.warmTranscoder();
 		const now = this.clock.ms;
 		if (now - this.sightReachedAt < FIRST_SIGHT_LIMIT_MS) {
 			if (this.sightHolds > 0 || Atomics.load(slots, Slot.PipelinesBuilding) !== 0) {
@@ -2409,16 +2417,32 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Starts the downloads of the glTF loader and the KTX2 transcoder once marked work holds the
-	 * first sight where builds stall. Such work most often loads models after the sketch's first
-	 * frame, and its pipelines cannot start until that code has arrived and decoded them, so the code
-	 * downloads during the first frame's own builds instead of after them, in series with the work.
+	 * Starts the downloads of the glTF loader, the KTX2 transcoder and the sketch's custom materials
+	 * once marked work holds the first sight where builds stall, after the setup asked for the first
+	 * frame's own files. Such work most often loads models and makes their materials after the
+	 * sketch's first frame, and its pipelines cannot start until that code and those shaders have
+	 * arrived, so they download during the first frame's own builds instead of after them, in series
+	 * with the work.
 	 */
 	private warmLoaders(): void {
 		this.loadersWarmed = true;
+		const { heldMaterials, device, sketchUrl } = this.sketch;
 		void import('../scene/assets')
-			.then(({ warmModelLoaders }) => warmModelLoaders())
+			.then(({ warmModelLoaders, warmMaterials }) => {
+				warmModelLoaders();
+				if (heldMaterials !== undefined) warmMaterials(heldMaterials, device, sketchUrl);
+			})
 			.catch(() => {});
+	}
+
+	/**
+	 * Starts the compile of the KTX2 transcoder, whose download `warmLoaders` started, once the first
+	 * frame's own pipelines are built while marked work still holds the first sight: on a phone, a
+	 * compile beside those builds would slow them.
+	 */
+	private warmTranscoder(): void {
+		this.transcoderWarmed = true;
+		void import('../scene/ktx2').then(({ warmTranscoder }) => warmTranscoder()).catch(() => {});
 	}
 
 	/** Ends the hold of the first sight, as at its end or when a new setup replaces the scene. */

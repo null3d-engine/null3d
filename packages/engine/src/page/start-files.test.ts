@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { materialFilesFor, START_FILES_SLOT, sketchKey, startFilesFor } from './start-files';
+import {
+	heldMaterialFiles,
+	heldMaterialsFor,
+	materialFilesFor,
+	START_FILES_SLOT,
+	sketchKey,
+	startFilesFor,
+} from './start-files';
 
 const slots = globalThis as Record<symbol, unknown>;
 
@@ -115,5 +122,33 @@ describe('sketchKey', () => {
 		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
 		built({});
 		expect(sketchKey(at('sketch-a1.js?x'))).toBe(at('sketch-a1.js?x'));
+	});
+});
+
+describe('the held materials', () => {
+	const at = (file: string) => `https://example.test/assets/${file}`;
+
+	it('lie beside the early script, with its name, in a build that names no material in it', () => {
+		expect(heldMaterialsFor()).toBeUndefined();
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js?v=2') };
+		expect(heldMaterialsFor()).toBe(at('early-core-a1-materials.json'));
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), webgpu: { materials: {} } };
+		expect(heldMaterialsFor()).toBeUndefined();
+	});
+
+	it("give the sketch's files for its GPU path and shader bits, and none for a damaged list", () => {
+		const list = at('early-core-a1-materials.json');
+		const files = { webgpu: { './sketch-a1.js': { '0': ['./material-wgsl-0-0a1b.js'] } } };
+		const sketch = at('sketch-a1.js?level=2');
+		expect(heldMaterialFiles(files, list, 'webgpu', 0, sketch)).toEqual([
+			at('material-wgsl-0-0a1b.js'),
+		]);
+		expect(heldMaterialFiles(files, list, 'webgpu', 2, sketch)).toEqual([]);
+		expect(heldMaterialFiles(files, list, 'webgl2', 0, sketch)).toEqual([]);
+		expect(heldMaterialFiles(files, list, 'webgpu', 0, at('other.js'))).toEqual([]);
+		expect(heldMaterialFiles(null, list, 'webgpu', 0, sketch)).toEqual([]);
+		expect(heldMaterialFiles({ webgpu: 3 }, list, 'webgpu', 0, sketch)).toEqual([]);
+		const damaged = { webgpu: { './sketch-a1.js': { '0': [7, './m.js'] } } };
+		expect(heldMaterialFiles(damaged, list, 'webgpu', 0, sketch)).toEqual([at('m.js')]);
 	});
 });

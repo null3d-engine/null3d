@@ -29,7 +29,7 @@ import {
 	CAPABILITY_TEXTURE_ETC2,
 } from '../generated/core';
 import { TaskFailure } from '../shared/task-failure';
-import { compileOnce, runTaskWithError, type Task } from '../shared/tasks';
+import { compileOnce, downloadEarly, runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
 import type { LoadTextureOptions } from './assets';
 import { browserDigest, KTX2_CACHE_NAME, KTX2_CACHE_VERSION, TranscodeCache } from './ktx2-cache';
@@ -64,9 +64,14 @@ const TRANSCODER: Task = {
 	],
 };
 
+/** Starts the download of the transcoder's WebAssembly, which its compile then takes. */
+export function downloadTranscoder(): void {
+	for (const file of TRANSCODER.wasm ?? []) downloadEarly(file);
+}
+
 /**
- * Starts the download and compile of the transcoder's WebAssembly, which the first KTX2 texture
- * then takes. A failure only loses that head start: the texture's own load tries again and reports.
+ * Starts the compile of the transcoder's WebAssembly, which the first KTX2 texture then takes. A
+ * failure only loses that head start: the texture's own load tries again and reports.
  */
 export function warmTranscoder(): void {
 	for (const file of TRANSCODER.wasm ?? [])

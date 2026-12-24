@@ -732,7 +732,10 @@ async function start(
 		stall,
 		textureProgress,
 		calibrating,
+		heldMaterials,
 	}: {
+		/** The address of the file that lists the sketch's custom materials for a held first sight. */
+		heldMaterials?: string;
 		quality?: QualityStart;
 		capabilities?: EngineCapabilities;
 		drawing?: FakeDrawing;
@@ -881,6 +884,7 @@ async function start(
 			onAskBuilds: () => {},
 			pageUrl: 'http://localhost/',
 			sketchUrl: 'http://localhost/sketch.ts',
+			heldMaterials,
 			maxTargetFps,
 			calibrating,
 			threads,
@@ -3270,7 +3274,7 @@ describe('SketchRunner and the settled signal', () => {
 	 * With `stalled`, an earlier start's note says that builds stall the frames, as the probe before
 	 * the first frame also finds.
 	 */
-	const heldStart = async (stalled: boolean, marked = true) => {
+	const heldStart = async (stalled: boolean, marked = true, heldMaterials?: string) => {
 		const control = controlViews(createControlBuffer(false));
 		if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 		let finish = () => {};
@@ -3288,7 +3292,7 @@ describe('SketchRunner and the settled signal', () => {
 				);
 				return {};
 			},
-			{ control },
+			{ control, heldMaterials },
 		);
 		const { slots } = control;
 		const hold = () => Atomics.load(slots, Slot.FirstSightHold);
@@ -3438,13 +3442,21 @@ describe('SketchRunner and the settled signal', () => {
 	});
 
 	it('gives a new setup its own hold of the first sight', async () => {
-		for (const marks of [false, true]) {
+		for (const [marks, ends] of [
+			[false, 'resolve'],
+			[true, 'resolve'],
+			[true, 'reject'],
+		] as const) {
 			const control = controlViews(createControlBuffer(false));
 			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 			const never = () => new Promise<void>(() => {});
+			let end: { resolve: () => void; reject: (error: Error) => void } | undefined;
+			const old = new Promise<void>((resolve, reject) => {
+				end = { resolve, reject };
+			});
 			const { runner, stopDrawing } = await start(
 				(context) => {
-					context.engine.settleAfter(never(), { beforeFirstFrame: true });
+					context.engine.settleAfter(old, { beforeFirstFrame: true });
 					return {};
 				},
 				undefined,
@@ -3454,7 +3466,7 @@ describe('SketchRunner and the settled signal', () => {
 			try {
 				expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(1);
 				expect(held.sightHolds).toBe(1);
-				// The old setup's marked work never ends, and the new setup marks its own or none.
+				// The new setup marks its own work or none.
 				await runner.swap(
 					defineSketch((context) => {
 						if (marks) context.engine.settleAfter(never(), { beforeFirstFrame: true });
@@ -3467,23 +3479,54 @@ describe('SketchRunner and the settled signal', () => {
 				expect(held.sightHolds).toBe(marks ? 1 : 0);
 				expect(held.sightHeld).toBe(marks);
 				if (!marks) expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(0);
+				// The old setup's marked work ends after the swap, and leaves the new setup's alone.
+				if (ends === 'resolve') end?.resolve();
+				else end?.reject(new Error('the old load failed'));
+				await flush();
+				expect(held.sightHolds).toBe(marks ? 1 : 0);
+				expect(held.sightHeld).toBe(marks);
 			} finally {
 				stopDrawing();
 			}
 		}
 	});
 
-	it('starts the model loaders only while marked work holds the first sight where builds stall', async () => {
-		for (const [stalled, marked, warms] of [
-			[true, true, true],
-			[false, true, false],
-			[true, false, false],
-		] as const) {
-			const { scene } = await heldStart(stalled, marked);
-			scene.frames(50);
-			await flush();
-			const runner = scene.runner as unknown as { loadersWarmed: boolean };
-			expect(runner.loadersWarmed).toBe(warms);
+	it('starts the model loaders and the materials only while marked work holds the first sight where builds stall', async () => {
+		const list = 'http://localhost/assets/early-0a1b2c3d-materials.json';
+		const asked: string[] = [];
+		const { fetch } = globalThis;
+		globalThis.fetch = Object.assign(
+			(input: string | URL | Request) => {
+				asked.push(String(input));
+				return Promise.resolve(new Response('{}'));
+			},
+			{ preconnect: () => {} },
+		) as typeof globalThis.fetch;
+		try {
+			for (const [stalled, marked, warms] of [
+				[true, true, true],
+				[false, true, false],
+				[true, false, false],
+			] as const) {
+				asked.length = 0;
+				const { scene, built } = await heldStart(stalled, marked, list);
+				scene.frames(50);
+				await flush();
+				const runner = scene.runner as unknown as {
+					loadersWarmed: boolean;
+					transcoderWarmed: boolean;
+				};
+				expect(runner.loadersWarmed).toBe(warms);
+				expect(asked.includes(list)).toBe(warms);
+				// The transcoder compiles only once the first frame's own pipelines are built.
+				expect(runner.transcoderWarmed).toBe(false);
+				built();
+				scene.frames(50);
+				await flush();
+				expect(runner.transcoderWarmed).toBe(warms);
+			}
+		} finally {
+			globalThis.fetch = fetch;
 		}
 	});
 

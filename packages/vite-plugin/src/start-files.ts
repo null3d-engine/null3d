@@ -27,6 +27,13 @@ export interface PathStartFiles {
 	features?: Record<string, Record<string, string[]>>;
 	/** The files of the custom materials that a sketch loads, by its built file and the bits. */
 	materials?: Record<string, Record<string, string[]>>;
+	/**
+	 * In a build that ships the whole shader set, the files of the custom materials that a sketch
+	 * loads, by its built file and the bits. They stay out of the early core script, in a file of
+	 * their own (`heldMaterialsList`), which a page reads only while marked work holds its first
+	 * frame.
+	 */
+	heldMaterials?: Record<string, Record<string, string[]>>;
 }
 
 /** The path-specific start files of a build. */
@@ -192,10 +199,8 @@ export function startFilesManifest(
 			}
 		}
 	}
-	if (named) {
-		addFeatures(files, byName, reached, manifest, named);
-		addMaterials(files, byName, manifest);
-	}
+	if (named) addFeatures(files, byName, reached, manifest, named);
+	addMaterials(files, byName, manifest, named ? 'materials' : 'heldMaterials');
 	for (const path of Object.values(manifest)) {
 		for (const role of ROLES) path[role]?.sort();
 		for (const list of Object.values(path.shaders ?? {})) list.sort();
@@ -263,11 +268,12 @@ function addFeatures(
 	}
 }
 
-/** Adds the files of the custom materials that each sketch loads to the paths of `manifest`. */
+/** Adds the files of the custom materials that each sketch loads to `field` of each path. */
 function addMaterials(
 	files: readonly ListedFile[],
 	byName: ReadonlyMap<string, ListedFile>,
 	manifest: StartManifest,
+	field: 'materials' | 'heldMaterials',
 ): void {
 	const sets = files.flatMap(({ fileName }) => {
 		const match = MATERIAL_FILE.exec(fileName);
@@ -299,10 +305,45 @@ function addMaterials(
 				if (set.path === path && texts.some((text) => text.includes(set.base)))
 					byBits.set(set.bits, [...(byBits.get(set.bits) ?? []), set.fileName]);
 			if (byBits.size === 0) continue;
-			files.materials ??= {};
-			files.materials[entry.fileName] = Object.fromEntries(servingBits(byBits, devicesOf(files)));
+			files[field] ??= {};
+			const lists = files[field];
+			lists[entry.fileName] = Object.fromEntries(servingBits(byBits, devicesOf(files)));
 		}
 	}
+}
+
+/** The address of each file from the folder of `fileName`, which starts with a dot. */
+const relativeTo = (fileName: string) => {
+	const from = posix.dirname(fileName);
+	return (name: string): string => {
+		const path = posix.relative(from, name);
+		return path.startsWith('.') ? path : `./${path}`;
+	};
+};
+
+/** The name of the file of the held materials' lists of the early core script `fileName`. */
+export const heldMaterialsFile = (fileName: string): string =>
+	fileName.replace(/\.js$/, '-materials.json');
+
+/**
+ * The text of the file of `manifest`'s held materials (`PathStartFiles.heldMaterials`), whose
+ * names start from the folder of the early core script `fileName`, or undefined for a build
+ * without them.
+ */
+export function heldMaterialsList(manifest: StartManifest, fileName: string): string | undefined {
+	const relative = relativeTo(fileName);
+	const out: Partial<Record<GpuPath, Record<string, Record<string, string[]>>>> = {};
+	for (const [path, entry] of Object.entries(manifest) as [GpuPath, PathStartFiles | undefined][])
+		if (entry?.heldMaterials)
+			out[path] = Object.fromEntries(
+				Object.entries(entry.heldMaterials).map(([sketch, lists]) => [
+					relative(sketch),
+					Object.fromEntries(
+						Object.entries(lists).map(([bits, names]) => [bits, names.map(relative)]),
+					),
+				]),
+			);
+	return Object.keys(out).length > 0 ? JSON.stringify(out) : undefined;
 }
 
 /** The lists of one GPU path as the script holds them, with features' files as numbers in `names`. */
@@ -329,11 +370,7 @@ export function manifestRelativeTo(
 	fileName: string,
 	sources: ReadonlyMap<string, string> = new Map(),
 ): ScriptManifest {
-	const from = posix.dirname(fileName);
-	const relative = (name: string) => {
-		const path = posix.relative(from, name);
-		return path.startsWith('.') ? path : `./${path}`;
-	};
+	const relative = relativeTo(fileName);
 	const numbers = new Map<string, number>();
 	const numberOf = (name: string): number => {
 		const path = relative(name);

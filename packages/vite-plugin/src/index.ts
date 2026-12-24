@@ -121,7 +121,13 @@ import {
 	stableFileReferences,
 	syncMapFiles,
 } from './source-map-edits.ts';
-import { manifestRelativeTo, quotedNames, startFilesManifest } from './start-files.ts';
+import {
+	heldMaterialsFile,
+	heldMaterialsList,
+	manifestRelativeTo,
+	quotedNames,
+	startFilesManifest,
+} from './start-files.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -378,11 +384,16 @@ const HTML_FILE = /\.html$/;
  * With one, the final bytes follow from the hashed code and the name. A chunk that the build
  * changes after the bundler named it then keeps the rule that a name identifies its bytes, so a
  * host may keep the file for good. Its source map takes the matching name, and each page and
- * manifest of the bundle names the new file. A pattern without a hash keeps the name.
+ * manifest of the bundle names the new file. A pattern without a hash keeps the name. The hash
+ * also takes `alongside`, the text of a file that takes the chunk's name.
  */
-function nameByFinalCode(chunk: Rollup.OutputChunk, bundle: Rollup.OutputBundle): void {
+function nameByFinalCode(
+	chunk: Rollup.OutputChunk,
+	bundle: Rollup.OutputBundle,
+	alongside = '',
+): void {
 	const to = chunk.preliminaryFileName.replace(HASH_STAND_IN, (standIn) =>
-		contentHash(chunk.code, standIn.length),
+		contentHash(chunk.code + alongside, standIn.length),
 	);
 	const from = chunk.fileName;
 	if (to === from) return;
@@ -1774,10 +1785,26 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						// The list changes the script after the bundler named it, so the script takes the
 						// name of its code with the list before the list of files for offline play names it.
 						const named = listed.find((file) => file.fileName === early.fileName);
-						nameByFinalCode(early, bundle);
+						// The held materials' file takes the script's name, which the page derives from
+						// the script's address, so the script names it with no byte of its own. The
+						// script's name therefore takes the file's text too.
+						const held = heldMaterialsList(manifest, early.fileName);
+						nameByFinalCode(early, bundle, held);
 						if (named) {
 							named.fileName = early.fileName;
 							named.digest = fileDigest(early.code);
+						}
+						if (held !== undefined) {
+							const fileName = heldMaterialsFile(early.fileName);
+							this.emitFile({ type: 'asset', fileName, source: held });
+							listed.push({
+								fileName,
+								entry: false,
+								modules: [],
+								imports: [],
+								loads: [],
+								digest: fileDigest(held),
+							});
 						}
 					}
 					const files = offlineFiles(listed, early && headLists(early, bundle));

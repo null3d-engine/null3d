@@ -19,6 +19,7 @@
 // After the second such run the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
 
 import {
+	type KnownSwitches,
 	type PresetCheck,
 	RECALIBRATE_AGE_MS,
 	RECALIBRATE_BACK_OFFS,
@@ -93,24 +94,21 @@ interface StoredCalibration {
 	holds?: number;
 	/** While a calibration runs again: the preset that it began from. */
 	again?: QualityPreset;
-	/**
-	 * The slowest cold switches of the calibrations that the store saved, with the presets that
-	 * switched cold and when the times last rose (`StoredSwitches`).
-	 */
+	/** What the calibrations that the store saved found of the switches (`StoredSwitches`). */
 	switches?: StoredSwitches;
 }
 
 /**
- * The slowest cold switches that the store keeps. A switch is cold when it is the browser's first
- * switch to its preset since the times were set: a later one finds its pipelines in the browser's
- * cache, so its quick time must neither raise nor lower them. Cold switches only raise them. They
- * count for `SWITCH_TIMES_AGE_MS` from their last rise.
+ * What the store keeps of the switches. A switch is cold when it is the browser's first switch to
+ * its preset: a later one finds its pipelines in the browser's cache, so its time must neither raise
+ * nor lower the times. Cold switches only raise them, and they count for `SWITCH_TIMES_AGE_MS` from
+ * their last rise. The presets that the browser built mirror its cache, so they never lapse.
  */
-interface StoredSwitches extends SwitchTimes {
-	/** The presets whose cold switch the times took in. */
-	presets: QualityPreset[];
-	/** When the times last rose, in ms since the epoch. */
-	since: number;
+interface StoredSwitches {
+	/** The presets that the browser built at a switch. */
+	built: QualityPreset[];
+	/** The slowest cold switches, and when they last rose, in ms since the epoch. */
+	times?: SwitchTimes & { since: number };
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -135,13 +133,17 @@ const heavier = (earlier: CheckWithPreset, later: CheckWithPreset): CheckWithPre
 const finite = (value: unknown): number | undefined =>
 	Number.isFinite(value) ? (value as number) : undefined;
 
-/** `value` as stored switch times, or undefined where it holds no valid time, preset list or date. */
+/**
+ * `value` as what the store keeps of the switches: a damaged preset list counts as empty, and times
+ * that are not valid, or without a valid date, as none.
+ */
 function storedSwitches(value: unknown): StoredSwitches | undefined {
-	const stored = value as Partial<StoredSwitches> | null | undefined;
-	const times = slowestSwitches([], stored as SwitchTimes | undefined);
-	const since = finite(stored?.since);
-	if (!times || since === undefined || !Array.isArray(stored?.presets)) return undefined;
-	return { ...times, presets: stored.presets.filter(isPreset), since };
+	const stored = value as { built?: unknown; times?: { since?: unknown } } | null | undefined;
+	const built = Array.isArray(stored?.built) ? stored.built.filter(isPreset) : [];
+	const times = slowestSwitches([], stored?.times as SwitchTimes | undefined);
+	const since = finite(stored?.times?.since);
+	const kept = times && since !== undefined ? { ...times, since } : undefined;
+	return built.length > 0 || kept ? { built, ...(kept && { times: kept }) } : undefined;
 }
 
 /** The stored calibration in `text`, or an empty one for text that is not one. */
@@ -212,8 +214,8 @@ export interface CalibrationPlan {
 	 * preset above first.
 	 */
 	resumes?: CheckWithPreset;
-	/** In a start that calibrates, the slowest switches of the calibrations that the store keeps. */
-	switches?: SwitchTimes;
+	/** In a start that calibrates, what the calibrations that the store keeps found of the switches. */
+	switches?: KnownSwitches;
 }
 
 /** How a start chooses its preset, which the plan of its calibration follows. */
@@ -278,13 +280,8 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
-		const switches = this.liveSwitches();
-		const calibrates = {
-			calibrates: true,
-			...(switches && {
-				switches: { switchMs: switches.switchMs, pipelineMs: switches.pipelineMs },
-			}),
-		};
+		const switches = this.knownSwitches();
+		const calibrates = { calibrates: true, ...(switches && { switches }) };
 		if (!result) return { result, ...calibrates, resumes: fresh ? undefined : this.resumes() };
 		if (this.dueAgain(ceiling)) return { result, ...calibrates };
 		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
@@ -544,15 +541,27 @@ export class CalibrationStore {
 		}
 	}
 
-	/** The stored slowest switches while they are younger than `SWITCH_TIMES_AGE_MS`. */
-	private liveSwitches(): StoredSwitches | undefined {
+	/** The stored slowest cold switches while they are younger than `SWITCH_TIMES_AGE_MS`. */
+	private liveTimes(switches: StoredSwitches | undefined): StoredSwitches['times'] {
+		const times = switches?.times;
+		return times && this.now() - times.since < SWITCH_TIMES_AGE_MS ? times : undefined;
+	}
+
+	/** What a start that calibrates builds by: the built presets, and the times that still count. */
+	private knownSwitches(): KnownSwitches | undefined {
 		const { switches } = this.stored();
-		return switches && this.now() - switches.since < SWITCH_TIMES_AGE_MS ? switches : undefined;
+		if (!switches) return undefined;
+		const times = this.liveTimes(switches);
+		return {
+			built: switches.built,
+			...(times && { times: { switchMs: times.switchMs, pipelineMs: times.pipelineMs } }),
+		};
 	}
 
 	/**
-	 * The stored slowest switches raised by the new rounds of `check`, the ones that the store does
-	 * not keep already, whose switch is the first to its preset since the times were set.
+	 * What the store keeps of the switches with the new rounds of `check`, the ones that it does not
+	 * keep already. Each switch adds its preset to the built ones, and only one to a preset that the
+	 * browser had not built raises the times.
 	 */
 	private raisedSwitches(check: PresetCheck): StoredSwitches | undefined {
 		const stored = this.stored();
@@ -561,20 +570,24 @@ export class CalibrationStore {
 				JSON.stringify(round),
 			),
 		);
-		const live = this.liveSwitches();
-		const presets = new Set(live?.presets ?? []);
-		const cold = check.rounds.filter(
-			(round) =>
-				round.switchMs !== undefined &&
-				!presets.has(round.preset) &&
-				!kept.has(JSON.stringify(round)),
+		const built = new Set(stored.switches?.built);
+		const live = this.liveTimes(stored.switches);
+		const switched = check.rounds.filter(
+			(round) => round.switchMs !== undefined && !kept.has(JSON.stringify(round)),
 		);
-		if (cold.length === 0) return live;
-		for (const round of cold) presets.add(round.preset);
+		const cold = switched.filter((round) => !built.has(round.preset));
+		for (const round of switched) built.add(round.preset);
 		const times = slowestSwitches(cold, live);
-		if (!times) return live;
-		const rose = !live || times.switchMs > live.switchMs || times.pipelineMs > live.pipelineMs;
-		return { ...times, presets: [...presets], since: rose ? this.now() : live.since };
+		const rose =
+			times !== undefined &&
+			(!live || times.switchMs > live.switchMs || times.pipelineMs > live.pipelineMs);
+		const since = rose ? this.now() : live?.since;
+		return built.size > 0 || (times && since !== undefined)
+			? {
+					built: [...built],
+					...(times && since !== undefined && { times: { ...times, since } }),
+				}
+			: undefined;
 	}
 
 	/** Writes `stored`, which keeps the stored slowest switches where it names none of its own. */

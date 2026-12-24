@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import type { ListedFile } from './offline.ts';
 import {
 	deviceShaderOf,
+	heldMaterialsFile,
+	heldMaterialsList,
 	manifestRelativeTo,
 	quotedNames,
 	startFilesManifest,
@@ -143,9 +145,38 @@ describe('the files of features and custom materials', () => {
 	];
 	const webgl2 = startFilesManifest(files, new Set(['bump', 'row_values', 'ao'])).webgl2;
 
-	it('stay out of a build that ships the whole shader set', () => {
-		expect(startFilesManifest(files).webgl2?.features).toBeUndefined();
-		expect(startFilesManifest(files).webgl2?.materials).toBeUndefined();
+	it('stay out of the early core script of a build that ships the whole shader set', () => {
+		const whole = startFilesManifest(files);
+		expect(whole.webgl2?.features).toBeUndefined();
+		expect(whole.webgl2?.materials).toBeUndefined();
+		// The materials' lists go to a file of their own, which a page reads only while marked work
+		// holds its first frame, so the early core script stays as it was without them.
+		const lists = {
+			'assets/sketch.js': {
+				'0': ['assets/material-glsl-0-0a1b.js'],
+				'1': ['assets/material-glsl-1-2c3d.js'],
+			},
+		};
+		expect(whole.webgl2?.heldMaterials).toEqual(lists);
+		const without = structuredClone(whole);
+		delete without.webgl2?.heldMaterials;
+		expect(JSON.stringify(manifestRelativeTo(whole, 'assets/early.js'))).toBe(
+			JSON.stringify(manifestRelativeTo(without, 'assets/early.js')),
+		);
+		expect(heldMaterialsFile('assets/early-0a1b2c3d.js')).toBe(
+			'assets/early-0a1b2c3d-materials.json',
+		);
+		expect(JSON.parse(heldMaterialsList(whole, 'assets/early.js') ?? '')).toEqual({
+			webgl2: {
+				'./sketch.js': {
+					'0': ['./material-glsl-0-0a1b.js'],
+					'1': ['./material-glsl-1-2c3d.js'],
+				},
+			},
+		});
+		// A build that lists its shaders names its materials in the early core script, for its start.
+		expect(webgl2?.heldMaterials).toBeUndefined();
+		expect(heldMaterialsList({ webgl2 }, 'assets/early.js')).toBeUndefined();
 	});
 
 	it('name each feature with the tables that its file imports, by the bits of a device', () => {

@@ -215,6 +215,29 @@ export interface SwitchTimes {
 	pipelineMs: number;
 }
 
+/** What a device's stored calibrations know of its switches, which a later calibration builds by. */
+export interface KnownSwitches {
+	/** The slowest cold switches, while they are younger than `SWITCH_TIMES_AGE_MS`. */
+	times?: SwitchTimes;
+	/**
+	 * The presets that the browser built at a switch, whose later switches find their pipelines in
+	 * its cache. Such a switch says nothing of a build, so its time feeds no estimate.
+	 */
+	built: readonly QualityPreset[];
+}
+
+/**
+ * The least build time of a switch where builds stall, in ms, where no cold switch timed one: its
+ * first pipeline, and each further one. A phone measured these: an iPhone 17 in Safari built the
+ * first pipeline of a material's module in about 740 ms, and each further one, of that module or
+ * another, in about 230 ms.
+ */
+export const SWITCH_FLOOR_MS = { first: 740, further: 230 } as const;
+
+/** The least build time of a switch of `pipelines` pipelines, or of one where it is not known. */
+export const floorBuildMs = (pipelines = 1): number =>
+	SWITCH_FLOOR_MS.first + Math.max(0, pipelines - 1) * SWITCH_FLOOR_MS.further;
+
 /** `value` where it is a finite number above 0, else 0, so a damaged time never decides. */
 const positive = (value: unknown): number =>
 	typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;

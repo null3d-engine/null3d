@@ -7,7 +7,9 @@ import {
 	CALIBRATION_TIMING,
 	CHECK_CLEAR_MISS_SHARE,
 	CHECK_HOLD_SHARE,
+	floorBuildMs,
 	type PresetCheckRound,
+	SWITCH_FLOOR_MS,
 	slowestSwitches,
 } from '../quality/check';
 import type { QualityPreset } from '../quality/presets';
@@ -889,8 +891,9 @@ test('estimates the next switch of a run that goes on from an earlier one by the
 	// The next start runs Medium with no switch of its own. High's 16 pipelines at the stored time
 	// for each would take far longer than the run's time, so High's switch does not start.
 	const resumes = earlier.result;
-	const switches = slowestSwitches(resumes?.rounds ?? []);
-	expect(switches?.pipelineMs).toBeGreaterThan(1000);
+	const times = slowestSwitches(resumes?.rounds ?? []);
+	expect(times?.pipelineMs).toBeGreaterThan(1000);
+	const switches = { built: ['medium' as const], times };
 	const next = await calibrate({ ...builds, start: 'medium' }, { resumes, switches });
 	expect(next.host.restoreCalls).not.toContain('high');
 	expect(next.result).toMatchObject({ endedAt: 'medium', unfinished: true });
@@ -909,14 +912,14 @@ test('does not start a cold switch on the stored time for each pipeline, and ign
 	};
 	const stored = await calibrate(builds, {
 		highest: 'ultra',
-		switches: { switchMs: 8000, pipelineMs: 800 },
+		switches: { built: [], times: { switchMs: 8000, pipelineMs: 800 } },
 	});
 	expect(stored.host.restoreCalls).toContain('high');
 	expect(stored.host.restoreCalls).not.toContain('ultra');
 	// A time that is not a number counts as none, so High's own slow switch, at 800 ms for each
 	// pipeline, still stops Ultra's, as it does with no stored time.
 	const slowHigh = { ...builds, buildMs: { ...builds.buildMs, high: 1600 } };
-	const switches = { switchMs: Number.NaN, pipelineMs: Number.NaN };
+	const switches = { built: [], times: { switchMs: Number.NaN, pipelineMs: Number.NaN } };
 	const damaged = await calibrate(slowHigh, { highest: 'ultra', switches });
 	const none = await calibrate(slowHigh, { highest: 'ultra' });
 	expect(none.host.restoreCalls).not.toContain('ultra');
@@ -931,4 +934,61 @@ test('does not start a cold switch on the stored time for each pipeline, and ign
 	const bad = { preset: 'high', presentedFps: 20, completedFps: 20 } as const;
 	expect(slowestSwitches([{ ...bad, switchMs: Number.NaN, pipelines: 2 }], kept)).toEqual(kept);
 	expect(slowestSwitches([{ ...bad, switchMs: 100, pipelines: Number.NaN }], kept)).toEqual(kept);
+});
+
+test("keeps the estimate at the stored times, which no quick switch of the run's own lowers", async () => {
+	// Medium's and High's switches are cold, but quick. The stored 800 ms for each pipeline stays
+	// the estimate, so Ultra's 16 pipelines do not start.
+	const builds = {
+		buildsAtSwitch: true,
+		buildMs: { medium: 100, high: 100, ultra: 12_800 },
+		switchPipelines: { medium: 2, high: 2, ultra: 16 },
+		timing: { limitMs: 12_000 },
+	};
+	const times = { switchMs: 8000, pipelineMs: 800 };
+	const run = await calibrate(builds, { highest: 'ultra', switches: { built: [], times } });
+	expect(run.result).toMatchObject({ endedAt: 'high', unfinished: true });
+	expect(run.host.restoreCalls).not.toContain('ultra');
+	// Where the start counted no pipelines for a preset, the stored longest switch stays the estimate.
+	const { switchPipelines: _, ...uncounted } = builds;
+	const longest = await calibrate(uncounted, { highest: 'ultra', switches: { built: [], times } });
+	expect(longest.result).toMatchObject({ endedAt: 'high', unfinished: true });
+	expect(longest.host.restoreCalls).not.toContain('ultra');
+});
+
+test('times no build by a switch to a preset that the browser built before', async () => {
+	// High's switch takes 3 s for its 2 pipelines, as a busy phone's might. Where the browser built
+	// High before, the switch found its pipelines in the cache, so its time says nothing of a build:
+	// Ultra's 4 take the floor's 1.43 s and start. Where High built cold, its 1.5 s for each pipeline
+	// says that Ultra's 6 s cannot fit.
+	const builds = {
+		buildsAtSwitch: true,
+		buildMs: { medium: 100, high: 3000, ultra: 1000 },
+		switchPipelines: { medium: 2, high: 2, ultra: 4 },
+		timing: { limitMs: 9000 },
+	};
+	const cached = await calibrate(builds, { highest: 'ultra', switches: { built: ['high'] } });
+	expect(cached.host.restoreCalls).toContain('ultra');
+	const cold = await calibrate(builds, { highest: 'ultra', switches: { built: [] } });
+	expect(cold.host.restoreCalls).not.toContain('ultra');
+});
+
+test('builds by the floor that phones measured where no cold switch timed a build', async () => {
+	// The stored times lapsed, and the browser built Medium and High before, so their quick switches
+	// time nothing. Ultra's 16 pipelines take the floor's 740 ms and 230 ms for each further one,
+	// 4.19 s, which does not fit beside its trial.
+	const builds = {
+		buildsAtSwitch: true,
+		buildMs: { medium: 100, high: 100, ultra: 12_800 },
+		switchPipelines: { medium: 2, high: 2, ultra: 16 },
+	};
+	const run = await calibrate(builds, {
+		highest: 'ultra',
+		switches: { built: ['medium', 'high'] },
+	});
+	expect(run.measured).toEqual(['low', 'medium', 'high']);
+	expect(run.result).toMatchObject({ endedAt: 'high', unfinished: true });
+	expect(run.host.restoreCalls).not.toContain('ultra');
+	expect(floorBuildMs(16)).toBe(4190);
+	expect(floorBuildMs()).toBe(SWITCH_FLOOR_MS.first);
 });

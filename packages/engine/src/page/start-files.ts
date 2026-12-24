@@ -105,6 +105,46 @@ export function materialFilesFor(tier: Tier, bits: number, sketchUrl: string): s
 }
 
 /**
+ * The address of the file that lists the custom materials of each sketch for a page whose marked
+ * work holds its first frame, where the build wrote one: a build that ships the whole shader set
+ * names its materials there, beside its early core script and with its name, and not in the
+ * script itself.
+ */
+export function heldMaterialsFor(): string | undefined {
+	const manifest = pageManifest();
+	if (manifest?.base === undefined || manifest.webgpu?.materials || manifest.webgl2?.materials)
+		return undefined;
+	const url = new URL(manifest.base);
+	if (!url.pathname.endsWith('.js')) return undefined;
+	url.pathname = url.pathname.replace(/\.js$/, '-materials.json');
+	url.search = '';
+	url.hash = '';
+	return url.href;
+}
+
+/**
+ * The files that `list`, the text of the file at `listUrl` that `heldMaterialsFor` names, lists
+ * for the sketch at `sketchUrl` on the GPU path `path` with the device's shader `bits`, as absolute
+ * addresses. A list that is not one gives none.
+ */
+export function heldMaterialFiles(
+	list: unknown,
+	listUrl: string,
+	path: GpuPath,
+	bits: number,
+	sketchUrl: string,
+): string[] {
+	const bySketch = (list as Partial<Record<GpuPath, Record<string, unknown>>> | null)?.[path];
+	if (bySketch === null || typeof bySketch !== 'object') return [];
+	const files = (ofSketch(bySketch, listUrl, sketchUrl) as Record<string, unknown> | undefined)?.[
+		String(bits)
+	];
+	return Array.isArray(files)
+		? files.filter((file) => typeof file === 'string').map((file) => new URL(file, listUrl).href)
+		: [];
+}
+
+/**
  * Starts the downloads of the start files together. The renderer and shader modules use the same
  * addresses later, so the browser keeps one module for each and downloads each file once.
  */

@@ -109,15 +109,33 @@ export function hrefOf(url: URL): string {
 	return href;
 }
 
+/** The download of each file that `downloadEarly` started and no compile has taken yet. */
+const early = new Map<string, Promise<Response>>();
+
+/**
+ * Starts the download of a WebAssembly file whose compile comes later, which then takes this
+ * download. A file that compiles or downloads already starts nothing.
+ */
+export function downloadEarly(file: WasmFile): void {
+	const key = hrefOf(file.url);
+	if (compiled.has(key) || early.has(key)) return;
+	const download = fetch(file.url);
+	download.catch(() => {});
+	early.set(key, download);
+}
+
 /**
  * Downloads and compiles a WebAssembly file once per thread: every later call gets the same
- * module. A failed download or compile lets a later call try again.
+ * module. The compile takes a download that `downloadEarly` started. A failed download or compile
+ * lets a later call try again.
  */
 export function compileOnce(file: WasmFile, error: WasmError): Promise<WebAssembly.Module> {
 	const key = hrefOf(file.url);
 	let module = compiled.get(key);
 	if (!module) {
-		module = compileWasm(file.url, file.what, error).then((result) => {
+		const started = early.get(key);
+		early.delete(key);
+		module = compileWasm(file.url, file.what, error, undefined, started).then((result) => {
 			RESOLVED.set(file.url, result.module);
 			return result.module;
 		});

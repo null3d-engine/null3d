@@ -10,7 +10,7 @@
 
 import { EngineError } from '../errors/engine-error';
 import { budgetScale, budgetSteps } from '../quality/budget';
-import type { CalibrationTiming, PresetCheck, SwitchTimes } from '../quality/check';
+import type { CalibrationTiming, KnownSwitches, PresetCheck } from '../quality/check';
 import {
 	capTextureMemory,
 	checkSettings,
@@ -73,8 +73,8 @@ export interface QualityStart {
 	 * the store plans it: one whose time ended after its preset held. The start runs that preset.
 	 */
 	calibrationResumes?: PresetCheck;
-	/** The slowest switches of the stored calibrations, which a start that calibrates builds by. */
-	calibrationSwitches?: SwitchTimes;
+	/** What the stored calibrations know of the switches, which a start that calibrates builds by. */
+	calibrationSwitches?: KnownSwitches;
 	/**
 	 * How long play must keep lasting headroom at the stored preset before the next start calibrates
 	 * again, in ms. Without it, play watches for none.

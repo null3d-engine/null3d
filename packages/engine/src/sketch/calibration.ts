@@ -12,8 +12,9 @@
 // whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. Where each preset builds its pipelines
 // at the switch, its build must fit too: the pipelines that the start counted for that preset, at
-// the slowest time for each pipeline of the switches so far, the stored calibrations' included, or
-// else the longest switch. A
+// the slowest time for each pipeline of the cold switches so far, the stored calibrations'
+// included, or else the longest such switch, or else the floor that phones measured. A switch to a
+// preset that the browser built before finds its pipelines in the cache, so it times no build. A
 // build that leaves no time to measure the preset would freeze the frames for nothing. A run that ends with a preset still to
 // measure says that it is unfinished. A preset that holds climbs on only while its frame cost
 // leaves room for the next preset up, by the least cost ratio of that step that phones measured. The next start goes on from a preset that such a run held:
@@ -27,14 +28,15 @@ import {
 	CHECK_SETTLE_WAIT_MS,
 	checkTargetFps,
 	clearlyMisses,
+	floorBuildMs,
 	holdsDisplay,
 	holdsTarget,
 	improved,
+	type KnownSwitches,
 	type PresetCheck,
 	type PresetCheckRound,
 	raiseTarget,
 	roomAbove,
-	type SwitchTimes,
 	settleIntervalMs,
 	slowestSwitches,
 } from '../quality/check';
@@ -170,11 +172,11 @@ export interface CalibrationPlan {
 	 */
 	resumes?: PresetCheck;
 	/**
-	 * The slowest switches of the calibrations that the device stored. A start that calibrates again
-	 * or goes on from an earlier run finds the presets that it measured before in the browser's
-	 * cache, so its own switches can come too late, or never, to time the next one up.
+	 * What the device's stored calibrations know of its switches. A start that calibrates again or
+	 * goes on from an earlier run finds the presets that it measured before in the browser's cache,
+	 * so its own switches to them time no build.
 	 */
-	switches?: SwitchTimes;
+	switches?: KnownSwitches;
 }
 
 /**
@@ -209,22 +211,26 @@ export async function calibratePreset(
 	const { from } = resumes ?? start;
 	let { targetFps } = start;
 	let losses = host.losses();
-	/** The longest switch of this run and of the device's stored calibrations, in ms. */
-	const stored = slowestSwitches([], switches);
+	/** The presets whose pipelines the browser built, whose switches then build nothing. */
+	const built = new Set(switches?.built);
+	/** The longest cold switch of this run and of the device's stored calibrations, in ms. */
+	const stored = slowestSwitches([], switches?.times);
 	let longestSwitchMs = stored?.switchMs ?? 0;
 	/**
-	 * The longest time of a switch for each pipeline that it built, in ms, of this run and of the
-	 * device's stored calibrations.
+	 * The longest time of a cold switch for each pipeline that it built, in ms, of this run and of
+	 * the device's stored calibrations.
 	 */
 	let pipelineMs = stored?.pipelineMs ?? 0;
 	/**
 	 * The time that the switch to `to` would take to build, in ms: the pipelines that the start
-	 * counted for it, at the slowest time for each pipeline of the switches of this run and of the
-	 * stored calibrations, or else the longest of those switches.
+	 * counted for it, at the slowest time for each pipeline of the cold switches of this run and of
+	 * the stored calibrations, or else the longest of those switches, or else the floor that phones
+	 * measured.
 	 */
 	const switchBuildMs = (to: QualityPreset): number => {
 		const count = host.switchPipelines?.(to);
-		return count !== undefined && pipelineMs > 0 ? count * pipelineMs : longestSwitchMs;
+		if (count !== undefined && pipelineMs > 0) return count * pipelineMs;
+		return longestSwitchMs > 0 ? longestSwitchMs : floorBuildMs(count);
 	};
 	/** True when the GPU was lost since the last call. */
 	const lost = () => {
@@ -296,9 +302,14 @@ export async function calibratePreset(
 		if (!(await settle(clock, waitMs, settleIntervalMs(targetFps)))) return 'stopped';
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
-		longestSwitchMs = Math.max(longestSwitchMs, switchMs);
 		const pipelines = Math.max(counted, (host.pipelinesStarted?.() ?? 0) - builds);
-		if (pipelines > 0) pipelineMs = Math.max(pipelineMs, switchMs / pipelines);
+		// Only a cold switch times a build, and none lowers the times: a quick one found its
+		// pipelines in the cache, or built fewer.
+		if (!built.has(to)) {
+			longestSwitchMs = Math.max(longestSwitchMs, switchMs);
+			if (pipelines > 0) pipelineMs = Math.max(pipelineMs, switchMs / pipelines);
+		}
+		built.add(to);
 		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};
 	/** Ends the calibration back at `to`, which drew before the preset that `found` is of. */

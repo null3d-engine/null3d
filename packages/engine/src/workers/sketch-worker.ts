@@ -193,6 +193,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					...senders,
 					pageUrl: message.pageUrl,
 					sketchUrl: message.sketchUrl,
+					heldMaterials: message.heldMaterials,
 					data: message.data,
 					maxTargetFps: message.maxTargetFps,
 					threads: message.threads,

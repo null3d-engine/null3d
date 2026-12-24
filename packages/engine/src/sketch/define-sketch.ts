@@ -211,8 +211,9 @@ export interface SettleOptions {
 	 * that creates pipelines just after the last build ended is still held. It shows 45 seconds after
 	 * the first frame's pipelines are built whatever still runs. Mark the work whose builds would
 	 * freeze play on a phone, such as models that join after the first frame. While a mark holds the
-	 * first frame where builds stall, the engine also starts downloading its glTF loader and KTX2
-	 * transcoder, so models that load after the first frame find them. A mark counts while
+	 * first frame where builds stall, the engine also starts downloading its glTF loader, its KTX2
+	 * transcoder and the sketch's custom materials, so models that load after the first frame find
+	 * them. The transcoder compiles once the first frame's pipelines are built. A mark counts while
 	 * the first frame is held, after the sketch's `engine.firstFrame` resolved too, and a new setup
 	 * of `engine.swapScene` starts with no mark. A development build warns of a mark made once the
 	 * first frame has shown. Elsewhere, and for work that does not set it, the first frame shows as

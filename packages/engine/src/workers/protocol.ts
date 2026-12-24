@@ -101,6 +101,8 @@ export interface RendererSetup extends FramePacing {
 export type SketchWorkerInit = CoreHandoff & {
 	type: 'init';
 	sketchUrl: string;
+	/** The address of the file that lists the sketch's custom materials for a held first frame. */
+	heldMaterials?: string;
 	/** The page's address, which the sketch's relative asset addresses resolve against. */
 	pageUrl: string;
 	/** The start data that the page passed, as JSON text, which the sketch reads as `ctx.data`. */
