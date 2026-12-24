@@ -1,8 +1,8 @@
 // A card blends the outlines of the three baked views nearest the camera. The blend must be clean:
-// one edge about the tree, with no dots from a view of another shape, and light with no seam. It must be smooth too: a small
-// move of the camera changes a few pixels, and never swaps one view's shape for the next one's. The
-// page draws one tree as its card and as its mesh, or the shadow of each. The spec needs no reference
-// picture.
+// one edge about the tree, with no dots from a view of another shape, and light with no seam that
+// falls on the side where it falls on the mesh. It must be smooth too: a small move of the camera
+// changes a few pixels, and never swaps one view's shape for the next one's. The page draws one tree
+// as its card and as its mesh, or the shadow of each. The spec needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -21,10 +21,24 @@ const MOST_DOTS = 0.01;
 const MOST_SHADOW = 0.035;
 /** The highest view, in degrees, that shows the foot of every trunk under its crown. */
 const STANDS = 44;
-/** The most pixels that a card's foot may stand above its mesh's, about a sixteenth of the tree. */
-const MOST_SHORT = 12;
+/**
+ * The most pixels that a card's foot may stand above its mesh's, about a twelfth of the tree. The
+ * thin trunk under a flat crown sets it: neighbouring views show that trunk at different places.
+ */
+const MOST_SHORT = 16;
+/** The same limit for that tree with the grid of more views that such a trunk needs. */
+const MOST_SHORT_MORE_VIEWS = 6;
 /** The most pixels of a smooth tree that may stand out from their neighbours, as a share of it. */
 const MOST_SEAM = 0.001;
+/** The most that the card's light may differ from its mesh's, in steps of a color channel. */
+const MOST_LIGHT = 12;
+/**
+ * The same limit for a flat crown between the baked views. Its rim falls at a different place in
+ * each picture there, so the blend mixes the light of its top with that of its side.
+ */
+const MOST_LIGHT_FLAT = 25;
+/** The most that a leafy card's cover may differ from its mesh's, as a share of it. */
+const MOST_COVER = 0.1;
 /** The most of the card that may change for one degree of the camera's way. */
 const MOST_CHANGE = 0.06;
 
@@ -60,6 +74,37 @@ async function seams(page: Page, gpu: string, switches: string): Promise<number>
 		}
 	expect(covered).toBeGreaterThan(300);
 	return out / covered;
+}
+
+/** How far a card's light lies from its mesh's: the mean over the pixels that both cover. */
+async function lightOff(page: Page, gpu: string, switches: string): Promise<number> {
+	const card = await drawn(page, gpu, `show=light&${switches}`);
+	const mesh = await drawn(page, gpu, `show=light&as=mesh&${switches}`);
+	let covered = 0;
+	let off = 0;
+	for (let at = 0; at < card.pixels.length; at += 4) {
+		const [a, b] = [card.pixels[at] as number, mesh.pixels[at] as number];
+		if (a <= 20 || b <= 20) continue;
+		covered++;
+		off += Math.abs(a - b);
+	}
+	expect(covered).toBeGreaterThan(300);
+	return off / covered;
+}
+
+/**
+ * The light of an evenly lit tree on black, summed over the picture: the area that the tree covers,
+ * with each pixel at the edge of a leaf weighed by the part of it that the leaf covers.
+ */
+async function area(page: Page, gpu: string, switches: string): Promise<number> {
+	const { pixels } = await drawn(page, gpu, switches);
+	let sum = 0;
+	for (let at = 0; at < pixels.length; at += 4) {
+		const value = (pixels[at] as number) / 255;
+		sum += value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+	}
+	expect(sum).toBeGreaterThan(300);
+	return sum;
 }
 
 /** The pixels that the tree, or its shadow, covers in the page with these switches. */
@@ -127,6 +172,19 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		expect(short).toBeLessThanOrEqual(MOST_SHORT);
 	});
 
+	test(`impostor-outline: more views stand a thin trunk on the ground on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS);
+		for (const el of [22, 33]) {
+			const card = await shown(page, gpu, `shape=flat&views=49&el=${el}&az=33`);
+			const mesh = await shown(page, gpu, `shape=flat&el=${el}&az=33&as=mesh`);
+			const short = mesh.foot - card.foot;
+			console.log(`OUTLINE ${gpu} feet with more views at ${el}: ${short} pixels short`);
+			expect(Math.abs(short)).toBeLessThanOrEqual(MOST_SHORT_MORE_VIEWS);
+		}
+	});
+
 	test(`impostor-outline: a card's edge moves with the camera on ${gpu}`, async ({ page }) => {
 		test.setTimeout(PAGE_MS * 3);
 		for (const [way, angles] of [
@@ -158,6 +216,51 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		const mesh = await seams(page, gpu, 'shape=slim&el=12&az=187&as=mesh');
 		console.log(`OUTLINE ${gpu} seams %: ${said.join(' ')}, mesh ${(100 * mesh).toFixed(2)}`);
 		expect(most).toBeLessThan(MOST_SEAM);
+	});
+
+	test(`impostor-outline: a card's light falls as on its mesh on ${gpu}`, async ({ page }) => {
+		test.setTimeout(PAGE_MS * 3);
+		const between = [
+			[12, 40],
+			[12, 220],
+			[40, 130],
+		];
+		const baked = [
+			[0, 45],
+			[0, 270],
+			[45, 90],
+		];
+		for (const [shape, angles, limit] of [
+			['slim', between, MOST_LIGHT],
+			['cone', between, MOST_LIGHT],
+			['flat', baked, MOST_LIGHT],
+			['flat', between, MOST_LIGHT_FLAT],
+		] as const) {
+			const off: number[] = [];
+			for (const [el, az] of angles)
+				off.push(await lightOff(page, gpu, `shape=${shape}&el=${el}&az=${az}`));
+			console.log(
+				`OUTLINE ${gpu} light off the mesh's: ${off.map((o) => `${shape} ${o.toFixed(1)}`).join(', ')}, limit ${limit}`,
+			);
+			expect.soft(Math.max(...off)).toBeLessThan(limit);
+		}
+	});
+
+	test(`impostor-outline: a crown of loose leaves is as full as its mesh on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 3);
+		for (const el of [2, 9, 17, 25]) {
+			let card = 0;
+			let mesh = 0;
+			for (let az = 7; az < 360; az += 72) {
+				const view = `shape=leafy&small=on&el=${el}&az=${az}`;
+				card += await area(page, gpu, view);
+				mesh += await area(page, gpu, `${view}&as=mesh`);
+			}
+			console.log(`OUTLINE ${gpu} leafy at ${el}: cover ${(card / mesh).toFixed(3)}`);
+			expect.soft(Math.abs(card / mesh - 1)).toBeLessThan(MOST_COVER);
+		}
 	});
 
 	test(`impostor-outline: a card's shadow has one clean edge on ${gpu}`, async ({ page }) => {
