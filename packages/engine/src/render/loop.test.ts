@@ -189,6 +189,20 @@ describe('the render loop', () => {
 		expect(cleanTimed.length).toBe(afterFirst);
 	});
 
+	it('takes no reading from a renderer that cannot time idle work', async () => {
+		const { control, metrics, slots, builds, renderer } = setup();
+		expect('timeIdleWork' in renderer).toBe(false);
+		loop = runRenderLoop(renderer, control, metrics, {});
+		Atomics.store(slots, Slot.StallProbe, 1);
+		builds.left = 3;
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 2);
+		await Promise.resolve();
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBe(0);
+		expect(Atomics.load(slots, Slot.StallProbe)).toBe(1);
+		expect(Atomics.load(slots, Slot.BuildsAheadStall)).toBe(0);
+	});
+
 	it("leaves the frame callbacks' own work out of the probe's wait", async () => {
 		const { control, metrics, slots, builds, renderer } = setup();
 		let report: (ms: number) => void = () => {};

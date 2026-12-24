@@ -144,10 +144,6 @@ class WebGPURenderer implements Renderer {
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
 
-	timeIdleWork(): Promise<number | undefined> {
-		return timeEmpty(this.device);
-	}
-
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
 		this.timer?.beginFrame(input.frame);

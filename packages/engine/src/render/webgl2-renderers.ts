@@ -132,11 +132,6 @@ class WebGL2Renderer implements Renderer {
 	/** A renderer without a scene builds no pipeline of its own. */
 	readonly firstFramePipelines = 0;
 
-	/** Times nothing: no program builds behind the frames of a renderer without a scene. */
-	timeIdleWork(): Promise<number | undefined> {
-		return Promise.resolve(undefined);
-	}
-
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
 		this.clear(input.background);

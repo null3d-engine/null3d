@@ -1192,7 +1192,8 @@ describe('the WebGL2 scene renderer', () => {
 				shaders,
 				undefined,
 			);
-			return renderer.timeIdleWork();
+			expect(renderer.timeIdleWork).toBeFunction();
+			return renderer.timeIdleWork?.();
 		};
 		expect(await timing(true)).toBeNumber();
 		expect(await timing(false)).toBeUndefined();

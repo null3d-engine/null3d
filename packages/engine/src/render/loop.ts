@@ -135,10 +135,13 @@ export class BuildStallProbe {
 	/** The ms of the thread's own work since the timing started. */
 	private own = 0;
 
-	/** `time` submits work that asks the GPU for nothing, and resolves with the ms to its report. */
+	/**
+	 * `time` submits work that asks the GPU for nothing, and resolves with the ms to its report.
+	 * Without it, the probe times nothing.
+	 */
 	constructor(
 		private readonly slots: Int32Array,
-		private readonly time: () => Promise<number | undefined>,
+		private readonly time: (() => Promise<number | undefined>) | undefined,
 	) {}
 
 	/**
@@ -150,12 +153,13 @@ export class BuildStallProbe {
 	}
 
 	/**
-	 * Starts a timing, unless one runs, the sketch asked for none, or a stall is known already. Its
-	 * wait, the report's time less the thread's own work, goes to a control slot when it is the
-	 * longest yet, and a wait past `PROBE_STALL_MS` is a stall.
+	 * Starts a timing, unless the renderer times nothing, one runs, the sketch asked for none, or a
+	 * stall is known already. Its wait, the report's time less the thread's own work, goes to a
+	 * control slot when it is the longest yet, and a wait past `PROBE_STALL_MS` is a stall.
 	 */
 	step(): void {
 		if (
+			!this.time ||
 			this.timing ||
 			Atomics.load(this.slots, Slot.StallProbe) !== 1 ||
 			Atomics.load(this.slots, Slot.BuildsAheadStall) !== 0
@@ -452,7 +456,7 @@ export class Presenter {
 		this.displayChecks = !this.inWorker && pacing.displayChecks !== false;
 		this.labels = controlLabels(slots.buffer);
 		this.stalls = new BuildStallWatch(slots);
-		this.probe = new BuildStallProbe(slots, () => renderer.timeIdleWork());
+		this.probe = new BuildStallProbe(slots, renderer.timeIdleWork?.bind(renderer));
 	}
 
 	/** The loss that explains a failed draw, or undefined when the GPU is still there. */
