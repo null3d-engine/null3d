@@ -2987,6 +2987,7 @@ export class SketchRunner {
 		this.cardThinning = settings.cardThinning;
 		this.lodFade = settings.lodFade;
 		this.preloads.setUsable('lod_fade', settings.lodFade);
+		this.preloads.setUsable('parallax', settings.parallax);
 		governor.setShadows(settings.shadowFilter, settings.farCascadeInterval, this.followMovers);
 		this.bloomSetting = settings.bloomSize;
 		governor.setBloom(this.bloomOn, this.bloomSetting);

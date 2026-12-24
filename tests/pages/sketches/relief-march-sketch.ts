@@ -2,19 +2,21 @@
 // sun. `surface=custom` draws them with a surface function that reads its own texture array through
 // `null3d::relief`, and `surface=standard` with the standard material's parallax. `view=front`,
 // `view=side` and `view=graze` turn the camera from head on to nearly along the wall. `shade=off`
-// leaves the relief's own shade out, and `turn=on` mirrors and turns the texture coordinates.
+// leaves the relief's own shade out, and `turn=on` turns the texture coordinates by a quarter.
+// `stones=round` makes the stones domes with deeper joints between them.
 import { defineSketch, type Material, type Texture } from '@null3d/engine';
 
 const switches = new URL(import.meta.url).searchParams;
 const CUSTOM = switches.get('surface') !== 'standard';
 const SHADE = switches.get('shade') !== 'off';
 const TURN = switches.get('turn') === 'on';
+const ROUND = switches.get('stones') === 'round';
 const VIEW = switches.get('view') ?? 'side';
 
 const TEXELS = 256;
 /** One repeat of the maps in meters, and how deep the joints go. */
 const REPEAT = 1.2;
-const DEPTH = 0.035;
+const DEPTH = ROUND ? 0.1 : 0.035;
 
 /** A repeatable number from 0 to 1 for two whole numbers. */
 function hash(i: number, j: number): number {
@@ -33,8 +35,9 @@ function stones(u: number, v: number, across: number, rows: number, joint: numbe
 		(0.5 - Math.abs(((v * rows) % 1) - 0.5)) / rows,
 	);
 	const top = 0.85 + 0.15 * hash(stone, row);
+	const dome = Math.sin(Math.PI * (along % 1)) * Math.sin(Math.PI * ((v * rows) % 1));
 	return {
-		height: Math.min(1, Math.max(0, (edge - joint) / 0.008)) * top,
+		height: (ROUND ? dome : Math.min(1, Math.max(0, (edge - joint) / 0.008))) * top,
 		tone: 0.7 + 0.3 * hash(row, stone + 7),
 	};
 }

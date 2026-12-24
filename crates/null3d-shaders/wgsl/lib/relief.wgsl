@@ -16,12 +16,13 @@ const RELIEF_STEPS: vec2f = vec2f(8.0, 32.0);
 /// The fewest and the most steps up toward the light, by the light's angle in the same way.
 const RELIEF_SHADOW_STEPS: vec2f = vec2f(4.0, 8.0);
 /// The least share of a ray that points out of the surface. A ray nearer to the surface counts as
-/// this steep, so its way across the texture stays short enough for the steps.
+/// this steep, so its way across the texture stays short enough for the steps. The shadows fade out
+/// as the light sinks from there to the surface's plane.
 const RELIEF_GRAZE: f32 = 0.1;
-/// The relief's depth in pixels at which its shadows are gone, and at which they are whole.
+/// The relief's depth in pixels at which it is flat, and at which it is whole.
 const RELIEF_PIXELS: vec2f = vec2f(0.5, 2.0);
-/// How far the light must pass over the relief to reach a place whole, as the rise of its angle: a
-/// ray that misses the relief by less gets a part, so the shadows have soft edges.
+/// How far the relief must stand over the light's ray to take all of it, as the rise of its angle: a
+/// ray that the relief blocks by less gets a part, so the shadows have soft edges.
 const RELIEF_SOFT: f32 = 0.35;
 
 /// A view ray on its way down through the relief.
@@ -46,7 +47,7 @@ struct Relief {
     normal: vec3f,
     /// The depth of the relief in world units.
     depth: f32,
-    /// How much of the relief's shadow shows, from 0 where the relief is finer than a pixel to 1.
+    /// How much of the relief shows, from 0 where it is finer than a pixel to 1.
     near: f32,
 }
 
@@ -54,7 +55,8 @@ struct Relief {
 /// are `dx` and `dy`, as `dpdx` and `dpdy` give them. `normal` is the mesh's unit normal and `view`
 /// the unit direction toward the camera. `position_dx` and `position_dy` are the changes of the world
 /// position across the pixel, from the same two functions, and `depth` is the relief's depth in world
-/// units. The coordinates may be mirrored, turned or stretched. A depth of zero takes no steps.
+/// units. The coordinates may be mirrored, turned or stretched. The relief flattens as it becomes
+/// finer than two pixels, in fewer steps, and at half a pixel, or a depth of zero, it takes none.
 fn relief_start(
     uv: vec2f,
     dx: vec2f,
@@ -72,27 +74,60 @@ fn relief_start(
     let side_u = cross(position_dy, normal);
     let side_v = cross(normal, position_dx);
     let area = dot(position_dx, side_u);
-    if abs(area) < 1e-20 || depth <= 0.0 {
+    relief.near = relief_near(depth, position_dx, position_dy);
+    if abs(area) < 1e-20 || relief.near <= 0.0 {
         return relief;
     }
     relief.grad_u = (side_u * dx.x + side_v * dy.x) / area;
     relief.grad_v = (side_u * dx.y + side_v * dy.y) / area;
-    relief.depth = depth;
+    relief.depth = depth * relief.near;
     let facing = max(dot(view, normal), RELIEF_GRAZE);
-    relief.across = relief_across(relief, view, facing) * -depth;
-    let steps = mix(RELIEF_STEPS.y, RELIEF_STEPS.x, facing);
+    relief.across = relief_across(relief.grad_u, relief.grad_v, view, facing) * -relief.depth;
+    let steps = relief_steps(facing, relief.near);
     relief.stride = 1.0 / steps;
     // One height at the top, and one after each step.
     relief.steps = u32(steps) + 1u;
-    let pixel = sqrt(min(dot(position_dx, position_dx), dot(position_dy, position_dy)));
-    relief.near = smoothstep(RELIEF_PIXELS.x, RELIEF_PIXELS.y, depth / max(pixel, 1e-20));
     return relief;
 }
 
+/// How much of a relief `depth` world units deep shows, from 0 where a pixel spans more than twice
+/// the depth to 1 where the depth spans two pixels. The changes of the world position across the
+/// pixel give the pixel's size.
+fn relief_near(depth: f32, position_dx: vec3f, position_dy: vec3f) -> f32 {
+    let pixel = sqrt(min(dot(position_dx, position_dx), dot(position_dy, position_dy)));
+    return smoothstep(RELIEF_PIXELS.x, RELIEF_PIXELS.y, depth / max(pixel, 1e-20));
+}
+
+/// The number of steps down through the relief of a view ray, where `facing` is the share of the ray
+/// that points out of the surface and `near`, above 0, how much of the relief shows: flatter relief
+/// needs fewer. The last step ends on the relief's bottom.
+fn relief_steps(facing: f32, near: f32) -> f32 {
+    return max(floor(mix(RELIEF_STEPS.y, RELIEF_STEPS.x, facing) * near), 1.0);
+}
+
+/// The number of steps up to the relief's top of a ray to the light, in the same way.
+fn relief_shadow_steps(facing: f32, near: f32) -> f32 {
+    return max(floor(mix(RELIEF_SHADOW_STEPS.y, RELIEF_SHADOW_STEPS.x, facing) * near), 1.0);
+}
+
 /// How far the coordinates move for each world unit that a ray along `direction` rises over the
-/// surface, where `facing` is the share of the ray that points out of the surface.
-fn relief_across(relief: Relief, direction: vec3f, facing: f32) -> vec2f {
-    return vec2f(dot(relief.grad_u, direction), dot(relief.grad_v, direction)) / facing;
+/// surface, where `facing` is the share of the ray that points out of the surface. `grad_u` and
+/// `grad_v` are the gradients of the coordinates along the surface.
+fn relief_across(grad_u: vec3f, grad_v: vec3f, direction: vec3f, facing: f32) -> vec2f {
+    return vec2f(dot(grad_u, direction), dot(grad_v, direction)) / facing;
+}
+
+/// The height at which the way to the light starts, from the height `met` where the view ray met the
+/// relief and the relief's `own` height there. The view ray's last steps only estimate where they
+/// meet, and a start under the relief would lie in the shade of its own stone.
+fn relief_foot(met: f32, own: f32) -> f32 {
+    return max(met, own);
+}
+
+/// How much of the light a place on the relief takes that stands `over` the ray to the light where
+/// the ray has risen by `rise`, both as shares of the depth, from 0 to 1.
+fn relief_shade(over: f32, rise: f32, facing: f32) -> f32 {
+    return saturate(over * facing / (rise * RELIEF_SOFT));
 }
 
 /// The coordinates at which the ray needs the height now.
@@ -151,19 +186,21 @@ struct ReliefShadow {
 
 /// Starts the ray from the place that `relief` shows toward the light, whose unit direction is
 /// `light`. It takes no steps, and the light is whole, at the top of the relief, where the relief is
-/// finer than a pixel and where the surface faces away from the light.
+/// finer than a pixel and where the surface faces away from the light. The shadow fades in as the
+/// light rises over the surface's plane.
 fn relief_shadow_start(relief: Relief, light: vec3f) -> ReliefShadow {
     var shadow: ReliefShadow;
     let facing = dot(light, relief.normal);
-    shadow.near = relief.near;
-    if relief.deep <= 0.0 || relief.near <= 0.0 || facing <= 0.0 {
+    shadow.near = relief.near * smoothstep(0.0, RELIEF_GRAZE, facing);
+    if relief.deep <= 0.0 || shadow.near <= 0.0 {
         return shadow;
     }
     shadow.facing = max(facing, RELIEF_GRAZE);
     shadow.start = relief_uv(relief);
-    shadow.across = relief_across(relief, light, shadow.facing) * relief.depth * relief.deep;
+    shadow.across = relief_across(relief.grad_u, relief.grad_v, light, shadow.facing)
+        * relief.depth * relief.deep;
     shadow.height = 1.0 - relief.deep;
-    let steps = floor(mix(RELIEF_SHADOW_STEPS.y, RELIEF_SHADOW_STEPS.x, shadow.facing));
+    let steps = relief_shadow_steps(shadow.facing, relief.near);
     // The top of the relief lets every ray out, so the way ends one step before it. One height more
     // is the start's own.
     shadow.stride = 1.0 / (steps + 1.0);
@@ -180,9 +217,7 @@ fn relief_shadow_at(shadow: ReliefShadow) -> vec2f {
 /// height is the one where the ray starts. True while the ray needs another height.
 fn relief_shadow_step(shadow: ptr<function, ReliefShadow>, height: f32) -> bool {
     if (*shadow).along <= 0.0 {
-        // The view ray's last steps only estimate where it met the relief. A start under the
-        // relief's own height there would lie in the shade of its own stone.
-        let lift = max(height - (*shadow).height, 0.0);
+        let lift = relief_foot((*shadow).height, height) - (*shadow).height;
         let below = 1.0 - (*shadow).height;
         (*shadow).height += lift;
         (*shadow).across *= saturate(1.0 - lift / max(below, 1e-6));
@@ -193,8 +228,7 @@ fn relief_shadow_step(shadow: ptr<function, ReliefShadow>, height: f32) -> bool 
     // How far the relief stands over the ray, against how far the ray has come.
     let rise = (1.0 - (*shadow).height) * (*shadow).along;
     let over = height - (*shadow).height - rise;
-    let shade = over * (*shadow).facing / (rise * RELIEF_SOFT);
-    (*shadow).shade = max((*shadow).shade, saturate(shade));
+    (*shadow).shade = max((*shadow).shade, relief_shade(over, rise, (*shadow).facing));
     (*shadow).along += (*shadow).stride;
     (*shadow).steps -= 1u;
     if (*shadow).shade >= 1.0 {

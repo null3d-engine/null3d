@@ -3566,7 +3566,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 	},
-	// The same wall with mirrored and turned texture coordinates: the light must still fall into the
+	// The same wall with its texture coordinates turned by a quarter: the light must still fall into the
 	// joints from the sun's side.
 	{
 		name: 'relief-march-turned',
@@ -3574,12 +3574,30 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 	},
-	// The same maps on the standard material, whose parallax runs through the same module.
+	// The same maps on the standard material, whose parallax marches in the same way.
 	{
 		name: 'relief-march-standard',
 		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard',
 		hold: 0,
 		size: [640, 360],
+	},
+	// Nearly along a wall of rounded stones, the view ray's steps meet a stone below its surface. A
+	// march to the sun that starts there, and not at the stone's own height, darkens the stones' tops.
+	{
+		name: 'relief-march-standard-graze',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze&surface=standard&stones=round',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
+	},
+	// Bands of floor that let a part of the sun's light through, under a wall's wide soft shadow. A
+	// correct picture takes the smaller of the two at each place.
+	{
+		name: 'surface-sunlight',
+		sketch: 'tests/pages/sketches/surface-sunlight-sketch.ts',
+		hold: 0,
+		size: [480, 270],
+		tolerance: { threshold: 0.03, maxDiffRatio: 0.002 },
 	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct

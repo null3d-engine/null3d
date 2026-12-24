@@ -687,8 +687,8 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- `depth` is in world units. A depth of zero takes no steps, so a uniform can fade the relief out with distance. The view ray takes 8 to 32 steps, more at grazing views.
-- The second loop finds the relief's own shade under the sun, in 5 to 9 reads. Leave it out, and the joints keep the sun's light. It fades out by itself where the relief is finer than two pixels.
+- `depth` is in world units. The view ray takes 9 to 30 reads, more at grazing views. The relief flattens by itself, in fewer reads, as it gets finer than two pixels. From half a pixel on, and at a depth of zero, it takes no reads.
+- The second loop finds the relief's own shade under the sun, in 5 to 8 reads. Leave it out, and the joints keep the sun's light. The shade fades out as the sun sinks to the surface's plane.
 - Read each map with `textureSampleGrad` and the changes of the first coordinates, as above. A plain `textureSample` in a loop does not compile. After the loops, it picks too small an image of the texture at the edges of stones.
 - `s.sunlight` acts only where the sun casts shadows and the object receives them. The surface takes the smaller of it and the sun's shadow, so a shadow that crosses a joint keeps one tone.
 - Mirrored, turned and stretched texture coordinates need no change.

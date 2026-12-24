@@ -4627,6 +4627,7 @@ declare const SHADER_FEATURES: readonly [
 	"motion",
 	"motion_blur",
 	"occlusion",
+	"parallax",
 	"particles",
 	"physical_sky",
 	"picking",

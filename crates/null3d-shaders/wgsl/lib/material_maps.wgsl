@@ -6,8 +6,8 @@
 #endif
 #ifdef PARALLAX
 #import null3d::mesh::{custom_value, map_ready}
-#import null3d::relief::{relief_at, relief_light, relief_shadow_at, relief_shadow_start, relief_shadow_step}
-#import null3d::relief::{relief_start, relief_step, relief_uv}
+#import null3d::relief::{RELIEF_GRAZE, relief_across, relief_foot, relief_near, relief_shade}
+#import null3d::relief::{relief_shadow_steps, relief_steps}
 #endif
 
 // A standard material's maps as the shaders that bind its maps group read them: a map's transform
@@ -103,15 +103,6 @@ fn height_texel(height_layer: f32, height_at: vec2f, height_dx: vec2f, height_dy
 #endif
 }
 
-/// How the relief of a parallax material moves a pixel's coordinates and shades it.
-struct Parallax {
-    /// How far the raw texture coordinates move, first set then second.
-    moves: vec4f,
-    /// How much of the sun's light passes the relief around the place that the pixel shows, from 0
-    /// to 1.
-    sunlight: f32,
-}
-
 /// How far parallax occlusion mapping shifts the coordinates of the displacement map at
 /// `march_uv`, which change by `march_dx` and `march_dy` across the pixel, where the view ray
 /// first meets the map's relief, in `xy`. The relief stands along the surface's normal
@@ -120,6 +111,8 @@ struct Parallax {
 /// enters the relief, above or below the surface that the mesh draws. `march_x` and `march_y` are
 /// the position's changes across the pixel, in the GPU's row order. `z` is how much of the light
 /// from `march_light` passes the relief, all of it where that direction is zero.
+///
+/// The marches are those of `null3d::relief`, in plain values and in this module's own names.
 fn parallax_shift(
     march_layer: f32,
     march_uv: vec2f,
@@ -133,28 +126,64 @@ fn parallax_shift(
     march_surface: f32,
     march_light: vec3f,
 ) -> vec3f {
-    let march_depth = abs(march_scale);
-    var march = relief_start(
-        march_uv, march_dx, march_dy, march_normal, march_view, march_x, march_y, march_depth,
-    );
-    if march.steps == 0u {
+    // The gradients of u and of v along the surface (the surface gradient of Mikkelsen's paper).
+    let side_u = cross(march_y, march_normal);
+    let side_v = cross(march_normal, march_x);
+    let march_det = dot(march_x, side_u);
+    let march_near = relief_near(abs(march_scale), march_x, march_y);
+    if abs(march_det) < 1e-20 || march_near <= 0.0 {
         return vec3f(0.0, 0.0, 1.0);
     }
+    let march_u = (side_u * march_dx.x + side_v * march_dy.x) / march_det;
+    let march_v = (side_u * march_dx.y + side_v * march_dy.y) / march_det;
+    let march_facing = max(dot(march_view, march_normal), RELIEF_GRAZE);
+    let march_depth = abs(march_scale) * march_near;
+    let march_across = relief_across(march_u, march_v, march_view, march_facing) * -march_depth;
     // The coordinates move with the depth, so the way up from the surface to the relief's top moves
     // them back.
-    march.start -= march.across * ((max(march_scale, 0.0) - march_surface) / march_depth);
+    let march_top = (max(march_scale, 0.0) - march_surface) / abs(march_scale);
+    let march_start = march_uv - march_across * march_top;
     // A negative scale turns the map upside down: its highest values are then the relief's bottom.
     let march_turn = select(vec2f(0.0, 1.0), vec2f(1.0, -1.0), march_scale < 0.0);
-    while march.steps > 0u {
-        let march_texel = height_texel(march_layer, relief_at(march), march_dx, march_dy);
-        relief_step(&march, march_turn.x + march_turn.y * march_texel);
+    let march_steps = relief_steps(march_facing, march_near);
+    var march_deep = 0.0;
+    var march_over = 0.0;
+    for (var march_index = 0u; march_index <= u32(march_steps); march_index += 1u) {
+        let march_before = march_over;
+        march_deep = f32(march_index) / march_steps;
+        let march_at = march_start + march_across * march_deep;
+        let march_texel = height_texel(march_layer, march_at, march_dx, march_dy);
+        march_over = 1.0 - march_deep - march_turn.x - march_turn.y * march_texel;
+        if march_over <= 0.0 {
+            // Between the step above the relief and this one below it, the crossing.
+            if march_index > 0u {
+                march_deep -= march_over / min(march_over - march_before, -1e-6) / march_steps;
+            }
+            break;
+        }
     }
-    var march_shadow = relief_shadow_start(march, march_light);
-    while march_shadow.steps > 0u {
-        let march_texel = height_texel(march_layer, relief_shadow_at(march_shadow), march_dx, march_dy);
-        relief_shadow_step(&march_shadow, march_turn.x + march_turn.y * march_texel);
+    let march_met = march_start + march_across * march_deep;
+    let march_lit = march_near * smoothstep(0.0, RELIEF_GRAZE, dot(march_light, march_normal));
+    if march_deep <= 0.0 || march_lit <= 0.0 {
+        return vec3f(march_met - march_uv, 1.0);
     }
-    return vec3f(relief_uv(march) - march_uv, relief_light(march_shadow));
+    let march_own = height_texel(march_layer, march_met, march_dx, march_dy);
+    let march_low = relief_foot(1.0 - march_deep, march_turn.x + march_turn.y * march_own);
+    let sun_facing = max(dot(march_light, march_normal), RELIEF_GRAZE);
+    let sun_across = relief_across(march_u, march_v, march_light, sun_facing) * march_depth;
+    // The top of the relief lets every ray out, so the way ends one step before it.
+    let sun_steps = relief_shadow_steps(sun_facing, march_near);
+    var sun_shade = 0.0;
+    for (var sun_index = 1u; sun_index <= u32(sun_steps); sun_index += 1u) {
+        let sun_rise = (1.0 - march_low) * f32(sun_index) / (sun_steps + 1.0);
+        if sun_rise <= 0.0 || sun_shade >= 1.0 {
+            break;
+        }
+        let sun_texel = height_texel(march_layer, march_met + sun_across * sun_rise, march_dx, march_dy);
+        let sun_over = march_turn.x + march_turn.y * sun_texel - march_low - sun_rise;
+        sun_shade = max(sun_shade, relief_shade(sun_over, sun_rise, sun_facing));
+    }
+    return vec3f(march_met - march_uv, 1.0 - sun_shade * march_lit);
 }
 
 /// The shift of the raw texture coordinates that moves a map by `map_shift` in its own
@@ -173,13 +202,14 @@ fn raw_shift(shift_u: vec2f, shift_v: vec2f, map_shift: vec2f) -> vec2f {
 }
 
 /// The moves of the raw texture coordinates of a pixel of material `move_material`, first set then
-/// second. The set that the displacement map reads moves to where the view ray meets the map's
-/// relief, and the other set stays. `move_u` and `move_v` are the displacement map's transform
-/// rows. The raw coordinates of each set, and their changes across the pixel and up a row, follow.
-/// The march works in the map's own coordinates, so its shift comes back through the map's scale
-/// and turn, and each map then takes it through its own transform. `move_heights` are the scale
-/// and the surface's height that `relief_heights` gives, and the other values are
-/// `parallax_shift`'s. A map whose image is not on the GPU yet moves nothing and shades nothing.
+/// second, in the first column, and in the second how much of the sun's light passes the relief.
+/// The set that the displacement map reads moves to where the view ray meets the map's relief, and
+/// the other set stays. `move_u` and `move_v` are the displacement map's transform rows. The raw
+/// coordinates of each set, and their changes across the pixel and up a row, follow. The march
+/// works in the map's own coordinates, so its shift comes back through the map's scale and turn,
+/// and each map then takes it through its own transform. `move_heights` are the scale and the
+/// surface's height that `relief_heights` gives, and the other values are `parallax_shift`'s. A map
+/// whose image is not on the GPU yet moves nothing and shades nothing.
 fn parallax_moves(
     move_material: u32,
     move_u: vec4f,
@@ -196,10 +226,10 @@ fn parallax_moves(
     move_y: vec3f,
     move_heights: vec2f,
     move_light: vec3f,
-) -> Parallax {
+) -> mat2x4f {
     let move_layer = custom_value(move_material, 2u).w;
     if !map_ready(move_layer) {
-        return Parallax(vec4f(0.0), 1.0);
+        return mat2x4f(vec4f(0.0), vec4f(1.0));
     }
     let on_second = custom_value(move_material, 0u).w != 0.0;
     let set_at = map_place(move_u, move_v, select(first_at, second_at, on_second));
@@ -210,9 +240,9 @@ fn parallax_moves(
         move_heights.x, move_heights.y, move_light,
     );
     let raw_move = raw_shift(move_u.xy, move_v.xy, march_shift.xy);
-    return Parallax(
+    return mat2x4f(
         select(vec4f(raw_move, vec2f(0.0)), vec4f(vec2f(0.0), raw_move), on_second),
-        march_shift.z,
+        vec4f(march_shift.z),
     );
 }
 #endif
