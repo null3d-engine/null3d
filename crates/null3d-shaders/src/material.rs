@@ -133,8 +133,9 @@ struct SurfaceField {
 /// The surface's fields that only WGSL which names them gets: a normal for the diffuse and ambient
 /// light, a normal for the sky's light alone, the switch that joins the surface's occlusion with
 /// screen-space occlusion by the smaller of the two, the place where lamps light the surface, and
-/// the fade of a light where the mesh turns away from it.
-const SURFACE_FIELDS: [SurfaceField; 5] = [
+/// the fade of a light where the mesh turns away from it, and the color of the light that passes
+/// through it.
+const SURFACE_FIELDS: [SurfaceField; 6] = [
     SurfaceField {
         field: "diffuseNormal",
         def: "CUSTOM_DIFFUSE_NORMAL",
@@ -154,6 +155,10 @@ const SURFACE_FIELDS: [SurfaceField; 5] = [
     SurfaceField {
         field: "faceShade",
         def: "CUSTOM_FACE_SHADE",
+    },
+    SurfaceField {
+        field: "transmissionColor",
+        def: "CUSTOM_TRANSMISSION_COLOR",
     },
 ];
 

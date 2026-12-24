@@ -2295,6 +2295,36 @@ fn the_face_shade_reaches_only_the_builds_that_name_it() {
     }
 }
 
+/// Stained glass under a pale film: the film scatters light, and the glass colors what passes.
+const STAINED_GLASS: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.transmissionColor = s.baseColor;
+    s.baseColor = vec3f(0.8);
+    s.transmission = 0.7;
+    return s;
+}
+";
+
+#[test]
+fn the_transmission_color_reaches_only_the_builds_that_name_it() {
+    // A material that names the color tints the light from behind with it on both paths, and one that
+    // only lets light through keeps the plain text and the same set of builds.
+    let words = shading_words();
+    let named = compile_with(STAINED_GLASS, None, &words).expect("the stained glass builds");
+    let sources = shading_sources(&named);
+    assert!(
+        sources
+            .iter()
+            .any(|(_, source)| source.contains("transmissionColor"))
+    );
+    let clear = STAINED_GLASS.replace("    s.transmissionColor = s.baseColor;\n", "");
+    let plain = compile_with(&clear, None, &words).expect("the plain glass builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("transmissionColor"), "{name}");
+    }
+}
+
 /// A leaf that names both hooks, with a sway and a cut shape, as a plant material does.
 const SWAYING_LEAF: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01 * sin(input.uv.x * 6.0);

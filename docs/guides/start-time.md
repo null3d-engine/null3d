@@ -392,7 +392,9 @@ A phone on the WebGL2 path pays more for each later stage. On a Galaxy S24 with 
 
 Chrome drew nothing on the page during that warm-up, so the screen froze for 2 to 4 seconds at a time. No loading animation can move through such a freeze.
 
-So on that path, leave the optional effects out at the lightest preset, such as bloom, depth of field and lit fog. Each one adds programs to every warm-up. On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
+Each effect in the first frame adds programs to that warm-up. Low draws no depth of field and no lit fog, so a phone's first frame builds neither. Warm up the effects that stay on at Low, such as bloom, behind the loading screen with the rest of the first view.
+
+On a content page, keep stills in the scene's place while the later stages build. Show the canvas once they have all built ([3D scenes on content pages](content-pages.md#show-stills-until-the-scene-has-built)).
 
 The engine's own passes add pipelines too, and the first frame builds only those that it draws with:
 
@@ -460,6 +462,14 @@ The engine's first-visit test scene has 10 custom materials in its first view. W
 | Pixel 9, Chrome, repeat visit | 1.4 s | 0.7 s |
 | Galaxy S23, Chrome, first visit | 1.8 s | 1.1 s |
 | Galaxy S23, Chrome, repeat visit | 1.1 s | 0.5 s |
+
+A real homepage that uses environment light left out the other three kinds. From opening the page to its first frame, the median of three visits, on the same release:
+
+| Phone and visit | Whole lighting | Left out |
+| --- | --- | --- |
+| iPhone 17 Pro Max, Safari, first visit | 14.7 s | 13.7 s |
+| Pixel 9, Chrome, first visit | 7.6 s | 7.0 s |
+| Pixel 9, Chrome, repeat visit | 6.0 s | 5.5 s |
 
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>

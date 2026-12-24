@@ -2391,6 +2391,34 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 	},
+	// The shadows of the sky's clouds: of a layer that the sky marches, of one that it draws as a
+	// plane, of the five flat keys' clouds, and of layers that a scene names under a plain color.
+	...(
+		[
+			['layers', 32],
+			['layers', 0],
+			['flat', 0],
+			['own', 0],
+		] as const
+	).map(
+		([mode, steps]): ImageTest => ({
+			name: mode === 'layers' && steps === 0 ? 'cloud-shadows-planes' : `cloud-shadows-${mode}`,
+			sketch: `tests/pages/sketches/cloud-shadows-sketch.ts?mode=${mode}`,
+			hold: 0,
+			switches: [`cloudSteps=${steps}`],
+			size: [640, 360],
+			timeoutSeconds: 180,
+		}),
+	),
+	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	{
+		name: 'cloud-shadows-fog',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
 	// The skinned characters' own shadows, with soft edges.
 	{
 		name: 'skinning-soft-shadows',
@@ -3457,6 +3485,22 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-sketch.ts',
 		hold: 1,
 	},
+	// The same hills under clouds with gaps, whose shade lies on the ground and the stones in patches
+	// without a step between the blocks of the ground.
+	{
+		name: 'cloud-shadows-terrain',
+		sketch: 'tests/pages/sketches/terrain-sketch.ts?clouds=broken',
+		hold: 1,
+		size: [640, 360],
+	},
+	// The terrain demo's valley under deep cumulus clouds, for the docs. A correct picture shows the
+	// green slope in the middle in a cloud's shade and the shore in the sun.
+	{
+		name: 'cloud-shadows-valley',
+		sketch: 'tests/pages/sketches/cloud-shadows-valley-sketch.ts',
+		hold: 1,
+		tiers: ['webgpu'],
+	},
 	// The same add-on with full material maps: grass, soil, rock and sand that each carry a normal, a
 	// roughness and an occlusion beside their color, on a shore under a cliff. A correct picture shows
 	// lit relief on the ground, rock without streaks on the cliff, patches of other tints on the
@@ -3528,6 +3572,16 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [1280, 720],
 		// The software GPU draws the hill's shadow pass slowly, so it takes the thinner preset.
+		swiftShaderSwitches: ['preset=low'],
+		timeoutSeconds: 300,
+	},
+	// Clouds shade the hill: the grass, whose own material moves its vertices, and the ground under it
+	// must show the same patches with no step between them.
+	{
+		name: 'cloud-shadows-grass',
+		sketch: 'tests/pages/sketches/vegetation-grass-sketch.ts?clouds',
+		hold: 1,
+		size: [1280, 720],
 		swiftShaderSwitches: ['preset=low'],
 		timeoutSeconds: 300,
 	},

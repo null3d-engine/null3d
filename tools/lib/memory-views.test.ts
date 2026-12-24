@@ -161,6 +161,41 @@ export function transient(rows: Rows): number {
 		]);
 	});
 
+	test('finds a class that keeps a view around a buffer that a method is given', () => {
+		const problems = problemsOf(`
+import { type ViewHolder } from '../shared/memory-views';
+const bytesOf = (buffer: ArrayBufferLike) => new Uint8Array(buffer);
+export class Keeps {
+	private view: Uint8Array | undefined;
+	private readonly fixed: Uint8Array;
+	private readonly own = new ArrayBuffer(8);
+	constructor(block: ArrayBufferLike) {
+		this.fixed = new Uint8Array(block);
+	}
+	add(memory: ArrayBufferLike, from: number): number {
+		if (this.view?.buffer !== memory) this.view = new Uint8Array(memory);
+		const shared: SharedArrayBuffer = memory as SharedArrayBuffer;
+		this.view = new Uint8Array(shared, from, 4);
+		this.view = bytesOf(memory);
+		this.view = new Uint8Array(this.own);
+		this.view = new Uint8Array(new ArrayBuffer(4));
+		return new Uint8Array(memory, from, 4)[0] ?? 0;
+	}
+}
+export class Holds implements ViewHolder {
+	private view = new Uint8Array(0);
+	constructor(memory: { holdViews(holder: ViewHolder): void }) {
+		memory.holdViews(this);
+	}
+	dropViews(): void {}
+	add(memory: ArrayBufferLike): void {
+		this.view = new Uint8Array(memory);
+	}
+}
+`);
+		expect(problems).toEqual(['scene/code.ts:12 keeps', 'scene/code.ts:14 keeps']);
+	});
+
 	test("follows a stored view's locals, and a buffer taken by destructuring or a local", () => {
 		const problems = problemsOf(`
 import { MemoryViews } from '../shared/memory-views';

@@ -50,6 +50,27 @@ pub struct PipelineKey {
 }
 
 impl PipelineKey {
+    /// The key that draws the same objects once the clouds' shadows are `on`, or off, for a lit
+    /// pipeline that the objects' shadows never reach. Every other pipeline draws both ways, and
+    /// gives none.
+    pub fn clouded(self, on: bool) -> Option<Self> {
+        let clouds = state_flags::CLOUD_SHADOWS_ONLY;
+        if on {
+            let plain = self.permutation & permutation::RECEIVE_SHADOWS == 0;
+            (plain && crate::debug_view::shades_with_lights(self.template)).then_some(Self {
+                permutation: self.permutation | permutation::RECEIVE_SHADOWS,
+                state: self.state | clouds,
+                ..self
+            })
+        } else {
+            (self.state & clouds != 0).then_some(Self {
+                permutation: self.permutation & !permutation::RECEIVE_SHADOWS,
+                state: self.state & !clouds,
+                ..self
+            })
+        }
+    }
+
     /// The operands of `CreateRenderPipeline` that create this key's pipeline under `id`.
     pub const fn operands(&self, id: u32) -> [u32; 10] {
         [
@@ -318,6 +339,32 @@ impl DrawKey {
                 | state_flags::NO_DEPTH_WRITE,
             ..self
         }
+    }
+
+    /// The key of the pipeline that draws the pair's object in the frame's shadows. `receives` says
+    /// whether the objects' shadows fall on it, and `clouds` whether the sky's clouds cast shadows,
+    /// which fall on everything that the lights shade. A pair that the lights leave alone keeps its
+    /// key.
+    pub const fn shadowed(self, receives: bool, clouds: bool) -> DrawKey {
+        if !(receives || clouds) || !crate::debug_view::shades_with_lights(self.template) {
+            return self;
+        }
+        let state = if receives {
+            self.state
+        } else {
+            self.state | state_flags::CLOUD_SHADOWS_ONLY
+        };
+        DrawKey {
+            permutation: self.permutation | permutation::RECEIVE_SHADOWS,
+            state,
+            ..self
+        }
+    }
+
+    /// True for a pair that the objects' shadows fall on.
+    pub const fn receives_objects(self) -> bool {
+        self.permutation & permutation::RECEIVE_SHADOWS != 0
+            && self.state & state_flags::CLOUD_SHADOWS_ONLY == 0
     }
 
     /// The permutation bits that the moment layer's builds carry for a pair of `template`, or 0
@@ -709,6 +756,28 @@ impl PipelineCache {
     /// True when every pipeline of `ids` draws, by [`Self::built`].
     pub fn all_built(&self, mut ids: impl Iterator<Item = u32>, pipelines_built: u32) -> bool {
         ids.all(|id| self.built(id, pipelines_built))
+    }
+
+    /// Asks for the pipeline that `other` makes of each one that the cache holds, where it makes one,
+    /// and returns true once all of them are built, by [`Self::built`]. A switch between two sets of
+    /// builds calls it each frame and moves over when it is true, so no draw meets a pipeline that is
+    /// still building. It allocates only while it asks.
+    pub fn others_built(
+        &mut self,
+        other: impl Fn(PipelineKey) -> Option<PipelineKey>,
+        pipelines_built: u32,
+    ) -> bool {
+        let mut built = true;
+        for k in 0..self.keys.len() {
+            let key = self.keys[k];
+            if key.template != RELEASED
+                && let Some(other) = other(key)
+            {
+                let id = self.id(other);
+                built &= self.built(id, pipelines_built);
+            }
+        }
+        built
     }
 
     /// Forgets which pipelines the GPU has, after the thread that draws replaced it, so the next
@@ -1195,6 +1264,71 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_switch_waits_for_its_other_builds_and_goes_back_at_once() {
+        let mut cache = PipelineCache::default();
+        let mut list = DrawList::with_capacity(256);
+        let key = |template| PipelineKey {
+            template,
+            permutation: 0,
+            vertex_format: 0,
+            color_format: format::CANVAS,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 1,
+            state: 0,
+            bias: DepthBias::NONE,
+        };
+        let receives = PipelineKey {
+            permutation: permutation::RECEIVE_SHADOWS,
+            ..key(template::INSTANCED_LIT)
+        };
+        cache.id(key(template::INSTANCED_LIT));
+        cache.id(key(template::INSTANCED_UNLIT));
+        cache.id(receives);
+        cache.create_new(&mut list, 1).unwrap();
+        // Only the lit pipeline without shadows has a build with the clouds'.
+        assert!(!cache.others_built(|key| key.clouded(true), 1));
+        assert_eq!(cache.keys().len(), 4);
+        let clouded = cache.keys()[3];
+        assert_eq!(clouded.clouded(false), Some(key(template::INSTANCED_LIT)));
+        cache.create_new(&mut list, 2).unwrap();
+        assert!(!cache.others_built(|key| key.clouded(true), 1), "not built");
+        assert!(cache.others_built(|key| key.clouded(true), 2));
+        assert!(cache.others_built(|key| key.clouded(false), 2));
+        assert_eq!(cache.keys().len(), 4);
+    }
+
+    #[test]
+    fn cloud_shadows_reach_every_lit_pair_and_leave_unlit_pairs_alone() {
+        let key = |template| DrawKey {
+            template,
+            permutation: 0,
+            vertex_format: 0,
+            state: state_flags::CULL_NONE,
+            bias: DepthBias::NONE,
+        };
+        for template in [
+            template::INSTANCED_LIT,
+            template::INSTANCED_STANDARD_MAPS,
+            template::CUSTOM_FIRST,
+        ] {
+            let lit = key(template);
+            assert_eq!(
+                lit.shadowed(false, false),
+                lit,
+                "without shadows, no key changes"
+            );
+            assert!(lit.shadowed(true, false).receives_objects());
+            assert_eq!(lit.shadowed(true, true), lit.shadowed(true, false));
+            let clouded = lit.shadowed(false, true);
+            assert!(!clouded.receives_objects());
+            assert_eq!(clouded.permutation, permutation::RECEIVE_SHADOWS);
+            assert_eq!(clouded.state, lit.state | state_flags::CLOUD_SHADOWS_ONLY);
+        }
+        let unlit = key(template::INSTANCED_UNLIT);
+        assert_eq!(unlit.shadowed(true, true), unlit);
     }
 
     #[test]

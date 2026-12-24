@@ -769,6 +769,9 @@ by_device = true
 pipelines.light = { vertex = "vs", fragment = "light" }
 variants.webgpu = { defs = ["RECEIVE_SHADOWS"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2", "RECEIVE_SHADOWS"], targets = ["glsl"] }
+# Under clouds that shade the scene, whose map the functions of SUN_JOIN read.
+variants.webgpu_clouds = { defs = ["RECEIVE_SHADOWS", "SUN_JOIN"], required = ["CLOUD_FOG"], permutations = ["CLOUD_FOG"], targets = ["wgsl"] }
+variants.webgl2_clouds = { defs = ["WEBGL2", "RECEIVE_SHADOWS", "SUN_JOIN"], required = ["CLOUD_FOG"], permutations = ["CLOUD_FOG"], targets = ["glsl"] }
 
 # The volumetric fog's block, sum and apply steps (see fog_volume.wgsl): `block` sums the grid's
 # cells front to back within each block of slices, `sum` joins the blocks, and `apply` adds the
@@ -779,8 +782,8 @@ by_device = true
 pipelines.block = { vertex = "vs", fragment = "block_sum" }
 pipelines.sum = { vertex = "vs", fragment = "sum" }
 pipelines.apply = { vertex = "vs", fragment = "apply" }
-variants.webgpu = { targets = ["wgsl"] }
-variants.webgl2 = { targets = ["glsl"] }
+variants.webgpu = { permutations = ["CLOUD_FOG"], targets = ["wgsl"] }
+variants.webgl2 = { permutations = ["CLOUD_FOG"], targets = ["glsl"] }
 
 # The apply step from a multisampled depth target, whose sample 0 it reads. Only WebGPU reads
 # multisampled textures.
@@ -788,7 +791,7 @@ variants.webgl2 = { targets = ["glsl"] }
 file = "fog_volume.wgsl"
 by_device = true
 pipelines.apply = { vertex = "vs", fragment = "apply" }
-variants.webgpu = { defs = ["MULTISAMPLED"], targets = ["wgsl"] }
+variants.webgpu = { defs = ["MULTISAMPLED"], permutations = ["CLOUD_FOG"], targets = ["wgsl"] }
 
 # A page downloads the volumetric fog's steps when the sketch first turns it on. The frames draw
 # the fog with its sun glow until the steps' pipelines are built.
@@ -1301,6 +1304,15 @@ pipelines.composite = { vertex = "vs", fragment = "fs_composite" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 variants.webgl2 = { defs = ["WEBGL2"], permutations = ["TONE_MAP"], targets = ["glsl"] }
 
+# The map of the shadows that the sky's clouds cast: the layered clouds' field, seen from the sun (see
+# the SHADOW_MAP parts of sky_volume_layers.wgsl).
+[shaders.cloud_shadow]
+file = "sky_volume_layers.wgsl"
+by_device = true
+pipelines.main = { vertex = "vs_accumulate", fragment = "fs_shadow" }
+variants.webgpu = { defs = ["SHADOW_MAP"], targets = ["wgsl"] }
+variants.webgl2 = { defs = ["WEBGL2", "SHADOW_MAP"], targets = ["glsl"] }
+
 # The soft edges of the sun's shadow, which the engine joins as text into the shaders of the scene's
 # materials when a light first asks for them. No pipeline draws with these builds.
 [shaders.sun_join]
@@ -1336,6 +1348,10 @@ shaders = ["sky_volume", "sky_volume_physical"]
 # A page downloads the layered clouds with the first frame that draws them.
 [first_use.cloud_layers]
 shaders = ["sky_volume_layers"]
+
+# A page downloads the map of the clouds' shadows when the sketch first turns the shadows on.
+[first_use.cloud_shadow]
+shaders = ["cloud_shadow"]
 
 # The physical sky's lookup tables and its panorama for the sky's environment (see
 # sky_tables.wgsl): one shader, whose draw's first vertex names the table it draws.
