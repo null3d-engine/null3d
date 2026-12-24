@@ -90,7 +90,7 @@ use null3d_render::skinning::{self, SkinningMode};
 use null3d_render::sky_maps::MapSky;
 use null3d_render::ssr::Ssr;
 use null3d_render::subsurface;
-use null3d_render::textures::{MAX_TEXTURES, Sampling, TextureDesc, TextureError};
+use null3d_render::textures::{MAX_ARRAYS, MAX_TEXTURES, Sampling, TextureDesc, TextureError};
 use null3d_render::view::{
     CanvasRect, Compute, ComputeBuffers, Fullscreen, MAX_VIEWS, PassSource, View, ViewId,
     ViewNames, ViewTarget,
@@ -222,6 +222,10 @@ mod render_detail {
     pub const BUFFER_FULL: u32 = 19;
     /// The second detail is the size that a light's image was given, which no image takes.
     pub const BAD_IMAGE_SIZE: u32 = 20;
+    /// The second detail is the most texture arrays that the engine makes.
+    pub const TEXTURE_ARRAYS_FULL: u32 = 21;
+    /// The second detail is the most textures, and the most layers, that a frame's passes use.
+    pub const GRAPH_TEXTURES_FULL: u32 = 22;
 }
 
 struct Engine {
@@ -465,6 +469,7 @@ fn record_failure(error: RecordError) -> u32 {
         RecordError::ShadowAtlasTooLarge { megabytes } => {
             (render_detail::SHADOW_ATLAS_TOO_LARGE, megabytes)
         }
+        RecordError::GraphTexturesFull { limit } => (render_detail::GRAPH_TEXTURES_FULL, limit),
         RecordError::FeatureDrawAfterFirstFrame => {
             return fail(codes::FEATURE_DRAW_AFTER_FIRST_FRAME, [0, 0]);
         }
@@ -503,6 +508,7 @@ fn texture_failure(error: TextureError) -> u32 {
         TextureError::Core(error) => core_failure(error),
         TextureError::TooLarge { limit } => render_failure(render_detail::TEXTURE_TOO_LARGE, limit),
         TextureError::Full => render_failure(render_detail::TEXTURES_FULL, MAX_TEXTURES),
+        TextureError::ArraysFull => render_failure(render_detail::TEXTURE_ARRAYS_FULL, MAX_ARRAYS),
         TextureError::Unsupported => render_failure(render_detail::BAD_TEXTURE, 0),
     }
 }
