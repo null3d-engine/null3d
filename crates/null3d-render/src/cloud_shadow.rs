@@ -31,7 +31,7 @@ use null3d_gpu::drawlist::{
 };
 use null3d_gpu::pass_role::{self, PassRole};
 
-use crate::bloom::bytes_of;
+use crate::bloom::{bytes_of, rows_before};
 use crate::cloud_layers::{CloudLayers, MOST_LAYERS};
 use crate::frame::{LINEAR_LEVEL, RecordError, SceneSettings, UploadArena, clamp_sampler};
 use crate::physical_sky::{
@@ -146,6 +146,8 @@ pub(crate) struct CloudShadowIds {
 #[derive(Debug)]
 pub(crate) struct CloudShadowPass {
     ids: CloudShadowIds,
+    /// True on WebGL2, which counts rows from the bottom.
+    rows_from_bottom: bool,
     pipeline: Option<u32>,
     /// True once the GPU has the buffers, the texels and the group without the noise field, and once
     /// it has the group with the field.
@@ -352,9 +354,10 @@ impl CloudShadowPass {
     /// Bytes a frame may copy into its arena.
     pub(crate) const UPLOAD_BYTES: usize = (MAP_BYTES + UNIFORM_BYTES + RECEIVER_BYTES) as usize;
 
-    pub(crate) fn new(ids: CloudShadowIds) -> Self {
+    pub(crate) fn new(ids: CloudShadowIds, rows_from_bottom: bool) -> Self {
         Self {
             ids,
+            rows_from_bottom,
             pipeline: None,
             created: false,
             marches: false,
@@ -408,7 +411,7 @@ impl CloudShadowPass {
                 values_of(shadows, &atmosphere, sun, camera, share, steps, anchor).map(
                     |((map, sky), receiver)| {
                         let values = (map, sky.without_scattered(scattered));
-                        (values, receiver, array, pipeline, steps > 0)
+                        (values, receiver, (array, size), pipeline, steps > 0)
                     },
                 )
             }
@@ -521,7 +524,7 @@ impl CloudShadowPass {
         list: &mut DrawList,
         arena: &mut UploadArena,
         drawing: (Values, u32),
-        array: (u32, u32),
+        (array, size): ((u32, u32), u32),
         pipeline: u32,
         marches: bool,
     ) -> Result<(), RecordError> {
@@ -571,9 +574,10 @@ impl CloudShadowPass {
                 pass_role::label(PassRole::Sky, 4),
             ],
         )?;
-        // A layer may be wider than the map, which keeps to its corner. Under a low sun no receiver
-        // reads more of it than the mean.
-        list.push(Op::SetViewport, &[0, 0, side, side, zero, 1f32.to_bits()])?;
+        // A layer may be wider than the map, which keeps to the texels stored first. Under a low sun
+        // no receiver reads more of it than the mean.
+        let top = rows_before(size, side, self.rows_from_bottom);
+        list.push(Op::SetViewport, &[0, top, side, side, zero, 1f32.to_bits()])?;
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(Op::SetBindGroup, &[0, ids.groups, 0])?;
         list.push(
@@ -590,7 +594,7 @@ impl CloudShadowPass {
     pub(crate) fn reset_gpu(&mut self) {
         *self = Self {
             pipeline: self.pipeline,
-            ..Self::new(self.ids)
+            ..Self::new(self.ids, self.rows_from_bottom)
         };
     }
 }

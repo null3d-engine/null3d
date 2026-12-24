@@ -10,6 +10,8 @@ const SHADED = 0.85;
 const NO_BRIGHTER = 1.02;
 /** How far apart two shares of the light may lie that count as the same. */
 const SAME = 0.03;
+/** How far the light may move where no cloud stands. */
+const UNTOUCHED = 0.005;
 
 /** The middle value of `values`. */
 const median = (values: readonly number[]) =>
@@ -32,6 +34,17 @@ for (const gpu of ['webgpu', 'webgl2']) {
 			const left = await shareLeft(page, gpu, `sun=${sun}`);
 			expect(Math.min(...left), `${sun} degrees`).toBeLessThan(SHADED);
 			expect(Math.max(...left), `${sun} degrees`).toBeLessThan(NO_BRIGHTER);
+		}
+	});
+
+	test(`a layer without clouds takes no light under a low or a high sun on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(300_000);
+		for (const sun of [5, 60]) {
+			const left = await shareLeft(page, gpu, `clear&sun=${sun}`);
+			expect(Math.min(...left), `${sun} degrees`).toBeGreaterThan(1 - UNTOUCHED);
+			expect(Math.max(...left), `${sun} degrees`).toBeLessThan(1 + UNTOUCHED);
 		}
 	});
 
