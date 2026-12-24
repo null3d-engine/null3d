@@ -107,9 +107,12 @@ It needs the height map in the fragment stage, beside the normal map. The limit 
 | See-through surfaces | Refused: the `blend` alpha mode or `transmission` with `parallax` throws E1217 in development builds. A silent fallback would hide the choice from the author. Parallax changes what each pixel shows, and a blended surface shows what lies behind it too |
 | Where the march starts | At the top of the relief above the surface that the vertices give, which the vertex stage passes on. So parallax adds only the relief that the vertices miss, on a coarse quad or on dense terrain alike |
 | Steps | 8 where the view meets the surface head on, up to 32 at grazing views, then a linear step between the last two samples |
+| Where the march lives | In the shader library's `null3d::relief`. Its functions take heights, never textures, so a surface function runs the same march over its own texture, in any channel or layer. `parallax_shift` calls it too, so the engine holds one march |
+| The relief's own shade | A second march of 4 to 8 steps from the place that the pixel shows toward the sun. It first reads the height where it starts, because the view ray only estimates that place; without that read, thin dark lines stood on the stones at grazing views. A ray that misses the relief by a small angle gets a part of the light, so the edge is soft. The shade fades out where the relief is finer than two pixels. It joins the sun's shadow by the smaller of the two, so a cast shadow over a joint does not darken it twice. It runs only where the object takes the sun's shadows, and only parallax builds hold it. The screen-space contact shadow still multiplies: it reads the mesh's depth, which does not hold the relief |
+| A surface function's own shade | The surface field `sunlight`, whose code only WGSL that names it gets |
 | Quality governor | The quality setting `parallax`: off on Low, which phones run, on from Medium up. It changes during play: off, such materials draw with their displacement alone |
 
-Silhouettes and shadows keep the vertices' shape, as with every parallax method. Wireframe materials draw no parallax.
+Silhouettes and the shadows that the object casts keep the vertices' shape, as with every parallax method. The GPU cost of the second march is not measured yet. Wireframe materials draw no parallax.
 
 ## Decision
 

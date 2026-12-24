@@ -227,11 +227,12 @@ fn parallax_uv(in: VertexOut, front: bool) -> vec4f {
     let flat_shading = (u32(material_of(in.material).strengths.z) & FLAT_SHADING) != 0u;
     let normal = select(smooth_normal, face_normal, flat_shading);
     let rows = material_map_uv(in.material, NORMAL_SLOT);
-    let moves = parallax_moves(
+    let relief = parallax_moves(
         in.material, rows.u, rows.v, in.uv.xy, dpdx(in.uv.xy), dpdy(in.uv.xy), in.uv.zw,
         dpdx(in.uv.zw), dpdy(in.uv.zw), normal, to_view, along_x, along_y, in.heights,
+        vec3f(0.0),
     );
-    return in.uv + moves;
+    return in.uv + relief.moves;
 }
 #endif
 
