@@ -92,9 +92,9 @@ const WAKE = {
  * stands over the ground, as a share of its size, in the stream and on the bank; the shares of them
  * that the largest and the middle boulder take; how far each tips, in radians at the most; and how
  * much deeper a copy of the largest boulder lies, in meters, as long as it stands `proud` of the water.
- * Between the two x of `low.reach` only the stones that stand at least `low.clear` out of the water
- * are there, since the camera comes down to the stream on that stretch and the lip's view looks over it:
- * from low over the water a sunken boulder's shaded side reads as a hole in the stream.
+ * Between each pair of x in `low.reaches` only the stones that stand at least `low.clear` out of the
+ * water are there, and no foam breaks where one is left out. The tour looks over these stretches from
+ * low down, and from there a sunken boulder's shaded side reads as a hole in the stream.
  */
 const ROCKS = {
 	crown: { stream: [0.55, 0.78], bank: [0.4, 0.62] },
@@ -102,7 +102,13 @@ const ROCKS = {
 	tilt: 0.16,
 	deeper: 0.2,
 	proud: 0.25,
-	low: { reach: [8.5, 17.5], clear: 0.05 },
+	low: {
+		reaches: [
+			[-13, -1],
+			[8.5, 17.5],
+		],
+		clear: 0.05,
+	},
 } as const;
 
 const { smoothstep } = math;
@@ -494,11 +500,20 @@ export function createStones(
 		.map((place) => {
 			const crown = ROCKS.crown[fromStream(place.x, place.z) < IN_STREAM ? 'stream' : 'bank'];
 			const share = math.lerp(crown[0], crown[1], next());
-			if (place.top === undefined) return { ...place, crown: share };
-			const rise = WATER + place.top - groundHeight(place.x, place.z);
-			return { ...place, crown: rise / place.size };
+			const ground = groundHeight(place.x, place.z);
+			const rise = place.top === undefined ? place.size * share : WATER + place.top - ground;
+			// How far the stone's top stands over the water, below zero for one that lies under it.
+			const over = ground + rise - WATER;
+			const low = ROCKS.low.reaches.some(([from, to]) => place.x > from && place.x < to);
+			return {
+				...place,
+				crown: rise / place.size,
+				over,
+				/** True for a stone that is left out; it still takes its turn, so the others keep theirs. */
+				sunken: low && over < ROCKS.low.clear,
+			};
 		});
-	for (const { x, z, size, wake, crown } of rocks) {
+	for (const { x, z, size, wake, crown, sunken } of rocks) {
 		// Where a stone in the stream meets the water's plane, or lies just under it, the water
 		// breaks white around it and in a trail behind it. The stones that line the banks leave the
 		// calm edges clear.
@@ -532,6 +547,7 @@ export function createStones(
 					px += Math.cos(angle) * step;
 					pz += Math.sin(angle) * step;
 					angle += bend;
+					if (sunken) continue;
 					const spread = Math.min(1, 0.4 + 0.15 * k) * (1 - k / (links + 1));
 					obstacles.push({
 						x: px,
@@ -615,12 +631,9 @@ export function createStones(
 			const model = place.top === undefined ? pickModel(ROCKS.mix) : 0;
 			const ground = groundHeight(place.x, place.z);
 			// A large rock lies deeper, so the water meets it above the hollows of its foot.
-			const over = ground + place.size * place.crown - WATER;
-			const deeper = model === 0 ? math.clamp(over - ROCKS.proud, 0, ROCKS.deeper) : 0;
+			const deeper = model === 0 ? math.clamp(place.over - ROCKS.proud, 0, ROCKS.deeper) : 0;
 			const y = ground - deeper + place.size * (place.crown - (BANK.modelTop[model] as number));
-			const [from, to] = ROCKS.low.reach;
-			const sunken = place.x > from && place.x < to && over < ROCKS.low.clear;
-			return { ...place, model, y, tilt: ROCKS.tilt, sunken };
+			return { ...place, model, y, tilt: ROCKS.tilt };
 		});
 		standCopies(models, broken, stone);
 		const bank = places
