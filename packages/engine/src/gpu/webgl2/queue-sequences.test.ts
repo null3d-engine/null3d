@@ -43,6 +43,8 @@ import { createMetricsBuffer } from '../../shared/metrics';
 import { DeviceShaderSet } from '../device-shaders';
 import type { WebGL2Backend } from './backend';
 
+/** The fake context's number for the extension's completion status of a program. */
+const COMPLETION = 0x91b1;
 /** The interval in ms at which the renderer checks the fence after the first drawn frame. */
 const FENCE_CHECK_MS = 1;
 /** How long a slow and a quick compile take, in ms, as on a Mali phone. */
@@ -126,7 +128,11 @@ function createOperands(id: number, template: number, mask: boolean): number[] {
 }
 
 /** One sequence; returns a problem, or undefined when every property held. */
-async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGlslShaders>>) {
+async function runSequence(
+	seed: number,
+	glsl: Awaited<ReturnType<typeof loadGlslShaders>>,
+	background: boolean,
+) {
 	const next = random(seed);
 	const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T;
 	const log: string[] = [];
@@ -182,6 +188,9 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 	const shaderText = new Map<object, string>();
 	const programs = new Map<object, { name?: string; ms: number }>();
 	let links: object[] = [];
+	/** With background compiles, when each program's compile ends, one after another. */
+	const doneAt = new Map<object, number>();
+	let compilerFree = 0;
 	/** A query waits for every link before it, as Chrome's GPU process runs its commands in order. */
 	const finishLinks = () => {
 		const done = links;
@@ -189,6 +198,11 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		for (const program of done) {
 			const info = programs.get(program);
 			if (!info) continue;
+			if (background) {
+				// The query waits for the link that the compile thread finishes.
+				now = Math.max(now, doneAt.get(program) ?? now);
+				continue;
+			}
 			now += info.ms;
 			const match = /T(\d+)( mask)?/.exec(info.name ?? '');
 			if (!match) continue;
@@ -212,7 +226,12 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 				if (/^[A-Z0-9_]+$/.test(name)) return constant(name);
 				return (...args: unknown[]) => {
 					if (name === 'isContextLost') return lost;
-					if (name === 'getExtension') return null;
+					if (name === 'getExtension')
+						return background && args[0] === 'KHR_parallel_shader_compile'
+							? { COMPLETION_STATUS_KHR: COMPLETION }
+							: null;
+					if (name === 'getProgramParameter' && args[1] === COMPLETION)
+						return !lost && now >= (doneAt.get(args[0] as object) ?? Number.POSITIVE_INFINITY);
 					if (name === 'getParameter') return 4;
 					if (/^(get|check|readPixels|clientWaitSync|finish)/.test(name)) {
 						finishLinks();
@@ -236,6 +255,10 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 							const info = programs.get(args[0] as object);
 							if (info) info.ms = next() < 0.7 ? SLOW_MS : QUICK_MS;
 							links.push(args[0] as object);
+							if (background) {
+								compilerFree = Math.max(compilerFree, now) + (info?.ms ?? QUICK_MS);
+								doneAt.set(args[0] as object, compilerFree);
+							}
 							return null;
 						}
 						case 'drawArraysInstanced':
@@ -301,7 +324,9 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		const where = `frame ${Atomics.load(slots, Slot.FramesTaken)}`;
 		if (capturing) fail(`a capture of ${where} skipped the draws of ${skipped.join(', ')}`);
 		const passes = skipped.filter((id) => pipes.get(id)?.kind === 'pass');
-		if (passes.length > 0) fail(`${where} skipped the pass draws of ${passes.join(', ')}`);
+		// With background compiles, a pass draws once its program has compiled, by design.
+		if (!background && passes.length > 0)
+			fail(`${where} skipped the pass draws of ${passes.join(', ')}`);
 		if (Atomics.load(slots, Slot.PipelinesBuilt) === 0)
 			fail(`${where} skipped ${skipped.length} draws while the built frame read 0`);
 		if (waits) fail(`${where} skipped ${skipped.length} draws while the frames waited`);
@@ -322,7 +347,7 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 				device: {
 					sharedUploads: true,
 					depth: 'reversed',
-					parallelCompile: false,
+					parallelCompile: background,
 					transparent: false,
 					multiDraw: false,
 				},
@@ -438,6 +463,9 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 		renderer.destroy();
 		lost = false;
 		links = [];
+		// A lost context's compiles end with it.
+		compilerFree = now;
+		doneAt.clear();
 		Atomics.store(slots, Slot.PipelinesBuilt, 0);
 		Atomics.store(slots, Slot.FramePipelinesBuilt, 0);
 		Atomics.add(slots, Slot.GpuEpoch, 1);
@@ -508,6 +536,8 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 				return;
 			}
 			if (ready) break;
+			// With background compiles, the links go on between the loop's asks.
+			if (background) advance(16);
 			if (++asks > ASK_LIMIT) {
 				fail(`frame ${frame} still waited after ${ASK_LIMIT} asks`);
 				return;
@@ -711,9 +741,12 @@ async function runSequence(seed: number, glsl: Awaited<ReturnType<typeof loadGls
 }
 
 describe('the WebGL2 compile queue over random sequences', () => {
-	it(
-		'lets every wait end, compiles one slow program a frame in play, and skips no draw that it must draw',
-		async () => {
+	it.each([
+		['in steps', false],
+		['in the background', true],
+	])(
+		'compiles %s, lets every wait end, and skips no draw that it must draw',
+		async (_, background) => {
 			const glsl = await loadGlslShaders(0);
 			const one = process.env.NULL3D_QUEUE_SEED;
 			const seeds = one ? [Number(one)] : [];
@@ -723,7 +756,7 @@ describe('the WebGL2 compile queue over random sequences', () => {
 			}
 			const problems: string[] = [];
 			for (const seed of seeds) {
-				const problem = await runSequence(seed, glsl);
+				const problem = await runSequence(seed, glsl, background as boolean);
 				if (problem) problems.push(problem);
 				if (problems.length >= Number(process.env.NULL3D_QUEUE_PROBLEMS ?? 3)) break;
 			}

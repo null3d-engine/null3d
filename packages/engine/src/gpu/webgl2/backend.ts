@@ -927,7 +927,7 @@ export class WebGL2Backend {
 			this.createPipeline(words, i + 1, true);
 			i += (words[i] as number) >>> 8;
 		}
-		if (this.waitForPrograms || !this.parallel) this.compileAhead(words, i, end);
+		this.compileAhead(words, i, end, this.waitForPrograms || !this.parallel);
 		if (this.queue.waitingCount > 0 && !this.queue.background) this.wantDrawn(words, i, end);
 		return i;
 	}
@@ -957,9 +957,12 @@ export class WebGL2Backend {
 	 * shaders that they still need, rather than skip their draws. Without background compiles it
 	 * runs in play too: the frame loop names a frame as drawn with every pipeline built before the
 	 * frame's replay creates these, so their programs must be building by then, or a frame that a
-	 * still view counts would skip their draws.
+	 * still view counts would skip their draws. In play with background compiles, `starts` is false:
+	 * a program whose shader is here compiles at its pipeline's first draw, which waits for it, so
+	 * the walk only notes the shaders still to come, whose pipelines would otherwise wait parked
+	 * after the frame was named as drawn with every pipeline built.
 	 */
-	private compileAhead(words: Uint32Array, start: number, end: number): void {
+	private compileAhead(words: Uint32Array, start: number, end: number, starts: boolean): void {
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
@@ -973,9 +976,9 @@ export class WebGL2Backend {
 					} else {
 						const format = words[i + 8] as number;
 						const mask = (words[i + 4] as number) === G.FORMAT_R8_UNORM;
-						if (this.templateReady(template, permutation))
-							this.startAhead(template, permutation, format, mask);
-						else
+						if (this.templateReady(template, permutation)) {
+							if (starts) this.startAhead(template, permutation, format, mask);
+						} else
 							this.awaited.set(`${template} ${permutation} ${format} ${mask}`, [
 								template,
 								permutation,
