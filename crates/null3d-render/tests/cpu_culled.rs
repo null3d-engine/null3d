@@ -3,6 +3,7 @@
 
 mod common;
 
+use common::blended::blended_pair;
 use common::{BATCH_ROWS, LENS, World, base_sphere, count, far_out, grid};
 use null3d_core::cells::CELL_SHIFT;
 use null3d_core::clusters::{CLUSTER_ROWS, CLUSTER_SHIFT};
@@ -875,6 +876,17 @@ fn made_list_rows(commands: &[(Op, Vec<u32>)]) -> Option<u32> {
     Some(rows)
 }
 
+/// Steps the world's next frame, a sixtieth of a second later, and returns the rows of the camera
+/// view's index list textures if it makes them.
+fn timed_list_rows(world: &mut World<CpuCulledRenderer>, mock: &mut MockBackend) -> Option<u32> {
+    const SECONDS: f32 = 1.0 / 60.0;
+    let frame = world.frame + 1;
+    let settings = world.renderer.settings_mut();
+    settings.set_clock(frame as f32 * SECONDS, SECONDS, frame);
+    step(world, mock, false);
+    made_list_rows(&world.commands())
+}
+
 /// The textures of a view's index list hold what the view sees, and not all that the scene has. A
 /// list that outgrows them makes them again in its own frame, before anything reads them.
 #[test]
@@ -890,6 +902,9 @@ fn a_views_index_list_textures_follow_what_the_view_sees() {
         let yaw = if away { std::f32::consts::PI } else { 0.0 };
         world.aim([0.0, 0.0, 20.0], yaw, 0.0);
     };
+    // Only a camera that looks away sees this object.
+    let behind = world.objects[0];
+    world.scene.set_position(behind, [0.0, 0.0, 40.0]).unwrap();
     look(&mut world, true);
     world.record(true);
     mock.replay(world.renderer.list(1).words()).unwrap();
@@ -922,17 +937,95 @@ fn a_views_index_list_textures_follow_what_the_view_sees() {
         .map(|write| write[4])
         .sum();
     assert!(written >= ROWS * 4);
-    // A short look away keeps them, and a long one gives the room back.
+    // A look away keeps them for as long as the view lists the same, as new textures would wake a
+    // view that rests.
     look(&mut world, true);
-    step(&mut world, &mut mock, false);
-    assert_eq!(made_list_rows(&world.commands()), None);
-    let made = (0..1000)
-        .filter_map(|_| {
-            step(&mut world, &mut mock, false);
-            made_list_rows(&world.commands())
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(made, [small]);
+    for _ in 0..600 {
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+    }
+    // The next list that differs goes into small textures.
+    world.aim([0.0, 0.0, 20.0], std::f32::consts::FRAC_PI_2, 0.0);
+    assert_eq!(timed_list_rows(&mut world, &mut mock), Some(small));
+}
+
+/// Textures keep their room for lists that come back within seconds, and for shorter lists that
+/// still fill a good part of them, so a view that changes seldom makes textures again.
+#[test]
+fn a_views_index_list_textures_keep_room_that_the_view_uses_again() {
+    const NEAR: u32 = 24_000;
+    const FAR: u32 = 16_000;
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let mut mock = MockBackend::default();
+    for (rows, x) in [(NEAR, 0.0), (FAR, 15.0)] {
+        let batch = world.batches.create(rows, true, false, 1, 1, 0.9).unwrap();
+        let batch = world.batches.get_mut(batch).unwrap();
+        batch.set_active_count(rows).unwrap();
+        for position in batch.positions_mut().as_chunks_mut::<3>().0 {
+            position[0] = x;
+        }
+        batch.mark_dirty(0, rows).unwrap();
+    }
+    let both = [7.5, 0.0, 60.0];
+    world.aim(both, 0.0, 0.0);
+    world.record(true);
+    mock.replay(world.renderer.list(1).words()).unwrap();
+    let listed = |world: &World<CpuCulledRenderer>| {
+        let culled = world.renderer.culled(world.frame, ViewId::CAMERA);
+        culled.indices().len() as u32
+    };
+    assert!(listed(&world) >= NEAR + FAR);
+    assert!(made_list_rows(&world.commands()).is_some());
+    // One batch at a time: the longest list is over half of what filled the textures.
+    for k in 0..600 {
+        let x = if k % 2 == 0 { 0.0 } else { 15.0 };
+        world.aim([x, 0.0, 5.0], 0.0, 0.0);
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+        // The world's own batch lies with the near one.
+        let rows = if k % 2 == 0 { NEAR + BATCH_ROWS } else { FAR };
+        let listed = listed(&world);
+        assert!((rows..rows + 8).contains(&listed), "{listed} of {rows}");
+    }
+    // A glance at everything every three seconds, and between them one object in every second
+    // frame, so each frame writes a new list.
+    let behind = world.objects[0];
+    world.scene.set_position(behind, [0.0, 0.0, 120.0]).unwrap();
+    for k in 0..1000 {
+        if k % 180 == 0 {
+            world.aim(both, 0.0, 0.0);
+        } else {
+            let z = if k % 2 == 0 { 100.0 } else { 140.0 };
+            world.aim([0.0, 0.0, z], std::f32::consts::PI, 0.0);
+        }
+        assert_eq!(timed_list_rows(&mut world, &mut mock), None);
+        if k % 180 != 0 {
+            assert_eq!(listed(&world), 1 - k % 2);
+        }
+    }
+}
+
+/// The rows that blend follow the others in a view's index list, so the textures have room for them
+/// too.
+#[test]
+fn a_views_index_list_textures_hold_its_blended_rows() {
+    const ROWS: u32 = 40_000;
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 16);
+    let (mesh, material) = blended_pair(&mut world, &grid(1, 1), 0);
+    let batch = world
+        .batches
+        .create(ROWS, false, false, mesh, material, 0.9)
+        .unwrap();
+    let rows = world.batches.get_mut(batch).unwrap();
+    rows.set_active_count(ROWS).unwrap();
+    world.record(true);
+    let commands = world.commands();
+    let room = made_list_rows(&commands).unwrap();
+    let writes: Vec<_> = (0..3)
+        .flat_map(|listed| texture_writes(&commands, VISIBLE + listed))
+        .collect();
+    assert!(writes.iter().map(|write| write[4]).sum::<u32>() >= ROWS * 4);
+    for [_, first, _, rows, _] in writes {
+        assert!(first + rows <= room, "{first} + {rows} rows in {room}");
+    }
 }
 
 #[test]
