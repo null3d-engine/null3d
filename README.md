@@ -10,9 +10,7 @@
 </p>
 
 <p align="center">
-  Built for maximum compatibility. Its tests have run on Macs and on more than 20 models of phone
-  and tablet. They cover six browsers: Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
-  Powered by Rust. Made for coding agents.
+  Built for high performance and maximum compatibility across browsers and devices. Powered by Rust. Made for coding agents.
 </p>
 
 <div align="center">
