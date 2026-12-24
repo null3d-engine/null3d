@@ -57,7 +57,9 @@ export async function createFlora(ctx: SketchContext): Promise<{
 			});
 		}),
 	);
-	// Fireflies: soft dots of light over each bank, which drift and wander and glow through bloom.
+	// Fireflies: soft dots of light over each bank, which drift and wander and glow through bloom. A dot
+	// is far brighter than the night behind it, so it may cover that as the leaves do, and every
+	// particle of the garden draws with one GPU program.
 	const glow = particleTextures.glow(textures, { size: 32 });
 	const fireflies = await Promise.all(
 		[-1, 1].map((side, k) =>
@@ -77,7 +79,7 @@ export async function createFlora(ctx: SketchContext): Promise<{
 				colors: [1, 0.83, 0.2],
 				intensity: 6,
 				alphaOverLife: [0, 1, 1, 0],
-				blending: 'additive',
+				blending: 'normal',
 				opacity: 0,
 			}),
 		),
