@@ -1,6 +1,6 @@
 # D-394: The front pages lead with AAA graphics and device reach
 
-Status: decided and written. The README, the docs home page, the engine package's README, and the descriptions of the repository and the engine package carry the wording.
+Status: decided and written. The README, the docs home page, the engine package's README, and the descriptions of the repository and the engine package carry the wording. The command line tool's package, the skills' marketplace entry and the develop skill name the engine the same way.
 
 Summary: The owner ruled that the front pages open with two claims. null3D is a high-performance 3D engine for AAA-quality graphics. Its tests have run on a wide range of devices and browsers. The speed claim against three.js stands in the README's Performance section, as five of six benchmark scenes, because null3D loses S1-static. The docs home page gives the S2 comparison with three.js in its third point, "Performance", and names no scene that null3D loses.
 
