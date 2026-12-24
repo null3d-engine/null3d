@@ -3,12 +3,17 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
-import { ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
+import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
-import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
+import { ShaderLoadError } from '../shader-load-error';
+import {
+	MissingVariantError,
+	receiveMissingVariants,
+	receiveUnavailableShaders,
+} from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
 import { STAGING_MAX_BYTES, UploadRoutes } from './upload-routes';
@@ -524,6 +529,31 @@ describe('WebGPUBackend', () => {
 			replayFrom(backend, words, from);
 			expect(log.filter((entry) => entry.includes('build'))).toHaveLength(soft ? 1 : 0);
 		}
+	});
+
+	it('keeps a pipeline whose build for the soft shadow edges the loaded set lacks', async () => {
+		const missing: number[] = [];
+		receiveMissingVariants((_, word) => missing.push(word));
+		const { backend, built, soften } = await receiving();
+		const words = drawList([G.OP_CREATE_RENDER_PIPELINE, 1, ...RECEIVER]);
+		backend.prepare(words, 0, words.length);
+		await built();
+		const { renderPipelines } = backend as unknown as { renderPipelines: unknown[] };
+		const old = renderPipelines[1];
+		expect(old).toBeDefined();
+		const logged = spyOn(console, 'error').mockImplementation(() => {});
+		const lacks = spyOn(backend as unknown as { buildRender: () => void }, 'buildRender');
+		lacks.mockImplementation(() => {
+			throw new MissingVariantError(G.PERMUTATION_RECEIVE_SHADOWS, 'no such build');
+		});
+		soften();
+		await built();
+		await Bun.sleep(50);
+		await built();
+		expect(renderPipelines[1]).toBe(old);
+		expect([missing, logged.mock.calls]).toEqual([[G.PERMUTATION_RECEIVE_SHADOWS], []]);
+		logged.mockRestore();
+		receiveMissingVariants();
 	});
 
 	it('builds a stored list of a custom shader once the shader arrives, and drops what no command took', async () => {
@@ -1756,6 +1786,150 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+});
+
+describe('WebGPUBackend, with a material whose builds load one by one', () => {
+	afterEach(() => receiveMissingVariants());
+
+	const TEMPLATE = SHADING_CUSTOM_FIRST;
+	const shader = (): CustomShader => ({
+		variants: {},
+		locations: [],
+		textures: 0,
+		builds: true,
+		words: true,
+	});
+	const build = (permutation: number) => ({
+		[`build${permutation}`]: { ...SHADER.main, permutation },
+	});
+
+	/** A backend that draws the material into the depth prepass and then the canvas, and its asks. */
+	async function drawing(shades = 0) {
+		const { device, log } = fakeDevice();
+		const images = new ImageTable();
+		const asks: number[] = [];
+		images.askBuilds = (_, word) => asks.push(word);
+		images.setShader(TEMPLATE, shader());
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		await settle();
+		log.length = 0;
+		const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
+		const words = drawList(
+			[G.OP_CREATE_RENDER_PIPELINE, 1, TEMPLATE, G.PERMUTATION_PREPASS, ...target],
+			[G.OP_CREATE_RENDER_PIPELINE, 2, TEMPLATE, shades, ...target],
+		);
+		backend.prepare(words, 0, words.length);
+		const built = () => log.filter((entry) => entry.startsWith('background build')).length;
+		return { backend, images, asks, built };
+	}
+
+	it('builds the prepass only once the build that it draws with has arrived', async () => {
+		const missing: number[] = [];
+		receiveMissingVariants((_, word) => missing.push(word));
+		const { backend, images, asks, built } = await drawing();
+		// The server holds back the build that shades, and answers every other ask.
+		for (const word of asks) if (word !== 0) images.addBuilds(TEMPLATE, word, build(word));
+		expect(backend.building).toBe(true);
+		expect([built(), missing]).toEqual([0, []]);
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		expect([built(), missing]).toEqual([2, []]);
+	});
+
+	it('gives the soft shadow edges to the old shader when an edit fails, whichever comes first', async () => {
+		const shades = G.PERMUTATION_RECEIVE_SHADOWS;
+		for (const first of ['edit', 'soft'] as const) {
+			const { backend, images, built } = await drawing(shades);
+			for (const word of [0, shades]) images.addBuilds(TEMPLATE, word, build(word));
+			const drain = async () => {
+				for (let tries = 0; tries < 5; tries++) {
+					expect(backend.building).toBeBoolean();
+					await settle();
+				}
+				expect(backend.building).toBe(false);
+			};
+			await drain();
+			// The code of the soft edges, which marks each shader that it joins.
+			const { sunJoin } = backend as unknown as { sunJoin: object };
+			const join = { ready: false, news: true, joined: 0 };
+			Object.defineProperties(sunJoin, {
+				ready: { get: () => join.ready },
+				arrived: {
+					value: () => {
+						const news = join.ready && join.news;
+						if (news) join.news = false;
+						return news;
+					},
+				},
+				wgsl: {
+					value: <T>(made: T) => {
+						if (join.ready) join.joined++;
+						return made;
+					},
+				},
+			});
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			const edit = () => images.setShader(TEMPLATE, shader());
+			const fail = () => images.addBuilds(TEMPLATE, shades, { fault: 'the WGSL has a fault' });
+			const before = built();
+			if (first === 'edit') {
+				edit();
+				expect(backend.building).toBe(true);
+				images.addBuilds(TEMPLATE, 0, build(0));
+				fail();
+				await drain();
+			}
+			join.ready = true;
+			expect(backend.building).toBe(true);
+			if (first === 'soft') {
+				edit();
+				expect(backend.building).toBe(true);
+				images.addBuilds(TEMPLATE, 0, build(0));
+				fail();
+			}
+			await drain();
+			expect(built()).toBeGreaterThan(before);
+			expect(join.joined).toBeGreaterThan(0);
+			const told = logged.mock.calls.map(String);
+			logged.mockRestore();
+			// The prepass took the edit, and the pipeline that shades says why it could not.
+			expect(told).toHaveLength(1);
+			expect(told[0]).toContain('keep the old shader');
+			const { hardEdged } = backend as unknown as { hardEdged: Map<number, unknown> };
+			expect(hardEdged.size).toBe(0);
+		}
+	});
+
+	it('swaps in new WGSL only once its builds have arrived', async () => {
+		const { backend, images, asks, built } = await drawing();
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		await settle();
+		expect([built(), backend.building]).toEqual([2, false]);
+		const logged = spyOn(console, 'error').mockImplementation(() => {});
+		asks.length = 0;
+		images.setShader(TEMPLATE, shader());
+		expect(backend.building).toBe(true);
+		expect([asks, built()]).toEqual([[0], 2]);
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		await settle();
+		expect([built(), backend.building, logged.mock.calls]).toEqual([4, false, []]);
+		// New WGSL with a fault, or whose request was lost, leaves the old pipelines, and the frames
+		// go on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			logged.mockClear();
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, built()]).toEqual([false, 4]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+		}
+		logged.mockRestore();
 	});
 });
 

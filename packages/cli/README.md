@@ -1,6 +1,6 @@
 # null3D
 
-The command-line tool for [null3D](https://github.com/null3d-engine/null3d), a high-performance browser 3D engine for agents.
+The command-line tool for [null3D](https://github.com/null3d-engine/null3d), a high-performance 3D engine for AAA-quality graphics in the browser.
 
 You do not need this tool to use the engine. Install `@null3d/engine` from npm, add `@null3d/vite-plugin` to your Vite config, and run Vite. This tool adds jobs that a bundler does not do, such as headless tests, screenshots and benchmarks.
 

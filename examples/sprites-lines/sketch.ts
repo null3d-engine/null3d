@@ -24,7 +24,7 @@ const POOL = 3.2;
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, render, post, time } = ctx;
 	// A clear night under the moon, which lights the stone. The sparks and the neon do the rest.
-	const night = timeOfDay('blueHour', { heading: 2.5 });
+	const night = timeOfDay(19.7, { heading: 2.5 });
 	const sky = { intensity: night.skyIntensity };
 	scene.setBackground({ sky: { ...night.sky, cloudCoverage: 0.3 } }, sky);
 	scene.setEnvironment(await assets.skyEnvironment(), sky);

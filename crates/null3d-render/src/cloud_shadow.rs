@@ -41,12 +41,19 @@ use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
 
 /// Texels along each side of the map.
 pub const MAP_SIZE: u32 = 256;
+/// The texels along each side of the block in the map's first corner that holds the clouds' mean
+/// light, as in the map's shader.
+const MEAN_SIZE: u32 = 4;
 /// The layer of the shared array that holds the map.
 const MAP_LAYER: u32 = 0;
-/// The sines of the sun's heights over which the shadows fade in. Below them the rays run so flat
-/// through the clouds that every shadow smears into a long streak.
-const FADE_FROM: f32 = 0.087;
-const FADE_TO: f32 = 0.208;
+/// The sines of the sun's heights over which each shadow gains its own place and shape. Below them the
+/// rays run so flat through the clouds that every shadow smears into a long streak, and the whole
+/// scene takes the clouds' mean shade. The clouds pass as much light under a lower sun as they do at
+/// the first of the two.
+const PATTERN_FADE: [f32; 2] = [0.087, 0.208];
+/// The sines of the sun's heights over which the clouds' shade fades out, all of them below the
+/// horizon, where the sun lights no ground.
+const SET_FADE: [f32; 2] = [-0.2, 0.0];
 /// Where the volumetric tier's clouds without a height of their own start and end, as shares of the
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
@@ -57,6 +64,8 @@ const SHADE_DEPTH: f32 = 10.0;
 /// The least depth, in kilometres, over which a receiver enters a layer's shadow, so a sheet of no
 /// thickness has no hard edge in height.
 const LEAST_DEPTH: f32 = 0.02;
+/// The least distance, in the scene's units, that the patches of the shadows reach.
+const LEAST_REACH: f32 = 1e-3;
 
 /// How the sky's clouds shade the scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,8 +86,9 @@ pub struct CloudShadows {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct ReceiverUniform {
     /// The direction along each side of the map, both across the sun's rays. The first has the
-    /// shadows' strength with the low sun's fade after it, where 0 turns them off, and the second one
-    /// over the distance that they reach.
+    /// shadows' strength after it, where 0 turns them off, and the second one over the distance from
+    /// the camera past which a receiver takes the clouds' mean light. That distance shrinks to nothing
+    /// as the sun gets low.
     along: [f32; 4],
     down: [f32; 4],
     /// The camera's own place in the map, from 0 to 1 along each side, one over the map's width in
@@ -143,8 +153,9 @@ pub(crate) struct CloudShadowPass {
     marches: bool,
     /// The array that the view shows a layer of, with its generation.
     viewed: Option<(u32, u32)>,
-    /// The values that the map on the GPU was drawn with, and the values in the buffers.
-    drawn: Option<Values>,
+    /// The values that the map on the GPU was drawn with and the texels along each side that they
+    /// drew, and the values in the buffers.
+    drawn: Option<(Values, u32)>,
     written: Option<Values>,
     /// The receivers' values on the GPU, once a frame wrote some.
     held: Option<ReceiverUniform>,
@@ -199,18 +210,23 @@ fn across_way(sides: [[f64; 3]; 2], lengths: [f64; 2]) -> [f64; 3] {
 }
 
 /// `x` eased from 0 at `from` to 1 at `to`.
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
 /// How strongly `shadows` darken the scene under a sun whose height has the sine `up`.
-fn strength_of(shadows: &CloudShadows, up: f32) -> f32 {
-    shadows.intensity.clamp(0.0, 1.0) * smoothstep(FADE_FROM, FADE_TO, up)
+pub(crate) fn strength_of(shadows: &CloudShadows, up: f32) -> f32 {
+    shadows.intensity.clamp(0.0, 1.0) * smoothstep(SET_FADE[0], SET_FADE[1], up)
+}
+
+/// The sine of the height at which the rays of a sun whose height has the sine `up` cross the clouds.
+pub(crate) fn crossing(up: f32) -> f32 {
+    up.max(PATTERN_FADE[0])
 }
 
 /// How many times the drawn depth of the clouds the shade of `shadows` counts.
-fn depth_factor(shadows: &CloudShadows) -> f32 {
+pub(crate) fn depth_factor(shadows: &CloudShadows) -> f32 {
     SHADE_DEPTH * shadows.intensity.max(1.0)
 }
 
@@ -268,7 +284,8 @@ fn values_of(
     if strength <= 0.0 || spans[0].is_none() || shadows.distance <= 0.0 {
         return None;
     }
-    let slope = [sx / sy, sz / sy];
+    let up = crossing(sy);
+    let slope = [sx / up, sz / up];
     let km = f64::from(atmosphere.meters_per_unit) * 1e-3;
     // The map holds the distance on each side of the camera, with a texel to spare for the grid.
     let texel = f64::from(shadows.distance) / f64::from(MAP_SIZE / 2 - 1);
@@ -277,8 +294,8 @@ fn values_of(
     *anchor = grid_near(*anchor, sides, camera, texel);
     // Where the ray through a point across the sun's rays meets the scene's height 0.
     let foot = |[x, y, z]: [f64; 3]| {
-        let up = y / f64::from(sy);
-        [x - f64::from(sx) * up, z - f64::from(sz) * up]
+        let climb = y / f64::from(up);
+        [x - f64::from(sx) * climb, z - f64::from(sz) * climb]
     };
     let mut steps_on = [0.0; 4];
     let mut middle = [0.0; 2];
@@ -302,6 +319,7 @@ fn values_of(
     ];
     let middle = [middle[0] as f32, 0.0, middle[1] as f32];
     let [side, down] = sides.map(|side| side.map(|value| value as f32));
+    let reach = shadows.distance * smoothstep(PATTERN_FADE[0], PATTERN_FADE[1], sy);
     let height = atmosphere.height_of(camera[1]);
     let mut above = [0.0; MOST_LAYERS];
     let mut climb = [0.0; MOST_LAYERS];
@@ -315,14 +333,14 @@ fn values_of(
             MapUniform {
                 corner,
                 steps: steps_on,
-                sun: [slope[0], slope[1], 1.0 / sy, shadows.height * 1e-3],
+                sun: [slope[0], slope[1], 1.0 / up, shadows.height * 1e-3],
             },
             SkyUniform::of(atmosphere, BOTTOM_RADIUS, 1.0, steps, middle)
                 .with_cloud_depth(depth_factor(shadows)),
         ),
         ReceiverUniform {
             along: [side[0], side[1], side[2], strength],
-            down: [down[0], down[1], down[2], 1.0 / shadows.distance],
+            down: [down[0], down[1], down[2], 1.0 / reach.max(LEAST_REACH)],
             place,
             above,
             climb,
@@ -385,9 +403,14 @@ impl CloudShadowPass {
                 let [x, y, z, _] = settings.sun_direction();
                 let share = MAP_SIZE as f32 / size as f32;
                 let sun = [-x, -y, -z];
+                let scattered = settings.clouds_in_sky_light();
                 let anchor = &mut self.anchor;
-                values_of(shadows, &atmosphere, sun, camera, share, steps, anchor)
-                    .map(|(values, receiver)| (values, receiver, array, pipeline, steps > 0))
+                values_of(shadows, &atmosphere, sun, camera, share, steps, anchor).map(
+                    |((map, sky), receiver)| {
+                        let values = (map, sky.without_scattered(scattered));
+                        (values, receiver, array, pipeline, steps > 0)
+                    },
+                )
             }
             _ => {
                 self.anchor = [0.0; 3];
@@ -396,7 +419,12 @@ impl CloudShadowPass {
         };
         let receiver = made.map_or_else(ReceiverUniform::default, |(_, receiver, ..)| receiver);
         if let Some((values, _, array, pipeline, marches)) = made {
-            self.draw_map(list, arena, values, array, pipeline, marches)?;
+            let side = if receiver.down[3] < 1.0 / LEAST_REACH {
+                MAP_SIZE
+            } else {
+                MEAN_SIZE
+            };
+            self.draw_map(list, arena, (values, side), array, pipeline, marches)?;
         }
         // The buffer starts as zeros, which turn the shadows off, so a scene that never had them
         // writes nothing.
@@ -492,7 +520,7 @@ impl CloudShadowPass {
         &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
-        values: Values,
+        drawing: (Values, u32),
         array: (u32, u32),
         pipeline: u32,
         marches: bool,
@@ -513,9 +541,10 @@ impl CloudShadowPass {
             self.viewed = Some(array);
             self.drawn = None;
         }
-        if self.drawn == Some(values) {
+        if self.drawn == Some(drawing) {
             return Ok(());
         }
+        let (values, side) = drawing;
         let (map, sky) = values;
         if self.written.map(|(map, _)| map) != Some(map) {
             let (at, bytes) = arena.push(bytes_of(&map))?;
@@ -542,11 +571,9 @@ impl CloudShadowPass {
                 pass_role::label(PassRole::Sky, 4),
             ],
         )?;
-        // A layer may be wider than the map, which keeps to its corner.
-        list.push(
-            Op::SetViewport,
-            &[0, 0, MAP_SIZE, MAP_SIZE, zero, 1f32.to_bits()],
-        )?;
+        // A layer may be wider than the map, which keeps to its corner. Under a low sun no receiver
+        // reads more of it than the mean.
+        list.push(Op::SetViewport, &[0, 0, side, side, zero, 1f32.to_bits()])?;
         list.push(Op::SetPipeline, &[pipeline])?;
         list.push(Op::SetBindGroup, &[0, ids.groups, 0])?;
         list.push(
@@ -555,7 +582,7 @@ impl CloudShadowPass {
         )?;
         list.push(Op::Draw, &[3, 1, 0, 0])?;
         list.push(Op::EndRenderPass, &[])?;
-        self.drawn = Some(values);
+        self.drawn = Some(drawing);
         Ok(())
     }
 
@@ -757,15 +784,23 @@ mod tests {
     }
 
     #[test]
-    fn a_low_sun_and_an_empty_sky_cast_no_shadows() {
+    fn a_low_sun_takes_the_mean_shade_and_a_set_sun_none() {
+        // The shade's strength, and how far from the camera its patches reach.
         let made = |sun: [f32; 3], sky: &Atmosphere| {
             values_of(&shadows(1000.0), sky, sun, [0.0; 3], 1.0, 0, &mut [0.0; 3])
-                .map(|(_, r)| r.along[3])
+                .map(|(_, r)| (r.along[3], 1.0 / r.down[3]))
         };
-        assert_eq!(made([1.0, 0.05, 0.0], &sky(0.0)), None);
-        let low = made([1.0, 0.15, 0.0], &sky(0.0)).unwrap();
-        assert!(low > 0.0 && low < 1.0);
-        assert_eq!(made([1.0, 0.3, 0.0], &sky(0.0)), Some(1.0));
+        let (whole, far) = made([1.0, 0.3, 0.0], &sky(0.0)).unwrap();
+        assert!(whole == 1.0 && (far - 1000.0).abs() < 0.1);
+        let (low, near) = made([1.0, 0.15, 0.0], &sky(0.0)).unwrap();
+        assert!(low == 1.0 && (300.0..800.0).contains(&near), "{near}");
+        for up in [0.08, 0.02, 0.0] {
+            let (low, near) = made([1.0, up, 0.0], &sky(0.0)).unwrap();
+            assert!(low == 1.0 && near < 0.01, "{near}");
+        }
+        let (set, _) = made([1.0, -0.1, 0.0], &sky(0.0)).unwrap();
+        assert!(set > 0.0 && set < 1.0);
+        assert_eq!(made([1.0, -0.3, 0.0], &sky(0.0)), None);
         let empty = Atmosphere {
             cloud_coverage: 0.0,
             ..Atmosphere::default()

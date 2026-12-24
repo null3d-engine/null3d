@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: M2-J2.
 
-Summary: The Vite plugin compiles WGSL on up to 8 worker threads, so a custom material takes 269 ms against 960 ms on one thread. On the dev server, a WGSL edit reaches the page under its key, and the backends build new pipelines while the old ones draw. An edit that changes a material's uniforms, textures or vertex inputs reloads the page, as does an edit to a custom effect or tone curve. The last of two quick saves of a file reaches the page.
+Summary: The Vite plugin compiles WGSL on up to 8 worker threads, so a custom material takes 269 ms against 960 ms on one thread. On the dev server, a WGSL edit reaches the page under its key, and the backends build new pipelines while the old ones draw. The dev server compiles each build of a custom material when a page first draws with it, and not the whole set. An edit that changes a material's uniforms, textures or vertex inputs reloads the page, as does an edit to a custom effect or tone curve. The last of two quick saves of a file reaches the page.
 
 ## Question
 
@@ -60,6 +60,19 @@ How the data was produced: `NULL3D_PORT=17473 bun run --cwd tests test hot-reloa
    - numbers each update of a file, and an update that a newer one of its file overtook sends nothing, not even its error;
    - reads the file again 200 ms after each update read it, past the watcher's window. When the file holds other text and no newer update has started, the plugin reports the change again. The server then runs it as the watcher's own report.
 
+10. On the dev server, a custom material compiles one build at a time, as a page first draws with each. A material has over a thousand builds since the standard material gained its later features, and a page draws with a few.
+   - The load of the WGSL compiles the build without features for both GPU paths. The result holds an id in place of the builds: a hash of the WGSL and of the shared modules that it reached.
+   - The engine asks for each exact build by the id, the GPU path and the permutation word, over a `POST` to `@null3d/words` below the server's base. The asks of one frame go in one request, and the server gives them to the compiler threads together.
+   - The server keeps the text behind each id until it stops, so an edit never changes the text of a request under way, or of a page that still runs the older text. A server that restarted refuses an id that it did not give, and the page says to reload.
+   - The object waits as it does for a set of builds. The pipelines that wait count as pending, so the first frame and the picture tests wait for them.
+   - A request that fails ends the frames with E1424, as a file of builds that does not download does in a build of the project. The server answers a fault in the WGSL apart from its own errors, so only the fault lets the frames go on. During a live edit the old shader still draws, so a lost request then keeps it, and the console says so. The next save asks again.
+   - An error in a later build goes to the overlay and the terminal with its file and line, once for each file that holds the WGSL now, and the names of the builds that have it, which name the features. The frames go on without the objects that need it. The next WGSL of the file that compiles reloads the page.
+   - A server in Vite's production mode compiles every build at the load, as a project's build does. The engine leaves its development code out there, so it asks for none.
+   - Measured on a Mac with an Apple M5 Max that ran other work: the water demo's first load took 10.4 s at a load average of 27, against 108.1 s at 41 before. The server used 15.8 s of processor time against 415.5 s. After an edit, the new water drew in 0.6 s. A second start with the cache took 2.5 s. The Island showcase took 14.9 s first and 7.8 s with the cache, whose folder then held 3.8 MB. The edit's time before this change was not measured.
+   - A production build is unchanged: it compiles and checks every listed build, and writes the sets of [D-107](D-107-custom-material-files.md). Effects and tone curves keep their sets on the dev server too.
+   - Rejected: compiling the listed words on the dev server. A page that draws with another word would then fail there. Also rejected: one Vite module for each build, which stays in the module graph and reloads with it.
+11. The shader cache holds up to 4 GB. A build that writes to it deletes the plugin's own entries that no build used for longest, never those of its own run. A checkout of the repository had grown to 19 GB, since each edit of a material left an entry with every build of it.
+
 ## Data: quick saves
 
 Two saves of a `.wgsl` file on a dev server with the plugin, 6 bursts for each gap. A burst is lost when the last update that the server sends holds the first save. A script saves and reads the server's updates. It runs on Linux in a container, where the watcher reports file events at once, as in CI:
@@ -85,7 +98,7 @@ Two unit tests in `wgsl.test.ts` play both faults with no timing: `sends the las
 
 ## Consequences
 
-- The plugin has `compile-pool.ts`, `compile-worker.js`, `compiler-calls.js` and `hot.ts`. The worker and the calls are plain JavaScript, so Node runs them without type stripping. The compile functions in `wgsl.ts` are async.
+- The plugin has `compile-pool.ts`, `compile-worker.js`, `compiler-calls.js`, `hot.ts` and `word-builds.ts`. The engine asks for builds in `scene/word-builds.ts`, in development builds alone. The worker and the calls are plain JavaScript, so Node runs them without type stripping. The compile functions in `wgsl.ts` are async.
 - A save whose event the watcher drops reaches the page through the check. That check comes 200 ms after the update before it read the file, and the compile follows.
 - Only the newest update of a file sends. An editor that autosaves more often than a compile takes shows nothing until the person pauses.
 - The engine has `shared/wgsl-updates.ts`, `Materials.updateShaders`, `ImageTable.setShader` and its list of replaced templates, and the backends' swaps.

@@ -383,6 +383,12 @@ export interface SketchCore {
 	 */
 	reportSketchError?(message: string): void;
 	/**
+	 * Tells the page of the error that stops the frames now, each time that it differs from the one
+	 * before. A cause that returns before the frames recover is reported no second time, and a capture
+	 * that fails must still name it.
+	 */
+	frameStopped?(message: string): void;
+	/**
 	 * Calls `heard` with each add-on that checks its version for the sketch, and returns a function
 	 * that stops it. A development build's runner names the controls with it when the page writes no
 	 * input. The thread's own code gives it: a worker hears from before the sketch's module loads,
@@ -862,6 +868,8 @@ export class SketchRunner {
 	private frameOutOfMemory = false;
 	/** The number of the error that stopped the frame which records now, or 0. */
 	private frameStopped = 0;
+	/** The message of the error that stopped a frame last. */
+	private stopCause = '';
 	/**
 	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
 	 * failed for memory with a texture waiting.
@@ -2777,6 +2785,10 @@ export class SketchRunner {
 		this.frameStopped = Number(error.code.slice(1));
 		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
+		if (error.message !== this.stopCause) {
+			this.stopCause = error.message;
+			this.sketch.frameStopped?.(error.message);
+		}
 		this.report(error);
 	}
 

@@ -96,8 +96,7 @@ export async function createAir(
 	setMist(on: boolean): void;
 }> {
 	const { textures } = ctx;
-	// What fills the air is on the effect layer, so the clearance guard never treats it as a wall,
-	// and the water's reflection leaves it out.
+	// What fills the air is on the effect layer, so the water's reflection leaves it out.
 	const air = { layers: EFFECT_LAYER, prewarm: true } as const;
 	const leafLook = particleTextures.leaves(textures);
 	// Leaves: each crown sheds a few, which fall slowly from inside it and tumble as the wind's field

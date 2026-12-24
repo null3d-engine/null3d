@@ -2,7 +2,8 @@
 // answers no request while it runs on Node's own thread: on the dev server, a page then waits for
 // every file, the engine's worker probe among them. The pool runs each compile on a worker thread
 // instead. It splits a custom material's builds into one share for each worker, so the material
-// compiles in a fraction of the time, and joins the shares' results.
+// compiles in a fraction of the time, and joins the shares' results. A request for one build of a
+// material takes one worker, so several such requests run side by side.
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import {
@@ -67,7 +68,7 @@ export class CompilerPool implements ShaderCompiler {
 
 	async material(material: MaterialSource): Promise<MaterialResult> {
 		const count = this.size;
-		if (count === 1)
+		if (count === 1 || material.build)
 			return materialResult(await this.run<MaterialBuild>('compile_material', material));
 		const shares = Array.from({ length: count }, (_, index) =>
 			this.run<MaterialBuild>('compile_material', { ...material, share: { index, count } }),

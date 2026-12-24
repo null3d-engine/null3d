@@ -42,6 +42,8 @@ use crate::cloud_history::{
     CloudFrame, CloudHistoryState, CloudSource, CloudView, REFERENCE_FRAMES, REFERENCE_STEPS,
     SETTLED_FRAMES,
 };
+use crate::cloud_shadow::CloudShadows;
+use crate::clouded_light::{scattered_in, sky_left, sun_left};
 use crate::debug_lines::DebugLines;
 use crate::debug_view::{self, DebugView, LightMapUse, RowSwitches};
 use crate::dof::{self, Dof, DofFrame};
@@ -1576,7 +1578,7 @@ pub struct SceneSettings {
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
     /// How the sky's clouds shade the scene, or none while they cast no shadows.
-    cloud_shadows: Option<crate::cloud_shadow::CloudShadows>,
+    cloud_shadows: Option<CloudShadows>,
     /// True while the objects that receive no other shadows draw with the pipelines that read the
     /// clouds'.
     cloud_shading: bool,
@@ -1838,7 +1840,7 @@ impl SceneSettings {
     }
 
     /// Sets how the sky's clouds shade the scene, from the next frame on, or `None` for no shadows.
-    pub fn set_cloud_shadows(&mut self, shadows: Option<crate::cloud_shadow::CloudShadows>) {
+    pub fn set_cloud_shadows(&mut self, shadows: Option<CloudShadows>) {
         self.cloud_shadows = shadows;
         if shadows.is_some() {
             self.light_tables.keep_cloud_map();
@@ -1866,7 +1868,7 @@ impl SceneSettings {
     }
 
     /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
-    pub fn cloud_shadows(&self) -> Option<&crate::cloud_shadow::CloudShadows> {
+    pub fn cloud_shadows(&self) -> Option<&CloudShadows> {
         self.cloud_shadows.as_ref()
     }
 
@@ -2970,6 +2972,20 @@ impl SceneSettings {
         self.probes.list(&frame.camera, &frame.frustum, capture)
     }
 
+    /// The clouds' shadows, once every object draws with them.
+    fn drawn_cloud_shadows(&self) -> Option<&CloudShadows> {
+        self.cloud_shadows().filter(|_| self.cloud_shading)
+    }
+
+    /// How much of the light that the clouds scatter down the scene's environment gives back, from 0
+    /// to 1, which their shadows leave out.
+    pub(crate) fn clouds_in_sky_light(&self) -> f32 {
+        self.environment.map_or(0.0, |environment| {
+            let held = self.sky_maps.mean_of(environment.texture, scattered_in);
+            held.unwrap_or(0.0) * environment.intensity.clamp(0.0, 1.0)
+        })
+    }
+
     /// The GPU id of the environment's cube texture, once its texels are on the GPU, or `blank`
     /// while the scene has no environment to draw, with the environment's part of the frame
     /// uniform, whose intensity takes the frame's exposure. A frame builder asks after the frame's
@@ -2983,6 +2999,15 @@ impl SceneSettings {
                 if let Some((sh, gain)) = self.sky_maps.light(environment.texture) {
                     environment.sh = sh;
                     environment.intensity *= gain;
+                    let left = self.drawn_cloud_shadows().and_then(|shadows| {
+                        let clouded = self.clouded_sky();
+                        self.sky_maps.mean_of(environment.texture, |sky| {
+                            sky_left(shadows, clouded.as_ref(), sky)
+                        })
+                    });
+                    if let Some(left) = left {
+                        environment.sh = sh.map(|sh| sh.map(|value| value * left));
+                    }
                 }
                 (
                     map,
@@ -3011,6 +3036,15 @@ impl SceneSettings {
                 let lighting = &self.lighting;
                 let mut suns = [([0.0; 4], [0.0; 4]); MAX_FILL_DIRECTIONAL_LIGHTS + 1];
                 suns[0] = (lighting.sun_direction, lighting.sun_color);
+                if let Some(shadows) = self.drawn_cloud_shadows() {
+                    let [x, y, z, _] = self.sun_direction();
+                    let clouded = self.clouded_sky();
+                    let scattered = self.clouds_in_sky_light();
+                    let left = sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered);
+                    for value in &mut suns[0].1[..3] {
+                        *value *= left;
+                    }
+                }
                 let fills = lighting.fill_direction.iter().zip(&lighting.fill_color);
                 for (sun, (direction, color)) in suns[1..].iter_mut().zip(fills) {
                     *sun = (*direction, *color);

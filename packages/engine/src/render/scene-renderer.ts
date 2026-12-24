@@ -30,6 +30,8 @@ const NO_WARNINGS: readonly string[] = [];
  * worker's ten-minute reply limit: a capture that waits for a slow build still reports a stuck one.
  */
 export const BUILD_WAIT_LIMIT_MS = 300_000;
+/** How long a capture waits for a frame that draws while the newest frames stop with an error. */
+export const STOPPED_WAIT_MS = 500;
 
 /** What the scene renderers ask of a GPU backend. */
 interface SceneBackend {
@@ -382,10 +384,12 @@ export class FrameReplay {
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
 	 * than the wait's limit. A frame that a failure cleared recorded no list, so the capture draws
 	 * the other parity's list and names that frame, the one before the taken frame. When both frames
-	 * stopped, as while engine memory stays full, it fails at once with the error that stopped them.
+	 * stopped, a later one may still draw, so the capture gives the next frames a moment. Then it
+	 * fails with the error that stopped them, as while engine memory stays full.
 	 */
 	async builtTaken(): Promise<CaptureList> {
 		const deadline = performance.now() + BUILD_WAIT_LIMIT_MS;
+		let stoppedSince: number | undefined;
 		for (;;) {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
@@ -394,11 +398,15 @@ export class FrameReplay {
 				const list = this.captureRange(frame);
 				if (list) return list;
 				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
-				if (stopped !== 0)
-					throw new EngineError(
-						`E${stopped}` as ErrorCode,
-						'no frame could be captured, because the newest frames stopped before they drew',
-					);
+				if (stopped === 0) stoppedSince = undefined;
+				else {
+					stoppedSince ??= performance.now();
+					if (performance.now() - stoppedSince >= STOPPED_WAIT_MS)
+						throw new EngineError(
+							`E${stopped}` as ErrorCode,
+							'no frame could be captured, because the newest frames stopped before they drew',
+						);
+				}
 			}
 			if (performance.now() >= deadline)
 				throw new Error(

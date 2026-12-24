@@ -13,9 +13,10 @@ import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { type CustomShader, ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
 import type { FrameRecorder } from '../../shared/metrics';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
 import { COMPILES_AT_ONCE, type Program } from './programs';
@@ -101,6 +102,9 @@ async function backendWithWaitingPrograms(images = new ImageTable()) {
 	Object.assign(backend, {
 		sunJoin: {
 			asked: true,
+			get ready() {
+				return join.ready;
+			},
 			waits: () => false,
 			buildOf: (permutation: number) => permutation,
 			arrived: () => {
@@ -721,6 +725,56 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
+	it('keeps a program whose build for the soft shadow edges the loaded set lacks', async () => {
+		const { backend, log, done, join, permutation } = await backendWithWaitingPrograms();
+		done.now = true;
+		while (backend.pendingBuilds > 0) expect(backend.building).toBeBoolean();
+		const missing: number[] = [];
+		receiveMissingVariants((_, word) => missing.push(word));
+		const template = G.TEMPLATE_CUSTOM_FIRST;
+		const templates = (backend as unknown as { templates: { shader: ShaderVariants }[] }).templates;
+		(templates[template] as { shader: ShaderVariants }).shader = {};
+		join.ready = true;
+		log.length = 0;
+		expect(() => backend.building).not.toThrow();
+		expect(missing).toEqual([permutation]);
+		expect(log.filter(([call]) => call === 'linkProgram')).toHaveLength(COMPILES_AT_ONCE);
+		receiveMissingVariants();
+	});
+
+	it('gives the soft shadow edges to the old shader when an edit fails, whichever comes first', async () => {
+		for (const first of ['edit', 'soft'] as const) {
+			const images = new ImageTable();
+			const { backend, log, done, join } = await backendWithWaitingPrograms(images);
+			done.now = true;
+			while (backend.pendingBuilds > 0) expect(backend.building).toBeBoolean();
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			// The edited shader has no build that the pipeline can take.
+			const edit = () => {
+				images.shaders.set(G.TEMPLATE_CUSTOM_FIRST, { variants: {}, locations: [], textures: 0 });
+				images.setShader(G.TEMPLATE_CUSTOM_FIRST, { variants: {}, locations: [], textures: 0 });
+			};
+			const soft = () => {
+				join.ready = true;
+			};
+			log.length = 0;
+			(first === 'edit' ? edit : soft)();
+			done.now = false;
+			expect(() => backend.building).not.toThrow();
+			(first === 'edit' ? soft : edit)();
+			done.now = true;
+			for (let frame = 0; frame < 20; frame++) expect(backend.building).toBeBoolean();
+			expect(backend.pendingBuilds).toBe(0);
+			const { programs } = backend as unknown as { programs: Map<string, Program> };
+			const drawn = [...programs.values()].map((program) => program.source.fragment.source);
+			expect(drawn.filter((source) => source.startsWith('hard'))).toEqual([]);
+			expect(drawn).toContain('soft 0;');
+			expect(logged.mock.calls).toHaveLength(1);
+			expect(String(logged.mock.calls[0])).toContain('keep the old shader');
+			logged.mockRestore();
+		}
+	});
+
 	it('gives the soft shadow edges to the edited shader of a program that waits', async () => {
 		const images = new ImageTable();
 		const { backend, log, done, join, count, permutation } =
@@ -1046,6 +1100,57 @@ function joinedImages(): { images: ImageTable; group: number } {
 	});
 	return { images, group };
 }
+
+describe('WebGL2Backend, with a material whose builds load one by one', () => {
+	it('swaps in new WGSL only once its build has arrived', async () => {
+		const TEMPLATE = G.TEMPLATE_CUSTOM_FIRST;
+		const shader = (): CustomShader => ({
+			variants: {},
+			locations: [],
+			textures: 0,
+			builds: true,
+			words: true,
+		});
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const build = {
+			plain: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const images = new ImageTable();
+		images.setShader(TEMPLATE, shader());
+		images.addBuilds(TEMPLATE, 0, build);
+		const asks: number[] = [];
+		images.askBuilds = (_, word) => asks.push(word);
+		const shaders = await loadGlslShaders(0);
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		const list = pipelineList(TEMPLATE, 0);
+		backend.prepare(list, 0, list.length);
+		expect(backend.building).toBe(false);
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const before = links();
+		images.setShader(TEMPLATE, shader());
+		expect(backend.building).toBe(true);
+		expect([asks, links()]).toEqual([[0], before]);
+		images.addBuilds(TEMPLATE, 0, build);
+		expect(backend.building).toBe(false);
+		expect(links()).toBe(before + 1);
+		// New WGSL with a fault, or whose request was lost, leaves the old program, and the frames go
+		// on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, links()]).toEqual([false, before + 1]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+			logged.mockRestore();
+		}
+	});
+});
 
 describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 	afterEach(() => {
