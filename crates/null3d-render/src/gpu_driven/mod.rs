@@ -282,6 +282,7 @@ mod ids {
     use crate::bloom::STEPS;
     use crate::dof::STEPS as DOF_STEPS;
     use crate::effects::EffectPass;
+    use crate::id_table::{FALLBACK_IDS, id_table};
     use crate::moment::MomentIds;
     use crate::particles::ParticleIds;
     use crate::single_layer::SingleIds;
@@ -290,148 +291,235 @@ mod ids {
     use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
     use crate::weighted::WeightedIds;
 
-    pub const MATERIALS: u32 = 1;
-    pub const MATRICES: u32 = 2;
-    pub const INSTANCE_BUCKETS: u32 = 3;
-    pub const BUCKETS: u32 = 4;
-    pub const SOURCE_LAYERS: u32 = 5;
-    /// Every drawn source's place, in cell order.
-    pub const ORDER: u32 = 6;
-    /// Each view's buffers: its frame uniform, culling parameters, compacted instances and
-    /// indirect draws, four ids from `VIEW_BUFFERS + 4 * view`. They start at the graph's first
-    /// texture id, which no buffer takes, so a frame of many passes cannot give a view's buffers
-    /// the ids that reads land in: a read would then map a view's shorter buffer in place of its.
-    const VIEW_BUFFERS: u32 = TARGETS;
+    id_table! { BUFFERS:
+        pub MATERIALS = 1, 1;
+        pub MATRICES = 2, 1;
+        pub INSTANCE_BUCKETS = 3, 1;
+        pub BUCKETS = 4, 1;
+        pub SOURCE_LAYERS = 5, 1;
+        /// Every drawn source's place, in cell order.
+        pub ORDER = 6, 1;
+        /// Each view's buffers: its frame uniform, culling parameters, compacted instances and
+        /// indirect draws, four ids from `VIEW_BUFFERS + 4 * view`. They start at the graph's first
+        /// texture id, which no buffer takes, so a frame of many passes cannot give a view's
+        /// buffers the ids that reads land in: a read would then map a view's shorter buffer in
+        /// place of its.
+        VIEW_BUFFERS = TARGETS, 4 * MAX_VIEW_IDS as u32;
+        /// The vertices of the debug lines.
+        pub LINES = VIEW_BUFFERS + 4 * MAX_VIEW_IDS as u32, 1;
+        /// The casters' bucket table and bucket records, which the shadow cascades' culling reads.
+        pub CASTER_BUCKETS = LINES + 1, 1;
+        pub CASTER_RECORDS = LINES + 2, 1;
+        /// The frame's shadow settings, which receivers read beside the shadow map and the atlas:
+        /// the sun's cascades, then the atlas's tiles (D-146).
+        pub SHADOWS = LINES + 3, 1;
+        /// The final pass's output settings.
+        pub FINAL_SETTINGS = LINES + 4, 1;
+        /// The first step of the two-step pass's settings.
+        pub OUTPUT_SETTINGS = FINAL_SETTINGS + 1, 1;
+        /// Each camera view's sorted instances of the transparent pass, one buffer per view from
+        /// here.
+        SORTED = OUTPUT_SETTINGS + 1, MAX_VIEWS as u32;
+        /// Each camera view's light buffers, three ids from `LIGHT_BUFFERS + 3 * view`: its light
+        /// grid, a word per cluster then the light index list, the records of the lights that the
+        /// grid lists, and the parameters of the light clustering dispatches that fill the grid.
+        LIGHT_BUFFERS = SORTED + MAX_VIEWS as u32, 3 * MAX_VIEWS as u32;
+        /// Each view's cluster pass: its per-patch runs and offsets, its index list, its indirect
+        /// draws and its parameters, five ids from `CLUSTER_BUFFERS + 5 * view`, then the scene's
+        /// tables. The band after these buffers stays free, so the pass's group numbers with the
+        /// other groups without moving a buffer id.
+        CLUSTER_BUFFERS = LIGHT_BUFFERS + 3 * MAX_VIEWS as u32, 5 * MAX_VIEW_IDS as u32;
+        /// The scene's patch table and its indices, which every view's cluster pass reads.
+        pub CLUSTER_PATCHES = CLUSTER_BUFFERS + 6 * MAX_VIEW_IDS as u32, 1;
+        pub CLUSTER_INDICES = CLUSTER_PATCHES + 1, 1;
+        /// The uniform buffer of bloom's steps and of the final pass's bloom build. The number
+        /// before it stays unused.
+        pub BLOOM = CLUSTER_INDICES + 2, 1;
+        /// The skinned vertex buffers that the skinning pass writes and the passes that draw
+        /// skinned meshes read, one id each from here.
+        SKINNED = BLOOM + 1, super::skin::MAX_SKINNED_BUFFERS;
+        /// The skinning pass's table of formats and parts, one segment per dispatch.
+        pub SKIN_TABLE = SKINNED + super::skin::MAX_SKINNED_BUFFERS, 1;
+        /// The uniform buffer of ambient occlusion's steps.
+        pub AO = SKIN_TABLE + 1, 1;
+        /// The outlined objects' bucket table and bucket records, which the outline view's culling
+        /// reads.
+        pub OUTLINE_BUCKETS = AO + 1, 1;
+        pub OUTLINE_RECORDS = OUTLINE_BUCKETS + 1, 1;
+        /// The motion layout's bucket table and bucket records, which the motion view's culling
+        /// reads.
+        pub MOTION_BUCKETS = OUTLINE_RECORDS + 1, 1;
+        pub MOTION_RECORDS = MOTION_BUCKETS + 1, 1;
+        /// The uniform buffer of the background's values.
+        pub BACKGROUND = MOTION_RECORDS + 1, 1;
+        /// The uniform buffer of a sky layer's values.
+        pub BACKGROUND_LAYER = BACKGROUND + 1, 1;
+        /// The uniform buffer of the camera's cloud step.
+        pub CLOUD_STEP = BACKGROUND_LAYER + 1, 1;
+        /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's
+        /// level parameters, two ids from `OCCLUSION + 2 * view`.
+        OCCLUSION = CLOUD_STEP + 1, 2 * MAX_VIEWS as u32;
+        /// The placeholder that views without a depth pyramid bind in its place.
+        pub NO_PYRAMID = OCCLUSION + 2 * MAX_VIEWS as u32, 1;
+        /// The uniform buffer of the custom effects' blocks.
+        pub EFFECTS = NO_PYRAMID + 1, 1;
+        /// The uniform buffer of depth of field's steps.
+        pub DOF = EFFECTS + 1, 1;
+        /// The motion pass's block: the last frame's view and clock.
+        pub MOTION_BLOCK = DOF + 1, 1;
+        /// The uniform buffer of the motion debug view's step.
+        pub MOTION_VIEW = MOTION_BLOCK + 1, 1;
+        /// The two copies of the last frame's world matrices, one for each frame parity.
+        LAST_MATRICES = MOTION_VIEW + 1, 2;
+        /// The two copies of each skinned vertex buffer's last frame, one for each frame parity.
+        LAST_SKINNED = LAST_MATRICES + 2, 2 * super::skin::MAX_SKINNED_BUFFERS;
+        /// The particle systems' buffers, three for each system from here.
+        pub PARTICLE_BUFFERS = LAST_SKINNED + 2 * super::skin::MAX_SKINNED_BUFFERS,
+            ParticleIds::BUFFERS;
+        /// The camera view's sorted instances of the decal pass, then of its redraw.
+        pub DECAL_INSTANCES = PARTICLE_BUFFERS + ParticleIds::BUFFERS, 1;
+        pub REDRAW_INSTANCES = DECAL_INSTANCES + 1, 1;
+        /// The table of object ranges, which the vertex shaders of custom materials that read an
+        /// instance's index or an object's id search.
+        pub OBJECT_RANGES = REDRAW_INSTANCES + 1, 1;
+        /// Each camera view's list of reflection probes, one slot per view.
+        pub PROBE_LISTS = OBJECT_RANGES + 1, 1;
+        /// The subsurface objects' bucket table and bucket records, which the subsurface view's
+        /// culling reads.
+        pub SUBSURFACE_BUCKETS = PROBE_LISTS + 1, 1;
+        pub SUBSURFACE_RECORDS = SUBSURFACE_BUCKETS + 1, 1;
+        /// The tone view's bucket table and bucket records, which its culling reads.
+        pub TONE_BUCKETS = SUBSURFACE_RECORDS + 1, 1;
+        pub TONE_RECORDS = TONE_BUCKETS + 1, 1;
+        /// The uniform buffer of the subsurface blur's steps.
+        pub SUBSURFACE = TONE_RECORDS + 1, 1;
+        /// The uniform buffer of the physical sky's values.
+        pub PHYSICAL_SKY = SUBSURFACE + 1, 1;
+        /// The uniform buffer of the full-screen passes' blocks.
+        pub FULLSCREEN = PHYSICAL_SKY + 1, 1;
+        /// The uniform buffer of screen-space reflections' steps.
+        pub SSR = FULLSCREEN + 1, 1;
+        /// The uniform buffer of screen-space bounce light's steps.
+        pub BOUNCE = SSR + 1, 1;
+        /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
+        pub FOG_VOLUME = BOUNCE + 1, 1;
+        /// The automatic exposure's meter: its uniform buffer, its histogram and its stored
+        /// exposure.
+        pub EXPOSURE = FOG_VOLUME + 1, 1;
+        pub EXPOSURE_HISTOGRAM = EXPOSURE + 1, 1;
+        pub EXPOSURE_STATE = EXPOSURE_HISTOGRAM + 1, 1;
+        /// The still-camera accumulation's blend's values.
+        pub ACCUMULATE = EXPOSURE_STATE + 1, 1;
+        /// The settings of the final pass's still build, which draws a still view's accumulated
+        /// color.
+        pub STILL_SETTINGS = ACCUMULATE + 1, 1;
+        /// The uniform buffer of temporal anti-aliasing's resolve.
+        pub TAA = STILL_SETTINGS + 1, 1;
+        /// Each feature-instance draw's per-instance world rows, the camera-relative rows that the
+        /// draw reads and its count word, three ids from `FEATURE_INSTANCES + 3 * (id - 1)`.
+        pub FEATURE_INSTANCES = TAA + 1, 3 * crate::feature_instances::MAX_FEATURE_INSTANCES;
+        /// The uniform buffer of the conversion's block: the camera's absolute world position.
+        pub FEATURE_ROWS_BLOCK =
+            FEATURE_INSTANCES + 3 * crate::feature_instances::MAX_FEATURE_INSTANCES,
+            1;
+        /// The buffers of GPU picking's reads, one for each read that may wait for the GPU.
+        pub PICK_BUFFERS = PROBE_TEXTURES + 4, crate::pick::RING as u32;
+        /// The buffers of compute pass reads, one for each read that may wait for the GPU. The id
+        /// after the pick's buffers stays unused, so the pick's group can sit with the other
+        /// groups.
+        pub PASS_READ_BUFFERS = PICK_BUFFERS + crate::pick::RING as u32 + 1,
+            crate::readback::RING as u32;
+        /// The buffers of the sky maps' light captures, one for each read that may wait for the
+        /// GPU.
+        pub SKY_LIGHT_BUFFERS = PASS_READ_BUFFERS + crate::readback::RING as u32,
+            crate::sky_maps::LIGHT_RING as u32;
+        /// The buffers of the occlusion check's reads of the camera's counts, one for each read
+        /// that may wait for the GPU.
+        pub OCCLUSION_READ_BUFFERS = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32,
+            super::occlusion_check::READ_RING as u32;
+        /// The uniform buffer of the compute passes' blocks, in the gap after the cluster levels'
+        /// per-view buffers, which leaves the page buffers and the texture store's groups above
+        /// them their own numbers.
+        pub COMPUTE = CLUSTER_BUFFERS + 5 * MAX_VIEW_IDS as u32, 1;
+        /// Each camera view's uniform block of its light depth reduction.
+        LIGHT_DEPTH_PARAMS = FEATURE_ROWS_BLOCK + 1, MAX_VIEW_IDS as u32;
+        /// The depth reduction that the light clusters' fit reads: the nearest and farthest
+        /// reversed depth of the last frame.
+        pub LIGHT_REDUCTION = LIGHT_DEPTH_PARAMS + MAX_VIEW_IDS as u32, 1;
+        /// Mesh page `p` keeps its vertices in buffer `PAGES + 2p` and its indices in the next one.
+        /// The pages come last, since their count grows with the scene's vertex layouts and meshes.
+        pub PAGES = LIGHT_REDUCTION + 1, FALLBACK_IDS - PAGES;
+        /// The buffer of the blocks that the fragment forms of layered compute passes read.
+        pub FALLBACK_BLOCKS = FALLBACK_IDS, 1;
+    }
 
     pub const fn frame(view: ViewId) -> u32 {
         VIEW_BUFFERS + 4 * view.index() as u32
     }
+
     pub const fn cull_params(view: ViewId) -> u32 {
         frame(view) + 1
     }
+
     pub const fn visible(view: ViewId) -> u32 {
         frame(view) + 2
     }
+
     pub const fn indirect(view: ViewId) -> u32 {
         frame(view) + 3
     }
-
-    /// The vertices of the debug lines.
-    pub const LINES: u32 = VIEW_BUFFERS + 4 * MAX_VIEW_IDS as u32;
-    /// The casters' bucket table and bucket records, which the shadow cascades' culling reads.
-    pub const CASTER_BUCKETS: u32 = LINES + 1;
-    pub const CASTER_RECORDS: u32 = LINES + 2;
-    /// The frame's shadow settings, which receivers read beside the shadow map and the atlas: the
-    /// sun's cascades, then the atlas's tiles (D-146).
-    pub const SHADOWS: u32 = LINES + 3;
-    /// The final pass's output settings.
-    pub const FINAL_SETTINGS: u32 = LINES + 4;
-    /// The first step of the two-step pass's settings.
-    pub const OUTPUT_SETTINGS: u32 = FINAL_SETTINGS + 1;
-    /// Each camera view's sorted instances of the transparent pass, one buffer per view from here.
-    const SORTED: u32 = OUTPUT_SETTINGS + 1;
 
     pub const fn sorted(view: ViewId) -> u32 {
         SORTED + view.index() as u32
     }
 
-    /// Each camera view's light buffers, three ids from `LIGHT_BUFFERS + 3 * view`: its light grid,
-    /// a word per cluster then the light index list, the records of the lights that the grid lists,
-    /// and the parameters of the light clustering dispatches that fill the grid.
-    const LIGHT_BUFFERS: u32 = SORTED + MAX_VIEWS as u32;
-
     pub const fn light_grid(view: ViewId) -> u32 {
         LIGHT_BUFFERS + 3 * view.index() as u32
     }
+
     pub const fn lights(view: ViewId) -> u32 {
         light_grid(view) + 1
     }
+
     pub const fn light_params(view: ViewId) -> u32 {
         light_grid(view) + 2
     }
-    /// The uniform buffer of bloom's steps and of the final pass's bloom build.
-    /// Each view's cluster pass: its per-patch runs and offsets, its index list, its indirect
-    /// draws and its parameters, five ids from `CLUSTER_BUFFERS + 5 * view`, then the scene's
-    /// tables. The band after these buffers stays free, so the pass's group numbers with the
-    /// other groups without moving a buffer id.
-    const CLUSTER_BUFFERS: u32 = LIGHT_BUFFERS + 3 * MAX_VIEWS as u32;
 
     pub const fn cluster_runs(view: ViewId) -> u32 {
         CLUSTER_BUFFERS + 5 * view.index() as u32
     }
+
     pub const fn cluster_offsets(view: ViewId) -> u32 {
         cluster_runs(view) + 1
     }
+
     pub const fn cluster_list(view: ViewId) -> u32 {
         cluster_runs(view) + 2
     }
+
     pub const fn cluster_draws(view: ViewId) -> u32 {
         cluster_runs(view) + 3
     }
+
     pub const fn cluster_params(view: ViewId) -> u32 {
         cluster_runs(view) + 4
     }
-    /// The scene's patch table and its indices, which every view's cluster pass reads.
-    pub const CLUSTER_PATCHES: u32 = CLUSTER_BUFFERS + 6 * MAX_VIEW_IDS as u32;
-    pub const CLUSTER_INDICES: u32 = CLUSTER_PATCHES + 1;
-    /// The cluster pass's one compute pipeline.
-    pub const CLUSTER: u32 = CLUSTER_INDICES + 1;
-    pub const BLOOM: u32 = CLUSTER + 1;
-    /// The skinned vertex buffers that the skinning pass writes and the passes that draw skinned
-    /// meshes read, one id each from here.
-    const SKINNED: u32 = BLOOM + 1;
 
     pub const fn skinned(buffer: u32) -> u32 {
         SKINNED + buffer
     }
-    /// The skinning pass's table of formats and parts, one segment per dispatch.
-    pub const SKIN_TABLE: u32 = SKINNED + super::skin::MAX_SKINNED_BUFFERS;
-    /// The uniform buffer of ambient occlusion's steps.
-    pub const AO: u32 = SKIN_TABLE + 1;
-    /// The outlined objects' bucket table and bucket records, which the outline view's culling
-    /// reads.
-    pub const OUTLINE_BUCKETS: u32 = AO + 1;
-    pub const OUTLINE_RECORDS: u32 = OUTLINE_BUCKETS + 1;
-    /// The motion layout's bucket table and bucket records, which the motion view's culling reads.
-    pub const MOTION_BUCKETS: u32 = OUTLINE_RECORDS + 1;
-    pub const MOTION_RECORDS: u32 = MOTION_BUCKETS + 1;
-    /// The uniform buffer of the background's values.
-    pub const BACKGROUND: u32 = MOTION_RECORDS + 1;
-    /// The uniform buffer of a sky layer's values.
-    pub const BACKGROUND_LAYER: u32 = BACKGROUND + 1;
-    /// The uniform buffer of the camera's cloud step.
-    pub const CLOUD_STEP: u32 = BACKGROUND_LAYER + 1;
-    /// Each camera view's buffers of occlusion culling: its depth pyramid and the pyramid's level
-    /// parameters, two ids from `OCCLUSION + 2 * view`.
-    const OCCLUSION: u32 = CLOUD_STEP + 1;
 
     pub const fn pyramid(view: ViewId) -> u32 {
         OCCLUSION + 2 * view.index() as u32
     }
+
     pub const fn pyramid_params(view: ViewId) -> u32 {
         pyramid(view) + 1
     }
 
-    /// The placeholder that views without a depth pyramid bind in its place.
-    pub const NO_PYRAMID: u32 = OCCLUSION + 2 * MAX_VIEWS as u32;
-
-    /// The uniform buffer of the custom effects' blocks.
-    pub const EFFECTS: u32 = NO_PYRAMID + 1;
-    /// The uniform buffer of depth of field's steps.
-    pub const DOF: u32 = EFFECTS + 1;
-    /// The motion pass's block: the last frame's view and clock.
-    pub const MOTION_BLOCK: u32 = DOF + 1;
-    /// The uniform buffer of the motion debug view's step.
-    pub const MOTION_VIEW: u32 = MOTION_BLOCK + 1;
-    /// The two copies of the last frame's world matrices, one for each frame parity.
-    const LAST_MATRICES: u32 = MOTION_VIEW + 1;
-
     pub const fn last_matrices(copy: usize) -> u32 {
         LAST_MATRICES + copy as u32
     }
-
-    /// The two copies of each skinned vertex buffer's last frame, one for each frame parity.
-    const LAST_SKINNED: u32 = LAST_MATRICES + 2;
 
     pub const fn last_skinned(copy: usize, buffer: u32) -> u32 {
         LAST_SKINNED + copy as u32 * super::skin::MAX_SKINNED_BUFFERS + buffer
@@ -443,440 +531,415 @@ mod ids {
         last_skinned(1 - parity, id - SKINNED)
     }
 
-    /// The particle systems' buffers, three for each system from here.
-    pub const PARTICLE_BUFFERS: u32 = LAST_SKINNED + 2 * super::skin::MAX_SKINNED_BUFFERS;
-    /// The camera view's sorted instances of the decal pass, then of its redraw.
-    pub const DECAL_INSTANCES: u32 = PARTICLE_BUFFERS + ParticleIds::BUFFERS;
-    pub const REDRAW_INSTANCES: u32 = DECAL_INSTANCES + 1;
-    /// The table of object ranges, which the vertex shaders of custom materials that read an
-    /// instance's index or an object's id search.
-    pub const OBJECT_RANGES: u32 = REDRAW_INSTANCES + 1;
-    /// Each camera view's list of reflection probes, one slot per view.
-    pub const PROBE_LISTS: u32 = OBJECT_RANGES + 1;
-    /// The subsurface objects' bucket table and bucket records, which the subsurface view's
-    /// culling reads.
-    pub const SUBSURFACE_BUCKETS: u32 = PROBE_LISTS + 1;
-    pub const SUBSURFACE_RECORDS: u32 = SUBSURFACE_BUCKETS + 1;
-    /// The tone view's bucket table and bucket records, which its culling reads.
-    pub const TONE_BUCKETS: u32 = SUBSURFACE_RECORDS + 1;
-    pub const TONE_RECORDS: u32 = TONE_BUCKETS + 1;
-    /// The uniform buffer of the subsurface blur's steps.
-    pub const SUBSURFACE: u32 = TONE_RECORDS + 1;
-    /// The uniform buffer of the physical sky's values.
-    pub const PHYSICAL_SKY: u32 = SUBSURFACE + 1;
-    /// The uniform buffer of the full-screen passes' blocks.
-    pub const FULLSCREEN: u32 = PHYSICAL_SKY + 1;
-    /// The uniform buffer of screen-space reflections' steps.
-    pub const SSR: u32 = FULLSCREEN + 1;
-    /// The uniform buffer of screen-space bounce light's steps.
-    pub const BOUNCE: u32 = SSR + 1;
-    /// The uniform buffer of the volumetric fog's steps (see [`crate::fog_volume`]).
-    pub const FOG_VOLUME: u32 = BOUNCE + 1;
-    /// The automatic exposure's meter: its uniform buffer, its histogram and its stored exposure.
-    pub const EXPOSURE: u32 = FOG_VOLUME + 1;
-    pub const EXPOSURE_HISTOGRAM: u32 = EXPOSURE + 1;
-    pub const EXPOSURE_STATE: u32 = EXPOSURE_HISTOGRAM + 1;
-    /// The still-camera accumulation's blend's values.
-    pub const ACCUMULATE: u32 = EXPOSURE_STATE + 1;
-    /// The settings of the final pass's still build, which draws a still view's accumulated color.
-    pub const STILL_SETTINGS: u32 = ACCUMULATE + 1;
-    /// The uniform buffer of temporal anti-aliasing's resolve.
-    pub const TAA: u32 = STILL_SETTINGS + 1;
-    /// Each feature-instance draw's per-instance world rows, the camera-relative rows that the
-    /// draw reads and its count word, three ids from `FEATURE_INSTANCES + 3 * (id - 1)`.
-    pub const FEATURE_INSTANCES: u32 = TAA + 1;
-
     pub const fn feature_instances(id: u32) -> u32 {
         FEATURE_INSTANCES + 3 * (id - 1)
     }
+
     pub const fn feature_relative(id: u32) -> u32 {
         feature_instances(id) + 1
     }
+
     pub const fn feature_count(id: u32) -> u32 {
         feature_instances(id) + 2
     }
 
-    /// The uniform buffer of the conversion's block: the camera's absolute world position.
-    pub const FEATURE_ROWS_BLOCK: u32 =
-        FEATURE_INSTANCES + 3 * crate::feature_instances::MAX_FEATURE_INSTANCES;
+    pub const fn light_depth_params(view: ViewId) -> u32 {
+        LIGHT_DEPTH_PARAMS + view.index() as u32
+    }
 
-    /// Mesh page `p` keeps its vertices in buffer `PAGES + 2p` and its indices in the next one.
-    pub const PAGES: u32 = FEATURE_ROWS_BLOCK + 1;
-
-    /// The blank texture array that frame groups bind while the scene has no probe and no area
-    /// light. The probes own the frame group's shared array, which holds the light tables' layers
-    /// too ([`crate::probes::ProbeTextures`]).
-    pub const BLANK_PROBES: u32 = 1;
-    /// The custom values of materials: one row of texels per material, then three.js's table of
-    /// the split-sum terms of specular light in the columns after the first rows.
-    pub const CUSTOM_VALUES: u32 = BLANK_PROBES + 1;
-    /// The final pass's blank color grading table, which it binds while the sketch sets none.
-    pub const BLANK_LUT: u32 = CUSTOM_VALUES + 1;
-    /// The blank cube that the frame's groups bind while the scene has no environment.
-    pub const BLANK_ENVIRONMENT: u32 = BLANK_LUT + 1;
-    /// Every animated instance's skinning matrices (see [`crate::skinning`]).
-    /// The blank 3D texture that the frame's groups bind while the scene has no light probe grid.
-    pub const BLANK_PROBE_GRID: u32 = BLANK_ENVIRONMENT + 1;
-    pub const JOINTS: u32 = BLANK_PROBE_GRID + 1;
-    /// Every morphed mesh's deltas, in half floats (see [`crate::morph`]).
-    pub const MORPHS: u32 = JOINTS + 1;
-    /// Every morphed object's weights (see [`crate::morph`]).
-    pub const MORPH_WEIGHTS: u32 = MORPHS + 1;
-    /// The texture that frame groups bind in place of ambient occlusion's while it draws none.
-    pub const BLANK_AO: u32 = MORPH_WEIGHTS + 1;
-    /// The final pass's blank outline texture, which it binds while no outline draws.
-    pub const BLANK_OUTLINE: u32 = BLANK_AO + 1;
-    /// The texture that custom effects bind in place of the scene's depth when they read none.
-    pub const BLANK_EFFECT_DEPTH: u32 = BLANK_OUTLINE + 1;
-    /// The texel that custom effects bind in place of bloom's level when they read none.
-    pub const BLANK_EFFECT_BLOOM: u32 = BLANK_EFFECT_DEPTH + 1;
-    /// The first step of the two-step pass's own blank color grading table and outline texture,
-    /// which it owns so that it never destroys the final pass's.
-    pub const OUTPUT_BLANK_LUT: u32 = BLANK_EFFECT_BLOOM + 1;
-    pub const OUTPUT_BLANK_OUTLINE: u32 = OUTPUT_BLANK_LUT + 1;
-    /// The offset from each view's camera to each grid cell, which the culling pass reads: one row
-    /// per view (see [`super::cull`]).
-    pub const CELL_OFFSETS: u32 = OUTPUT_BLANK_OUTLINE + 1;
-    /// The texel that frame groups bind in place of the copy of the camera's opaque color while
-    /// nothing lets light through.
-    pub const BLANK_TRANSMISSION: u32 = CELL_OFFSETS + 1;
-    /// The row values of instance batches, two texels per source, which the vertex shaders of rows
-    /// with row values read.
-    pub const ROW_VALUES: u32 = BLANK_TRANSMISSION + 1;
-    /// The texel that particle systems bind in place of a view's depth copy.
-    pub const BLANK_PARTICLE_DEPTH: u32 = ROW_VALUES + 1;
-    /// The texel that custom materials bind in place of the copy of the camera's opaque depth.
-    pub const BLANK_SCENE_DEPTH: u32 = BLANK_PARTICLE_DEPTH + 1;
-    /// The texel that particle systems without a wind field bind in its place.
-    pub const BLANK_PARTICLE_WIND: u32 = BLANK_SCENE_DEPTH + 1;
-    /// The physical sky's tables and panorama.
-    pub const SKY_TABLES: u32 = BLANK_PARTICLE_WIND + 1;
-    /// The moment layer's two lookup tables, which it makes at its first use.
-    pub const MOMENT_AREA: u32 = SKY_TABLES + crate::physical_sky::TEXTURES;
-    pub const MOMENT_SEARCH: u32 = MOMENT_AREA + 1;
-    /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
-    pub const CLOUD_NOISE: u32 = MOMENT_SEARCH + 1;
-    /// The texel that a full-screen pass without an input image reads, and the one that it binds
-    /// in place of the scene's depth when it reads none.
-    pub const BLANK_PASS_COLOR: u32 = CLOUD_NOISE + 1;
-    pub const BLANK_PASS_DEPTH: u32 = BLANK_PASS_COLOR + 1;
-    /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
-    /// culling pass copies into the instances of buckets that such objects share.
-    pub const SKIN_FIRSTS: u32 = BLANK_PASS_DEPTH + 1;
-    /// The start distance and the end distance of every source's distance range, which the
-    /// culling pass reads.
-    pub const INSTANCE_RANGES: u32 = SKIN_FIRSTS + 1;
-    /// The two copies of the last frame's joint texture, one for each frame parity.
-    const LAST_JOINTS: u32 = INSTANCE_RANGES + 1;
+    id_table! { TEXTURES:
+        /// The blank texture array that frame groups bind while the scene has no probe and no area
+        /// light. The probes own the frame group's shared array, which holds the light tables'
+        /// layers too ([`crate::probes::ProbeTextures`]).
+        pub BLANK_PROBES = 1, 1;
+        /// The custom values of materials: one row of texels per material, then three.js's table of
+        /// the split-sum terms of specular light in the columns after the first rows.
+        pub CUSTOM_VALUES = BLANK_PROBES + 1, 1;
+        /// The final pass's blank color grading table, which it binds while the sketch sets none.
+        pub BLANK_LUT = CUSTOM_VALUES + 1, 1;
+        /// The blank cube that the frame's groups bind while the scene has no environment.
+        pub BLANK_ENVIRONMENT = BLANK_LUT + 1, 1;
+        /// The blank 3D texture that the frame's groups bind while the scene has no light probe
+        /// grid.
+        pub BLANK_PROBE_GRID = BLANK_ENVIRONMENT + 1, 1;
+        /// Every animated instance's skinning matrices (see [`crate::skinning`]).
+        pub JOINTS = BLANK_PROBE_GRID + 1, 1;
+        /// Every morphed mesh's deltas, in half floats (see [`crate::morph`]).
+        pub MORPHS = JOINTS + 1, 1;
+        /// Every morphed object's weights (see [`crate::morph`]).
+        pub MORPH_WEIGHTS = MORPHS + 1, 1;
+        /// The texture that frame groups bind in place of ambient occlusion's while it draws none.
+        pub BLANK_AO = MORPH_WEIGHTS + 1, 1;
+        /// The final pass's blank outline texture, which it binds while no outline draws.
+        pub BLANK_OUTLINE = BLANK_AO + 1, 1;
+        /// The texture that custom effects bind in place of the scene's depth when they read none.
+        pub BLANK_EFFECT_DEPTH = BLANK_OUTLINE + 1, 1;
+        /// The texel that custom effects bind in place of bloom's level when they read none.
+        pub BLANK_EFFECT_BLOOM = BLANK_EFFECT_DEPTH + 1, 1;
+        /// The first step of the two-step pass's own blank color grading table and outline texture,
+        /// which it owns so that it never destroys the final pass's.
+        pub OUTPUT_BLANK_LUT = BLANK_EFFECT_BLOOM + 1, 1;
+        pub OUTPUT_BLANK_OUTLINE = OUTPUT_BLANK_LUT + 1, 1;
+        /// The offset from each view's camera to each grid cell, which the culling pass reads: one
+        /// row per view (see [`super::cull`]).
+        pub CELL_OFFSETS = OUTPUT_BLANK_OUTLINE + 1, 1;
+        /// The texel that frame groups bind in place of the copy of the camera's opaque color while
+        /// nothing lets light through.
+        pub BLANK_TRANSMISSION = CELL_OFFSETS + 1, 1;
+        /// The row values of instance batches, two texels per source, which the vertex shaders of
+        /// rows with row values read.
+        pub ROW_VALUES = BLANK_TRANSMISSION + 1, 1;
+        /// The texel that particle systems bind in place of a view's depth copy.
+        pub BLANK_PARTICLE_DEPTH = ROW_VALUES + 1, 1;
+        /// The texel that custom materials bind in place of the copy of the camera's opaque depth.
+        pub BLANK_SCENE_DEPTH = BLANK_PARTICLE_DEPTH + 1, 1;
+        /// The texel that particle systems without a wind field bind in its place.
+        pub BLANK_PARTICLE_WIND = BLANK_SCENE_DEPTH + 1, 1;
+        /// The physical sky's tables and panorama.
+        pub SKY_TABLES = BLANK_PARTICLE_WIND + 1, crate::physical_sky::TEXTURES;
+        /// The moment layer's two lookup tables, which it makes at its first use.
+        pub MOMENT_AREA = SKY_TABLES + crate::physical_sky::TEXTURES, 1;
+        pub MOMENT_SEARCH = MOMENT_AREA + 1, 1;
+        /// The noise field of the volumetric cloud tier, which the renderer makes at its first use.
+        pub CLOUD_NOISE = MOMENT_SEARCH + 1, 1;
+        /// The texel that a full-screen pass without an input image reads, and the one that it
+        /// binds in place of the scene's depth when it reads none.
+        pub BLANK_PASS_COLOR = CLOUD_NOISE + 1, 1;
+        pub BLANK_PASS_DEPTH = BLANK_PASS_COLOR + 1, 1;
+        /// The first joint of the skin of each scene slot that the vertex shaders skin, which the
+        /// culling pass copies into the instances of buckets that such objects share.
+        pub SKIN_FIRSTS = BLANK_PASS_DEPTH + 1, 1;
+        /// The start distance and the end distance of every source's distance range, which the
+        /// culling pass reads.
+        pub INSTANCE_RANGES = SKIN_FIRSTS + 1, 1;
+        /// The two copies of the last frame's joint texture, one for each frame parity.
+        LAST_JOINTS = INSTANCE_RANGES + 1, 2;
+        /// The texel that the motion view's frame groups bind in place of the last frame's joints
+        /// before the scene skins.
+        pub BLANK_JOINTS = LAST_JOINTS + 2, 1;
+        /// The texture of one texel that the motion debug view reads in place of the motion target
+        /// where the device draws none.
+        pub BLANK_MOTION = BLANK_JOINTS + 1, 1;
+        /// The map of one texel that the motion view's buckets without a map bind.
+        pub BLANK_MAP = BLANK_MOTION + 1, 1;
+        /// The automatic exposure's cells, its texel, which the final pass reads, and its stored
+        /// texel.
+        pub EXPOSURE_CELLS = BLANK_MAP + 1, 1;
+        pub EXPOSURE_TEXEL = EXPOSURE_CELLS + 1, 1;
+        pub EXPOSURE_STORED = EXPOSURE_TEXEL + 1, 1;
+        /// The blank color grading table and outline mask that the final pass's still build owns,
+        /// so that it never destroys the final pass's.
+        pub STILL_BLANK_LUT = EXPOSURE_STORED + 1, 1;
+        pub STILL_BLANK_OUTLINE = STILL_BLANK_LUT + 1, 1;
+        /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
+        /// through (see [`crate::probes::ProbeTextures`]).
+        pub PROBE_TEXTURES = STILL_BLANK_OUTLINE + 1, 4;
+        /// The render graph's textures, from this id on.
+        pub TARGETS = OCCLUSION_READ_BUFFERS + super::occlusion_check::READ_RING as u32,
+            crate::frame_graph::PLAN_TEXTURE_IDS;
+        /// One view for each compute pass's two states, after every id the render graph can take. A
+        /// view of a texture takes its id from the textures' table.
+        pub COMPUTE_VIEWS = TARGETS + crate::frame_graph::PLAN_TEXTURE_IDS, 2 * MAX_VIEWS as u32;
+        /// The two state textures of each compute pass, after the state views.
+        pub COMPUTE_STATES = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32, 2 * MAX_VIEWS as u32;
+        /// The texture arrays of materials' maps, two ids for each. They come after every other id
+        /// of the textures' table but the fallback's, since their count grows with the scene.
+        pub TEXTURE_ARRAYS = COMPUTE_STATES + 2 * MAX_VIEWS as u32, 2 * crate::textures::MAX_ARRAYS;
+        /// The scratch texture of each compute pass's fragment form, by its view's place.
+        pub FALLBACK_SCRATCH = FALLBACK_IDS, MAX_VIEWS as u32;
+        /// The views of each fragment form's target: two states of up to
+        /// [`MAX_FALLBACK_LAYERS`](crate::fullscreen::MAX_FALLBACK_LAYERS) layers.
+        pub FALLBACK_VIEWS = FALLBACK_SCRATCH + MAX_VIEWS as u32,
+            2 * MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS;
+    }
 
     pub const fn last_joints(copy: usize) -> u32 {
         LAST_JOINTS + copy as u32
     }
 
-    /// The texel that the motion view's frame groups bind in place of the last frame's joints
-    /// before the scene skins.
-    pub const BLANK_JOINTS: u32 = LAST_JOINTS + 2;
-    /// The texture of one texel that the motion debug view reads in place of the motion target
-    /// where the device draws none.
-    pub const BLANK_MOTION: u32 = BLANK_JOINTS + 1;
-    /// The map of one texel that the motion view's buckets without a map bind.
-    pub const BLANK_MAP: u32 = BLANK_MOTION + 1;
-    /// The automatic exposure's cells, its texel, which the final pass reads, and its stored texel.
-    pub const EXPOSURE_CELLS: u32 = BLANK_MAP + 1;
-    pub const EXPOSURE_TEXEL: u32 = EXPOSURE_CELLS + 1;
-    pub const EXPOSURE_STORED: u32 = EXPOSURE_TEXEL + 1;
-    /// The blank color grading table and outline mask that the final pass's still build owns, so
-    /// that it never destroys the final pass's.
-    pub const STILL_BLANK_LUT: u32 = EXPOSURE_STORED + 1;
-    pub const STILL_BLANK_OUTLINE: u32 = STILL_BLANK_LUT + 1;
-    /// Two pairs of the reflection probes' maps and the chain that each probe's filter draws
-    /// through (see [`crate::probes::ProbeTextures`]).
-    pub const PROBE_TEXTURES: u32 = STILL_BLANK_OUTLINE + 1;
-    /// The buffers of GPU picking's reads, one for each read that may wait for the GPU.
-    pub const PICK_BUFFERS: u32 = PROBE_TEXTURES + 4;
-    /// The buffers of compute pass reads, one for each read that may wait for the GPU. The id
-    /// after the pick's buffers stays unused, so the pick's group can sit with the other groups.
-    pub const PASS_READ_BUFFERS: u32 = PICK_BUFFERS + crate::pick::RING as u32 + 1;
-    /// The buffers of the sky maps' light captures, one for each read that may wait for the GPU.
-    pub const SKY_LIGHT_BUFFERS: u32 = PASS_READ_BUFFERS + crate::readback::RING as u32;
-    /// The buffers of the occlusion check's reads of the camera's counts, one for each read that
-    /// may wait for the GPU.
-    pub const OCCLUSION_READ_BUFFERS: u32 = SKY_LIGHT_BUFFERS + crate::sky_maps::LIGHT_RING as u32;
-    /// The render graph's textures, from this id on.
-    pub const TARGETS: u32 = OCCLUSION_READ_BUFFERS + super::occlusion_check::READ_RING as u32;
-    /// One view for each compute pass's two states, after every id the render graph can take. A
-    /// view of a texture takes its id from the textures' table.
-    pub const COMPUTE_VIEWS: u32 = TARGETS + crate::frame_graph::PLAN_TEXTURE_IDS;
-    /// The two state textures of each compute pass, after the state views.
-    pub const COMPUTE_STATES: u32 = COMPUTE_VIEWS + 2 * MAX_VIEWS as u32;
-    /// The texture arrays of materials' maps, two ids for each. They come after every other id of
-    /// the textures' table but the fallback's, since their count grows with the scene.
-    pub const TEXTURE_ARRAYS: u32 = COMPUTE_STATES + 2 * MAX_VIEWS as u32;
-    /// The scratch textures and state views of the fragment forms of compute passes, above every
-    /// other id so that their ids collide with none and cost the backends no room.
-    pub const FALLBACK_IDS: u32 = 1 << 20;
-    /// The uniform buffer of the compute passes' blocks, in the gap after the cluster levels'
-    /// per-view buffers, which leaves the page buffers and the texture store's groups above them
-    /// their own numbers.
-    pub const COMPUTE: u32 = CLUSTER_BUFFERS + 5 * MAX_VIEW_IDS as u32;
-    /// The light depth reduction's buffers, after every mesh page, so that their ids collide with
-    /// no buffer the frame's passes take.
-    const LIGHT_DEPTH_BUFFERS: u32 = PAGES + 2 * super::skin::MAX_PAGES;
-    /// Each camera view's uniform block of its light depth reduction.
-    const LIGHT_DEPTH_PARAMS: u32 = LIGHT_DEPTH_BUFFERS;
-
-    pub const fn light_depth_params(view: ViewId) -> u32 {
-        LIGHT_DEPTH_PARAMS + view.index() as u32
+    id_table! { SAMPLER_IDS:
+        /// The comparison sampler of the shadow atlas.
+        pub SHADOW_SAMPLER = 1, 1;
+        /// The linear sampler of bloom's steps and of the final pass's bloom build.
+        pub BLOOM_SAMPLER = 2, 1;
+        /// The linear sampler of the final pass's color grading table.
+        pub LUT_SAMPLER = 3, 1;
+        /// The sampler of the environment's cube texture.
+        pub ENVIRONMENT_SAMPLER = 4, 1;
+        /// The sampler that reads four texels of the shadow map at once.
+        pub SHADOW_TEXEL_SAMPLER = 5, 1;
+        /// The linear sampler of the custom effects.
+        pub EFFECT_SAMPLER = 6, 1;
+        /// The linear sampler of depth of field's steps.
+        pub DOF_SAMPLER = 7, 1;
+        /// The physical sky's samplers.
+        pub SKY_SAMPLERS = 8, crate::physical_sky::SAMPLERS;
+        /// The sampler of the motion view's blank map and of the motion debug view's step.
+        pub MOTION_SAMPLER = SKY_SAMPLERS + crate::physical_sky::SAMPLERS, 1;
+        /// The linear sampler of the full-screen passes.
+        pub FULLSCREEN_SAMPLER = MOTION_SAMPLER + 1, 1;
+        /// The linear sampler of the volumetric fog's steps.
+        pub FOG_SAMPLER = FULLSCREEN_SAMPLER + 1, 1;
+        /// The linear sampler of the automatic exposure's meter.
+        pub EXPOSURE_SAMPLER = FOG_SAMPLER + 1, 1;
+        /// The linear sampler of the first step of the two-step pass's color grading table, which
+        /// it owns so that it never destroys the final pass's.
+        pub OUTPUT_LUT_SAMPLER = EXPOSURE_SAMPLER + 1, 1;
+        /// The color grading table's sampler that the final pass's still build owns.
+        pub STILL_LUT_SAMPLER = OUTPUT_LUT_SAMPLER + 1, 1;
+        /// The linear sampler of temporal anti-aliasing's history.
+        pub TAA_SAMPLER = STILL_LUT_SAMPLER + 1, 1;
+        /// The linear sampler of the moment layer's lookup tables and of its anti-aliasing steps.
+        pub MOMENT_SAMPLER = TAA_SAMPLER + 1, 1;
+        /// The repeating linear sampler of the volumetric cloud tier's noise field.
+        pub CLOUD_SAMPLER = MOMENT_SAMPLER + 1, 1;
+        /// The linear sampler of the camera's cloud history.
+        pub CLOUD_HISTORY_SAMPLER = CLOUD_SAMPLER + 1, 1;
+        /// The sampler of the texel that particle systems without a wind field bind.
+        pub PARTICLE_WIND_SAMPLER = CLOUD_HISTORY_SAMPLER + 1, 1;
+        /// The samplers of materials' maps.
+        pub SAMPLERS = PARTICLE_WIND_SAMPLER + 1, FALLBACK_IDS - SAMPLERS;
     }
-    /// The depth reduction that the light clusters' fit reads: the nearest and farthest reversed
-    /// depth of the last frame.
-    pub const LIGHT_REDUCTION: u32 = LIGHT_DEPTH_PARAMS + MAX_VIEW_IDS as u32;
-    /// The compute pipeline of each compute pass, from this id on, by its view's place. The
-    /// engine's own compute pipelines take the low numbers.
-    pub const COMPUTE_PIPELINES: u32 = 100;
-    /// The comparison sampler of the shadow atlas.
-    pub const SHADOW_SAMPLER: u32 = 1;
-    /// The linear sampler of bloom's steps and of the final pass's bloom build.
-    pub const BLOOM_SAMPLER: u32 = 2;
-    /// The linear sampler of the final pass's color grading table.
-    pub const LUT_SAMPLER: u32 = 3;
-    /// The sampler of the environment's cube texture.
-    pub const ENVIRONMENT_SAMPLER: u32 = 4;
-    /// The sampler that reads four texels of the shadow map at once.
-    pub const SHADOW_TEXEL_SAMPLER: u32 = 5;
-    /// The linear sampler of the custom effects.
-    pub const EFFECT_SAMPLER: u32 = 6;
-    /// The linear sampler of depth of field's steps.
-    pub const DOF_SAMPLER: u32 = 7;
-    /// The physical sky's samplers.
-    pub const SKY_SAMPLERS: u32 = 8;
-    /// The sampler of the motion view's blank map and of the motion debug view's step.
-    pub const MOTION_SAMPLER: u32 = SKY_SAMPLERS + crate::physical_sky::SAMPLERS;
-    /// The linear sampler of the full-screen passes.
-    pub const FULLSCREEN_SAMPLER: u32 = MOTION_SAMPLER + 1;
-    /// The linear sampler of the volumetric fog's steps.
-    pub const FOG_SAMPLER: u32 = FULLSCREEN_SAMPLER + 1;
-    /// The linear sampler of the automatic exposure's meter.
-    pub const EXPOSURE_SAMPLER: u32 = FOG_SAMPLER + 1;
-    /// The linear sampler of the first step of the two-step pass's color grading table, which it
-    /// owns so that it never destroys the final pass's.
-    pub const OUTPUT_LUT_SAMPLER: u32 = EXPOSURE_SAMPLER + 1;
-    /// The color grading table's sampler that the final pass's still build owns.
-    pub const STILL_LUT_SAMPLER: u32 = OUTPUT_LUT_SAMPLER + 1;
-    /// The linear sampler of temporal anti-aliasing's history.
-    pub const TAA_SAMPLER: u32 = STILL_LUT_SAMPLER + 1;
-    /// The linear sampler of the moment layer's lookup tables and of its anti-aliasing steps.
-    pub const MOMENT_SAMPLER: u32 = TAA_SAMPLER + 1;
-    /// The repeating linear sampler of the volumetric cloud tier's noise field.
-    pub const CLOUD_SAMPLER: u32 = MOMENT_SAMPLER + 1;
-    /// The linear sampler of the camera's cloud history.
-    pub const CLOUD_HISTORY_SAMPLER: u32 = CLOUD_SAMPLER + 1;
-    /// The sampler of the texel that particle systems without a wind field bind.
-    pub const PARTICLE_WIND_SAMPLER: u32 = CLOUD_HISTORY_SAMPLER + 1;
-    /// The samplers of materials' maps.
-    pub const SAMPLERS: u32 = PARTICLE_WIND_SAMPLER + 1;
 
-    pub const CULL: u32 = 1;
-    /// The light clustering pass's pipelines, in the order it dispatches them.
-    pub const LIGHT_COUNT: u32 = 2;
-    pub const LIGHT_PLACE: u32 = 3;
-    pub const LIGHT_WRITE: u32 = 4;
-    /// The skinning pass's pipelines: for vertex formats without a tangent, and with one, then
-    /// the same for formats whose color the pass morphs.
-    pub const SKIN: u32 = 5;
-    pub const SKIN_TANGENT: u32 = 6;
-    pub const SKIN_COLOR: u32 = 7;
-    pub const SKIN_TANGENT_COLOR: u32 = 8;
-    /// The pipelines of occlusion culling: its two phases and the depth pyramid's.
-    pub const OCCLUSION_EARLY: u32 = 9;
-    pub const OCCLUSION_LATE: u32 = 10;
-    pub const PYRAMID: u32 = 11;
-    /// The automatic exposure's histogram and adaptation.
-    pub const EXPOSURE_BINS: u32 = 12;
-    pub const EXPOSURE_ADAPT: u32 = 13;
-    /// The motion view's culling pipeline.
-    pub const CULL_MOTION: u32 = 14;
-    /// The conversion of feature-instance rows to camera-relative rows.
-    pub const FEATURE_ROWS: u32 = 15;
-    /// The light clusters' depth reduction, and the same from a multisampled depth target.
-    pub const LIGHT_DEPTH: u32 = 16;
-    pub const LIGHT_DEPTH_MS: u32 = 17;
-    pub const LIGHT_DEPTH_CLEAR: u32 = 18;
-    pub const LIGHT_DEPTH_CLEAR_MS: u32 = 19;
-    /// The fit that light clustering runs first, which writes the grid's header.
-    pub const LIGHT_FIT: u32 = 20;
+    id_table! { COMPUTE_PIPELINE_IDS:
+        /// The compute pipeline of each compute pass, from this id on, by its view's place. The
+        /// engine's own compute pipelines take the low numbers.
+        pub COMPUTE_PIPELINES = 100, MAX_VIEWS as u32;
+        pub CULL = 1, 1;
+        /// The light clustering pass's pipelines, in the order it dispatches them.
+        pub LIGHT_COUNT = 2, 1;
+        pub LIGHT_PLACE = 3, 1;
+        pub LIGHT_WRITE = 4, 1;
+        /// The skinning pass's pipelines: for vertex formats without a tangent, and with one, then
+        /// the same for formats whose color the pass morphs.
+        pub SKIN = 5, 1;
+        pub SKIN_TANGENT = 6, 1;
+        pub SKIN_COLOR = 7, 1;
+        pub SKIN_TANGENT_COLOR = 8, 1;
+        /// The pipelines of occlusion culling: its two phases and the depth pyramid's.
+        pub OCCLUSION_EARLY = 9, 1;
+        pub OCCLUSION_LATE = 10, 1;
+        pub PYRAMID = 11, 1;
+        /// The automatic exposure's histogram and adaptation.
+        pub EXPOSURE_BINS = 12, 1;
+        pub EXPOSURE_ADAPT = 13, 1;
+        /// The motion view's culling pipeline.
+        pub CULL_MOTION = 14, 1;
+        /// The conversion of feature-instance rows to camera-relative rows.
+        pub FEATURE_ROWS = 15, 1;
+        /// The light clusters' depth reduction, and the same from a multisampled depth target.
+        pub LIGHT_DEPTH = 16, 1;
+        pub LIGHT_DEPTH_MS = 17, 1;
+        pub LIGHT_DEPTH_CLEAR = 18, 1;
+        pub LIGHT_DEPTH_CLEAR_MS = 19, 1;
+        /// The fit that light clustering runs first, which writes the grid's header.
+        pub LIGHT_FIT = 20, 1;
+        /// The cluster pass's one compute pipeline.
+        pub CLUSTER = CLUSTER_INDICES + 1, 1;
+    }
+
+    id_table! { BIND_GROUPS:
+        /// Each view's bind groups: the frame group of its render pipelines, its culling group, and
+        /// the group of the pipelines that read their instances by index.
+        VIEW_GROUPS = 1, 3 * MAX_VIEW_IDS as u32;
+        /// The final pass's group, after every view's.
+        pub FINAL_GROUP = VIEW_GROUPS + 3 * MAX_VIEW_IDS as u32, 1;
+        /// Each camera view's group of its light clustering dispatches, after the final pass's
+        /// group.
+        LIGHT_GROUPS = FINAL_GROUP + 1, MAX_VIEWS as u32;
+        /// Each camera view's group of its depth prepass, after the light clustering groups.
+        PREPASS_GROUPS = LIGHT_GROUPS + MAX_VIEWS as u32, MAX_VIEWS as u32;
+        /// The first step of the two-step pass's group, after the depth prepass's groups.
+        pub OUTPUT_GROUP = PREPASS_GROUPS + MAX_VIEWS as u32, 1;
+        /// The second step of the two-step pass's group, which reads the first step's target.
+        pub PRESENT_GROUP = OUTPUT_GROUP + 1, 1;
+        /// The bind group of each step of bloom, after the groups of the depth prepass.
+        pub BLOOM_GROUPS = PRESENT_GROUP + 1, STEPS as u32;
+        /// The skinning pass's bind group for each of its segments, by their order, after bloom's.
+        pub SKIN_GROUPS = BLOOM_GROUPS + STEPS as u32, super::skin::MAX_SEGMENTS;
+        /// The joint texture's bind group, which pipelines that skin in the vertex shader read.
+        pub JOINTS_GROUP = SKIN_GROUPS + super::skin::MAX_SEGMENTS, 1;
+        /// The bind group of each step of ambient occlusion, after the joint texture's.
+        pub AO_GROUPS = JOINTS_GROUP + 1, AO_STEPS as u32;
+        /// The background's bind group, after ambient occlusion's.
+        pub BACKGROUND_GROUP = AO_GROUPS + AO_STEPS as u32, 1;
+        /// The bind group of a sky layer's values, after the background's.
+        pub BACKGROUND_LAYER_GROUP = BACKGROUND_GROUP + 1, 1;
+        /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
+        pub CLOUD_GROUP = BACKGROUND_LAYER_GROUP + 1, 1;
+        /// The bind groups of the camera's two cloud histories, after the cloud draw's.
+        pub CLOUD_HISTORY_GROUPS = CLOUD_GROUP + 1, 2;
+        /// Each camera view's group of its depth pyramid, after the cloud histories'.
+        PYRAMID_GROUPS = CLOUD_HISTORY_GROUPS + 2, MAX_VIEWS as u32;
+        /// The bind group of each custom effect, and of each group of joined effects, after the
+        /// depth pyramids'.
+        pub EFFECT_GROUPS = PYRAMID_GROUPS + MAX_VIEWS as u32, EffectPass::GROUPS;
+        /// The bind group of the copy of each view's image into its target, after the effects'.
+        pub VIEW_COPY_GROUPS = EFFECT_GROUPS + EffectPass::GROUPS, MAX_VIEWS as u32;
+        /// The bind group of each step of depth of field, after the copies'.
+        pub DOF_GROUPS = VIEW_COPY_GROUPS + MAX_VIEWS as u32, DOF_STEPS as u32;
+        /// The bind group of the copy of the camera's opaque color, after depth of field's.
+        pub TRANSMISSION_GROUP = DOF_GROUPS + DOF_STEPS as u32, 1;
+        /// The bind group of each step of the subsurface blur, after the copy's.
+        pub SUBSURFACE_GROUPS = TRANSMISSION_GROUP + 1, SUBSURFACE_STEPS as u32;
+        /// The bind groups of the weighted layer's composite and depth copy, after the blur's.
+        pub WEIGHTED_GROUPS = SUBSURFACE_GROUPS + SUBSURFACE_STEPS as u32, WeightedIds::GROUPS;
+        /// Each particle system's bind group, after the weighted layer's.
+        pub PARTICLE_GROUPS = WEIGHTED_GROUPS + WeightedIds::GROUPS, ParticleIds::GROUPS;
+        /// Each camera view's group of its depth copy for soft particles, after the systems'.
+        pub PARTICLE_DEPTH_GROUPS = PARTICLE_GROUPS + ParticleIds::GROUPS, MAX_VIEWS as u32;
+        /// The bind group of the copy of the camera's opaque depth that soft particles read.
+        pub PARTICLE_DEPTH_COPY_GROUP = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32, 1;
+        /// The physical sky's bind groups, after the particles'.
+        pub SKY_GROUPS = PARTICLE_DEPTH_COPY_GROUP + 1, crate::physical_sky::GROUPS;
+        /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
+        pub FULLSCREEN_GROUPS = SKY_GROUPS + crate::physical_sky::GROUPS, MAX_VIEWS as u32;
+        /// The bind group of each step of screen-space reflections, after the full-screen passes'.
+        pub SSR_GROUPS = FULLSCREEN_GROUPS + MAX_VIEWS as u32, crate::ssr::STEPS as u32;
+        /// The bind group of each step of screen-space bounce light, after screen-space
+        /// reflections'.
+        pub BOUNCE_GROUPS = SSR_GROUPS + crate::ssr::STEPS as u32, crate::bounce::STEPS as u32;
+        /// The bind group of the motion debug view's step, and of the blank map of the motion view,
+        /// after screen-space bounce light's.
+        pub MOTION_VIEW_GROUP = BOUNCE_GROUPS + crate::bounce::STEPS as u32, 1;
+        pub BLANK_MAP_GROUP = MOTION_VIEW_GROUP + 1, 1;
+        /// The bind group of the still-camera accumulation's blend, after the motion view's.
+        pub ACCUMULATE_GROUP = BLANK_MAP_GROUP + 1, 1;
+        /// The bind group of the final pass's still build.
+        pub STILL_GROUP = ACCUMULATE_GROUP + 1, 1;
+        /// The bind group of the scene depth that the decal pass reads, after the still build's.
+        pub DECAL_DEPTH_GROUP = STILL_GROUP + 1, 1;
+        /// The decal pass's frame group, after its depth's.
+        pub DECAL_FRAME_GROUP = DECAL_DEPTH_GROUP + 1, 1;
+        /// The first of two bind groups that custom materials which read the scene's depth bind:
+        /// the blank texel, then the copy of the camera's opaque depth.
+        pub MATERIAL_SCENE_GROUPS = DECAL_FRAME_GROUP + 1, 2;
+        /// The bind groups of the volumetric fog's steps, after the materials' scene groups.
+        pub FOG_GROUPS = MATERIAL_SCENE_GROUPS + 2, crate::fog_volume::GROUPS;
+        /// The bind groups of the automatic exposure's meter, after the fog's.
+        pub EXPOSURE_GROUPS = FOG_GROUPS + crate::fog_volume::GROUPS, crate::exposure::GROUPS;
+        /// The motion view's frame group for each frame parity.
+        MOTION_FRAME_GROUPS = EXPOSURE_GROUPS + crate::exposure::GROUPS, 2;
+        /// The first of each view's frame group for the builds of parallax occlusion mapping, after
+        /// the motion view's: [`frame_group`] without the copy of the opaque color, which no
+        /// parallax build reads. A parallax material reads the displacement map in the fragment
+        /// stage as well as the vertex stage, so its maps' group holds one more sampled texture
+        /// than any other material's, and this group keeps that stage within WebGPU's default
+        /// count. Only WebGPU has it.
+        pub PARALLAX_FRAME_GROUPS = MOTION_FRAME_GROUPS + 2, MAX_VIEW_IDS as u32;
+        /// Group 0 of each compute pass, from this id on, by its view's place, after the parallax
+        /// frame groups.
+        pub COMPUTE_GROUPS = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32, MAX_VIEWS as u32;
+        /// Group 0 of each compute pass's second state, after the first states' groups.
+        pub COMPUTE_HISTORY_GROUPS = COMPUTE_GROUPS + MAX_VIEWS as u32, MAX_VIEWS as u32;
+        /// The conversion's group for each feature-instance draw, from this id on by the draw's id
+        /// less one, after the compute passes' groups.
+        pub FEATURE_ROWS_GROUPS = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32,
+            crate::feature_instances::MAX_FEATURE_INSTANCES;
+        /// The bind groups of temporal anti-aliasing's resolve and copy, after the conversions'.
+        pub TAA_GROUPS = FEATURE_ROWS_GROUPS + crate::feature_instances::MAX_FEATURE_INSTANCES,
+            TAA_STEPS as u32;
+        /// The bind groups of the moment layer's steps, after temporal anti-aliasing's.
+        pub MOMENT_GROUPS = TAA_GROUPS + TAA_STEPS as u32, MomentIds::GROUPS;
+        /// Each camera view's frame group that carries the moment store, after the layer's steps'.
+        pub MOMENT_FRAME_GROUPS = MOMENT_GROUPS + MomentIds::GROUPS, MAX_VIEWS as u32;
+        /// Each camera view's group of its light depth reduction, after the moment layer's frame
+        /// groups and before the texture store's groups, whose ids run on from here.
+        pub LIGHT_DEPTH_GROUPS = MOMENT_FRAME_GROUPS + MAX_VIEWS as u32, MAX_VIEW_IDS as u32;
+        /// The bind groups of the one-sample layer's composite and depth copy, after the light
+        /// depth reductions'.
+        pub SINGLE_GROUPS = LIGHT_DEPTH_GROUPS + MAX_VIEW_IDS as u32, SingleIds::GROUPS;
+        /// The bind group of each view's light clustering pass, after the one-sample layer's. It
+        /// numbers with the other groups, not with the buffers, so that another pass's group cannot
+        /// take its id.
+        pub CLUSTER_GROUPS = SINGLE_GROUPS + SingleIds::GROUPS, MAX_VIEW_IDS as u32;
+        /// The bind group of GPU picking's resolve pass, after the light clustering groups. It
+        /// numbers with the other groups, not with the buffers, so that a view's cull group cannot
+        /// take its id.
+        pub PICK_GROUP = CLUSTER_GROUPS + MAX_VIEW_IDS as u32, 1;
+        /// The bind groups of materials' maps, after the pick's.
+        pub TEXTURE_GROUPS = PICK_GROUP + 1, FALLBACK_IDS - TEXTURE_GROUPS;
+        /// The bind group of each layer that the fragment form of a compute pass draws.
+        pub FALLBACK_GROUPS = FALLBACK_IDS,
+            MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS;
+    }
 
     /// Each view's bind groups: the frame group of its render pipelines, its culling group, and
     /// the group of the pipelines that read their instances by index.
     pub const fn frame_group(view: ViewId) -> u32 {
-        1 + 3 * view.index() as u32
+        VIEW_GROUPS + 3 * view.index() as u32
     }
+
     pub const fn cull_group(view: ViewId) -> u32 {
         frame_group(view) + 1
     }
+
     pub const fn index_group(view: ViewId) -> u32 {
         frame_group(view) + 2
     }
-    /// The final pass's group, after every view's.
-    pub const FINAL_GROUP: u32 = 1 + 3 * MAX_VIEW_IDS as u32;
-    /// The first step of the two-step pass's group, after the final pass's view copies.
-    pub const OUTPUT_GROUP: u32 = FINAL_GROUP + 1 + 2 * MAX_VIEWS as u32;
+
     /// Each camera view's group of its light clustering dispatches, after the final pass's group.
     pub const fn light_group(view: ViewId) -> u32 {
-        FINAL_GROUP + 1 + view.index() as u32
+        LIGHT_GROUPS + view.index() as u32
     }
+
     /// Each camera view's group of its depth prepass, after the light clustering groups.
     pub const fn prepass_group(view: ViewId) -> u32 {
-        FINAL_GROUP + 1 + MAX_VIEWS as u32 + view.index() as u32
+        PREPASS_GROUPS + view.index() as u32
     }
-    /// The second step of the two-step pass's group, which reads the first step's target.
-    pub const PRESENT_GROUP: u32 = OUTPUT_GROUP + 1;
-    /// The bind group of each step of bloom, after the groups of the depth prepass.
-    pub const BLOOM_GROUPS: u32 = PRESENT_GROUP + 1;
-    /// The skinning pass's bind group for each of its segments, by their order, after bloom's.
-    pub const SKIN_GROUPS: u32 = BLOOM_GROUPS + STEPS as u32;
-    /// The joint texture's bind group, which pipelines that skin in the vertex shader read.
-    pub const JOINTS_GROUP: u32 = SKIN_GROUPS + super::skin::MAX_SEGMENTS;
-    /// The bind group of each step of ambient occlusion, after the joint texture's.
-    pub const AO_GROUPS: u32 = JOINTS_GROUP + 1;
-    /// The background's bind group, after ambient occlusion's.
-    pub const BACKGROUND_GROUP: u32 = AO_GROUPS + AO_STEPS as u32;
-    /// The bind group of a sky layer's values, after the background's.
-    pub const BACKGROUND_LAYER_GROUP: u32 = BACKGROUND_GROUP + 1;
-    /// The bind group of the analytic sky's volumetric cloud draw, after the layer's.
-    pub const CLOUD_GROUP: u32 = BACKGROUND_LAYER_GROUP + 1;
-    /// The bind groups of the camera's two cloud histories, after the cloud draw's.
-    pub const CLOUD_HISTORY_GROUPS: u32 = CLOUD_GROUP + 1;
+
     /// Each camera view's group of its depth pyramid, after the cloud histories'.
     pub const fn pyramid_group(view: ViewId) -> u32 {
-        CLOUD_HISTORY_GROUPS + 2 + view.index() as u32
+        PYRAMID_GROUPS + view.index() as u32
     }
-    /// The bind group of each custom effect, and of each group of joined effects, after the depth
-    /// pyramids'.
-    pub const EFFECT_GROUPS: u32 = CLOUD_HISTORY_GROUPS + 2 + MAX_VIEWS as u32;
-    /// The bind group of the copy of each view's image into its target, after the effects'.
-    pub const VIEW_COPY_GROUPS: u32 = EFFECT_GROUPS + EffectPass::GROUPS;
-    /// The bind group of each step of depth of field, after the copies'.
-    pub const DOF_GROUPS: u32 = VIEW_COPY_GROUPS + MAX_VIEWS as u32;
-    /// The bind group of the copy of the camera's opaque color, after depth of field's.
-    pub const TRANSMISSION_GROUP: u32 = DOF_GROUPS + DOF_STEPS as u32;
-    /// The bind group of each step of the subsurface blur, after the copy's.
-    pub const SUBSURFACE_GROUPS: u32 = TRANSMISSION_GROUP + 1;
-    /// The bind groups of the weighted layer's composite and depth copy, after the blur's.
-    pub const WEIGHTED_GROUPS: u32 = SUBSURFACE_GROUPS + SUBSURFACE_STEPS as u32;
-    /// Each particle system's bind group, after the weighted layer's.
-    pub const PARTICLE_GROUPS: u32 = WEIGHTED_GROUPS + WeightedIds::GROUPS;
-    /// Each camera view's group of its depth copy for soft particles, after the systems'.
-    pub const PARTICLE_DEPTH_GROUPS: u32 = PARTICLE_GROUPS + ParticleIds::GROUPS;
-    /// The bind group of the copy of the camera's opaque depth that soft particles read.
-    pub const PARTICLE_DEPTH_COPY_GROUP: u32 = PARTICLE_DEPTH_GROUPS + MAX_VIEWS as u32;
-    /// The physical sky's bind groups, after the particles'.
-    pub const SKY_GROUPS: u32 = PARTICLE_DEPTH_COPY_GROUP + 1;
-    /// The bind group of each full-screen pass, by its view's place, after the physical sky's.
-    pub const FULLSCREEN_GROUPS: u32 = SKY_GROUPS + crate::physical_sky::GROUPS;
-    /// The bind group of each step of screen-space reflections, after the full-screen passes'.
-    pub const SSR_GROUPS: u32 = FULLSCREEN_GROUPS + MAX_VIEWS as u32;
-    /// The bind group of each step of screen-space bounce light, after screen-space reflections'.
-    pub const BOUNCE_GROUPS: u32 = SSR_GROUPS + crate::ssr::STEPS as u32;
-    /// The bind group of the motion debug view's step, and of the blank map of the motion view,
-    /// after screen-space bounce light's.
-    pub const MOTION_VIEW_GROUP: u32 = BOUNCE_GROUPS + crate::bounce::STEPS as u32;
-    pub const BLANK_MAP_GROUP: u32 = MOTION_VIEW_GROUP + 1;
-    /// The bind group of the still-camera accumulation's blend, after the motion view's.
-    pub const ACCUMULATE_GROUP: u32 = BLANK_MAP_GROUP + 1;
-    /// The bind group of the final pass's still build.
-    pub const STILL_GROUP: u32 = ACCUMULATE_GROUP + 1;
-    /// The bind group of the scene depth that the decal pass reads, after the still build's.
-    pub const DECAL_DEPTH_GROUP: u32 = STILL_GROUP + 1;
-    /// The decal pass's frame group, after its depth's.
-    pub const DECAL_FRAME_GROUP: u32 = DECAL_DEPTH_GROUP + 1;
-    /// The first of two bind groups that custom materials which read the scene's depth bind: the
-    /// blank texel, then the copy of the camera's opaque depth.
-    pub const MATERIAL_SCENE_GROUPS: u32 = DECAL_FRAME_GROUP + 1;
-    /// The bind groups of the volumetric fog's steps, after the materials' scene groups.
-    pub const FOG_GROUPS: u32 = MATERIAL_SCENE_GROUPS + 2;
-    /// The bind groups of the automatic exposure's meter, after the fog's.
-    pub const EXPOSURE_GROUPS: u32 = FOG_GROUPS + crate::fog_volume::GROUPS;
-    /// The motion view's frame group for each frame parity.
-    const MOTION_FRAME_GROUPS: u32 = EXPOSURE_GROUPS + crate::exposure::GROUPS;
 
     pub const fn motion_frame_group(parity: usize) -> u32 {
         MOTION_FRAME_GROUPS + parity as u32
     }
 
-    /// The first of each view's frame group for the builds of parallax occlusion mapping, after
-    /// the motion view's: [`frame_group`] without the copy of the opaque color, which no parallax
-    /// build reads. A parallax material reads the displacement map in the fragment stage as well
-    /// as the vertex stage, so its maps' group holds one more sampled texture than any other
-    /// material's, and this group keeps that stage within WebGPU's default count. Only WebGPU has
-    /// it.
-    pub const PARALLAX_FRAME_GROUPS: u32 = MOTION_FRAME_GROUPS + 2;
-
-    /// Each view's frame group for those builds, which the passes bind in place of
+    /// Each view's frame group for the parallax builds, which the passes bind in place of
     /// [`frame_group`].
     pub const fn frame_parallax_group(view: ViewId) -> u32 {
         PARALLAX_FRAME_GROUPS + view.index() as u32
     }
 
-    /// Group 0 of each compute pass, from this id on, by its view's place, after the parallax
-    /// frame groups.
-    pub const COMPUTE_GROUPS: u32 = PARALLAX_FRAME_GROUPS + MAX_VIEW_IDS as u32;
-    /// Group 0 of each compute pass's second state, after the first states' groups.
-    pub const COMPUTE_HISTORY_GROUPS: u32 = COMPUTE_GROUPS + MAX_VIEWS as u32;
-    /// The conversion's group for each feature-instance draw, from this id on by the draw's id
-    /// less one, after the compute passes' groups.
-    pub const FEATURE_ROWS_GROUPS: u32 = COMPUTE_HISTORY_GROUPS + MAX_VIEWS as u32;
-
     pub const fn feature_rows_group(id: u32) -> u32 {
         FEATURE_ROWS_GROUPS + id - 1
     }
-
-    /// The bind groups of temporal anti-aliasing's resolve and copy, after the conversions'.
-    pub const TAA_GROUPS: u32 =
-        FEATURE_ROWS_GROUPS + crate::feature_instances::MAX_FEATURE_INSTANCES;
-    /// The bind groups of the moment layer's steps, after temporal anti-aliasing's.
-    pub const MOMENT_GROUPS: u32 = TAA_GROUPS + TAA_STEPS as u32;
-    /// Each camera view's frame group that carries the moment store, after the layer's steps'.
-    pub const MOMENT_FRAME_GROUPS: u32 = MOMENT_GROUPS + MomentIds::GROUPS;
 
     pub const fn moment_frame_group(view: ViewId) -> u32 {
         MOMENT_FRAME_GROUPS + view.index() as u32
     }
 
-    /// Each camera view's group of its light depth reduction, after the moment layer's frame
-    /// groups and before the texture store's groups, whose ids run on from here.
-    pub const LIGHT_DEPTH_GROUPS: u32 = MOMENT_FRAME_GROUPS + MAX_VIEWS as u32;
-
     pub const fn light_depth_group(view: ViewId) -> u32 {
         LIGHT_DEPTH_GROUPS + view.index() as u32
     }
 
-    /// The bind groups of the one-sample layer's composite and depth copy, after the light depth
-    /// reductions'.
-    pub const SINGLE_GROUPS: u32 = LIGHT_DEPTH_GROUPS + MAX_VIEW_IDS as u32;
-    /// The bind group of each view's light clustering pass, after the one-sample layer's. It
-    /// numbers with the other groups, not with the buffers, so that another pass's group cannot
-    /// take its id.
-    pub const CLUSTER_GROUPS: u32 = SINGLE_GROUPS + SingleIds::GROUPS;
     pub const fn cluster_group(view: ViewId) -> u32 {
         CLUSTER_GROUPS + view.index() as u32
     }
-    /// The bind group of GPU picking's resolve pass, after the light clustering groups. It numbers
-    /// with the other groups, not with the buffers, so that a view's cull group cannot take its id.
-    pub const PICK_GROUP: u32 = CLUSTER_GROUPS + MAX_VIEW_IDS as u32;
-    /// The bind groups of materials' maps, after the pick's.
-    pub const TEXTURE_GROUPS: u32 = PICK_GROUP + 1;
+
+    id_table! { BUNDLES:
+        /// Each view's bundle.
+        VIEW_BUNDLES = 1, MAX_VIEW_IDS as u32;
+        /// Each camera view's bundle of its depth prepass, after every view's bundle.
+        PREPASS_BUNDLES = VIEW_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+        /// Each camera view's bundle of its occluders' pass, after every view's prepass bundle.
+        OCCLUDER_BUNDLES = PREPASS_BUNDLES + MAX_VIEW_IDS as u32, MAX_VIEW_IDS as u32;
+    }
 
     pub const fn bundle(view: ViewId) -> u32 {
-        1 + view.index() as u32
+        VIEW_BUNDLES + view.index() as u32
     }
+
     /// Each camera view's bundle of its depth prepass, after every view's bundle.
     pub const fn prepass_bundle(view: ViewId) -> u32 {
-        1 + MAX_VIEW_IDS as u32 + view.index() as u32
+        PREPASS_BUNDLES + view.index() as u32
     }
+
     /// Each camera view's bundle of its occluders' pass, after every view's prepass bundle.
     pub const fn occluders_bundle(view: ViewId) -> u32 {
-        1 + 2 * MAX_VIEW_IDS as u32 + view.index() as u32
+        OCCLUDER_BUNDLES + view.index() as u32
     }
 
     /// The motion view's bundle for each frame parity: its own, and the place of a depth prepass's
@@ -1273,15 +1336,10 @@ impl GpuDrivenRenderer {
                             first_group: ids::FULLSCREEN_GROUPS,
                             blank_color: ids::BLANK_PASS_COLOR,
                             blank_depth: ids::BLANK_PASS_DEPTH,
-                            first_view: ids::FALLBACK_IDS + MAX_VIEWS as u32,
-                            first_scratch: ids::FALLBACK_IDS,
-                            first_layer_group: ids::FALLBACK_IDS
-                                + MAX_VIEWS as u32
-                                + MAX_VIEWS as u32 * 2 * crate::fullscreen::MAX_FALLBACK_LAYERS,
-                            layer_buffer: ids::FALLBACK_IDS
-                                + MAX_VIEWS as u32
-                                + MAX_VIEWS as u32 * 2 * crate::fullscreen::MAX_FALLBACK_LAYERS
-                                + MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS,
+                            first_view: ids::FALLBACK_VIEWS,
+                            first_scratch: ids::FALLBACK_SCRATCH,
+                            first_layer_group: ids::FALLBACK_GROUPS,
+                            layer_buffer: ids::FALLBACK_BLOCKS,
                         },
                         compute: ComputePassIds {
                             buffer: ids::COMPUTE,
@@ -4801,192 +4859,23 @@ mod tests {
     use super::ids;
     use crate::readback::RING as READ_RING;
     use crate::sky_maps::LIGHT_RING;
-    use crate::view::{MAX_VIEW_IDS, MAX_VIEWS, ViewId};
+    use crate::view::{MAX_VIEW_IDS, ViewId};
 
-    /// A scene's textures take the ids after every other texture's, however many it has: an id
-    /// that two textures share gives a pass the wrong one.
+    /// An id that two objects of one kind share gives a pass the wrong one, so every range of ids
+    /// is in a table and lies apart from the others of its kind.
     #[test]
-    fn the_textures_ids_are_distinct() {
-        let runs = [
-            ("the last joints", ids::last_joints(0), 2),
-            ("the probes' textures", ids::PROBE_TEXTURES, 4),
-            (
-                "the graph's textures",
-                ids::TARGETS,
-                crate::frame_graph::PLAN_TEXTURE_IDS,
-            ),
-            (
-                "the compute passes' views",
-                ids::COMPUTE_VIEWS,
-                2 * MAX_VIEWS as u32,
-            ),
-            (
-                "the compute passes' states",
-                ids::COMPUTE_STATES,
-                2 * MAX_VIEWS as u32,
-            ),
-            (
-                "the scene's arrays",
-                ids::TEXTURE_ARRAYS,
-                2 * crate::textures::MAX_ARRAYS,
-            ),
-            ("SKY_TABLES", ids::SKY_TABLES, crate::physical_sky::TEXTURES),
-            (
-                "the fallback's scratch",
-                ids::FALLBACK_IDS,
-                MAX_VIEWS as u32,
-            ),
-            (
-                "the fallback's views",
-                ids::FALLBACK_IDS + MAX_VIEWS as u32,
-                2 * MAX_VIEWS as u32 * crate::fullscreen::MAX_FALLBACK_LAYERS,
-            ),
-            ("BLANK_LUT", ids::BLANK_LUT, 1),
-            ("BLANK_ENVIRONMENT", ids::BLANK_ENVIRONMENT, 1),
-            ("BLANK_PROBE_GRID", ids::BLANK_PROBE_GRID, 1),
-            ("BLANK_OUTLINE", ids::BLANK_OUTLINE, 1),
-            ("OUTPUT_BLANK_LUT", ids::OUTPUT_BLANK_LUT, 1),
-            ("OUTPUT_BLANK_OUTLINE", ids::OUTPUT_BLANK_OUTLINE, 1),
-            ("JOINTS", ids::JOINTS, 1),
-            ("MORPHS", ids::MORPHS, 1),
-            ("MORPH_WEIGHTS", ids::MORPH_WEIGHTS, 1),
-            ("BLANK_AO", ids::BLANK_AO, 1),
-            ("BLANK_EFFECT_DEPTH", ids::BLANK_EFFECT_DEPTH, 1),
-            ("BLANK_EFFECT_BLOOM", ids::BLANK_EFFECT_BLOOM, 1),
-            ("BLANK_TRANSMISSION", ids::BLANK_TRANSMISSION, 1),
-            ("BLANK_PASS_COLOR", ids::BLANK_PASS_COLOR, 1),
-            ("BLANK_PASS_DEPTH", ids::BLANK_PASS_DEPTH, 1),
-            ("BLANK_PROBES", ids::BLANK_PROBES, 1),
-            ("BLANK_PARTICLE_DEPTH", ids::BLANK_PARTICLE_DEPTH, 1),
-            ("BLANK_SCENE_DEPTH", ids::BLANK_SCENE_DEPTH, 1),
-            ("BLANK_PARTICLE_WIND", ids::BLANK_PARTICLE_WIND, 1),
-            ("BLANK_MOTION", ids::BLANK_MOTION, 1),
-            ("MOMENT_AREA", ids::MOMENT_AREA, 1),
-            ("MOMENT_SEARCH", ids::MOMENT_SEARCH, 1),
-            ("CLOUD_NOISE", ids::CLOUD_NOISE, 1),
-            ("EXPOSURE_CELLS", ids::EXPOSURE_CELLS, 1),
-            ("EXPOSURE_TEXEL", ids::EXPOSURE_TEXEL, 1),
-            ("EXPOSURE_STORED", ids::EXPOSURE_STORED, 1),
-            ("STILL_BLANK_LUT", ids::STILL_BLANK_LUT, 1),
-            ("STILL_BLANK_OUTLINE", ids::STILL_BLANK_OUTLINE, 1),
-            ("CUSTOM_VALUES", ids::CUSTOM_VALUES, 1),
-            ("CELL_OFFSETS", ids::CELL_OFFSETS, 1),
-            ("ROW_VALUES", ids::ROW_VALUES, 1),
-            ("SKIN_FIRSTS", ids::SKIN_FIRSTS, 1),
-            ("INSTANCE_RANGES", ids::INSTANCE_RANGES, 1),
-            ("BLANK_JOINTS", ids::BLANK_JOINTS, 1),
-            ("BLANK_MAP", ids::BLANK_MAP, 1),
-        ];
-        crate::id_runs::assert_apart("texture", &runs);
-    }
-
-    /// The buffers of the reads sit below the views' and above the scene's.
-    #[test]
-    fn the_buffers_ids_are_distinct() {
-        let views = MAX_VIEWS as u32;
-        let runs = [
-            ("PICK_BUFFERS", ids::PICK_BUFFERS, crate::pick::RING as u32),
-            (
-                "PASS_READ_BUFFERS",
-                ids::PASS_READ_BUFFERS,
-                crate::readback::RING as u32,
-            ),
-            (
-                "SKY_LIGHT_BUFFERS",
-                ids::SKY_LIGHT_BUFFERS,
-                crate::sky_maps::LIGHT_RING as u32,
-            ),
-            (
-                "OCCLUSION_READ_BUFFERS",
-                ids::OCCLUSION_READ_BUFFERS,
-                super::occlusion_check::READ_RING as u32,
-            ),
-            (
-                "the views' buffers",
-                ids::frame(ViewId::CAMERA),
-                4 * MAX_VIEW_IDS as u32,
-            ),
-            (
-                "the views' light grids",
-                ids::light_grid(ViewId::CAMERA),
-                3 * views,
-            ),
-            (
-                "the views' clusters",
-                ids::cluster_runs(ViewId::CAMERA),
-                5 * views,
-            ),
-            (
-                "PARTICLE_BUFFERS",
-                ids::PARTICLE_BUFFERS,
-                crate::particles::ParticleIds::BUFFERS,
-            ),
-            (
-                "the feature instances",
-                ids::FEATURE_INSTANCES,
-                3 * crate::feature_instances::MAX_FEATURE_INSTANCES,
-            ),
-            ("the mesh pages", ids::PAGES, 2 * super::skin::MAX_PAGES),
-            (
-                "the views' depth reductions",
-                ids::light_depth_params(ViewId::CAMERA),
-                MAX_VIEW_IDS as u32,
-            ),
-            ("MATERIALS", ids::MATERIALS, 1),
-            ("MATRICES", ids::MATRICES, 1),
-            ("INSTANCE_BUCKETS", ids::INSTANCE_BUCKETS, 1),
-            ("BUCKETS", ids::BUCKETS, 1),
-            ("SOURCE_LAYERS", ids::SOURCE_LAYERS, 1),
-            ("ORDER", ids::ORDER, 1),
-            ("LINES", ids::LINES, 1),
-            ("CASTER_BUCKETS", ids::CASTER_BUCKETS, 1),
-            ("CASTER_RECORDS", ids::CASTER_RECORDS, 1),
-            ("SHADOWS", ids::SHADOWS, 1),
-            ("FINAL_SETTINGS", ids::FINAL_SETTINGS, 1),
-            ("OUTPUT_SETTINGS", ids::OUTPUT_SETTINGS, 1),
-            ("CLUSTER_PATCHES", ids::CLUSTER_PATCHES, 1),
-            ("CLUSTER_INDICES", ids::CLUSTER_INDICES, 1),
-            ("CLUSTER", ids::CLUSTER, 1),
-            ("BLOOM", ids::BLOOM, 1),
-            ("SKIN_TABLE", ids::SKIN_TABLE, 1),
-            ("AO", ids::AO, 1),
-            ("OUTLINE_BUCKETS", ids::OUTLINE_BUCKETS, 1),
-            ("OUTLINE_RECORDS", ids::OUTLINE_RECORDS, 1),
-            ("MOTION_BUCKETS", ids::MOTION_BUCKETS, 1),
-            ("MOTION_RECORDS", ids::MOTION_RECORDS, 1),
-            ("BACKGROUND", ids::BACKGROUND, 1),
-            ("BACKGROUND_LAYER", ids::BACKGROUND_LAYER, 1),
-            ("CLOUD_STEP", ids::CLOUD_STEP, 1),
-            ("NO_PYRAMID", ids::NO_PYRAMID, 1),
-            ("EFFECTS", ids::EFFECTS, 1),
-            ("DOF", ids::DOF, 1),
-            ("MOTION_BLOCK", ids::MOTION_BLOCK, 1),
-            ("MOTION_VIEW", ids::MOTION_VIEW, 1),
-            ("DECAL_INSTANCES", ids::DECAL_INSTANCES, 1),
-            ("REDRAW_INSTANCES", ids::REDRAW_INSTANCES, 1),
-            ("OBJECT_RANGES", ids::OBJECT_RANGES, 1),
-            ("PROBE_LISTS", ids::PROBE_LISTS, 1),
-            ("SUBSURFACE_BUCKETS", ids::SUBSURFACE_BUCKETS, 1),
-            ("SUBSURFACE_RECORDS", ids::SUBSURFACE_RECORDS, 1),
-            ("TONE_BUCKETS", ids::TONE_BUCKETS, 1),
-            ("TONE_RECORDS", ids::TONE_RECORDS, 1),
-            ("SUBSURFACE", ids::SUBSURFACE, 1),
-            ("PHYSICAL_SKY", ids::PHYSICAL_SKY, 1),
-            ("FULLSCREEN", ids::FULLSCREEN, 1),
-            ("SSR", ids::SSR, 1),
-            ("BOUNCE", ids::BOUNCE, 1),
-            ("FOG_VOLUME", ids::FOG_VOLUME, 1),
-            ("EXPOSURE", ids::EXPOSURE, 1),
-            ("EXPOSURE_HISTOGRAM", ids::EXPOSURE_HISTOGRAM, 1),
-            ("EXPOSURE_STATE", ids::EXPOSURE_STATE, 1),
-            ("ACCUMULATE", ids::ACCUMULATE, 1),
-            ("STILL_SETTINGS", ids::STILL_SETTINGS, 1),
-            ("TAA", ids::TAA, 1),
-            ("FEATURE_ROWS_BLOCK", ids::FEATURE_ROWS_BLOCK, 1),
-            ("COMPUTE", ids::COMPUTE, 1),
-            ("LIGHT_REDUCTION", ids::LIGHT_REDUCTION, 1),
-        ];
-        crate::id_runs::assert_apart("buffer", &runs);
+    fn the_ids_of_each_kind_are_distinct() {
+        for (kind, runs) in [
+            ("buffers", ids::BUFFERS),
+            ("textures", ids::TEXTURES),
+            ("samplers", ids::SAMPLER_IDS),
+            ("compute pipelines", ids::COMPUTE_PIPELINE_IDS),
+            ("bind groups", ids::BIND_GROUPS),
+            ("bundles", ids::BUNDLES),
+        ] {
+            crate::id_table::assert_apart(kind, runs);
+        }
+        crate::id_table::assert_all_in_tables(include_str!("mod.rs"));
     }
 
     /// On the 8-bit path with the vignette on, the scene shaders shade the background color, so
