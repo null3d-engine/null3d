@@ -125,6 +125,10 @@ pub const FIRST_ARRAY_BYTES: u64 = 8 * 1024 * 1024;
 pub const ARRAY_BYTES_CAP: u64 = 128 * 1024 * 1024;
 /// The most textures that live at once.
 pub const MAX_TEXTURES: u32 = 4095;
+/// The most arrays that a store makes. An array stays when its last texture leaves, so the count
+/// grows with each new size and format. Every array takes two GPU ids, and this many fit in the
+/// builders' room for them.
+pub const MAX_ARRAYS: u32 = 500_000;
 /// The group of a texture that has no bind group of the store's: a 3D or a cube texture.
 const NO_GROUP: u32 = u32::MAX;
 /// The bytes that one frame uploads, until the quality preset sets another budget.
@@ -217,6 +221,8 @@ pub enum TextureError {
     TooLarge { limit: u32 },
     /// [`MAX_TEXTURES`] textures live already.
     Full,
+    /// The texture needs an array of its own, and the store made [`MAX_ARRAYS`] already.
+    ArraysFull,
     /// A format, a sampler setting, a depth or an image size that the texture cannot use.
     Unsupported,
 }
@@ -1097,6 +1103,7 @@ impl TextureStore {
         if !supported {
             return Err(TextureError::Unsupported);
         }
+        self.check_room(1)?;
         let handle = self.handles.reserve().map_err(|_| TextureError::Full)?;
         let sampler = self.sampler_for(sampling);
         let mut slot =
@@ -1110,7 +1117,7 @@ impl TextureStore {
             depth: desc.depth,
             kind,
         };
-        self.settle(&mut slot, key);
+        self.settle(&mut slot, key)?;
         let index = handle.slot() as usize;
         if self.textures.len() <= index {
             self.textures.resize(index + 1, slot);
@@ -1120,9 +1127,10 @@ impl TextureStore {
     }
 
     /// Gives a texture a layer of an array of `key`, and the bind group of that array and its
-    /// sampler, or none for a 3D or a cube texture.
-    fn settle(&mut self, slot: &mut TextureSlot, key: ArrayKey) {
-        let (array, layer) = self.place(key);
+    /// sampler, or none for a 3D or a cube texture. A store with no room for the array refuses and
+    /// changes nothing.
+    fn settle(&mut self, slot: &mut TextureSlot, key: ArrayKey) -> Result<(), TextureError> {
+        let (array, layer) = self.place(key)?;
         self.arrays[array as usize].mark(layer, true);
         slot.array = array;
         slot.layer = layer;
@@ -1132,20 +1140,30 @@ impl TextureStore {
         } else {
             self.group_for(array, slot.sampler)
         };
+        Ok(())
+    }
+
+    /// Checks that the store can make `count` more arrays. Every array keeps its ids for good.
+    fn check_room(&self, count: u32) -> Result<(), TextureError> {
+        if self.arrays.len() as u32 + count > MAX_ARRAYS {
+            return Err(TextureError::ArraysFull);
+        }
+        Ok(())
     }
 
     /// The array and the layer for a new texture of `key`: the lowest free layer of the first
     /// array of the key with room, or the first layer of a new array.
-    fn place(&mut self, key: ArrayKey) -> (u32, u32) {
+    fn place(&mut self, key: ArrayKey) -> Result<(u32, u32), TextureError> {
         for (index, array) in self.arrays.iter().enumerate() {
             if array.key == key
                 && let Some(layer) = array.free_layer()
             {
-                return (index as u32, layer);
+                return Ok((index as u32, layer));
             }
         }
+        self.check_room(1)?;
         self.arrays.push(TextureArray::new(key));
-        (self.arrays.len() as u32 - 1, 0)
+        Ok((self.arrays.len() as u32 - 1, 0))
     }
 
     fn sampler_for(&mut self, sampling: Sampling) -> u32 {
@@ -1505,6 +1523,12 @@ impl TextureStore {
                 return Ok(false);
             }
         }
+        // Texels of another size may need a new array, so a store with no room for one refuses them
+        // before anything of the texture changes.
+        let key = self.arrays[slot.array as usize].key;
+        if (width, height) != (key.width, key.height) {
+            self.check_room(1)?;
+        }
         self.cancel_reload(texture);
         let slot = self.slot_mut(texture)?;
         if !slot.mipmaps {
@@ -1527,14 +1551,15 @@ impl TextureStore {
             return Ok(false);
         }
         self.check_size(key.format, width, height)?;
-        self.arrays[slot.array as usize].mark(slot.layer, false);
+        let from = slot;
         let key = ArrayKey {
             width,
             height,
             mips: slot.mips(width, height),
             ..key
         };
-        self.settle(&mut slot, key);
+        self.settle(&mut slot, key)?;
+        self.arrays[from.array as usize].mark(from.layer, false);
         *self.slot_mut(texture)? = slot;
         self.layers_changed = true;
         Ok(true)
@@ -1774,6 +1799,8 @@ impl TextureStore {
             kind: key.kind,
         };
         let sampling = self.samplers[slot.sampler as usize].sampling;
+        // The hidden texture and the reduced one may each need a new array.
+        self.check_room(2)?;
         // The hidden texture holds the full chain, and takes the source that the texture had: an
         // image that is on its way, or the data in engine memory.
         let hidden = self.create(TextureDesc {
@@ -1795,7 +1822,7 @@ impl TextureStore {
         self.queue.retain(|&waiting| waiting != texture);
         self.arrays[slot.array as usize].mark(slot.layer, false);
         let mut slot = self.textures[index as usize];
-        self.settle(&mut slot, reduced);
+        self.settle(&mut slot, reduced)?;
         if !slot.mipmaps {
             slot.levels = chain - held;
         }
@@ -2977,6 +3004,17 @@ mod tests {
             self.store.create(desc(width, height)).unwrap()
         }
 
+        /// Makes arrays of a size that no test asks for, until `left` more fit the store.
+        pub(super) fn fill_arrays(&mut self, left: u32) {
+            let key = ArrayKey {
+                width: 3,
+                height: 5,
+                ..self.store.arrays[0].key
+            };
+            let arrays = &mut self.store.arrays;
+            arrays.resize_with((MAX_ARRAYS - left) as usize, || TextureArray::new(key));
+        }
+
         /// Gives a texture an image of its size, which is on its way to the thread that draws.
         pub(super) fn image(&mut self, texture: Handle, width: u32, height: u32) -> u32 {
             let (image, _) = self.store.set_image(texture, width, height, 0).unwrap();
@@ -3272,6 +3310,38 @@ mod tests {
         assert_eq!(units[MapSlot::MetalRough as usize], Some(1));
         assert_eq!(units[MapSlot::Occlusion as usize], None);
         assert_eq!(units[MapSlot::Emissive as usize], Some(0));
+    }
+
+    #[test]
+    fn a_store_with_no_room_for_an_array_refuses_and_keeps_its_textures() {
+        let mut h = Harness::new();
+        let kept = h.texture(64, 64);
+        let held = h.store.create(level_desc(16, 16, 5)).unwrap();
+        fill(&mut h.store, held, 16, 16);
+        h.fill_arrays(1);
+        let refused = Err(TextureError::ArraysFull);
+        assert_eq!(
+            h.store.set_progressive(held, 1),
+            refused,
+            "a texture that holds levels back needs two arrays"
+        );
+        h.texture(32, 32);
+        assert_eq!(h.store.arrays.len() as u32, MAX_ARRAYS);
+        assert_eq!(h.store.create(desc(8, 8)), Err(TextureError::ArraysFull));
+        let slot = |store: &TextureStore| {
+            let slot = store.slot(kept).unwrap();
+            (slot.array, slot.layer, slot.full)
+        };
+        let before = slot(&h.store);
+        assert!(matches!(
+            h.store.set_image(kept, 128, 128, 0),
+            Err(TextureError::ArraysFull)
+        ));
+        assert_eq!(slot(&h.store), before, "a refused size changes nothing");
+        assert_eq!(h.store.arrays.len() as u32, MAX_ARRAYS);
+        // Texels of its own size still fit the texture.
+        h.store.set_image(kept, 64, 64, 0).unwrap();
+        assert_eq!(h.store.held_back_levels(held), Ok(0));
     }
 
     #[test]
