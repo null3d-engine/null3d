@@ -89,6 +89,7 @@ import {
 	checkResidentOptions,
 	groupName,
 	RESIDENT_WAIT,
+	SETUP_STARTED,
 	type TextureProgressCurrent,
 	type TextureProgressFigures,
 	type TextureWaitReason,
@@ -220,6 +221,7 @@ import {
 	type Switches,
 	startSwitches,
 } from './switches';
+import { textureWarning } from './texture-warning';
 import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
 // none of its code.
@@ -1676,6 +1678,8 @@ interface WorkerEvents {
 	 * reports the error without stopping.
 	 */
 	textureStall?(error: EngineError): void;
+	/** In a development build, the sketch's module has loaded and its setup begins. */
+	setupStarted?(): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
 	swapStage?(id: number, stage: 'prepare' | SceneSwapStage): void;
 	/** A scene swap finished, with the new scene's first frame drawn. */
@@ -1988,6 +1992,7 @@ export class EngineWorker {
 						// The first step says that the worker's script and the files that it imports
 						// ran, so the worker can now take the messages held for it.
 						if (reply.step === 'loaded') this.scriptRan();
+						if (DEV && reply.step === SETUP_STARTED) events.setupStarted?.();
 						return;
 					case 'stopped':
 						this.stoppedCleanly = true;
@@ -3055,11 +3060,22 @@ async function startEngine(
 		DEV ? (group) => sendToSketch(RESIDENT_WAIT, group) : undefined,
 	);
 	/**
+	 * In a development build, true once the setup of the scene that the watch follows runs. It stays
+	 * false in a release build, whose warning does not tell the parts of a start apart.
+	 */
+	let setupStarted = false;
+	/** The pipelines that had started to build before the scene that the watch follows. */
+	let buildsBefore = 0;
+	/**
 	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
 	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
 	 * and residency disarms it.
 	 */
-	const textureWatch = new TextureLoadWatch();
+	const textureWatch = new TextureLoadWatch(
+		DEV
+			? { explain: (current) => textureWarning(current, { setupStarted, slots, buildsBefore }) }
+			: undefined,
+	);
 	textureWatch.begin();
 	/** Reports the start's pipeline builds, for a page that follows the start's progress. */
 	let pipelineProgress: PipelineProgress | undefined;
@@ -3351,6 +3367,11 @@ async function startEngine(
 			settleFailure ??= error;
 			sceneBuilt.failed(error);
 		},
+		setupStarted: DEV
+			? () => {
+					setupStarted = true;
+				}
+			: undefined,
 		textureStall: (error) => {
 			console.error(error);
 			settleFailure ??= error;
@@ -4585,7 +4606,10 @@ async function startEngine(
 			// A setup that fails without an engine code fails the start with E1405, as a sketch worker's
 			// does: a setup function that throws, or a trap in the core during a warm-up.
 			const setup = sketchLoad
-				.then((sketch) => localRunner?.setup(sketch))
+				.then((sketch) => {
+					if (DEV) setupStarted = true;
+					return localRunner?.setup(sketch);
+				})
 				.catch((error: unknown) => {
 					throw error instanceof EngineError
 						? error
@@ -4797,6 +4821,8 @@ async function startEngine(
 			const { signal } = swap;
 			signal?.throwIfAborted();
 			const report = (stage: SwapStage, progress?: StartupProgress) => {
+				// The old scene goes once the new scene's module has loaded.
+				if (DEV && stage === 'dispose') setupStarted = true;
 				try {
 					swap.onProgress?.(stage, progress);
 				} catch (error) {
@@ -4806,6 +4832,10 @@ async function startEngine(
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
 			// call resolves, while the last uploads finish.
 			swapProgress = report;
+			if (DEV) {
+				setupStarted = false;
+				buildsBefore = Atomics.load(slots, Slot.PipelinesStarted);
+			}
 			textureWatch.begin();
 			if (localRunner) {
 				report('prepare');

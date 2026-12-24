@@ -200,6 +200,11 @@ interface ImageTestSettings {
 	 * lacks, since a build with that list draws without it.
 	 */
 	wordList?: string;
+	/**
+	 * An error that the page puts on the console on purpose, as a part of its text. Each run of the
+	 * test fails when that error does not come, and any other error fails it as usual.
+	 */
+	reports?: string;
 }
 
 /**
@@ -298,6 +303,8 @@ export interface ImageRun {
 	swiftShaderSwitches?: readonly string[];
 	/** The shader list that must hold every word the page asks for, as ImageTest.wordList names it. */
 	wordList?: string;
+	/** The error that the page reports on purpose, as ImageTest.reports gives it. */
+	reports?: string;
 }
 
 /** The tiers a test draws on. */
@@ -380,6 +387,18 @@ export function unlistedWordProblems(
 }
 
 /**
+ * What is wrong with the errors that a run's page reported: every error, apart from the one that the
+ * run reports on purpose, and that one when it did not come.
+ */
+export function reportProblems(errors: readonly string[], reports: string | undefined): string[] {
+	if (reports === undefined) return [...errors];
+	const others = errors.filter((error) => !error.includes(reports));
+	return others.length < errors.length
+		? others
+		: [...others, `the page did not report the error that its test expects: ${reports}`];
+}
+
+/**
  * The words of the shader list that a run names, from the repository root, whatever folder the
  * tests run in. Throws when the list is missing, since an empty list would fail every word, and a
  * reader that took a missing file for an empty list would hide the wrong path.
@@ -441,6 +460,7 @@ export function imageRuns(tests: readonly ImageTest[]): ImageRun[] {
 				...(index > 0 && { sameAs: idOf(modes[0]) }),
 				swiftShaderSwitches: swiftShaderSwitchesOf(test),
 				...(test.wordList !== undefined && { wordList: test.wordList }),
+				...(test.reports !== undefined && { reports: test.reports }),
 			}));
 		});
 	});

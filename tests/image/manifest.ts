@@ -3204,6 +3204,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 1,
 		size: [480, 270],
 		modes: ALL_MODES,
+		reports: 'lacks the vertex list colors, which the shader of',
 	},
 	{
 		name: 'custom-builtins',
@@ -3434,6 +3435,25 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		sketch: 'tests/pages/sketches/terrain-maps-sketch.ts?layers=files&variation=off&wetness=off',
 		hold: 1,
 	},
+	// Stones, a wall and the root of a tree that wear the ground's own maps near their feet. A correct
+	// picture shows grass that climbs each foot with an uneven edge and soil where soil lies, with no
+	// hard line along the ground, and with bare stone, brick and bark above.
+	{
+		name: 'grounded',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
+	// The same stones close up in a low sun, whose steep feet must not catch more light than the ground
+	// beside them.
+	{
+		name: 'grounded-low-sun',
+		sketch: 'tests/pages/sketches/grounded-sketch.ts?view=stone&sun=low',
+		hold: 0,
+		// A terrain, its shadows and the objects' longer shader take a software GPU over a minute.
+		timeoutSeconds: 150,
+	},
 	// Far hills at the Low preset's split, lit from the normal map baked over the ground: a block's
 	// cells there span the ground's small folds, so the block's own vertices lose them. A correct
 	// picture carries those folds as bands of light and shade across each coarse block, on the
@@ -3531,6 +3551,48 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		name: 'wind-cards-later',
 		sketch: 'packages/wind/page/sketch.ts?camera=still',
 		hold: 1.6,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The cloth add-on's five kinds of piece. The solver moves the near ones, and the wind bend the far
+	// ones. A camera that goes out hands each piece from the solver to the bend, so the picture is the
+	// one of a camera that stood far from the start. A camera that comes back hands them over the
+	// other way, and each piece has had two seconds in the solver.
+	{
+		name: 'cloth-near',
+		sketch: 'packages/cloth/page/sketch.ts',
+		hold: 2,
+		size: [480, 270],
+		modes: ALL_MODES,
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=far',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	{
+		name: 'cloth-near-to-far',
+		sketch: 'packages/cloth/page/sketch.ts?camera=out',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+		reference: 'cloth-far',
+	},
+	{
+		name: 'cloth-far-to-near',
+		sketch: 'packages/cloth/page/sketch.ts?camera=back',
+		hold: 3,
+		size: [480, 270],
+		timeoutSeconds: 180,
+	},
+	// The solved and the bent shape both give the frame before, so the cloth moves in the motion view.
+	{
+		name: 'cloth-motion',
+		sketch: 'packages/cloth/page/sketch.ts?view=motion&only=flag&speed=14',
+		hold: 2,
 		size: [480, 270],
 		timeoutSeconds: 180,
 	},
