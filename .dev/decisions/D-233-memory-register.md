@@ -26,7 +26,7 @@ The areas cover the tables that D-130's study named, plus the animation table, w
 | `levels` | The scene's level-of-detail table |
 | `bucket keys` | The frame builder's shared scratch for a layout rebuild |
 | `shadow casters` | The casters' draw layout |
-| `draw tables` | The other draw layouts and their object ranges |
+| `draw tables` | The other draw layouts and their object ranges, the lists of visible rows that the CPU culls on WebGL2, and the space that this culling works in |
 | `upload arenas` | The upload arenas of both frame parities, with their high-water marks |
 | `draw lists` | The recorded draw lists and the still-camera snapshots |
 | `animation` | Skeletons, clips, animated instances and their joint matrices |
