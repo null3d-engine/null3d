@@ -3,8 +3,8 @@
 // function on the page's global object that the test calls. The camera sits low over the river's
 // mouth, where the junction mixes the two bodies' waves and the view from under the water adds its
 // effect. A wind with a long gust and a sent one lifts the surface, so the loop reaches the whole
-// per-frame path. Each iteration calls the two updates that a frame calls, as the add-on's own page
-// does.
+// per-frame path. Each iteration sets the wind, as a page with a changing wind does, and calls the two
+// updates that a frame calls, as the add-on's own page does.
 import { defineSketch } from '@null3d/engine';
 import { createUnderwater, createWater } from '@null3d/water';
 import { createWind } from '@null3d/wind';
@@ -84,8 +84,11 @@ export default defineSketch((ctx) => {
 	scope.__null3dWaterSetTime = (now) => {
 		(time as { now: number }).now = now;
 	};
+	// The list keeps its winds as objects, because of its text, so that the loop itself makes none.
+	const winds: unknown[] = ['', 4.31, 5.77, 2.93, 6.17];
 	scope.__null3dWaterFrameLoop = (iterations) => {
 		for (let i = 0; i < iterations; i++) {
+			wind.setBase(winds[1 + (i & 3)] as number, winds[1 + ((i >> 2) & 3)] as number);
 			water.update();
 			underwater.update(air, caustics);
 		}
