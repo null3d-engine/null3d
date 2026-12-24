@@ -140,11 +140,13 @@ export function misspelledEngineName(text: string): string | undefined {
 }
 
 /**
- * A status that tracks a task: `Planned (...)`, or a table cell that starts with "Being built".
+ * A status that tracks a task: `Planned (...)`, a table cell that gives such a status, or work
+ * that is "being built" on a branch.
  * A page states what the engine does and lacks, and tasks belong in pull requests and issues
  * (AGENTS.md, hard rule 48).
  */
-const TASK_STATUS = /\bPlanned \(|\|\s*Being built\b/;
+const TASK_STATUS =
+	/\bPlanned \(|\|\s*(?:Being built\b|(?:Planned|In progress)\s*(?:[|:]|$))|\b[Bb]eing built (?:in|on) (?:a|another|its own) (?:\w+ )?branch\b/;
 
 export function tracksTask(text: string): boolean {
 	return TASK_STATUS.test(text);

@@ -47,7 +47,7 @@ A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.m
 
 ## The effects a scene opens with
 
-A showcase scene opens with every effect on that has a subject in it, as [hard rule 47](../../AGENTS.md#hard-rules) asks. Only a preset or the quality control turns one off. The engine's own defaults stay off, because the engine does not know what a scene contains, so the scene's first `post` settings turn the effects on. A HUD button's first state matches those settings: pressed for an effect that is on. Pressing it turns the effect off and shows `bloom: off` and the like.
+A showcase scene must open with every effect on that has a subject in it, as [hard rule 47](../../AGENTS.md#hard-rules) asks. Only a preset or the quality control turns one off. The engine's own defaults stay off, because the engine does not know what a scene contains, so the scene's first `post` settings must turn the effects on. A HUD button's first state matches those settings: pressed for an effect that is on. Pressing it turns the effect off and shows `bloom: off` and the like.
 
 ## The stage holds the switches
 
