@@ -198,9 +198,10 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	setStillEnabled(enabled: boolean): void;
 	/**
-	 * Says whether the page records its shader list. The frames then also ask for the pipelines that
-	 * measured levels of detail fade with once the governor raises their threshold, and draw nothing
-	 * with them.
+	 * Says whether the frames also ask for the pipelines that measured levels of detail fade with
+	 * once the governor raises their threshold, and draw nothing with them: while the page records
+	 * its shader list, or before a raise needs them. A raise that would start those fades asks for
+	 * them itself too, and keeps the old levels until they are built.
 	 */
 	setListsFades(lists: boolean): void;
 	/**

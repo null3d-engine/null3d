@@ -1488,8 +1488,9 @@ pub fn set_still_enabled(enabled: bool) {
 
 /// Says whether the frames also ask for the pipelines that measured levels of detail fade with once
 /// the governor raises their threshold, and draw nothing with them: while the page records its
-/// shader list, and after the first frame of a governed start. A change builds the draw tables
-/// again.
+/// shader list, after the first frame of a governed start whose builds do not stall its frames,
+/// and from a calibration's switch to a heavier preset on a start whose builds do. A raise lists
+/// them too. A change builds the draw tables again.
 #[wasm_bindgen(js_name = setListsFades)]
 pub fn set_lists_fades(lists: bool) {
     with_engine(|e| {

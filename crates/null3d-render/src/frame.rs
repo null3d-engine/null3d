@@ -1440,9 +1440,10 @@ pub struct SceneSettings {
     /// True while the page lets a still view accumulate its frames, which the image tests and hold
     /// mode turn off.
     still_enabled: bool,
-    /// True while the layouts also ask for the pipelines that measured levels fade with once the
-    /// governor raises their threshold: while the page records its shader list, and after the
-    /// first frame of a governed start.
+    /// True while the page asks the layouts to list the pipelines that measured levels fade with
+    /// once the governor raises their threshold: while it records its shader list, and after the
+    /// first frame of a governed start whose builds do not stall its frames. A raise that would
+    /// start those fades lists them too ([`Self::lists_fades`]).
     lists_fades: bool,
     /// The level settings that the page asked for, which `level_quality` follows but for a raise
     /// that would make measured levels fade before their pipelines are built.
@@ -2973,20 +2974,20 @@ impl SceneSettings {
     /// the scene's structure must count as changed. A raise that would make measured levels fade
     /// waits at the threshold where their switch shows until their pipelines are built, so no
     /// fading band draws with a pipeline that is still building ([`Self::set_fades_built`]).
+    /// The raise lists those pipelines itself where the page lists none, so the layouts build again
+    /// to ask for them.
     pub fn set_level_quality(&mut self, quality: LevelQuality) -> bool {
+        let listed = self.lists_fades();
         self.asked_levels = quality;
-        self.follow_asked_levels()
+        self.follow_asked_levels() || listed != self.lists_fades()
     }
 
     /// Takes the asked level settings, but holds a raise at the threshold where measured levels
-    /// would start to fade while the layouts list their pipelines and those are not all built.
-    /// Measured levels that fade already go on fading. Without the list, the raise takes effect at
-    /// once, and the pipelines build with the frame that needs them. Returns true when the buckets
-    /// change.
+    /// would start to fade until the layouts listed their pipelines and those are all built.
+    /// Measured levels that fade already go on fading. Returns true when the buckets change.
     fn follow_asked_levels(&mut self) -> bool {
         let mut quality = self.asked_levels;
-        let waits = self.lists_fades && !self.fades_built;
-        if waits && quality.measured_fades() && !self.level_quality.measured_fades() {
+        if !self.fades_built && quality.measured_fades() && !self.level_quality.measured_fades() {
             quality.threshold = MEASURED_FADE_FROM;
         }
         let rebuild = quality.distance_bands != self.level_quality.distance_bands
@@ -3037,14 +3038,17 @@ impl SceneSettings {
     /// device whose governor raises the levels' threshold, and a governed start has them built
     /// before a raise needs them. Returns true when it changes, so the layouts build again.
     pub fn set_lists_fades(&mut self, lists: bool) -> bool {
-        let changed = std::mem::replace(&mut self.lists_fades, lists) != lists;
+        let listed = self.lists_fades();
+        self.lists_fades = lists;
         self.follow_asked_levels();
-        changed
+        listed != self.lists_fades()
     }
 
-    /// True while the layouts list those fades, as [`SceneSettings::set_lists_fades`] set it.
+    /// True while the layouts list those fades: where the page asks for them
+    /// ([`SceneSettings::set_lists_fades`]), and while the asked levels make measured levels fade,
+    /// so a raise builds its fades before it takes effect, on every start.
     pub(crate) fn lists_fades(&self) -> bool {
-        self.lists_fades
+        self.lists_fades || self.asked_levels.measured_fades()
     }
 
     /// True when the buckets of sources that draw in a distance band get fade buckets, which the

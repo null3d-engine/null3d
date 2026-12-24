@@ -274,6 +274,8 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
     give_levels(&mut named, 0b110);
     let mut crisp = World::new();
     give_levels(&mut crisp, 0b110 << 16);
+    // The raise's first frame builds the fades' pipelines, and the next one takes the raise.
+    measured.record(true);
     let above = indirect_draws(&mut measured);
     let naming = indirect_draws(&mut named);
     let at_once_gpu = indirect_draws(&mut crisp);
@@ -291,6 +293,7 @@ fn a_measured_level_fades_only_above_the_governed_threshold() {
         governed: true,
         ..LevelQuality::default()
     });
+    cpu.record(true);
     cpu.record(true);
     assert!(draws(&cpu).len() > at_once);
 }
@@ -372,13 +375,28 @@ fn holds_a_raise_until_the_fades_are_built<B: FrameBuilder>(new: impl Fn() -> Wo
     assert_eq!(threshold(&world), 4.0);
     assert!(created.is_empty());
     assert!(draws > 0);
-    // Without the list, a raise takes effect at once.
+    // Without the page's list, as where builds stall the frames, the raise lists the fades
+    // itself, and holds until they are built.
     let mut unlisted = new();
     give_levels(&mut unlisted, 0b110 << 16);
     unlisted.record(true);
     unlisted.pipelines_built = unlisted.frame;
     unlisted.renderer.settings_mut().set_level_quality(raise);
+    assert_eq!(threshold(&unlisted), MEASURED_FADE_FROM);
+    unlisted.frame += 1;
+    let (asked, _) = fading_pipelines(&mut unlisted, draw);
+    assert_eq!(asked, listed);
+    for _ in 0..3 {
+        unlisted.frame += 1;
+        unlisted.record(true);
+        assert_eq!(threshold(&unlisted), MEASURED_FADE_FROM);
+    }
+    unlisted.frame += 1;
+    unlisted.pipelines_built = u32::MAX;
+    let (created, draws) = fading_pipelines(&mut unlisted, draw);
     assert_eq!(threshold(&unlisted), 4.0);
+    assert!(created.is_empty());
+    assert!(draws > 0);
 }
 
 #[test]

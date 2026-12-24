@@ -903,6 +903,11 @@ export class SketchRunner {
 	/** True once a first frame has drawn, after which the frames may list fades (`listFades`). */
 	private drewFirst = false;
 	/**
+	 * True once a calibration's switch to a heavier preset, on a start whose presets build at their
+	 * switch, built the fades of measured levels with that preset's pipelines (`foldFades`).
+	 */
+	private fadesFolded = false;
+	/**
 	 * True while a development build watches the sketch's loads for one that waits for another:
 	 * during the setup function of a live start.
 	 */
@@ -2128,8 +2133,10 @@ export class SketchRunner {
 			failed: () => this.settleFailed,
 			highest: quality.highest,
 			timing: this.sketch.quality.checkTiming,
-			change: (check, to, building) =>
-				building ? step(check, to, building) : quality.step(check, to),
+			change: (check, to, building) => {
+				this.foldFades(to);
+				return building ? step(check, to, building) : quality.step(check, to);
+			},
 			back: (check, to) => step(check, to),
 			hold: () => this.settle(true),
 			drawFrame,
@@ -2481,16 +2488,32 @@ export class SketchRunner {
 	 * They then build after the first frame, which never waits for them, and before play needs
 	 * them. The core holds a raise that would start those fades until they are built, so no fading
 	 * band draws with a pipeline that builds. Where builds stall the frames, or compile in the
-	 * frame, those builds would freeze the load for a raise that may never come, so a raise builds
-	 * them when it needs them.
+	 * frame, those builds would freeze the load on their own, so they wait for a build that freezes
+	 * the frames anyway: a calibration's switch to a heavier preset (`foldFades`). Without one, a
+	 * raise lists them itself, and the core keeps the old levels until they are built.
 	 */
 	private listFades(): void {
 		const governs =
-			this.drewFirst &&
 			this.governorLoop !== undefined &&
-			this.quality.settings.governor &&
-			this.buildsBehindFrames();
+			(this.fadesFolded ||
+				(this.drewFirst && this.quality.settings.governor && this.buildsBehindFrames()));
 		this.sketch.glue.setListsFades(this.sketch.device.recordsShaders || governs);
+	}
+
+	/**
+	 * Lists the fades of measured levels at the calibration's switch to `to`, where it is heavier
+	 * and the start builds each preset at its switch: the switch's builds freeze the frames anyway,
+	 * so the fades build in the same step, and no later raise pays a freeze of its own.
+	 */
+	private foldFades(to: QualityPreset): void {
+		if (
+			this.fadesFolded ||
+			this.buildsBehindFrames() ||
+			presetIndex(to) <= presetIndex(this.quality.preset)
+		)
+			return;
+		this.fadesFolded = true;
+		this.listFades();
 	}
 
 	/** True once the engine stops, from the moment that the page asks for it. */
