@@ -230,11 +230,19 @@ function progress(stage: string): void {
 }
 
 /**
- * Opens the island's HUD as a visitor finds it, once the engine has drawn its first frame, and
- * watches the page for problems from the start. A test that compares the canvas's frames passes
- * `size`, the window it reads them in, and the island then grows its trees before that first frame.
- * A live page grows them after it, and their arrival minutes later changes the look by more than
- * the fog's switch does: run here, a fog that measured 1.06 off read 1.21 once they landed.
+ * The window of the tests that do not check the HUD's layout. CI's software GPU spends most of each
+ * frame on its pixels, so a quarter of the default window's pixels makes each frame they wait for
+ * cheaper. The HUD's layout stays the toast test's.
+ */
+const PART_WINDOW = { width: 640, height: 360 };
+
+/**
+ * Opens the island's HUD, once the engine has drawn its first frame and the scene has settled, and
+ * watches the page for problems from the start. `size` is the page's window, for a test that needs
+ * a smaller one than the default. The island grows its trees before the first frame. A live page
+ * grows them over the frames after it, which a software GPU draws in seconds each, so there its
+ * scene can take more than ten minutes to settle. Trees that arrive late also change the look by
+ * more than the fog's switch does: a fog that measured 1.06 off read 1.21 once they landed.
  * Gives the list of problems, which each test checks last.
  */
 async function openHud(page: Page, size?: { width: number; height: number }): Promise<string[]> {
@@ -252,7 +260,7 @@ async function openHud(page: Page, size?: { width: number; height: number }): Pr
 	// A fresh page, the light preset, so CI's software GPU draws it quickly. The demo builds its own
 	// look from code, so the toast text does not depend on the preset. `bench` publishes the demo's
 	// engine on the page, which is how these tests read the canvas's frames.
-	await page.goto(`/examples/index.html?demo=island&preset=low&bench${size ? '&grown' : ''}`);
+	await page.goto('/examples/index.html?demo=island&preset=low&bench&grown');
 	const hud = page.locator('#hud-panel');
 	// The sketch posts the HUD as soon as its controls exist, which is before it builds the island's
 	// town, its trees and its grass, and the page shows the controls when that message arrives. The
@@ -356,7 +364,7 @@ test('the showcase HUD names the hour on its dial', ALONE, async ({ page }) => {
 
 /** Auto and Studio each turn on with a press and off with the next, and name each change. */
 test('the showcase HUD names Auto and Studio', ALONE, async ({ page }) => {
-	const errors = await openHud(page);
+	const errors = await openHud(page, PART_WINDOW);
 	const readout = panel(page, 'hour').locator('.hud__name');
 
 	await pick(page, 'Time of day', 'hour', 'Auto', 'Auto: on');
@@ -373,7 +381,7 @@ test('the showcase HUD names Auto and Studio', ALONE, async ({ page }) => {
 
 /** Lighting and Post are toggles: each names the effect, with its label's case, and its state. */
 test('the showcase HUD names the shadows, the bloom and the quality', ALONE, async ({ page }) => {
-	const errors = await openHud(page);
+	const errors = await openHud(page, PART_WINDOW);
 
 	await pick(page, 'Lighting', 'lighting', 'Shadows', 'Shadows: off');
 	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: on');
@@ -382,13 +390,6 @@ test('the showcase HUD names the shadows, the bloom and the quality', ALONE, asy
 
 	expect(errors).toEqual([]);
 });
-
-/**
- * The window of the tests that turn a part of the look off and on. They judge the canvas's frames,
- * and CI's software GPU spends most of each frame on its pixels, so a quarter of the default
- * window's pixels makes each frame they wait for cheaper. The HUD's layout stays the toast test's.
- */
-const PART_WINDOW = { width: 640, height: 360 };
 
 // The sky and the fog each take about 2 minutes to go off and on again on CI's software GPU, so
 // each has a test, and a machine, of its own.
