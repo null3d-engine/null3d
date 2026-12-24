@@ -78,10 +78,16 @@ describe('the loading stretch', () => {
 
 	it('stops measuring when the wait runs out on a scene that never settles', async () => {
 		const measured = windows();
+		const waitMs = 200;
+		const started = performance.now();
 		const stretch = await measureLoading(new Promise(() => {}), measured.measure, {
 			...OPTIONS,
-			waitMs: 30,
+			waitMs,
 		});
+		// After the windows, the wait holds only what is left of its limit: the whole call ends
+		// within the limit and one window, here one turn of the event loop, with a margin for a
+		// loaded machine that stays well below a second full wait.
+		expect(performance.now() - started).toBeLessThan(waitMs * 1.5);
 		expect(stretch.settled).toBe(false);
 		expect(stretch.windows.length).toBeGreaterThan(0);
 	});

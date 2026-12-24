@@ -17,6 +17,7 @@ import {
 	type ProgramTimingReport,
 } from '../../packages/engine/src/gpu/webgl2/call-timing';
 import { measureLoading } from './lib/loading-stretch';
+import { closeWithOverlayRate } from './lib/overlay-rate';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -382,12 +383,12 @@ run('demo-device', async () => {
 	// What the frames drew with at the end, such as the anti-aliasing mode that the engine chose.
 	const quality = { ...engine.quality };
 	const programTimes = params.get('gl-timing') === 'programs' ? await programTiming() : undefined;
-	if (OVERLAY) engine.stats(false);
-	await engine.destroy();
-	// The overlay's own frame rate, for a page that measures nothing.
-	const overlayFps = OVERLAY
-		? Number(/([\d.]+)\s*fps/.exec(overlayFigure('fps') ?? '')?.[1] ?? 0)
-		: pageFrames.count / DRAW_SECONDS;
+	// The overlay's own frame rate, for a page that measures nothing, read before the overlay hides.
+	const shownFps = await closeWithOverlayRate(
+		engine,
+		OVERLAY ? () => overlayFigure('fps') : undefined,
+	);
+	const overlayFps = shownFps ?? pageFrames.count / DRAW_SECONDS;
 	// A frame that the engine drew without its GPU still counts, so a run that lost its device must
 	// fail: its figures describe a scene that the GPU never drew.
 	if (failures.length > 0) throw new Error(`the engine failed: ${failures.join('; ')}`);
