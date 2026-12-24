@@ -8,6 +8,7 @@ import {
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
+import { debugShader, loadDebugShaders } from './debug-shaders';
 import { DeviceShaderSet, ShaderLoadError } from './device-shaders';
 
 /** A WGSL build with the permutation word `permutation`. */
@@ -70,6 +71,22 @@ describe('DeviceShaderSet', () => {
 		);
 		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(ShaderLoadError);
 		expect(asked).toEqual(['sprites 0']);
+	});
+
+	it("loads a debug shader's own module at its first pipeline, and joins its builds to the template", async () => {
+		const lines = debugShader('wgsl', 'debug_lines');
+		const { asked, load } = loader();
+		const set = new DeviceShaderSet(start(), PERMUTATION_TONE_MAP, load);
+		expect(Object.keys(lines)).toEqual([]);
+		expect(set.ready(lines, 0, 'wgsl')).toBe(false);
+		expect(set.ready(lines, PERMUTATION_TONE_MAP, 'wgsl')).toBe(false);
+		// The sketch thread's ask gives the same module, once it is there.
+		expect(await loadDebugShaders('wgsl', ['debug_lines'])).toBeUndefined();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(set.ready(lines, 0, 'wgsl')).toBe(true);
+		expect(set.ready(lines, PERMUTATION_TONE_MAP, 'wgsl')).toBe(true);
+		expect(Object.keys(lines).sort()).toEqual(['webgpu', 'webgpu_tone_map']);
+		expect(asked).toEqual([]);
 	});
 
 	it("loads a feature's module once, the first time a pipeline asks for one of its shaders", async () => {

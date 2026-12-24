@@ -242,20 +242,10 @@ import {
 	VERTEX_TYPE_UNORM8,
 	VERTEX_TYPE_UNORM16,
 } from '../../generated/gpu';
-import {
-	DEBUG_LINES_SHADER,
-	DEBUG_LIT_CHANNEL_MAPS_SHADER,
-	DEBUG_LIT_CHANNEL_SHADER,
-	DEBUG_VIEW_SHADER,
-	type DeviceShaders,
-	LIGHT_MAP_VIEW_MAPS_SHADER,
-	LIGHT_MAP_VIEW_SHADER,
-	MOTION_VIEW_SHADER,
-	type ShaderVariants,
-	type WgslShader,
-} from '../../generated/shaders';
+import type { DeviceShaders, ShaderVariants, WgslShader } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
+import { debugShader } from '../debug-shaders';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
@@ -2014,7 +2004,7 @@ export class Pipelines {
 		if (DEV) {
 			this.defineTemplate(TEMPLATE_MOTION_VIEW, {
 				label: 'motion view',
-				shader: MOTION_VIEW_SHADER,
+				shader: debugShader('wgsl', 'motion_view'),
 				pipeline: 'main',
 				layouts: [LAYOUT_EFFECT],
 				multisampledLayouts: [LAYOUT_EFFECT_DEPTH_MS],
@@ -2022,14 +2012,14 @@ export class Pipelines {
 			});
 			this.defineTemplate(TEMPLATE_DEBUG_LINES, {
 				label: 'debug lines',
-				shader: DEBUG_LINES_SHADER,
+				shader: debugShader('wgsl', 'debug_lines'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME],
 				vertexBuffers: [LINE_VERTICES],
 			});
 			this.defineTemplate(TEMPLATE_DEBUG_VIEW, {
 				label: 'mesh debug view',
-				shader: DEBUG_VIEW_SHADER,
+				shader: debugShader('wgsl', 'debug_view'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME],
 				meshLocations: [0, 1],
@@ -2039,7 +2029,7 @@ export class Pipelines {
 			// of one that does, which read its maps and texture coordinates as the maps template does.
 			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW, {
 				label: 'light map view marker',
-				shader: LIGHT_MAP_VIEW_SHADER,
+				shader: debugShader('wgsl', 'light_map_view'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME],
 				meshLocations: [0, 1],
@@ -2047,7 +2037,7 @@ export class Pipelines {
 			});
 			this.defineTemplate(TEMPLATE_LIGHT_MAP_VIEW_MAPS, {
 				label: 'light map view',
-				shader: LIGHT_MAP_VIEW_MAPS_SHADER,
+				shader: debugShader('wgsl', 'light_map_view_maps'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 				meshLocations: [0, 1, 2, 3],
@@ -2058,7 +2048,7 @@ export class Pipelines {
 			// material's maps template does.
 			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL, {
 				label: 'lit channel',
-				shader: DEBUG_LIT_CHANNEL_SHADER,
+				shader: debugShader('wgsl', 'debug_lit_channel'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME],
 				meshLocations: [0, 1],
@@ -2066,7 +2056,7 @@ export class Pipelines {
 			});
 			this.defineTemplate(TEMPLATE_DEBUG_LIT_CHANNEL_MAPS, {
 				label: 'lit channel maps',
-				shader: DEBUG_LIT_CHANNEL_MAPS_SHADER,
+				shader: debugShader('wgsl', 'debug_lit_channel_maps'),
 				pipeline: 'main',
 				layouts: [LAYOUT_FRAME, LAYOUT_MATERIAL_MAPS],
 				meshLocations: [0, 1, 2, 3],

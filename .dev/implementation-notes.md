@@ -1598,11 +1598,11 @@ GLSL and 18 WGSL builds. The parallax variants of the template that binds a mate
 and 8 of them. The two lit-channel templates of the same record's pixel probe add 320 GLSL and 92 WGSL builds.
 They carry the bits that place a pair's vertices and bend its normal, so the channel draws that
 much of the lit shading through its own builds, and the parallax variant of the maps template binds
-the parallax layout. Both stay in `shaders.ts`, where only development builds import them. A pair with an area
+the parallax layout. Both load on first use, in development builds alone. A pair with an area
 light, a coat and sheen, a vertex colour, light through it, weighted blending, row values or an
 alpha test draws the channel without that feature's light: covering every lit bit, with the two
 probe-grid entries, would take the manifest from 66,996 and 25,906 builds to 136,436 and 52,966,
-adding 69,440 GLSL and 27,060 WGSL builds, and would make about 4.3 GB of shader text in the one
+adding 69,440 GLSL and 27,060 WGSL builds, and would make about 4.3 GB of shader text in one
 development module. The record states the limit and the first-use family that would lift it.
 
 A build counts once for each target that its variant writes, so a variant that writes both targets
@@ -1648,11 +1648,11 @@ paragraph tables, so the extra builds stay out of every page's start.
 The masked transmission joined the pair that the permutation table allows, so the cut-out keeps its
 transmission, and its three mask shapes multiply the transmission words. The levels debug view adds
 the `DEBUG_VIEW_LEVELS` and `LOD_FADE` bits to the debug view template: 192 GLSL builds and 48 WGSL
-builds. That template stays in `shaders.ts`, where only development builds import it, so a release
-page downloads none of those builds.
+builds. That template loads on first use, in development builds alone, so a release page downloads
+none of those builds.
 
 The light-map debug views of [D-451](decisions/D-451-light-map-debug-views-and-switches.md) add two
-templates, which also stay in `shaders.ts`. The marker's template has 16 GLSL builds and 2 WGSL
+templates, which load in the same way. The marker's template has 16 GLSL builds and 2 WGSL
 builds. The template that binds a material's maps has 128 GLSL builds and 16 WGSL builds.
 
 Half of the maps template's builds are its parallax variants. They hold the `DISPLACEMENT` and
@@ -1660,8 +1660,7 @@ Half of the maps template's builds are its parallax variants. They hold the `DIS
 caster builds do.
 
 The parallax variants also run the standard material's parallax march, so they share no source
-with the plain builds. They grow the development module `shaders.ts` by about 670 KB, or 38 KB
-after gzip.
+with the plain builds. They take about 670 KB, or 38 KB after gzip.
 
 The temporal resolve's study added two library modules. One is the motion math that a custom
 material's vertex offset calls, and the other is the temporal helpers that its history pass uses.
@@ -1741,6 +1740,17 @@ from the build and grows its twin by its own percent. Tone mapping would delete 
 is worth about the same and the draw-index bit about 387 MB. The three do not add up, because they
 compose: together they multiply the GLSL weight by eight while changing a few percent of the text.
 The price is a branch in the shader, and these are lit paths on devices where a branch can cost.
+
+### Debug and test shaders stay out of the module that every thread loads
+
+Every thread that runs the engine evaluates `shaders.ts`, and its text stays in that thread's memory.
+So the shaders that only debug drawing or a test page draws with have `first_use = true` in the
+manifest, and each target's builds of one get a module of their own. The templates of the debug
+drawing hold an empty set of builds (`gpu/debug-shaders.ts`), in development builds alone. The
+sketch thread asks the thread that draws for a view's modules before it sets the view, and records
+no frame until the answer comes, so the last picture stays on screen. A failed load keeps the view
+from before and reports E1451. The view's first frame then waits until its pipelines are built.
+The debug lines need no answer: their pipeline waits as for a feature's first use. `start-shaders.test.ts` fails when another shader joins the shared module.
 
 ### The demand-driven build would not help
 

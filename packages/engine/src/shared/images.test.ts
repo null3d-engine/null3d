@@ -11,6 +11,7 @@ import {
 	GENERATORS_PRELOAD,
 	ImageTable,
 	imagesArrived,
+	loadDebugWith,
 	RECEIVING,
 	receiveImages,
 	sendThrough,
@@ -143,6 +144,25 @@ describe('images on their way to the thread that draws', () => {
 		receiveImages(drawingEnd, table, slots);
 		deliver(drawingEnd, sketchEnd.posted[0]?.[0]);
 		expect([...table.preloads]).toEqual(['skinning']);
+	});
+
+	test('an ask for debug shaders crosses to the thread that draws, and its answer comes back', async () => {
+		const { slots } = controlViews(createControlBuffer(true));
+		const table = new ImageTable();
+		const [sketchEnd, drawingEnd] = [fakePort(), fakePort()];
+		const { loadDebugShaders } = sendThrough(sketchEnd);
+		const receiving = receiveImages(drawingEnd, table, slots);
+		const fine = loadDebugShaders?.(['debug_view']);
+		const broken = loadDebugShaders?.(['motion_view']);
+		receiving();
+		deliver(sketchEnd, drawingEnd.posted[0]?.[0]);
+		for (const [message] of sketchEnd.posted) deliver(drawingEnd, message);
+		// The thread that draws says how it loads them only once it starts to draw.
+		loadDebugWith(table, async ([name]) => (name === 'motion_view' ? 'no file' : undefined));
+		await Bun.sleep(0);
+		for (const [message] of drawingEnd.posted.slice(1)) deliver(sketchEnd, message);
+		expect(await fine).toBeUndefined();
+		expect(await broken).toBe('no file');
 	});
 
 	test('a message that the browser cannot read stops the thread that draws with an error', () => {
