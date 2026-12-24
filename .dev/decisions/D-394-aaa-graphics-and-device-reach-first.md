@@ -1,12 +1,12 @@
-# D-394: The README leads with AAA graphics and device reach
+# D-394: The front pages lead with AAA graphics and device reach
 
-Status: decided and written. The README carries the wording. The docs home page and the package descriptions lead with speed.
+Status: decided and written. The README, the docs home page, the engine package's README, and the descriptions of the repository and the engine package carry the wording.
 
-Summary: The owner ruled that the README opens with two claims. null3D is a high-performance 3D engine for AAA-quality graphics. Its tests have run on a wide range of devices and browsers. The speed claim against three.js stands in the README's Performance section, as five of six benchmark scenes, because null3D loses S1-static. The docs home page titles the point "Performance", gives the S2 comparison with three.js, and names no scene that null3D loses.
+Summary: The owner ruled that the front pages open with two claims. null3D is a high-performance 3D engine for AAA-quality graphics. Its tests have run on a wide range of devices and browsers. The speed claim against three.js stands in the README's Performance section, as five of six benchmark scenes, because null3D loses S1-static. The docs home page gives the S2 comparison with three.js in its third point, "Performance", and names no scene that null3D loses.
 
 ## Question
 
-What does the first screen of the README and of the docs say about null3D?
+What do the first screens of the README, the docs and the engine package say about null3D?
 
 ## Rule
 
@@ -32,17 +32,19 @@ The options look the same. The change is text only.
 
 The README opens with AAA-quality graphics, then the devices and browsers that the tests have run on. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
 
-The docs home page opens with what null3D is and its three aims: speed, wide device compatibility and coding with agents. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene.
+The docs home page opens with the same claims, and names four aims: AAA-quality graphics, wide device compatibility, speed and coding with agents. Its points follow that order. The third is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene.
+
+The engine package's README opens the same way and has four points in the same order. Its "Performance" point says that null3D beats three.js in five of its six benchmark scenes. The descriptions of the repository and the engine package make no claim about three.js.
 
 The public text states the owner's aim for device reach: to support 90% of the phones, tablets and computers first sold in the last five years. It is an aim, so no sentence says that the share was measured or reached. The [tested devices page](../../docs/concepts/tested-devices.md) lists the devices that pass, and the [record of tested devices](../tested-devices.md#the-public-list) gives its rule.
 
 Options rejected:
 
 - "Faster than three.js" with no limit. null3D loses S1-static, so the README says five of six scenes. The docs home page gives the S2 figures and links the table of every scene.
-- The speed claim first in the README. The owner wants graphics and compatibility to stand first, and the comparison stays further down the page.
+- The speed claim first. The owner wants graphics and compatibility to stand first, and the comparison stays further down the page.
 - "Tested on every device". Some runs in the record have failed pages, and many devices have no run. The text says that one sketch runs on current computers, tablets and phones, and names the devices that the test pages run on.
 - The older opening, "for games and apps with many moving objects". It describes one kind of scene and leaves out the graphics and the device reach.
 
 ## Consequences
 
-A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device may join the README's opening and its "Where it runs" section.
+A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device may join the README's opening and its "Where it runs" section. The docs home page and the engine package's README repeat the opening's device and browser counts, so they change with it.
