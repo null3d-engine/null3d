@@ -51,28 +51,35 @@ for (const gpu of PATHS)
 		expect(result.off, 'the change once local exposure is off again').toBe(0);
 	});
 
+/** The walls to test: the light of each in stops, where it is not the scene's own. */
+const WALLS = [
+	{ wall: 'dark', stops: '' },
+	{ wall: 'very dark', stops: '-5.5' },
+];
+
 /** The shares to test, each with the most that the wall may darken toward the opening. */
 const SHARES = [
 	{ name: 'the default shares', query: '', darker: 0.05 },
-	{ name: 'strong shares', query: '&shadows=0.4&highlights=0.5', darker: 0.1 },
+	{ name: 'strong shares', query: '&shadows=0.4&highlights=0.5', darker: 0.08 },
 ];
 
 for (const gpu of PATHS)
-	for (const { name, query, darker } of SHARES)
-		test(`a dark wall stays even beside a bright opening with ${name} on ${gpu}`, async ({
-			page,
-		}) => {
-			test.setTimeout(TIMEOUT_MS + 10_000);
-			await page.goto(`local-exposure.html?wall&preset=high&gpu=${gpu}${query}`);
-			const result = await pageResult<WallResult>(page, TIMEOUT_MS);
-			expect(result.error).toBeUndefined();
-			const { before, corrected } = result;
-			expect(before.near / before.far, 'the wall before').toBeCloseTo(1, 1);
-			expect(corrected.far, 'the lifted wall').toBeGreaterThan(before.far + 5);
-			expect(1 - corrected.near / corrected.far, 'the ring').toBeLessThan(darker);
-			expect(result.sign, 'the change of the sign').toBeLessThanOrEqual(1);
-			expect(result.signLevel, 'the level of the sign').toBeCloseTo(128, 0);
-			expect(result.resized, 'the change after a resize').toBe(0);
-			expect(result.resizedOff, 'the change after a resize while off').toBe(0);
-			expect(result.restored, 'the change after a lost GPU').toBe(0);
-		});
+	for (const { wall, stops } of WALLS)
+		for (const { name, query, darker } of SHARES)
+			test(`a ${wall} wall stays even beside a bright opening with ${name} on ${gpu}`, async ({
+				page,
+			}) => {
+				test.setTimeout(TIMEOUT_MS + 10_000);
+				await page.goto(`local-exposure.html?wall=${stops}&preset=high&gpu=${gpu}${query}`);
+				const result = await pageResult<WallResult>(page, TIMEOUT_MS);
+				expect(result.error).toBeUndefined();
+				const { before, corrected } = result;
+				expect(before.near / before.far, 'the wall before').toBeCloseTo(1, 1);
+				expect(corrected.far, 'the lifted wall').toBeGreaterThan(before.far + 5);
+				expect(1 - corrected.near / corrected.far, 'the ring').toBeLessThan(darker);
+				expect(result.sign, 'the change of the sign').toBeLessThanOrEqual(1);
+				expect(result.signLevel, 'the level of the sign').toBeCloseTo(128, 0);
+				expect(result.resized, 'the change after a resize').toBe(0);
+				expect(result.resizedOff, 'the change after a resize while off').toBe(0);
+				expect(result.restored, 'the change after a lost GPU').toBe(0);
+			});

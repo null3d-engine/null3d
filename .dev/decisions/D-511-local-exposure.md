@@ -25,9 +25,10 @@ One exposure cannot show a shaded lane and the bright sky above it. Automatic ex
 | A: a wide blur of the brightness | One value for each place, over every edge | Rejected alone. A soft glow of about 35 of 255 levels ran along Creek's skyline |
 | B: a bilateral grid | A few cells across the picture times 16 slices of brightness. A dark leaf reads other dark places near it, not the sky | Rejected alone. Where few pixels nearby have a pixel's brightness, it knows too little |
 | C: 40% of B and 60% of A, as Ghost of Tsushima mixes them | Edges stay, and each side keeps some of its own light | Rejected. A flat dark wall got 19% darker beside a bright opening |
-| D: 90% of B and 10% of A | Edges stay, and a wall keeps an even light up to a window | Chosen. The wall gets 3% darker beside the opening |
-| E: C, with a limit on how far A may pull the value away from B | As D, with one more setting inside the shader | Rejected. It drew a ring of 3% to 6%, so it gains nothing over D |
-| F: exposure fusion over a pyramid | Blends three exposures of the picture at each scale | Rejected. It needs a chain of full-size passes, and its strength is harder to tell a sketch |
+| D: 90% of B and 10% of A | Edges stay, and most walls keep an even light up to a window | Rejected. A very dark wall got up to 8% darker beside a very bright opening |
+| E: 95% of B and 5% of A | As D, also on a very dark wall | Chosen. The wall gets 1.5% to 4% darker beside the opening |
+| F: C, with a limit on how far A may pull the value away from B | As D, with one more setting inside the shader | Rejected. It drew a ring of 3% to 6%, so it gains nothing |
+| G: exposure fusion over a pyramid | Blends three exposures of the picture at each scale | Rejected. It needs a chain of full-size passes, and its strength is harder to tell a sketch |
 
 ### Where the gain applies
 
@@ -38,7 +39,7 @@ One exposure cannot show a shaded lane and the bright sky above it. Automatic ex
 
 ### How a night stays dark
 
-A night view and a shaded lane by day hold the same light, five to six stops under middle gray. A limit on the lift, or a lift that fades with depth, treats both the same. Island's night square and its tree tunnel showed this. The picture's mean does not tell them apart either, since the night with its lamps was the brighter of the two. So the sketch says it: `shadows: 1` leaves dark places alone, and bright places still dim.
+A night view and a shaded lane by day hold the same light, five to six stops under middle gray. A limit on the lift, or a lift that fades with depth, treats both the same. Island's night square and its tree tunnel showed this. The picture's mean does not tell them apart either, since the night with its lamps was the brighter of the two. So the engine lifts both. A lit night gains from the lift: at the default shares, trees and roofs in Island's newer night show their shape, and it still reads as night. A scene whose black should stay black says so itself: `shadows: 1` leaves dark places alone, and bright places still dim.
 
 ## Decision
 
@@ -62,42 +63,50 @@ A tall picture takes the same sizes turned. The final pass reads two slices of t
 
 ## Data
 
-The cost is counted, and no GPU time is measured yet. The steps read about 1.8 million texels a frame, 1.2 for each pixel at 1600 x 900. The final pass reads 3 more for each pixel. The textures take 377 KB.
+The cost is counted, and no GPU time is measured yet. The steps read about 1.65 million texels a frame, 1.1 for each pixel at 1600 x 900. The final pass reads 3 more for each pixel. The textures take 376 KB.
 
 Levels of the picture, from 0 to 255, on WebGPU at 1600 x 900 on an Apple Silicon Mac. "Darkest" is the level that the darkest 1% of the pixels stay under.
 
 | View | Darkest, off to on | Median, off to on | Mean, off to on |
 | --- | --- | --- | --- |
-| Island's lane, golden hour | 1 to 6 | 53 to 65 | 58 to 68 |
-| Island's lane, midday | 6 to 16 | 94 to 97 | 100 to 101 |
+| Island's lane, golden hour | 1 to 7 | 53 to 65 | 58 to 68 |
+| Island's lane, midday | 6 to 17 | 94 to 97 | 100 to 101 |
 | Island's tree tunnel, golden hour | 0 to 1 | 6 to 22 | 16 to 29 |
 | Creek, morning | 11 to 24 | 170 to 160 | 135 to 132 |
 | Creek, golden hour | 2 to 11 | 119 to 116 | 94 to 97 |
-| Island's church square at night | 0 to 0 | 22 to 37 | 47 to 54 |
-| The same night with `shadows: 1` | 0 to 0 | 22 to 22 | 47 to 45 |
+| Island's church square at night | 0 to 1 | 36 to 50 | 39 to 50 |
+| The same night with `shadows: 1` | 0 to 0 | 36 to 36 | 39 to 39 |
 
-In both night pictures, no pixel under level 60 gets darker by more than 3 levels. Only places in the lamps' light dim.
+The night rows show Island's rebuilt town, with its lamps and lit windows. The other Island rows show the town before that. In both night pictures, no pixel under level 60 gets darker by more than 1 level. Only places in the lamps' light dim, by 11 levels at most.
 
 Edges, on the test scene and on Creek's skyline in the morning. The three paths draw the wall within 0.1% of each other.
 
-| Measure | 40% of the grid | 70% | 90%, chosen |
-| --- | --- | --- | --- |
-| A flat dark wall beside a bright opening, default shares | 19% darker | 10% | 3% |
-| The same at `shadows: 0.4`, `highlights: 0.5` | 30% darker | 15% | 5% |
-| Creek's sky, brighter close to the plants than higher up. Without local exposure: 13 levels | 15 levels | 14 | 13 |
+| Measure | 40% of the grid | 70% | 90% | 95%, chosen |
+| --- | --- | --- | --- | --- |
+| A flat dark wall beside a bright opening, default shares | 19% darker | 10% | 3% | 1.5% |
+| The same at `shadows: 0.4`, `highlights: 0.5` | 30% darker | 15% | 5% | 2.5% |
+| Creek's sky, brighter close to the plants than higher up. Without local exposure: 13 levels | 15 levels | 14 | 13 | 13 |
 
-A thin bright slit in a flat dark wall draws faint copies of itself where the wide blur's taps lie. At 90% they are 0.15 of a level at most, even at the strong shares, so nobody can see them.
+A darker wall and a brighter opening draw a stronger ring. The lights are in stops from middle gray.
+
+| Wall and opening | 90%, default shares | 90%, strong shares | 95%, default shares | 95%, strong shares |
+| --- | --- | --- | --- | --- |
+| -3.5 and 2.6 | 3.1% | 5.2% | 1.7% | 2.8% |
+| -5.5 and 2.6 | 6.0% | 8.4% | 3.2% | 4.3% |
+| -5.5 and 6 | 7.9% | 10.8% | 3.9% | 5.5% |
+
+A thin bright slit in a flat dark wall draws faint copies of itself where the wide blur's taps lie. They are about half a level at most, at the strong shares, so nobody can see them.
 
 Flicker, from frames one sixtieth of a second apart. "Back and forth" is the mean size of a change that the next frame reverses, in levels. In the tree tunnel, leaves that were black become visible, so a fair control raises the exposure until the picture is as bright.
 
 | Scene | Picture | Back and forth | Pixels over 10 levels |
 | --- | --- | --- | --- |
-| Tree tunnel, 24 frames | Local exposure | 2.88 | 6.4% |
+| Tree tunnel, 24 frames | Local exposure | 2.86 | 6.3% |
 | Tree tunnel, 24 frames | Exposure 2.1 times as high, as bright as the row above | 2.95 | 6.7% |
 | Dark room with thin bars before a bright street, 40 frames | Local exposure | 0.03 | 0.02% |
 | Dark room with thin bars before a bright street, 40 frames | Without it | 0.06 | 0.07% |
 
-- In the tunnel, pixels at the edge of the sky go back and forth by 3.84 levels with local exposure. With the raised exposure, it is 4.62.
+- In the tunnel, pixels at the edge of the sky go back and forth by 3.81 levels with local exposure. With the raised exposure, it is 4.62.
 - In the dark room, places where the plain picture holds still change by 0.03 levels a frame. Of their pixels, 99.9% change by less than 1.
 - With the feature off, a picture differs from a build without it by one level in at most 2 pixels, and in most scenes by none. One build draws the same picture each time. Taking only the unused gain out of the final pass's shader moves the same number of pixels, so the driver rounds a longer shader a little differently.
 - A turn from a dark road to the sky, over 24 pictures, raises the mean in every step, from 47 to 77. Without local exposure, it goes from 31 to 70. So the picture does not pump.
@@ -108,7 +117,7 @@ How the data was produced: held frames and stepped live frames of the two demos 
 
 Walls, roads and leaves in the shade show their texture, and the sky keeps its color. No glow shows along the skylines of Creek and Island, and no dark ring around the bright opening of the test scene. A bare tree and a roof edge in front of a bright sky have clean edges. The three paths draw the same look.
 
-A night at the default shares looks like dusk: the whole church square lifts. With `shadows: 1` it stays a night, and only the lamps' light dims a little. The tree tunnel is as dark as that night, and there the lift is what a viewer wants.
+Island's night keeps the default shares: the olive tree shows its leaves and bark, the far roofs show their shape, and the lamps still make the light. With `shadows: 1` the shade stays black, and only the lamps' light dims a little. That suits a scene whose black should stay black.
 
 ## Consequences
 
@@ -116,4 +125,4 @@ A night at the default shares looks like dusk: the whole church square lifts. Wi
 - The shader feature `local_exposure` downloads on first use, and `preload` takes it.
 - [The post page](../../docs/api/post.md#local-exposure) and [the post-processing chain](../../docs/concepts/post-processing.md#local-exposure) describe the setting, the order and the limits.
 - The picture tests `local-exposure-*` hold the look, with one after depth of field.
-- `local-exposure.spec.ts` runs on the three paths. Bloom and automatic exposure read the uncorrected light. A dark wall stays even beside a bright opening. A sign with `toneMapped: false` keeps its color. The picture is the same after a resize and after a lost GPU.
+- `local-exposure.spec.ts` runs on the three paths. Bloom and automatic exposure read the uncorrected light. A dark wall and a very dark one stay even beside a bright opening. A sign with `toneMapped: false` keeps its color. The picture is the same after a resize and after a lost GPU.

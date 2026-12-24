@@ -7,10 +7,10 @@
 // ?local turns local exposure on, with ?shadows= and ?highlights= for the shares that dark and
 // bright places keep. ?auto adds automatic exposure, ?bloom adds bloom's glow, ?effect a custom
 // effect, ?dof a lens that blurs the street, and ?inset a second view of the scene in a corner of the
-// canvas. ?flat gives the wall one even color, and ?sign hangs a long gray sign on it that keeps its
-// display color. ?slide moves the camera sideways, so the bars cross the street. ?scale= draws at that render scale, with a range that
-// reaches down to 0.5; with ?fixed the range holds that scale alone, and the governor is off, for
-// timing.
+// canvas. ?flat gives the wall one even color, and a value of ?flat= sets its light in stops. ?sign
+// hangs a long gray sign on it that keeps its display color. ?slide moves the camera sideways, so
+// the bars cross the street. ?scale= draws at that render scale, with a range that reaches down to
+// 0.5; with ?fixed the range holds that scale alone, and the governor is off, for timing.
 //
 // On the page's 'local' message it turns local exposure on, waits until its pipelines are built and
 // posts 'settled'. The 'local-off' message turns it off.
@@ -79,9 +79,8 @@ export default defineSketch(({ scene, materials, geometry, post, quality, time, 
 		});
 	// The room: boards of two shades on the wall around the opening, a floor and three boxes, about
 	// five stops under the street.
-	const boards = on('flat')
-		? [paint('#b08c66', -3.6), paint('#b08c66', -3.6)]
-		: [paint('#8a6f55', -4), paint('#b08c66', -3.6)];
+	const flat = paint('#b08c66', value('flat') || -3.6);
+	const boards = on('flat') ? [flat, flat] : [paint('#8a6f55', -4), paint('#b08c66', -3.6)];
 	for (let k = 0; k < 24; k++) {
 		const x = -5.75 + 0.5 * k;
 		const material = boards[k % 2];

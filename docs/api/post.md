@@ -191,7 +191,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 | `localExposure.highlights` | How much of their distance from middle gray bright places keep, from 0 to 1. 1 leaves them as they are, and lower values dim them more. | 0.85 |
 
 - Distance counts in stops, each twice as bright as the one before. At `shadows: 0.7`, a place 4 stops under middle gray shows 1.2 stops lighter, a little more than twice as bright. Black stays black.
-- It lifts every dark place, also one that must stay dark. The engine cannot tell a night from a dark lane by day, because both hold the same light. Give a night scene `shadows: 1`. A scene whose light changes through the day can move the value with it, because `post.set` allocates nothing.
+- It lifts every dark place, also one that must stay dark. The engine cannot tell a night from a dark lane by day, because both hold the same light. A lit night gains from the lift, and keeps the default. Give a scene whose black should stay black `shadows: 1`. A scene whose light changes through the day can move the value with it, because `post.set` allocates nothing.
 - Strong settings show. Under about 0.5, the picture looks flat, and a soft glow shows along the edge between a dark place and a bright one.
 - It works on the light after [automatic exposure](#automatic-exposure), which still meters the picture without it. The two work together: automatic exposure sets the whole picture, and local exposure brings its parts closer.
 - [Bloom](#bloom) reads the light without it, so a lamp glows as much as before. The vignette, the tone mapping and the color grading come after it.

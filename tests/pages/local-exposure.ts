@@ -5,11 +5,12 @@
 // meter reads the picture that local exposure corrected. The page publishes the mean change of each
 // part, in levels of a channel.
 //
-// With ?wall, the wall has one even color and a long gray sign that keeps its display color. The
-// page publishes the wall's level beside the bright opening and far from it, with local exposure off
-// and on, and the most that a pixel of the sign changed. It then resizes the canvas and back while
-// local exposure is on, does the same while it is off, and takes the GPU away while it is on. It
-// publishes how much each of these changed the picture. ?shadows= and ?highlights= set the shares.
+// With ?wall, the wall has one even color and a long gray sign that keeps its display color. A value
+// of ?wall= sets the wall's light in stops. The page publishes the wall's level beside the bright
+// opening and far from it, with local exposure off and on, and the most that a pixel of the sign
+// changed. It then resizes the canvas and back while local exposure is on, does the same while it
+// is off, and takes the GPU away while it is on. It publishes how much each of these changed the
+// picture. ?shadows= and ?highlights= set the shares.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -55,7 +56,7 @@ run('local-exposure', async () => {
 	if (!canvas) throw new Error('the page has no canvas');
 	const sketch = new URL('./sketches/local-exposure-sketch.ts', import.meta.url);
 	const wall = params.has('wall');
-	sketch.search = wall ? '?flat&sign' : '?auto&bloom';
+	sketch.search = wall ? `?flat=${params.get('wall')}&sign` : '?auto&bloom';
 	for (const name of ['shadows', 'highlights'])
 		if (params.has(name)) sketch.searchParams.set(name, params.get(name) ?? '');
 	let settled = () => {};

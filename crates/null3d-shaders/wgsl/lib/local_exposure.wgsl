@@ -41,7 +41,7 @@ const SOFT_TEXELS: f32 = 2.0;
 /// How much of the brightness around a pixel comes from the grid, which keeps edges. The soft blur
 /// gives the rest: alone, the grid turns the light and the dark side of an edge the same gray, and
 /// the soft blur alone draws a glow along the edge.
-const EDGE_SHARE: f32 = 0.9;
+const EDGE_SHARE: f32 = 0.95;
 /// The lowest weight that a sum divides by.
 const LEAST_WEIGHT: f32 = 0.0001;
 /// The weight in the grid from which a pixel trusts it whole. Below it, few pixels nearby have the
