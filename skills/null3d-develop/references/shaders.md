@@ -424,7 +424,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. A tilted normal times a small factor as `reflection_uv`'s offset makes water ripple.
+- The engine lights `s.reflection.rgb` as the light from the mirror direction, in place of that share of the environment's reflection, so Fresnel and metalness weigh it. For ripples, read the texture with `rippled_reflection(camera.viewProjection, input.relativePosition, s.normal, planeNormal, reach)`: the rippled and the plane's world normals, and about how far the mirrored things stand from the surface. Sample at its `xy`, and use its `z`, the share of the mirror that counts, as the reflection's alpha.
 - Roughness does not blur it. Docs: `api/render`, `shaders/surface-functions`, and the water recipe in `guides/custom-passes`.
 
 Grass and leaves lit from behind: give the custom material `diffuseTransmission` at creation and `doubleSided: true`, and set `s.diffuseTransmission` and `s.diffuseTransmissionColor` in the surface function, such as more at the blade's tip and the base color brightened. Shadows fall on that light. Docs: `api/material-layers` (Light through thin surfaces), `shaders/surface-functions`.
