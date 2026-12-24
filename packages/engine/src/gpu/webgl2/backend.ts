@@ -1673,9 +1673,19 @@ export class WebGL2Backend {
 		this.deleteProgram(program);
 	}
 
-	/** Deletes a program and its shaders, and forgets it. */
+	/**
+	 * Deletes a program and its shaders, and forgets it. The program that waits to take its place
+	 * goes too, or it would take the place of a later one of the same key.
+	 */
 	private deleteProgram(program: Program): void {
-		for (const [key, held] of this.programs) if (held === program) this.programs.delete(key);
+		for (const [key, held] of this.programs) {
+			if (held !== program) continue;
+			this.programs.delete(key);
+			const swap = this.swapping.get(key);
+			if (!swap) continue;
+			this.swapping.delete(key);
+			this.deleteProgram(swap.program);
+		}
 		const compiling = this.compiling.indexOf(program);
 		if (compiling >= 0) this.compiling.splice(compiling, 1);
 		this.queue?.remove(program);

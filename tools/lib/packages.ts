@@ -209,6 +209,15 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 		required: ['dist/water.wasm', 'THIRD-PARTY-NOTICES.txt'],
 		wasm: ['dist/water.wasm'],
 	},
+	// Its surface WGSL compiles into a module of its own, and its solver runs in a WebAssembly module
+	// that its task loads from the package's `dist`.
+	cloth: {
+		compile: true,
+		shaders: false,
+		docs: false,
+		required: ['dist/cloth.wasm', 'THIRD-PARTY-NOTICES.txt'],
+		wasm: ['dist/cloth.wasm'],
+	},
 	// Its analytic field and grid WGSL compile into modules of their own, the sampling file ships
 	// as text, and its field's WebAssembly goes into the package's `dist` for its task to run.
 	wind: {

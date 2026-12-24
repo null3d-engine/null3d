@@ -112,7 +112,7 @@ describe('a surface that takes the shadows of the clouds alone', () => {
 			expect(functionOf(source, 'light_shadow')).toContain('return 1.0;');
 			const surface = functionOf(source, 'light_surface');
 			expect(surface.slice(surface.indexOf('{'))).not.toMatch(/\bcontact/);
-			expect(surface).toMatch(/sun_color = \(\w+ \* \(\w+ \* 1\.0\)\);/);
+			expect(surface).toMatch(/sun_color = \(\w+ \* \(\w+ \* (1\.0|\(\w+ \? 1\.0 : 1\.0\))\)\);/);
 		}
 	});
 

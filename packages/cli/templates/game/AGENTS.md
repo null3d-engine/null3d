@@ -71,6 +71,7 @@ Settle its state before you design the scene.
 | Grass over a ground, swaying in the wind | `@null3d/grass` | see the docs page api/grass |
 | Rigid bodies, joints and character movement | Rapier or cannon-es | run the library in the sketch worker |
 | Text in the scene | HTML labels | `ui.trackLabel` keeps a label on an object |
+| Flags, awnings, laundry, sails, bunting or ropes that move in the wind | `@null3d/cloth` | see the docs page api/cloth |
 | A river or a lake, with waves, foam and soft shores | `@null3d/water` | see the docs page api/water |
 | Trees, shrubs and ferns | code or glTF models | make plants in code or from glTF models, with `@null3d/wind` for the sway |
 | Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | see the docs page api/wind |

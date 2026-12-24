@@ -57,6 +57,7 @@ use crate::graph::{GraphError, RenderScale};
 use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
+use crate::local_exposure::LocalExposure;
 use crate::materials::{
     MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
     Shading, blend_state, feature, param,
@@ -258,6 +259,12 @@ pub enum RecordError {
     ShadowAtlasTooLarge {
         /// The bytes the atlas would take, in whole mebibytes.
         megabytes: u32,
+    },
+    /// The frame's passes use more textures, or draw into more layers of them, than the render
+    /// graph has ids for.
+    GraphTexturesFull {
+        /// The most textures, and the most layers that passes draw into.
+        limit: u32,
     },
     /// The scene holds a draw whose instance count the GPU writes, but the device chose the direct
     /// path on its first frame, which has no indirect draw to copy that count into.
@@ -1322,6 +1329,8 @@ pub struct SceneSettings {
     auto_exposure: Option<AutoExposure>,
     /// The meter of automatic exposure, which the quality settings set.
     exposure_meter: Meter,
+    /// Local exposure's settings, or `None` while the sketch keeps it off.
+    local_exposure: Option<LocalExposure>,
     /// The volumetric fog's settings while the sketch turns it on.
     fog_volume: Option<Volumetric>,
     /// The slices of the volumetric fog's grid, which the quality settings set: 0 draws none.
@@ -1573,6 +1582,7 @@ impl SceneSettings {
             bounce_rays: 0,
             auto_exposure: None,
             exposure_meter: Meter::default(),
+            local_exposure: None,
             fog_volume: None,
             fog_slices: fog_volume::SLICE_COUNTS[1],
             fog_halvings: 0,
@@ -2372,6 +2382,18 @@ impl SceneSettings {
             meter: self.exposure_meter,
             seconds: self.clock[1],
         })
+    }
+
+    /// Local exposure's settings while it draws: while the sketch turns it on and no debug view
+    /// draws.
+    pub fn local_exposure(&self) -> Option<LocalExposure> {
+        self.local_exposure.filter(|_| !self.debug_view.is_debug())
+    }
+
+    /// Turns local exposure on with its settings, or off with `None`, from the next recorded frame
+    /// on.
+    pub fn set_local_exposure(&mut self, local_exposure: Option<LocalExposure>) {
+        self.local_exposure = local_exposure;
     }
 
     /// Sets the taps of depth of field's gather, one of [`dof::TAP_COUNTS`] or 0, which draws none,

@@ -3,7 +3,7 @@
 // 100, 40 runs in one frame read the same as 40 frames of one run, and a stopped pass keeps the
 // value it had. A reset and a lost device both start the state again from zero. Each read answers
 // through a promise a frame or more after the call, and the page reports that delay.
-import { expect, type Page, test } from '@playwright/test';
+import { type ConsoleMessage, expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
 /** True on CI's software renderer, which draws these pages several times slower than a GPU. */
@@ -50,6 +50,18 @@ const TIERS = [
 	{ tier: 'webgpu-compat', query: 'gpu=compat' },
 	{ tier: 'webgl2', query: 'gpu=webgl2' },
 ] as const;
+
+/** Collects the faults that the engine and the GPU backend report, from the page and its workers. */
+function watchGpuFaults(page: Page): string[] {
+	const faults: string[] = [];
+	const note = (message: ConsoleMessage) => {
+		const loud = message.type() === 'error' || message.type() === 'warning';
+		if (loud && /null3D|GPU|Invalid|E\d{4}/.test(message.text())) faults.push(message.text());
+	};
+	page.on('console', note);
+	page.on('worker', (worker) => worker.on('console', note));
+	return faults;
+}
 
 /** Asks the page for one case on one tier, and fails with the page's own error when it gives one. */
 async function stateCase(
@@ -105,6 +117,28 @@ for (const { tier, query } of TIERS) {
 		expect(result.top ?? 255).toBeLessThan(result.bottom ?? 0);
 		expect((result.bottom ?? 0) - (result.top ?? 0)).toBeGreaterThan(20);
 	});
+
+	test(`a history pass keeps its states in a scene of many textures on ${tier}`, async ({
+		page,
+	}) => {
+		// The scene's textures and the pass's states share one table of GPU textures, so a clash of
+		// their ids shows as a GPU error, a stopped page or a lost count.
+		const faults = watchGpuFaults(page);
+		const result = await stateCase(page, query, 'crowded');
+		expect(result.tier).toBe(tier);
+		expect(result.values[0]).toBe(41);
+		expect(faults).toEqual([]);
+	});
+
+	for (const formats of [33, 40])
+		test(`meshes of ${formats} vertex formats draw beside a light on ${tier}`, async ({ page }) => {
+			// Each format takes buffers of its own, so a clash of their ids with the light clusters'
+			// buffers shows as a GPU error or a stopped page.
+			const faults = watchGpuFaults(page);
+			const result = await stateCase(page, query, `formats-${formats}`);
+			expect(result.values).toEqual([formats]);
+			expect(faults).toEqual([]);
+		});
 
 	test(`a history pass of 40 runs reads what 40 frames of one run read on ${tier}`, async ({
 		page,
@@ -224,6 +258,27 @@ for (const { tier, query } of TIERS) {
 		expect(result.right?.[0] ?? 255).toBeLessThan(40);
 		expect(result.same).toBe(true);
 	});
+}
+
+// The layers of a pass and the cascades of the sun's shadow map take ids of the same table. A pass
+// takes at most 128 layers on the compute paths; WebGL2 draws at most 32.
+for (const { tier, query } of TIERS.slice(0, 2)) {
+	for (const [layers, maps] of [
+		[63, 0],
+		[64, 0],
+		[65, 0],
+		[128, 0],
+		[128, 3],
+	]) {
+		test(`a history pass of ${layers} layers and ${maps} maps keeps its states under a shadowed sun on ${tier}`, async ({
+			page,
+		}) => {
+			const faults = watchGpuFaults(page);
+			const result = await stateCase(page, query, `tall-${layers}-${maps}`);
+			expect(result.values).toEqual([41, 41]);
+			expect(faults).toEqual([]);
+		});
+	}
 }
 
 for (const { tier, query } of TIERS) {

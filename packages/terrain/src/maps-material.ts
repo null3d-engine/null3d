@@ -144,26 +144,39 @@ function readsByte(layer: TerrainLayer): number {
 	return ((layer.hideRepeat ?? true) ? 128 : 0) + wider;
 }
 
+/** A ground's patches with every value set and checked. */
+export function patchDefaults(variation: TerrainVariation): Required<TerrainVariation> {
+	const tint = variation.tint ?? DEFAULT_TINT;
+	return {
+		scale: aboveZero(variation.scale ?? DEFAULT_SCALE, 'variation.scale'),
+		tint: [
+			aboveZero(tint[0], 'variation.tint'),
+			aboveZero(tint[1], 'variation.tint'),
+			aboveZero(tint[2], 'variation.tint'),
+		],
+		brightness: inRange(variation.brightness ?? DEFAULT_BRIGHTNESS, 0, 1, 'variation.brightness'),
+		roughness: inRange(variation.roughness ?? DEFAULT_PATCH_ROUGHNESS, 0, 1, 'variation.roughness'),
+	};
+}
+
+/** A ground's wetness with its band and its roughness set and checked. */
+export function wetDefaults(
+	wetness: TerrainWetness,
+): TerrainWetness & { readonly band: number; readonly roughness: number } {
+	return {
+		...wetness,
+		band: aboveZero(wetness.band ?? DEFAULT_BAND, 'wetness.band'),
+		roughness: inRange(wetness.roughness ?? DEFAULT_WET_ROUGHNESS, 0, 1, 'wetness.roughness'),
+	};
+}
+
 /** The uniforms of the patches, which draw nothing without a variation. */
 function patchUniforms(variation: TerrainVariation | undefined): {
 	patchTint: Four;
 	patchScale: [number, number];
 } {
-	const scale = aboveZero(variation?.scale ?? DEFAULT_SCALE, 'variation.scale');
-	const tint = variation?.tint ?? DEFAULT_TINT;
-	const log = (channel: 0 | 1 | 2) => Math.log2(aboveZero(tint[channel], 'variation.tint'));
-	const brightness = inRange(
-		variation?.brightness ?? DEFAULT_BRIGHTNESS,
-		0,
-		1,
-		'variation.brightness',
-	);
-	const roughness = inRange(
-		variation?.roughness ?? DEFAULT_PATCH_ROUGHNESS,
-		0,
-		1,
-		'variation.roughness',
-	);
+	const { scale, tint, brightness, roughness } = patchDefaults(variation ?? {});
+	const log = (channel: 0 | 1 | 2) => Math.log2(tint[channel]);
 	return {
 		patchTint: [log(0), log(1), log(2), Math.log2(1 + brightness)],
 		patchScale: [1 / (scale * NOISE_CELLS), roughness],
@@ -207,13 +220,7 @@ export function mapsMaterial(
 		throw new Error(
 			`createTerrain() got the wetness.height ${wetness.height}, which is not a finite number.`,
 		);
-	const band = aboveZero(wetness?.band ?? DEFAULT_BAND, 'wetness.band');
-	const wetRoughness = inRange(
-		wetness?.roughness ?? DEFAULT_WET_ROUGHNESS,
-		0,
-		1,
-		'wetness.roughness',
-	);
+	const { band, roughness: wetRoughness } = wetDefaults(wetness ?? {});
 	const features =
 		(options.bakedNormals ? BAKED_NORMALS : 0) +
 		(options.steepFaces ? STEEP_FACES : 0) +

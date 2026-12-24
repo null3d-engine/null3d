@@ -59,6 +59,11 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 		downloads: 'when `post.set` turns automatic exposure on',
 		untilBuilt: 'The camera keeps its own exposure until the meter is built',
 	},
+	local_exposure: {
+		group: 'Post-processing',
+		downloads: 'when `post.set` turns local exposure on',
+		untilBuilt: 'The picture draws without it until its steps are built',
+	},
 	fog_volume: {
 		group: 'Post-processing',
 		downloads: 'when `scene.setFog` turns the volumetric fog on',
