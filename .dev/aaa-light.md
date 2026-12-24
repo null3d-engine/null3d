@@ -10,7 +10,7 @@ The probe grid's bounce follows the sun with the bake's `liveBounce` option ([D-
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
-- The environment lookup, the occlusion method on phones and AO's denoise: [Where null3D's method falls short](technique-review.md#where-null3ds-method-falls-short).
+- The source of diffuse environment light, the occlusion method on phones and AO's denoise: [Where null3D's method falls short](technique-review.md#where-null3ds-method-falls-short).
 - Bounce light, clusters and shadows in three.js: [What three.js has](technique-review.md#what-threejs-has).
 - The path-traced bake, distance-field shadows and the methods on the watch list: [the review of newer techniques](technique-review.md#newer-techniques).
 - Which inputs share a texture: [WebGL2 texture units](technique-review.md#webgl2-texture-units).

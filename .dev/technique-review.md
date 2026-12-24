@@ -40,9 +40,8 @@ Terms on this page:
 
 ### Lighting and color
 
-- The environment lookup at each material's own roughness. The lit shader maps roughness to a level of the environment cube through a table fitted to three.js r186's atlas (`lib/ibl.wgsl`). That atlas blurs each level less than its own GGX lobe. So a rough metal reflects a sharper sky than its own sun highlight. Filament and three.js r187 read the cube at `lod = (n − 1) r (2 − r)`, which needs no fitted table. One filtered read of the lighting table does the work of null3D's 4 loads. Prototype L2 compares the two.
+- The split-sum table's read. The lit shader takes 4 loads from the table and blends them itself. One filtered read does the same work.
 - Diffuse environment light from the roughest level times π. Diffuse light comes from nine spherical harmonic coefficients. three.js r187 reads the roughest level, and Filament filters its last level extra smooth for that reason. The roughest level is the better source if L2 shows that the read costs under 1% of a GPU-bound frame.
-- The three.js pin. The tests compare against r186, with a patch of the roughness floor ([D-79](decisions/D-79-lighting-defaults.md), [D-53](decisions/D-53-technique-defaults.md) ruling 5). Release r187 changes three lighting terms: the 0.045 floor, the own-roughness lookup with no base-level offset, and diffuse light from the roughest level. Against release r186, the own-roughness lookup cannot pass the strict pixel tests. The lighting-term fits against r187 need three.js main as a second package, `three-next`, which the repository does not have.
 
 ### Output and post-processing
 
@@ -124,7 +123,7 @@ The extension points it uses are public, so other add-ons can use them too:
 ### Lighting, materials and environment light
 
 - null3D's highlight model is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does. For diffuse light null3D uses Lambert, and Call of Duty: WWII and OpenPBR [go further](aaa-surfaces.md#shading-models).
-- three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament and three.js r187 read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
+- three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament, three.js r187 and null3D read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
 - r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0, so default materials still compare strictly.
 - null3D keeps three.js's falloff formulas. No engine derives a light's range from its intensity.
 - Cone occlusion from GTAO's bent normal needs a bent normal, which the bitmask variant does not give. null3D uses Lagarde's specular occlusion with horizon fading.
@@ -200,7 +199,7 @@ IDs: L lighting, S shadows and AO, P post, G geometry, A animation and assets, X
 
 | ID | Experiment | Devices | What it decides, and the pass rule |
 | --- | --- | --- | --- |
-| L2 | Own-roughness lookup against the fitted table on the sphere grid; the strict lighting fit against three.js main as `three-next`; the roughest level against spherical harmonics | Mac; iPad, cloud Pixel 9 and S25 for cost | Delete the fitted table. Drop the coefficients if the roughest level costs under 1% |
+| L2 | The roughest level of the environment map against spherical harmonics, for diffuse light | Mac; iPad, cloud Pixel 9 and S25 for cost | The source of diffuse environment light. The roughest level wins if it costs under 1% |
 | L3 | Specular shimmer: the tool's bake against the shader's kernel, and bake plus kernel; the kernel's GPU time | iPad, cloud Pixel 9 and S25 | The kernel's settings ([D-101](decisions/D-101-roughness-bake.md)). Pass: shimmer halved for under 1% of GPU time |
 | L4 | WebGL2 clustered-light listing time and texture reads | Cloud Pixel 9 and S25, WebGL2 forced | Depth binning if listing passes 0.3 ms. It runs before any redesign of the light clusters |
 | L5 | Half precision with the half math written as vectors; repeat the shadow test that failed at 0.508% on the S24+. Low priority | Cloud Pixel 9 | Whether [D-09](decisions/D-09-half-precision.md) changes |
@@ -318,7 +317,7 @@ null3D has none of the techniques in this section. A phone cost is a published f
 
 Four more have a ruling on where they fit. OpenPBR depends on support in both glTF and MaterialX. Distance-field shadows need a hook that lets an add-on own the shadow term. Hair fits a content pack, and WebXR stands apart from the rest ([D-179](decisions/D-179-technique-rulings.md) rulings 20 and 28).
 
-Two depend on a base that the engine lacks: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. Both need a temporal resolve, which the engine does not ship ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
+Two depend on a temporal resolve: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. The engine has the resolve as an option (`taa: true`), and no preset turns it on ([D-206](decisions/D-206-temporal-resolve.md)). Cached shadow pages are not a separate item, because shadow tiles redraw only what moved.
 
 The watch list holds methods with no phone figure, or with needs that browsers do not meet. [What a native build can add](aaa-rendering.md#what-a-native-build-can-add) says which of them have hardware on phones, and which have a form in shaders:
 
