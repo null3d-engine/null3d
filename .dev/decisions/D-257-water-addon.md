@@ -360,6 +360,29 @@ vertex's world place is the origin with its place in the mesh.
   the read keep the rows that the shader names. The demo draws on every path: its WebGL2 tier runs
   at Medium, whose cadence is two, and the reflection keeps its last image there.
 
+### The color of deep water
+
+Water only filtered the bed under it, so an open sea needed a floor and a shore stopped at its edge. `createOcean` takes a `body`: a linear color that the water scatters back, and the depth that hides about two thirds of the bed. The share of the bed's light falls as `exp(-(depth / distance)^1.5)`, so the shallows stay clear longer than in an even haze.
+
+One surface color cannot do this. The engine tints the light that passes through by the base color, and lights the scattered share with the same color. A mix of the bed's white tint and the water's dark blue gave a gray band at half depth. Red rose again there, although deeper water must always lose red.
+
+| Option | Verdict |
+| --- | --- |
+| A: mix the two colors, and correct the share that passes by their brightness | Rejected: one brightness serves three channels, so the gray band stayed |
+| B: add the water's color as emitted light | Rejected: it ignores the scene's lights, so the sea glows at night |
+| C: a color of its own for the light that passes, `Surface.transmissionColor` | Chosen: each color keeps its share at every depth |
+
+`transmissionColor` follows the rule of [D-304](D-304-sky-normal-and-occlusion-once.md): only WGSL that names it gets the code. It serves other surfaces too, such as stained glass under pale dust.
+
+- Each color of the water's own light comes in as fast as the bed's light of that color goes out. One rate for all three left less red at half depth than in the deep, because the attenuation takes red first.
+- The default tone curve cuts a red below zero, which draws a line along one depth. The even rates and a body with a little red avoid it. A body of `[0.012, 0.06, 0.105]` still shows the line, and `[0.03, 0.06, 0.105]` does not in daylight. Weaker light needs more red, up to 0.044 for this color. So does a longer distance: at 15 m the same color loses its red over a stretch of depth, and at 8 m it does not. A softer limit in the tone curve would change every scene.
+- The bed shows through the material's `color`, whose default is dark. A sea with a body wants a white one.
+- From below, what lies behind the surface is air, so the water's color stays out, the surface has no thickness, and its normal faces the eye. The thickness gives the material its attenuation, which would otherwise take away the light of the far sky.
+- Foam mixes with the light that the water scatters, and the base color takes that sum divided once by the share that does not pass. A division before the mix leaves a bright blue or pink rim where thin foam lies over shallow water.
+- The color and the distance hold for the life of the sea. No setter changes them.
+- The water takes its depth from the ray's fall, which is exact in the middle of the view and a little short toward the edges.
+- `tests/image/ocean-body.spec.ts` checks every depth from 1 to 40 m over an even slope, on the three GPU paths. It also limits how hard each color bends on the screen from sand to deep blue. Over 0.2 and 0.5 m of water, it holds every pixel of a foaming sea between the clear water and thick foam.
+
 ## Caustics seen low across the water
 
 The caustics' ridges are about 7 mm wide at their sharpest, a power of 14 over the ridge noise. A
