@@ -54,6 +54,7 @@ The sky and the map agree. On High, the cloud along 25 rays toward the sky was r
 
 - One map of 256 x 256 texels, in the spare layer of the array that already holds the light tables. No group of bindings grows. Its four channels are the sky's four layers, so a point can leave out the layers that it stands over.
 - Each texel is one ray of the sun. The map lies across the rays, so its width covers every point within the shadows' distance, at any height and under a low sun. A map flat on the ground was rejected: a hill under a low sun reads far outside it. The map follows the camera in whole texels, so a place on the ground always reads the same ray while the sun stands still.
+- The map's grid turns with the sun about a point near the camera. About the scene's origin, a turn of 0.02 degrees would move the grid by 70 units under a camera 200,000 units away, so the soft edges would flicker as the sun moves. When the camera enters another texel, the point moves to another corner of the same grid, so a camera that travels under a still sun changes nothing.
 - The clouds of the five flat keys cast the shadows of what the preset draws: the marched slab where `cloudSteps` is above 0, and the flat layer elsewhere. The two fields differ, so one shadow for both would lie under open sky on High.
 - The volumetric fog's sunlight takes one shade for the whole view, which the processor works out from each layer's coverage and mean depth toward the sun. It is a mean over the clouds there and not the map's own value, which lives on the GPU alone. The fog's shader keeps its bytes. A map read in the fog's volume would show shafts, at a read for each cell.
 - The pipelines that take the shadows stay in use at an `intensity` of 0. The lit objects draw with the old pipelines until all the new ones are built, in both directions, so a fade shows no gap.
@@ -79,6 +80,15 @@ The mean light of the rule against the drawn map, as a share of the light of ope
 | 0.6 | 0.64 | 0.57 | 0.61 | 0.56 | 0.61 |
 | 0.7 | 0.48 | 0.43 | 0.46 | 0.35 | 0.38 |
 | 0.85 | 0.32 | 0.32 | 0.31 | 0.26 | 0.33 |
+
+The table holds the clouds that the map marches. Flat sheets need a rule of their own: a sheet has a wide, soft rim, which stays thin however thick its middle is. The marched rule left up to 0.33 too little light under thick sheets, so far land lay in a dark strip on WebGL2 and on Medium. The rules for sheets come from the sheets' own formula, worked out on the processor with random noise over ten coverages, seven depths and four heights of the sun:
+
+| Clouds | Mean error | Largest error | Largest error of the marched rule |
+| --- | --- | --- | --- |
+| Layers drawn as sheets | 0.02 | 0.04 | 0.33 |
+| The sky's own clouds drawn flat | 0.02 | 0.05 | 0.35 |
+
+A unit test repeats this for the layers. It uses noise of the same kind, not the GPU's own.
 
 ## Consequences
 
