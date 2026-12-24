@@ -299,6 +299,7 @@ null3d bench start
 	--profile: string = "phone-20"
 	--runs: string
 	--timeout: string = "600"
+	--url: string
 null3d check-addon <arguments>
 	--help, -h: boolean = false
 	--page: string

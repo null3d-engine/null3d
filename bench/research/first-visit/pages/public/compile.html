@@ -1,0 +1,138 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ready</title>
+<body>
+<script type="module">
+// Times WebGL2 compiles of the scene's own programs in several forms, to tell what a compile costs:
+// the text, the live code, or the program itself. Each program of each round holds a constant of
+// its own in live code, so no cache of the browser or the GPU driver can answer for it.
+const gl = document.createElement('canvas').getContext('webgl2');
+const parallel = gl.getExtension('KHR_parallel_shader_compile');
+for (const name of ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'WEBGL_multi_draw']) gl.getExtension(name);
+const programs = await (await fetch('programs.json')).json();
+const lit = programs.filter(([, f]) => f.length > 60000).slice(0, 6);
+const depth = programs.filter(([v, f]) => v.length > 12000 && f.length < 6000).slice(0, 6);
+let serial = Math.floor(Math.random() * 1e6);
+/** The program with a constant of its own that the compiler cannot drop. */
+const unique = ([v, f]) => {
+	const at = v.lastIndexOf('}');
+	serial++;
+	return [`${v.slice(0, at)}    gl_Position.x += gl_Position.w * ${(serial * 1e-12).toExponential(8)};\n}\n`, f.replace(/\n}\s*$/, `\n    if (gl_FragCoord.x < -${serial}.5) discard;\n}\n`)];
+};
+const stripped = (s) => s.replace(/\n\s+/g, '\n').replace(/ ([=+\-*\/<>,?:&|]+) /g, '$1').replace(/, /g, ',');
+/** Functions that nothing calls, as long as the shader's own text. */
+const padding = (length) => {
+	let text = '';
+	for (let i = 0; text.length < length; i++) text += `vec3 unused_${i}(vec3 a, vec3 b) {\n    vec3 c = normalize(a * ${i}.5 + b);\n    float d = clamp(dot(a, c), 0.0, 1.0);\n    return mix(a, b, d) * pow(d, 5.0) + cross(c, b) * exp2(-d);\n}\n`;
+	return text;
+};
+const padded = ([v, f]) => { const at = f.indexOf('void main'); return [v, f.slice(0, at) + padding(f.length) + f.slice(at)]; };
+const small = [programs.find(([v]) => v.includes('gl_VertexID'))?.[0] ?? '#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n', '#version 300 es\nprecision highp float;\nout vec4 color;\nvoid main() { color = vec4(0.5); }\n'];
+const own = [small[0].length < 3000 && small[0].includes('main') ? '#version 300 es\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }\n' : small[0], small[1]];
+const FORMS = {
+	'lit, as built': lit,
+	'lit, spaces stripped': lit.map((p) => p.map(stripped)),
+	'lit, unused functions double the text': lit.map(padded),
+	'lit vertex shader, trivial fragment': lit.map(([v]) => [v, own[1].replace('void main', 'void main')]),
+	'depth prepass': depth,
+	'trivial': lit.map(() => ['#version 300 es\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }\n', own[1]]),
+};
+const start = ([v, f]) => {
+	const program = gl.createProgram();
+	for (const [type, text] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) {
+		const shader = gl.createShader(type);
+		gl.shaderSource(shader, text);
+		gl.compileShader(shader);
+		gl.attachShader(program, shader);
+	}
+	gl.linkProgram(program);
+	return program;
+};
+const rest = () => new Promise((resolve) => setTimeout(resolve, 60));
+const rows = [];
+const now = () => performance.now();
+for (let round = 0; round < 3; round++) {
+	// Each round takes the forms in another order.
+	const names = Object.keys(FORMS);
+	for (let k = 0; k < names.length; k++) {
+		const name = names[(k * (round % 2 ? 5 : 1) + round) % names.length];
+		const texts = FORMS[name].map(unique);
+		await rest();
+		const from = now();
+		const made = texts.map(start);
+		const submitted = now();
+		if (parallel) gl.getProgramParameter(made[0], parallel.COMPLETION_STATUS_KHR);
+		const asked = now();
+		const linked = made.every((p) => gl.getProgramParameter(p, gl.LINK_STATUS));
+		const done = now();
+		rows.push({ round, name, programs: made.length, chars: texts.flat().join('').length, submit: submitted - from, firstAsk: asked - submitted, total: done - from, linked, log: linked ? '' : made.map((p) => gl.getProgramInfoLog(p)).join(' ').slice(0, 200) });
+		for (const p of made) gl.deleteProgram(p);
+	}
+}
+// The same lit programs, submitted one at a time with a wait of a frame between questions.
+await rest();
+const paced = [];
+const from = now();
+for (const text of lit.map(unique)) {
+	const program = start(text);
+	let longest = 0, asks = 0;
+	for (;;) {
+		await new Promise((resolve) => requestAnimationFrame(resolve));
+		const at = now();
+		const done = !parallel || gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
+		longest = Math.max(longest, now() - at);
+		asks++;
+		if (done) break;
+	}
+	paced.push({ longest, asks });
+}
+const pacedTotal = now() - from;
+// What makes a question about a compiling program wait. Each case sends the lit programs, then one
+// kind of call, and times the first question after it.
+const small3d = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D_ARRAY, small3d);
+gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 9, gl.RGBA8, 256, 256, 2);
+const target = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, target);
+gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 64, 64);
+const frame = gl.createFramebuffer();
+const known = start(FORMS.trivial[0]);
+gl.getProgramParameter(known, gl.LINK_STATUS);
+const pixels = new Uint8Array(256 * 256 * 4);
+const draw = (program) => {
+	gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+	gl.useProgram(program);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+};
+const CASES = {
+	nothing: () => {},
+	upload: () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 256, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels),
+	'generateMipmap': () => gl.generateMipmap(gl.TEXTURE_2D_ARRAY),
+	'new program, unasked': () => start(unique(FORMS.trivial[0])),
+	'draw with a linked program': () => draw(known),
+	'draw with a new trivial program': () => draw(start(unique(FORMS.trivial[0]))),
+	'useProgram of a new trivial program': () => gl.useProgram(start(unique(FORMS.trivial[0]))),
+	'getUniformLocation of a linked program': () => gl.getUniformLocation(known, 'x'),
+	flush: () => gl.flush(),
+	'fence and its status': () => gl.getSyncParameter(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), gl.SYNC_STATUS),
+	'clear of a new framebuffer': () => { gl.bindFramebuffer(gl.FRAMEBUFFER, frame); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null); },
+	'30 more programs': () => { for (let k = 0; k < 5; k++) for (const p of lit) start(unique(p)); },
+};
+const waits = [];
+for (const [name, act] of Object.entries(CASES)) {
+	await rest();
+	const made = lit.map(unique).map(start);
+	const from = now();
+	act();
+	const acted = now();
+	const done = gl.getProgramParameter(made[5], parallel ? parallel.COMPLETION_STATUS_KHR : gl.LINK_STATUS);
+	const asked = now();
+	for (const p of made) gl.getProgramParameter(p, gl.LINK_STATUS);
+	waits.push({ name, act: Math.round(acted - from), ask: Math.round(asked - acted), done, rest: Math.round(now() - asked) });
+	gl.finish();
+}
+window.__firstVisit = { result: { parallel: !!parallel, rows, paced, pacedTotal, waits } };
+document.body.textContent = 'done';
+</script>

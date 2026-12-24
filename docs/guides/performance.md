@@ -18,6 +18,40 @@ Measure before you change anything, so you know which cost matters. Call `engine
 
 The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at every preset. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
+## An optimization pass
+
+Work through these checks when a scene is slow to start or slow to draw. Take them in order, change one thing, and measure again. Many of them change how the content is made or set up, and not the code.
+
+Run the pass on a development build first, because its console names faults that a production build does not. Take the figures from a production build, on the slowest phone that you support.
+
+### The load
+
+| Check | What shows it | What to change |
+| --- | --- | --- |
+| The page starts the engine late | The time from navigation to `createEngine` | Start it from a script in the server's HTML, before the framework runs ([Start before hydration](existing-websites.md#start-before-hydration)) |
+| Files are large or arrive one after another | `bunx @null3d/cli bench start`, and the network panel | Compress every file, add the build's `head` files, and optimize models and textures ([A fast start](start-time.md), [The asset pipeline](assets-pipeline.md)) |
+| The first view waits for content that it does not show | The files that load before `engine.firstFrame` | Move far models and large maps to a later stage ([A later loading stage](loading-screens.md#a-later-loading-stage)) |
+| The first frame needs many pipelines | `load.firstFramePipelines`, and the console's warning for a long wait | Use fewer materials with their own WGSL in the first view ([Pipelines on phones](start-time.md#pipelines-on-phones)) |
+| One shader is built many times | The console's warning, which counts the vertex layouts, features and passes | Give the meshes one set of attributes and the materials one set of options ([One shader, many builds](start-time.md#one-shader-many-builds)) |
+| Shaders hold lighting that the scene never uses | No area lights, environment light or screen-space light in the scene | Name them in `leaveOut` ([Leave out lighting](start-time.md#leave-out-lighting-that-the-scene-never-uses)) |
+
+### The frames
+
+| Check | What shows it | What to change |
+| --- | --- | --- |
+| Which side is slow | The CPU time of each thread and `gpuMs`, in `engine.measure(5)` | Take the rows below for that side first |
+| The sketch's own code | A high `update` step, or spikes in it | Loop over typed arrays and allocate nothing ([Per-frame code](#write-per-frame-code-that-allocates-nothing)) |
+| The scene changes its structure in play | `rebuilds` or `pipelines` above zero | Create during setup, then show, hide and pool ([Objects during play](#objects-during-play)) |
+| Still things are dynamic | `uploadBytes` in a scene that holds still | Make objects and batches static, and mark the rows that change ([Moving objects cost uploads](#moving-objects-cost-uploads)) |
+| Too many draws | `drawCalls` | Repeat meshes as instances, share materials, and merge small static meshes ([Batching](#what-does-the-engine-batch-by-itself)) |
+| Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
+| Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
+| Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
+| Post effects | GPU time that falls with each effect off | Leave the costly ones to the higher presets ([Post effects](#post-effects-and-scene-passes)) |
+| Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
+
+A check that changes the picture needs a look at the picture too. Compare the views before and after, and keep the change only when the scene still looks right.
+
 ## Measure
 
 For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch ([overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts)). The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures)).

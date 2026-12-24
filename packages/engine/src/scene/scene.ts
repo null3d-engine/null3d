@@ -6050,6 +6050,8 @@ export class Scene implements ViewHolder {
 				'E1213',
 				`${call}() got the intensity unit ${JSON.stringify(intensityUnit)}, and this light takes only '${LIGHT_UNITS[type]}'.`,
 			);
+		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
+		if (DEV && area) this.core.checkLeftOut('area_lights', call);
 		const directional = type === C.LIGHT_KIND_DIRECTIONAL;
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
@@ -6068,7 +6070,6 @@ export class Scene implements ViewHolder {
 		// The creation intensity in the light's own unit, which `setIntensity` keeps current.
 		light.intensityIn[0] = options.intensity ?? 1;
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
-		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;
 		if (ranged) light.rangeIn[0] = options.range ?? 0;
 		if (area) this.loadAreaTables();
@@ -6286,6 +6287,7 @@ export class Scene implements ViewHolder {
 	 * environment that was destroyed.
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
+		if (DEV && environment) this.core.checkLeftOut('environment', 'scene.setEnvironment');
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);
 		const lit = this.sceneEnvironment.lights;
 		this.sceneEnvironment.set(environment, options);
@@ -6309,6 +6311,7 @@ export class Scene implements ViewHolder {
 	 * lie below its max, and E1213 for an option that probes do not take.
 	 */
 	createReflectionProbe(options: ReflectionProbeOptions): ReflectionProbe {
+		if (DEV) this.core.checkLeftOut('environment', 'scene.createReflectionProbe');
 		this.reflectionProbes ??= new ReflectionProbes(
 			this.core,
 			this.probeHost ?? { sendGenerator: () => {}, floatTargets: true, time: this.time },
@@ -6346,6 +6349,7 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
+		if (DEV && grid) this.core.checkLeftOut('environment', 'scene.setLightProbeGrid');
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;
