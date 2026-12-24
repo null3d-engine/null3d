@@ -10,9 +10,12 @@ declare const shader: CompiledMaterial<
 		readonly softness: 'f32';
 		readonly apron: 'f32';
 		readonly halfWidth: 'f32';
+		readonly gather: 'f32';
 		readonly fadeBelow: 'f32';
 		readonly sinkDepth: 'f32';
 		readonly across: 'vec3f';
+		readonly stonesA: 'vec4f';
+		readonly stonesB: 'vec4f';
 		readonly glow: 'vec3f';
 	},
 	never

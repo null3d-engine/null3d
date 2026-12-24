@@ -5,13 +5,14 @@ import { bounceGrid } from './bounce-grid';
 const OPTIONS = { box: { min: [0, 0, 0], max: [1, 1, 1] }, file: 'grid.json' } as const;
 
 /** A sketch whose file arrives when the test says so, and the weights that the scene was given. */
-function sketch() {
+function sketch(held = false) {
 	const weights: number[] = [];
 	let arrive = (): void => {};
 	const file = new Promise<object>((resolve) => {
 		arrive = () => resolve({});
 	});
 	const context = {
+		engine: { held },
 		time: { now: 0 },
 		scene: {
 			setLightProbeGrid: (grid: { environmentWeight: number }) =>
@@ -39,6 +40,17 @@ test('a grid that arrives late fades in over a second and then rests', async () 
 
 test('a grid that arrives before the first frame is whole in it', async () => {
 	const { context, weights, arrive } = sketch();
+	const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), OPTIONS);
+	arrive();
+	await light.ready;
+	light.update();
+	light.update();
+	expect(weights).toEqual([1]);
+});
+
+test('a held picture of a late moment has the whole light in its first frame', async () => {
+	const { context, weights, arrive } = sketch(true);
+	context.time.now = 24;
 	const light = bounceGrid(context as unknown as SketchContext, new URLSearchParams(), OPTIONS);
 	arrive();
 	await light.ready;

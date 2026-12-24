@@ -51,6 +51,7 @@ use null3d_render::background::{Background, BackgroundSource, Sky, SkyLayer};
 use null3d_render::bloom::{self, Blend as BloomBlend, Bloom};
 use null3d_render::camera::{Lens, Orthographic, Perspective};
 use null3d_render::cloud_layers::{CloudKind, CloudLayer, CloudLayers, MOST_LAYERS};
+use null3d_render::cloud_shadow::CloudShadows;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::debug_lines::LineStore;
 use null3d_render::debug_view::{DebugView, RowSwitches};
@@ -1402,16 +1403,37 @@ pub fn record_frame(
     built: u32,
     draws: u32,
 ) -> u32 {
-    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
-    if heap_reserve_spent() {
-        let failed = reserve_spent_failure();
-        take_back_reserve();
+    let spent = heap_reserve_spent();
+    let failed = if spent {
+        reserve_spent_failure()
+    } else {
+        record_whole_frame(frame, width, height, scale, built, draws)
+    };
+    if failed != 0 {
+        // Every failure ends here, so no frame publishes the list that its parity held before, and
+        // the next frame uploads what this one did not.
         with_engine(|e| {
+            e.structure_changed |= e.renderer.skip(frame);
             e.renderer.settings_mut().materials_mut().end_frame();
             0
         });
-        return failed;
     }
+    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
+    if spent {
+        take_back_reserve();
+    }
+    failed
+}
+
+/// Records the frame for [`record_frame`], and returns 0 or the code of its failure.
+fn record_whole_frame(
+    frame: u32,
+    width: u32,
+    height: u32,
+    scale: u32,
+    built: u32,
+    draws: u32,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
     };
@@ -6277,6 +6299,26 @@ pub fn capture_reflection_probe(slot: u32) -> u32 {
 pub fn set_probe_size(size: u32) -> u32 {
     with_engine(|e| {
         e.renderer.settings_mut().set_probe_size(size);
+        0
+    })
+}
+
+/// Sets how the clouds shade the scene, from the next frame on, from the background's values. With
+/// `own`, the cloud layers among those values cast the shadows, in the place of the sky's. The
+/// TypeScript API checks the values.
+#[wasm_bindgen(js_name = setCloudShadows)]
+pub fn set_cloud_shadows(own: bool) -> u32 {
+    with_engine(|e| {
+        let values = &e.background_values[..];
+        let shade = constants::background_value::SHADE as usize;
+        let [intensity, distance, height, time] = std::array::from_fn(|k| values[shade + k]);
+        let shadows = (intensity >= 0.0).then(|| CloudShadows {
+            intensity,
+            distance,
+            height,
+            own: own.then(|| (cloud_layers_of(values), time)),
+        });
+        e.renderer.settings_mut().set_cloud_shadows(shadows);
         0
     })
 }

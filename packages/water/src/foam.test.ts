@@ -54,6 +54,17 @@ describe('the foam map', () => {
 		expect(read(data, 0.2, 0)).toBe(0);
 	});
 
+	it('marks solid white water in its own channel, and refuses a share outside 0 to 1', () => {
+		const { ctx, texels } = fakeContext();
+		const green = () => texels().data.filter((_, k) => k % 4 === 1);
+		expect(foamMap(ctx, [{ ...stone, solid: 0.5 }], options).solid).toBe(true);
+		expect(Math.max(...green())).toBe(128);
+		// Flecks alone leave the channel empty, and the map does not ask the water to read it.
+		expect(foamMap(ctx, [stone], options).solid).toBe(false);
+		expect(Math.max(...green())).toBe(0);
+		expect(() => foamMap(ctx, [{ ...stone, solid: 2 }], options)).toThrow('solid foam share');
+	});
+
 	it('scales a mark’s foam by its strength, and refuses one outside 0 to 1', () => {
 		const { ctx, texels } = fakeContext();
 		foamMap(ctx, [stone], options);

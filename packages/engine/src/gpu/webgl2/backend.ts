@@ -7,9 +7,10 @@
 //
 // A texture's first write goes straight into it. Later writes into a data texture of 32-bit
 // values, which may land in a texture that the GPU still reads for an earlier frame, go through a
-// pixel unpack buffer, so the GPU copies them in order with its other work. A direct write there
-// makes Safari wait until the GPU has finished every frame that reads the texture. Color textures
-// keep direct writes: through an unpack buffer, Chrome on a Mac stored sRGB texels brighter.
+// pixel unpack buffer, so the GPU copies them in order with its other work (`texture-rewrites.ts`).
+// A direct write there makes Safari wait until the GPU has finished every frame that reads the
+// texture. Color textures keep direct writes: through an unpack buffer, Chrome on a Mac stored sRGB
+// texels brighter.
 //
 // GL counts rows from the bottom, and the engine keeps GL's row order in what a render pass draws.
 // The backend flips viewport and scissor rectangles, which the draw list gives from the top, so each
@@ -70,13 +71,17 @@ import {
 	type Program,
 	type ProgramHost,
 	ProgramQueue,
+	type ProgramRole,
 	prepareProgram,
 	programHost,
+	programKey,
+	programRole,
 	refusedProgram,
 	relink,
 	slotOf,
 	UPLOAD_UNIT,
 } from './programs';
+import { TextureRewrites } from './texture-rewrites';
 
 /** The unit that the mip level shader samples: its source texture's group 0, binding 0. */
 const MIP_UNIT = 0;
@@ -112,13 +117,6 @@ const CLEAR_ZERO = new Float32Array([0, 0, 0, 0]);
 const CULL_BACK = 0x0405;
 /** GL's `TRIANGLES`, the mode of every pipeline that does not draw lines. */
 const TRIANGLES = 0x0004;
-/**
- * Pixel unpack buffers in the ring that texture rewrites go through: one for the frame being
- * replayed and one for each frame that the GPU may still be reading.
- */
-const UNPACK_RING = 3;
-/** Each write's place in a pixel unpack buffer is aligned to this, the largest texel's size. */
-const UNPACK_ALIGNMENT = 16;
 /**
  * Features whose builds vary in every material bit, tens of programs for each device. A scene's
  * materials draw with a few of them, so a preload compiles none, and `scene.warmUp()` builds those.
@@ -639,12 +637,8 @@ export class WebGL2Backend {
 	private readonly freeReads: PendingRead[] = [];
 	/** The bytes that a read copies out of its buffer, before they go into engine memory. */
 	private readBytes = new Uint8Array(0);
-	/** The ring of pixel unpack buffers that texture rewrites go through, and their sizes in bytes. */
-	private readonly unpackBuffers: (WebGLBuffer | null)[] = new Array(UNPACK_RING).fill(null);
-	private readonly unpackSizes = new Array<number>(UNPACK_RING).fill(0);
-	/** The ring slot of the replay under way, and the bytes that its writes have taken in it. */
-	private unpackSlot = 0;
-	private unpackUsed = 0;
+	/** The pixel unpack buffers that texture rewrites go through. */
+	private readonly rewrites: TextureRewrites;
 	/** The framebuffer through which a mip level is drawn, and the sampler that reads the level before. */
 	private mipFramebuffer: WebGLFramebuffer | null = null;
 	/** The framebuffer that clears a range of a texture's layers. */
@@ -816,6 +810,11 @@ export class WebGL2Backend {
 		this.indexType = gl.UNSIGNED_SHORT;
 		this.depth = setDepthMode(gl, depthMode);
 		this.programHost = programHost(gl, this.depth, this.parallel);
+		this.rewrites = new TextureRewrites(gl, this.gpuMemory, {
+			rewrites: (id) => this.rewritten(this.textures[id]),
+			write: (offset, source, bytes) =>
+				this.writeBytes(gl.PIXEL_UNPACK_BUFFER, offset, source, bytes),
+		});
 		const host = this.programHost;
 		this.images.warmGeneratorsWith((code) => {
 			const { environment, probes } = code as Generators;
@@ -887,7 +886,7 @@ export class WebGL2Backend {
 				const permutation = words[i + 3] as number;
 				try {
 					if (!this.joins.joined(template) && this.templateReady(template, permutation))
-						this.programOf(template, permutation, true);
+						this.programOf(template, permutation, true, programRole(words, i + 1));
 				} catch {
 					// The pipeline's own command meets the error.
 				}
@@ -976,7 +975,7 @@ export class WebGL2Backend {
 			for (const key of this.programs.keys()) {
 				const [owner, permutation, role] = key.split(' ');
 				if (Number(owner) !== template) continue;
-				this.linkBehind(key, defined, Number(permutation), role === 'mask', NEW_WGSL_REFUSED);
+				this.linkBehind(key, defined, Number(permutation), role as ProgramRole, NEW_WGSL_REFUSED);
 			}
 		}
 	}
@@ -992,10 +991,13 @@ export class WebGL2Backend {
 			const [owner, permutation, role] = key.split(' ');
 			const template = this.templates[Number(owner)];
 			if (!template || !readsSun(Number(permutation)) || !held.source) continue;
-			const soft = this.sunJoin.glsl(held.source);
+			// The program of a surface that takes the clouds' shadows alone read none until now, so
+			// it needs another build.
+			const clouds = role === 'clouds';
+			const soft = clouds ? undefined : this.sunJoin.glsl(held.source);
 			if (soft === held.source) continue;
-			if (held.waiting && !this.swapping.has(key)) held.source = soft;
-			else this.linkBehind(key, template, Number(permutation), role === 'mask', SOFT_REFUSED);
+			if (soft && held.waiting && !this.swapping.has(key)) held.source = soft;
+			else this.linkBehind(key, template, Number(permutation), role as ProgramRole, SOFT_REFUSED);
 		}
 	}
 
@@ -1004,13 +1006,13 @@ export class WebGL2Backend {
 		key: string,
 		template: GlslTemplate,
 		permutation: number,
-		mask: boolean,
+		role: ProgramRole,
 		refusal: string,
 	): void {
 		const earlier = this.swapping.get(key);
 		if (earlier) this.deleteProgram(earlier.program);
 		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, template, permutation, mask, waits, this.sunJoin);
+		const program = createProgram(this.gl, template, permutation, role, waits, this.sunJoin);
 		program.background = true;
 		this.queue?.add(program);
 		this.swapping.set(key, { program, relinked: false, refusal });
@@ -1108,7 +1110,7 @@ export class WebGL2Backend {
 			const permutation = operands[2] as number;
 			if (op !== G.OP_CREATE_RENDER_PIPELINE || this.joins.joined(template)) return null;
 			if (!this.templateReady(template, permutation)) return undefined;
-			this.compileEarly(template, permutation, true);
+			this.compileEarly(template, permutation, true, programRole(operands, 0));
 			return null;
 		});
 	}
@@ -1117,12 +1119,17 @@ export class WebGL2Backend {
 	 * Starts to compile a program ahead of the pipelines that may take it. No frame waits for it
 	 * until one does. `listed` marks one of the last start's list, whose use ends with the first frame.
 	 */
-	private compileEarly(template: number, permutation: number, listed = false): void {
-		const key = `${template} ${permutation}`;
+	private compileEarly(
+		template: number,
+		permutation: number,
+		listed = false,
+		role?: ProgramRole,
+	): void {
+		const key = programKey(template, permutation, role);
 		if (this.programs.has(key)) return;
 		const glsl = this.need(this.templates, template, 'render pipeline template');
 		const waits = this.queue !== undefined;
-		const program = createProgram(this.gl, glsl, permutation, false, waits, this.sunJoin);
+		const program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
 		program.early = listed ? 'listed' : 'preloaded';
 		if (glsl.meshPrepass) program.objects = { template, permutation, refused: false };
 		this.queue?.add(program);
@@ -1185,9 +1192,7 @@ export class WebGL2Backend {
 	private createPipeline(words: Uint32Array, a: number, background: boolean): void {
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
-		// draws: its program writes the material's diffuse share rather than shading the surface.
-		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
+		const role = programRole(words, a);
 		if (DEV) this.buildVersions?.note(words, a);
 		try {
 			if ((background && this.holdBuilds) || !this.templateReady(template, permutation)) {
@@ -1199,7 +1204,7 @@ export class WebGL2Backend {
 				this.counts.pipelines++;
 				return;
 			}
-			this.installPipeline(words, a, this.programOf(template, permutation, background, mask));
+			this.installPipeline(words, a, this.programOf(template, permutation, background, role));
 		} catch (error) {
 			if (!(error instanceof ShaderLoadError)) throw error;
 			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
@@ -1291,8 +1296,7 @@ export class WebGL2Backend {
 		}
 		this.uints = words;
 		this.floats = floats;
-		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
-		this.unpackUsed = 0;
+		this.rewrites.begin();
 		try {
 			this.replayOps(words, floats, start, end, draws);
 		} catch (error) {
@@ -1384,7 +1388,7 @@ export class WebGL2Backend {
 					this.destroyTexture(words[a] as number);
 					break;
 				case G.OP_WRITE_TEXTURE:
-					this.writeTexture(words, a);
+					this.writeTexture(words, a, end);
 					break;
 				case G.OP_UPLOAD_IMAGE:
 					this.uploadImage(words, a);
@@ -1686,22 +1690,22 @@ export class WebGL2Backend {
 
 	/**
 	 * The program of a template and permutation, which starts compiling the first time, in the
-	 * background when `background` is set and the context can. With `mask`, the program draws the
-	 * depth prepass's surface term into the bounce light's `r8unorm` target.
+	 * background when `background` is set and the context can. `role` says what else than its
+	 * template's shading it draws.
 	 */
 	private programOf(
 		template: number,
 		permutation: number,
 		background: boolean,
-		mask = false,
+		role?: ProgramRole,
 	): Program {
-		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
+		const key = programKey(template, permutation, role);
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
 			const waits = this.queue !== undefined && (background || this.joins.joined(template));
 			try {
-				program = createProgram(this.gl, glsl, permutation, mask, waits, this.sunJoin);
+				program = createProgram(this.gl, glsl, permutation, role, waits, this.sunJoin);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.
@@ -2132,32 +2136,11 @@ export class WebGL2Backend {
 		else this.gl.bufferSubData(target, offset, this.bytes, source, bytes);
 	}
 
-	/**
-	 * Copies `bytes` bytes of engine memory into this replay's pixel unpack buffer, which it leaves
-	 * bound, and returns where they start. A buffer too small for the replay's writes is made again
-	 * larger: the writes already given keep the data of the buffer they read.
-	 */
-	private unpack(source: number, bytes: number): number {
-		const gl = this.gl;
-		const slot = this.unpackSlot;
-		let buffer = this.unpackBuffers[slot] ?? null;
-		if (!buffer) {
-			buffer = gl.createBuffer();
-			this.unpackBuffers[slot] = buffer;
-		}
-		gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, buffer);
-		let at = Math.ceil(this.unpackUsed / UNPACK_ALIGNMENT) * UNPACK_ALIGNMENT;
-		const size = this.unpackSizes[slot] as number;
-		if (at + bytes > size) {
-			const grown = Math.max(bytes, 2 * size);
-			gl.bufferData(gl.PIXEL_UNPACK_BUFFER, grown, gl.STREAM_DRAW);
-			this.unpackSizes[slot] = grown;
-			this.gpuMemory.addBuffers(grown - size);
-			at = 0;
-		}
-		this.writeBytes(gl.PIXEL_UNPACK_BUFFER, at, source, bytes);
-		this.unpackUsed = at + bytes;
-		return at;
+	/** True for a texture whose next write goes through a pixel unpack buffer. */
+	private rewritten(texture: GlTexture | undefined): boolean {
+		if (!texture?.written) return false;
+		const { type } = texture.format;
+		return type === this.gl.FLOAT || type === this.gl.UNSIGNED_INT;
 	}
 
 	/**
@@ -2166,9 +2149,9 @@ export class WebGL2Backend {
 	 * compressed format's rows are rows of blocks: WebGL2 takes the box in texels, cut by the
 	 * level's edge, and the bytes of its whole blocks. The texture's first write reads engine
 	 * memory directly. Later writes into a texture of 32-bit values read a pixel unpack buffer, as
-	 * the GPU may still read the texture.
+	 * the GPU may still read the texture. The list goes on to word `end`.
 	 */
-	private writeTexture(words: Uint32Array, a: number): void {
+	private writeTexture(words: Uint32Array, a: number, end: number): void {
 		const gl = this.gl;
 		const texture = this.textureOf(words[a] as number);
 		const source = words[a + 8] as number;
@@ -2184,13 +2167,12 @@ export class WebGL2Backend {
 		const depth = words[a + 7] as number;
 		const target = texture.target;
 		this.editTexture(UPLOAD_UNIT, target, texture.texture);
-		const unpacked = texture.written && (type === gl.FLOAT || type === gl.UNSIGNED_INT);
-		texture.written = true;
 		const layered = this.layered(target);
 		// A cube's faces take one call each, as calls in two dimensions reach one face.
 		const planeBytes = bytes / depth;
-		if (unpacked) {
-			const at = this.unpack(source, bytes);
+		const at = this.rewritten(texture) ? this.rewrites.place(words, a - 1, end) : -1;
+		texture.written = true;
+		if (at >= 0) {
 			if (layered) gl.texSubImage3D(target, level, x, y, z, width, height, depth, format, type, at);
 			else
 				for (let k = 0; k < depth; k++)
@@ -3609,13 +3591,7 @@ export class WebGL2Backend {
 		for (const v of this.layoutArrays) if (v) gl.deleteVertexArray(v.vao);
 		if (this.shaderVertices) gl.deleteVertexArray(this.shaderVertices);
 		if (this.copyFramebuffer) gl.deleteFramebuffer(this.copyFramebuffer);
-		for (let slot = 0; slot < UNPACK_RING; slot++) {
-			const buffer = this.unpackBuffers[slot];
-			if (buffer) gl.deleteBuffer(buffer);
-			this.unpackBuffers[slot] = null;
-			this.gpuMemory.addBuffers(-(this.unpackSizes[slot] as number));
-			this.unpackSizes[slot] = 0;
-		}
+		this.rewrites.destroy();
 		if (this.mipFramebuffer) gl.deleteFramebuffer(this.mipFramebuffer);
 		if (this.mipSampler) gl.deleteSampler(this.mipSampler);
 		for (const spare of this.spares.values()) this.deleteSpare(spare);

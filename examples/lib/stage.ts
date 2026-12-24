@@ -10,6 +10,7 @@
 // look every frame, so a part that the HUD turns off stays off only when the stage itself leaves it
 // out: a scene turns a part off through the stage, never with its own call to the scene.
 import {
+	type CloudLayers,
 	type DirectionalLight,
 	type Environment,
 	type SketchContext,
@@ -219,6 +220,25 @@ export interface StageOptions {
 	backgroundFog?: number;
 	/** The share of the sky that clouds cover, from 0 to 1. */
 	cloudCoverage: number;
+	/**
+	 * Layered clouds at real heights, which the sky draws in place of the clouds of `cloudCoverage`.
+	 * The default is none.
+	 */
+	clouds?: CloudLayers;
+	/** The factor of the air's own haze on far objects. The default is 1, the real air. */
+	aerialPerspective?: number;
+	/**
+	 * A factor on the exposure in some moods, such as a brighter golden hour. It moves between moods
+	 * with the light, and multiplies `exposureScale`. A mood that it leaves out takes 1.
+	 */
+	exposureAt?: Partial<Record<FixedMood, number>>;
+	/** A factor on the main light in some moods, over `sunScale`. A mood that it leaves out takes 1. */
+	sunAt?: Partial<Record<FixedMood, number>>;
+	/**
+	 * A factor on the light that the sky gives the scene in some moods, over `environmentScale`. A mood
+	 * that it leaves out takes 1.
+	 */
+	environmentAt?: Partial<Record<FixedMood, number>>;
 	/** A factor of the fog's density in some moods, such as a haze at golden hour. */
 	haze?: Partial<Record<FixedMood, number>>;
 	/**
@@ -266,6 +286,12 @@ export interface StageOptions {
 	 * keeps the sun's full light. The default is 1. The studio keeps its own light.
 	 */
 	sunScale?: number;
+	/**
+	 * The glow that the sun leaves on its side of the sky once it has set, as the main light: a low,
+	 * wide light that gives the land a warm side until the moon takes over. `height` is the light's
+	 * height over the horizon, from 0 to 1. Without it, the main light is dark between the two.
+	 */
+	afterglow?: { color: Vec3; intensity: number; height: number };
 	/**
 	 * A factor on the brightness of the sky itself, for a scene whose lights read against a brighter
 	 * sky than the hour gives. The default is 1.
@@ -392,11 +418,15 @@ export function createMoods(
 		cloudCoverage,
 		backdrop,
 		haze = {},
+		exposureAt = {},
+		sunAt = {},
+		environmentAt = {},
 		backgroundFog = 0,
 		fogGrey = 0,
 		exposureScale = 1,
 		environmentScale = 1,
 		sunScale = 1,
+		afterglow,
 		skyScale = 1,
 		starScale = 1,
 	} = options;
@@ -462,6 +492,10 @@ export function createMoods(
 				stars: 0,
 				cloudCoverage: 0,
 				time: 0,
+				...(options.clouds !== undefined && { clouds: options.clouds }),
+				...(options.aerialPerspective !== undefined && {
+					aerialPerspective: options.aerialPerspective,
+				}),
 			},
 		},
 		backgroundOptions: { intensity: skyScale },
@@ -500,12 +534,13 @@ export function createMoods(
 			target.sunPosition[k] = day.atmosphere.sunPosition[k] as number;
 			target.moonPosition[k] = day.atmosphere.moonPosition[k] as number;
 		}
-		target.intensity = day.light.intensity * weather.light * sunScale;
-		target.skyIntensity = day.skyIntensity * weather.light;
-		// The fog's factor follows the look of the hour, so it moves between moods with the light.
+		// The moods' own factors follow the look of the hour, so they move between moods with the light.
 		moodMix(hours, mix);
-		const factor = (mood: Mood) => haze[mood as FixedMood] ?? 1;
-		target.density = fogDensity * blend(factor(mix.from), factor(mix.to), mix.share) * weather.fog;
+		const factor = (of: Partial<Record<FixedMood, number>>) =>
+			blend(of[mix.from as FixedMood] ?? 1, of[mix.to as FixedMood] ?? 1, mix.share);
+		target.intensity = day.light.intensity * weather.light * sunScale * factor(sunAt);
+		target.skyIntensity = day.skyIntensity * weather.light * factor(environmentAt);
+		target.density = fogDensity * factor(haze) * weather.fog;
 		target.glow = day.fog.sunGlow;
 		// The exposure holds the one that midday asks for while the sun is up, so the day's own light
 		// makes midday the brightest hour. It opens up a little as the sun nears the horizon, where a
@@ -517,9 +552,21 @@ export function createMoods(
 		const daylight = noonExposure * (1 + LOW_SUN_OPEN * lowSun);
 		target.lamps = lampShare(sunHeight);
 		target.exposure =
-			blend(daylight, day.exposure, smoothstep(-0.05, -0.35, sunHeight)) * exposureScale;
+			blend(daylight, day.exposure, smoothstep(-0.05, -0.35, sunHeight)) *
+			exposureScale *
+			factor(exposureAt);
 		target.sunLight = day.atmosphere.sunIntensity * weather.light;
 		target.moonLight = day.atmosphere.moonIntensity * weather.light;
+		if (afterglow) {
+			const share = smoothstep(0.02, -0.06, sunHeight) * smoothstep(-0.14, -0.1, sunHeight);
+			if (share > 0) {
+				for (const k of [0, 2]) target.dir[k] = -(target.sunPosition[k] as number);
+				target.dir[1] = blend(target.dir[1] as number, -afterglow.height, share);
+				for (let k = 0; k < 3; k++)
+					target.color[k] = blend(target.color[k] as number, afterglow.color[k] as number, share);
+				target.intensity = blend(target.intensity, afterglow.intensity * weather.light, share);
+			}
+		}
 		target.stars = day.atmosphere.stars * starScale;
 		target.clouds = weather.cloud ?? cloudCoverage;
 		targetHours = hours;

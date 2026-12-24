@@ -6,8 +6,9 @@
 //
 // `normals=vertex` lights from the meshes' own normals instead, `blend=off` drops the layers'
 // heights, and `morph=off` switches each block at once, so a test can compare each feature with its
-// absence.
-import { defineSketch, math } from '@null3d/engine';
+// absence. `clouds=closed` lets a closed layer of cloud over the hills shade them, and
+// `clouds=broken` one with gaps.
+import { type CloudLayers, defineSketch, math } from '@null3d/engine';
 import { createTerrain, type TerrainLayer, terrainTextures } from '@null3d/terrain';
 
 const SIZE = 512;
@@ -18,6 +19,24 @@ const contrast = switches.get('blend') === 'off' ? 0 : undefined;
 const coarse = switches.get('coarse') === 'on';
 /** `morph=off` switches each block at once, so a test can compare the morph with its absence. */
 const morph = switches.get('morph') !== 'off';
+
+/** Layers over the hills, which shade them and draw nowhere. */
+const CLOSED: NonNullable<CloudLayers['layers']>[number] = {
+	kind: 'stratus',
+	base: 200,
+	thickness: 500,
+	coverage: 1,
+	size: 400,
+};
+const BROKEN: NonNullable<CloudLayers['layers']>[number] = {
+	kind: 'cumulus',
+	base: 120,
+	thickness: 150,
+	coverage: 0.5,
+	size: 250,
+	towers: 0,
+	density: 3,
+};
 
 const hash = (x: number, y: number) => {
 	let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
@@ -73,6 +92,12 @@ export default defineSketch((ctx) => {
 	scene.setBackground('#8fb4d8');
 	scene.createDirectionalLight({ direction: [-0.5, -1, -0.35], intensity: 3, castShadows: true });
 	scene.createAmbientLight({ intensity: 0.5 });
+	const clouds = switches.get('clouds');
+	if (clouds)
+		scene.setCloudShadows({
+			distance: 600,
+			clouds: { wind: 0, boil: 0, growth: 0, layers: [clouds === 'closed' ? CLOSED : BROKEN] },
+		});
 	const camera = scene.createPerspectiveCamera({
 		fov: 52,
 		near: 0.5,
