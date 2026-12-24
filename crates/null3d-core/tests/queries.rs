@@ -710,6 +710,47 @@ fn a_mesh_that_changes_each_frame_starts_no_look_ahead() {
     assert!(queries.looking_ahead());
 }
 
+/// The look ahead's copies share their lists, so after looks at two meshes of different sizes
+/// they hold the room of the larger one alone, not of both.
+#[test]
+fn look_ahead_copies_keep_the_room_of_the_largest_look_alone() {
+    let workers = Workers::start(1);
+    let jobs = workers.jobs();
+    let meshes = meshes(&mut Rng::new(5));
+    let batches = BatchTable::with_capacity(1);
+    // The cube mesh to the east and the sphere mesh to the west.
+    let mut scene = SceneStorage::with_capacity(4);
+    for (mesh, x) in [(3, 10.0), (1, -10.0)] {
+        let object = scene.reserve().unwrap();
+        scene.set_position(object, [x, 0.0, 0.0]).unwrap();
+        let create = Command::create(object, Handle::NONE, mesh, flags::VISIBLE);
+        scene.apply_commands(&[create], 1).unwrap();
+    }
+    scene.update_transforms(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    let east = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    let west = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(3.0);
+    let room_after = |rays: &[&WorldRay]| {
+        let mut queries = SceneQueries::new();
+        for ray in rays {
+            queries.sync(&view, jobs, u32::MAX).unwrap();
+            queries.look_ahead(&view, jobs, ray, u32::MAX);
+            assert!(queries.looking_ahead());
+            settle_ahead(&mut queries, &view, jobs);
+        }
+        queries.look_ahead_room()
+    };
+    let (alone_east, alone_west) = (room_after(&[&east]), room_after(&[&west]));
+    assert_ne!(alone_east, alone_west, "the two meshes differ in size");
+    assert_eq!(room_after(&[&east, &west]), alone_east.max(alone_west));
+    assert_eq!(room_after(&[&west, &east]), alone_east.max(alone_west));
+}
+
 /// A mesh that loses its tree while a look ahead builds it does not get the tree of the old
 /// triangles: the next query that meets it builds one from the new triangles.
 #[test]

@@ -81,8 +81,8 @@ const AHEAD_FARTHEST: f32 = 32.0;
 struct AheadLists {
     /// Each mesh's id, and its triangles' generation at the copy.
     meshes: Vec<[u32; 2]>,
-    /// Each mesh's copy, in the order of `meshes`; the list keeps the copies of earlier builds.
-    copies: Vec<MeshCopy>,
+    /// The meshes' copies, in the order of `meshes`.
+    copy: MeshCopy,
     /// Each mesh's tree, or `None` where memory refused its build.
     trees: Vec<Option<MeshBvh>>,
 }
@@ -110,12 +110,12 @@ fn run_ahead(arg: u64, _: WorkerId) {
     // SAFETY: while `busy` is set, only this task touches the lists (see `Ahead`).
     let AheadLists {
         meshes,
-        copies,
+        copy,
         trees,
     } = unsafe { &mut *ahead.lists.get() };
-    for copy in &copies[..meshes.len()] {
+    for k in 0..meshes.len() {
         // The list holds room for every mesh, so it never grows here.
-        trees.push(MeshBvh::build(copy).ok());
+        trees.push(MeshBvh::build(&copy.mesh(k)).ok());
     }
     ahead.busy.store(false, Ordering::Release);
 }
@@ -716,10 +716,18 @@ impl SceneQueries {
             return;
         }
         let reach = (AHEAD_LENGTHS * ray.t_max).clamp(AHEAD_NEAREST, AHEAD_FARTHEST);
+        // The ray's own query built the trees of the meshes up to its end, so a reach no longer
+        // than the ray finds nothing.
+        if reach <= ray.t_max {
+            return;
+        }
         // The walk asks for the tree of each mesh without one that it meets; the look ahead
-        // takes those asks instead of building the trees in the frame.
+        // takes those asks instead of building the trees in the frame. A walk that asked for
+        // none leaves no mesh to find.
         self.raycast(view, &ray.with_max(reach), layers);
-        *self.asked.get_mut() = false;
+        if !std::mem::take(self.asked.get_mut()) {
+            return;
+        }
         let mut near = [0u32; AHEAD_MESHES];
         let (mut found, mut triangles) = (0, 0u32);
         let marks = self
@@ -752,22 +760,15 @@ impl SceneQueries {
         // SAFETY: no build runs (see `Ahead`), so the lists are this thread's.
         let lists = unsafe { &mut *ahead.lists.get() };
         lists.meshes.clear();
-        let more = found.saturating_sub(lists.copies.len());
-        if lists.meshes.try_reserve(found).is_err()
-            || lists.trees.try_reserve(found).is_err()
-            || lists.copies.try_reserve(more).is_err()
-        {
+        lists.copy.clear();
+        if lists.meshes.try_reserve(found).is_err() || lists.trees.try_reserve(found).is_err() {
             return;
         }
-        lists
-            .copies
-            .resize_with(lists.copies.len() + more, MeshCopy::default);
-        for (&id, copy) in near[..found].iter().zip(&mut lists.copies) {
-            copy.clear();
+        for &id in &near[..found] {
             if !view
                 .meshes
                 .mesh(id)
-                .is_some_and(|mesh| mesh.copy_into(copy))
+                .is_some_and(|mesh| mesh.copy_into(&mut lists.copy))
             {
                 return;
             }
@@ -791,6 +792,15 @@ impl SceneQueries {
     /// True from a look ahead that queued a build until the sync that takes its trees.
     pub fn looking_ahead(&self) -> bool {
         self.ahead_running
+    }
+
+    /// The bytes of room that the look ahead's copies hold, or none while a build runs.
+    pub fn look_ahead_room(&self) -> usize {
+        match &self.ahead {
+            // SAFETY: no build runs (see `Ahead`), so the lists are this thread's.
+            Some(ahead) if !self.ahead_running => unsafe { (*ahead.lists.get()).copy.room() },
+            _ => 0,
+        }
     }
 
     /// Takes the trees that a job worker built ahead, once it is done, for the meshes that kept
@@ -1070,6 +1080,8 @@ impl SceneQueries {
 
     /// The ray's closest hit on the items on `layers`, or `None`. Of hits at the same distance,
     /// the item with the lowest id counts, as in [`SceneQueries::raycast_all`]'s order.
+    // One copy serves the query and the look ahead's longer cast.
+    #[inline(never)]
     pub fn raycast<M: QueryMeshes>(
         &self,
         view: &QueryScene<'_, M>,

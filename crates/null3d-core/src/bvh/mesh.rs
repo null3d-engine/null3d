@@ -43,56 +43,54 @@ pub trait Triangles {
     fn triangle_normal(&self, _i: u32) -> Option<[[f32; 3]; 3]> {
         None
     }
-    /// Adds the mesh's triangles to `into`, which keeps its room from copy to copy. The copy
+    /// Adds a copy of the mesh's triangles to `into`, after the meshes that it holds. The copy
     /// gives the corners that [`Triangles::triangle`] gives. A mesh that stores its positions in
     /// its own encoding copies their bytes and leaves the decoding to the copy's reader, so the
     /// copy costs little more than moving the bytes. Returns false when memory cannot grow.
     fn copy_into(&self, into: &mut MeshCopy) -> bool {
         let n = self.count() as usize;
-        if into.bytes.try_reserve_exact(n * 36).is_err()
-            || into.indices.try_reserve_exact(n * 3).is_err()
-        {
+        if !into.reserve(n * 36, n * 3) {
             return false;
         }
-        into.size = 12;
         into.read = read_floats;
-        let first = (into.bytes.len() / 12) as u32;
+        let first = into.bytes.len();
         for i in 0..self.count() {
             for corner in self.triangle(i) {
                 into.bytes
                     .extend(corner.iter().flat_map(|v| v.to_le_bytes()));
             }
         }
-        into.indices.extend(first..first + n as u32 * 3);
+        into.indices.extend(0..n as u32 * 3);
+        into.end_mesh(first, 12, 0);
         true
     }
 }
 
-/// A copy of a mesh's triangles, which a job worker reads while the mesh itself may change: each
-/// vertex's position in the bytes that the mesh stores, and each triangle's three vertices.
+/// Copies of meshes' triangles, which a job worker reads while the meshes themselves may change:
+/// each vertex's position in the bytes that its mesh stores, and each triangle's three vertices.
+/// The meshes share two lists, so the copies hold the room of the largest set of them that ever
+/// came at once.
 #[derive(Clone, Debug)]
 pub struct MeshCopy {
-    /// The positions' bytes, [`MeshCopy::size`] bytes per vertex.
+    /// The positions' bytes, mesh after mesh.
     pub bytes: Vec<u8>,
-    /// The bytes of one position.
-    pub size: u32,
-    /// The vertex format, which `read` takes.
-    pub format: u32,
-    /// The vertex of each triangle's corners, three per triangle.
+    /// The vertex of each triangle's corners, three per triangle, mesh after mesh, each counted
+    /// from its mesh's first vertex.
     pub indices: Vec<u32>,
-    /// Reads a position from its bytes, given the format, as the mesh itself reads it.
+    /// Each mesh's end in `indices`, its first byte in `bytes`, the bytes of one of its positions
+    /// and its vertex format.
+    meshes: Vec<[u32; 4]>,
+    /// Reads a position from its bytes, given the vertex format, as the mesh itself reads it.
     pub read: fn(u32, &[u8]) -> [f32; 3],
 }
 
 impl Default for MeshCopy {
-    /// An empty copy of positions in three little-endian 32-bit floats.
     fn default() -> Self {
         Self {
             bytes: Vec::new(),
-            size: 12,
-            format: 0,
             indices: Vec::new(),
-            read: read_floats,
+            meshes: Vec::new(),
+            read: |_, _| [f32::NAN; 3],
         }
     }
 }
@@ -103,23 +101,70 @@ fn read_floats(_: u32, bytes: &[u8]) -> [f32; 3] {
 }
 
 impl MeshCopy {
-    /// Empties the copy and keeps its room.
+    /// Empties the copies and keeps their room.
     pub fn clear(&mut self) {
         self.bytes.clear();
         self.indices.clear();
+        self.meshes.clear();
+    }
+
+    /// Makes exact room for one more mesh of `bytes` bytes and `indices` indices. False when
+    /// memory cannot grow.
+    pub fn reserve(&mut self, bytes: usize, indices: usize) -> bool {
+        self.bytes.try_reserve_exact(bytes).is_ok()
+            && self.indices.try_reserve_exact(indices).is_ok()
+            && self.meshes.try_reserve_exact(1).is_ok()
+    }
+
+    /// Ends the mesh whose bytes start at byte `first`, with positions of `size` bytes in a vertex of
+    /// `format`, after [`MeshCopy::reserve`] made room for it.
+    pub fn end_mesh(&mut self, first: usize, size: u32, format: u32) {
+        self.meshes
+            .push([self.indices.len() as u32, first as u32, size, format]);
+    }
+
+    /// The bytes of room that the copies hold.
+    pub fn room(&self) -> usize {
+        self.bytes.capacity() + self.indices.capacity() * 4 + self.meshes.capacity() * 16
+    }
+
+    /// The `k`th mesh copied.
+    pub fn mesh(&self, k: usize) -> CopiedMesh<'_> {
+        let [end, first, size, format] = self.meshes[k];
+        let start = k.checked_sub(1).map_or(0, |k| self.meshes[k][0]);
+        CopiedMesh {
+            copy: self,
+            indices: start as usize..end as usize,
+            first: first as usize,
+            size: size as usize,
+            format,
+        }
     }
 }
 
-impl Triangles for MeshCopy {
+/// One mesh of a [`MeshCopy`].
+#[derive(Clone, Debug)]
+pub struct CopiedMesh<'a> {
+    copy: &'a MeshCopy,
+    indices: std::ops::Range<usize>,
+    first: usize,
+    size: usize,
+    format: u32,
+}
+
+impl Triangles for CopiedMesh<'_> {
     fn count(&self) -> u32 {
         (self.indices.len() / 3) as u32
     }
 
+    // The tree's build reads each triangle once, so a call costs little beside a second copy
+    // of the reading in the build.
+    #[inline(never)]
     fn triangle(&self, i: u32) -> [[f32; 3]; 3] {
-        let size = self.size as usize;
         std::array::from_fn(|c| {
-            let at = self.indices[i as usize * 3 + c] as usize * size;
-            (self.read)(self.format, &self.bytes[at..at + size])
+            let v = self.copy.indices[self.indices.start + i as usize * 3 + c] as usize;
+            let at = self.first + v * self.size;
+            (self.copy.read)(self.format, &self.copy.bytes[at..at + self.size])
         })
     }
 }

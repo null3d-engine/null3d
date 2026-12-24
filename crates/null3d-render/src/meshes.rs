@@ -380,28 +380,15 @@ impl Triangles for MeshTriangles<'_> {
     /// triangles use to the highest, and its indices moved to name those copies. No position is
     /// decoded: the copy's reader decodes them as [`Page::position`] does.
     fn copy_into(&self, into: &mut MeshCopy) -> bool {
-        let Some(first) = self.parts.first() else {
-            return true;
-        };
-        let format = self.pages[first.page as usize].format;
+        let format = self
+            .parts
+            .first()
+            .map_or(0, |part| self.pages[part.page as usize].format);
         let ty = vertex::type_of(format, vertex::POSITION).unwrap_or(vertex::Type::F32);
         let size = 3 * ty.bytes() as usize;
-        into.size = size as u32;
-        into.format = format;
         into.read = read_position;
-        // Each part's indices, and the lowest and highest vertex that they name.
-        let span = |part: &MeshPart| {
-            let page = &self.pages[part.page as usize];
-            let range = part.first_index as usize..(part.first_index + part.index_count) as usize;
-            let (mut low, mut high) = (u32::MAX, 0);
-            for run in page.indices.slices(range.clone()) {
-                for &i in run {
-                    low = low.min(u32::from(i));
-                    high = high.max(u32::from(i));
-                }
-            }
-            (page, range, low, high)
-        };
+        let start = into.bytes.len();
+        let span = |part: &MeshPart| part_span(&self.pages[part.page as usize], part);
         // The room for the whole copy comes first and exactly, so the lists hold no slack.
         let (mut vertices, mut indices) = (0, 0);
         for part in self.parts {
@@ -411,9 +398,7 @@ impl Triangles for MeshTriangles<'_> {
                 indices += range.len();
             }
         }
-        if into.bytes.try_reserve_exact(vertices * size).is_err()
-            || into.indices.try_reserve_exact(indices).is_err()
-        {
+        if !into.reserve(vertices * size, indices) {
             return false;
         }
         let stride = vertex::stride(format) as usize;
@@ -422,23 +407,37 @@ impl Triangles for MeshTriangles<'_> {
             if low > high {
                 continue;
             }
-            let base = (into.bytes.len() / size) as u32;
+            let base = ((into.bytes.len() - start) / size) as u32;
             let first = low as usize + part.base_vertex as usize;
+            let mut position = [0; 12];
             for v in first..=first + (high - low) as usize {
                 let at = v * stride;
-                match size {
-                    12 => into.bytes.extend_from_slice(&page.vertices.bytes::<12>(at)),
-                    6 => into.bytes.extend_from_slice(&page.vertices.bytes::<6>(at)),
-                    _ => into.bytes.extend_from_slice(&page.vertices.bytes::<3>(at)),
-                }
+                page.vertices.copy_to(at..at + size, &mut position[..size]);
+                into.bytes.extend_from_slice(&position[..size]);
             }
             for run in page.indices.slices(range) {
                 into.indices
                     .extend(run.iter().map(|&i| u32::from(i) - low + base));
             }
         }
+        into.end_mesh(start, size as u32, format);
         true
     }
+}
+
+/// A part's page, the range of its indices there, and the lowest and highest vertex that they
+/// name.
+#[inline(never)]
+fn part_span<'a>(page: &'a Page, part: &MeshPart) -> (&'a Page, std::ops::Range<usize>, u32, u32) {
+    let range = part.first_index as usize..(part.first_index + part.index_count) as usize;
+    let (mut low, mut high) = (u32::MAX, 0);
+    for run in page.indices.slices(range.clone()) {
+        for &i in run {
+            low = low.min(u32::from(i));
+            high = high.max(u32::from(i));
+        }
+    }
+    (page, range, low, high)
 }
 
 /// The position whose bytes `bytes` holds, in a vertex of `format`, as [`Page::position`] reads it.
@@ -3038,17 +3037,21 @@ mod tests {
             for packing in [Packing::Pages, Packing::SharedBuffers] {
                 // A small mesh first, so the parts of the next start past a page's first vertex.
                 let mut storage = MeshStorage::with_page_limit(packing, 4096);
-                storage
+                let small = storage
                     .add(&box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
                     .unwrap();
                 let id = storage.add(geometry).unwrap();
                 assert!(storage.mesh(id).unwrap().part_count > 1);
                 let mesh = storage.triangles(id).unwrap();
                 copy.clear();
-                assert!(mesh.copy_into(&mut copy));
-                assert_eq!(copy.count(), mesh.count());
+                // A mesh after another in the copy reads as itself.
+                let small = storage.triangles(small).unwrap();
+                assert!(small.copy_into(&mut copy) && mesh.copy_into(&mut copy));
+                let got = copy.mesh(1);
+                assert_eq!(got.count(), mesh.count());
+                assert_eq!(copy.mesh(0).triangle(0), small.triangle(0));
                 for i in 0..mesh.count() {
-                    let (want, got) = (mesh.triangle(i), copy.triangle(i));
+                    let (want, got) = (mesh.triangle(i), got.triangle(i));
                     assert_eq!(
                         want.map(|c| c.map(f32::to_bits)),
                         got.map(|c| c.map(f32::to_bits))
@@ -3056,9 +3059,9 @@ mod tests {
                 }
             }
         }
-        let room = copy.bytes.capacity();
+        let room = copy.room();
         copy.clear();
-        assert!(copy.bytes.is_empty() && copy.bytes.capacity() == room);
+        assert!(copy.bytes.is_empty() && copy.room() == room);
     }
 
     #[test]
