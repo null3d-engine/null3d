@@ -715,6 +715,27 @@ function bankAt(x: number): { from: number; to: number } {
  */
 const LIP_BED = { under: 0.2, uneven: 0.35, reach: 1.4 } as const;
 
+/**
+ * The seat that the ground's mesh leaves for the finer rock at each lip: how deep it lies, how far up
+ * the creek it is whole and where it ends, in meters, and how wide it is, in half widths.
+ */
+export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3 } as const;
+
+/** How far the ground's mesh lies under the ground at a point, to seat the rock at a lip, in meters. */
+function lipSeat(x: number, z: number): number {
+	const lip = x < 0 ? LIPS.west : LIPS.east;
+	const slope = streamSlope(lip);
+	const length = Math.hypot(1, slope);
+	const [dx, dz] = [x - lip, z - streamZ(lip)];
+	const back = Math.abs(dx + slope * dz) / length;
+	const across = Math.abs(dz - slope * dx) / length / streamHalf(lip);
+	return (
+		LIP_SEAT.deep *
+		(1 - smoothstep(back, LIP_SEAT.whole, LIP_SEAT.ends)) *
+		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05))
+	);
+}
+
 /** The height of the ground at a point, on the cliff's top. */
 export function groundHeight(x: number, z: number): number {
 	const d = fromStream(x, z);
@@ -1274,6 +1295,8 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 	});
 	const positions = arrays.positions as Float32Array;
 	splitAlongGround(positions, arrays.indices as Uint32Array);
+	for (let v = 0; v < positions.length; v += 3)
+		(positions[v + 1] as number) -= lipSeat(positions[v] as number, positions[v + 2] as number);
 	const edge = terrainEdge(quads);
 	const rim = new Float32Array(edge.length * 3);
 	edge.forEach((v, k) => {

@@ -80,6 +80,7 @@ import {
 	SPRAY,
 	sprayLight as sprayLightOf,
 } from './lights';
+import { createLips } from './lip';
 import { createCreekStage, STAGE } from './look';
 import { createPlants, loadPlants, PLANT_FILES, type Plants } from './plants';
 import { createRainbow } from './rainbow';
@@ -546,6 +547,7 @@ export default defineSketch(async (ctx) => {
 	const scans = await loadScans(ctx);
 	const land = createLand(ctx, detail.land, scans);
 	const wallShrubs = createCliff(ctx, land.rim, scans);
+	createLips(ctx, scans);
 	page.post('loading', 'Gathering the cloud');
 	const clouds = await createClouds(ctx, quality.preset, CLOUD_OPTIONS);
 	page.post(

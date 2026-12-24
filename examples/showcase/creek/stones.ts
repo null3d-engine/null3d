@@ -161,24 +161,24 @@ const yaw = (angle: number) => quat.fromEuler(quat.create(), 0, angle, 0);
 /** How far from each lip the rocks stop, in meters, so the lips stay clear for the falls. */
 const LIP_CLEAR = 1.2;
 /**
- * The stones that stand on each lip's very edge and part the water: each one's place across the
+ * The stones that stand just behind each lip's edge and part the water: each one's place across the
  * creek, in half widths, its half width and how far its top stands over the water, in meters; and
- * how far back from the edge its middle lies, as a share of its size. Each copies the largest
+ * how far back from the edge its middle lies, as a share of its size, so none hangs over it. Each copies the largest
  * boulder, whose foot lies `foot` of its size under the model's own middle point, so at the least a
  * third of it is sunk in the bed.
  */
 const LIP_STONES = {
 	stones: [
-		[-0.64, 0.44, 0.19],
+		[-0.64, 0.44, 0.12],
 		[-0.2, 0.3, 0.07],
 		[0.24, 0.56, 0.32],
 		[0.74, 0.38, 0.14],
 	],
-	back: 0.75,
+	back: 1.15,
 	foot: 0.046,
 } as const;
 
-/** A stone on a lip's edge: where it stands and how far it reaches under the ground. */
+/** A stone at a lip's edge: where it stands and how far it reaches under the ground. */
 export interface LipStone {
 	readonly x: number;
 	readonly z: number;
@@ -191,7 +191,7 @@ export interface LipStone {
 	readonly foot: number;
 }
 
-/** The stones on a lip's edge, which runs square to the way that the creek leaves. */
+/** The stones at a lip's edge, which runs square to the way that the creek leaves. */
 export function lipStones(lip: number): LipStone[] {
 	const slope = streamSlope(lip);
 	const away = Math.sign(lip) / Math.hypot(1, slope);
