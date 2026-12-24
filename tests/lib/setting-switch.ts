@@ -48,18 +48,41 @@ const reached = (page: Page, name: string) =>
 	page.waitForSelector(`body[data-stage=${name}]`, { timeout: PAGE_LIMIT_MS });
 const sendOn = (page: Page) => page.evaluate("dispatchEvent(new Event('go-on'))");
 
+/** The address of the page that changes the settings of `sketch` on `tier`. */
+const addressOf = (tier: string, sketch: string, start: object, changed?: object) =>
+	`setting-switch.html?gpu=${tier}&${REFERENCE_PRESET_SWITCH}&${new URLSearchParams({
+		sketch,
+		from: JSON.stringify(start),
+		...(changed && { to: JSON.stringify(changed) }),
+	})}`;
+
+/** Changes the settings on `tier` from `from` to `to`, and returns the shader files that it asks for. */
+export async function filesOfSwitch(
+	page: Page,
+	tier: 'webgpu' | 'compat' | 'webgl2',
+	{ sketch, from, to }: Pick<SettingSwitch, 'sketch' | 'from' | 'to'>,
+): Promise<string[]> {
+	await page.goto(addressOf(tier, sketch, from, to));
+	await reached(page, 'drawn');
+	const files: string[] = [];
+	page.context().on('request', (request) => {
+		const file = /\/(shaders-[^/?]*)/.exec(request.url())?.[1];
+		if (file) files.push(file);
+	});
+	await sendOn(page);
+	await reached(page, 'switched');
+	await sendOn(page);
+	await drawn(page);
+	return files;
+}
+
 /** Changes the settings on `tier` as `change` says, with the files that it asks for held back. */
 export async function switchWithFilesHeld(
 	page: Page,
 	tier: 'webgpu' | 'compat' | 'webgl2',
 	{ sketch, from, to, files, shows }: SettingSwitch,
 ): Promise<void> {
-	const address = (start: object, changed?: object) =>
-		`setting-switch.html?gpu=${tier}&${REFERENCE_PRESET_SWITCH}&${new URLSearchParams({
-			sketch,
-			from: JSON.stringify(start),
-			...(changed && { to: JSON.stringify(changed) }),
-		})}`;
+	const address = (start: object, changed?: object) => addressOf(tier, sketch, start, changed);
 	await page.goto(address(from, to));
 	await reached(page, 'drawn');
 	let asked = 0;

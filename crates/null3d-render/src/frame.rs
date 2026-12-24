@@ -72,7 +72,7 @@ use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::particles::ParticleTable;
 use crate::physical_sky::{AerialUniform, Atmosphere, PhysicalSkyPass};
 use crate::physical_sky_light::{AirModel, StandInCache};
-use crate::pipelines::{DepthBias, DrawKey, PipelineCache};
+use crate::pipelines::{DepthBias, DrawKey, PipelineCache, PipelineKey};
 use crate::probe_grid::{LiveLight, ProbeGrid, ProbeGridUniform};
 use crate::probes::{ProbeError, ProbeList, ProbeSettings, Probes};
 use crate::shadow_tiles::{MAX_TILES, TileSettings};
@@ -2007,13 +2007,52 @@ impl SceneSettings {
     ) -> bool {
         let wanted = self.parallax_wanted;
         if self.parallax == wanted
-            || (pipelines_built != 0
-                && !pipelines.others_built(|key| key.with_parallax(wanted), pipelines_built))
+            || (pipelines_built != 0 && !self.parallax_built(pipelines, wanted, pipelines_built))
         {
             return false;
         }
         self.parallax = wanted;
         true
+    }
+
+    /// Asks `pipelines` for the pipelines that draw with parallax `wanted`, or without it, and returns
+    /// true once all of them are built. Parallax comes only to the pipelines that a material asking
+    /// for it can draw with, so a scene of displacement alone loads no shader file for it.
+    fn parallax_built(
+        &self,
+        pipelines: &mut PipelineCache,
+        wanted: bool,
+        pipelines_built: u32,
+    ) -> bool {
+        let asking: Vec<u32> = if wanted {
+            (0..self.materials.len())
+                .filter(|&id| self.materials.is_live(id) && self.asks_parallax(id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        pipelines.others_built(
+            |key| {
+                let other = key.with_parallax(wanted)?;
+                (!wanted || asking.iter().any(|&id| self.may_draw(id, &key))).then_some(other)
+            },
+            pipelines_built,
+        )
+    }
+
+    /// True when material `id` may draw with the pipeline of `key`: the two agree on the features
+    /// that a material alone decides. A pass may leave out a material's mask, so a pipeline without
+    /// one fits a masked material too.
+    fn may_draw(&self, id: u32, key: &PipelineKey) -> bool {
+        const OWN: u32 = permutation::BUMP | permutation::COAT_SHEEN | permutation::TRANSLUCENCY;
+        const MASKS: u32 = permutation::ALPHA_MASK | permutation::ALPHA_HASH;
+        let rows = key.permutation & permutation::ROW_VALUES != 0;
+        self.shading_key_of(key.vertex_format, id, rows)
+            .is_some_and(|(drawn, ..)| {
+                drawn.template == key.template
+                    && (drawn.permutation ^ key.permutation) & OWN == 0
+                    && key.permutation & MASKS & !drawn.permutation == 0
+            })
     }
 
     /// Draws the blended surfaces in the camera's moment transparency layer, or back to front in
@@ -2030,15 +2069,17 @@ impl SceneSettings {
     }
 
     /// True when a material, by id, draws parallax where its mesh has texture coordinates: it asks
-    /// for it, its displacement map lives, the quality preset allows it, and it is an opaque or
-    /// masked surface that draws triangles.
+    /// for it, and the quality preset allows it.
     fn draws_parallax(&self, id: u32) -> bool {
+        self.parallax && self.asks_parallax(id)
+    }
+
+    /// True when a material, by id, takes parallax where the quality preset allows it: it asks for
+    /// it, its displacement map lives, and it is an opaque or masked surface that draws triangles.
+    fn asks_parallax(&self, id: u32) -> bool {
         let features = self.materials.features(id);
         let unfit = feature::WIREFRAME | feature::TRANSMISSION | feature::BLEND;
-        self.parallax
-            && features & feature::PARALLAX != 0
-            && features & unfit == 0
-            && self.displaces(id)
+        features & feature::PARALLAX != 0 && features & unfit == 0 && self.displaces(id)
     }
 
     /// The material that every mesh of the main pass draws with in place of its own, as an engine
@@ -4965,7 +5006,16 @@ impl SceneSettings {
             return None;
         }
         let format = self.meshes.mesh(mesh - 1)?.format;
-        let id = material - 1;
+        self.shading_key_of(format, material - 1, row_values)
+    }
+
+    /// As [`Self::shading_key`], for a mesh of the vertex format `format` and the material `id`.
+    fn shading_key_of(
+        &self,
+        format: u32,
+        id: u32,
+        row_values: bool,
+    ) -> Option<(DrawKey, bool, LightMapUse)> {
         let mut shading = self.materials.shading(id).ok()?;
         if self.materials.features(id) & feature::DECAL != 0 {
             return self
