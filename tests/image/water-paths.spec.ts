@@ -40,6 +40,12 @@ type Part = readonly [left: number, top: number, right: number, bottom: number];
 
 for (const [name, sketch, part, most] of [
 	['a waterfall', 'waterfall-sketch.ts?view=near&spray=0', [380, 120, 580, 420], 0.07],
+	[
+		'a waterfall that stones part',
+		'waterfall-sketch.ts?view=lip&spray=0&stones=on',
+		[280, 200, 680, 500],
+		0.07,
+	],
 	['near white water', 'water-options-sketch.ts?view=white', [0, 200, 960, 540], 0.05],
 ] as const)
 	test(`${name} looks the same on WebGL2 as in compatibility mode`, async ({ page }) => {
@@ -61,4 +67,16 @@ test('a trace of solid foam near the camera looks like plain foam, so the two me
 	const share = apart(plain, trace, [0, 200, 960, 540], 12);
 	console.log(`a trace of solid foam: ${(share * 100).toFixed(2)}% of the pixels differ`);
 	expect(share).toBeLessThan(0.02);
+});
+
+test('a stone on the edge opens a gap in the falling water below it', async ({ page }) => {
+	test.setTimeout(240_000);
+	const sketch = 'waterfall-sketch.ts?view=lip&spray=0';
+	const whole = await draw(page, 'webgl2', sketch);
+	const parted = await draw(page, 'webgl2', `${sketch}&stones=on`);
+	const share = apart(whole, parted, [280, 200, 680, 500], 24);
+	console.log(`two stones on the edge: ${(share * 100).toFixed(2)}% of the pixels change`);
+	expect(share).toBeGreaterThan(0.1);
+	// The rest of the fall, far below the stones, stays as it is.
+	expect(apart(whole, parted, [380, 520, 580, 540], 24)).toBeLessThan(0.1);
 });
