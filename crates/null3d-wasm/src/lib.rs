@@ -1130,8 +1130,8 @@ fn grown_capacity(capacity: u32, needed: u32) -> u32 {
 }
 
 /// Grows the scene to hold `capacity` objects, or as many as the renderer draws beside the
-/// instance batches' rows, but at least `needed`. The renderer makes room first, as for a new
-/// batch, so no later frame runs out of memory while it records.
+/// instance batches' rows, but at least `needed`. The renderer checks for its own room first, as for
+/// a new batch.
 fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
     let batch_rows = e
         .batches
@@ -1157,7 +1157,7 @@ fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
             })
         })?;
     e.scene.try_grow(capacity).map_err(core_failure)?;
-    e.renderer.note_added(&rows);
+    e.renderer.note_added(Handle::NONE, &rows);
     e.structure_changed = true;
     arrays_moved();
     Ok(())
@@ -1827,9 +1827,10 @@ fn displacement_margin(e: &Engine, material: u32) -> f32 {
         .bounds_margin(material.wrapping_sub(1))
 }
 
-/// Adds a batch of `capacity` rows of `mesh`, each `row_bytes` bytes of engine memory, made by `make` with the mesh's bounding center and
-/// radius, once the renderer has room for its rows, and returns its id. A batch of copies of the
-/// mesh takes its sphere at that center; sprite and line batches pack their rows around the origin.
+/// Adds a batch of `capacity` rows of `mesh`, each `row_bytes` bytes of engine memory, made by
+/// `make` with the mesh's bounding center and radius, once the renderer has room for its rows, and
+/// returns its id. A batch of copies of the mesh takes its sphere at that center; sprite and line
+/// batches pack their rows around the origin.
 fn add_batch(
     e: &mut Engine,
     capacity: u32,
@@ -1858,8 +1859,8 @@ fn add_batch(
     if sources > limit {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
-    // The renderer's own room for the new rows comes first, so no later frame runs out of
-    // memory while it records.
+    // The renderer checks for its own room first, so a batch that memory clearly cannot hold is
+    // refused here. The check keeps no memory, so a later frame can still stop with E1109.
     let rows = AddedRows {
         rows: capacity,
         mesh,
@@ -1885,7 +1886,7 @@ fn add_batch(
             return Err(core_failure(error));
         }
     };
-    e.renderer.note_added(&rows);
+    e.renderer.note_added(id, &rows);
     e.structure_changed = true;
     Ok(id.raw())
 }
@@ -1903,6 +1904,7 @@ pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
                         .remove_material_user(material)
                         .expect("a batch holds its material");
                 }
+                e.renderer.note_removed(id);
                 e.structure_changed = true;
                 0
             }
