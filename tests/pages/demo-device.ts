@@ -16,6 +16,7 @@ import {
 	type ProgramTime,
 	type ProgramTimingReport,
 } from '../../packages/engine/src/gpu/webgl2/call-timing';
+import { measureLoading } from './lib/loading-stretch';
 import { progress, run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -263,45 +264,17 @@ run('demo-device', async () => {
 	// settled. Wait for that, so the measure covers the scene that a viewer sees. Meanwhile the page
 	// measures the loading stretch in short windows, so a pause while the scene still loads, such as
 	// a compile, shows in the figures too.
-	let settledAt: number | undefined;
-	const settledOrFailed = engine.settled.then(
-		() => {
-			settledAt = performance.now();
-			return true;
+	const stretch = await measureLoading(
+		engine.settled,
+		(seconds, options) => engine.measure(seconds, options),
+		{
+			waitMs: SETTLED_WAIT_MS,
+			windowSeconds: LOADING_WINDOW_S,
+			slowMs: LOADING_SLOW_MS,
+			measure: MEASURE,
 		},
-		() => false,
 	);
-	const loadingFrom = performance.now();
-	const loading: {
-		fromMs: number;
-		frames: number;
-		seconds: number;
-		intervalMs: unknown;
-		slow: unknown;
-	}[] = [];
-	while (MEASURE && settledAt === undefined && performance.now() - loadingFrom < SETTLED_WAIT_MS) {
-		const fromMs = Math.round(performance.now());
-		const measured = await engine.measure(LOADING_WINDOW_S, { slowMs: LOADING_SLOW_MS });
-		loading.push({
-			fromMs,
-			frames: measured.frames,
-			seconds: measured.seconds,
-			intervalMs: measured.intervalMs,
-			slow: measured.slow?.map((frame) => ({
-				atMs: Math.round(frame.atMs),
-				intervalMs: Math.round(frame.intervalMs),
-			})),
-		});
-	}
-	const sceneSettled = await Promise.race([
-		settledOrFailed,
-		new Promise<false>((resolve) =>
-			setTimeout(
-				() => resolve(false),
-				Math.max(0, SETTLED_WAIT_MS - (performance.now() - loadingFrom)),
-			),
-		),
-	]);
+	const sceneSettled = stretch.settled;
 	// A bisect turns shared switches off before the measure, so a pass that hangs is absent from the
 	// frames that follow.
 	for (const id of OFF) {
@@ -442,9 +415,9 @@ run('demo-device', async () => {
 		sceneSettled,
 		// The moment the scene settled and the start of the loading stretch, in ms from the page's
 		// start, and the stretch's windows. A slow frame's time counts from its window's first frame.
-		...(settledAt !== undefined && { settledMs: Math.round(settledAt) }),
-		loadingFromMs: Math.round(loadingFrom),
-		loading,
+		...(stretch.settledMs !== undefined && { settledMs: Math.round(stretch.settledMs) }),
+		loadingFromMs: Math.round(stretch.fromMs),
+		loading: stretch.windows,
 		overlay: OVERLAY,
 		keepCopies: KEEP_COPIES,
 		pageFrames: pageFrames.count,
