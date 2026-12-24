@@ -5,6 +5,8 @@
 // and lights the slopes that the transform gives it.
 import {
 	type Camera,
+	type ColorInput,
+	color,
 	defineFeature,
 	FeatureHost,
 	type MeshArrays,
@@ -67,9 +69,12 @@ export type OceanMaterialOptions = Omit<
  * @category api/water
  */
 export interface OceanBody {
-	/** The linear color of the deep water. */
+	/**
+	 * The linear color of the deep water, each part from 0 to 1. Keep a little red in a deep blue: the
+	 * default tone curve cuts a color with almost none, which draws a line along one depth.
+	 */
 	readonly color: readonly [number, number, number];
-	/** The meters of depth at which about two thirds of the bed is hidden. The default is 12. */
+	/** The meters of depth at which about two thirds of the bed is hidden, above 0. The default is 12. */
 	readonly distance?: number;
 }
 
@@ -99,8 +104,9 @@ export interface OceanOptions {
 	/**
 	 * The color that the water itself scatters back, which takes over from the bed as the water
 	 * deepens, so a bay runs from its sand through clear shallows to the deep without an edge. The
-	 * scene's lights light it, so it darkens at night. By default the water has none and only
-	 * filters what lies under it.
+	 * scene's lights light it, so it darkens at night. The bed shows through the material's `color`,
+	 * whose default is dark: give a white one for clear shallows. By default the water has no body
+	 * and only filters what lies under it.
 	 */
 	readonly body?: OceanBody;
 	/**
@@ -218,6 +224,28 @@ function bandList(bands: readonly OceanBand[] | undefined): readonly OceanBand[]
 	return list;
 }
 
+/** The deep water's color and distance as the shader takes them, refused when they make no sea. */
+function bodyValues(body: OceanBody | undefined): readonly [number, number, number, number] {
+	// A distance of zero leaves the color out.
+	if (!body) return [0, 0, 0, 0];
+	const { color, distance = BODY_DISTANCE } = body;
+	if (color.length !== 3 || !color.every((part) => part >= 0 && part <= 1))
+		throw new Error("@null3d/water: an ocean's body needs a color of three numbers from 0 to 1");
+	if (!(distance > 0) || !Number.isFinite(distance))
+		throw new Error("@null3d/water: an ocean's body needs a distance above 0 meters");
+	return [color[0], color[1], color[2], distance];
+}
+
+/** The rate for each meter at which water that keeps `tint` after `distance` meters takes a color out. */
+function absorption(tint: ColorInput, distance: number): [number, number, number] {
+	const kept: [number, number, number] =
+		typeof tint === 'object' ? [tint[0], tint[1], tint[2]] : color.fromHex([0, 0, 0], tint);
+	// Water with no distance absorbs nothing, as in the engine's own volume.
+	return kept.map((part) =>
+		distance > 0 ? -Math.log(Math.max(part, 1e-6)) / distance : 0,
+	) as typeof kept;
+}
+
 /**
  * Makes a sea of waves in a scene: the transform's passes, the material that reads them, and the
  * reflection that mirrors the sky and the far shore. The sea's mesh follows the camera, and the
@@ -324,6 +352,7 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 	reflections++;
 	const mirror = textures.fromPass(reflection);
 
+	const { attenuationColor = '#2e6f68', attenuationDistance = 1.5 } = options.material ?? {};
 	const material = materials.shader({
 		color: '#0b3444',
 		roughness: 0.04,
@@ -333,9 +362,9 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 		doubleSided: true,
 		alphaMode: 'blend',
 		thickness: 0.6,
-		attenuationColor: '#2e6f68',
-		attenuationDistance: 1.5,
 		...options.material,
+		attenuationColor,
+		attenuationDistance,
 		wgsl: oceanShader,
 		sceneInputs: ['sceneDepth'],
 		textures: { bands: field, mirror },
@@ -344,9 +373,8 @@ export function createOcean(ctx: SketchContext, options: OceanOptions): Ocean {
 			foam,
 			count: layerCount,
 			softness,
-			body: options.body
-				? [...options.body.color, options.body.distance ?? BODY_DISTANCE]
-				: [0, 0, 0, 0],
+			body: bodyValues(options.body),
+			absorption: absorption(attenuationColor, attenuationDistance),
 		},
 	});
 	const mesh = scene.createMesh({

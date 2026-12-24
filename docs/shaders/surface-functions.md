@@ -95,6 +95,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `faceShade` | `f32` | How far the sun and the lamps fade out before the edge of the lit side, from 0 to 1, so the mesh's triangles do not show there. It starts at zero ([Shadows](#shadows)) |
 | `reflection` | `vec4f` | Light from the mirror direction in `rgb`, such as a reflection pass's color, and in `a` how much of it takes the place of the environment's reflection, from 0 to 1 ([Reflections](#reflections)) |
 | `transmission` | `f32` | How much of the light behind the point passes through it, from 0 to 1, in a material that lets light through ([Transmission](#transmission)) |
+| `transmissionColor` | `vec3f` | The linear color that the light behind takes as it passes through by `transmission`. It starts as the material's color times the vertex color ([A color for the light that passes](#a-color-for-the-light-that-passes)) |
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
 | `diffuseTransmission` | `f32` | How much of the point's diffuse light passes through to the other side, from 0 to 1, in a material that lets light through thin surfaces ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `diffuseTransmissionColor` | `vec3f` | The linear color that tints the light that passes through to the other side |
@@ -439,6 +440,27 @@ const water = materials.shader({
 - Only WGSL that sets or reads the surface's `transmission` builds the shaders that let light through. The material also needs the `transmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The engine bends the light by the surface's normal, so ripples move what shows through.
 - The light from behind takes the place of that share of the diffuse light, times the base color, and the reflections stay.
+
+### A color for the light that passes
+
+`s.baseColor` colors both the light that the surface scatters and the light that passes through it. Some surfaces need a color for each. Stained glass under a pale layer of dust scatters pale light, and the light from behind keeps the glass's red. Set `s.transmissionColor` for the light that passes:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let glass = textureSample(panes, panesSampler, input.uv).rgb;
+    s.transmissionColor = glass;
+    s.baseColor = vec3f(0.75, 0.72, 0.66);
+    s.transmission = 0.8;
+    return s;
+}
+```
+
+- `transmission` still sets the shares. Here a fifth of the light is the dust's, and the rest comes through the glass.
+- The color works at every `roughness` and `thickness`. The attenuation of a thick volume multiplies it.
+- It starts as the material's color. Give it a value wherever the function changes `s.baseColor`, or the light from behind keeps the material's color.
+- It does not touch `diffuseTransmission`, whose tint is `s.diffuseTransmissionColor`.
+- Only WGSL that names the field gets the code for it.
 
 ### Water seen from below
 
