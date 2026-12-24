@@ -133,11 +133,11 @@ The cluster pass also writes one indirect draw for each tree, in the order of th
 
 A frame copies its uploads into `UploadArena`, in blocks that never move. A buffer write longer than the ordinary 256 KiB block goes up in pieces, each in one ordinary block. So a mesh page or the world matrices need no long free stretch of the heap, however large they grow.
 
-After 30 frames with no long write, the arena gives back the ordinary blocks past what its quiet frames fill. A steady frame thus never touches the allocator, and a first frame's copy of every mesh leaves no room standing afterwards.
+The arena gives a block back after 30 frames in a row left it empty, whatever the other blocks hold. A steady frame thus never touches the allocator, and a first frame's copies leave no room standing afterwards, also in a scene that writes large tables every frame. When a frame needs a new block again within 960 frames of the last one given back, the wait doubles, up to 960 frames. Copies that come at a steady pace then keep their blocks. A scene that needs no new block for 960 frames goes back to the short wait.
 
 A copy that is not a buffer write, such as a data texture's rows, still takes one block. A large one takes the smallest free large block that holds it. When none does, the arena frees the large blocks that are too small. Its new block is an eighth larger than the copy, so the same copy a little larger next frame still fits.
 
-A heap that refuses a block makes the frame stop with E1109. The arena gives large blocks back after 30 frames with no large copy. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo.
+A heap that refuses a block makes the frame stop with E1109. A frame of 800,000 splats makes two large copies whose sizes change a little every frame. An arena that made each new block at its copy's exact size and kept the blocks it outgrew reached 391 MiB in the splats demo.
 
 The engine's memory then failed after about 20 seconds; with the reuse it holds 113 to 153 MiB ([D-298](decisions/D-298-real-scan-splats.md)).
 
