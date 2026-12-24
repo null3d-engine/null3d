@@ -97,7 +97,10 @@ export interface CheckHost {
 	losses(): number;
 	/** How many pipelines the thread that draws started to build since the engine started. */
 	pipelinesStarted?(): number;
-	/** True while the thread that draws builds a pipeline that the scene may draw with. */
+	/**
+	 * True while the thread that draws compiles a pipeline: from the start of its build to its end
+	 * or failure. A pipeline that waits for its shader file, or that a stall holds, compiles nothing.
+	 */
 	pipelinesBuilding?(): boolean;
 	/**
 	 * How many pipelines the switch to `preset` would build, where the start counted them ahead
@@ -187,6 +190,20 @@ export async function settle(
 /** A value to one decimal place. */
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
+/**
+ * How long, in ms from the first round that a build shared, the rounds of one calibration measure
+ * again for builds that they share. Past it, a compile that still runs, such as one that a driver
+ * never ends, counts beside the round, so the calibration still ends. It is longer than the
+ * longest frame that one pipeline's build held on an iPhone 17, 2.09 s, and leaves most of the
+ * calibration's time to its rounds.
+ */
+export const CHECK_BUILD_WAIT_MS = 2500;
+
+/** When the rounds of one calibration stop measuring again for builds, once one shared a round. */
+export interface BuildWait {
+	untilMs?: number;
+}
+
 /** The rate of the records that `sums` took in. */
 const rateOf = (sums: RingSums) =>
 	tenths(frameRate(sums.sums[SUM_RECORDS] as number, sums.sums[SUM_INTERVAL_MS] as number));
@@ -247,12 +264,15 @@ export function checkStart(
  * timer queries where the GPU path has them. The timer times every frame from the grace until the
  * window ends.
  * A round during which the page was hidden, or a pipeline built, measures again while `repeats`
- * allows it, and gives null otherwise. Undefined when the engine stopped.
+ * allows it, and gives null otherwise. Builds make the rounds that share `builds` measure again
+ * only for `CHECK_BUILD_WAIT_MS` from the first round that one shared. Undefined when the engine
+ * stopped.
  */
 export async function measure(
 	host: CheckHost,
 	timing: CheckTiming,
 	repeats: () => boolean,
+	builds?: BuildWait,
 ): Promise<PresetCheckRound | null | undefined>;
 export async function measure(
 	host: CheckHost,
@@ -262,10 +282,11 @@ export async function measure(
 	host: CheckHost,
 	timing: CheckTiming,
 	repeats = () => true,
+	builds: BuildWait = {},
 ): Promise<PresetCheckRound | null | undefined> {
 	sampleGpuTimes(host.metrics, true, true);
 	try {
-		return await measureWindow(host, timing, repeats);
+		return await measureWindow(host, timing, repeats, builds);
 	} finally {
 		sampleGpuTimes(host.metrics, false, true);
 	}
@@ -276,6 +297,7 @@ async function measureWindow(
 	host: CheckHost,
 	timing: CheckTiming,
 	repeats: () => boolean,
+	builds: BuildWait,
 ): Promise<PresetCheckRound | null | undefined> {
 	for (;;) {
 		const resumes = host.resumes();
@@ -287,7 +309,8 @@ async function measureWindow(
 		const completed = new RingSums(host.metrics, Role.Completion);
 		const gpu = new RingSums(host.metrics, Role.Gpu);
 		const sketch = new RingSums(host.metrics, Role.Sketch);
-		const windowEnd = host.now() + timing.windowMs;
+		const windowStart = host.now();
+		const windowEnd = windowStart + timing.windowMs;
 		const started = host.pipelinesStarted?.();
 		let built = true;
 		const measuring = () => {
@@ -297,7 +320,10 @@ async function measureWindow(
 		if (!(await drawWhile(host, measuring))) return undefined;
 		for (const sums of [presented, completed, gpu, sketch]) sums.add();
 		// A build shares the GPU with the frames, so a round with one measures a busy GPU.
-		if (host.resumes() !== resumes || !built || host.pipelinesStarted?.() !== started) {
+		const shared = !built || host.pipelinesStarted?.() !== started;
+		if (shared) builds.untilMs ??= windowStart + CHECK_BUILD_WAIT_MS;
+		const waits = shared && host.now() < (builds.untilMs ?? 0);
+		if (host.resumes() !== resumes || waits) {
 			if (repeats()) continue;
 			return null;
 		}

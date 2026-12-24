@@ -4961,6 +4961,42 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'tells the calibration that a build runs only while the thread that draws compiles one',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			try {
+				const { stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				stopDrawing();
+			} finally {
+				spy.mockRestore();
+			}
+			const building = (pending: number, compiling: number) => {
+				Atomics.store(slots, Slot.PipelinesBuilding, pending > 0 ? 1 : 0);
+				Atomics.store(slots, Slot.PipelinesPending, pending);
+				Atomics.store(slots, Slot.PipelinesCompiling, compiling);
+				return host?.pipelinesBuilding?.();
+			};
+			// A build that runs, which started before the round, makes the round measure again.
+			expect(building(1, 1)).toBe(true);
+			// A pipeline that waits for its shader file compiles nothing, so it keeps no round waiting.
+			expect(building(1, 0)).toBe(false);
+			expect(building(0, 0)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
 		'tells the calibration where each preset builds at its switch',
 		async () => {
 			const original = calibrationModule.calibratePreset;
@@ -5262,7 +5298,7 @@ describe('SketchRunner and quality presets', () => {
 							// High's frame, under the hold, asks for the pipelines of its switch.
 							if (size === high && highHeld === undefined) {
 								highHeld = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
-								if (highHeld) Atomics.add(slots, Slot.PipelinesHeldAhead, 12);
+								if (highHeld) Atomics.store(slots, Slot.PipelinesHeldAhead, 12);
 							}
 							if (size !== sizes.at(-1)) sizes.push(size);
 							return 0;

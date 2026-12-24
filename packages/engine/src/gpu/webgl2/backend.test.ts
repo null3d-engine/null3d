@@ -782,7 +782,12 @@ describe('WebGL2Backend', () => {
 		backend.holdAhead = true;
 		const ahead = create(5);
 		backend.prepare(ahead, 0, ahead.length, true);
-		expect(backend.aheadHeld).toBe(1);
+		// The frame counts the program that it asked for, which is not built.
+		expect(backend.aheadUnbuilt).toBe(1);
+		// A later frame building ahead that draws with it counts it too, and so does its own.
+		const later = Uint32Array.of(...create(6), ...sets(5), ...sets(6));
+		backend.prepare(later, 0, later.length, true);
+		expect(backend.aheadUnbuilt).toBe(2);
 		// The held program counts as no build, and stays held for a list that never draws with it.
 		expect(backend.building).toBe(false);
 		expect(backend.pendingBuilds).toBe(0);
@@ -1172,6 +1177,18 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 		expect(apart).toEqual([group]);
 		expect(reports).toEqual([JOINED_SHADER]);
 		warn.mockRestore();
+	});
+
+	it('runs no build for a pipeline whose shader file never arrives, though it still waits', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		backend.moreShaders = { ready: () => false } as unknown as DeviceShaderSet;
+		const list = pipelineList(G.TEMPLATE_INSTANCED_LIT, 0);
+		backend.prepare(list, 0, list.length);
+		// It waits for its file, but compiles nothing, so it keeps no round waiting.
+		expect(backend.building).toBe(true);
+		expect(backend.buildsRunning).toBe(0);
 	});
 
 	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {

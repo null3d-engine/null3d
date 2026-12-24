@@ -330,10 +330,14 @@ export class WebGPUBackend {
 	 */
 	holdAhead = false;
 	/**
-	 * The pipelines that lists building ahead asked for while `holdAhead` held them, counting up
-	 * since the backend was made.
+	 * The pipelines that the last list building ahead under `holdAhead` creates or draws or
+	 * dispatches with, its bundles' included, that are not built: what the switch to its preset
+	 * builds, whichever list first asked for each.
 	 */
-	aheadHeld = 0;
+	aheadUnbuilt = 0;
+	/** The render and compute pipelines that `countUnbuilt` found, reused between lists. */
+	private readonly unbuiltRender = new Set<number>();
+	private readonly unbuiltCompute = new Set<number>();
 	/** True while the list that the last `prepare` found builds another preset ahead. */
 	private listAhead = false;
 	/** In development builds, how long each shader's render pipelines took to build. */
@@ -1106,8 +1110,39 @@ export class WebGPUBackend {
 		}
 		if (!ahead && this.holdAhead && (this.parked.length > 0 || this.parkedCompute.length > 0))
 			this.releaseAhead(words, i, end);
+		if (ahead && this.holdAhead) {
+			this.unbuiltRender.clear();
+			this.unbuiltCompute.clear();
+			this.countUnbuilt(words, start, end);
+			this.aheadUnbuilt = this.unbuiltRender.size + this.unbuiltCompute.size;
+		}
 		if (this.listing.active && !(ahead && this.holdAhead)) this.buildAhead(words, i, end);
 		return i;
+	}
+
+	/**
+	 * Adds to `unbuiltRender` and `unbuiltCompute` each pipeline that the list in `words[start, end)`
+	 * creates or sets, its bundles' included, that is not built.
+	 */
+	private countUnbuilt(words: Uint32Array, start: number, end: number): void {
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			const length = header >>> 8;
+			if (length === 0) return;
+			const op = header & 0xff;
+			const id = words[i + 1] as number;
+			if (op === G.OP_CREATE_RENDER_PIPELINE || op === G.OP_SET_PIPELINE) {
+				if (!this.renderPipelines[id]) this.unbuiltRender.add(id);
+			} else if (op === G.OP_CREATE_COMPUTE_PIPELINE || op === G.OP_SET_COMPUTE_PIPELINE) {
+				if (!this.computePipelines[id]) this.unbuiltCompute.add(id);
+			} else if (op === G.OP_EXECUTE_BUNDLES) {
+				for (let k = 0; k < id; k++) {
+					const bundle = this.bundles[words[i + 2 + k] as number];
+					if (bundle) this.countUnbuilt(bundle, 0, bundle.length);
+				}
+			}
+			i += length;
+		}
 	}
 
 	/**
@@ -1324,6 +1359,17 @@ export class WebGPUBackend {
 	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
 	versionWarnings(): string[] | undefined {
 		return this.buildVersions?.warnings((template) => this.pipelines.describe(template, 0));
+	}
+
+	/**
+	 * The builds that the browser runs now, from the start of each to its end or failure: none that
+	 * waits for its shader file, a hold or its retry. Read it after `building`.
+	 */
+	get buildsRunning(): number {
+		return Math.max(
+			0,
+			this.builds - this.parked.length - this.parkedCompute.length - this.retries.length,
+		);
 	}
 
 	/** The pipelines that build now, parked ones included, as `building` last found them. */
@@ -1594,9 +1640,7 @@ export class WebGPUBackend {
 		const device = this.device;
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
-		const heldAhead = this.creatingAhead && this.holdAhead;
-		if (heldAhead) this.aheadHeld++;
-		const held = (background && this.holdBuilds) || heldAhead;
+		const held = (background && this.holdBuilds) || (this.creatingAhead && this.holdAhead);
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
 			let descriptor: GPUComputePipelineDescriptor;
 			try {

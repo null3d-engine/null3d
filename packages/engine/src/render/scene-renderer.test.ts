@@ -27,7 +27,8 @@ function fakeBackend() {
 		pendingBuilds: 0,
 		holdBuilds: false,
 		holdAhead: false,
-		aheadHeld: 0,
+		aheadUnbuilt: 0,
+		buildsRunning: 0,
 		replayed: 0,
 		prepared: [] as number[],
 		preparedAhead: [] as boolean[],
@@ -129,9 +130,20 @@ describe('FrameReplay', () => {
 
 	it('publishes the pipelines that a stall held for the frames building ahead', () => {
 		const { slots, backend, replay } = setup();
-		Object.assign(backend, { aheadHeld: 12 });
+		Object.assign(backend, { aheadUnbuilt: 12 });
 		replay.publishBuilds(0);
 		expect(Atomics.load(slots, Slot.PipelinesHeldAhead)).toBe(12);
+	});
+
+	it('publishes the builds that run now apart from those that wait for a file', () => {
+		const { slots, backend, replay } = setup();
+		Object.assign(backend, { building: true, pendingBuilds: 3, buildsRunning: 1 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesPending)).toBe(3);
+		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(1);
+		Object.assign(backend, { building: false, pendingBuilds: 0, buildsRunning: 0 });
+		replay.publishBuilds(0);
+		expect(Atomics.load(slots, Slot.PipelinesCompiling)).toBe(0);
 	});
 
 	it('holds the builds of later frames until the GPU has finished the first one', async () => {

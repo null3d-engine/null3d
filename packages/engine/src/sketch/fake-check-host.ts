@@ -23,6 +23,11 @@ export interface HostOptions {
 	stallProbeMs?: number;
 	/** A pipeline that builds until the clock reaches `untilMs`, while the frames draw at `fps`. */
 	building?: { untilMs: number; fps: number };
+	/**
+	 * A pipeline that starts at `atMs` and builds until `untilMs`, while the frames draw at `fps`,
+	 * between two reads of whether a build runs: only the count of started builds shows it.
+	 */
+	quickBuild?: { atMs: number; untilMs: number; fps: number };
 	/** The reading of the room for the next preset up, once one ended. */
 	roomReading?: RoomReading;
 	/** True where each preset builds its pipelines at the switch to it, not ahead of it. */
@@ -215,9 +220,11 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			}
 			const { hitch } = options;
 			const slow = hitch?.preset === preset && clock - switchedAt < hitch.untilMs;
-			const { building } = options;
+			const { building, quickBuild } = options;
+			const quick = quickBuild && clock >= quickBuild.atMs && clock < quickBuild.untilMs;
 			const busy = building !== undefined && clock < building.untilMs;
-			const interval = 1000 / (busy ? building.fps : slow ? hitch.fps : (rates[preset] ?? 60));
+			const fps = busy ? building.fps : quick ? quickBuild.fps : undefined;
+			const interval = 1000 / (fps ?? (slow ? hitch.fps : (rates[preset] ?? 60)));
 			clock += interval;
 			const completedInterval = draws <= slowFrames ? 1000 : interval;
 			presented.begin(frame);
@@ -255,7 +262,8 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			: undefined,
 		resumes: () => resumes,
 		losses: () => losses,
-		pipelinesStarted: () => pipelines,
+		pipelinesStarted: () =>
+			pipelines + (options.quickBuild && clock >= options.quickBuild.atMs ? 1 : 0),
 		pipelinesBuilding: () => options.building !== undefined && clock < options.building.untilMs,
 		switchPipelines: (to) => options.switchPipelines?.[to],
 		stallProbeMs: () => options.stallProbeMs ?? 0,

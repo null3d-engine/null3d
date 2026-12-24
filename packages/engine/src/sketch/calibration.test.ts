@@ -12,7 +12,7 @@ import type { QualityPreset } from '../quality/presets';
 import { FrameRecorder, Role } from '../shared/metrics';
 import { type CalibrationPlan, calibratePreset } from './calibration';
 import { fakeCheckHost, type HostOptions } from './fake-check-host';
-import { checkStart } from './preset-check';
+import { CHECK_BUILD_WAIT_MS, checkStart } from './preset-check';
 
 /** Calibrates a phone that starts at Low, up to High, and gives the host, the result and the reports. */
 async function calibrate(options: HostOptions = {}, plan: Partial<CalibrationPlan> = {}) {
@@ -91,6 +91,32 @@ test('discards a round that a pipeline build shared, and measures again once bui
 	expect(low?.presentedFps).toBeGreaterThan(55);
 	expect(result).toMatchObject({ endedAt: 'medium' });
 	expect(result?.unfinished).toBeUndefined();
+});
+
+test('discards a round in which a build started and ended between two reads of the build flag', async () => {
+	// The build starts inside Low's first round, and only the count of started builds shows it.
+	const { result, measured } = await calibrate(
+		{ prebuilt: ['medium', 'high'], quickBuild: { atMs: 1400, untilMs: 1900, fps: 20 } },
+		{ highest: 'medium' },
+	);
+	expect(measured).toEqual(['low', 'medium']);
+	expect(result?.rounds[0]?.presentedFps).toBeGreaterThan(55);
+	expect(result?.unfinished).toBeUndefined();
+});
+
+test('measures beside a build that never ends once the rounds waited for builds long enough', async () => {
+	// A compile that a driver never ends keeps the build flag up for good.
+	const { result, measured, host } = await calibrate(
+		{ prebuilt: ['medium', 'high'], building: { untilMs: Number.POSITIVE_INFINITY, fps: 60 } },
+		{ highest: 'medium' },
+	);
+	expect(measured).toEqual(['low', 'medium']);
+	expect(result).toMatchObject({ endedAt: 'medium' });
+	expect(result?.unfinished).toBeUndefined();
+	// Low's rounds measured again for builds for the bound, and then counted, and Medium's round
+	// counted at once.
+	expect(host.now()).toBeGreaterThan(CHECK_BUILD_WAIT_MS);
+	expect(host.now()).toBeLessThan(CHECK_BUILD_WAIT_MS + 3000);
 });
 
 test('never tries a preset above the ceiling', async () => {

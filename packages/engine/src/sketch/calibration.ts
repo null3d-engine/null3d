@@ -38,6 +38,7 @@ import {
 import { lowered, presetIndex, QUALITY_PRESETS, type QualityPreset } from '../quality/presets';
 import { RingSums, Role, refreshRate } from '../shared/metrics';
 import {
+	type BuildWait,
 	type CheckHost,
 	type CheckStart,
 	drawFor,
@@ -201,6 +202,8 @@ export async function calibratePreset(
 	let losses = host.losses();
 	/** The longest switch of this run, in ms. */
 	let longestSwitchMs = 0;
+	/** How long this run's rounds measure again for the builds that they share. */
+	const builds: BuildWait = {};
 	/** The longest time of a switch of this run for each pipeline that it built, in ms. */
 	let pipelineMs = 0;
 	/**
@@ -246,7 +249,12 @@ export async function calibratePreset(
 		for (let k = 0; k < tries && left() >= trialMs; k++) {
 			const uploadWaitMs = Math.min(timing.uploadWaitMs, left() - trialMs);
 			const startMs = since();
-			const measured = await measure(clock, { ...timing, uploadWaitMs }, () => left() >= trialMs);
+			const measured = await measure(
+				clock,
+				{ ...timing, uploadWaitMs },
+				() => left() >= trialMs,
+				builds,
+			);
 			if (measured === undefined) return 'stopped';
 			if (lost()) return 'lost';
 			if (measured === null) break;

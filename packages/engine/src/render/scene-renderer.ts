@@ -54,6 +54,11 @@ interface SceneBackend {
 	waitsFor(words: Uint32Array, start: number, end: number): boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/**
+	 * The builds that run now, from the start of each to its end or failure: none that waits for
+	 * its shader file or a hold. Read it after `building`.
+	 */
+	readonly buildsRunning: number;
 	/** While true, a pipeline that a list asks for in the background waits to start its build. */
 	holdBuilds: boolean;
 	/**
@@ -62,10 +67,10 @@ interface SceneBackend {
 	 */
 	holdAhead: boolean;
 	/**
-	 * The pipelines that lists building ahead asked for while `holdAhead` held them, counting up
-	 * since the backend was made.
+	 * The pipelines that the last list building ahead under `holdAhead` creates or draws with that
+	 * are not built: what the switch to its preset builds.
 	 */
-	readonly aheadHeld: number;
+	readonly aheadUnbuilt: number;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -274,7 +279,8 @@ export class FrameReplay {
 		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
 		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
 		Atomics.store(this.slots, Slot.PipelinesStarted, started);
-		Atomics.store(this.slots, Slot.PipelinesHeldAhead, this.backend.aheadHeld);
+		Atomics.store(this.slots, Slot.PipelinesHeldAhead, this.backend.aheadUnbuilt);
+		Atomics.store(this.slots, Slot.PipelinesCompiling, building ? this.backend.buildsRunning : 0);
 	}
 
 	/**

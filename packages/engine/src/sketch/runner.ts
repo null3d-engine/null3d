@@ -1179,10 +1179,10 @@ export class SketchRunner {
 	 */
 	private readonly heldPipelines = new Map<QualityPreset, number>();
 	/**
-	 * The preset of the last frame that a stall held, and the count of held pipelines before it, until
-	 * that frame has drawn and its count is taken.
+	 * The preset of the last frame that a stall held, until that frame has drawn and its count is
+	 * taken.
 	 */
-	private heldFrame: { preset: QualityPreset; from: number } | undefined;
+	private heldFrame: QualityPreset | undefined;
 	/**
 	 * Whether the preset that runs leaves room for the next one up, as the frames of the load read
 	 * before the first builds ahead: `reading` until they are read, then `room` or `none`. A start
@@ -2161,7 +2161,7 @@ export class SketchRunner {
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 			pipelinesBuilding: () =>
-				Atomics.load(this.sketch.control.slots, Slot.PipelinesBuilding) !== 0,
+				Atomics.load(this.sketch.control.slots, Slot.PipelinesCompiling) !== 0,
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
@@ -2420,12 +2420,7 @@ export class SketchRunner {
 		this.probes.shift();
 		// From a stall on, the thread that draws holds what the frame asks for, so the frame counts
 		// the pipelines of its preset's switch.
-		this.heldFrame = this.aheadStalled()
-			? {
-					preset: probe.preset,
-					from: Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
-				}
-			: undefined;
+		this.heldFrame = this.aheadStalled() ? probe.preset : undefined;
 		this.quality.buildAhead(probe.preset);
 		this.applyProbe(probe.settings);
 		return true;
@@ -2444,13 +2439,18 @@ export class SketchRunner {
 		return !frameReached(taken, nextFrame(nextFrame(this.probeFrame)));
 	}
 
-	/** Adds the pipelines that the last held frame counted to its preset's, once that frame drew. */
+	/**
+	 * Takes the count of the last held frame as its preset's, once that frame drew: the pipelines
+	 * that it asked for that are not built, which a later pass of the same preset counts afresh.
+	 */
 	private countHeld(): void {
-		const held = this.heldFrame;
-		if (!held || this.awaitsProbeGap()) return;
+		const preset = this.heldFrame;
+		if (!preset || this.awaitsProbeGap()) return;
 		this.heldFrame = undefined;
-		const counted = Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead) - held.from;
-		this.heldPipelines.set(held.preset, (this.heldPipelines.get(held.preset) ?? 0) + counted);
+		this.heldPipelines.set(
+			preset,
+			Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
+		);
 	}
 
 	/**

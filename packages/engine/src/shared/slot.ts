@@ -333,8 +333,14 @@ export const StallProbeMs = 89;
 export const BuildAheadFrame0 = 90;
 export const BuildAheadFrame1 = 91;
 /**
- * The pipelines that frames building other presets ahead asked for while a stall held those builds
- * (`BuildsAheadStall`), counting up since the engine started. Each waits to build until a list that
- * does not build ahead sets it, so the count after one preset's frame is what its switch builds.
+ * The pipelines that the last frame building another preset ahead under a stall's hold
+ * (`BuildsAheadStall`) creates or draws with that are not built, whichever frame first asked for
+ * each: what the switch to its preset builds.
  */
 export const PipelinesHeldAhead = 92;
+/**
+ * The pipelines that the thread that draws compiles now, from the start of each build to its end
+ * or failure. Unlike `PipelinesPending`, it leaves out the pipelines that wait for their shader
+ * file or a hold, so a file that never arrives keeps no measurement waiting.
+ */
+export const PipelinesCompiling = 93;

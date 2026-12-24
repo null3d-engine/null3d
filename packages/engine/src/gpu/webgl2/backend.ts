@@ -598,10 +598,12 @@ export class WebGL2Backend {
 	 */
 	holdAhead = false;
 	/**
-	 * The programs that lists building ahead asked for while `holdAhead` held them, counting up
-	 * since the backend was made.
+	 * The pipelines that the last list building ahead under `holdAhead` creates or draws with that
+	 * are not built: what the switch to its preset builds, whichever list first asked for each.
 	 */
-	aheadHeld = 0;
+	aheadUnbuilt = 0;
+	/** The pipelines that `prepare` found not built in a list building ahead, reused between lists. */
+	private readonly unbuilt = new Set<number>();
 	/** In development builds, how long each shader's programs took to build. */
 	private readonly buildTimes = newBuildTimes();
 	private readonly buildVersions = newBuildVersions(true);
@@ -882,8 +884,28 @@ export class WebGL2Backend {
 			this.creatingAhead = false;
 		}
 		if (!ahead && this.holdAhead && this.parked.size > 0) this.releaseAhead(words, i, end);
+		if (ahead && this.holdAhead) this.countUnbuilt(words, start, end);
 		if (this.listing.active && this.parallel) this.compileAhead(words, i, end);
 		return i;
+	}
+
+	/** Counts in `aheadUnbuilt` the pipelines that the list creates or draws with that are not built. */
+	private countUnbuilt(words: Uint32Array, start: number, end: number): void {
+		const unbuilt = this.unbuilt;
+		unbuilt.clear();
+		for (let i = start; i < end; ) {
+			const header = words[i] as number;
+			if (header >>> 8 === 0) break;
+			const op = header & 0xff;
+			const id = words[i + 1] as number;
+			if (
+				(op === G.OP_CREATE_RENDER_PIPELINE || op === G.OP_SET_PIPELINE) &&
+				(this.pipelines[id] === undefined || this.waits(id))
+			)
+				unbuilt.add(id);
+			i += header >>> 8;
+		}
+		this.aheadUnbuilt = unbuilt.size;
 	}
 
 	/**
@@ -1017,6 +1039,14 @@ export class WebGL2Backend {
 		return this.buildVersions?.warnings((template) =>
 			pipelineName(template, 0, this.images.shaders.get(template)?.label),
 		);
+	}
+
+	/**
+	 * The programs that compile now, from the start of each compile to its end or failure: none that
+	 * waits for its shader file or a hold. Read it after `building`.
+	 */
+	get buildsRunning(): number {
+		return this.compiling.length + this.swapping.size;
 	}
 
 	/** The programs that compile now, parked ones included, as `building` last found them. */
@@ -1224,12 +1254,9 @@ export class WebGL2Backend {
 			const id = words[a] as number;
 			this.pending.set(id, this.creatingAhead || this.pending.get(id) === true);
 		}
-		const heldAhead = background && this.creatingAhead && this.holdAhead;
-		if (heldAhead) this.aheadHeld++;
 		try {
 			if (
-				(background && this.holdBuilds) ||
-				heldAhead ||
+				(background && (this.holdBuilds || (this.creatingAhead && this.holdAhead))) ||
 				!this.templateReady(template, permutation)
 			) {
 				// The command's header, before its operands, gives its length in words.
