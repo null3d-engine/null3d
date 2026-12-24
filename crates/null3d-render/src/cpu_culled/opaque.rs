@@ -472,7 +472,7 @@ impl Opaque {
             list,
             view,
             Some(lit),
-            ids::moment_frame_group(view),
+            ids::MOMENT_FRAME_GROUPS,
             bind_layout::MOMENT_FRAME,
             Some(store),
             false,
@@ -845,7 +845,7 @@ impl Opaque {
     ) -> Result<(), RecordError> {
         let slots = self.views[self.slot(view)].slots;
         let frame_slot = self.frame_slot(view);
-        let group = ids::moment_frame_group(view) + light_slot;
+        let group = ids::MOMENT_FRAME_GROUPS + light_slot;
         list.push(Op::SetBindGroup, &[0, group, 2, frame_slot, frame_slot])?;
         let instances = ids::instances_group(view) + slots.streamed * RING + slots.listed;
         list.push(Op::SetBindGroup, &[2, instances, 0])?;

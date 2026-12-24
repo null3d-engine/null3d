@@ -274,6 +274,10 @@ fn pick_color(key: u32) -> vec4f {
 #endif
 #ifdef RECEIVE_SHADOWS
 #import null3d::shadows::{sun_shadow}
+#ifdef CUSTOM_FACE_SHADE
+#import null3d::lights::{face_light, face_shade}
+#import null3d::shadows::{shadows}
+#endif
 #endif
 #ifdef COAT_SHEEN
 #import null3d::globals::{MaterialCoatSheen}
@@ -1140,6 +1144,13 @@ struct Surface {
     /// stone, then takes the light and the shade of that place.
     lampOffset: vec3f,
 #endif
+#ifdef CUSTOM_FACE_SHADE
+    /// How far each light that casts shadows fades, from 0 to 1, where the mesh's own normal turns
+    /// away from it. A normal map can light a triangle that faces away from the light, and a material
+    /// that casts both faces then shows the triangle's dark shape. The fade reaches zero before the
+    /// first such triangle. It is zero unless the function sets it.
+    faceShade: f32,
+#endif
     /// The unit normal that lights the surface's diffuse and ambient light, in world space, where a
     /// surface function names one of its own. It is the mesh's normal unless the function sets it,
     /// so a crown of leaves can light as the volume it stands for and keep each leaf's own normal
@@ -1602,6 +1613,9 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     s.shadowOffset = vec3f(0.0);
 #ifdef CUSTOM_LAMP_OFFSET
     s.lampOffset = vec3f(0.0);
+#endif
+#ifdef CUSTOM_FACE_SHADE
+    s.faceShade = 0.0;
 #endif
     // The diffuse light takes the surface's own normal unless the function names another.
     s.diffuseNormal = input.normal;
@@ -2301,6 +2315,12 @@ fn light_surface(
 #endif
     if facing > 0.0 {
         sun_color *= sun_shadow(shadow_point + engine_frame.shadow_origin.xyz, vertex_normal, sun_face, to_sun) * contact;
+#ifdef CUSTOM_FACE_SHADE
+        // The fade follows the strength of the sun's shadow, and a sun without shadows has none.
+        if shadows.cascades.forward.w > 0.0 {
+            sun_color *= mix(1.0, face_light(to_sun), shadows.cascades.biases.w);
+        }
+#endif
     }
 #endif
 #endif
@@ -2732,6 +2752,11 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         min(s.occlusion, screen_shade),
         s.occlusionByMinimum,
     );
+#endif
+#ifdef CUSTOM_FACE_SHADE
+#ifdef RECEIVE_SHADOWS
+    face_shade = vec4f(input.normal, saturate(s.faceShade));
+#endif
 #endif
     let reflected = light_surface(
         pbr,
