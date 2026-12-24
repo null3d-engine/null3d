@@ -31,6 +31,8 @@ export interface HeadroomResult {
 	ok?: boolean;
 	/** True once play marked lasting headroom in the page's stored result. */
 	headroom?: boolean;
+	/** The seconds from the first frame to the mark, when play set it. */
+	headroomAtS?: number;
 	/** The stored result that the page found before the engine started, or null for none. */
 	storedBefore?: { preset?: string | null; headroom?: boolean } | null;
 	stats?: { presentedFps?: number; completedFps?: number; gpuLatencyMs?: Spread };
@@ -52,7 +54,9 @@ const ms = (value: number | undefined) => (value === undefined ? 'no' : value.to
 /** The figures that say why a run at Low marked headroom or did not, in words. */
 export function headroomFigures(result: HeadroomResult): string {
 	const delay = result.stats?.gpuLatencyMs;
-	return `${result.headroom === true ? 'marked' : 'no mark'}, the GPU done ${ms(delay?.median)} ms after a frame's start in the middle and ${ms(delay?.p95)} ms at the 95th percentile, against a line of ${lineMs().toFixed(1)} ms`;
+	const at =
+		result.headroomAtS === undefined ? '' : ` at ${result.headroomAtS.toFixed(1)} s of play`;
+	return `${result.headroom === true ? `marked${at}` : 'no mark'}, the GPU done ${ms(delay?.median)} ms after a frame's start in the middle and ${ms(delay?.p95)} ms at the 95th percentile, against a line of ${lineMs().toFixed(1)} ms`;
 }
 
 /**

@@ -243,6 +243,8 @@ export function runNull3dPage(
 		if (storageKey !== undefined && storedPreset !== null && storedPreset !== 'kept')
 			storeResult(storageKey, storedPreset);
 		const storedBefore = storageKey === undefined ? undefined : storedResult(storageKey);
+		let headroomAtS: number | undefined;
+		let markWatch: ReturnType<typeof setInterval> | undefined;
 		const engine = await createEngine({
 			...pageOptions.engine,
 			canvas,
@@ -313,6 +315,16 @@ export function runNull3dPage(
 			// The warm-up counts from the first frame, once the preset check has chosen the preset that
 			// the run measures. Where no check runs, as with a stored result, that is the first frame.
 			await firstFrameOrFailure(engine);
+			// When play marks lasting headroom in the stored result, in seconds from the first frame,
+			// so a result shows how much of its play the mark needed.
+			if (storageKey !== undefined && storedBefore?.headroom !== true) {
+				const played = performance.now();
+				markWatch = setInterval(() => {
+					if (!headroomMarked(storageKey)) return;
+					headroomAtS = Math.round(performance.now() - played) / 1000;
+					clearInterval(markWatch);
+				}, MARK_POLL_MS);
+			}
 			const own = pageOptions.measure?.(engine, log);
 			if (own) return { ...report, ...(await own), userAgent: navigator.userAgent };
 			const { warmupSeconds, measureSeconds } = options;
@@ -335,10 +347,15 @@ export function runNull3dPage(
 				...(trace && { trace }),
 				...(frame && { frame }),
 				...(glTiming && { glTiming }),
-				...(storageKey !== undefined && { headroom: headroomMarked(storageKey), storedBefore }),
+				...(storageKey !== undefined && {
+					headroom: headroomMarked(storageKey),
+					headroomAtS,
+					storedBefore,
+				}),
 				userAgent: navigator.userAgent,
 			};
 		} finally {
+			clearInterval(markWatch);
 			await engine.destroy();
 		}
 	});
@@ -357,6 +374,9 @@ function storeResult(gameKey: string, preset: string): void {
 	const stored = { check, ended: true, loads: 0, since: Date.now(), starts: 0 };
 	localStorage.setItem(calibrationKey(gameKey), JSON.stringify(stored));
 }
+
+/** How often a run from a stored result looks for the headroom mark, in ms. */
+const MARK_POLL_MS = 250;
 
 /**
  * The stored calibration of the game `gameKey`: the preset that it ended at, and whether play marked

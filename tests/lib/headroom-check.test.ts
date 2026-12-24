@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { type HeadroomResult, headroomProblems } from './headroom-check.ts';
+import { type HeadroomResult, headroomFigures, headroomProblems } from './headroom-check.ts';
 
 /** A run at Low from a stored result, with the GPU's finish after a frame's start, in ms. */
 const low = (headroom: boolean, median: number, p95: number): HeadroomResult => ({
@@ -44,6 +44,13 @@ describe('the checks of runs from a stored calibration result', () => {
 		expect(judged(undefined, medium(60))).toEqual([
 			'the run at Low, low, gave no result to compare with',
 		]);
+	});
+
+	it('names when play set the mark, so a result shows how much of its play the mark needed', () => {
+		expect(headroomFigures({ ...low(true, 7, 9), headroomAtS: 41.2 })).toStartWith(
+			'marked at 41.2 s of play, ',
+		);
+		expect(headroomFigures(low(true, 7, 9))).toStartWith('marked, ');
 	});
 
 	it('fails a light page that sets no mark, with the figures that say why', () => {

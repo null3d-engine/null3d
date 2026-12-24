@@ -2768,10 +2768,11 @@ const PLAIN_SECONDS = 5;
 const NEAR_LINE_FPS = 9;
 
 /**
- * The warm-up and the measured seconds of a run from a stored result: 40 s of play, past the 30 s of
- * lasting headroom that marks a result.
+ * The warm-up and the measured seconds of a run from a stored result: play twice as long as the
+ * stretch of lasting headroom that marks a result. The governor's climb back to the top at the start
+ * and a restart of the stretch late in play then still leave time for a mark.
  */
-const HEADROOM_SECONDS = 20;
+const HEADROOM_SECONDS = 30;
 
 /**
  * The switches of a light page, where Low leaves clear headroom on a phone: the phone town at a
@@ -2787,7 +2788,7 @@ const LIGHT_SWITCHES = 'maxPixelRatio=0.5';
  * the scene settled. Low and Medium fixed by the address, with the governor off, give the plain rates
  * that the calibration's rounds should match. Loads on core WebGPU with a target near the pass line
  * of a phone's presets show whether its rounds tell them apart, which the runner selects by name for
- * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 40 s of play,
+ * that phone. The phone town, S4, runs on each GPU path from a stored result at Low for 60 s of play,
  * and then at Medium with the governor off: the run fails when the mark and Medium's rate disagree.
  * The town at a quarter of its pixels, where Low leaves clear headroom, must set the mark, and the
  * start after it must find that marked result stored and calibrate again from Low. The capabilities
