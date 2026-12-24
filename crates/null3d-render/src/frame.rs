@@ -804,15 +804,37 @@ pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
-/// change often keep them, so those frames take no new block.
-const LARGE_BLOCK_FRAMES: u32 = 30;
-/// The most frames with no large copy that an arena waits before it gives its room back. The wait
-/// doubles each time room that went back is needed again within the wait.
-const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
+/// The frames that leave a block empty after which an arena first gives the block back. Scenes that
+/// change often use it again before that, so those frames take no new block.
+const IDLE_BLOCK_FRAMES: u32 = 30;
+/// The most frames that an arena lets a block stand empty before it gives the block back. The wait
+/// doubles each time a frame takes a new block within this many frames of the last that went back, and
+/// starts again once so many frames took none.
+const IDLE_BLOCK_FRAMES_MAX: u32 = 32 * IDLE_BLOCK_FRAMES;
 /// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
 /// does not spend a command on a sliver.
 const MIN_PIECE: usize = 4 << 10;
+
+/// One block of an [`UploadArena`]: its bytes, and the frames in a row that left it empty.
+#[derive(Default)]
+struct UploadBlock {
+    bytes: Vec<u8>,
+    idle: u32,
+}
+
+impl std::ops::Deref for UploadBlock {
+    type Target = Vec<u8>;
+
+    fn deref(&self) -> &Vec<u8> {
+        &self.bytes
+    }
+}
+
+impl std::ops::DerefMut for UploadBlock {
+    fn deref_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.bytes
+    }
+}
 
 /// Copies of data a frame's list uploads, in blocks that never move, so addresses stay valid until
 /// the arena is reset for the next frame of the same parity. It takes a block when a copy needs one,
@@ -820,7 +842,7 @@ const MIN_PIECE: usize = 4 << 10;
 #[derive(Default)]
 pub(crate) struct UploadArena {
     /// The blocks: the ones up to `at` hold this frame's copies, and the ones after it stand empty.
-    blocks: Vec<Vec<u8>>,
+    blocks: Vec<UploadBlock>,
     /// The block that takes the next copy.
     at: usize,
     /// The bytes in the blocks before `at`.
@@ -831,75 +853,40 @@ pub(crate) struct UploadArena {
     volatile: Vec<Range<usize>>,
     /// The most bytes that a frame has copied into the arena since it was made.
     high_water: usize,
-    /// The frames since the last with a copy in a large block.
-    frames_since_large: u32,
-    /// Whether the frame made a write longer than one block.
-    long_write: bool,
-    /// The most blocks that a frame with no large copy and no long write used.
-    quiet_blocks: usize,
-    /// The frames with no large copy after which the arena gives its room back, or 0 before the
-    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
-    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    /// The frames that a block stands empty before it goes back, or 0 before the first doubling,
+    /// which stands for [`IDLE_BLOCK_FRAMES`]. A scene whose large copies come at a steady pace
+    /// slower than the wait would otherwise free and take the same room again and again.
     wait_frames: u32,
-    /// The frames since the arena last gave room back, while that room has not been needed again.
+    /// The frames since the arena last gave room back, while no frame has taken a new block and the
+    /// longest wait has not passed.
     since_give_back: Option<u32>,
 }
 
 impl UploadArena {
-    /// Empties the arena, whose last frame's list has been replayed. Once frames have gone on for a
-    /// while with no large copy and no write longer than a block, the large blocks and the ordinary
-    /// blocks past what those quiet frames fill go back to the heap: a first frame's copies of every
-    /// mesh leave no room standing for frames that never use it. One ordinary block stands ready, so
-    /// a steady frame's first copy takes none.
+    /// Empties the arena, whose last frame's list has been replayed. A block that frame after frame
+    /// left empty goes back to the heap, whatever the other blocks hold: a first frame's copies of
+    /// every mesh leave no room standing for frames that never use it. One ordinary block stands
+    /// ready, so a steady frame's first copy takes none.
     pub(crate) fn begin_frame(&mut self) -> Result<(), RecordError> {
         self.high_water = self.high_water.max(self.len());
-        self.frames_since_large = self.frames_since_large.saturating_add(1);
-        if self
-            .blocks
-            .iter()
-            .any(|block| block.capacity() > UPLOAD_BLOCK && !block.is_empty())
-        {
-            self.frames_since_large = 0;
-        }
-        let used = if self.blocks.is_empty() {
-            0
-        } else {
-            self.at + 1
-        };
-        if self.long_write {
-            self.frames_since_large = 0;
-        } else if self.frames_since_large > 0 {
-            self.quiet_blocks = self.quiet_blocks.max(used);
-        }
-        self.long_write = false;
-        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        if let Some(since) = self.since_give_back {
-            // Room that went back is needed again within the wait: the next wait is twice as long.
-            if self.frames_since_large == 0 {
-                self.since_give_back = None;
-                if since < wait {
-                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
-                }
-            } else {
-                self.since_give_back = Some(since.saturating_add(1));
-            }
-        }
-        // After frames with no large copy and no long write, the room that those copies took goes
-        // back: large blocks, and the ordinary blocks past what the quiet frames fill.
-        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
-        let keep = self.quiet_blocks.max(1);
+        let wait = self.wait();
         let held = self.blocks.len();
         let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
+            block.idle = if block.is_empty() { block.idle + 1 } else { 0 };
             block.clear();
-            if block.capacity() > UPLOAD_BLOCK {
-                return !drop_large;
-            }
-            ordinary += 1;
-            !drop_large || ordinary <= keep
+            let ready = block.capacity() <= UPLOAD_BLOCK && ordinary == 0;
+            ordinary += u32::from(ready);
+            ready || block.idle < wait
         });
-        if self.blocks.len() < held {
-            self.since_give_back = Some(0);
+        self.since_give_back = if self.blocks.len() < held {
+            Some(0)
+        } else {
+            self.since_give_back.map(|since| since + 1)
+        };
+        if self.since_give_back == Some(IDLE_BLOCK_FRAMES_MAX) {
+            self.since_give_back = None;
+            self.wait_frames = 0;
         }
         self.at = 0;
         self.before = 0;
@@ -915,17 +902,21 @@ impl UploadArena {
             .map_err(|_| RecordError::OutOfMemory { bytes: 0 })
     }
 
+    /// The frames that a block stands empty before it goes back.
+    fn wait(&self) -> u32 {
+        self.wait_frames.max(IDLE_BLOCK_FRAMES)
+    }
+
     /// Frees every block, for a frame whose copies will never replay.
     fn give_back(&mut self) {
         self.blocks = Vec::new();
         self.at = 0;
         self.before = 0;
-        self.frames_since_large = 0;
     }
 
     /// The bytes that the frame copied so far.
     pub(crate) fn len(&self) -> usize {
-        self.before + self.blocks.get(self.at).map_or(0, Vec::len)
+        self.before + self.blocks.get(self.at).map_or(0, |block| block.len())
     }
 
     /// Makes the block at `at` one with room for `padded` more bytes: the present one, the smallest
@@ -971,7 +962,11 @@ impl UploadArena {
         } else {
             UPLOAD_BLOCK
         };
-        let mut block = Vec::new();
+        // A new block after room went back needs that room again: later room stays for longer.
+        if self.since_give_back.take().is_some() {
+            self.wait_frames = (2 * self.wait()).min(IDLE_BLOCK_FRAMES_MAX);
+        }
+        let mut block = UploadBlock::default();
         block.try_reserve_exact(size).map_err(refused)?;
         self.blocks.try_reserve(1).map_err(refused)?;
         self.blocks.insert(next, block);
@@ -993,7 +988,7 @@ impl UploadArena {
     /// The first block's bytes, which hold all of a test's small copies.
     #[cfg(test)]
     pub(crate) fn bytes(&self) -> &[u8] {
-        self.blocks.first().map_or(&[], Vec::as_slice)
+        self.blocks.first().map_or(&[], |block| block.as_slice())
     }
 
     /// Puts the frame's copies, in order, in `out`, for a comparison of the whole frame.
@@ -1027,7 +1022,7 @@ impl UploadArena {
     /// has copied into it.
     pub(crate) fn memory_use(&self) -> MemoryUse {
         let range = size_of::<Range<usize>>();
-        let blocks: usize = self.blocks.iter().map(Vec::capacity).sum();
+        let blocks: usize = self.blocks.iter().map(|block| block.capacity()).sum();
         let reserved = blocks + self.volatile.capacity() * range;
         let used = self.len() + self.volatile.len() * range;
         MemoryUse::with_peak(
@@ -1066,7 +1061,6 @@ impl UploadArena {
         len: usize,
         mut fill: impl FnMut(usize, &mut [u8]),
     ) -> Result<(), RecordError> {
-        self.long_write |= len > UPLOAD_BLOCK;
         let mut done = 0;
         while done < len {
             let room = self
@@ -5893,7 +5887,7 @@ mod tests {
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         let large = vec![2u8; UPLOAD_BLOCK * 3];
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.push(&large).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -5903,7 +5897,7 @@ mod tests {
                 .iter()
                 .any(|block| block.capacity() >= large.len())
         );
-        for _ in 0..=LARGE_BLOCK_FRAMES {
+        for _ in 0..=IDLE_BLOCK_FRAMES {
             arena.push(&[1u8; 100]).unwrap();
             arena.begin_frame().unwrap();
         }
@@ -6031,11 +6025,57 @@ mod tests {
             .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
             .unwrap();
         assert!(arena.blocks.len() >= 20);
-        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
             arena.push(&[1u8; 100]).unwrap();
         }
         assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// The room of one large upload goes back while every later frame still makes a large copy, as a
+    /// scene with a large sorted batch does.
+    #[test]
+    fn an_upload_arena_gives_room_back_while_large_copies_go_on() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
+            .unwrap();
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for _ in 0..=IDLE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+            arena.push(&[1u8; 100]).unwrap();
+            arena.push(&large).unwrap();
+        }
+        let reserved = arena.memory_use().reserved as usize;
+        assert!(
+            reserved <= 6 * UPLOAD_BLOCK,
+            "{reserved} bytes stay for copies of {}",
+            large.len() + 100
+        );
+    }
+
+    /// Large copies at any steady pace up to the longest wait soon keep their room, so no scene
+    /// frees and takes the same room every few seconds.
+    #[test]
+    fn an_upload_arena_settles_for_large_copies_at_any_steady_pace() {
+        let large = vec![2u8; 3 * UPLOAD_BLOCK];
+        for pace in [1, 7, IDLE_BLOCK_FRAMES + 1, 100, 500, IDLE_BLOCK_FRAMES_MAX] {
+            let mut arena = UploadArena::default();
+            let mut given_back = 0;
+            for frame in 0..12 * pace {
+                arena.begin_frame().unwrap();
+                arena.push(&[1u8; 100]).unwrap();
+                let blocks = arena.blocks.len();
+                if frame % pace == 0 {
+                    arena.push(&large).unwrap();
+                    // The first copy of all takes its block too.
+                    given_back += u32::from(arena.blocks.len() > blocks);
+                }
+            }
+            assert!(given_back <= 7, "a pace of {pace}: {given_back} new blocks");
+        }
     }
 
     /// Room that goes back and is needed again soon after makes the arena wait twice as long before
@@ -6053,7 +6093,7 @@ mod tests {
         };
         // A large copy every few frames past the first wait: the room goes back after the first
         // copy, and the second copy, which needs it again, doubles the wait.
-        let pace = LARGE_BLOCK_FRAMES + 5;
+        let pace = IDLE_BLOCK_FRAMES + 5;
         arena.push(&large).unwrap();
         for _ in 0..pace {
             arena.begin_frame().unwrap();
@@ -6069,7 +6109,7 @@ mod tests {
         }
         arena.push(&large).unwrap();
         // With no more large copies, the room still goes back after the longer wait.
-        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+        for _ in 0..=2 * IDLE_BLOCK_FRAMES {
             arena.begin_frame().unwrap();
         }
         assert!(!holds_large(&arena));
