@@ -88,8 +88,8 @@ export interface WaterfallOptions {
 	 */
 	readonly speed?: number;
 	/**
-	 * How far the fall drops below the lip, in meters. The sheet thins into mist over the lower half
-	 * of the drop, and never lands.
+	 * How far the fall drops below the lip, in meters. A gathered stream thins into mist from
+	 * about the middle of the drop, and a wide sheet over its last third, so neither lands.
 	 */
 	readonly drop: number;
 	/**
@@ -248,6 +248,14 @@ function turnDepth(depth = CLEAR): number {
 	return depth;
 }
 
+/** The clear water's color, from its options. */
+function clearColor(color: readonly number[] = GLASS): readonly [number, number, number] {
+	const [red = -1, green = -1, blue = -1] = color;
+	if (color.length !== 3 || ![red, green, blue].every((c) => Number.isFinite(c) && c >= 0))
+		throw error(`a waterfall's clearColor must be three numbers from 0, and it is ${color}`);
+	return [red, green, blue];
+}
+
 /** The most stones that part one fall. */
 const MOST_STONES = 4;
 
@@ -308,7 +316,7 @@ export async function createWaterfall(
 	const sink = sinkHeight(options.fadeBelow);
 	const depth = sinkDepth(options.fadeDepth);
 	const clear = turnDepth(options.clearDepth);
-	const glass = options.clearColor ?? GLASS;
+	const glass = clearColor(options.clearColor);
 	const stones = partingStones(options.stones);
 	// The part of the drop that shows: down to a little below the cloud that the fall sinks into, or
 	// the whole drop. The water breaks up and bursts into mist over this part, so the burst stands
@@ -356,6 +364,9 @@ export async function createWaterfall(
 			sinkDepth: depth,
 			across: acrossOf(options.direction),
 			glow: [MIST_LIGHT[0], MIST_LIGHT[1], MIST_LIGHT[2]],
+			narrow: sheet.narrow ?? NARROW,
+			spread: sheet.spread,
+			speed,
 		},
 	});
 	const mesh = scene.createMesh({

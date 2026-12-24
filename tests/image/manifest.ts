@@ -2410,6 +2410,15 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			timeoutSeconds: 180,
 		}),
 	),
+	// The same land in volumetric fog, whose sunlight the clouds dim by their mean shade.
+	{
+		name: 'cloud-shadows-fog',
+		sketch: 'tests/pages/sketches/cloud-shadows-sketch.ts?mode=layers&fog=0.012',
+		hold: 1,
+		switches: ['cloudSteps=0'],
+		size: [640, 360],
+		timeoutSeconds: 180,
+	},
 	// The skinned characters' own shadows, with soft edges.
 	{
 		name: 'skinning-soft-shadows',

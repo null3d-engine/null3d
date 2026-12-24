@@ -28,7 +28,7 @@ import {
 } from '../../lib/cinematic';
 import { CAMERA_LAYERS, SUN_LAYERS } from '../../lib/layers';
 import { createShowcaseEffects } from '../../lib/showcase-effects';
-import { createMoods, isMood } from '../../lib/stage';
+import { createMoods, HOURS, isMood } from '../../lib/stage';
 import { BIRD_COUNT, createBirds, ROOST_LAMPS } from './birds';
 import { createBounce } from './bounce';
 import { createIslandCloth } from './cloth';
@@ -305,7 +305,7 @@ const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.14 } as 
  * it and the lamps' cones at night. The haze is very thin across the island's kilometres, so the
  * lit part is strong and reaches far.
  */
-const SHAFTS = { intensity: 12, anisotropy: 0.6, distance: 2200 } as const;
+const SHAFTS = { intensity: 6, anisotropy: 0.6, distance: 2200 } as const;
 
 /**
  * A fair summer sky: heaps of cumulus over the sea, with blue between them.
@@ -350,6 +350,38 @@ function ambientAt(night: number): {
 function hexOf(hex: string): [number, number, number] {
 	const value = Number.parseInt(hex.slice(1), 16);
 	return [((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255];
+}
+
+/** How dark the lens turns the picture's corners by day and by night, whose corners are dark already. */
+const VIGNETTE = { day: 0.3, night: 0.1, size: 1.1 } as const;
+/**
+ * The island's brightness through the day, in stops from middle gray, averaged over views of the
+ * hill, the square, the harbor and the lane. The hours run from one night to the next.
+ */
+const BRIGHTNESS = [
+	[4.5, -2.15],
+	[6.2, 0.07],
+	[9, 0.6],
+	[15, 0.6],
+	[HOURS.Golden, 0.07],
+	[HOURS.Dusk, -0.9],
+	[19.5, -2.15],
+] as const;
+/**
+ * The most that the eye opens in a dark view, by day and by night, and closes in a bright one, in
+ * stops. It opens less by day, so the hazy view from the hill keeps its depth.
+ */
+const EYE = { day: 1 / 6, night: 1 / 3, close: 1 / 3 } as const;
+/** The least change of the lens that is worth a write. */
+const LENS_STEP = 0.004;
+
+/** The island's brightness at an hour, in stops from middle gray. */
+function brightnessAt(hours: number): number {
+	const after = BRIGHTNESS.findIndex(([hour]) => hour > hours);
+	if (after <= 0) return BRIGHTNESS[0][1];
+	const [from, low] = BRIGHTNESS[after - 1] as (typeof BRIGHTNESS)[number];
+	const [to, high] = BRIGHTNESS[after] as (typeof BRIGHTNESS)[number];
+	return low + ((high - low) * (hours - from)) / (to - from);
 }
 
 /** The glow around the sun's glints on the sea, the white walls in full sun and the lamps at night. */
@@ -426,9 +458,9 @@ export default defineSketch(
 			// The first frame may draw before the sky's light is ready, with neither sun nor moon up.
 			intensity: AMBIENT_NIGHT.intensity,
 		});
-		// Auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-		// occlusion and a light bloom start on, so the shade and the bright glints both read. The shaded
-		// lanes and the sunlit walls then keep their own detail in one picture, by day and by lamplight.
+		// Ambient occlusion and a light bloom start on, so the shade and the bright glints both read.
+		// The shaded lanes and the sunlit walls keep their own detail in one picture, by day and by
+		// lamplight. The HUD's Post buttons turn each effect on or off.
 		post.set({
 			ao: { radius: 0.7 },
 			bloom: BLOOM,
@@ -493,23 +525,50 @@ export default defineSketch(
 			clouds: SUMMER_CLOUDS,
 			exposureAt: {
 				Golden: 2,
-				Dusk: 5,
+				Dusk: 4.2,
 				Night: 0.8,
 			},
 			// A clear moon lights the sea's own blue over the dim sky, and the sea then glows. This moon is
 			// weak and almost white, so the sea stays darker than the sky at the horizon and the lamps
 			// lead. The sky's light makes up for a part of it in the town.
 			sunAt: { Night: 0.5 },
-			sunTintAt: { Night: [1.55, 1.35, 1] },
+			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
+			// the sea.
+			sunTintAt: { Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
 			environmentAt: { Night: 1.8 },
 			// The haze is gray at dusk, and would cover the last light over the sea.
-			haze: { Golden: 0.7, Dusk: 0.03 },
+			haze: { Golden: 0.35, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
 		});
-		// `?shafts=on` starts the lit fog on, so a cost run or a picture can compare both states.
-		const shaftsOn = params.get('shafts') === 'on';
+		// The lens follows the hour. The vignette eases from its strength by day to its strength by
+		// night. The eye settles around the hour's own brightness, so a dark lane and a bright harbor
+		// come a little closer, and the night stays night.
+		const lens = { vignette: true, exposure: true };
+		let shade = Number.NaN;
+		let least = Number.NaN;
+		const byLamps = ({ day, night }: { day: number; night: number }): number =>
+			day + (night - day) * stage.lamps;
+		const updateLens = (): void => {
+			const dark = byLamps(VIGNETTE);
+			if (lens.vignette && !(Math.abs(dark - shade) < LENS_STEP)) {
+				shade = dark;
+				post.set({ vignette: { intensity: dark, size: VIGNETTE.size } });
+			}
+			const mean = brightnessAt(stage.hours);
+			const low = mean - byLamps(EYE);
+			if (lens.exposure && !(Math.abs(low - least) < LENS_STEP)) {
+				least = low;
+				post.set({
+					autoExposure: {
+						minEv: low,
+						maxEv: mean + EYE.close,
+						compensation: mean,
+					},
+				});
+			}
+		};
 		const start = params.get('mood');
 		if (isMood(start)) stage.set(start);
 		else stage.setHour(MORNING);
@@ -528,17 +587,19 @@ export default defineSketch(
 				// The haze is part of the summer light, so it starts on. The HUD's Fog switch clears the air,
 				// and `?fog=off` starts the scene without it.
 				fog: params.get('fog') !== 'off',
-				shafts: shaftsOn,
+				// `?shafts=off` starts without the lit part of the air, for a cost run or a bisect.
+				shafts: params.get('shafts') !== 'off',
 				shadows: true,
 				contact: true,
 				ao: true,
 				environment: true,
 				bloom: true,
 				dof: false,
-				exposure: false,
-				vignette: false,
+				exposure: true,
+				vignette: true,
 			},
 			supported: SUPPORTED,
+			own: ['exposure', 'vignette'],
 			apply(id, on) {
 				switch (id) {
 					case 'contact':
@@ -549,6 +610,16 @@ export default defineSketch(
 						break;
 					case 'bloom':
 						post.set({ bloom: on ? BLOOM : false });
+						break;
+					case 'vignette':
+						lens.vignette = on;
+						shade = Number.NaN;
+						if (!on) post.set({ vignette: false });
+						break;
+					case 'exposure':
+						lens.exposure = on;
+						least = Number.NaN;
+						if (!on) post.set({ autoExposure: false });
 						break;
 				}
 			},
@@ -734,6 +805,7 @@ export default defineSketch(
 				ambient.setColor(ambientNow.sky);
 				ambient.setGroundColor(ambientNow.ground);
 				ambient.setIntensity(ambientNow.intensity);
+				updateLens();
 				controls.update(t);
 				film.update(dt);
 				const lens = controls.lens();

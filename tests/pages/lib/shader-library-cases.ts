@@ -1729,8 +1729,9 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 			const [u, v] = i.f(1);
 			// WebGPU draws a view's rows from the top, so the lookup turns them. WebGL2 draws them
 			// from the bottom, as the texture coordinates count.
-			const down = rows.fromTop ? 0.5 - (0.5 * y) / w : 0.5 + (0.5 * y) / w;
-			return floats([0.5 - (0.5 * x) / w + u, down + v]);
+			// The offset moves the place right and down the screen on both.
+			const down = 0.5 - (0.5 * y) / w + v;
+			return floats([0.5 - (0.5 * x) / w - u, rows.fromTop ? down : 1 - down]);
 		},
 	},
 	// A unit normal, the ambient light, and the colors that hemisphere lights add along x, y and z,
@@ -2444,6 +2445,78 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 		expected: (i) => {
 			const [x, y] = i.f(0);
 			return scalar(smooth(0, 0.03, Math.min(x, 1 - x, y, 1 - y)));
+		},
+	},
+	// A perspective and an orthographic camera that look down at a plane, a point in front of them,
+	// and a normal that a ripple tilts from the plane's. Steep ripples look past the picture's border,
+	// down into the plane and behind the camera.
+	{
+		name: 'reflection::rippled_reflection',
+		tolerance: HALF_TOLERANCE,
+		cases: (random) =>
+			[0.1, 0.1, 0.1, 0.1, 0.6, 0.6, 1.5, 1.5, 1.5, 1.5].map((steep, k) => {
+				const orthographic = k % 2 === 1;
+				const turn = between(random, -3, 3);
+				const down = between(random, 0.3, 1);
+				const ahead: V3 = [
+					Math.sin(turn) * Math.cos(down),
+					-Math.sin(down),
+					Math.cos(turn) * Math.cos(down),
+				];
+				const right = normalize(cross(ahead, [0, 1, 0]));
+				const up = cross(right, ahead);
+				const zoom = orthographic ? 0.2 : 1.6;
+				const rows: V4[] = [
+					[...scale(right, zoom), 0],
+					[...scale(up, zoom), 0],
+					orthographic ? [...scale(ahead, -0.01), 0.5] : [0, 0, 0, 0.1],
+					orthographic ? [0, 0, 0, 1] : [...ahead, 0],
+				];
+				const position = add(
+					scale(ahead, between(random, 4, 9)),
+					add(scale(right, between(random, -1, 1)), scale(up, between(random, -1, 1))),
+				);
+				const tilted = normalize([
+					between(random, -steep, steep),
+					1,
+					between(random, -steep, steep),
+				]);
+				const inputs = new Inputs();
+				for (let column = 0; column < 4; column++)
+					inputs.setF(
+						column,
+						rows.map((row) => row[column] ?? 0),
+					);
+				return inputs
+					.setF(4, [...position, between(random, 0.5, 3)])
+					.setF(5, tilted)
+					.setF(6, [0, 1, 0]);
+			}),
+		expected: (i, target) => {
+			const row = (k: number): V4 => [i.f(0)[k]!, i.f(1)[k]!, i.f(2)[k]!, i.f(3)[k]!];
+			const position = xyz(i.f(4));
+			const plane = xyz(i.f(6));
+			const orthographic = xyz(row(3)).every((value) => value === 0);
+			const sight = normalize(orthographic ? scale(xyz(row(2)), -1) : position);
+			const mirror = (ray: V3, normal: V3) => sub(ray, scale(normal, 2 * dot(ray, normal)));
+			const bounced = mirror(sight, xyz(i.f(5)));
+			// The flat mirror shows the light that comes back up from the plane, mirrored across it.
+			const seen =
+				dot(bounced, plane) > 0
+					? mirror(bounced, plane)
+					: sub(bounced, scale(plane, dot(bounced, plane)));
+			const moved = [...add(position, scale(seen, i.f(4)[3])), 1];
+			const ahead = dot(row(3), moved) > 0;
+			const at = ahead ? moved : [...position, 1];
+			const w = dot(row(3), at);
+			const across = 0.5 + (0.5 * dot(row(0), at)) / w;
+			const down = 0.5 - (0.5 * dot(row(1), at)) / w;
+			const uv = [1 - across, target.fromTop ? down : 1 - down];
+			const past = uv.map((v) => Math.max(-v, v - 1, 0));
+			const inside = uv.map((v, k) => (v < 0 ? past[k]! : v > 1 ? 1 - past[k]! : v));
+			const held = 1 - smooth(0, 0.15, Math.max(...past));
+			const above = 1 - smooth(0, 0.2, -dot(bounced, plane));
+			return floats([...inside.map((v) => Math.min(Math.max(v, 0), 1)), ahead ? held * above : 0]);
 		},
 	},
 	// null3d::relief: a view ray that comes down to an even slope, and a ray from there to the light,

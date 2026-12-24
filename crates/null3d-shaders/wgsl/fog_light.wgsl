@@ -10,12 +10,19 @@
 // The step binds the camera's frame group at group 0, as the scene's background does, so it reads
 // the sun's cascades, the clustered lights and the shadow atlas as the scene's surfaces do. Its own
 // group holds its settings, the last frame's grid and a sampler.
+//
+// Under clouds that shade the scene (CLOUD_FOG), the sun's light at each cell also passes through
+// the clouds' mean shade above it, as the land past the shadows' distance takes it. The first tile
+// past the drawn slices then holds that shade at the grid's reach, which the apply step reads.
 #import null3d::fullscreen::{triangle}
 #import null3d::fog_volume::{FogStep, SLICES_PER_ROW, fog_edge_distance, fog_grid_place, fog_phase, fog_point, fog_slice_edge}
 #import null3d::lighting::{distance_attenuation, spot_attenuation}
 #import null3d::lights::{KIND_RECT, cluster_lights, grid_word, light_of}
 #import null3d::noise::{pcg3d, to_unit}
 #import null3d::shadows::{shadows, light_shadow, no_plane, sun_texels}
+#ifdef CLOUD_FOG
+#import null3d::shadows::{sun_soft_cloud_mean, sun_soft_cloud_open}
+#endif
 
 @group(1) @binding(0) var<uniform> settings: FogStep;
 @group(1) @binding(1) var history: texture_2d<f32>;
@@ -71,6 +78,16 @@ fn sun_seen(relative: vec3f) -> f32 {
     return mix(lit, 1.0, smoothstep(end * (1.0 - FADE_SHARE), end, along));
 }
 
+#ifdef CLOUD_FOG
+/// The mean share of the sun's light that the clouds let through to the air at `relative`.
+fn clouds_open(relative: vec3f) -> f32 {
+    if shadows.clouds.along.w <= 0.0 {
+        return 1.0;
+    }
+    return sun_soft_cloud_open(sun_soft_cloud_mean(), relative);
+}
+#endif
+
 /// The light of the point and spot lights of the cluster that holds `relative`, scattered toward a
 /// camera that looks along `toward`, through each light's shadow tile.
 fn lamps_seen(relative: vec3f, toward: vec3f) -> vec3f {
@@ -119,6 +136,12 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let tile = texel / size;
     let slice = tile.y * SLICES_PER_ROW + tile.x;
     if f32(slice) >= grid.cells.z {
+#ifdef CLOUD_FOG
+        if slice == u32(grid.cells.z) {
+            let screen = (vec2f(texel % size) + 0.5) / grid.cells.xy;
+            return vec4f(vec3f(0.0), clouds_open(fog_point(settings, screen, grid.cells.w)));
+        }
+#endif
         return vec4f(0.0);
     }
     let index = texel % size;
@@ -137,7 +160,12 @@ fn light(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let density = medium.x * exp(climb);
     let g = settings.sun_direction.w;
     let to_sun = -settings.sun_direction.xyz;
+#ifdef CLOUD_FOG
+    let seen = sun_seen(relative) * clouds_open(relative);
+    var scattered = settings.sun_color.rgb * (seen * fog_phase(g, dot(to_sun, toward)));
+#else
     var scattered = settings.sun_color.rgb * (sun_seen(relative) * fog_phase(g, dot(to_sun, toward)));
+#endif
     scattered += lamps_seen(relative, toward) * settings.sun_color.w;
     var result = vec4f(scattered * density, density);
     // The last frame's grid at the same place in the world, where its view held the place.

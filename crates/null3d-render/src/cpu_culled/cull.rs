@@ -46,12 +46,12 @@
 
 use std::collections::TryReserveError;
 
-use null3d_core::alloc::reserve_keeping;
+use null3d_core::alloc::renew_room;
 use null3d_core::cells::{CELL_SHIFT, ORIGIN_CELL};
 use null3d_core::clusters::RowCells;
 use null3d_core::culling::{
-    self as core_culling, BY_ROW, BucketedCull, CullRun, CullSet, CullView, Frustum, LevelChoice,
-    LevelRows, NO_BUCKET, RowBiases, RowRadii, RowRanges, SetLayers, SetOrder,
+    self as core_culling, BY_ROW, BucketedCull, CullRun, CullSet, CullSpace, CullView, Frustum,
+    LevelChoice, LevelRows, NO_BUCKET, RowBiases, RowRadii, RowRanges, SetLayers, SetOrder,
 };
 use null3d_core::levels::{LevelLink, LevelRule};
 use null3d_core::world::MATRIX_FLOATS;
@@ -92,7 +92,7 @@ const FIRST_BATCH_SET: u32 = 3;
 
 /// A view's culling output: its index list of each frame parity, and the textures it goes into.
 #[derive(Debug, Default)]
-struct ViewCull {
+pub(super) struct ViewCull {
     /// Each frame parity's index list, grouped by bucket.
     culls: [BucketedCull; 2],
     /// The view's values in the frame that culled last, or `None` when it has no camera.
@@ -119,9 +119,6 @@ struct ViewCull {
     /// Each frame parity's index list entries of the sorted rows, in their order, then those of
     /// the decals, then those of the rows that draw again after them.
     sorted_entries: [Vec<u32>; 2],
-    /// Each frame parity's entry lists that a growth replaced, kept until that parity sorts again:
-    /// the list of its last frame may still upload from them.
-    sorted_kept: [Vec<Vec<u32>>; 2],
     /// Each frame parity's chosen patch runs, by cluster bucket: each cluster bucket's first run,
     /// then one past the last.
     patch_starts: [Vec<u32>; 2],
@@ -417,7 +414,7 @@ impl Culling {
         self.views.len()
     }
 
-    /// The frame that culled last, or 0 for none.
+    /// The frame that culled last, or 0 when none did or the last one could not cull every view.
     pub(super) fn culled_frame(&self) -> u32 {
         self.culled
     }
@@ -541,72 +538,81 @@ impl Culling {
     }
 
     /// Makes room in every view's output for the transparent pass's rows and draws, and for the
-    /// decal pass's and its redraw's.
+    /// decal pass's and its redraw's. The entries of their rows get their room as the view culls.
     pub(super) fn reserve_sorted(
         &mut self,
         sorted: &SortedLayout,
         decals: &SortedLayout,
         redraws: &SortedLayout,
     ) -> Result<(), TryReserveError> {
-        let rows = [sorted, decals, redraws]
-            .iter()
-            .map(|layout| layout.rows() as usize)
-            .sum();
         for view in &mut self.views {
             sorted.reserve_view(&mut view.sorted)?;
             decals.reserve_view(&mut view.decals)?;
             redraws.reserve_view(&mut view.redraws)?;
-            for (entries, kept) in view.sorted_entries.iter_mut().zip(&mut view.sorted_kept) {
-                reserve_keeping(entries, rows, kept)?;
-            }
         }
         Ok(())
     }
 
-    /// Makes room for the layout's runs, and for every view's output of both parities, with a
-    /// view for each of `views`. Each view writes its index list again, into textures that may
-    /// be new.
-    pub(super) fn reserve(&mut self, room: CullRoom, views: usize) -> Result<(), TryReserveError> {
+    /// Makes room for the layout's runs, in `space` for the culling of one view, and an output for
+    /// each of `views`. Each view writes its index list again, into textures that may be new. A
+    /// view's own lists get their room as it culls: a view that never draws takes none, and the
+    /// lists of the frame before stay where they are, as that frame may still upload from them.
+    pub(super) fn reserve(
+        &mut self,
+        room: CullRoom,
+        views: usize,
+        space: &mut CullSpace,
+    ) -> Result<(), TryReserveError> {
         // Emptied first, so the room asked for is the whole run count, not more on top of the
         // previous frame's runs.
         self.runs.clear();
         self.runs.try_reserve(room.runs as usize)?;
         self.clustered.clear();
         self.clustered.try_reserve(room.batches as usize)?;
-        self.add_views(room, views)?;
+        if views > 0 {
+            space.try_reserve(room.rows, room.runs, room.by_row, room.buckets)?;
+        }
+        self.add_views(views)?;
         for view in &mut self.views {
-            for cull in &mut view.culls {
-                cull.try_reserve(room.rows, room.runs, room.by_row, room.buckets)?;
-            }
             view.listed.forget();
         }
         Ok(())
     }
 
-    /// Adds the views that have no output yet, up to `views`, each with room for the layout.
-    pub(super) fn add_views(
-        &mut self,
-        room: CullRoom,
-        views: usize,
-    ) -> Result<(), TryReserveError> {
+    /// Adds the views that have no output yet, up to `views`.
+    pub(super) fn add_views(&mut self, views: usize) -> Result<(), TryReserveError> {
         if self.views.len() < views {
             self.views.try_reserve(views - self.views.len())?;
-        }
-        while self.views.len() < views {
-            let mut view = ViewCull::default();
-            for cull in &mut view.culls {
-                cull.try_reserve(room.rows, room.runs, room.by_row, room.buckets)?;
-            }
-            self.views.push(view);
+            self.views.resize_with(views, ViewCull::default);
         }
         Ok(())
     }
 
-    /// Makes room for `sources` visible sources in every view's output.
-    pub(super) fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
-        for view in &mut self.views {
-            for cull in &mut view.culls {
-                cull.try_reserve(sources, 0, 0, 0)?;
+    /// The index lists of `views` views, or of all that have output where those are more, of both
+    /// frame parities, that have less room than for `words` words.
+    pub(super) fn short_lists(&self, words: u32, views: usize) -> usize {
+        let short = self
+            .views
+            .iter()
+            .flat_map(|view| &view.culls)
+            .filter(|cull| cull.room() < words as usize)
+            .count();
+        short + 2 * views.saturating_sub(self.views.len())
+    }
+
+    /// Gives the index list of the frame's parity room for `layout`, in each view that `draws` names.
+    /// [`Culling::cull`] fills these lists, so every view that it culls must have one.
+    pub(super) fn make_lists(
+        &mut self,
+        layout: &Layout,
+        frame: u32,
+        draws: impl Fn(ViewId) -> bool,
+    ) -> Result<(), TryReserveError> {
+        let first = self.first.index();
+        for (k, view) in self.views.iter_mut().enumerate() {
+            if draws(ViewId::from_index(first + k)) {
+                let room = &layout.room;
+                view.culls[(frame & 1) as usize].try_reserve(room.rows, room.buckets)?;
             }
         }
         Ok(())
@@ -618,7 +624,9 @@ impl Culling {
     /// camera's view orders the decals and the rows that draw again after them. With
     /// `occlusion`, the first view draws the scene's blockers and hides what lies behind them.
     /// The clusters that come to rest are the same for every view, so they are built once; each
-    /// view then culls runs of its own, which skip the cells it cannot see. Fails only when memory
+    /// view then culls runs of its own, which skip the cells it cannot see. The views cull one after
+    /// another, all in `space`, each on all the workers, into the lists that
+    /// [`Culling::make_lists`] made. Fails only when memory
     /// cannot grow for a view that sees more cells than any view did before, or for more blockers
     /// than any frame drew before.
     #[allow(clippy::too_many_arguments)]
@@ -633,9 +641,12 @@ impl Culling {
         sorted: Option<(&SortedLayout, &SortedLayout, &SortedLayout)>,
         patches: Option<&PatchStorage>,
         mut occlusion: Option<Occlusion<'_>>,
+        space: &mut CullSpace,
     ) -> Result<(), TryReserveError> {
         let (parity, scene, batches) = (input.parity(), input.scene, input.batches);
-        self.culled = input.frame;
+        // The frame counts as culled once every view has its list, so a view whose list memory
+        // refuses leaves no frame that looks whole.
+        self.culled = 0;
         let mut any = false;
         let first = self.first.index();
         for (k, view) in self.views.iter_mut().enumerate() {
@@ -666,8 +677,10 @@ impl Culling {
                 .map(|o| o.occluders.buffer());
             let entries = &mut view.sorted_entries[parity];
             entries.clear();
-            view.sorted_kept[parity].clear();
             if let Some((sorted, decals, redraws)) = sorted {
+                let layouts = [sorted, decals, redraws];
+                let rows = layouts.iter().map(|layout| layout.rows() as usize).sum();
+                renew_room(entries, rows)?;
                 let frame = view.frame.as_ref();
                 sorted.sort(
                     input.jobs,
@@ -710,6 +723,7 @@ impl Culling {
             }
         }
         if !any {
+            self.culled = input.frame;
             return Ok(());
         }
         self.refresh_clusters(input, layout, clusters, cells.active());
@@ -849,7 +863,7 @@ impl Culling {
                 .filter(|run| choice.run_looks_up(run.bucket, run.set))
                 .count();
             let room = &layout.room;
-            view.culls[parity].try_reserve(
+            space.try_reserve(
                 room.rows,
                 self.runs.len() as u32,
                 by_row as u32,
@@ -869,6 +883,7 @@ impl Culling {
                 &layout.scene_buckets,
                 layout.buckets.len() as u32,
                 levels,
+                space,
                 &mut view.culls[parity],
             );
             view.occluded = view.culls[parity].hidden() as u32;
@@ -907,6 +922,7 @@ impl Culling {
                 }
             }
         }
+        self.culled = input.frame;
         Ok(())
     }
 
