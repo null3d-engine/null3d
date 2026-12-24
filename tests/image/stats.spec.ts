@@ -267,14 +267,24 @@ test("the stats overlay's button shows the number alone, and its card shows the 
 	expect(unit?.width).toBeLessThanOrEqual(1);
 	for (const [name, size] of [
 		['desktop', { width: 1280, height: 720 }],
-		['phone', { width: 390, height: 844 }],
+		['phone', { width: 320, height: 640 }],
 	] as const) {
 		await page.setViewportSize(size);
 		await header.click();
 		await expect(page.locator(`${OVERLAY} [data-figure="rate"]`)).toHaveText(/^\d+$/);
 		await expect(page.locator(`${OVERLAY} .fig`).first()).toHaveText(/^\d+fps$/);
-		const figures = page.locator(`${OVERLAY} .figs`);
-		expect(await figures.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+		// The largest counts of a heavy scene stay inside their columns.
+		const crowded = await page.locator(`${OVERLAY} .figs`).evaluate((row) => {
+			const values = [...row.querySelectorAll('b')];
+			for (const [index, text] of ['120', '9999', '123.45 M', '12.30 M'].entries()) {
+				const node = values[index]?.firstChild;
+				if (node) node.textContent = text;
+			}
+			return values
+				.filter((value) => value.scrollWidth > value.clientWidth)
+				.map((value) => value.textContent);
+		});
+		expect(crowded).toEqual([]);
 		await page.screenshot({ path: info.outputPath(`${name}-open.png`) });
 		await header.click();
 		await page.screenshot({ path: info.outputPath(`${name}.png`) });

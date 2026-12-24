@@ -349,15 +349,14 @@ button {
 .update-error-line { font-size: 11px; font-weight: 600; color: var(--bad-text); }
 .figs {
 	display: grid;
-	grid-template-columns: repeat(4, auto);
-	justify-content: space-between;
+	grid-template-columns: 0.8fr 0.9fr 1.5fr 1.2fr;
 	flex: none;
 	gap: 8px;
 	margin-top: 10px;
 	padding-top: 10px;
 	border-top: 1px solid var(--line-soft);
 }
-.fig b { display: block; font: 600 16px/1 ${MONO}; letter-spacing: -0.03em; color: #f1f5fb; }
+.fig b { display: block; white-space: nowrap; font: 600 16px/1 ${MONO}; letter-spacing: -0.03em; color: #f1f5fb; }
 .fig small {
 	display: block;
 	margin-top: 4px;
