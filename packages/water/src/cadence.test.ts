@@ -580,6 +580,36 @@ describe('the water at a point', () => {
 		water.destroy();
 	});
 
+	it('follows the wave that the wind lifts, and tells a view what it needs to draw it', () => {
+		const settings = [0, 0, 0, 0];
+		const wind = {
+			texture: { layer: 0 },
+			size: 0,
+			air: { base: settings, gust: settings, swirl: settings, sent: settings, surge: settings },
+			steadyAt(_place: ArrayLike<number>, out: { [index: number]: number }) {
+				out[0] = 3;
+				out[1] = 4;
+			},
+		} as unknown as NonNullable<WaterOptions['wind']>;
+		const context = fakeContext('medium');
+		const still = waterOn(context, { ripple: 0.2, waveAmplitude: 0.5 });
+		const calm = still.surfaceHeight(3.25, 0.75, 1.5);
+		still.destroy();
+		const water = waterOn(context, { ripple: 0.2, waveAmplitude: 0.5, wind });
+		const sample = new Float64Array(6);
+		water.sampleAt([3.25, 0.75, 1.5], sample);
+		// The air moves at 5 m/s, and its direction shifts the crest.
+		const height = 0.5 * 0.035 * 5;
+		const phase = 3 * 0.919 + 4 * 0.394;
+		const wave = Math.sin((3.25 * 0.7 + 0.75 * 0.3) * 0.5 + 1.5 * 2 + phase);
+		expect(sample[0] as number).toBeCloseTo(calm + height * wave, 9);
+		expect(water.surfaceHeight(3.25, 0.75, 1.5)).toBeCloseTo(sample[0] as number, 9);
+		expect(sample[3] as number).toBeCloseTo(0.2 * 0.5, 9);
+		expect(sample[4] as number).toBeCloseTo(height, 9);
+		expect(sample[5] as number).toBeCloseTo(phase, 9);
+		water.destroy();
+	});
+
 	it('reads a shape’s own current from its list form, with no tuple', () => {
 		const context = fakeContext('medium');
 		let calls = 0;

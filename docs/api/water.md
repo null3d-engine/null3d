@@ -193,7 +193,7 @@ reach trails further in proportion to its radius.
 
 ## Wind on the surface
 
-Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
+Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a long, low swell under the air and shifts its crest with the gust. The surface works out the [steady field](wind.md#what-the-field-is) once for each vertex. So the swell answers the wind, its swirl and its gusts, but no push and no wake, which only the grid holds.
 
 ```ts
 import { createWind } from '@null3d/wind';
@@ -209,7 +209,7 @@ return {
 };
 ```
 
-`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout. A surface that names no field still declares the field's textures, which it never reads.
+`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout and answers `steadyAt`, the steady air at a place. `surfaceHeight` and the view from under the water use that answer, so they follow the surface that the wind lifts. A surface that names no field still declares the field's textures, which it never reads.
 
 `waveAmplitude` scales the lift that the wind gives the surface, along with the long waves. A slow stream can therefore keep a nearly flat surface, with fine ripples. Its wind field still moves the plants and the leaves around it.
 
@@ -259,7 +259,8 @@ It follows the camera, so the reflection draws in every frame while the view mov
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
 A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
-and `out` takes the height and the current. The lists carry the fractions, so the call allocates
+and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
+factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
 nothing.
 
 ## The tint of the water
@@ -560,6 +561,10 @@ near the eye and spends its vertices far away.
   move their vertices in the shader. The engine plans no levels for them.
 - **Transmission.** The surface lets light through, so the engine copies the scene's colors in the
   frame that the water draws. The water draws both faces.
+- **See-through things behind the water.** That copy holds the opaque scene only. Blended clouds, mist
+  and particles are missing from what shows through the water, and the water hides them. A river's
+  end that hangs over open air shows as a flat strip against the clouds. Let the bed reach out under
+  the last row of the river.
 - **Nothing before its first use.** A page that never creates water downloads none of the add-on.
 - **A waterfall.** It draws one blended mesh, a closed column of just over 2,000 triangles at the
   default detail. For a fall 2.5 m wide that drops 10 m, each of its particle systems holds a few

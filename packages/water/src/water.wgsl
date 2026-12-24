@@ -833,10 +833,9 @@ fn shared_waves(p: vec2f, t: f32, current: vec3f, share: f32, fine: bool, footpr
     return mix(waves(p, t, vec3f(0.0), fine, footprint), moving, share);
 }
 
-/// The air at a world place, from the field's own reading and box. The vertex stage lifts a long
-/// wave by it, and a surface that asks for a wind ripple turns its short crests by it.
-fn air_here(world: vec3f) -> vec4f {
-    let reading = wind_reading(
+/// The field's settings now, which every reader of the air starts from.
+fn air_reading() -> WindAir {
+    return wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
         textureLoad(airSettings, vec2i(1, 0), 0),
         textureLoad(airSettings, vec2i(2, 0), 0),
@@ -844,12 +843,17 @@ fn air_here(world: vec3f) -> vec4f {
         textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
+}
+
+/// The air at a world place, from the field's own reading and box. A surface that asks for a wind
+/// ripple turns its short crests by it.
+fn air_here(world: vec3f) -> vec4f {
     return wind_sample(
         world,
         camera.position.xz - vec2f(material.windBox * 0.5),
         material.windBox,
         i32(material.windLayer),
-        reading,
+        air_reading(),
     );
 }
 
@@ -862,12 +866,13 @@ fn vertexOffset(input: VertexInput) -> vec3f {
     // geometry rather than a pixel, so the fine ripples keep their full detail here.
     var lift = waves(input.position.xz, frame.time, current, false, 0.0).x * (1.0 - flatness);
     if (material.windStrength > 0.0) {
-        // The air over the surface: its speed lifts a long wave, and its direction sets where the
-        // crest stands. The field's box follows the camera, as it does for every reader of the field.
+        // The steady air over the surface: its speed lifts a long wave, and its direction sets where
+        // the crest stands. The page works out the same air, so the height that it reads and the view
+        // from under the water follow the surface that is drawn. The grid's own wakes stay out of it.
         let place = (object.worldMatrix * vec4f(input.position, 1.0)).xyz + camera.position;
-        let air = air_here(place);
+        let air = wind_steady(air_reading(), vec3f(place.x, WIND_FULL_HEIGHT, place.z));
         let along = dot(air.xz, vec2f(0.919, 0.394));
-        lift += material.waveAmplitude * 0.035 * air.a * sin(dot(input.position.xz, vec2f(0.7, 0.3)) * 0.5 + frame.time * 2.0 + along);
+        lift += material.waveAmplitude * 0.035 * length(air) * sin(dot(input.position.xz, vec2f(0.7, 0.3)) * 0.5 + frame.time * 2.0 + along);
     }
     return vec3f(0.0, lift, 0.0);
 }

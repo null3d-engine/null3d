@@ -18,6 +18,7 @@ import {
 	type FieldState,
 	type Push,
 	RING_SLOTS,
+	steadyVelocity,
 	type WindReading,
 	writeReading,
 } from './analytic';
@@ -80,6 +81,12 @@ export interface WindField {
 	 * which a reader adds over the grid's air too.
 	 */
 	readonly air: WindReading;
+	/**
+	 * The steady air at a ground place, in meters a second, written into `out` as x and z. `place`
+	 * holds x, z and the sketch time. A shader works out the same numbers from `air`, so a page can
+	 * follow a surface that a shader moves by the steady field. It holds no push and no wake.
+	 */
+	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
 
 /**
@@ -449,6 +456,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			return holds && grid > 0 ? box : 0;
 		},
 		air: createReading(air),
+		steadyAt(place, out) {
+			steadyVelocity(air, field.air.sent, place, out);
+		},
 	};
 
 	// The feature's settings reach the solver here. A change of grid needs a pass of another size,

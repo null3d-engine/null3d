@@ -171,6 +171,19 @@ A first version turned the rows until none crossed. It moved rows far from the b
 with the square of the length, and a tight meander still folded. The cut is one pass, and a river
 without such a bend keeps the mesh that it had, vertex for vertex.
 
+### One height for the drawn surface, the page and the view from below
+
+The surface's vertices took the wind's lift from the grid, which lives only on the GPU. The page's
+`surfaceHeight` and the waterline of the view from below left the lift out. In the Creek's dive the
+drawn surface stood about 22 mm over the waterline, so a strip of dry bed showed between the two for
+about 20 frames. The waterline also left out the `ripple` factor, which cost another 3 mm there.
+
+The lift now takes the wind's steady field, which a page can work out too, through the field's
+`steadyAt`. The page gives the view from below the waves' height factor and the lift's height and
+phase at the camera. The lift loses the grid's wakes, which are small beside a swell 16 m long. It
+gains one rule everywhere, so it no longer steps at the edge of the grid's box. The short crests of
+`windRipple` still read the grid.
+
 ### Where bodies meet
 
 Each body draws its own mesh at the water's level, and the meshes overlap where a river runs into a
