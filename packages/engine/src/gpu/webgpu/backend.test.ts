@@ -3,11 +3,12 @@ import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { GpuLostError } from '../../render/loss';
-import { ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
+import { type CustomShader, ImageTable, SUN_JOIN_PRELOAD } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import { JOINED_SHADER } from '../effect-join';
 import { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { pipelineFailure, WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
@@ -1756,6 +1757,86 @@ describe('WebGPUBackend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+});
+
+describe('WebGPUBackend, with a material whose builds load one by one', () => {
+	afterEach(() => receiveMissingVariants());
+
+	const TEMPLATE = SHADING_CUSTOM_FIRST;
+	const shader = (): CustomShader => ({
+		variants: {},
+		locations: [],
+		textures: 0,
+		builds: true,
+		words: true,
+	});
+	const build = (permutation: number) => ({
+		[`build${permutation}`]: { ...SHADER.main, permutation },
+	});
+
+	/** A backend that draws the material into the depth prepass and then the canvas, and its asks. */
+	async function drawing() {
+		const { device, log } = fakeDevice();
+		const images = new ImageTable();
+		const asks: number[] = [];
+		images.askBuilds = (_, word) => asks.push(word);
+		images.setShader(TEMPLATE, shader());
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS, undefined, images);
+		await settle();
+		log.length = 0;
+		const target = [G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL, 0, 0];
+		const words = drawList(
+			[G.OP_CREATE_RENDER_PIPELINE, 1, TEMPLATE, G.PERMUTATION_PREPASS, ...target],
+			[G.OP_CREATE_RENDER_PIPELINE, 2, TEMPLATE, 0, ...target],
+		);
+		backend.prepare(words, 0, words.length);
+		const built = () => log.filter((entry) => entry.startsWith('background build')).length;
+		return { backend, images, asks, built };
+	}
+
+	it('builds the prepass only once the build that it draws with has arrived', async () => {
+		const missing: number[] = [];
+		receiveMissingVariants((_, word) => missing.push(word));
+		const { backend, images, asks, built } = await drawing();
+		// The server holds back the build that shades, and answers every other ask.
+		for (const word of asks) if (word !== 0) images.addBuilds(TEMPLATE, word, build(word));
+		expect(backend.building).toBe(true);
+		expect([built(), missing]).toEqual([0, []]);
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		expect([built(), missing]).toEqual([2, []]);
+	});
+
+	it('swaps in new WGSL only once its builds have arrived', async () => {
+		const { backend, images, asks, built } = await drawing();
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		await settle();
+		expect([built(), backend.building]).toEqual([2, false]);
+		const logged = spyOn(console, 'error').mockImplementation(() => {});
+		asks.length = 0;
+		images.setShader(TEMPLATE, shader());
+		expect(backend.building).toBe(true);
+		expect([asks, built()]).toEqual([[0], 2]);
+		images.addBuilds(TEMPLATE, 0, build(0));
+		expect(backend.building).toBe(true);
+		await settle();
+		expect([built(), backend.building, logged.mock.calls]).toEqual([4, false, []]);
+		// New WGSL with a fault, or whose request was lost, leaves the old pipelines, and the frames
+		// go on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			logged.mockClear();
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, built()]).toEqual([false, 4]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+		}
+		logged.mockRestore();
 	});
 });
 
