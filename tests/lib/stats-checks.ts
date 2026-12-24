@@ -238,6 +238,7 @@ export function statsProblems(result: StatsResult): string[] {
 	for (const name of ['js-heap', 'page-memory'])
 		if (result.noPageMemory && name in shown)
 			problems.push(`the overlay shows ${name}, which the browser does not give`);
+	expect('rate', /^\d+$/);
 	expect('draws', /^[1-9]\d*$/);
 	expect('triangles', /^[1-9]/);
 	expect('objects', /^[1-9]/);

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import type { CustomShader } from '../shared/images';
-import { type DeviceShaderSet, ShaderLoadError } from './device-shaders';
+import type { DeviceShaderSet } from './device-shaders';
 import { JoinedBuilds } from './effect-join';
+import { ShaderLoadError } from './shader-load-error';
 
 /** The longest wait for the joiner's tries, which a busy machine can stretch. */
 const ANSWER_LIMIT_MS = 20_000;

@@ -12,7 +12,7 @@ import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, NEW_WGSL_REFUSED, ShaderLoadError } from '../device-shaders';
+import { type DeviceShaderSet, NEW_WGSL_REFUSED } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
@@ -32,7 +32,8 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
-import { readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
+import { ShaderLoadError } from '../shader-load-error';
+import { cloudsOnly, readsSun, SOFT_REFUSED, SunJoin } from '../sun-join';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -229,6 +230,15 @@ export function pipelineFailure(error: unknown, template: number): PipelineFailu
 	};
 }
 
+/** A pipeline that a new one replaces, and what the console says when the new one fails to build. */
+interface PipelineSwap {
+	/** The count of rebuilds when it was asked for. */
+	readonly swap: number;
+	/** The operands of the pipeline's create command. */
+	readonly operands: Uint32Array;
+	readonly refusal: string;
+}
+
 /** The message of a refused shader of the engine, with the code that the page reads from it. */
 const refusedText = (name: string, reason: string) =>
 	`E1309: the GPU refused a shader of the engine, ${name}: ${reason}`;
@@ -309,6 +319,8 @@ export class WebGPUBackend {
 	/** The newest rebuild behind each pipeline, by pipeline id, and the count of rebuilds so far. */
 	private readonly swaps = new Map<number, number>();
 	private swapCount = 0;
+	/** The pipelines that a new one replaces whose build has not started. */
+	private swapsToBuild: PipelineSwap[] = [];
 	/**
 	 * The operands of each `CreateComputePipeline` whose shader file has not arrived yet: the
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
@@ -1157,7 +1169,8 @@ export class WebGPUBackend {
 					.createComputePipelineAsync(descriptor)
 					.finally(() => this.pipelines.release(descriptor));
 			} else {
-				if (this.joins.joined(template) || !this.templateReady(template, permutation))
+				const flags = words[a + 6] as number;
+				if (this.joins.joined(template) || !this.templateReady(template, permutation, flags))
 					return undefined;
 				done = this.buildRender(words, a);
 			}
@@ -1247,6 +1260,8 @@ export class WebGPUBackend {
 	get building(): boolean {
 		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
 		if (!this.holdBuilds && this.sunJoin.arrived()) this.swapHardEdged();
+		if (this.swapsToBuild.length > 0)
+			this.swapsToBuild = this.swapsToBuild.filter((waiting) => !this.buildSwap(waiting));
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
@@ -1273,8 +1288,9 @@ export class WebGPUBackend {
 
 	/**
 	 * Builds each pipeline of a custom material whose shader a hot update replaced again, in the
-	 * background. The old pipeline draws until the new one is built, so no frame loses the
-	 * material's objects. A pipeline that fails to build keeps the old one and logs why.
+	 * background, each once its build of the new shader has loaded. The old pipeline draws until the
+	 * new one is built, so no frame loses the material's objects. A pipeline that fails to build
+	 * keeps the old one and logs why.
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
@@ -1285,7 +1301,7 @@ export class WebGPUBackend {
 			this.pipelines.replaceCustom(template, shader);
 			for (const [id, operands] of this.customOperands) {
 				if (operands[1] !== template) continue;
-				this.buildBehind(id, operands, NEW_WGSL_REFUSED);
+				this.swap(id, operands, NEW_WGSL_REFUSED);
 			}
 		}
 	}
@@ -1295,34 +1311,53 @@ export class WebGPUBackend {
 	 * The old pipelines draw until then, so the shadows turn soft with no frame lost.
 	 */
 	private swapHardEdged(): void {
-		for (const [id, operands] of this.hardEdged) this.buildBehind(id, operands, SOFT_REFUSED);
+		for (const [id, operands] of this.hardEdged) this.swap(id, operands, SOFT_REFUSED);
 		this.hardEdged.clear();
 	}
 
 	/**
-	 * Builds the render pipeline `id` again in the background, from its create command's operands.
-	 * The old pipeline draws until the new one is built. When that fails, the old one stays and the
+	 * Asks for the render pipeline `id` to be built again, from its create command's operands. The
+	 * old pipeline draws until the new one is built. When that fails, the old one stays and the
 	 * console says `refusal` and why.
 	 */
-	private buildBehind(id: number, operands: Uint32Array, refusal: string): void {
+	private swap(id: number, operands: Uint32Array, refusal: string): void {
 		const swap = ++this.swapCount;
 		this.swaps.set(id, swap);
+		this.swapsToBuild.push({ swap, operands, refusal });
 		this.builds++;
-		this.running++;
 		this.counts.pipelines++;
+	}
+
+	/**
+	 * Starts to build a pipeline that `swap` asked for, and returns false while its build of the
+	 * shader loads. A pipeline destroyed meanwhile stays gone, and a later swap wins.
+	 */
+	private buildSwap({ swap, operands, refusal }: PipelineSwap): boolean {
+		const [id, template, permutation] = operands as unknown as [number, number, number];
+		const wanted = () => this.swaps.get(id) === swap;
+		const keep = (error: unknown) => console.error(`${refusal}: ${messageOf(error)}`);
+		try {
+			if (wanted() && !this.buildsReady(template, permutation, operands[6] as number)) return false;
+		} catch (error) {
+			keep(error);
+			this.builds--;
+			return true;
+		}
+		if (!wanted()) {
+			this.builds--;
+			return true;
+		}
+		this.running++;
 		Promise.resolve()
 			.then(() => this.buildRender(operands, 0))
-			.then(
-				(pipeline) => {
-					// A pipeline destroyed meanwhile stays gone, and a later swap wins.
-					if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
-				},
-				(error: unknown) => console.error(`${refusal}: ${messageOf(error)}`),
-			)
+			.then((pipeline) => {
+				if (wanted()) this.renderPipelines[id] = pipeline;
+			}, keep)
 			.finally(() => {
 				this.builds--;
 				this.running--;
 			});
+		return true;
 	}
 
 	/**
@@ -1332,15 +1367,27 @@ export class WebGPUBackend {
 	 * group's or a fold's shader is joined then too, once its host's file has arrived. Before the
 	 * first frame, a pipeline that reads the sun's shadow waits for the code of its soft edges.
 	 */
-	private templateReady(template: number, permutation: number): boolean {
+	private templateReady(template: number, permutation: number, stateFlags: number): boolean {
 		if (!this.firstDrawn && readsSun(permutation) && this.sunJoin.waits()) return false;
 		if (!this.pipelines.has(template)) {
 			const shader = this.images.shaders.get(template);
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
-		if (!this.images.buildsReady(template, permutation, 'wgsl')) return false;
-		return this.moreShaders?.ready(this.pipelines.variants(template), permutation, 'wgsl') ?? true;
+		if (!this.buildsReady(template, permutation, stateFlags)) return false;
+		const build = this.pipelines.buildWord(template, permutation);
+		return this.moreShaders?.ready(this.pipelines.variants(template), build, 'wgsl') ?? true;
+	}
+
+	/**
+	 * True when the builds that a pipeline takes from a custom material's shader have loaded: its own,
+	 * and the one that it draws with until the code of the clouds' shadows arrives.
+	 */
+	private buildsReady(template: number, permutation: number, stateFlags: number): boolean {
+		const first = this.sunJoin.buildOf(permutation, cloudsOnly(permutation, stateFlags));
+		const ready = (word: number) =>
+			this.images.buildsReady(template, this.pipelines.buildWord(template, word), 'wgsl');
+		return ready(permutation) && (first === permutation || ready(first));
 	}
 
 	/**
@@ -1402,7 +1449,7 @@ export class WebGPUBackend {
 					.finally(() => this.pipelines.release(descriptor));
 			}
 			if (this.joins.joined(template)) return null;
-			if (!this.templateReady(template, permutation)) return undefined;
+			if (!this.templateReady(template, permutation, operands[6] as number)) return undefined;
 			return this.buildRender(operands, 0);
 		});
 	}
@@ -1497,7 +1544,7 @@ export class WebGPUBackend {
 	/** Starts to build each parked pipeline whose shader has arrived. */
 	private unpark(): void {
 		this.unparkEach(this.parked, G.OP_CREATE_RENDER_PIPELINE, (operands) =>
-			this.templateReady(operands[1] as number, operands[2] as number),
+			this.templateReady(operands[1] as number, operands[2] as number, operands[6] as number),
 		);
 		this.unparkEach(this.parkedCompute, G.OP_CREATE_COMPUTE_PIPELINE, (operands) =>
 			this.computeReady(operands[1] as number, operands[2] as number),
@@ -1596,7 +1643,7 @@ export class WebGPUBackend {
 		if (DEV) this.buildVersions?.note(words, a);
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
 		try {
-			if (held || !this.templateReady(template, permutation)) {
+			if (held || !this.templateReady(template, permutation, words[a + 6] as number)) {
 				// Its draws draw nothing until the shader arrives and the pipeline builds.
 				this.renderPipelines[id] = null;
 				this.builds++;
