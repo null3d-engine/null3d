@@ -8,6 +8,7 @@ import type {
 	Material,
 	MeshArrays,
 	MeshGeometry,
+	ShaderValues,
 	SketchContext,
 	Texture,
 } from '@null3d/engine';
@@ -61,10 +62,11 @@ export async function loadScans({
  * blue. The two scans meet by height, so moss fills the rock's cracks first and its border is uneven.
  */
 const mossyRockWgsl = /* wgsl */ `
+#import creek::ripple_light::{UNDER_WATER, ripple_light}
 #import null3d::ground::{ground_away, ground_distance, ground_height, ground_normal, ground_reach, ground_share, ground_strongest, ground_tint, ground_turn, ground_weights}
 #import null3d::noise::{value3}
 
-struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, foot: f32, groundBase: f32, groundArea: vec4f }
+struct Uniforms { rockTile: f32, mossTile: f32, relief: f32, moss: f32, cracks: f32, wet: f32, growth: f32, ledges: f32, water: f32, seeps: f32, damp: f32, dampFrom: f32, dampTo: f32, weeps: f32, crevices: f32, worn: f32, splash: f32, ripples: f32, foot: f32, groundBase: f32, groundArea: vec4f }
 
 var scanColor: texture_2d_array<f32>;
 var scanDetail: texture_2d_array<f32>;
@@ -225,12 +227,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // The sun fades out by the stone's own shape before the edge of its lit side. Past that edge the
     // scan's veins would each catch the light and fray it into fringes.
     s.faceShade = 1.0;
+    // How close the ground lies, from 0 to 1 where the stone meets it.
+    var low = 0.0;
     if (material.foot > 0.0) {
         let at = p.xz * material.groundArea.zw + material.groundArea.xy;
         let shape = textureSampleLevel(groundHeights, groundHeightsSampler, at, 0, 0.0);
         let slope = ground_normal(shape);
         let reach = ground_reach(material.foot, n, p);
         let away = ground_away(ground_distance(p.y - ground_height(shape, material.groundBase), slope), reach);
+        low = 1.0 - smoothstep(0.0, 4.0 * reach, away);
         if (away < 2.0 * reach) {
             let cover = ground_strongest(ground_weights(textureSampleLevel(groundHeights, groundHeightsSampler, at, 1, 0.0)));
             let tint = ground_tint(textureSampleLevel(groundTints, groundTintsSampler, at, 0.0)).rgb;
@@ -289,9 +294,20 @@ fn surface(input: SurfaceInput) -> Surface {
         let film = 1.0 - smoothstep(0.0, 0.05 + 0.12 * fine, p.y - material.water);
         color = mix(color, vec3f(0.062, 0.07, 0.04), 0.5 * film);
     }
-    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet);
-    // Pale silt and algae lie on a stone under the water, so its shaded side still shows there.
-    s.baseColor = mix(s.baseColor, vec3f(0.17, 0.18, 0.115) * (0.7 + 0.6 * fine), 0.6 * sunk);
+    s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet * (1.0 - sunk));
+    // Under the water a stone wears the bed's tones: pale silt settles in patches on what faces up,
+    // and olive algae coat the sides. The ripples' light plays over both, and lines of it run down
+    // the sides. The water darkens the stone as it darkens the bed, and the foot lies in soft shade.
+    if (sunk > 0.0) {
+        let up = smoothstep(-0.1, 0.75, n.y);
+        let settled = smoothstep(0.25, 0.65, value3(p * 2.3 + 47.0) + 0.35 * (fine - 0.5));
+        let silt = vec3f(0.24, 0.225, 0.165) * (0.75 + 0.5 * value3(p * 19.0));
+        let algae = vec3f(0.17, 0.18, 0.115) * (0.6 + 0.8 * value3(p * 8.0 + 13.0));
+        var coated = mix(s.baseColor, mix(algae, silt, up * (0.5 + 0.5 * settled)), mix(0.65, 0.85, up));
+        let at = p.xz + p.y * vec2f(0.8, 0.45);
+        coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples, frame.time);
+        s.baseColor = mix(s.baseColor, coated * UNDER_WATER * (1.0 - 0.4 * low), sunk);
+    }
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
     // damp up, so it turns dark and cool and gains no shine.
     if (material.damp > 0.0) {
@@ -376,7 +392,7 @@ export const mossyRock = (
 		ledges = 0,
 		tone,
 	}: MossyRock = {},
-): Material =>
+): Material<ShaderValues> =>
 	materials.shader({
 		wgsl: mossyRockWgsl,
 		vertexColors: true,
@@ -400,6 +416,7 @@ export const mossyRock = (
 			crevices,
 			worn,
 			splash,
+			ripples: 0,
 			foot,
 			...scans.ground.uniforms,
 		},
@@ -426,7 +443,10 @@ export function whitened(arrays: MeshArrays): MeshArrays {
  * faces cast its shadow, so no triangle of its lit side turns black in a low sun, and `castInside`
  * closes the gap that they leave at its foot.
  */
-export const boulderRock = (materials: SketchContext['materials'], scans: Scans): Material =>
+export const boulderRock = (
+	materials: SketchContext['materials'],
+	scans: Scans,
+): Material<ShaderValues> =>
 	mossyRock(materials, scans, {
 		rockTile: 0.9,
 		ledges: 1.6,

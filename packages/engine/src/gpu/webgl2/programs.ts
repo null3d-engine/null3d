@@ -274,6 +274,8 @@ export interface Program {
 	program: WebGLProgram;
 	/** The sources that it compiles, which may change while it waits for its turn. */
 	source: GlslProgram;
+	/** The template that gave the sources. An edit gives a custom material's later programs another. */
+	readonly defined?: GlslTemplate;
 	shaders: readonly WebGLShader[];
 	/** The location of naga's first-instance uniform, when the vertex shader has one. */
 	firstInstance: WebGLUniformLocation | null;
@@ -625,6 +627,7 @@ export function createProgram(
 	return {
 		program,
 		source,
+		defined: template,
 		shaders,
 		...(waits && { waiting: true }),
 		firstInstance: null,

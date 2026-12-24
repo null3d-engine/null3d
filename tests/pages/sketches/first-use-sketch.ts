@@ -316,6 +316,11 @@ const CASES: Record<string, Case> = {
 			},
 		});
 	},
+	// Clouds that cast shadows and draw nowhere, so the page loads no sky's file.
+	cloud_shadow: ({ scene }) => {
+		scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
+		scene.setCloudShadows({ clouds: { layers: [{ kind: 'cumulus', coverage: 0.5 }] } });
+	},
 	// The page's ?occlusion=on switch runs GPU occlusion culling, which a marked occluder starts.
 	occlusion: ({ scene, geometry, materials }) => {
 		scene.createMesh({

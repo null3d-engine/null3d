@@ -9,11 +9,11 @@ metadata:
 
 # Building with null3D
 
-null3D is a high-performance browser 3D engine with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. It renders with WebGPU where the browser has it and with WebGL2 elsewhere, from the same sketch code. Most mistakes come from writing null3D as if it were three.js.
+null3D is a high-performance 3D engine for AAA-quality graphics in the browser, with a Rust core compiled to WebAssembly. Sketch code runs in a worker, the engine draws from another worker, and scene data lives in shared typed arrays. The same sketch code renders with WebGPU where the browser has it and with WebGL2 elsewhere. Most mistakes come from writing null3D as if it were three.js.
 
 ## 1. Find the docs that match the installed engine
 
-The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another: check first.
+The engine docs are the source of truth. This skill describes null3D 0.3.2. A project may use another; check.
 
 1. Find the engine version: `bunx @null3d/cli --version`, or the `@null3d/engine` entry in `package.json`.
 2. Read docs pages by ID, in this order:
@@ -100,7 +100,7 @@ The user need not ask. These techniques are not optional.
 
 ### A first visit on a phone
 
-For scenes that phones open. Computers hide these faults.
+For phones. Computers hide these faults.
 
 1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
 2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)

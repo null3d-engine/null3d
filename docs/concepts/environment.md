@@ -381,7 +381,7 @@ export default defineSketch(async ({ scene, assets, time }) => {
 From then on the map shows the sky of the last `setBackground({ sky })` call, or the sky's defaults before the first.
 
 - The map shows the same sun, air and clouds as the background. It leaves out the sun's disc: the directional light gives the sun's own light, and a disc in the map would light every surface twice.
-- The map follows the sky within about 20 frames.
+- The map follows the sky within about 20 frames. The strength and color of a physical sky's light follow in every frame, so the land darkens together with the sky, also in a day that passes in a minute. The light of the analytic sky, and of a sky with a layer such as an aurora, follows with the map. On Low, the analytic sky stands in for the physical one, so there the light follows with the map too.
 - The steps are short so that a phone keeps its frame rate. On a software GPU, the longest step takes under 6 ms.
 - The engine works out the diffuse light on the CPU, from the same sky model, in about 0.1 ms on a MacBook Pro.
 - The analytic sky is about 5 at the horizon by day, while a sun light of about 3 is bright. Lit by the sky at full intensity, a scene looks too bright. Lower the environment's `intensity`, or the exposure. [Time of day](#time-of-day) gives values that match each other.
@@ -531,7 +531,7 @@ export default defineSketch(async ({ scene, assets, post }) => {
 | --- | --- | --- | --- |
 | `'afternoon'` | 15:00 | 38 degrees up | A white sun and a blue sky |
 | `'goldenHour'` | 17:36 | 5 degrees up | A low orange sun |
-| `'blueHour'` | 18:24 | 5 degrees under the horizon | A deep blue sky with the sunset's glow, and the moon |
+| `'blueHour'` | 18:24 | 5 degrees under the horizon | A deep blue sky with the sunset's glow, and a rising moon that gives no light yet |
 | `'night'` | 23:00 | Far under the horizon | A navy sky lit from the moon, and the moon |
 
 The sun rises toward +X at 6, stands toward -Z at noon, 60 degrees up, and sets toward -X at 18. The option `heading` turns that path about +Y, in radians, and `noonElevation` sets the noon sun's height.
@@ -542,7 +542,7 @@ The result holds plain values. Apply them to your own objects, as above:
 | --- | --- |
 | `sky` | `scene.setBackground({ sky })`. Add the clouds and their `time` of your own: `{ ...day.sky, cloudCoverage: 0.3 }` |
 | `skyIntensity` | The sky background's and the sky environment's `intensity` |
-| `light` | The main directional light: `direction`, a linear `color` and `intensity`. By day it is the sun. After sunset it is the moon, a cool light that rises from the horizon as night falls |
+| `light` | The main directional light: `direction`, a linear `color` and `intensity`. By day it is the sun. It gives no light from sunset until the moon stands clear of the horizon, and turns to the moon in that time. At night it is the moon, a cool light |
 | `fog` | `scene.setFog`: the sky's horizon color by day and its average at dusk, and the `sunGlow`. Choose the curve and the density for your scene |
 | `ambient` | An ambient light's `color` and `intensity`, for a scene without the sky's environment. A scene lit by the sky's environment needs none |
 | `exposure` | `post.set({ exposure })`: 1 by day, up to 3.5 at night |
@@ -561,8 +561,10 @@ The helper gives values and leaves them to the sketch. A scene keeps its own lig
 
 - The analytic sky is far brighter than the lights' usual range. By day `skyIntensity` is 0.15, so the sun outshines the sky's diffuse light about two to one, and the fog's color can match the horizon.
 - The analytic sky gives no light once its sun is about 2.3 degrees under the horizon. The tone curve maps what is left to black. So after sunset the helper keeps the sky's own sun just under the horizon, and `skyIntensity` dims the sky to a deep blue.
-- At night the sky's own sun stands at the moon's place, and `skyIntensity` dims it: the "day for night" sky of film. The sky is a navy blue with a lighter horizon and a faint glow around the moon. Its sun's disc draws a small moon, and the sky's environment lights the scene a dim blue. `showSunDisc: false` hides the moon's disc.
-- As the sun sinks from 6 to 12 degrees under the horizon, the sunset's sky fades straight into the moon's sky. No frame goes dark between them. The sky draws both at once: `sky.secondSunPosition` is the moon's place, and `sky.secondSkyWeight` is the moon sky's share. At other times the weight is 0, so pass the whole `sky` each time.
+- At night the sky's own sun stands at the moon's place, and `skyIntensity` dims it: the "day for night" sky of film. The sky is a navy blue with a lighter horizon and a faint glow around the moon. As the moon sinks, the sky's air clears, so a low moon brings no sunset's glow. Its sun's disc draws a small moon, and the sky's environment lights the scene a dim blue. `showSunDisc: false` hides the moon's disc.
+- As the sun sinks from 6 to 12 degrees under the horizon, the sunset's sky fades straight into the moon's sky. No frame goes dark between them. The sky draws both at once: `sky.secondSunPosition` is the moon's place, and `sky.secondSkyWeight` is the moon sky's share. From sunset the weight already holds a trace of the moon's sky, which shows the rising disc. By day and in the deep night it is 0, so pass the whole `sky` each time.
+- The sky draws the sun's and the moon's disc only above the horizon, so the horizon line cuts a disc that sets, and a camera that sees under the horizon finds none there. The physical sky hides them behind the planet, so from high up they set a little later.
+- After sunset the scene's light falls once, and then only grows until midnight. Keep it so when you add lights of your own: a light that grows after the sun has gone reads as a flash.
 - Each call returns a new object, unless you pass one for it to fill. `timeOfDay(hour, {}, day)` writes into `day`, so a day cycle that moves the time in every frame makes no settings object of its own. `setColor` converts a color.
 - Move the time in every frame, with the exact hour. Do not round the hour, or set the sun only once it has moved on a few minutes. The sun's shadows and the light shafts in the fog then stand still and jump. Two minutes of the clock turn the sun half a degree, and a low sun's shadows move far for that.
 

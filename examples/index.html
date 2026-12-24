@@ -697,7 +697,8 @@
 				transition: opacity 200ms ease, transform 200ms ease;
 			}
 			.hud__toast.show { opacity: 1; transform: translate(-50%, 0); }
-			/* The loading overlay that a demo shows from before the engine starts until its first frame. */
+			/* The loading overlay that a demo shows from before the engine starts until its scene has
+			   settled. Its solid ground hides the scene, so nobody watches it fill in. */
 			.loader {
 				position: absolute;
 				inset: 0;
@@ -705,13 +706,13 @@
 				display: flex;
 				align-items: center;
 				justify-content: center;
-				background: rgb(13 17 23 / 0.32);
-				backdrop-filter: blur(6px) saturate(1.2);
-				-webkit-backdrop-filter: blur(6px) saturate(1.2);
-				pointer-events: none;
+				background: var(--bg);
 				transition: opacity 300ms ease;
 			}
-			.loader--done { opacity: 0; }
+			/* A comparison's own cards and controls stand over the loading overlay. */
+			.stage > .compare ~ .loader { z-index: 7; }
+			.stage > .compare { z-index: 8; }
+			.loader--done { opacity: 0; pointer-events: none; }
 			.loader__box {
 				display: flex;
 				flex-direction: column;

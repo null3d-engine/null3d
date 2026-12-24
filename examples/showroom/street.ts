@@ -13,6 +13,16 @@ const FAR = -LENGTH;
 const PAVEMENT = 2.4;
 /** The z of each street lamp, and the side it stands on: the same posts both sides. */
 const LAMP_Z = [-8, -20, -32, -44] as const;
+/** How far a lamp's post stands past the road's edge, and its head reaches back over the road. */
+const LAMP = { post: 0.5, reach: 0.8, radius: 0.16 } as const;
+/**
+ * The room over the road that no lamp, sign or building reaches into: its half width, and the z of
+ * the wall at its far end, in meters.
+ */
+export const STREET_ROOM = {
+	half: ROAD / 2 + LAMP.post - LAMP.reach - LAMP.radius,
+	end: FAR,
+} as const;
 
 /** A quarter turn about X that lays a plane flat. */
 const FLAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
@@ -166,8 +176,8 @@ export function createStreet(
 		emissiveIntensity: 7,
 	});
 	for (const side of [-1, 1])
-		for (const [index, z] of LAMP_Z.entries()) {
-			const x = side * (ROAD / 2 + 0.5);
+		for (const z of LAMP_Z) {
+			const x = side * (ROAD / 2 + LAMP.post);
 			scene.createMesh({
 				mesh: geometry.cylinder({ radiusTop: 0.05, radiusBottom: 0.07, height: 4.6 }),
 				material: metal,
@@ -180,12 +190,12 @@ export function createStreet(
 				position: [x - side * 0.42, 4.55, z],
 			});
 			scene.createMesh({
-				mesh: geometry.sphere({ radius: 0.16, widthSegments: 20, heightSegments: 10 }),
+				mesh: geometry.sphere({ radius: LAMP.radius, widthSegments: 20, heightSegments: 10 }),
 				material: bulb,
-				position: [x - side * 0.8, 4.52, z],
+				position: [x - side * LAMP.reach, 4.52, z],
 			});
 			scene.createSpotLight({
-				position: [x - side * 0.8, 4.45, z],
+				position: [x - side * LAMP.reach, 4.45, z],
 				direction: [-side * 0.45, -1, 0],
 				angle: 1.05,
 				penumbra: 0.5,

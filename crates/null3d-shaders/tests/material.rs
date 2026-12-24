@@ -1,6 +1,7 @@
 //! Custom materials built into the repository's template, as the Vite plugin builds them through
 //! the shader compiler.
 
+mod made_names;
 mod precision;
 
 use std::collections::BTreeSet;
@@ -9,7 +10,7 @@ use std::path::Path;
 use null3d_gpu::drawlist::{permutation, vertex};
 use null3d_shaders::{
     BuildError, Compiler, Inputs, Manifest, MaterialOutput, MaterialSource, MaterialTemplate,
-    Problem, Share,
+    OneBuild, Problem, Share, Target,
 };
 
 /// The display path of a custom material's WGSL in the tests.
@@ -49,6 +50,7 @@ fn compile_with(
             source: source.to_owned(),
             share,
             words: None,
+            build: None,
             modules: Vec::new(),
         },
         only,
@@ -64,6 +66,7 @@ fn compile_listed(source: &str, words: &[u32]) -> Result<MaterialOutput, BuildEr
             source: source.to_owned(),
             share: None,
             words: Some(words.iter().copied().collect()),
+            build: None,
             modules: Vec::new(),
         },
         &[],
@@ -141,6 +144,7 @@ fn compile_variant(
             source: source.to_owned(),
             share: None,
             words: None,
+            build: None,
             modules: Vec::new(),
         },
     )
@@ -824,8 +828,20 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
         [
             "webgl2",
             "webgl2_draw_index",
+            "webgl2_draw_index_receive_shadows",
             "webgl2_draw_index_tone_map",
+            "webgl2_draw_index_tone_map_receive_shadows",
+            "webgl2_receive_shadows",
+            "webgl2_skinned_draw_index_receive_shadows_skin",
+            "webgl2_skinned_draw_index_skin",
+            "webgl2_skinned_draw_index_tone_map_receive_shadows_skin",
+            "webgl2_skinned_draw_index_tone_map_skin",
+            "webgl2_skinned_receive_shadows_skin",
+            "webgl2_skinned_skin",
+            "webgl2_skinned_tone_map_receive_shadows_skin",
+            "webgl2_skinned_tone_map_skin",
             "webgl2_tone_map",
+            "webgl2_tone_map_receive_shadows",
             "webgpu",
             "webgpu_receive_shadows",
             "webgpu_tone_map",
@@ -837,6 +853,29 @@ fn a_full_shader_builds_for_both_paths_and_reports_the_attributes_it_reads() {
     let wgsl = built.variants["webgpu"].wgsl.as_ref().expect("WGSL");
     assert_eq!(wgsl.pipelines["main"].vertex, "vs");
     assert_eq!(wgsl.pipelines["main"].fragment, "fs");
+}
+
+#[test]
+fn a_full_shader_that_takes_the_joints_itself_has_no_builds_for_skinned_meshes() {
+    let skin = null3d_gpu::drawlist::permutation::SKIN;
+    let skinned = |source: &str| {
+        let built = compile(source).expect("the full shader builds");
+        let held = built.variants.values().any(|b| b.permutation & skin != 0);
+        assert_eq!(built.permutations & skin != 0, held);
+        held
+    };
+    assert!(skinned(FULL));
+    let own = FULL.replace(
+        "    i: InstanceIn,\n",
+        "    @location(6) joints: vec4u,\n    i: InstanceIn,\n",
+    );
+    assert!(!skinned(&own));
+    // A varying at the same location is no vertex attribute.
+    let varying = FULL.replace(
+        "@location(1) color: vec4f,\n}",
+        "@location(6) color: vec4f,\n}",
+    );
+    assert!(skinned(&varying));
 }
 
 #[test]
@@ -1290,11 +1329,53 @@ fn custom_materials_build_arrays_without_sized_array_types_in_glsl() {
             for (stage, fragment) in [(&program.vertex, false), (&program.fragment, true)] {
                 let mut breaks = precision::precision_breaks(&stage.source, fragment);
                 breaks.extend(precision::newer_built_in_calls(&stage.source));
+                breaks.extend(made_names::made_name_clashes(&stage.source));
                 assert!(breaks.is_empty(), "{name}: {breaks:#?}\n{}", stage.source);
             }
         }
     }
     assert!(checked > 30, "only {checked} GLSL programs were built");
+}
+
+/// `text` with each whole word `from` written as `to`.
+fn reworded(text: &str, from: &str, to: &str) -> String {
+    text.split_inclusive(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map(|part| match part.strip_prefix(from) {
+            Some(rest) if !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') => {
+                format!("{to}{rest}")
+            }
+            _ => part.to_owned(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_check_of_made_names_finds_a_planted_clash() {
+    let built = compile_with(ARRAYS, None, &[0]).expect("the surface function builds");
+    let stage = built
+        .variants
+        .values()
+        .filter_map(|variant| variant.glsl.as_ref())
+        .flat_map(|programs| programs.values())
+        .map(|program| &program.fragment.source)
+        .find(|source| source.contains(" param_1"))
+        .expect("a function with two made parameters");
+    assert_eq!(made_names::made_name_clashes(stage), Vec::<String>::new());
+    // Two variables of one function get one name.
+    let merged = made_names::made_name_clashes(&reworded(stage, "param_1", "param"));
+    assert!(
+        merged.iter().any(|clash| clash.contains("`param` twice")),
+        "{merged:#?}"
+    );
+    // A variable of a function gets a name of the whole shader.
+    let hidden = format!("float param_1 = 0.0;\n{stage}");
+    let hidden = made_names::made_name_clashes(&hidden);
+    assert!(
+        hidden
+            .iter()
+            .any(|clash| clash.contains("hides the shader's own `param_1`")),
+        "{hidden:#?}"
+    );
 }
 
 /// A surface function with an array of arrays, which WGSL allows and GLSL ES 3.00 does not.
@@ -1413,6 +1494,7 @@ fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
                 source: STRIPES.to_owned(),
                 share: Some(Share { index, count }),
                 words: Some([0].into()),
+                build: None,
                 modules: Vec::new(),
             },
             &[],
@@ -1422,6 +1504,56 @@ fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
         joined.extend(share.variants);
     }
     assert_eq!(joined, whole.variants);
+}
+
+/// Builds one word of a custom material, as a page asks the dev server for it.
+fn compile_one(word: u32, target: Option<Target>) -> MaterialOutput {
+    compile_request(
+        &MaterialSource {
+            path: PATH.to_owned(),
+            source: STRIPES.to_owned(),
+            share: None,
+            words: None,
+            build: Some(OneBuild { word, target }),
+            modules: Vec::new(),
+        },
+        &[],
+    )
+    .expect("the build compiles")
+}
+
+#[test]
+fn a_request_for_one_build_makes_it_as_a_whole_compile_does() {
+    let word = permutation::RECEIVE_SHADOWS | permutation::TONE_MAP;
+    let whole = compile_with(STRIPES, None, &[0, word]).expect("the builds compile");
+    for target in [Target::Wgsl, Target::Glsl] {
+        let one = compile_one(word, Some(target));
+        assert_eq!(one.variants.len(), 1);
+        for (name, build) in &one.variants {
+            assert_eq!(build.permutation, word);
+            assert_eq!(build.wgsl.is_some(), target == Target::Wgsl);
+            assert_eq!(Some(build), whole.variants.get(name));
+        }
+        assert_eq!(one.permutations, whole.permutations);
+    }
+}
+
+#[test]
+fn a_request_for_the_plain_word_makes_it_for_both_targets_with_the_vertex_inputs() {
+    let whole = compile_with(STRIPES, None, &[0]).expect("the builds compile");
+    let plain = compile_one(0, None);
+    assert_eq!(
+        plain.variants.keys().collect::<Vec<_>>(),
+        ["webgl2", "webgpu"]
+    );
+    assert_eq!(plain.locations, whole.locations);
+    assert_eq!(plain.attributes, whole.attributes);
+}
+
+#[test]
+fn a_request_for_a_build_that_the_material_lacks_makes_none() {
+    let lacking = compile_one(permutation::HALF, None);
+    assert!(lacking.variants.is_empty());
 }
 
 #[test]

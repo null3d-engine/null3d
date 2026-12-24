@@ -7,6 +7,7 @@
 // In a project with a shader list, the same client sends the server each permutation word that
 // the page draws with, and shows the server's warning about a word that the list lacks.
 import { shaderKey } from './material-builds.ts';
+import { wordsAddress } from './pack.ts';
 import type { CompiledWgsl } from './shader-types.ts';
 import { findTaggedWgsl, type TaggedWgsl } from './wgsl.ts';
 
@@ -35,16 +36,18 @@ export const GPU_PATH_EVENT = 'null3d:gpu-path';
 export const UNSHIPPED_PATH_EVENT = 'null3d:unshipped-path';
 
 /**
- * The hot client's code. It also closes Vite's overlay, which may show an earlier WGSL error. In a
- * project with a shader list (`listed`), it also sends the dev server each permutation word that
- * the page's engines draw with, once, and shows the server's warning about a word that the list
- * lacks in the browser's console. A recording run adds its page's words to the list, so it sends
- * none. With `paths`, it sends the GPU path that each engine started on, and shows the server's
- * warning about a path that a production build does not ship.
+ * The hot client's code, which gives each custom material the address of its builds under
+ * `wordsPath` before it hands the update on. It also closes Vite's overlay, which may show an
+ * earlier WGSL error. In a project with a shader list (`listed`), it also sends the dev server each
+ * permutation word that the page's engines draw with, once, and shows the server's warning about a
+ * word that the list lacks in the browser's console. A recording run adds its page's words to the
+ * list, so it sends none. With `paths`, it sends the GPU path that each engine started on, and
+ * shows the server's warning about a path that a production build does not ship.
  */
-export function hotClientCode(listed: boolean, paths = false): string {
+export function hotClientCode(wordsPath: string, listed: boolean, paths = false): string {
 	const wgsl = `	import.meta.hot.on(${JSON.stringify(WGSL_UPDATE_EVENT)}, ({ updates }) => {
 		for (const overlay of document.querySelectorAll('vite-error-overlay')) overlay.close();
+		for (const { shader } of updates) if (shader.words) shader.words = ${wordsAddress(wordsPath, 'shader')};
 		globalThis.dispatchEvent(new CustomEvent(${JSON.stringify(WGSL_UPDATE_EVENT)}, { detail: updates }));
 		console.debug('[null3D] hot updated: ' + updates.map((update) => update.key).join(', '));
 	});

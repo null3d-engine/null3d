@@ -2,11 +2,14 @@
 // ([D-170](../../.dev/decisions/D-170-showcase-camera.md), owner's ruling). Every pose of
 // the route lies inside the bounds, so taking the camera over at any moment never moves it, and the
 // sun's shadow range reaches past the scene's core from every pose, so the core's shadows never
-// vanish as the route draws back.
+// vanish as the route draws back. The film takes the route's pose whatever stands there, so the tests
+// here also prove that each route misses the scene's solid objects.
 import { describe, expect, it } from 'bun:test';
+import { gardenPlaces } from '../showcase/creek/garden';
 import * as creekLand from '../showcase/creek/land';
 import * as creek from '../showcase/creek/sketch';
 import * as islandPlace from '../showcase/island/island';
+import { type Build, church, HOUSE_KINDS, keep, lighthouse } from '../showcase/island/kit';
 import * as islandPlan from '../showcase/island/plan';
 import * as island from '../showcase/island/sketch';
 import {
@@ -16,6 +19,7 @@ import {
 	routePosition,
 	routeTimeline,
 } from './cinematic';
+import { placeText, routePlaces } from './route-poses';
 import { type ShadowReach, shadowStep } from './shadow-range';
 
 /** How many points of the loop the checks sample, finely enough for the spline's bends. */
@@ -90,6 +94,121 @@ describe("the island's close look at its highest tower", () => {
 						tree.y + tree.scale * TREE_RISE + TREE_CLEARANCE,
 					);
 		}
+	});
+});
+
+/** How far a route keeps from a solid object, in meters. */
+const SOLID_CLEARANCE = 0.5;
+
+/**
+ * The tops of Creek's garden models over their own foot, in meters at their own size, as the model
+ * files give them. The gate's counts the dragons on its ridge.
+ */
+const GARDEN_TOPS = { statue: 7.98, gate: 4.53, lantern: 2.78 } as const;
+
+/** An upright box about a place: its near and far corners in its own frame, and its turn about y. */
+interface Box {
+	readonly name: string;
+	readonly x: number;
+	readonly y: number;
+	readonly z: number;
+	readonly yaw: number;
+	readonly low: readonly [number, number, number];
+	readonly high: readonly [number, number, number];
+}
+
+/** The box around some built parts, which stand at a place. */
+function boxOf(
+	name: string,
+	parts: readonly Build[],
+	[x, y, z]: readonly [number, number, number],
+	yaw = 0,
+): Box {
+	const low: [number, number, number] = [Infinity, Infinity, Infinity];
+	const high: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+	for (const { positions } of parts)
+		for (const [k, value] of positions.entries()) {
+			low[k % 3] = Math.min(low[k % 3] as number, value);
+			high[k % 3] = Math.max(high[k % 3] as number, value);
+		}
+	return { name, x, y, z, yaw, low, high };
+}
+
+/** The solid objects of the island that a route could meet: its houses and its landmarks. */
+function islandSolids(): Box[] {
+	const { CHURCH_AT, KEEPS, LOTS } = islandPlan;
+	const kinds = HOUSE_KINDS.map(({ walls, roof }) => boxOf('house', [walls, roof], [0, 0, 0]));
+	const hall = church();
+	const tower = keep();
+	const mole = islandPlace.MOLES[0].b;
+	return [
+		...LOTS.map((lot) => ({
+			...(kinds[lot.kind] as Box),
+			x: lot.x,
+			y: lot.y,
+			z: lot.z,
+			yaw: lot.yaw,
+		})),
+		boxOf(
+			'church',
+			[hall.stone, hall.roof],
+			[CHURCH_AT.x, islandPlan.groundHeight(CHURCH_AT.x, CHURCH_AT.z), CHURCH_AT.z],
+		),
+		...KEEPS.map(([x, z, y]) => boxOf('keep', [tower], [x, y, z])),
+		boxOf('lighthouse', [lighthouse()], [mole[0], 1.9, mole[1]]),
+	];
+}
+
+describe('the routes miss the solid objects', () => {
+	it('the island’s film keeps off the houses, the church, the keeps, the lighthouse, the ground and the sea', () => {
+		const places = routePlaces(island.SHOTS);
+		const solids = islandSolids();
+		for (const place of places) {
+			const { x, y, z } = place;
+			expect(
+				y - Math.max(islandPlan.groundHeight(x, z), islandPlace.SEA_LEVEL),
+				`the film nears the ground at ${placeText(place)}`,
+			).toBeGreaterThan(SOLID_CLEARANCE);
+			for (const solid of solids) {
+				const [dx, dz] = [x - solid.x, z - solid.z];
+				const [c, s] = [Math.cos(solid.yaw), Math.sin(solid.yaw)];
+				const own = [dx * c - dz * s, y - solid.y, dx * s + dz * c];
+				const inside = own.every(
+					(v, k) =>
+						v > (solid.low[k] as number) - SOLID_CLEARANCE &&
+						v < (solid.high[k] as number) + SOLID_CLEARANCE,
+				);
+				if (inside)
+					expect.unreachable(
+						`the film meets the ${solid.name} at ${solid.x.toFixed(1)}, ${solid.z.toFixed(1)}: ${placeText(place)}`,
+					);
+			}
+		}
+	});
+
+	it('the creek’s film keeps off the statue, the gate, the lanterns and the rocks', () => {
+		const { statue, gate, lanterns, rocks, ring } = gardenPlaces();
+		// Each thing stands as an upright cylinder over its footprint, as tall as its model.
+		const solids = [
+			{ name: 'statue', top: GARDEN_TOPS.statue * statue.size, ...statue },
+			{ name: 'gate', top: GARDEN_TOPS.gate * gate.size, ...gate },
+			...lanterns.map((lantern) => ({
+				name: 'lantern',
+				top: GARDEN_TOPS.lantern * lantern.size,
+				...lantern,
+			})),
+			...rocks.map((rock) => ({ name: 'rock', top: 4 * rock.size, ...rock })),
+			...ring.map((rock) => ({ ...rock, name: 'rock', top: rock.top - rock.y })),
+		];
+		for (const place of routePlaces(creek.SHOTS))
+			for (const solid of solids)
+				if (
+					place.y < solid.y + solid.top + SOLID_CLEARANCE &&
+					Math.hypot(place.x - solid.x, place.z - solid.z) < solid.reach + SOLID_CLEARANCE
+				)
+					expect.unreachable(
+						`the film meets the ${solid.name} at ${solid.x.toFixed(1)}, ${solid.z.toFixed(1)}: ${placeText(place)}`,
+					);
 	});
 });
 

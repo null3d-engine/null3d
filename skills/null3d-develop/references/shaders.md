@@ -322,6 +322,7 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 - Mesh locations: 0 position, 1 normal, 2 uv, 3 uv1, 4 tangent, 5 color, 6 joints (`vec4u`), 7 weights, 8 vertex record (`vec4f`, from `geometry.fromArrays({ targets })`). A mesh draws only with every attribute the shader reads.
 - Read the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv` (`null3d::vertex`). WebGPU reads a mesh's plain integer attributes as fractions, and these scale them back.
 - `null3d::mesh` gives `find_instance`, `clip_position`, `relative_position`, `world_normal`, `to_sun` and `finish`; positions are relative to the camera.
+- An animated mesh needs no code in a full shader, because `find_instance` and the engine's skinning move its vertices on every GPU path. Do not take the joints and weights (locations 6 and 7) in the shader: with an animated mesh, WebGPU then stops the engine with E1404, and WebGL2 leaves the mesh out. Its levels of detail switch at once, without a fade.
 - Full shaders get no lighting, shadows or fog, no standard values and no uniforms. Import `null3d::lighting` or `null3d::fog` helpers for your own.
 
 ## 6. Custom post effects and tone curves
@@ -509,8 +510,8 @@ Each material, effect, tone curve, sky layer or full shader then writes `#import
 
 ## 10. Debugging shaders
 
-- A shader error stops Vite with the file, line and column. It shows in Vite's overlay and the terminal on the dev server, and in the output of `vite build`. Fix the WGSL; never edit generated GLSL. (`guides/custom-shaders`)
-- The plugin caches each compiled shader in `node_modules/.cache/null3d-shaders`, so a later build compiles only what changed. A custom material's first compile can take a minute or more, and a page on the dev server waits for it. Set `NULL3D_NO_CACHE=1` to ignore the cache. (`getting-started/install`, "Builds")
+- A shader error stops Vite with the file, line and column. It shows in Vite's overlay and the terminal on the dev server, and in the output of `vite build`. On the dev server, a custom material's builds compile when a page first draws with them, so WGSL under a feature's `#ifdef` shows its error only then, and `vite build` checks them all. Fix the WGSL; never edit generated GLSL. (`guides/custom-shaders`)
+- The plugin caches each compiled shader in `node_modules/.cache/null3d-shaders`, so a later build compiles only what changed. Set `NULL3D_NO_CACHE=1` to ignore the cache. (`getting-started/install`, "Builds")
 - A surface function's error names its own line in your file. An error that says it is in the engine's standard material usually comes from a name clash or a whole-module import.
 - Output an intermediate value as color: `s.emissive = vec3f(n); s.baseColor = vec3f(0.0);` shows `n` directly.
 - `debug.view('normals')` and `debug.view('overdraw')` show normals and overdraw for the whole scene, in development builds. A debug view ignores custom shaders.

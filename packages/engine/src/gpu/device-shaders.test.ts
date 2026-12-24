@@ -8,7 +8,8 @@ import {
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
-import { DeviceShaderSet, ShaderLoadError } from './device-shaders';
+import { DeviceShaderSet } from './device-shaders';
+import { ShaderLoadError } from './shader-load-error';
 
 /** A WGSL build with the permutation word `permutation`. */
 const build = (permutation: number): ShaderVariant<'main'> => ({

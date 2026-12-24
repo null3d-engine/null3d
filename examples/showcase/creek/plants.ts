@@ -133,6 +133,12 @@ function standing({ x, z, yaw, lean }: Spot): QuatLike {
 	return quat.multiply(quat.create(), out, turn);
 }
 
+/**
+ * How the plants change their level of detail: at once, since a level strays by about a pixel
+ * where it takes over. A shared band would leave a plant dotted for as long as the camera rests in it.
+ */
+const SWITCH = { fade: false } as const;
+
 /** The kinds of ground plant that are built in code. */
 type LeafyKind = 'fern' | 'hosta' | 'low-shrub';
 
@@ -193,7 +199,10 @@ function moundsOfMoss(
 			return geometry.fromArrays({ ...arrays, colors, levels: false });
 		};
 		const mesh = meshAt(3);
-		mesh.setLevels(MOUND_ERRORS.map((error, k) => ({ mesh: meshAt(2 - k), error })));
+		mesh.setLevels(
+			MOUND_ERRORS.map((error, k) => ({ mesh: meshAt(2 - k), error })),
+			SWITCH,
+		);
 		const batch = scene.createInstances(mesh, mine.length, {
 			material,
 			castShadows: true,
@@ -416,6 +425,7 @@ export function createPlants(
 					}),
 					error,
 				})),
+				SWITCH,
 			);
 			const batch = ctx.scene.createInstances(mesh, mine.length, {
 				material: leafyMaterial,

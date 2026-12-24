@@ -48,6 +48,12 @@
 //! physical sky pass drew the panorama for the sky as it is then, so the faces that later frames
 //! draw show the same sky. Its diffuse light comes from the CPU copy of the physical model
 //! ([`crate::physical_sky_light`]).
+//!
+//! The physical sky dims a hundredfold through a dusk, and in a day that passes in a minute that
+//! takes less time than a fill and its blend. So in each frame that moves the sky, the CPU reads
+//! the sky's light toward a few directions, and frames draw the map's light times the change of
+//! that reading since the map's own sky. The land then darkens with the sky above it, and takes its
+//! color.
 
 use null3d_core::handle::Handle;
 use null3d_gpu::drawlist::{DrawList, Op, buffer_usage as usage};
@@ -55,8 +61,8 @@ use null3d_gpu::drawlist::{DrawList, Op, buffer_usage as usage};
 use crate::background::{Sky, SkyLayer};
 use crate::frame::{RecordError, address};
 use crate::physical_sky::{Atmosphere, BOTTOM_RADIUS};
-use crate::physical_sky_light::AirModel;
-use crate::sky_light::{Sh, sky_sh};
+use crate::physical_sky_light::{AirModel, luminance};
+use crate::sky_light::{Sh, Vec3, sky_sh};
 use crate::textures::TextureStore;
 
 /// Words of a stage's command: the texture, the generator, the stage, the panorama, the sky's 16
@@ -137,6 +143,9 @@ const CLOUD_STEP: f32 = 0.1;
 /// 10 meters before a map draws again.
 const FLAT_HEIGHT: f32 = 0.5;
 
+/// The most that a map's light changes to follow a sky that has moved on since its fill.
+const FOLLOW_LIMIT: f32 = 1024.0;
+
 /// The sky that a map shows.
 // The physical sky carries its cloud layers. A map copies and compares its sky whole, and a box
 // would cost that copy an allocation.
@@ -190,6 +199,18 @@ impl MapSky {
             Self::Physical { atmosphere, height } => model.map_or([[0.0; 3]; 9], |model| {
                 model.sh(atmosphere, BOTTOM_RADIUS + height)
             }),
+        }
+    }
+
+    /// The physical sky's light toward a few directions, with its model `model`, which tells how
+    /// much brighter one sky is than another. The analytic sky has none: its light keeps its size
+    /// through a dusk, and a sketch dims it with an intensity that takes effect at once.
+    fn reading(&self, model: Option<&AirModel>) -> Option<Vec3> {
+        match self {
+            Self::Analytic { .. } => None,
+            Self::Physical { atmosphere, height } => {
+                model.map(|model| model.reading(atmosphere, BOTTOM_RADIUS + height))
+            }
         }
     }
 
@@ -401,6 +422,8 @@ struct SkyMap {
     /// The sky and the layer of the levels that frames draw with, and its diffuse light, once the
     /// map is full.
     shown: Option<(MapSky, Option<SkyLayer>, Sh)>,
+    /// The reading of the shown sky's light, or none for a sky that gives none.
+    reading: Option<Vec3>,
     /// The fill under way: the next stage to record, and the sky, the layer and the diffuse light
     /// that it makes.
     fill: Option<(u32, MapSky, Option<SkyLayer>, Sh)>,
@@ -423,6 +446,10 @@ struct Blend {
     /// The diffuse light and its factor that frames drew with when the fill handed its levels over.
     from: Sh,
     gain: f32,
+    /// The reading of the sky's light that explains `from`.
+    reading: Option<Vec3>,
+    /// The sky that explains `from`.
+    sky: MapSky,
     /// The step that this frame lands: 0 in the hand-over's frame, which changes nothing yet, up
     /// to the map's stages, which lands the new levels whole.
     step: u32,
@@ -451,6 +478,7 @@ impl SkyMap {
             from,
             gain: from_gain,
             step,
+            ..
         }) = self.blend
         else {
             return Some((light, gain));
@@ -461,6 +489,65 @@ impl SkyMap {
             *m += (l - *m) * t;
         }
         Some((mixed, from_gain + (gain - from_gain) * t))
+    }
+
+    /// The reading of the sky's light that explains the light of [`Self::eased`], reached by the
+    /// same steps, since a reading adds up as the light does.
+    fn eased_reading(&self) -> Option<Vec3> {
+        let to = self.reading?;
+        let Some(blend) = &self.blend else {
+            return Some(to);
+        };
+        let from = blend.reading?;
+        let t = (blend.step as f32 / self.stages as f32).min(1.0);
+        Some(std::array::from_fn(|c| from[c] + (to[c] - from[c]) * t))
+    }
+
+    /// The light of [`Self::eased`], changed as the sky's light changed from the reading that
+    /// explains it to `now`. The factor takes the change of brightness, which the reflections share,
+    /// and the diffuse light takes the change of color too. The light of a sky layer does not change
+    /// with the sky's, so a map that a layer drew keeps its light.
+    fn following(&self, now: Option<Vec3>) -> Option<(Sh, f32)> {
+        let (mut light, gain) = self.eased()?;
+        let layered = self.shown.is_some_and(|(_, layer, _)| layer.is_some());
+        let (Some(now), Some(then), false) = (now, self.eased_reading(), layered) else {
+            return Some((light, gain));
+        };
+        let change = |now: f32, then: f32| {
+            (now / then.max(f32::MIN_POSITIVE)).clamp(1.0 / FOLLOW_LIMIT, FOLLOW_LIMIT)
+        };
+        if luminance(then) <= 0.0 {
+            return Some((light, gain));
+        }
+        let brighter = change(luminance(now), luminance(then));
+        for coefficient in &mut light {
+            for (c, value) in coefficient.iter_mut().enumerate() {
+                *value *= change(now[c], then[c]) / brighter;
+            }
+        }
+        Some((light, gain * brighter))
+    }
+
+    /// The mean of `value` over the skies whose light frames draw with, each by its part of that
+    /// light. A blend draws two of them.
+    fn mean_of(&self, value: impl Fn(&MapSky) -> f32) -> Option<f32> {
+        let (sky, _, light) = self.shown.as_ref()?;
+        let to = value(sky);
+        let Some(blend) = &self.blend else {
+            return Some(to);
+        };
+        let t = (blend.step as f32 / self.stages as f32).min(1.0);
+        let bright = |light: &Sh, gain: f32| {
+            let [r, g, b] = light[0];
+            (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0) * gain
+        };
+        let from = bright(&blend.from, blend.gain) * (1.0 - t);
+        let whole = from + bright(light, sky.gain()) * t;
+        if whole > 0.0 {
+            Some(to + (value(&blend.sky) - to) * from / whole)
+        } else {
+            Some(to)
+        }
     }
 
     /// Hands `fill`'s levels over: frames from now on draw with its light, which eases in from the
@@ -475,20 +562,25 @@ impl SkyMap {
         &mut self,
         fill: (MapSky, Option<SkyLayer>, Sh),
         captured: Option<Sh>,
+        reading: Option<Vec3>,
         clock: f32,
     ) {
-        let drawn = self.eased();
+        let drawn = self.eased().zip(self.shown);
+        let drawn_reading = self.eased_reading();
         let (sky, layer, sh) = fill;
         let light = match layer {
             Some(_) => captured.unwrap_or(sh),
             None => sh,
         };
         self.shown = Some((sky, layer, light));
-        self.blend = drawn.map(|(from, gain)| Blend {
+        self.blend = drawn.map(|((from, gain), (sky, ..))| Blend {
             from,
             gain,
+            reading: drawn_reading,
+            sky,
             step: 0,
         });
+        self.reading = reading;
         self.filled_at = clock;
     }
 
@@ -652,6 +744,8 @@ pub struct SkyMaps {
     maps: Vec<SkyMap>,
     /// The light capture of each map, by the place that the map names.
     lights: Vec<LightCapture>,
+    /// The reading of the light of the last recorded frame's sky, or none for a sky that gives none.
+    reading: Option<Vec3>,
 }
 
 impl SkyMaps {
@@ -723,6 +817,7 @@ impl SkyMaps {
                 stages,
                 capture: capture.min(stages - 1),
                 shown: None,
+                reading: None,
                 fill: None,
                 light: self.lights.len(),
                 filled_at: 0.0,
@@ -743,10 +838,20 @@ impl SkyMaps {
     /// The diffuse light of the sky map in `texture` and the factor of its light, once frames draw
     /// with its levels, or none for a texture that is not a full sky map. A map that a sky layer
     /// drew takes the light that its own texels gave, once a capture landed: the layer's light is
-    /// part of the map, so the light and the reflections hold the same sky.
+    /// part of the map, so the light and the reflections hold the same sky. A map of the physical
+    /// sky follows the sky's light in every frame, between its fills too.
     pub fn light(&self, texture: Handle) -> Option<(Sh, f32)> {
         let map = self.maps.iter().find(|map| map.texture == texture)?;
-        map.eased()
+        map.following(self.reading)
+    }
+
+    /// The mean of `value` over the skies that the light of the map in `texture` comes from, each by
+    /// its part of that light, or none for a texture that is not a full sky map. A map lags the
+    /// scene's sky by the frames of a fill, so what depends on the light that frames draw with must
+    /// ask for the sky that gave it.
+    pub(crate) fn mean_of(&self, texture: Handle, value: impl Fn(&MapSky) -> f32) -> Option<f32> {
+        let map = self.maps.iter().find(|map| map.texture == texture)?;
+        map.mean_of(value)
     }
 
     /// Forgets every map's levels after the thread that draws replaced the GPU: each map fills
@@ -801,6 +906,11 @@ impl SkyMaps {
         let Some(sky) = self.sky else {
             return Ok(());
         };
+        if self.maps.is_empty() {
+            self.reading = None;
+        } else if !settled || self.reading.is_none() {
+            self.reading = sky.reading(model);
+        }
         // A map draws the layered clouds as planes, which the flat tier's generator draws.
         let cloud_steps = match sky {
             MapSky::Physical { atmosphere, .. } if atmosphere.clouds.on => 0,
@@ -957,7 +1067,7 @@ impl SkyMaps {
                 )?;
             }
             map.fill = if last == copy {
-                map.hand_over((sky, layer, sh), light.light(), clock);
+                map.hand_over((sky, layer, sh), light.light(), sky.reading(model), clock);
                 None
             } else {
                 Some((last + 1, sky, layer, sh))
@@ -1130,6 +1240,7 @@ mod tests {
             stages,
             capture: stages - 3,
             shown: Some((sky, layer, light)),
+            reading: None,
             fill: None,
             light: 0,
             filled_at: 0.0,
@@ -1137,6 +1248,54 @@ mod tests {
             retries: 0,
             since: 0,
         }
+    }
+
+    /// The physical sky with its sun `degrees` above the horizon and no moon.
+    fn physical(degrees: f32) -> (Atmosphere, MapSky) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let atmosphere = Atmosphere {
+            sun_position: [cos, sin, 0.0],
+            moon_intensity: 0.0,
+            cloud_coverage: 0.0,
+            ..Atmosphere::default()
+        };
+        let height = 0.0;
+        (atmosphere, MapSky::Physical { atmosphere, height })
+    }
+
+    /// A sun that sets faster than a map fills leaves the map's levels behind. The light that
+    /// frames draw with still dims with the sky, and takes its color, at each step of the way.
+    #[test]
+    fn the_light_follows_a_physical_sky_that_dims_faster_than_its_map_fills() {
+        let (atmosphere, lit) = physical(0.0);
+        let model = AirModel::new(atmosphere.air());
+        let mut map = shown_map(20, lit.sh(Some(&model)));
+        map.shown = Some((lit, None, lit.sh(Some(&model))));
+        map.reading = lit.reading(Some(&model));
+        for degrees in [-1.0, -3.0, -5.0, -7.0] {
+            let (_, now) = physical(degrees);
+            let (light, gain) = map.following(now.reading(Some(&model))).expect("a light");
+            let real = now.sh(Some(&model));
+            for c in 0..3 {
+                let ratio = light[0][c] * gain / real[0][c];
+                assert!(
+                    (0.6..1.6).contains(&ratio),
+                    "{degrees} degrees, channel {c}: {ratio} times the sky's light"
+                );
+            }
+        }
+    }
+
+    /// A map whose own sky is the one that the scene shows keeps its light as it is.
+    #[test]
+    fn a_map_of_the_sky_as_it_is_keeps_its_light() {
+        let (atmosphere, sky) = physical(-4.0);
+        let model = AirModel::new(atmosphere.air());
+        let light = sky.sh(Some(&model));
+        let mut map = shown_map(20, light);
+        map.shown = Some((sky, None, light));
+        map.reading = sky.reading(Some(&model));
+        assert_eq!(map.following(map.reading), Some((light, 1.0)));
     }
 
     /// The light that frames draw with stays the shown fill's while a refresh runs, even once the
@@ -1189,7 +1348,7 @@ mod tests {
         );
 
         // The hand-over takes the captured light, and the ease starts from the light on screen.
-        map.hand_over((sky, layer, on_screen), Some(captured), 3.0);
+        map.hand_over((sky, layer, on_screen), Some(captured), None, 3.0);
         assert_eq!(
             map.blend.expect("a refresh eases").from,
             on_screen,
@@ -1211,6 +1370,38 @@ mod tests {
             before = now;
         }
         assert_eq!(map.eased().expect("the map draws").0, captured);
+    }
+
+    /// A value that follows the sky keeps to the sky of the light that frames draw with: it holds
+    /// through a fill and moves with the ease, so the light times the value has no step.
+    #[test]
+    fn a_value_of_the_sky_eases_with_the_light_that_the_sky_gave() {
+        let stages = 20;
+        let (sky, layer) = sky_with_layer();
+        let closed = Sky {
+            cloud_coverage: 1.0,
+            ..Sky::default()
+        };
+        let mut map = shown_map(stages, sh(4.0));
+        map.shown = Some((MapSky::analytic(closed), layer, sh(4.0)));
+        // A closed sky keeps a quarter of its light, and a clear one all of it.
+        let left = |sky: &MapSky| match sky {
+            MapSky::Analytic { sky, .. } if sky.cloud_coverage == 1.0 => 0.25,
+            _ => 1.0,
+        };
+        let seen = |map: &SkyMap| map.eased().unwrap().0[0][0] * map.mean_of(left).unwrap();
+        map.fill = Some((1, sky, layer, sh(2.0)));
+        assert_eq!(seen(&map), 1.0);
+        map.hand_over((sky, layer, sh(2.0)), None, None, 3.0);
+        assert_eq!(seen(&map), 1.0);
+        let mut before = 1.0;
+        for _ in 0..stages {
+            map.blend.as_mut().expect("the ease runs").step += 1;
+            let now = seen(&map);
+            assert!((now - before - 1.0 / stages as f32).abs() < 1e-3, "{now}");
+            before = now;
+        }
+        assert_eq!(seen(&map), 2.0);
     }
 
     /// A layer capture that lands after its fill handed over lights the scene at once: the copy's

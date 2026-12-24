@@ -18,6 +18,7 @@ import {
 	SURGE_REST,
 	SURGE_RISE,
 	SURGE_SPREAD,
+	steadyVelocity,
 	value3,
 } from './analytic';
 
@@ -89,12 +90,12 @@ describe('the noise the field is built from', () => {
 	});
 
 	test('keeps its hash inside the whole numbers that the browser holds itself', () => {
-		// A number past 2147483647 is an object to the browser, and one field sample reads 32 of
-		// these hashes. The hash is the same 32 bits read as signed, and the top 24 come out the same.
+		// A whole number of more than 30 bits is an object to the browser, and one field sample reads
+		// 32 of these hashes. The noise needs the top 24 bits alone.
 		for (let i = 0; i < 2000; i++) {
 			const hash = lattice(i * 7919 - 3000, i * 104729 + 5, i * 37);
-			expect(hash).toBeGreaterThanOrEqual(-2147483648);
-			expect(hash).toBeLessThanOrEqual(2147483647);
+			expect(hash).toBeGreaterThanOrEqual(0);
+			expect(hash).toBeLessThan(2 ** 24);
 			expect(Number.isInteger(hash)).toBe(true);
 		}
 	});
@@ -198,6 +199,28 @@ describe('the analytic field', () => {
 		// Far from the gust's wake, the air keeps its base wind alone.
 		const quiet = at(state, 0, 5, 40, 2);
 		expect(Math.abs(quiet[2])).toBeLessThan(0.01);
+	});
+
+	test('the steady air is the field without pushes, and a sent gust wanes in it', () => {
+		const state = { ...defaultFieldState(), surgeStrength: 5 };
+		const out = new Float64Array(2);
+		const place = [3, -4, 6];
+		steadyVelocity(state, [0, 0, 0, -1e9], place, out);
+		const calm: [number, number, number] = [0, 0, 0];
+		analyticVelocity(state, [], 3, 100, -4, 6, calm);
+		expect([out[0], out[1]]).toEqual([calm[0], calm[2]]);
+		// At the moment it is sent, the gust is the ring's own gust.
+		const ring = createPushRing();
+		ring.add(1, -2, 6, 6, true);
+		const gusted: [number, number, number] = [0, 0, 0];
+		analyticVelocity(state, ring.slots, 3, 100, -4, 6, gusted);
+		steadyVelocity(state, [1, -2, 6, 6], place, out);
+		expect(out[0] as number).toBeCloseTo(gusted[0], 9);
+		expect(out[1] as number).toBeCloseTo(gusted[2], 9);
+		expect(out[0]).not.toBe(calm[0]);
+		// Past its life nothing of it is left.
+		steadyVelocity(state, [1, -2, 6, -3], place, out);
+		expect([out[0], out[1]]).toEqual([calm[0], calm[2]]);
 	});
 
 	test('a gust that a page sends travels from where it was sent, and a push stays there', () => {
@@ -392,17 +415,15 @@ function allocatingForms(): string[] {
 		'toUnit',
 		'fade',
 		'blend',
-		'corner',
+		'noise',
 		'value3',
 		'profile',
-		'stream',
-		'surgeLongest',
-		'surgeCycle',
-		'surgeOf',
-		'surgeLevel',
-		'surgeFlicker',
-		'surgeStrengthAt',
+		'slow',
+		'swirlSlopes',
+		'surgeAir',
 		'analyticVelocity',
+		'velocityAt',
+		'steadyVelocity',
 	]);
 	const found: string[] = [];
 	const walk = (node: ts.Node, name: string): void => {

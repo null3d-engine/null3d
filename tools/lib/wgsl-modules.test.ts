@@ -27,7 +27,7 @@ describe("the packing test's modules", () => {
 
 	it('weighs a custom material as the most, in a script and in a file of its own', () => {
 		expect(weights.get('examples/addons/car-paint/paint.wgsl')).toBe(1);
-		expect(weights.get('tests/pages/sketches/light-hooks-sketch.ts')).toBe(7);
+		expect(weights.get('tests/pages/sketches/light-hooks-sketch.ts')).toBe(11);
 		expect(weights.get('examples/addons/lens-kit/lens.wgsl')).toBeLessThan(1);
 	});
 });
