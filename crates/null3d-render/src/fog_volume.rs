@@ -345,13 +345,16 @@ impl FogVolumePass {
             .expect("the steps ask for their pipelines first")[step]
     }
 
-    /// The slices that a frame draws of the grid's `frame.slices`. Under clouds the tile past them
-    /// holds the clouds' shade.
-    fn drawn_slices(&self, frame: &FogVolumeFrame) -> u32 {
-        frame
-            .drawn_slices
-            .min(frame.slices - u32::from(self.clouds))
-            .max(1)
+    /// The slices that a frame draws of the grid's `frame.slices`, and how far along the view they
+    /// reach. Under clouds the tile past them holds the clouds' shade, so a full grid gives up its
+    /// last slice, and its reach ends where that slice began: every other slice keeps its place, and
+    /// with it the glow of the lamps.
+    fn grid(&self, frame: &FogVolumeFrame) -> (u32, f32) {
+        let wanted = frame.drawn_slices.min(frame.slices).max(1);
+        let drawn = wanted.min(frame.slices - u32::from(self.clouds)).max(1);
+        let kept = drawn as f32 / wanted as f32;
+        let distance = frame.volumetric.distance.max(1e-3);
+        (drawn, distance * kept * kept)
     }
 
     /// The light texture that the frame being recorded writes: 0 or 1. The other holds the last
@@ -402,14 +405,15 @@ impl FogVolumePass {
         let block = self.block(canvas, scale, frame);
         let (at, bytes) = arena.push(bytes_of(&block))?;
         list.push(Op::WriteBuffer, &[ids.buffer, 0, at, bytes])?;
+        let (drawn_slices, distance) = self.grid(frame);
         self.history = Some(History {
             view_proj: frame.view_proj,
             depth_row: frame.depth_row,
             camera: frame.camera,
             canvas,
             slices: frame.slices,
-            drawn_slices: self.drawn_slices(frame),
-            distance: frame.volumetric.distance,
+            drawn_slices,
+            distance,
         });
         Ok(())
     }
@@ -423,14 +427,13 @@ impl FogVolumePass {
         let [forward, right, up] = rays(frame);
         let flag = |on: bool| if on { 1.0 } else { 0.0 };
         let vector = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
-        let distance = frame.volumetric.distance.max(1e-3);
-        let drawn_slices = self.drawn_slices(frame);
+        let (drawn_slices, distance) = self.grid(frame);
         // The last frame's grid, where it had the same layout.
         let history = self.history.filter(|last| {
             last.canvas == canvas
                 && last.slices == frame.slices
                 && last.drawn_slices == drawn_slices
-                && last.distance == frame.volumetric.distance
+                && last.distance == distance
         });
         let (weight, history_view_proj, history_row) = match history {
             Some(last) => {
@@ -770,6 +773,12 @@ mod tests {
             };
             pass.block((1920, 1080), RenderScale::FULL, &frame).cells[2]
         };
+        // Where a slice begins along the view, as the shaders place it.
+        let start = |pass: &FogVolumePass, slice: f32| {
+            let [_, _, slices, reach] = pass.block((1920, 1080), RenderScale::FULL, &frame()).cells;
+            reach * (slice / slices).powi(2)
+        };
+        let places: [f32; 4] = [1.0, 20.0, 40.0, 63.0].map(|slice| start(&pass, slice));
         assert_eq!(slices(&pass, 64), 64.0);
         // The steps without clouds draw on while the others build.
         assert!(pass.request_pipelines(&mut pipelines, true, 1));
@@ -779,6 +788,10 @@ mod tests {
         assert!(pass.request_pipelines(&mut pipelines, true, 2));
         assert_ne!(pass.pipelines, Some(plain));
         assert_eq!(slices(&pass, 64), 63.0);
+        for (slice, place) in [1.0, 20.0, 40.0, 63.0].into_iter().zip(places) {
+            let moved = (start(&pass, slice) - place).abs() / place;
+            assert!(moved < 1e-6, "slice {slice} moved by {moved}");
+        }
         assert_eq!(
             slices(&pass, 32),
             32.0,
