@@ -3,5 +3,5 @@
 // together, with the start of a game that asks for a calibration, so no other game downloads them.
 
 export { CalibrationProgress } from './calibration-progress';
-export { CalibrationStore, plannedCalibration } from './calibration-store';
+export { CalibrationStore, calibrationStart } from './calibration-store';
 export { PlayNote, takePlayEnd } from './play-note';

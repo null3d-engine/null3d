@@ -20,12 +20,7 @@ import {
 	stopRecordingPermutations,
 } from '../gpu/variants';
 import type { DrawPathReason } from '../gpu/webgpu/draw-path-probe';
-import {
-	CALIBRATION_SHORT_LOAD_MS,
-	maxTargetFps,
-	type PresetCheck,
-	type TargetFps,
-} from '../quality/check';
+import { maxTargetFps, type PresetCheck, type TargetFps } from '../quality/check';
 import {
 	afterCrashes,
 	antialiasChoice,
@@ -4004,8 +3999,11 @@ async function startEngine(
 		runsCalibrated = calibrated !== undefined;
 		const calibrates = plan?.calibrates === true;
 		// A calibration that goes on from an unfinished one begins at the preset that held there.
-		const planned = firstRunParts?.plannedCalibration(plan, choosesItself && calibrates) ?? {};
-		const resumes = planned.calibrationResumes;
+		const planned =
+			calibrationStore && plan
+				? firstRunParts?.calibrationStart(calibrationStore, plan, choosesItself, calibrateTo)
+				: undefined;
+		const resumes = planned?.calibrationResumes;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -4072,10 +4070,7 @@ async function startEngine(
 			highest: withinTier('ultra', tier),
 			choice: visitorChoice ?? presetRequest.wanted,
 			automatic,
-			calibrateTo: calibrates ? calibrateTo : undefined,
-			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
 			...planned,
-			roomMs: plan?.roomMs,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,

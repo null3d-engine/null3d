@@ -19,6 +19,7 @@
 // After the second such run the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
 
 import {
+	CALIBRATION_SHORT_LOAD_MS,
 	type KnownSwitches,
 	type PresetCheck,
 	RECALIBRATE_AGE_MS,
@@ -30,6 +31,7 @@ import {
 	slowestSwitches,
 } from '../quality/check';
 import { isPreset, presetIndex, type QualityPreset } from '../quality/presets';
+import type { QualityStart } from '../sketch/quality';
 import { isCheck } from './preset-store';
 import { pageStorage, type StartHistory, thisPage } from './start-marker';
 
@@ -197,19 +199,33 @@ interface StoreOptions {
 	now?: () => number;
 }
 
+/** The calibration's part of the quality start, with the preset at which a run it goes on from ended. */
+export type CalibrationStart = Pick<
+	QualityStart,
+	'calibrateTo' | 'calibrationLoadMs' | 'calibrationSwitches' | 'roomMs'
+> & { calibrationResumes?: CheckWithPreset };
+
 /**
- * What a start's calibration takes from `plan`, as the quality start names it: the unfinished run
- * that it goes on from, and what the stored calibrations know of the switches. A start whose engine
- * does not calibrate (`calibrates` false) takes neither.
+ * The calibration's part of the quality start of a page whose stored calibration is `store`, from
+ * its `plan`: the preset that a calibration climbs to at most (`ceiling`), the shorter load wait of
+ * a game that loads long, and the wait for headroom. A start whose engine chooses the preset itself
+ * (`chooses`) also takes the unfinished run that its calibration goes on from, and what the stored
+ * calibrations know of the switches.
  */
-export function plannedCalibration(
-	plan: CalibrationPlan | undefined,
-	calibrates: boolean,
-): { calibrationResumes?: CheckWithPreset; calibrationSwitches?: KnownSwitches } {
-	if (!calibrates || !plan) return {};
+export function calibrationStart(
+	store: CalibrationStore,
+	plan: CalibrationPlan,
+	chooses: boolean,
+	ceiling: QualityPreset,
+): CalibrationStart {
+	const calibrates = plan.calibrates === true;
+	const carries = chooses && calibrates;
 	return {
-		...(plan.resumes && { calibrationResumes: plan.resumes }),
-		...(plan.switches && { calibrationSwitches: plan.switches }),
+		...(calibrates && { calibrateTo: ceiling }),
+		...(store.loadsLong && { calibrationLoadMs: CALIBRATION_SHORT_LOAD_MS }),
+		...(carries && plan.resumes && { calibrationResumes: plan.resumes }),
+		...(carries && plan.switches && { calibrationSwitches: plan.switches }),
+		...(plan.roomMs !== undefined && { roomMs: plan.roomMs }),
 	};
 }
 

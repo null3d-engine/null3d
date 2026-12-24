@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+	CALIBRATION_SHORT_LOAD_MS,
 	type PresetCheck,
 	RECALIBRATE_AGE_MS,
 	RECALIBRATE_BACK_OFFS,
@@ -8,7 +9,7 @@ import {
 } from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
 import type { QualityPreset } from '../quality/presets';
-import { CalibrationStore, plannedCalibration, type StartChoice } from './calibration-store';
+import { CalibrationStore, calibrationStart, type StartChoice } from './calibration-store';
 import { NO_HISTORY, StartMarker } from './start-marker';
 
 const GAME = 'my-game';
@@ -670,23 +671,43 @@ describe('CalibrationStore, calibrating again', () => {
 		expect(plan().switches).toBeUndefined();
 	});
 
-	it("hands the stored switches and the run to go on from to a start's calibration only", () => {
+	it("builds the calibration's whole part of the quality start that the page hands the sketch", () => {
 		const { storage } = memoryStorage();
 		const at = () => new CalibrationStore(GAME, { storage });
+		// A first start calibrates up to the ceiling, with nothing stored to carry.
+		const first = at();
+		expect(
+			calibrationStart(first, first.plan(NO_HISTORY, undefined, ENGINE), true, 'high'),
+		).toEqual({
+			calibrateTo: 'high',
+		});
 		calibrate(at(), {
 			...UNFINISHED,
 			rounds: [round('low'), { ...round('medium'), switchMs: 800, pipelines: 2 }],
 		});
-		const plan = at().plan(NO_HISTORY, undefined, ENGINE);
+		const store = at();
+		const plan = store.plan(NO_HISTORY, undefined, ENGINE);
+		expect(plan.calibrates).toBe(true);
 		expect(plan.switches).toBeDefined();
 		expect(plan.resumes).toBeDefined();
-		expect(plannedCalibration(plan, true)).toEqual({
+		expect(calibrationStart(store, plan, true, 'ultra')).toEqual({
+			calibrateTo: 'ultra',
 			calibrationResumes: plan.resumes,
 			calibrationSwitches: plan.switches,
 		});
-		// A start whose engine does not calibrate, or that has no plan, takes neither.
-		expect(plannedCalibration(plan, false)).toEqual({});
-		expect(plannedCalibration(undefined, true)).toEqual({});
+		// A start at the player's pick takes neither the run to go on from nor the switches.
+		expect(calibrationStart(store, plan, false, 'ultra')).toEqual({ calibrateTo: 'ultra' });
+		// A start that plays the stored preset calibrates nothing, and its play watches for headroom.
+		const kept = { ...plan, calibrates: false, roomMs: RECALIBRATE_ROOM_MS };
+		expect(calibrationStart(store, kept, true, 'ultra')).toEqual({ roomMs: RECALIBRATE_ROOM_MS });
+		// A game whose scene never settled twice waits a shorter time for its load.
+		const long = at();
+		long.save(LOADED, true);
+		long.save(LOADED, true);
+		expect(long.loadsLong).toBe(true);
+		expect(calibrationStart(long, { ...plan, calibrates: false }, true, 'ultra')).toEqual({
+			calibrationLoadMs: CALIBRATION_SHORT_LOAD_MS,
+		});
 	});
 
 	it('takes in only the new rounds of a run that goes on from an earlier one', () => {

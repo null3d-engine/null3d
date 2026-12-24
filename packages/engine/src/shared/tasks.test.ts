@@ -917,4 +917,20 @@ describe("the task loader's caches", () => {
 			expect(calls).toBe(2);
 		}
 	});
+
+	test('takes an early download once, so a compile that fails after it arrived downloads again', async () => {
+		const file = fileOf('early-spent');
+		let calls = 0;
+		globalThis.fetch = (async () => {
+			calls++;
+			// The first answer arrives whole and compiles to nothing.
+			const bytes = calls === 1 ? new Uint8Array([1, 2, 3, 4]) : EMPTY_BYTES;
+			return new Response(bytes, { headers: { 'Content-Type': 'application/wasm' } });
+		}) as unknown as typeof fetch;
+		downloadEarly(file);
+		await expect(compileOnce(file, error)).rejects.toBeDefined();
+		expect(calls).toBe(1);
+		expect(await compileOnce(file, error)).toBeInstanceOf(WebAssembly.Module);
+		expect(calls).toBe(2);
+	});
 });
