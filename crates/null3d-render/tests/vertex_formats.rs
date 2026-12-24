@@ -240,7 +240,7 @@ fn every_attribute_type_packs_into_pages_of_its_own_format_in_both_packings() {
                 let at = (part.base_vertex as usize + index) * mesh.stride();
                 let from = original as usize * mesh.stride();
                 assert_eq!(
-                    page.vertices[at..at + mesh.stride()],
+                    page.vertices.copied(at..at + mesh.stride()),
                     mesh.vertices[from..from + mesh.stride()],
                     "{packing:?}"
                 );

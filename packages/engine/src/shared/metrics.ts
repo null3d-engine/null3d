@@ -325,11 +325,19 @@ export class DrawingSteps {
 		if (this.header) this.header[DRAWING_START + k] = now;
 	}
 
-	/** Writes the times noted so far into the header of `buffer`, and each later one as it comes. */
-	publish(buffer: ArrayBufferLike): void {
-		this.header = new Float64Array(buffer, 0, HEADER_WORDS / 2);
-		this.header.set(this.times, DRAWING_START);
+	/**
+	 * Writes the times noted so far into `header`, the metrics buffer's header as `headerTimes`
+	 * gives it, and each later one as it comes.
+	 */
+	publish(header: Float64Array): void {
+		this.header = header;
+		header.set(this.times, DRAWING_START);
 	}
+}
+
+/** The header of the metrics buffer `buffer`, as 64-bit floats. */
+export function headerTimes(buffer: ArrayBufferLike): Float64Array {
+	return new Float64Array(buffer, 0, HEADER_WORDS / 2);
 }
 
 /** The display's refresh rate in hertz, as the thread that draws measured it, or 0 before then. */

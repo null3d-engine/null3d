@@ -1,7 +1,7 @@
 //! Allocation that reports an error instead of aborting when WebAssembly memory cannot grow, for
 //! the arrays whose size the scene's author chooses.
 
-use std::collections::TryReserveError;
+use std::collections::{TryReserveError, TryReserveErrorKind};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A vector of `len` copies of `value`, or an error when memory cannot grow for it.
@@ -37,6 +37,15 @@ pub fn reserve_keeping<T: Copy>(
     larger.extend_from_slice(v);
     kept.push(std::mem::replace(v, larger));
     Ok(())
+}
+
+/// The bytes of the request that `error` refused: the size of the allocation that memory could not
+/// give, or the largest size for a request past what an address reaches.
+pub fn refused_bytes(error: &TryReserveError) -> u64 {
+    match error.kind() {
+        TryReserveErrorKind::AllocError { layout, .. } => layout.size() as u64,
+        TryReserveErrorKind::CapacityOverflow => u64::MAX,
+    }
 }
 
 /// The room at the top of the memory that only small requests may take, in bytes. They cannot report

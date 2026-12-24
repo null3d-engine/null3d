@@ -46,6 +46,7 @@ import type { CulledCounts } from './culled-counts';
 import type { CubeGenerator } from './environment';
 import { type FrameTimer, GpuTimer } from './gpu-timer';
 import { IndirectArguments } from './indirect-arguments';
+import { JOINED_WRITE_BYTES, JoinedWrites } from './joined-writes';
 import { Pipelines, type RenderTemplate, SKIN_BUILDS } from './pipelines';
 import type { Generators } from './probes';
 import { RenderPassSetup, submitOne, TexelCopySetup } from './reusable';
@@ -385,6 +386,8 @@ export class WebGPUBackend {
 	protected readonly pipelines: Pipelines;
 	/** Staging buffers for the uploads that writeBuffer copies slowly. */
 	private readonly staging: StagingRing;
+	/** The pieces of long buffer writes, joined into writes that the browser takes quickly. */
+	private readonly joined = new JoinedWrites();
 	private readonly canvasFormat: GPUTextureFormat;
 	/** Times the passes of each frame, while the page measures. */
 	timer: FrameTimer | undefined;
@@ -2013,6 +2016,11 @@ export class WebGPUBackend {
 		let pass: GPURenderPassEncoder | undefined;
 		let computePass: GPUComputePassEncoder | undefined;
 		if (this.buildFailure) throw new Error(this.buildFailure.reason);
+		// The word after the run of buffer writes that the current write belongs to, its bytes, and
+		// whether its pieces go up joined.
+		let runEnd = start;
+		let runBytes = 0;
+		let joining = false;
 
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
@@ -2062,6 +2070,34 @@ export class WebGPUBackend {
 					// command, while writeBuffer lands before them all. A frame's writes never overlap
 					// and come before its passes, so either route leaves the same data. Mid-size
 					// uploads take the route that the timings of this device favor.
+					// The core splits a long write into pieces of at most one upload block each: a run
+					// of writes that follow one another to one buffer, each from the byte where the one
+					// before it ended. A run of 4 MiB or more of shorter pieces goes up joined, in
+					// writes of at least 4 MiB, which the browser takes quickly (./joined-writes.ts).
+					if (i >= runEnd) {
+						runBytes = size;
+						let longest = size;
+						for (
+							runEnd = i + length;
+							runEnd + length <= end &&
+							words[runEnd] === header &&
+							words[runEnd + 1] === words[a] &&
+							words[runEnd + 2] === offset + runBytes;
+							runEnd += length
+						) {
+							const piece = words[runEnd + 4] as number;
+							runBytes += piece;
+							longest = Math.max(longest, piece);
+						}
+						joining =
+							runEnd > i + length && runBytes >= JOINED_WRITE_BYTES && longest < JOINED_WRITE_BYTES;
+						if (joining) this.joined.begin(target, offset, runBytes);
+					}
+					if (joining) {
+						this.joined.add(device.queue, memory, source, size);
+						this.counts.uploadBytes += size;
+						break;
+					}
 					const covered = UploadRoutes.covers(size);
 					const timed = covered && this.routes.timing;
 					let staged = false;
