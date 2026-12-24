@@ -2,7 +2,8 @@
 // sun. `surface=custom` draws them with a surface function that reads its own texture array through
 // `null3d::relief`, and `surface=standard` with the standard material's parallax. `view=front`,
 // `view=side` and `view=graze` turn the camera from head on to nearly along the wall. `shade=off`
-// leaves the relief's own shade out, and `turn=on` turns the texture coordinates by a quarter.
+// leaves the relief's own shade out, `relief=off` keeps the standard material's displacement alone,
+// and `turn=on` turns the texture coordinates by a quarter.
 // `stones=round` makes the stones domes with deeper joints between them, whose slopes a normal map
 // gives to the standard material. `sun=low` turns the sun nearly into the plane of the wall and
 // close to the floor's. `quality=` holds the quality settings that the setting-switch page starts it
@@ -13,6 +14,7 @@ import { followQuality } from '../lib/follow-quality';
 const switches = new URL(import.meta.url).searchParams;
 const CUSTOM = switches.get('surface') !== 'standard';
 const SHADE = switches.get('shade') !== 'off';
+const RELIEF = switches.get('relief') !== 'off';
 const TURN = switches.get('turn') === 'on';
 const ROUND = switches.get('stones') === 'round';
 const LOW = switches.get('sun') === 'low';
@@ -184,7 +186,7 @@ export default defineSketch((context) => {
 						normalMap: textures.fromData({ ...tiled, data: slopes(layer), colorSpace: 'linear' }),
 					}),
 					displacementScale: DEPTH,
-					parallax: true,
+					parallax: RELIEF,
 					roughness: 0.85,
 				}),
 			);

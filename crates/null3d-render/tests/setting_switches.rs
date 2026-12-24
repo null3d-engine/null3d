@@ -11,6 +11,7 @@ use null3d_gpu::drawlist::{Op, permutation, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
 use null3d_render::frame::{FrameBuilder, SceneSettings};
+use null3d_render::materials::feature;
 
 /// The template and the permutation of a pipeline.
 type Build = (u32, u32);
@@ -28,8 +29,13 @@ impl<B: FrameBuilder> Switching<B> {
     /// A world with a wall in relief under a sun that casts shadows, whose settings `start` changes
     /// before the first frame.
     fn new(mut world: World<B>, start: fn(&mut SceneSettings)) -> Self {
-        let mut mock = MockBackend::default();
         world.add_parallax(4);
+        Self::started(world, start)
+    }
+
+    /// As `new`, with the objects that `world` holds.
+    fn started(mut world: World<B>, start: fn(&mut SceneSettings)) -> Self {
+        let mut mock = MockBackend::default();
         world.cast_sun_shadows(1);
         world.arrive(&mut mock, 2, 4);
         start(world.renderer.settings_mut());
@@ -127,6 +133,78 @@ fn a_wall_keeps_drawing_while_parallax_switches<B: FrameBuilder>(world: impl Fn(
         assert_eq!(relief(&switching.arrive()), before, "back again");
         assert_eq!(relief(&switching.wait(change)), !before, "built by now");
     }
+}
+
+/// Turns parallax on in a scene whose material moves its vertices by a displacement map and asks for
+/// no parallax. The builds with parallax come in shader files of their own, which nothing would draw
+/// with.
+fn displacement_alone_asks_for_no_parallax<B: FrameBuilder>(mut world: World<B>) {
+    world.add_displaced(4, 0);
+    let mut switching = Switching::started(world, |settings| settings.set_parallax(false));
+    let on = |settings: &mut SceneSettings| settings.set_parallax(true);
+    let drawn = switching.wait(on);
+    assert!(
+        drawn
+            .iter()
+            .any(|&(_, bits)| bits & permutation::DISPLACEMENT != 0),
+        "the wall draws its displacement"
+    );
+    assert!(!relief(&drawn) && !relief(&switching.arrive()));
+    assert!(
+        !switching
+            .builds
+            .values()
+            .any(|&(_, bits)| bits & permutation::PARALLAX != 0),
+        "a build with parallax was asked for"
+    );
+}
+
+/// Turns parallax on in a scene of a wall in relief beside walls of displacement alone, whose other
+/// features take builds of their own. Only the wall in relief takes a build with parallax.
+fn each_material_gets_the_parallax_that_it_asks_for<B: FrameBuilder>(mut world: World<B>) {
+    world.add_parallax(4);
+    for own in [feature::ALPHA_MASK, feature::TRANSLUCENCY] {
+        world.add_displaced(4, own);
+    }
+    let mut switching = Switching::started(world, |settings| settings.set_parallax(false));
+    switching.wait(|settings| settings.set_parallax(true));
+    assert!(relief(&switching.arrive()));
+    let others = permutation::ALPHA_MASK | permutation::TRANSLUCENCY;
+    let builds: Vec<u32> = switching.builds.values().map(|&(_, bits)| bits).collect();
+    for own in [permutation::ALPHA_MASK, permutation::TRANSLUCENCY] {
+        assert!(
+            builds
+                .iter()
+                .any(|bits| bits & own != 0 && bits & permutation::DISPLACEMENT != 0),
+            "a wall draws with {own:#x}"
+        );
+    }
+    assert!(
+        !builds
+            .iter()
+            .any(|bits| bits & permutation::PARALLAX != 0 && bits & others != 0),
+        "a build with parallax that nothing draws with"
+    );
+}
+
+#[test]
+fn each_material_gets_the_parallax_that_it_asks_for_on_webgpu() {
+    each_material_gets_the_parallax_that_it_asks_for(World::new());
+}
+
+#[test]
+fn each_material_gets_the_parallax_that_it_asks_for_on_webgl2() {
+    each_material_gets_the_parallax_that_it_asks_for(webgl2());
+}
+
+#[test]
+fn displacement_alone_asks_for_no_parallax_on_webgpu() {
+    displacement_alone_asks_for_no_parallax(World::new());
+}
+
+#[test]
+fn displacement_alone_asks_for_no_parallax_on_webgl2() {
+    displacement_alone_asks_for_no_parallax(webgl2());
 }
 
 #[test]
