@@ -137,6 +137,8 @@ fn surface(input: SurfaceInput) -> Surface {
         rockBump += vec3f(d.x * 2.0 - 1.0, d.y * 2.0 - 1.0, 0.0) * axes.z;
     }
 
+    // The scan's own light and dark, about one, which a stone keeps under the water.
+    let veins = clamp(dot(rock.rgb / ROCK_MEAN, vec3f(0.3, 0.6, 0.1)), 0.35, 1.8);
     if (material.worn > 0.0) {
         // Water has worn the stone round and smooth. It keeps the scan's fine grain, a few broad
         // flats and one or two long cracks.
@@ -182,9 +184,9 @@ fn surface(input: SurfaceInput) -> Surface {
     var color = tone * min(rock.rgb / ROCK_MEAN, vec3f(1.7));
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
-    // Silt fills the fine relief of a stone under the water.
+    // Under the water no shine shows a stone's relief, so its shading takes more of it.
     let sunk = select(0.0, smoothstep(0.02, 0.35, material.water - p.y), material.splash > 0.0);
-    var bump = rockBump * material.relief * (1.0 - 0.7 * sunk);
+    var bump = rockBump * material.relief * (1.0 + 0.8 * sunk);
     // Thin shaded cracks run down the face, and break its broad planes.
     let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
     color *= 1.0 - material.cracks * seam;
@@ -300,17 +302,18 @@ fn surface(input: SurfaceInput) -> Surface {
         color = mix(color, vec3f(0.062, 0.07, 0.04), 0.5 * film);
     }
     s.baseColor = color * (0.86 + 0.3 * broad) * (1.0 - mix(mix(0.45, 0.32, material.worn), 0.62, material.weeps) * wet * (1.0 - sunk));
-    // Under the water a stone wears the bed's tones: pale silt settles in patches on what faces up,
-    // and olive algae coat the sides. The ripples' light plays over both, and lines of it run down
-    // the sides. The water darkens the stone as it darkens the bed, and the foot lies in soft shade.
+    // Under the water a stone stays dark, wet rock with the scan's grain. A thin coat lies over it: pale
+    // silt in the hollows of what faces up, and olive algae in patches on the sides. The ripples' light
+    // plays over what faces up, and hardly on the sides. The foot lies in soft shade.
     if (sunk > 0.0) {
         let up = smoothstep(-0.1, 0.75, n.y);
-        let settled = smoothstep(0.25, 0.65, value3(p * 2.3 + 47.0) + 0.35 * (fine - 0.5));
-        let silt = vec3f(0.24, 0.225, 0.165) * (0.75 + 0.5 * value3(p * 19.0));
-        let algae = vec3f(0.17, 0.18, 0.115) * (0.6 + 0.8 * value3(p * 8.0 + 13.0));
-        var coated = mix(s.baseColor, mix(algae, silt, up * (0.5 + 0.5 * settled)), mix(0.65, 0.85, up));
+        let patchy = value3(p * 2.3 + 47.0) + 0.5 * (value3(p * 8.0 + 13.0) - 0.5);
+        let hollow = 1.0 - smoothstep(0.25, 0.75, rock.a + 0.5 * (fine - 0.5));
+        let coat = mix(vec3f(0.07, 0.078, 0.042), vec3f(0.17, 0.155, 0.11), up * hollow);
+        let laid = smoothstep(0.3, 0.7, patchy + 0.3 * (hollow - 0.5)) * mix(0.5, 0.65, up);
+        var coated = mix(s.baseColor * mix(1.0, veins, 0.6), coat * veins, laid);
         let at = p.xz + p.y * vec2f(0.8, 0.45);
-        coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples, frame.time);
+        coated *= ripple_light(at, material.water - p.y, max(length(dx), length(dy)), material.ripples * mix(0.3, 1.0, up), frame.time);
         s.baseColor = mix(s.baseColor, coated * UNDER_WATER * (1.0 - 0.4 * low), sunk);
     }
     // The rock darkens toward the cloud that keeps its foot damp, along an uneven line. It soaks the
@@ -323,6 +326,8 @@ fn surface(input: SurfaceInput) -> Surface {
     // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
     // streaks have only a dull sheen.
     s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    // The water takes the shine off what lies in it.
+    s.roughness = mix(s.roughness, 1.0, sunk);
     s.occlusion = occlusion;
     return s;
 }
