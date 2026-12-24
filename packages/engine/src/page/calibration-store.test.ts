@@ -601,18 +601,21 @@ describe('CalibrationStore, calibrating again', () => {
 		});
 	});
 
-	it('keeps the slowest stored switches through later runs whose switches the cache made quick', () => {
+	it('keeps the slowest cold switches, which a cached switch never changes, for 30 days', () => {
 		const { storage, items } = memoryStorage();
-		const at = () => new CalibrationStore(GAME, { storage });
+		let day = 0;
+		const at = () => new CalibrationStore(GAME, { storage, now: () => day * DAY_MS });
 		const plan = () => at().plan(NO_HISTORY, undefined, { ...ENGINE, ceiling: 'ultra' });
-		const highSwitch = (ms: number): PresetCheck => ({
-			...CHECK,
-			rounds: [
-				round('low'),
-				round('medium'),
-				{ ...round('high', 20), switchMs: ms, pipelines: 10 },
-			],
-		});
+		const switched = (preset: 'high' | 'ultra', ms: number, endedAt: QualityPreset) =>
+			({
+				...CHECK,
+				rounds: [
+					round('low'),
+					round('medium'),
+					{ ...round(preset === 'ultra' ? 'high' : 'medium'), preset, switchMs: ms, pipelines: 10 },
+				],
+				endedAt,
+			}) as PresetCheck;
 		const calibrateAgain = (check: PresetCheck) => {
 			at().markRoom();
 			expect(plan().calibrates).toBe(true);
@@ -623,23 +626,68 @@ describe('CalibrationStore, calibrating again', () => {
 			store.startLived();
 		};
 		// The first visit's switch to High built cold, at 800 ms for each pipeline, and High missed.
-		at().save(highSwitch(8000), true);
-		// The second calibrates again from Medium: High's pipelines come from the cache, at 50 ms each.
-		calibrateAgain(highSwitch(500));
-		// The third still builds by the first visit's time.
-		calibrateAgain({ ...highSwitch(400), endedAt: 'high' });
+		at().save(switched('high', 8000, 'medium'), true);
+		// The next switches to High find their pipelines cached: a quick one and a slow one change
+		// nothing, since neither was cold.
+		calibrateAgain(switched('high', 500, 'medium'));
+		day = 3;
+		calibrateAgain(switched('high', 12_000, 'high'));
 		at().markRoom();
-		expect(plan()).toMatchObject({
-			calibrates: true,
-			switches: { switchMs: 8000, pipelineMs: 800 },
-		});
-		// A damaged stored value costs only itself: the start keeps the kept rounds' own switch.
+		expect(plan().switches).toEqual({ switchMs: 8000, pipelineMs: 800 });
+		// The first switch to Ultra is cold, and its slower time raises them.
+		calibrateAgain(switched('ultra', 15_000, 'high'));
+		at().markRoom();
+		expect(plan().switches).toEqual({ switchMs: 15_000, pipelineMs: 1500 });
+		// 30 days after they last rose, they count as none, and the next cold switch sets them afresh.
+		day = 3 + 30;
+		at().markRoom();
+		expect(plan()).toMatchObject({ calibrates: true });
+		expect(plan().switches).toBeUndefined();
+		calibrateAgain(switched('high', 3000, 'high'));
+		at().markRoom();
+		expect(plan().switches).toEqual({ switchMs: 3000, pipelineMs: 300 });
+		// A damaged stored value counts as none.
 		const key = 'null3d.calibration:my-game';
 		const kept = JSON.parse(items.get(key) as string);
-		items.set(key, JSON.stringify({ ...kept, switches: { switchMs: 'slow', pipelineMs: null } }));
-		const damaged = at().plan(NO_HISTORY, undefined, { ...ENGINE, ceiling: 'ultra' });
-		expect(damaged.result?.check.endedAt).toBe('high');
-		expect(damaged.switches).toEqual({ switchMs: 400, pipelineMs: 40 });
+		items.set(
+			key,
+			JSON.stringify({
+				...kept,
+				switches: { ...kept.switches, pipelineMs: 'slow', switchMs: null },
+			}),
+		);
+		expect(plan().switches).toBeUndefined();
+	});
+
+	it('takes in only the new rounds of a run that goes on from an earlier one', () => {
+		const { storage } = memoryStorage();
+		let day = 0;
+		const at = () => new CalibrationStore(GAME, { storage, now: () => day * DAY_MS });
+		const plan = () => at().plan(NO_HISTORY, undefined, { ...ENGINE, ceiling: 'ultra' });
+		// The earlier run switched to High cold, at 800 ms for each pipeline, and its time ended.
+		const earlier: PresetCheck = {
+			...UNFINISHED,
+			rounds: [round('low'), { ...round('medium'), switchMs: 8000, pipelines: 10 }],
+		};
+		calibrate(at(), earlier);
+		expect(plan().switches).toEqual({ switchMs: 8000, pipelineMs: 800 });
+		// Long after, the times have lapsed. The next run carries the earlier rounds, and its own
+		// cold switch to High is quick: only that one counts.
+		day = 31;
+		expect(plan()).toMatchObject({ calibrates: true });
+		expect(plan().switches).toBeUndefined();
+		const store = at();
+		store.begin();
+		const next: PresetCheck = {
+			...earlier,
+			rounds: [...earlier.rounds, { ...round('high'), switchMs: 2000, pipelines: 10 }],
+			endedAt: 'high',
+			unfinished: undefined,
+		};
+		store.save(next, true);
+		store.startLived();
+		store.markRoom();
+		expect(plan().switches).toEqual({ switchMs: 2000, pipelineMs: 200 });
 	});
 
 	it('never calibrates again without the mark while the result is young', () => {

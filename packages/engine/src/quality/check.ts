@@ -118,6 +118,13 @@ export const CALIBRATION_SHORT_LOAD_MS = 2000;
  */
 export const RECALIBRATE_ROOM_MS = 30_000;
 /**
+ * The age of the stored slowest switches, in ms, after which a calibration measures them afresh:
+ * 30 days. One slow outlier, from a hot phone or a busy load, then costs at most a preset lower
+ * for that long, and the switches after a browser's or a driver's update are measured again.
+ */
+export const SWITCH_TIMES_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
  * The age of a stored result, in ms, after which a start calibrates again when enough starts ran
  * it too: four weeks, the time between two releases of Chrome, whose GPU drivers and shader
  * compilers change a device's speed as much as anything else that a page sees.

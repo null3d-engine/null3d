@@ -24,6 +24,7 @@ import {
 	RECALIBRATE_BACK_OFFS,
 	RECALIBRATE_ROOM_MS,
 	RECALIBRATE_STARTS,
+	SWITCH_TIMES_AGE_MS,
 	type SwitchTimes,
 	slowestSwitches,
 } from '../quality/check';
@@ -93,10 +94,23 @@ interface StoredCalibration {
 	/** While a calibration runs again: the preset that it began from. */
 	again?: QualityPreset;
 	/**
-	 * The slowest switches of every calibration that the store saved. Each save can raise them and
-	 * none lowers them, since a later run's switches find their pipelines in the browser's cache.
+	 * The slowest cold switches of the calibrations that the store saved, with the presets that
+	 * switched cold and when the times last rose (`StoredSwitches`).
 	 */
-	switches?: SwitchTimes;
+	switches?: StoredSwitches;
+}
+
+/**
+ * The slowest cold switches that the store keeps. A switch is cold when it is the browser's first
+ * switch to its preset since the times were set: a later one finds its pipelines in the browser's
+ * cache, so its quick time must neither raise nor lower them. Cold switches only raise them. They
+ * count for `SWITCH_TIMES_AGE_MS` from their last rise.
+ */
+interface StoredSwitches extends SwitchTimes {
+	/** The presets whose cold switch the times took in. */
+	presets: QualityPreset[];
+	/** When the times last rose, in ms since the epoch. */
+	since: number;
 }
 
 const NOTHING: StoredCalibration = { ended: false, loads: 0 };
@@ -120,6 +134,15 @@ const heavier = (earlier: CheckWithPreset, later: CheckWithPreset): CheckWithPre
 
 const finite = (value: unknown): number | undefined =>
 	Number.isFinite(value) ? (value as number) : undefined;
+
+/** `value` as stored switch times, or undefined where it holds no valid time, preset list or date. */
+function storedSwitches(value: unknown): StoredSwitches | undefined {
+	const stored = value as Partial<StoredSwitches> | null | undefined;
+	const times = slowestSwitches([], stored as SwitchTimes | undefined);
+	const since = finite(stored?.since);
+	if (!times || since === undefined || !Array.isArray(stored?.presets)) return undefined;
+	return { ...times, presets: stored.presets.filter(isPreset), since };
+}
 
 /** The stored calibration in `text`, or an empty one for text that is not one. */
 function parseCalibration(text: string | null): StoredCalibration {
@@ -145,7 +168,7 @@ function parseCalibration(text: string | null): StoredCalibration {
 			room: stored.room === true,
 			holds: isCount(stored.holds) ? Math.min(stored.holds, RECALIBRATE_BACK_OFFS) : undefined,
 			again: isPreset(stored.again) ? stored.again : undefined,
-			switches: slowestSwitches([], stored.switches),
+			switches: storedSwitches(stored.switches),
 		};
 	} catch {
 		return NOTHING;
@@ -255,8 +278,13 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
-		const { switches } = this.stored();
-		const calibrates = { calibrates: true, ...(switches && { switches }) };
+		const switches = this.liveSwitches();
+		const calibrates = {
+			calibrates: true,
+			...(switches && {
+				switches: { switchMs: switches.switchMs, pipelineMs: switches.pipelineMs },
+			}),
+		};
 		if (!result) return { result, ...calibrates, resumes: fresh ? undefined : this.resumes() };
 		if (this.dueAgain(ceiling)) return { result, ...calibrates };
 		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
@@ -471,6 +499,7 @@ export class CalibrationStore {
 			else this.write({ ...this.blank(), loads: stored.loads + 1 });
 		} else if (endedAt !== undefined) {
 			const { unfinished } = stored;
+			const switches = this.raisedSwitches(check);
 			const kept = { ...check, endedAt };
 			const next = !ended
 				? { ...this.blank(), loads: 0, check: kept }
@@ -479,7 +508,7 @@ export class CalibrationStore {
 					: unfinished
 						? this.keep(heavier(unfinished, kept))
 						: { ...NOTHING, unfinished: kept };
-			this.write({ ...next, running: this.page });
+			this.write({ ...next, running: this.page, switches });
 		}
 	}
 
@@ -515,11 +544,43 @@ export class CalibrationStore {
 		}
 	}
 
-	/** Writes `stored`, with the slowest switches of every save so far and of its own rounds. */
+	/** The stored slowest switches while they are younger than `SWITCH_TIMES_AGE_MS`. */
+	private liveSwitches(): StoredSwitches | undefined {
+		const { switches } = this.stored();
+		return switches && this.now() - switches.since < SWITCH_TIMES_AGE_MS ? switches : undefined;
+	}
+
+	/**
+	 * The stored slowest switches raised by the new rounds of `check`, the ones that the store does
+	 * not keep already, whose switch is the first to its preset since the times were set.
+	 */
+	private raisedSwitches(check: PresetCheck): StoredSwitches | undefined {
+		const stored = this.stored();
+		const kept = new Set(
+			[...(stored.check?.rounds ?? []), ...(stored.unfinished?.rounds ?? [])].map((round) =>
+				JSON.stringify(round),
+			),
+		);
+		const live = this.liveSwitches();
+		const presets = new Set(live?.presets ?? []);
+		const cold = check.rounds.filter(
+			(round) =>
+				round.switchMs !== undefined &&
+				!presets.has(round.preset) &&
+				!kept.has(JSON.stringify(round)),
+		);
+		if (cold.length === 0) return live;
+		for (const round of cold) presets.add(round.preset);
+		const times = slowestSwitches(cold, live);
+		if (!times) return live;
+		const rose = !live || times.switchMs > live.switchMs || times.pipelineMs > live.pipelineMs;
+		return { ...times, presets: [...presets], since: rose ? this.now() : live.since };
+	}
+
+	/** Writes `stored`, which keeps the stored slowest switches where it names none of its own. */
 	private write(stored: StoredCalibration): void {
 		try {
-			const rounds = [...(stored.check?.rounds ?? []), ...(stored.unfinished?.rounds ?? [])];
-			const switches = slowestSwitches(rounds, this.stored().switches);
+			const switches = stored.switches ?? this.stored().switches;
 			this.storage?.setItem(this.key, JSON.stringify({ ...stored, switches }));
 		} catch {
 			// The next start calibrates again.
