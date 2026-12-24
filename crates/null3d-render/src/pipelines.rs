@@ -71,6 +71,30 @@ impl PipelineKey {
         }
     }
 
+    /// The key that draws the same objects with their parallax `on`, or off, for a pipeline whose
+    /// displaced material can draw both ways. Every other pipeline gives none.
+    pub fn with_parallax(self, on: bool) -> Option<Self> {
+        let parallax = permutation::PARALLAX;
+        if on {
+            let unfit = state_flags::BLEND | state_flags::LINE_LIST;
+            (self.template == template::INSTANCED_STANDARD_MAPS
+                && self.permutation & (permutation::DISPLACEMENT | parallax)
+                    == permutation::DISPLACEMENT
+                && self.state & unfit == 0
+                && permutation::buildable(self.permutation | parallax))
+            .then_some(Self {
+                permutation: self.permutation | parallax,
+                ..self
+            })
+        } else {
+            (self.template == template::INSTANCED_STANDARD_MAPS && self.permutation & parallax != 0)
+                .then_some(Self {
+                    permutation: self.permutation & !parallax,
+                    ..self
+                })
+        }
+    }
+
     /// The operands of `CreateRenderPipeline` that create this key's pipeline under `id`.
     pub const fn operands(&self, id: u32) -> [u32; 10] {
         [

@@ -3,14 +3,19 @@
 // `null3d::relief`, and `surface=standard` with the standard material's parallax. `view=front`,
 // `view=side` and `view=graze` turn the camera from head on to nearly along the wall. `shade=off`
 // leaves the relief's own shade out, and `turn=on` turns the texture coordinates by a quarter.
-// `stones=round` makes the stones domes with deeper joints between them.
+// `stones=round` makes the stones domes with deeper joints between them, whose slopes a normal map
+// gives to the standard material. `sun=low` turns the sun nearly into the plane of the wall and
+// close to the floor's. `quality=` holds the quality settings that the setting-switch page starts it
+// with.
 import { defineSketch, type Material, type Texture } from '@null3d/engine';
+import { followQuality } from '../lib/follow-quality';
 
 const switches = new URL(import.meta.url).searchParams;
 const CUSTOM = switches.get('surface') !== 'standard';
 const SHADE = switches.get('shade') !== 'off';
 const TURN = switches.get('turn') === 'on';
 const ROUND = switches.get('stones') === 'round';
+const LOW = switches.get('sun') === 'low';
 const VIEW = switches.get('view') ?? 'side';
 
 const TEXELS = 256;
@@ -71,6 +76,26 @@ function texels(layer: (typeof LAYERS)[number], gray: boolean): Uint8Array {
 	return data;
 }
 
+/** One layer's normal map: the slopes of its heights, which repeat across the map's edges. */
+function slopes(layer: (typeof LAYERS)[number]): Uint8Array {
+	const heights = texels(layer, true);
+	const data = new Uint8Array(heights.length).fill(255);
+	const height = (x: number, y: number) =>
+		(heights[(((y + TEXELS) % TEXELS) * TEXELS + ((x + TEXELS) % TEXELS)) * 4] as number) / 255;
+	const rise = (DEPTH * TEXELS) / REPEAT / 2;
+	for (let y = 0; y < TEXELS; y++)
+		for (let x = 0; x < TEXELS; x++) {
+			const across = (height(x - 1, y) - height(x + 1, y)) * rise;
+			const up = (height(x, y - 1) - height(x, y + 1)) * rise;
+			const length = Math.hypot(across, up, 1);
+			data.set(
+				[across, up, 1].map((part) => (part / length) * 127.5 + 127.5),
+				(y * TEXELS + x) * 4,
+			);
+		}
+	return data;
+}
+
 const SURFACE = /* wgsl */ `
 #import null3d::mesh::{to_sun}
 #import null3d::relief::{relief_at, relief_light, relief_shadow_at, relief_shadow_start, relief_shadow_step}
@@ -103,14 +128,16 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 `;
 
-export default defineSketch(({ scene, geometry, materials, textures }) => {
+export default defineSketch((context) => {
+	const { scene, geometry, materials, textures } = context;
+	followQuality(context, import.meta.url);
 	scene.setBackground('#8fa6bd');
 	const target = [0, 0.8, 0] as const;
 	const eyes = { front: [0, 1.2, 4], side: [2.6, 1.3, 2.6], graze: [3.6, 1, 0.7] } as const;
 	const position = eyes[VIEW as keyof typeof eyes] ?? eyes.side;
 	scene.setActiveCamera(scene.createPerspectiveCamera({ fov: 42, position, target }));
 	scene.createDirectionalLight({
-		direction: [-0.8, -0.35, -0.55],
+		direction: LOW ? [-0.98, -0.17, -0.05] : [-0.8, -0.35, -0.55],
 		intensity: 3.5,
 		castShadows: true,
 		shadow: { distance: 20 },
@@ -152,6 +179,9 @@ export default defineSketch(({ scene, geometry, materials, textures }) => {
 						...tiled,
 						data: texels(layer, true),
 						colorSpace: 'linear',
+					}),
+					...(ROUND && {
+						normalMap: textures.fromData({ ...tiled, data: slopes(layer), colorSpace: 'linear' }),
 					}),
 					displacementScale: DEPTH,
 					parallax: true,

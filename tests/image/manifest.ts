@@ -3581,11 +3581,22 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [640, 360],
 	},
-	// Nearly along a wall of rounded stones, the view ray's steps meet a stone below its surface. A
-	// march to the sun that starts there, and not at the stone's own height, darkens the stones' tops.
+	// The same seen nearly along the wall. The view ray's steps meet the edge of a brick a little
+	// below its face, and the march to the sun must start at the face. A march that starts lower puts
+	// dotted black lines on the bricks, in about 0.12% of the pixels.
 	{
 		name: 'relief-march-standard-graze',
-		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze&surface=standard&stones=round',
+		sketch: 'tests/pages/sketches/relief-march-sketch.ts?view=graze&surface=standard',
+		hold: 0,
+		size: [640, 360],
+		tolerance: { threshold: 0.02, maxDiffRatio: 0.0005 },
+	},
+	// Rounded stones with a normal map, under a sun nearly in the wall's plane. The relief's own shade
+	// fades out there, so the stones' sides that face the sun stay lit.
+	{
+		name: 'relief-march-standard-low',
+		sketch:
+			'tests/pages/sketches/relief-march-sketch.ts?view=side&surface=standard&stones=round&sun=low',
 		hold: 0,
 		size: [640, 360],
 		tolerance: { threshold: 0.02, maxDiffRatio: 0.002 },
