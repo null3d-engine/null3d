@@ -109,6 +109,28 @@ Three first visits and three repeat visits on each iPhone, on `bbc067294`. The t
 
 The iPhone 13's other two first visits took 5.19 and 4.45 s. That is a repeat visit's time, so stored shaders likely served them, and the table leaves them out.
 
+### A real site on Cloudflare Pages
+
+A production homepage on 0.3.5, against previews of the same site on `5e31b1aa3` with `precompress` and the hosting guide's function. The phones used their own connection, with no tunnel and no throttling. Each cell gives the seconds from navigation to the first frame, for three sessions:
+
+| Device and visit | Live, 0.3.5 | New engine | New engine, three kinds of lighting left out |
+| --- | --- | --- | --- |
+| iPhone 13, WebGL2, first | 32.9, 36.6, 32.0 | 15.1, 10.4, 15.8 | not on WebGL2 |
+| iPhone 13, WebGL2, repeat | 9.6, 10.4, 9.1 | 8.5, 8.3, 8.3 | not on WebGL2 |
+| iPhone 17 Pro Max, WebGPU, first, shaders of their own | 15.5, 14.6, 15.2 | 14.6, 14.7, 14.9 | 13.7, 13.2, 14.6 |
+| iPhone 17 Pro Max, WebGPU, repeat | 2.2, 2.0, 2.1 | 2.1, 2.1, 1.9 | 1.9, 2.1, 2.2 |
+| Pixel 9, WebGPU, first | 8.0, 7.5, 7.3 | 7.6, 7.6, 7.7 | 7.3, 7.0, 6.8 |
+| Pixel 9, WebGPU, repeat | 6.2, 6.0, 6.1 | 6.1, 6.0, 6.0 | 5.5, 5.5, 5.5 |
+
+- **The iPhone 13 waits less than half as long.** On 0.3.5 its setup ended 22 to 25 s after navigation, and on the new engine 4.3 to 4.5 s. The wait after the setup stayed at 6 to 12 s.
+- **The iPhone 17 gains little from the engine alone**, 0.5 s at the median. The left-out lighting takes another 1.0 s. Safari still builds the pipelines one at a time, and they were ready 11.8 to 12.7 s after navigation. The first frame came 1.4 to 2.3 s after that.
+- **The Pixel 9 gains only from the left-out lighting**: 0.6 s on a first visit and 0.5 s on a repeat visit.
+- **Stored shaders can pass for a gain.** Without shader text of its own on each visit, the new engine took 11.6, 14.6 and 11.7 s on the iPhone 17, after sessions with the same shaders. With it, the three visits lie within 0.3 s. In the iPhone 17's first-visit row, the visits of the new engine have such text, and the live site's do not.
+- The scene has environment light, so the list left out `area_lights`, `screen_light` and `shadow_catcher`. On a Mac, the picture matched the whole shaders' at 107 dB.
+- The core arrived as 495 KB on WebGL2 and 501 KB on WebGPU, where the live site sends 815 KB.
+
+`bench/research/first-visit/results/site-visits.json` holds every visit. Its build `preview` is a first upload that missed ten shader files, so the table leaves it out.
+
 ### The core downloaded twice
 
 71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first. In every build since, each recorded first visit downloaded it once: 51 of 51 on an iPhone 17 Pro Max and 6 of 6 on an iPhone 13.
