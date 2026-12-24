@@ -5,8 +5,9 @@
 // two parasol canvases may overlap, and every prop's ground contacts must lie over the surface that
 // carries it.
 import { describe, expect, it } from 'bun:test';
+import { CHAIR_HALF, ROUND_TABLE, SQUARE_TABLE } from './cafe';
 import { FOUNTAIN_WATER, inWorld } from './ground';
-import { hypot, quayWallZ } from './island';
+import { hypot, MOLES, quayWallZ } from './island';
 import {
 	type Build,
 	bareTable,
@@ -33,7 +34,6 @@ import {
 import { LOUNGER_OFFSETS, loungerStands } from './props';
 import { STREET } from './routes';
 import {
-	BREAKWATER_CAUSEWAY,
 	HARBOUR_STAIR,
 	HULL_HALF,
 	HULL_WATER,
@@ -42,6 +42,7 @@ import {
 	parasolClubs,
 	parkLawns,
 	parkPlans,
+	squareCafes,
 	squareFloor,
 	squareHarbourPath,
 	squarePavingHeight,
@@ -291,6 +292,42 @@ describe('the island props stand on their surfaces', () => {
 		expect(offenders).toEqual([]);
 	});
 
+	it('sets every cafe chair at its table, clear of its neighbors', () => {
+		type Box = { x: number; z: number; yaw: number; half: readonly [number, number] };
+		// Two turned boxes are apart when their spans along one of their own sides are apart.
+		const apart = (a: Box, b: Box): boolean =>
+			[a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2].some((yaw) => {
+				const [ax, az] = [Math.sin(yaw), Math.cos(yaw)];
+				const reach = ({ yaw: turn, half }: Box) =>
+					half[0] * Math.abs(Math.cos(turn) * ax - Math.sin(turn) * az) +
+					half[1] * Math.abs(Math.sin(turn) * ax + Math.cos(turn) * az);
+				return Math.abs((a.x - b.x) * ax + (a.z - b.z) * az) > reach(a) + reach(b);
+			});
+		const chairs: (Box & { set: number })[] = [];
+		const offenders: string[] = [];
+		squareCafes().forEach((set, k) => {
+			const side = set.round ? ROUND_TABLE : SQUARE_TABLE;
+			for (const { x, z, yaw } of set.chairs) {
+				const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+				chairs.push({ x, z, yaw, half: CHAIR_HALF, set: k });
+				// The back takes the rear of the chair. A seat may slide under the table, but a back may not.
+				const back: Box = { x: x - sin * 0.2, z: z - cos * 0.2, yaw, half: [CHAIR_HALF[0], 0.1] };
+				if (!apart(back, { ...set.table, half: [side, side] }))
+					offenders.push(`the back of a chair in table ${k}`);
+				// Its front points at the table.
+				const [dx, dz] = [set.table.x - x, set.table.z - z];
+				if ((dx * sin + dz * cos) / hypot(dx, dz) < 0.8)
+					offenders.push(`a chair turned from table ${k}`);
+			}
+		});
+		expect(chairs.length).toBeGreaterThan(0);
+		chairs.forEach((a, i) => {
+			for (const b of chairs.slice(i + 1))
+				if (!apart(a, b)) offenders.push(`chairs of tables ${a.set} and ${b.set}`);
+		});
+		expect(offenders).toEqual([]);
+	});
+
 	it('stands the square tables and pots on its paving', () => {
 		const floor = squareFloor();
 		const { covered, open, pots } = squarePropPlaces();
@@ -524,12 +561,14 @@ describe('the island props stand on their surfaces', () => {
 		});
 
 		it('runs a causeway from the quay to the breakwater', () => {
-			const { a, b } = BREAKWATER_CAUSEWAY;
-			expect(a.z, 'the causeway starts on the quay apron').toBeLessThan(quayWallZ(a.x) + 1);
-			expect(Math.abs(a.y - 2.1), 'the causeway starts on the apron').toBeLessThan(0.2);
-			expect(hypot(b.x + 250, b.z - 392), 'the causeway reaches the breakwater root').toBeLessThan(
-				1,
-			);
+			const ends = MOLES.map(({ a, b }) => ({
+				quay: Math.abs(a[1] - quayWallZ(a[0])),
+				root: hypot(b[0] + 250, b[1] - 392),
+			}));
+			expect(
+				ends.some(({ quay, root }) => quay < 1 && root < 1),
+				'one of the moles reaches from the apron to the breakwater root',
+			).toBe(true);
 		});
 	});
 });

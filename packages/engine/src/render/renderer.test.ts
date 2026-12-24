@@ -8,7 +8,7 @@ import { FORMAT_RG11B10_UFLOAT, PERMUTATION_HALF } from '../generated/gpu';
 import { releaseContext, webgl2Context } from '../gpu/webgl2/context';
 import { A12X_LIMITS } from '../page/a12x-limits';
 import { type CoreDevice, storageBindingBytes } from '../page/limits';
-import { createMetricsBuffer, MetricsReader } from '../shared/metrics';
+import { createMetricsBuffer, headerTimes, MetricsReader } from '../shared/metrics';
 import { createRenderer, EarlyStart, type RenderCanvas } from './renderer';
 
 type ContextRequest = { type: string; settings: unknown };
@@ -392,7 +392,7 @@ describe('the early WebGPU device', () => {
 			expect(asked.adapters).toBe(1);
 			expect(made.map((d) => d.destroyed)).toEqual([true]);
 			const reader = new MetricsReader(metrics);
-			early.steps.publish(metrics);
+			early.steps.publish(headerTimes(metrics));
 			expect(reader.drawingStep('adapter')).toBeGreaterThan(0);
 			expect(reader.drawingStep('device')).toBeGreaterThanOrEqual(reader.drawingStep('adapter'));
 			expect(reader.drawingStep('renderer')).toBe(0);

@@ -37,6 +37,7 @@
 //! capacity. Arrays that TypeScript views move only when the scene grows between frame steps
 //! ([`scene::SceneStorage::try_grow`]), and TypeScript then makes its views again.
 #![feature(portable_simd)]
+#![feature(try_reserve_kind)]
 #![cfg_attr(
     all(target_arch = "wasm32", target_feature = "atomics"),
     feature(stdarch_wasm_atomic_wait)

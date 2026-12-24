@@ -95,6 +95,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `faceShade` | `f32` | How far the sun and the lamps fade out before the edge of the lit side, from 0 to 1, so the mesh's triangles do not show there. It starts at zero ([Shadows](#shadows)) |
 | `reflection` | `vec4f` | Light from the mirror direction in `rgb`, such as a reflection pass's color, and in `a` how much of it takes the place of the environment's reflection, from 0 to 1 ([Reflections](#reflections)) |
 | `transmission` | `f32` | How much of the light behind the point passes through it, from 0 to 1, in a material that lets light through ([Transmission](#transmission)) |
+| `transmissionColor` | `vec3f` | The linear color that the light behind takes as it passes through by `transmission`. It starts as the material's color times the vertex color ([A color for the light that passes](#a-color-for-the-light-that-passes)) |
 | `thickness` | `f32` | The thickness of the volume under the point, in the mesh's own units, which bends the light that passes through |
 | `diffuseTransmission` | `f32` | How much of the point's diffuse light passes through to the other side, from 0 to 1, in a material that lets light through thin surfaces ([Light through thin surfaces](#light-through-thin-surfaces)) |
 | `diffuseTransmissionColor` | `vec3f` | The linear color that tints the light that passes through to the other side |
@@ -348,16 +349,21 @@ The engine calls the lobe once for the main directional light and once for each 
 A [reflection pass](../api/render.md#reflection-passes) draws the camera's view mirrored across a plane, such as water or a polished floor. A surface function reads its texture where the surface shows on the screen, and puts the color in the surface's `reflection`:
 
 ```wgsl
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    // A tilted normal moves the place where the surface reads the reflection.
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    // A rippled normal moves the place where the surface reads the reflection.
+    let place = rippled_reflection(
+        camera.viewProjection,
+        input.relativePosition,
+        s.normal,
+        vec3f(0.0, 1.0, 0.0),
+        2.0,
+    );
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 ```
@@ -367,7 +373,8 @@ Give the pass's texture to the material with `textures: { mirror: textures.fromP
 - The engine lights `reflection.rgb` as the light that arrives from the mirror direction. It takes the place of that share of the environment's reflection. The material's Fresnel, metalness, specular values and roughness weigh it as they weigh the environment. Water then reflects little when you look straight down at it, and much at a low angle. A metal with roughness 0 is a perfect mirror.
 - With `a` at 1, the reflection replaces the environment's reflection. Values between 0 and 1 mix the two. The environment's diffuse light stays.
 - The reflection works with or without an environment.
-- `reflection_uv(clip, offset)` gives the texture coordinates of the point whose clip position is `clip`. The texture holds the mirrored image, so the function turns the screen's x around. `offset` moves the place in texture coordinates. A ripple's tilt, such as `s.normal.xz * 0.05`, makes the reflection waver.
+- `rippled_reflection(viewProjection, position, normal, plane, reach)` gives what a rippled surface mirrors, for any camera: the texture coordinates in `xy`, and in `z` the share of the mirror to use. Pass the surface's normal and the normal of the pass's plane, both in the world. `reach` is about how far the mirrored things stand from the surface, in the scene's units. A larger `reach` moves the reflection further. The share falls to 0 where a ripple looks past the picture's border or down into the plane. As the reflection's `a`, it lets the environment's light fill in there.
+- A flat mirror needs no normal: `reflection_uv(clip, vec2f(0.0))` gives the place of the point whose clip position is `clip`. The texture holds the mirrored image, so both functions turn the screen's x around.
 - Roughness does not blur the reflection, which keeps the pass's resolution. A reflection at a quarter of the render size looks soft.
 
 ## The scene's depth
@@ -439,6 +446,27 @@ const water = materials.shader({
 - Only WGSL that sets or reads the surface's `transmission` builds the shaders that let light through. The material also needs the `transmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The engine bends the light by the surface's normal, so ripples move what shows through.
 - The light from behind takes the place of that share of the diffuse light, times the base color, and the reflections stay.
+
+### A color for the light that passes
+
+`s.baseColor` colors both the light that the surface scatters and the light that passes through it. Some surfaces need a color for each. Stained glass under a pale layer of dust scatters pale light, and the light from behind keeps the glass's red. Set `s.transmissionColor` for the light that passes:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let glass = textureSample(panes, panesSampler, input.uv).rgb;
+    s.transmissionColor = glass;
+    s.baseColor = vec3f(0.75, 0.72, 0.66);
+    s.transmission = 0.8;
+    return s;
+}
+```
+
+- `transmission` still sets the shares. Here a fifth of the light is the dust's, and the rest comes through the glass.
+- The color works at every `roughness` and `thickness`. The attenuation of a thick volume multiplies it.
+- It starts as the material's color. Give it a value wherever the function changes `s.baseColor`, or the light from behind keeps the material's color.
+- It does not touch `diffuseTransmission`, whose tint is `s.diffuseTransmissionColor`.
+- Only WGSL that names the field gets the code for it.
 
 ### Water seen from below
 

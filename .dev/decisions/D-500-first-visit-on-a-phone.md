@@ -1,6 +1,6 @@
 # D-500: A phone's first visit waits less for its shaders
 
-Status: decided and built in part. Open: the phone runs of the single core download, of the warm-up order, and of a new release on Android and WebGL2.
+Status: decided and built.
 
 Summary: A production site on 0.3.5 waited 12 s on an iPhone 17 Pro Max and 23 to 24 s on an iPhone 13 between its setup's end and its first frame, on a first visit. A test scene of the same kind showed the causes on an iPhone 13. The engine compiled 91 WebGL2 programs where the scene drew with 31, and one question about a finished compile held the page for 17 s. With both fixed, the wait fell from 20 to 21 s to 8 to 9 s, and the page stays free meanwhile.
 
@@ -98,9 +98,42 @@ A Galaxy S23 in Chrome, three pairs on the same build:
 
 **A release keeps Safari's compiled shaders.** After a new site build, and after a new engine build, the wait was 0.12 to 0.16 s.
 
+### The merged build
+
+Three first visits and three repeat visits on each iPhone, on `bbc067294`. The times run from the setup's end to the first frame:
+
+| Device | First visit | Repeat visit | Core |
+| --- | --- | --- | --- |
+| iPhone 17 Pro Max, WebGPU | 8.55, 9.18, 9.04 s | 0.10, 0.11, 0.10 s | 500,661 bytes |
+| iPhone 13, WebGL2 | 7.97 s | 4.54, 5.27, 4.48 s | 495,173 bytes |
+
+The iPhone 13's other two first visits took 5.19 and 4.45 s. That is a repeat visit's time, so stored shaders likely served them, and the table leaves them out.
+
+### A real site on Cloudflare Pages
+
+A production homepage on 0.3.5, against previews of the same site on `5e31b1aa3` with `precompress` and the hosting guide's function. The phones used their own connection, with no tunnel and no throttling. Each cell gives the seconds from navigation to the first frame, for three sessions:
+
+| Device and visit | Live, 0.3.5 | New engine | New engine, three kinds of lighting left out |
+| --- | --- | --- | --- |
+| iPhone 13, WebGL2, first | 32.9, 36.6, 32.0 | 15.1, 10.4, 15.8 | not on WebGL2 |
+| iPhone 13, WebGL2, repeat | 9.6, 10.4, 9.1 | 8.5, 8.3, 8.3 | not on WebGL2 |
+| iPhone 17 Pro Max, WebGPU, first, shaders of their own | 15.5, 14.6, 15.2 | 14.6, 14.7, 14.9 | 13.7, 13.2, 14.6 |
+| iPhone 17 Pro Max, WebGPU, repeat | 2.2, 2.0, 2.1 | 2.1, 2.1, 1.9 | 1.9, 2.1, 2.2 |
+| Pixel 9, WebGPU, first | 8.0, 7.5, 7.3 | 7.6, 7.6, 7.7 | 7.3, 7.0, 6.8 |
+| Pixel 9, WebGPU, repeat | 6.2, 6.0, 6.1 | 6.1, 6.0, 6.0 | 5.5, 5.5, 5.5 |
+
+- **The iPhone 13 waits less than half as long.** On 0.3.5 its setup ended 22 to 25 s after navigation, and on the new engine 4.3 to 4.5 s. The wait after the setup stayed at 6 to 12 s.
+- **The iPhone 17 gains little from the engine alone**, 0.5 s at the median. The left-out lighting takes another 1.0 s. Safari still builds the pipelines one at a time, and they were ready 11.8 to 12.7 s after navigation. The first frame came 1.4 to 2.3 s after that.
+- **The Pixel 9 gains only from the left-out lighting**: 0.6 s on a first visit and 0.5 s on a repeat visit.
+- **Stored shaders can pass for a gain.** Without shader text of its own on each visit, the new engine took 11.6, 14.6 and 11.7 s on the iPhone 17, after sessions with the same shaders. With it, the three visits lie within 0.3 s. In the iPhone 17's first-visit row, the visits of the new engine have such text, and the live site's do not.
+- The scene has environment light, so the list left out `area_lights`, `screen_light` and `shadow_catcher`. On a Mac, the picture matched the whole shaders' at 107 dB.
+- The core arrived as 495 KB on WebGL2 and 501 KB on WebGPU, where the live site sends 815 KB.
+
+`bench/research/first-visit/results/site-visits.json` holds every visit. Its build `preview` is a first upload that missed ten shader files, so the table leaves it out.
+
 ### The core downloaded twice
 
-71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first.
+71 of 73 recorded iPhone visits downloaded the core twice. The head's script was an `async` module. Safari ran it after the page's own scripts, so the engine had already asked for the core. The script is now a plain module and the first in the head, and the engine takes its download whichever comes first. In every build since, each recorded first visit downloaded it once: 51 of 51 on an iPhone 17 Pro Max and 6 of 6 on an iPhone 13.
 
 ### Slow 4G, on a Mac
 
@@ -129,6 +162,29 @@ The wait from the setup's end to the first frame, three runs each:
 | Galaxy S23, WebGPU | 1.45, 1.55, 1.58 s | 1.18, 1.15, 1.12 s | 1.43, 1.41, 1.16 s | 1.18, 1.30, 1.42 s |
 
 The files with changed content download again, so the setup itself takes as long as on a first visit.
+
+### Where the setup warms up
+
+The scene's setup ran in three orders:
+
+- `none` calls no `scene.warmUp()`.
+- `last` awaits one at the setup's end.
+- `first` makes the materials with one mesh each and placeholder textures, and starts a warm-up without waiting. It then places the instances, paints the texture, and awaits a last warm-up.
+
+From the start of the setup to the first frame, on first visits:
+
+| Device | `none` | `last` | `first` |
+| --- | --- | --- | --- |
+| Pixel 9, WebGPU | 2.57, 2.57, 2.64, 2.70, 2.46, 2.56 s | 2.54, 2.50, 2.48, 2.53, 2.51, 2.42 s | 2.10, 2.06, 2.06, 2.03, 1.98, 2.17 s |
+| iPhone 17 Pro Max, WebGPU | 9.49, 9.32, 9.19 s | 9.19, 8.97, 9.46 s | 9.52, 8.87, 9.59 s |
+| iPhone 13, WebGL2 | 10.28, 9.75, 10.58 s | 9.98, 9.72, 9.98 s | 10.41, 10.14, 11.00 s |
+
+- **The early warm-up hides the setup's own work on the Pixel 9.** It saves 0.5 s there. The scene paints for 0.6 to 0.9 s on that phone, and its pipelines build meanwhile. On the iPhones no order is faster beyond the spread of its runs. So the guide and `null3d-develop` advise the order for a setup that paints or places much, and give both results.
+- **The early warm-up covers what exists.** `first` and `last` built the same number of pipelines, so a real texture in a placeholder's place builds none.
+- **The Pixel 9's figures leave out one step.** The step makes the sprites, and waits for the network. It took 0.3 s on a good link and up to 9.8 s on a bad one. With it, the runs of a good link give 2.8 to 3.0 s, 2.8 to 2.9 s and 2.3 to 2.4 s.
+- **Stored shaders spoiled the first runs on the iPhones.** An iPhone 13 then gave 5.2 to 5.6 s in three runs and 8.4 to 9.3 s in the others. An iPhone 17 gave about 1 s. In the runs above, a script in the page adds a random constant to each material's shader on each visit. No stored shader can match it.
+- **The Pixel 9's shaders kept their text**, since the engine builds them in a worker there. Its repeat visits build faster than its first ones, so the first ones did not find stored shaders.
+- These runs used a build from before the core was split, which downloaded the core twice on the iPhones. The setup starts after both downloads, so they do not count in the times above.
 
 ### One shader built many times
 
@@ -186,7 +242,7 @@ Built:
 - **A development build names the slowest shaders** when the first frame waited 3 s or longer. It stays silent on a software renderer, whose times say nothing about a phone.
 
 - **`createEngine`'s `leaveOut` option** names kinds of lighting that the scene never uses. The WebGPU material shaders then hold each kind's answer when it is off, in place of its code. The engine cannot know at the start what a sketch uses later, and Safari would freeze while it built the whole shaders in the background. So the page decides, and a development build throws [E1449](../../docs/errors/E1449.md) when the sketch uses a kind that the list names. A held scene drew the same picture with and without the option: 0 of 1,316,640 color values differed.
-- **A core for each GPU path**, at optimization level 2, whose panics stop at once. `CORE_CARGO_ARGS` in `tools/build-wasm.ts` holds the compiler's switches. The page guesses the path from the browser's WebGPU adapter, and loads the other core when the probe decides otherwise. A page that starts again on the other path in the same visit drops the first core and starts the second. The budget falls from 640 KB to 500 KB after Brotli for each file.
+- **A core for each GPU path**, at optimization level 2, whose panics stop at once. `CORE_CARGO_ARGS` in `tools/build-wasm.ts` holds the compiler's switches. The page guesses the path from the browser's WebGPU adapter, and loads the other core when the probe decides otherwise. A page that starts again on the other path in the same visit drops the first core and starts the second. The budget falls from 640 KB to 500 KB after Brotli for each file, and [D-510](D-510-core-budget-503-kb.md) raises it to 503 KB.
 
 Not built:
 

@@ -9,4 +9,5 @@ await buildScene({
 	models: ['houses'],
 	// The houses do not sway, so no mesh carries a bend weight.
 	swaying: [],
+	leanNormals: true,
 });

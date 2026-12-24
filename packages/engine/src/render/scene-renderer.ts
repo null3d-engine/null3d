@@ -5,6 +5,8 @@
 // first prepared. Each path's renderers are in a file of their own, which a thread downloads only
 // for the path that it draws with.
 
+import { EngineError } from '../errors/engine-error';
+import type { ErrorCode } from '../errors/fixes';
 import { longWaitWarning } from '../gpu/build-times';
 import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
@@ -68,6 +70,8 @@ interface SceneBackend {
 	readonly joins: JoinedBuilds;
 	/** Where the bytes of the draw lists' reads land, which the frame replay sets. */
 	readSink: ReadSink | undefined;
+	/** Has `views` tell a backend that keeps views of engine memory when the memory grows. */
+	watchMemory?(views: MemoryViews): void;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
 	/** In development builds, the shaders whose pipelines took longest to build, with their times. */
@@ -193,6 +197,7 @@ export class FrameReplay {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
 		backend.readSink = new ReadSink(this.views, this.slots);
+		backend.watchMemory?.(this.views);
 		backend.joins.onFailed = (template) => {
 			this.failedJoins.push(template);
 			this.reportFailedJoins();
@@ -376,7 +381,8 @@ export class FrameReplay {
 	 * caller replays the list at once, before this thread can take another. It fails when the
 	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
 	 * than the wait's limit. A frame that a failure cleared recorded no list, so the capture draws
-	 * the other parity's list and names that frame, the one before the taken frame.
+	 * the other parity's list and names that frame, the one before the taken frame. When both frames
+	 * stopped, as while engine memory stays full, it fails at once with the error that stopped them.
 	 */
 	async builtTaken(): Promise<CaptureList> {
 		const deadline = performance.now() + BUILD_WAIT_LIMIT_MS;
@@ -387,6 +393,12 @@ export class FrameReplay {
 			if (!this.backend.building) {
 				const list = this.captureRange(frame);
 				if (list) return list;
+				const stopped = Atomics.load(this.slots, Slot.FrameStopped);
+				if (stopped !== 0)
+					throw new EngineError(
+						`E${stopped}` as ErrorCode,
+						'no frame could be captured, because the newest frames stopped before they drew',
+					);
 			}
 			if (performance.now() >= deadline)
 				throw new Error(

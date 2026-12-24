@@ -24,6 +24,8 @@ import {
 	MIST_DEPTH,
 	MIST_WIDTH,
 	mistBillow,
+	ROLL,
+	rollAt,
 	sideAt,
 	TONGUE,
 	WOBBLE,
@@ -214,8 +216,9 @@ describe('a waterfall’s column', () => {
 			expect(bare(row[k] as number)).toBeCloseTo(bare(row[around / 2 - k] as number), 4);
 	});
 
-	it('follows the path of falling water: its back on the path, its front a full depth out', () => {
+	it('follows the path of falling water: its back on the path, its front a full depth out, past its turn', () => {
 		const { positions, uvs, uvs1 } = meshOf(SHEET);
+		const roll: [number, number] = [0, 0];
 		const at: [number, number] = [0, 0];
 		for (let v = 0; v < positions.length / 3; v++) {
 			const t = uvs[v * 2 + 1] as number;
@@ -225,14 +228,29 @@ describe('a waterfall’s column', () => {
 			const side: [number, number] = [0, 0];
 			sideAt(SHEET.halfWidth, SHEET.spread, at[1], Math.sin(angle) >= 0 ? 1 : -1, side);
 			const half = side[0];
+			rollAt(at[1], roll);
+			const turned = t > 0 ? roll[0] : 1;
 			expect(positions[v * 3] as number).toBeCloseTo(
-				10 + at[0] + depth * (1 + Math.cos(angle)) + shiftOf(SHEET, uvs, v),
+				10 + (at[0] + depth * (1 + Math.cos(angle))) * turned + shiftOf(SHEET, uvs, v),
 				3,
 			);
 			expect(positions[v * 3 + 1] as number).toBeCloseTo(SHEET.level + APRON_LIFT - at[1], 3);
 			expect(positions[v * 3 + 2] as number).toBeCloseTo(-4 + half * Math.sin(angle), 3);
 			expect(uvs1[v * 2 + 1] as number).toBeCloseTo(at[1], 3);
 		}
+	});
+
+	it('turns over the lip as a quarter round, level at first and straight down at its end', () => {
+		const at: [number, number] = [0, 0];
+		rollAt(0, at);
+		expect(at[0]).toBe(0);
+		rollAt(ROLL * 1e-4, at);
+		expect(at[1]).toBeGreaterThan(50);
+		rollAt(ROLL * (1 - 1e-6), at);
+		expect(at[0]).toBeCloseTo(1, 5);
+		expect(at[1]).toBeCloseTo(0, 4);
+		rollAt(3, at);
+		expect(at).toEqual([1, 0]);
 	});
 
 	it('never rises, stays clear of the lip’s line, and reaches the drop at its foot', () => {
@@ -250,6 +268,13 @@ describe('a waterfall’s column', () => {
 			}
 			expect(last).toBeCloseTo(SHEET.level + APRON_LIFT - SHEET.drop, 3);
 		}
+	});
+
+	it('a low `narrow` keeps the water as wide as its lip', () => {
+		const at = (narrow?: number) => drawnHalf(SHEET.halfWidth, 0, 6, narrow) / SHEET.halfWidth;
+		expect(at(0.1)).toBeCloseTo(0.9, 2);
+		expect(at()).toBeCloseTo(0.25, 2);
+		expect(() => fallSheet({ ...SHEET, narrow: 1 })).toThrow('narrow');
 	});
 
 	it('draws in over its first meters, its two sides uneven, then opens into a veil lower down', () => {
@@ -550,13 +575,22 @@ describe('the column’s shader', () => {
 		const shader = read('fall.wgsl');
 		expect(shader).toContain('let on_brink = 1.0 - smoothstep(0.4, 1.5, fallen);');
 		expect(shader).toContain(
-			'alpha *= mix(smoothstep(0.0, material.softness, gap), 1.0, on_brink);',
+			'alpha *= mix(smoothstep(0.0, material.softness * mix(0.25, 1.0, material.gather), gap), 1.0, on_brink);',
 		);
 	});
 
+	const constant = (name: string, source = read('fall.wgsl')) =>
+		Number(new RegExp(`const ${name}(?:: f32)? = ([0-9.]+);`).exec(source)?.[1]);
+
+	it('measures the column round and deep as the mesh builds it', () => {
+		const mesh = read('fall.ts');
+		for (const name of ['VEIL_START', 'DEPTH_GROWTH', 'COLUMN_DEPTH', 'TONGUE']) {
+			expect(constant(name)).toBeGreaterThan(0);
+			expect(constant(name), name).toBe(constant(name, mesh));
+		}
+	});
+
 	it('sizes the froth’s clumps by the speed of the path’s water', () => {
-		const constant = (name: string) =>
-			Number(new RegExp(`const ${name}: f32 = ([0-9.]+);`).exec(read('fall.wgsl'))?.[1]);
 		expect(constant('FALL_SPEED')).toBe(FALL_SPEED);
 		expect(constant('DRAG_TIME')).toBeCloseTo(FALL_SPEED / GRAVITY, 6);
 	});

@@ -657,7 +657,7 @@ const clouds = {
 scene.setBackground({ atmosphere: { ...day.atmosphere, altitude: 3000, time: hours * 3600, clouds } });
 ```
 
-`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. Docs: `api/environment` ("Layered clouds").
+`time` drifts the layers and grows and decays the towers, so a timelapse sets it faster than the clock. High and Ultra march the layers, at more GPU time than the five keys' clouds. Low and Medium draw each layer as a flat plane. `scene.setCloudShadows({ distance: 4000 })` lets the layers shade the land and the water as they pass. Docs: `api/environment` ("Layered clouds", "Shadows of the clouds").
 
 ## 11. Physics with a library in the sketch worker
 
@@ -886,7 +886,7 @@ export default defineSketch(({ scene, geometry, materials, input }) => {
 import { defineSketch } from '@null3d/engine';
 
 const water = /* wgsl */ `
-#import null3d::reflection::{reflection_uv}
+#import null3d::reflection::{rippled_reflection}
 
 var mirror: texture_2d<f32>;
 
@@ -897,9 +897,8 @@ fn surface(input: SurfaceInput) -> Surface {
     let p = input.worldPosition.xz;
     let slope = vec2f(cos(p.x * 3.1 + frame.time * 1.3), cos(p.y * 4.7 + frame.time * 1.9)) * material.ripple;
     s.normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-    let clip = camera.viewProjection * vec4f(input.relativePosition, 1.0);
-    let uv = reflection_uv(clip, s.normal.xz * 0.05);   // the ripples bend the reflection
-    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, uv, 0.0).rgb, 1.0);
+    let place = rippled_reflection(camera.viewProjection, input.relativePosition, s.normal, vec3f(0.0, 1.0, 0.0), 2.0);   // the ripples bend the reflection; 2 is about how far off the mirrored things stand
+    s.reflection = vec4f(textureSampleLevel(mirror, mirrorSampler, place.xy, 0.0).rgb, place.z);
     return s;
 }
 `;

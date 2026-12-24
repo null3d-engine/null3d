@@ -96,6 +96,23 @@ def dilate(rgba):
 TEXTURE_DIR = tempfile.mkdtemp(prefix='showcase-textures-')
 
 
+def spread_edges(rgba, rounds=6):
+    """Fills the texels that no leaf covers with their neighbors' color, so no edge draws a dark rim."""
+    color, weight = rgba[..., :3] * rgba[..., 3:], rgba[..., 3:].copy()
+    filled, filled_weight = color.copy(), weight.copy()
+    step = 1
+    for _ in range(rounds):
+        for axis in (0, 1):
+            filled = filled + np.roll(filled, step, axis) + np.roll(filled, -step, axis)
+            filled_weight = filled_weight + np.roll(filled_weight, step, axis) + np.roll(filled_weight, -step, axis)
+        scale = max(float(filled_weight.max()), 1e-6)
+        filled, filled_weight = filled / scale, filled_weight / scale
+        step *= 2
+    soft = filled / np.maximum(filled_weight, 1e-6)
+    share = np.clip(rgba[..., 3:] * 4, 0, 1)
+    return np.concatenate([rgba[..., :3] * share + soft * (1 - share), rgba[..., 3:]], axis=2)
+
+
 def image(name, pixels, colorspace='sRGB'):
     """Saves texels (rows from the bottom, values as stored) as a JPEG when opaque, else a PNG, and loads it."""
     h, w, channels = pixels.shape
@@ -680,10 +697,18 @@ def leaf_part(spec, plant, places, rng):
       tent     true draws each card as a `tent`, bent across and along, whose rise is `fold`
       tint     the color that multiplies every card's
       shade    the darkest a card grows under the crown and inside it, which defaults to 0.35
+      brightest  the most that a card's color holds; at 1 the colors fit in bytes, not floats
       warm     how far a card turns yellow toward the crown's rim, 0 by default, as an autumn
                maple's outer leaves do
       slant    how steeply a card runs up from its place, out along the pad: 0.8 by default, and
                below 0 for a spray that droops
+      vary     how far a card's size strays from `card`, as a share of it: 0.2 by default
+      brim     how much smaller the cards on a pad's underside are, none by default; they turn to
+               face out from the crown and stand up, so its lower edge ends in leaves
+      tip      how much smaller the cards grow toward the plant's top, over its last quarter, none by
+               default, so a spire ends in a point
+      upright  the share of the cards that stand on edge and point up, none by default, as a pine
+               holds its needles
     """
     leaves = Builder()
     top = plant_top(plant)
@@ -691,16 +716,28 @@ def leaf_part(spec, plant, places, rng):
     center = Vector(np.array([tuple(c) for c, _, _ in plant.pads]).mean(axis=0))
     tint = Vector(spec['tint'])
     shade = spec.get('shade', 0.35)
+    vary = spec.get('vary', 0.2)
+    brim = spec.get('brim', 0.0)
+    tip = spec.get('tip', 0.0)
     for p, n, branch in places:
-        facing = (n * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
+        under = brim * float(smoothstep(0.3, -0.3, n.z)) if brim else 0.0
+        face = Vector((n.x, n.y, max(n.z, 0.15))).normalized() if under else n
+        facing = (face * (1 - spec['lift']) + Vector((0, 0, spec['lift']))).normalized()
         facing = (facing + Vector(rng.normal(0, spec['scatter'], 3))).normalized()
+        slant = spec.get('slant', 0.8)
+        if 'upright' in spec and rng.random() < spec['upright']:
+            turn = rng.random() * 2 * math.pi
+            facing = Vector((math.cos(turn), math.sin(turn), 0.25)).normalized()
+            slant = 2.0
         # The card runs up and out along the pad's surface, as the twig that bears it does.
         out = Vector((p.x, p.y, 0))
         out = out.normalized() if out.length > 1e-3 else Vector((1, 0, 0))
-        along = out + Vector((0, 0, spec.get('slant', 0.8))) + Vector(rng.normal(0, 0.5, 3))
+        along = out + Vector((0, 0, slant)) + Vector(rng.normal(0, 0.5, 3))
         along = (along - facing * along.dot(facing))
         along = along.normalized() if along.length > 1e-3 else frame_of(facing)[0]
-        size = spec['card'] * (0.8 + 0.4 * rng.random())
+        size = spec['card'] * (1 - vary + 2 * vary * rng.random()) * (1 - under)
+        if tip:
+            size *= 1 - tip * float(smoothstep(0.72, 1.0, p.z / top))
         cell = spec['cells'][int(rng.random() * len(spec['cells']))]
         cu, cv = (cell % 2) * 0.5, (cell // 2) * 0.5
         base = p - along * size * spec['centered']
@@ -711,7 +748,8 @@ def leaf_part(spec, plant, places, rng):
         # Toward the rim the card keeps its green and loses its blue, so the crown's tips read
         # yellower than its inside under every copy's tint.
         warm = spec.get('warm', 0.0) * rim
-        color = tuple(ao * hue * c * (1 - w * warm) for c, w in zip(tint, (0.02, -0.28, 0.62)))
+        most = spec.get('brightest', math.inf)
+        color = tuple(min(most, ao * hue * c * (1 - w * warm)) for c, w in zip(tint, (0.02, -0.28, 0.62)))
         sway = (0.75 * max(0.0, p.z) / top + 0.35 * math.hypot(p.x, p.y) / reach, branch_phase(branch))
         if spec.get('tent'):
             tent(leaves, base, along, facing, size, (cu, cv, cu + 0.5, cv + 0.5), color, center, sway, spec['fold'], spec['bend'])
@@ -794,6 +832,27 @@ def level_error(level, full, share=0.95, floor=-math.inf, limit=math.inf, count=
 # ---------------------------------------------------------------------------------------------
 # Export
 # ---------------------------------------------------------------------------------------------
+
+
+def rounded(objects, uv_step=1 / 1024, fine_step=1 / 256):
+    """Rounds each mesh's texture coordinates, sway and vertex colors to even steps.
+
+    A set of coordinates that leaves the range from 0 to 1 is stored as whole floats. Its last bytes
+    are then noise that no compressor can pack, and even steps turn them into zeros. The steps are
+    far finer than a texel or a tone that anyone can see.
+    """
+    for mesh in {o.data for o in objects if o.type == 'MESH'}:
+        for k, layer in enumerate(mesh.uv_layers):
+            step = uv_step if k == 0 else fine_step
+            uv = np.empty(len(layer.data) * 2, np.float32)
+            layer.data.foreach_get('uv', uv)
+            layer.data.foreach_set('uv', np.round(uv / step) * step)
+        for attr in mesh.color_attributes:
+            if attr.data_type != 'FLOAT_COLOR':
+                continue
+            color = np.empty(len(attr.data) * 4, np.float32)
+            attr.data.foreach_get('color', color)
+            attr.data.foreach_set('color', np.round(color / fine_step) * fine_step)
 
 
 def export(path, objects, masked, levels=(), one_sided=(), animations=False):
@@ -908,6 +967,9 @@ def stage(objects, sky, size, samples):
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = samples
     scene.cycles.device = 'CPU'
+    # A crown stacks many cutout cards in one line of sight, and a ray that runs out of see-through
+    # layers draws black.
+    scene.cycles.transparent_max_bounces = 64
     scene.render.resolution_x, scene.render.resolution_y = size
     scene.render.image_settings.file_format = 'PNG'
     return cam, low, high
