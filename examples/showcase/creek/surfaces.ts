@@ -188,11 +188,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // Thin shaded cracks run down the face, and break its broad planes.
     let seam = 1.0 - smoothstep(0.0, 0.065, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
     color *= 1.0 - material.cracks * seam;
-    // Moss holds on in the wider cracks, in stretches where the water keeps them damp.
+    // Moss holds on in the wider cracks, in short stretches where the water keeps them damp. The
+    // cracks that hold it bend and branch down the face, and the moss fills the stone's hollows first,
+    // so it ends in tufts and never on a line.
     if (material.crevices > 0.0) {
-        let crevice = 1.0 - smoothstep(0.03, 0.12, abs(value3(vec3f(p.x * 1.9, p.y * 0.16, p.z * 1.9)) - 0.5));
-        let damp = smoothstep(0.42, 0.62, value3(vec3f(p.x * 0.7, p.y * 0.3, p.z * 0.7) + 29.0));
-        share = max(share, material.crevices * crevice * damp + 0.22 * fine);
+        let bend = vec2f(value3(p * vec3f(1.3, 0.8, 1.3) + 71.0), value3(p * vec3f(3.7, 2.6, 3.7) + 37.0)) - 0.5;
+        let along = vec3f(p.x + 1.1 * bend.x + 0.4 * bend.y, p.y * 0.3, p.z - 0.9 * bend.x + 0.5 * bend.y);
+        let crevice = 1.0 - smoothstep(0.0, 0.09, abs(value3(along * vec3f(1.9, 1.0, 1.9)) - 0.5));
+        let damp = smoothstep(0.45, 0.75, value3(vec3f(p.x * 0.9, p.y * 0.7, p.z * 0.9) + 29.0) + 0.3 * bend.y);
+        share = max(share, material.crevices * crevice * damp * (0.55 + 0.6 * fine) + 0.7 * (0.5 - rock.a) * damp);
     }
     if (share > 0.05) {
         // Moss lies on what faces up, so one plane serves it, tilted by the slope on steep faces.
