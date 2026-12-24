@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'bun:test';
 import { CHAIR_HALF, ROUND_TABLE, SQUARE_TABLE } from './cafe';
 import { FOUNTAIN_WATER, inWorld } from './ground';
-import { hypot, quayWallZ } from './island';
+import { hypot, MOLES, quayWallZ } from './island';
 import {
 	type Build,
 	bareTable,
@@ -34,7 +34,6 @@ import {
 import { LOUNGER_OFFSETS, loungerStands } from './props';
 import { STREET } from './routes';
 import {
-	BREAKWATER_CAUSEWAY,
 	HARBOUR_STAIR,
 	HULL_HALF,
 	HULL_WATER,
@@ -562,12 +561,14 @@ describe('the island props stand on their surfaces', () => {
 		});
 
 		it('runs a causeway from the quay to the breakwater', () => {
-			const { a, b } = BREAKWATER_CAUSEWAY;
-			expect(a.z, 'the causeway starts on the quay apron').toBeLessThan(quayWallZ(a.x) + 1);
-			expect(Math.abs(a.y - 2.1), 'the causeway starts on the apron').toBeLessThan(0.2);
-			expect(hypot(b.x + 250, b.z - 392), 'the causeway reaches the breakwater root').toBeLessThan(
-				1,
-			);
+			const ends = MOLES.map(({ a, b }) => ({
+				quay: Math.abs(a[1] - quayWallZ(a[0])),
+				root: hypot(b[0] + 250, b[1] - 392),
+			}));
+			expect(
+				ends.some(({ quay, root }) => quay < 1 && root < 1),
+				'one of the moles reaches from the apron to the breakwater root',
+			).toBe(true);
 		});
 	});
 });
