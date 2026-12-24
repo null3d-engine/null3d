@@ -52,6 +52,10 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import close_up, export, preview  # noqa: E402
 
+# The most texels along a side of a model's color map. A person or a car passes the camera at a few
+# meters, where this many show the weave of the clothing.
+TEXTURE_SIDE = 1024
+
 # The parts, the colour rules that cut them, and the sizes the finished models stand at.
 VILLAGER_HEIGHT = 1.75
 HATCHBACK_LENGTH = 3.7
@@ -831,6 +835,9 @@ def main():
     path = os.path.join(out, 'life.glb')
     for object in everything:
         clamp_uvs(object)
+    for texture in bpy.data.images:
+        if texture.size[0] > TEXTURE_SIDE:
+            texture.scale(TEXTURE_SIDE, TEXTURE_SIDE)
     rigs = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
     found = export(path, everything + rigs, set(), levels, animations=True)
     for name, count in sorted(found.items()):

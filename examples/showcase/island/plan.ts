@@ -420,6 +420,36 @@ export function groundHeight(x: number, z: number): number {
 	return bakedHeight(x, z);
 }
 
+/** The sides of the grids that the ground is drawn on where a visitor stands close, in cells. */
+const DRAWN_GRIDS = [1024, 768] as const;
+
+/**
+ * The height of the ground's drawn faces at a point, or of the ground itself where that is higher. A
+ * thin sheet that lies on this shows, where one on the ground's own height would sink into the
+ * straight faces that span each of the ground's hollows.
+ */
+export function facedGround(x: number, z: number): number {
+	let high = groundHeight(x, z);
+	for (const cells of DRAWN_GRIDS) {
+		const side = GROUND / cells;
+		const [u, v] = [(x + GROUND / 2) / side, (z + GROUND / 2) / side];
+		const [i, k] = [Math.floor(u), Math.floor(v)];
+		const [s, t] = [u - i, v - k];
+		const corner = (a: number, c: number) =>
+			groundHeight((i + a) * side - GROUND / 2, (k + c) * side - GROUND / 2);
+		const [h00, h10, h01, h11] = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+		// A cell's square may be split along either diagonal, so both are read.
+		const one =
+			s > t ? h00 + s * (h10 - h00) + t * (h11 - h10) : h00 + t * (h01 - h00) + s * (h11 - h01);
+		const other =
+			s + t < 1
+				? h00 + s * (h10 - h00) + t * (h01 - h00)
+				: h11 + (1 - s) * (h01 - h11) + (1 - t) * (h10 - h11);
+		high = Math.max(high, one, other);
+	}
+	return high;
+}
+
 /** The ground's steepness at a point, as the rise over the run. */
 export function slopeAt(x: number, z: number): number {
 	bakeStored();

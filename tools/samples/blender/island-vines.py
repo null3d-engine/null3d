@@ -414,7 +414,8 @@ class Vine:
             # The inside lies in the shade of the skin, and each cluster has a tone of its own.
             light = (0.3 + 0.7 * min(1, (deep / 0.85) ** 1.6)) * (0.8 + 0.2 * own[5])
             warm = 0.1 * (own[4] - 0.5)
-            color = (light * (1 + warm), light, light * (1 - warm))
+            # Colors of at most one fit in bytes, as the wood's do, so both take one vertex layout.
+            color = tuple(min(1.0, light * tone) for tone in (1 + warm, 1, 1 - warm))
             cluster(b, p, along, facing, size, cell, color, root - d * 0.12, (loose, own[3]), rows)
         return b.build(name, mat)
 

@@ -29,6 +29,8 @@ import { type Stand, type SwayLook, standPart, swayingPart } from '../../lib/ble
 import { markPlant } from '../../lib/layers';
 import { Noise, random } from '../../lib/procedural';
 import { createSway } from '../../lib/sway';
+import { CROP_KINDS, crop } from './crops';
+import { gardenPlants, inGardens } from './gardens';
 import { footpath, inCore, underChurch } from './ground';
 import { BAY, beachShare, golfShare, harbourShare, inland, TOWN, townShare } from './island';
 import { type Build, build, type Color, cypress, finish, quad, shrub } from './kit';
@@ -46,6 +48,7 @@ import {
 	CYPRESS,
 	canopyAt,
 	drawnGround,
+	facedGround,
 	fillSpots,
 	groundHeight,
 	inWater,
@@ -64,7 +67,15 @@ import {
 	UMBRELLA,
 } from './plan';
 import { gardenRows, type RowPlant } from './plots';
-import { HOUSE_LOTS, onRetainingWall, parkLawns, squareFloor, squarePavingHeight } from './town';
+import {
+	GARDEN_MARGIN,
+	HOUSE_LOTS,
+	onRetainingWall,
+	parkLawns,
+	squareFloor,
+	squarePavingHeight,
+	townGardens,
+} from './town';
 import { loadVines, standVines, vinePlaces } from './vines';
 import {
 	bankGrowth,
@@ -317,8 +328,7 @@ const WALL_LEE = 0.9;
 /** The circle of thick growth around the church, and the distance between its places, in meters. */
 const CHURCH_BANKS = 46;
 const CHURCH_BANK_STEP = 0.38;
-/** How far past the town's edge its gardens reach, in meters, and the steepest ground they take. */
-const GARDEN_MARGIN = 70;
+/** The steepest ground that a planted plot of the open land takes. */
 const GARDEN_SLOPE = 0.5;
 /** How far away the gardens' rows still draw, in meters: they tell the plots apart from the air. */
 const GARDEN_REACH = 420;
@@ -334,10 +344,12 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 	const walled = onRetainingWall();
 	const lawns = parkLawns();
 	const paving = squareFloor();
+	const dug = inGardens(townGardens());
 	const free = (x: number, z: number) =>
 		offRoad(x, z) &&
 		!housed(x, z) &&
 		!walled(x, z) &&
+		!dug(x, z) &&
 		!underChurch(x, z) &&
 		(Math.abs(x - paving.x) > paving.halfX || Math.abs(z - paving.z) > paving.halfZ) &&
 		inland(x, z) > 7 &&
@@ -374,11 +386,19 @@ function townGrowth(): ReturnType<typeof bankGrowth> & {
 		tufts: [...foot.tufts, ...edge.tufts, ...banks.tufts],
 		grit: [...foot.grit, ...edge.grit, ...banks.grit],
 		leaves: [...foot.leaves, ...banks.leaves],
-		rows: gardenRows(
-			{ ...TOWN, radius: TOWN.radius + GARDEN_MARGIN },
-			drawnGround,
-			(x, z) => free(x, z) && slopeAt(x, z) < GARDEN_SLOPE && canopyAt(x, z) < 0.5,
-		),
+		rows: [
+			...gardenPlants(townGardens(), facedGround),
+			...gardenRows(
+				{ ...TOWN, radius: TOWN.radius + GARDEN_MARGIN },
+				drawnGround,
+				// In the town the rows grow in the houses' own gardens.
+				(x, z) =>
+					Math.hypot(x - TOWN.x, z - TOWN.z) > TOWN.radius &&
+					free(x, z) &&
+					slopeAt(x, z) < GARDEN_SLOPE &&
+					canopyAt(x, z) < 0.5,
+			),
+		],
 	};
 }
 
@@ -541,7 +561,7 @@ function leafLitter(): Build {
 	return b;
 }
 
-/** Stands a batch of the floor's spots, at the preset's share and draw reach. */
+/** Stands a batch of the floor's spots, at the preset's share and draw reach, with plainer levels. */
 function standFloor(
 	ctx: SketchContext,
 	mesh: Build,
@@ -549,10 +569,16 @@ function standFloor(
 	share: number,
 	reach: number,
 	castShadows: boolean,
+	levels: readonly { mesh: Build; error: number }[] = [],
 ): void {
 	const kept = standing(spots, share);
 	if (kept.length === 0) return;
-	const batch = ctx.scene.createInstances(ctx.geometry.fromArrays(finish(mesh)), kept.length, {
+	const near = ctx.geometry.fromArrays(finish(mesh));
+	if (levels.length > 0)
+		near.setLevels(
+			levels.map(({ mesh, error }) => ({ mesh: ctx.geometry.fromArrays(finish(mesh)), error })),
+		);
+	const batch = ctx.scene.createInstances(near, kept.length, {
 		material: ctx.materials.standard({ vertexColors: true, roughness: 1, doubleSided: true }),
 		colors: true,
 		castShadows,
@@ -1038,7 +1064,19 @@ export async function createTrees(
 	standFloor(ctx, dryTuft(), town.tufts, share, reach, true);
 	standFloor(ctx, gritPatch(), town.grit, share, reach, false);
 	standFloor(ctx, fieldStone(), town.stones, share, reach, true);
-	standFloor(ctx, shrub(44), town.rows, 1, GARDEN_REACH, false);
+	for (const kind of CROP_KINDS)
+		standFloor(
+			ctx,
+			crop(kind, 0),
+			town.rows.filter((plant) => plant.crop === kind),
+			1,
+			GARDEN_REACH,
+			true,
+			[
+				{ mesh: crop(kind, 1), error: 0.012 },
+				{ mesh: crop(kind, 2), error: 0.05 },
+			],
+		);
 	standFloor(ctx, dryFlower(), town.flowers, share, reach, false);
 	standFloor(ctx, leafLitter(), town.leaves, share, reach, false);
 	const wrack = beachWrack();
