@@ -487,7 +487,7 @@ scatters light back, so the deep has a color of its own. `body` gives the sea th
 // sketch.ts
 const ocean = createOcean(ctx, {
   camera,
-  body: { color: [0.03, 0.06, 0.105], distance: 15 },
+  body: { color: [0.03, 0.06, 0.105], distance: 8 },
   material: { color: '#ffffff', attenuationColor: '#38b9e4', attenuationDistance: 12 },
 });
 ```
@@ -499,11 +499,12 @@ from sand through turquoise to blue with no gray between. The open sea needs no 
 Keep a little red in `body.color`. The default tone curve strengthens color, and a deep blue with
 almost no red falls outside what the screen can show. Its red then stops at black, and a line
 follows one depth around the bay. In the example, a red of 0.03 beside a blue of 0.105 has no line in
-daylight. Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too.
+daylight. Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
+`distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
 
 The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
 one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
-leaves that color out, and the sky shows through. The color and the distance hold for the life of
+leaves that color out and takes no light away, so the sky and what stands above the sea show through. The color and the distance hold for the life of
 the sea: to change them, destroy it and make another.
 
 ### The ocean object

@@ -2,8 +2,9 @@
 // plain sight under shallow water. The page draws one sea over an even slope, white or red. At every
 // depth between, the water must show the bed's light and its own in the shares that its distance sets,
 // each color on its own, so no gray band stands between the shallows and the deep. On the way from sand
-// to deep blue, no color may stop with an edge on the screen. From below, the
-// water must not hide the sky. The spec needs no reference picture.
+// to deep blue, no color may stop with an edge on the screen.
+// Foam must cover the shallows without a rim of another color. From below, the water must not hide
+// the sky. The spec needs no reference picture.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -25,11 +26,11 @@ const DISTANCE = 8;
 
 type Color = [number, number, number];
 
-/** The mean linear color of each column of the page with these switches. */
-async function columns(page: Page, gpu: string, switches: string): Promise<Color[]> {
+/** The linear color of each pixel of the page with these switches, by rows. */
+async function colors(page: Page, gpu: string, switches: string): Promise<Color[]> {
 	const sketch = encodeURIComponent(`/tests/pages/sketches/ocean-body-sketch.ts?${switches}`);
 	await page.goto(
-		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=160x90&sketch=${sketch}`,
+		`/tests/pages/image.html?gpu=${gpu}&hold=0&preset=high&size=${WIDTH}x${HEIGHT}&sketch=${sketch}`,
 	);
 	const frame = await pageResult<Frame>(page, PAGE_MS);
 	expect(frame.error).toBeUndefined();
@@ -38,12 +39,24 @@ async function columns(page: Page, gpu: string, switches: string): Promise<Color
 		const v = byte / 255;
 		return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 	};
-	return Array.from({ length: frame.width }, (_, x) => {
-		const sum: Color = [0, 0, 0];
-		for (let y = 0; y < frame.height; y++)
-			for (let c = 0; c < 3; c++)
-				sum[c] = (sum[c] as number) + linear(pixels[(y * frame.width + x) * 4 + c] as number);
-		return sum.map((v) => v / frame.height) as Color;
+	return Array.from(
+		{ length: frame.width * frame.height },
+		(_, i) => [0, 1, 2].map((c) => linear(pixels[i * 4 + c] as number)) as Color,
+	);
+}
+
+/** The page's size in pixels. */
+const WIDTH = 160;
+const HEIGHT = 90;
+
+/** The mean linear color of each column of the page with these switches. */
+async function columns(page: Page, gpu: string, switches: string): Promise<Color[]> {
+	const all = await colors(page, gpu, switches);
+	return Array.from({ length: WIDTH }, (_, x) => {
+		const column = all.filter((_, i) => i % WIDTH === x);
+		return [0, 1, 2].map(
+			(c) => column.reduce((sum, v) => sum + (v[c] as number), 0) / HEIGHT,
+		) as Color;
 	});
 }
 
@@ -92,7 +105,7 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		// shows a tint that the water scatters by mistake.
 		const check = (frame: Color[]) => {
 			const deep = frame.at(-1) as Color;
-			const passes = (x: number) => share(depth[x] as number, x, frame.length, 90);
+			const passes = (x: number) => share(depth[x] as number, x, frame.length, HEIGHT);
 			// The bed's own light, which the shallowest column shows through the least water.
 			const first = passes(0);
 			const bed = deep.map((v, c) => ((frame[0]?.[c] as number) - v * (1 - first)) / first);
@@ -160,15 +173,60 @@ for (const gpu of ['webgpu', 'compat', 'webgl2']) {
 		expect(screen.at(-1)?.[0] as number).toBeLessThan(30);
 	});
 
+	test(`ocean-body: foam covers the shallows without a rim of another color on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 4);
+		for (const depth of [0.2, 0.5]) {
+			const clear = await colors(page, gpu, `flat=${depth}`);
+			const foam = await colors(page, gpu, `flat=${depth}&foam=on`);
+			const middle = clear[(HEIGHT / 2) * WIDTH + WIDTH / 2] as Color;
+			// The small waves bend the bed's light, so clear water has a range of its own.
+			const least = clear.reduce(
+				(low, v) => v.map((part, c) => Math.min(part, low[c] as number)) as Color,
+			);
+			const most = clear.reduce(
+				(high, v) => v.map((part, c) => Math.max(part, high[c] as number)) as Color,
+			);
+			// Thick foam is white and hides most of the water, so the body changes nothing there.
+			const plain = await colors(page, gpu, `flat=${depth}&foam=on&body=off`);
+			const thick = plain.reduce((top, v) => (v[0] > top[0] ? v : top), [0, 0, 0] as Color);
+			// How far any pixel lies past the clear water or the thick foam, on either side.
+			const over: Color = [0, 0, 0];
+			const under: Color = [0, 0, 0];
+			let thin = 0;
+			for (const color of foam) {
+				const cover = (color[0] - middle[0]) / (thick[0] - middle[0]);
+				if (cover > 0.2 && cover < 0.8) thin++;
+				color.forEach((v, c) => {
+					const white = thick[c] as number;
+					over[c] = Math.max(over[c] as number, v - Math.max(most[c] as number, white));
+					under[c] = Math.max(under[c] as number, Math.min(least[c] as number, white) - v);
+				});
+			}
+			console.log(
+				`OCEANBODY ${gpu}: ${depth} m, clear ${tell(middle)}, thick foam ${tell(thick)}, ${thin} thin; over ${tell(over)}, under ${tell(under)}`,
+			);
+			expect(thick[0] - middle[0]).toBeGreaterThan(0.05);
+			expect(thin).toBeGreaterThan(500);
+			expect(Math.max(...over)).toBeLessThan(0.02);
+			expect(Math.max(...under)).toBeLessThan(0.02);
+		}
+	});
+
 	test(`ocean-body: the sky shows through the surface from below on ${gpu}`, async ({ page }) => {
 		test.setTimeout(PAGE_MS * 2);
 		const on = await columns(page, gpu, 'view=below');
 		const off = await columns(page, gpu, 'view=below&body=off');
-		const middle = on.length / 2;
-		console.log(
-			`OCEANBODY ${gpu}: from below ${tell(on[middle] as Color)}, without the body ${tell(off[middle] as Color)}`,
-		);
-		expect(off[middle]?.[2] as number).toBeGreaterThan(0.1);
+		const [sky, panel] = [on[WIDTH / 8], on[(WIDTH * 7) / 8]].sort(
+			(a, b) => (a as Color)[0] - (b as Color)[0],
+		) as [Color, Color];
+		console.log(`OCEANBODY ${gpu}: from below the sky ${tell(sky)} and the panel ${tell(panel)}`);
+		// The panel is as white as its light and the sky as blue as it is, though both lie far behind
+		// the surface.
+		expect(panel[0]).toBeGreaterThan(0.5);
+		expect(sky[0]).toBeLessThan(0.3);
+		expect(sky[2]).toBeGreaterThan(0.45);
 		for (let x = 0; x < on.length; x++)
 			for (let c = 0; c < 3; c++)
 				expect(Math.abs((on[x]?.[c] as number) - (off[x]?.[c] as number))).toBeLessThan(0.002);
