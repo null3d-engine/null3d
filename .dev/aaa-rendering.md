@@ -36,7 +36,8 @@ Each row in the five guides ends with one of these states:
 | State | Meaning |
 | --- | --- |
 | Built | The engine, a package or an example that you copy has it. The row names the setting that turns it on, or says that it needs none |
-| Being built | It belongs to the Creek and Island work. Some of it is on an open branch, and some has no code yet |
+| Being built | Code exists on a pushed branch, and has not reached this one |
+| Planned (Creek and Island) | It comes with the Creek and Island work, and no code exists yet |
 | Planned (Skyway) | It comes with the work on the Skyway demo: lit particles, rain, large cities and the lens |
 | Planned (small demos) | It comes after Skyway, each with a small demo of its own |
 | Planned (characters) | It comes with a demo that shows a character close up |
@@ -71,7 +72,7 @@ A scene uses every row whose subject it contains. The linked guide gives the det
 | Terrain layers with normal and roughness | Every terrain | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `terrainMaps` and `maps` |
 | Anisotropic filtering | Ground, walls and roofs seen at an angle | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built: `anisotropy` on each load |
 | Close detail, and large color changes that hide repeats | Ground, cliffs and long walls | [Detail](aaa-surfaces.md#detail-tiling-and-blending) | Built for terrain: `farTile`, `hideRepeat` and `variation`. Planned (engine gaps) for other materials |
-| Relief in stone, bark and paving | Surfaces close to the camera | [Relief](aaa-surfaces.md#relief-and-geometry) | Built: `displacementMap` with `parallax: true`. Shadows inside it are being built |
+| Relief in stone, bark and paving | Surfaces close to the camera | [Relief](aaa-surfaces.md#relief-and-geometry) | Built: `displacementMap` with `parallax: true`. Planned (Creek and Island): shadows inside it |
 | Decals for stains, cracks and signs | Walls, streets and floors | [Decals](aaa-surfaces.md#decals) | Built: `materials.decal`. Planned (engine gaps): decals that change one property |
 | Wet surfaces and puddles | Water edges and rain | [Weather](aaa-surfaces.md#water-weather-and-wear) | Built for terrain: `wetness`. Planned (engine gaps) for other materials |
 | Moss, dirt and worn edges | Old stone, wood and plaster | [Weather](aaa-surfaces.md#water-weather-and-wear) | Planned (engine gaps): shared masks |
@@ -106,7 +107,7 @@ This order joins the four guides' own lists. It weighs what a viewer sees in the
 | 4 | [Lit and shadowed particles](aaa-worlds.md#particles-and-effects) | Mist as bright in shade as in sun | Planned (Skyway) |
 | 5 | [Decals that change one property](aaa-surfaces.md#decals) | Stains that cover the surface like stickers | Planned (engine gaps) |
 | 6 | [Leaf cover kept in small mips](aaa-image.md#clean-edges-upscaling-and-noise) | Far trees that thin out | Planned (engine gaps) |
-| 7 | [Shore waves and wakes](aaa-worlds.md#water) | Water that ignores the things in it | Planned (engine gaps). Floating boats are being built |
+| 7 | [Shore waves and wakes](aaa-worlds.md#water) | Water that ignores the things in it | Planned (engine gaps). Planned (Creek and Island): floating boats |
 | 8 | [Fog that takes the sky's color, and local mist](aaa-light.md#fog-and-haze) | A hard line where the sea meets the sky | Planned (engine gaps) |
 | 9 | [Shadows past the last cascade](aaa-light.md#sun-and-lamp-shadows) | Flat far hills, and valleys that stay lit at sunset | Planned (engine gaps) |
 
@@ -159,5 +160,5 @@ A technique stays on at High where a demo misses 60 frames a second. That rate i
 - The research read public talks, papers, engine manuals and this repository. It built and ran nothing, so no gain is proven until a picture from before and after shows it.
 - Costs from consoles and desktop cards show relative size only. They do not predict browser costs.
 - "No" and "None found" rest on text searches of the code and the docs.
-- The states describe this branch. A text search of the Creek and Island branches found no code for the rainbow, heat shimmer, capsule shadows, lamp profiles, the star map, the night vision shift and handheld motion.
+- The states describe this branch. "Being built" rests on code found on the pushed branches of the Creek and Island work.
 - GDC Vault's talks did not open, so no claim rests on them.
