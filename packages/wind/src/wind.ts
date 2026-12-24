@@ -274,10 +274,10 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	const { camera } = options;
 	const box = options.box ?? 128;
 	const air: FieldState = { ...defaultFieldState(), ...options.air };
-	// The plants, the grass and the water read the seed and the long gusts' settings from a
-	// half-float texture, and each gust starts at a whole number of slots. The field keeps the same
-	// rounded values, so the worker, the particles and `sample` keep step with them for hours.
-	air.seed = roundToHalf(air.seed);
+	// The plants, the grass and the water read the settings from a half-float texture. The field
+	// keeps the same rounded values, so the worker, the particles, `sample` and `steadyAt` keep step
+	// with them for hours.
+	for (const key of Object.keys(air) as (keyof FieldState)[]) air[key] = roundToHalf(air[key]);
 	air.surgeEvery = surgeSetting(air.surgeEvery);
 	air.surgeHold = surgeSetting(air.surgeHold);
 	air.surgeTurn = surgeSetting(air.surgeTurn);
@@ -609,9 +609,9 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		// sees it travel from where it was sent.
 		if (gust) {
 			const sent = field.air.sent;
-			sent[0] = x;
-			sent[1] = z;
-			sent[2] = strength;
+			sent[0] = roundToHalf(x);
+			sent[1] = roundToHalf(z);
+			sent[2] = roundToHalf(strength);
 			sent[3] = born;
 		}
 	};
@@ -637,8 +637,8 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		},
 		budget,
 		setBase(speed, heading) {
-			air.speed = speed;
-			air.heading = heading;
+			air.speed = roundToHalf(speed);
+			air.heading = roundToHalf(heading);
 			wasmDirty = true;
 			writeReading(air, field.air);
 		},
