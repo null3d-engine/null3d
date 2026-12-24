@@ -318,6 +318,31 @@ const SUMMER_CLOUDS: CloudLayers = {
 	seed: 7,
 };
 
+/**
+ * The clouds whose shade drifts over the land. They ride the same wind as the sky's clouds, and are
+ * smaller, so that sun and shade share one view of the town. They start upwind, so the first view
+ * has some shade and the town itself has sun.
+ */
+const SHADE_CLOUDS: CloudLayers = {
+	...SUMMER_CLOUDS,
+	layers: [
+		{
+			kind: 'cumulus',
+			base: 1000,
+			thickness: 500,
+			coverage: 0.45,
+			size: 700,
+			density: 2,
+			towers: 0,
+		},
+	],
+	windOffset: -1600,
+	seed: 9,
+};
+
+/** How dark the clouds' shade is, and how far from the camera its patches keep their shapes. */
+const CLOUD_SHADE = { intensity: 0.9, distance: 2200 } as const;
+
 /** The effects that the island's HUD offers, which its controls answer. */
 export const SUPPORTED = {
 	atmosphere: ['sky', 'fog', 'shafts'],
@@ -794,11 +819,22 @@ export default defineSketch(
 			await stage.ready();
 		}
 
+		// The clouds shade the land while the sky and the shadows both show, and never in the studio.
+		// `?cloud-shade=off` starts without them, for a cost run or a bisect.
+		const shaded = params.get('cloud-shade') !== 'off';
+		const cloudShade = { ...CLOUD_SHADE, clouds: SHADE_CLOUDS, time: 0, intensity: 0 };
+		const updateCloudShade = (): void => {
+			const lit = controls.on.sky && controls.on.shadows && stage.mood !== 'Studio';
+			cloudShade.intensity = lit ? CLOUD_SHADE.intensity : 0;
+			cloudShade.time = time.now;
+			scene.setCloudShadows(cloudShade);
+		};
 		const eye: [number, number, number] = [0, 0, 0];
 		return {
 			onUpdate(dt) {
 				const t = time.now;
 				stage.update(dt);
+				if (shaded) updateCloudShade();
 				bounce?.update();
 				// The scene's own ambient takes the hour, eased by the same share as the town's lamps.
 				const ambientNow = ambientAt(stage.lamps);
