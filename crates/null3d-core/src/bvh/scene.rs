@@ -46,33 +46,102 @@
 //! | Static objects moved within their cells, or were shown or hidden | refitted | rebuilt |
 //! | A mesh's geometry changed, and its items kept their cells | refitted | rebuilt |
 //! | Rows of a static batch were updated, and kept their cells | refitted | rebuilt |
-//! | A static object or row changed cell | rebuilt | rebuilt |
-//! | An object was created or destroyed, or changed its mesh, or between static and dynamic | rebuilt | rebuilt |
-//! | A batch was created or destroyed, or its active rows or its place on the wanted layers changed | rebuilt | rebuilt |
+//! | An object was created, destroyed or hidden by taking no mesh, or a static object changed cell | refitted | rebuilt |
+//! | A static row changed cell | rebuilt | rebuilt |
+//! | An object changed between static and dynamic, or more objects came than the trees carry beside the listing | rebuilt | rebuilt |
+//! | A batch's active rows fell, or rose to no more than the trees hold for it | refitted | rebuilt |
+//! | A batch was created or destroyed, its active rows rose past what the trees hold for it, or its place on the wanted layers changed | rebuilt | rebuilt |
 //!
 //! The engine calls it only before a query, so a frame without queries costs nothing. After the
 //! first sync of a scene, a sync allocates nothing until the scene holds more items than it
-//! ever did.
+//! ever did, except for the copy of the boxes that a background build of the static tree takes.
+//!
+//! # Background builds
+//!
+//! The SAH build gives the tree that queries walk fastest, and over a large static tree it takes
+//! a frame's time or more. A rebuild of a static tree of more than [`SAH_ON_FRAME_ITEMS`] items
+//! with job workers therefore makes a Morton tree of the same items, in a tenth of that time, and
+//! a job worker makes the SAH tree from a copy of the items' boxes between frames. The sync that
+//! finds it finished takes it, when no rebuild came since, and refits it when a box changed after
+//! the copy. Both trees hold every item with its own box, so a query finds the same hits with
+//! either; only the time that it takes differs.
 
+use std::cell::UnsafeCell;
 use std::collections::TryReserveError;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::rows::RowQuery;
-use super::top::{TopTree, WorldRay};
-use super::{Aabb, Ray, Reach};
+use super::top::{SahJob, TopTree, WorldRay};
+use super::{Aabb, Ray, Reach, comes_first};
 use crate::CoreError;
 use crate::bitset::Bitset;
 use crate::handle::Handle;
 use crate::instances::{BatchTable, InstanceBatch};
-use crate::jobs::JobSystem;
+use crate::jobs::{BackgroundTask, JobSystem, WorkerId};
 use crate::scene::{SceneStorage, flags};
 
 /// The mesh id of an object without a mesh, which queries never find.
 pub const NO_MESH: u32 = 0;
 
-/// The most sources created since the trees were listed that the trees carry past the listing a
-/// change would make. A few, such as an object created, join the moving tree, where a query
-/// tests them anyway; more than this asks for the listing.
+/// The most sources created since the trees were listed, or moved out of the static tree, that
+/// the trees carry past the listing a change would make. A few, such as an object created, join
+/// the moving tree, where a query tests them anyway; more than this asks for the listing.
 const MAX_PENDING: u32 = 512;
+
+/// The slot of a moving tree item whose source went, which no sync refreshes.
+const GONE: u32 = u32::MAX;
+
+/// The most static items whose tree a rebuild makes with the SAH build in the frame: a few
+/// milliseconds' build on the job workers. Larger static trees are built away from the frame (see
+/// the module documentation).
+pub const SAH_ON_FRAME_ITEMS: u32 = 16_384;
+
+/// A SAH build of the static tree that a job worker runs between frames.
+///
+/// The job passes from thread to thread with no lock, so the thread that syncs never waits: the
+/// worker alone touches it until it sets `done`, with release order, and the syncing thread
+/// touches it only after it reads `done` set, with acquire order.
+#[derive(Debug)]
+struct Refining {
+    /// The listing of the static tree that the build is for: see `SceneBvh::listing`.
+    listing: u64,
+    /// The address of the job system that queued the build, whose loops the build runs inline.
+    jobs: usize,
+    job: UnsafeCell<Option<SahJob>>,
+    /// Set once the build has run.
+    done: AtomicBool,
+}
+
+// SAFETY: `done` orders every access to `job`, as the type's note says, so no two threads touch
+// it at once.
+unsafe impl Sync for Refining {}
+
+impl Refining {
+    /// The finished job, once the worker has run it. Never waits.
+    fn take(&self) -> Option<SahJob> {
+        if !self.done.load(Ordering::Acquire) {
+            return None;
+        }
+        // SAFETY: the worker set `done` after its last access, so the job is this thread's now.
+        unsafe { (*self.job.get()).take() }
+    }
+}
+
+/// The background task of a [`Refining`]: its argument is the address of the build's `Arc`,
+/// which the task takes over.
+fn run_refining(arg: u64, _: WorkerId) {
+    // SAFETY: `SceneBvh::refine` made the address with `Arc::into_raw` for this one task.
+    let refining = unsafe { Arc::from_raw(arg as usize as *const Refining) };
+    // SAFETY: a job worker of the system that queued the task runs it, so the system lives while
+    // the task runs.
+    let jobs = unsafe { &*(refining.jobs as *const JobSystem) };
+    // SAFETY: until `done` is set, only this task touches the job (see `Refining`).
+    if let Some(job) = unsafe { (*refining.job.get()).as_mut() } {
+        job.run(jobs);
+    }
+    refining.done.store(true, Ordering::Release);
+}
 
 /// What an item of the trees is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,8 +163,12 @@ struct BatchRows {
     batch: Handle,
     /// The item id of row 0.
     first: u32,
-    /// The number of rows: the active rows of the batch's last update.
+    /// The number of rows that the trees hold: the most active rows of an update since the
+    /// listing. Rows past the active ones have empty boxes, so a batch whose active rows fall
+    /// and rise again costs a refit, not a listing.
     rows: u32,
+    /// The active rows of the batch's last update that the trees took.
+    active: u32,
     dynamic: bool,
     /// The index of row 0 among its tree's items.
     item: u32,
@@ -233,9 +306,24 @@ pub struct SceneBvh {
     /// The slots that the trees were listed from, and those among them that drew as dynamic.
     listed: Bitset,
     listed_dynamic: Bitset,
+    /// The slots whose items in the listing no longer stand for them: their sources went, or
+    /// left the static tree for the moving tree when they changed cell. Those items keep empty
+    /// boxes, which no query meets, until the next listing.
+    evicted: Bitset,
+    /// The slots of sources that went since the last sync, for the change that reads them.
+    gone: Vec<u32>,
+    /// True when a change emptied items of the static tree, which the next sync refits.
+    statics_emptied: bool,
     /// The meshes whose geometry changed after the listing. The next sync takes the boxes of the
     /// items that draw them, where a listing would take the whole scene's.
     mesh_changes: Bitset,
+    /// Counts the builds of the static tree, so a background build that a later build overtook
+    /// is not taken.
+    listing: u64,
+    /// True while the static tree is a Morton tree that a SAH build should replace.
+    coarse: bool,
+    /// The SAH build of the static tree that a job worker runs.
+    refining: Option<Arc<Refining>>,
     /// The layers whose batches the trees hold, or `None` for every layer.
     layers: Option<u32>,
 }
@@ -247,12 +335,8 @@ fn changed_after(stamp: u32, since: Option<u32>, now: u32) -> bool {
     since.is_none_or(|since| stamp.wrapping_sub(since).wrapping_sub(1) < now.wrapping_sub(since))
 }
 
-/// The error for trees over `items` items that found no room, with about the bytes that they take.
-fn out_of_memory(items: u32) -> impl Fn(TryReserveError) -> CoreError {
-    let each = (super::NODE_BYTES + std::mem::size_of::<Aabb>()) as u32;
-    move |_| CoreError::OutOfMemory {
-        bytes: items.saturating_mul(each),
-    }
+fn out_of_memory(error: TryReserveError) -> CoreError {
+    CoreError::refused(&error)
 }
 
 impl SceneBvh {
@@ -315,11 +399,67 @@ impl SceneBvh {
         self.pending.clear();
         self.listed.clear_all();
         self.listed_dynamic.clear_all();
+        self.evicted.clear_all();
         self.mesh_changes.clear_all();
         self.static_objects = 0;
         self.dynamic_objects = 0;
         self.epoch = None;
         self.synced = None;
+        self.listing = self.listing.wrapping_add(1);
+        self.coarse = false;
+        self.refining = None;
+    }
+
+    /// True while a job worker builds the static tree's SAH tree, or a sync has yet to take it.
+    pub fn refining(&self) -> bool {
+        self.coarse
+    }
+
+    /// Takes the SAH build of the static tree that a job worker finished, when no build of the
+    /// tree came after it, and starts one while the static tree is still a Morton tree.
+    fn refine(&mut self, scene: &SceneStorage, jobs: &JobSystem) {
+        if let Some(refining) = &self.refining {
+            if !refining.done.load(Ordering::Acquire) {
+                return;
+            }
+            let job = refining.take();
+            let current = refining.listing == self.listing;
+            self.refining = None;
+            if let Some(job) = job
+                && current
+            {
+                // The job worker may have grown the memory for the tree.
+                jobs.refresh_memory();
+                // A build that memory refused leaves the Morton tree, which answers the same.
+                self.statics.adopt(job, scene.cell_table());
+                self.coarse = false;
+            }
+        }
+        if !self.coarse || self.refining.is_some() {
+            return;
+        }
+        let Ok(job) = self.statics.sah_job() else {
+            // Memory refused the copy: the Morton tree stays, and answers the same.
+            self.coarse = false;
+            return;
+        };
+        let refining = Arc::new(Refining {
+            listing: self.listing,
+            jobs: jobs as *const JobSystem as usize,
+            job: UnsafeCell::new(Some(job)),
+            done: AtomicBool::new(false),
+        });
+        let task = BackgroundTask {
+            run: run_refining,
+            arg: Arc::into_raw(Arc::clone(&refining)) as usize as u64,
+        };
+        if jobs.spawn_background(task).is_err() {
+            // The queue is full: a later sync tries again.
+            // SAFETY: the task was never queued, so its reference is still this one.
+            drop(unsafe { Arc::from_raw(task.arg as usize as *const Refining) });
+            return;
+        }
+        self.refining = Some(refining);
     }
 
     /// True when the trees hold the rows of the same batches as `batches` gives now, with the
@@ -331,19 +471,21 @@ impl SceneBvh {
                 continue;
             };
             match held.next() {
-                Some(b) if b.batch == id && b.rows == rows && b.dynamic == batch.is_dynamic() => {}
+                Some(b) if b.batch == id && rows <= b.rows && b.dynamic == batch.is_dynamic() => {}
                 _ => return false,
             }
         }
         held.next().is_none()
     }
 
-    /// True when a batch was updated since the trees took its rows.
+    /// True when a batch was updated, or changed its active rows, since the trees took its rows.
     fn batches_updated(&self, batches: &BatchTable) -> bool {
         self.batches.iter().any(|b| {
-            batches
-                .get(b.batch)
-                .is_ok_and(|batch| batch.frame() != b.frame || batch.version() != b.version)
+            batches.get(b.batch).is_ok_and(|batch| {
+                batch.frame() != b.frame
+                    || batch.version() != b.version
+                    || rows_of(batch, self.layers) != Some(b.active)
+            })
         })
     }
 
@@ -369,6 +511,7 @@ impl SceneBvh {
             self.clear();
             return Ok(());
         }
+        self.refine(scene, jobs);
         let key = (frame, scene.world_version());
         let epoch = scene.structure_epoch();
         let epoch_changed = self.epoch != Some(epoch);
@@ -393,8 +536,49 @@ impl SceneBvh {
             self.epoch = Some(epoch);
             self.synced = Some(key);
             self.mesh_changes.clear_all();
+            self.refine(scene, jobs);
         }
         result
+    }
+
+    /// Empties the items that stand for `slot`, whose source went: its item in the listing, or
+    /// in the moving tree when it came after the listing or left the static tree.
+    fn forget_source(&mut self, slot: u32) {
+        self.listed.clear(slot);
+        self.listed_dynamic.clear(slot);
+        let was_evicted = self.evicted.get(slot);
+        self.evicted.set(slot);
+        if let Some(entry) = self.pending.iter_mut().find(|(s, _)| *s == slot) {
+            let item = entry.1;
+            entry.0 = GONE;
+            let cell = self.dynamics.cells()[item as usize];
+            self.dynamics.set(item, cell, Aabb::EMPTY);
+        }
+        let objects = &self.statics.ids()[..self.static_objects as usize];
+        if !was_evicted && let Ok(i) = objects.binary_search(&slot) {
+            let cell = self.statics.cells()[i];
+            self.statics.set(i as u32, cell, Aabb::EMPTY);
+            self.statics_emptied = true;
+        }
+    }
+
+    /// Moves static object `slot`, item `i` of the static tree, to the moving tree, where its new
+    /// cell costs no build. Returns false when the moving tree carries all it may beside the
+    /// listing, or cannot grow.
+    fn evict_to_pending(&mut self, i: u32, slot: u32, cell: u32) -> bool {
+        let item = self.dynamics.len();
+        if self.pending.len() as u32 >= MAX_PENDING
+            || self.dynamics.try_reserve(item + 1).is_err()
+            || self.pending.try_reserve(1).is_err()
+        {
+            return false;
+        }
+        let listed = self.statics.cells()[i as usize];
+        self.statics.set(i, listed, Aabb::EMPTY);
+        self.evicted.set(slot);
+        self.dynamics.push(slot, cell, Aabb::EMPTY);
+        self.pending.push((slot, item));
+        true
     }
 
     /// Reads the scene's sources against the ones the trees listed, for a change of the scene's
@@ -415,12 +599,15 @@ impl SceneBvh {
         );
         let drawn = |slot: u32| created.get(slot) && meshes[slot as usize] != NO_MESH;
         let dynamic = |slot: u32| kinds[slot as usize] & flags::DYNAMIC != 0;
-        // Every source the trees listed must still be listed, placed by the kind it had.
-        let changed = self
-            .listed
-            .iter_ones()
-            .any(|slot| !drawn(slot) || dynamic(slot) != self.listed_dynamic.get(slot));
-        if changed {
+        // A source that the listing placed must keep the kind it had there. One that the moving
+        // tree holds may change kind, as the moving tree takes its box at every sync.
+        let (listed_dynamic, evicted) = (&self.listed_dynamic, &self.evicted);
+        let changed = self.listed.iter_ones().any(|slot| {
+            drawn(slot) && !evicted.get(slot) && dynamic(slot) != listed_dynamic.get(slot)
+        });
+        self.gone.clear();
+        let gone = self.listed.iter_ones().filter(|&slot| !drawn(slot)).count();
+        if changed || self.gone.try_reserve(gone).is_err() {
             return false;
         }
         // The trees' ids give every slot its own below the rows' base, so a scene that grew past
@@ -429,9 +616,24 @@ impl SceneBvh {
         if scene.capacity() + 1 != self.row_base {
             return false;
         }
+        // A source that went leaves its item with an empty box, so the change costs a refit and
+        // not a listing.
+        let listed = &self.listed;
+        self.gone
+            .extend(listed.iter_ones().filter(|&slot| !drawn(slot)));
+        for k in 0..self.gone.len() {
+            let slot = self.gone[k];
+            self.forget_source(slot);
+        }
         let fresh = |slot: u32| drawn(slot) && !self.listed.get(slot);
         let added = created.iter_ones().filter(|&slot| fresh(slot)).count() as u32;
-        if added > MAX_PENDING || self.dynamics.try_reserve(added).is_err() {
+        let carried = self.pending.len() as u32 + added;
+        if carried > MAX_PENDING
+            || self
+                .dynamics
+                .try_reserve(self.dynamics.len() + added)
+                .is_err()
+        {
             return false;
         }
         // Each created source joins the moving tree, past the items that the batches and the
@@ -460,6 +662,7 @@ impl SceneBvh {
         mut rebuild: bool,
     ) -> Result<(), CoreError> {
         let frame = scene.frame();
+        let layers = self.layers;
         let world = scene.world(scene.parity());
         let (meshes, cells, radii) = (scene.meshes(), scene.cells(), world.radii());
         let object_box = |slot: u32| {
@@ -478,15 +681,21 @@ impl SceneBvh {
             let since = self.synced.map(|(f, _)| f.wrapping_sub(1));
             let stamps = scene.changed_frames();
             let rebox = self.mesh_changes.any();
-            let mut moved = false;
+            let mut moved = std::mem::take(&mut self.statics_emptied);
             for i in 0..self.static_objects {
                 let slot = self.statics.ids()[i as usize];
+                if self.evicted.get(slot) {
+                    continue;
+                }
                 let mesh_moved = rebox && self.mesh_changes.get(meshes[slot as usize]);
                 if mesh_moved || changed_after(stamps[slot as usize], since, frame) {
                     let (cell, b) = (cells[slot as usize], object_box(slot));
                     let k = i as usize;
-                    if cell != self.statics.cells()[k] || b != self.statics.boxes()[k] {
-                        rebuild |= cell != self.statics.cells()[k];
+                    if cell != self.statics.cells()[k] {
+                        // The object joins the moving tree, which follows its new cell.
+                        rebuild |= !self.evict_to_pending(i, slot, cell);
+                        moved = true;
+                    } else if b != self.statics.boxes()[k] {
                         self.statics.set(i, cell, b);
                         moved = true;
                     }
@@ -502,7 +711,8 @@ impl SceneBvh {
                 // A batch whose size comes from its mesh follows a change of that mesh.
                 let from_mesh = batch.sprite_look().is_none() && batch.line_look().is_none();
                 let mesh_moved = rebox && from_mesh && self.mesh_changes.get(batch.mesh());
-                if batch.version() == rows.version && !mesh_moved {
+                let active = rows_of(batch, layers).unwrap_or(0);
+                if batch.version() == rows.version && active == rows.active && !mesh_moved {
                     continue;
                 }
                 let bounds = RowBounds::of(batch, mesh_bounds);
@@ -510,12 +720,19 @@ impl SceneBvh {
                 for row in 0..rows.rows {
                     let r = row as usize;
                     let i = rows.item + row;
+                    if row >= active {
+                        // A row past the active ones keeps its cell, and no query meets it.
+                        self.statics
+                            .set(i, self.statics.cells()[i as usize], Aabb::EMPTY);
+                        continue;
+                    }
                     let cell = batch.cells()[r];
                     rebuild |= cell != self.statics.cells()[i as usize];
                     let b = bounds.of_row(world.radii()[r], world.matrix(r));
                     self.statics.set(i, cell, b);
                 }
-                rows.screen_reach = screen_reach(batch, rows.rows);
+                rows.active = active;
+                rows.screen_reach = screen_reach(batch, active);
                 moved = true;
             }
             if moved && !rebuild {
@@ -528,13 +745,23 @@ impl SceneBvh {
             }
         }
         if rebuild {
-            let items = self.statics.len();
-            self.statics
-                .build_sah(table, jobs)
-                .map_err(out_of_memory(items))?;
+            self.listing = self.listing.wrapping_add(1);
+            self.coarse = jobs.worker_count() > 0 && self.statics.len() > SAH_ON_FRAME_ITEMS;
+            if self.coarse {
+                self.statics
+                    .build_morton_static(table, jobs)
+                    .map_err(out_of_memory)?;
+            } else {
+                self.statics.build_sah(table, jobs).map_err(out_of_memory)?;
+            }
         }
+        let evicted = &self.evicted;
         self.dynamics
             .update_parallel(jobs, 0..self.dynamic_objects, &|_, slot| {
+                if evicted.get(slot) {
+                    // The source went: no query meets its item.
+                    return (cells[slot as usize], Aabb::EMPTY);
+                }
                 (cells[slot as usize], object_box(slot))
             });
         for rows in &mut self.batches {
@@ -547,19 +774,23 @@ impl SceneBvh {
             let bounds = RowBounds::of(batch, mesh_bounds);
             let world = batch.current_world();
             let (row_cells, row_radii) = (batch.cells(), world.radii());
-            let item = rows.item;
+            let (item, active) = (rows.item, rows_of(batch, layers).unwrap_or(0));
             self.dynamics
                 .update_parallel(jobs, item..item + rows.rows, &|i, _| {
                     let r = (i - item) as usize;
+                    if r as u32 >= active {
+                        // A row past the active ones: no query meets it.
+                        return (row_cells[r], Aabb::EMPTY);
+                    }
                     (row_cells[r], bounds.of_row(row_radii[r], world.matrix(r)))
                 });
-            rows.screen_reach = screen_reach(batch, rows.rows);
+            rows.active = active;
+            rows.screen_reach = screen_reach(batch, active);
         }
         self.refresh_pending(scene, &object_box);
-        let items = self.dynamics.len();
         self.dynamics
             .build_morton(table, jobs)
-            .map_err(out_of_memory(items))?;
+            .map_err(out_of_memory)?;
         Ok(())
     }
 
@@ -593,7 +824,7 @@ impl SceneBvh {
         if self.batches.capacity() < batches.capacity() as usize {
             self.batches
                 .try_reserve_exact(batches.capacity() as usize)
-                .map_err(out_of_memory(batches.capacity()))?;
+                .map_err(out_of_memory)?;
         }
         let mut next = self.row_base;
         for (id, batch) in batches.iter() {
@@ -606,6 +837,7 @@ impl SceneBvh {
                 batch: id,
                 first: next,
                 rows,
+                active: rows,
                 dynamic,
                 item: *tree,
                 frame: batch.frame(),
@@ -618,12 +850,8 @@ impl SceneBvh {
                 limit: u32::MAX - self.row_base,
             })?;
         }
-        self.statics
-            .try_reserve(statics)
-            .map_err(out_of_memory(statics))?;
-        self.dynamics
-            .try_reserve(dynamics)
-            .map_err(out_of_memory(dynamics))?;
+        self.statics.try_reserve(statics).map_err(out_of_memory)?;
+        self.dynamics.try_reserve(dynamics).map_err(out_of_memory)?;
         for slot in created.iter_ones().filter(drawn) {
             let cell = cells[slot as usize];
             if is_dynamic(slot) {
@@ -653,6 +881,9 @@ impl SceneBvh {
         self.listed.clear_all();
         self.listed_dynamic.grow(scene.capacity() + 1);
         self.listed_dynamic.clear_all();
+        self.evicted.grow(scene.capacity() + 1);
+        self.evicted.clear_all();
+        self.statics_emptied = false;
         for slot in created.iter_ones().filter(drawn) {
             self.listed.set(slot);
             if is_dynamic(slot) {
@@ -667,8 +898,10 @@ impl SceneBvh {
     fn refresh_pending(&mut self, scene: &SceneStorage, object_box: &dyn Fn(u32) -> Aabb) {
         let cells = scene.cells();
         for &(slot, item) in &self.pending {
-            self.dynamics
-                .set(item, cells[slot as usize], object_box(slot));
+            if slot != GONE {
+                self.dynamics
+                    .set(item, cells[slot as usize], object_box(slot));
+            }
         }
     }
 
@@ -684,9 +917,10 @@ impl SceneBvh {
     ) -> Option<(u32, f32)> {
         let still = self.statics.raycast_reaching(ray, reach, &mut hit);
         let ray = still.map_or(*ray, |(_, t)| ray.with_max(t));
-        self.dynamics
-            .raycast_reaching(&ray, reach, &mut hit)
-            .or(still)
+        match self.dynamics.raycast_reaching(&ray, reach, &mut hit) {
+            Some((id, t)) if comes_first(id, t, still) => Some((id, t)),
+            _ => still,
+        }
     }
 
     /// True when `hit` reports a hit on any item whose box the ray meets. It stops at the first.

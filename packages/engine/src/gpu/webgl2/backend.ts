@@ -24,6 +24,7 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
+import type { MemoryViews, ViewHolder } from '../../shared/memory-views';
 import { newBuildTimes, newBuildVersions } from '../build-times';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, type ListedPipelines, PipelineListing } from '../early-builds';
@@ -508,7 +509,7 @@ function glTexture(
 	};
 }
 
-export class WebGL2Backend {
+export class WebGL2Backend implements ViewHolder {
 	private readonly buffers: (GlBuffer | undefined)[] = [];
 	private readonly textures: (GlTexture | undefined)[] = [];
 	/**
@@ -668,8 +669,9 @@ export class WebGL2Backend {
 		instances: 0,
 	};
 
-	// Views on engine memory, rebuilt when it grows, and copies for browsers that refuse views on
-	// shared memory. The replay's own views give the words and the floats.
+	// Views on engine memory, dropped when it grows and made again at the next replay, and copies for
+	// browsers that refuse views on shared memory. The replay's own views give the words and the
+	// floats.
 	private memory: ArrayBufferLike | undefined;
 	private bytes: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 	private halves: Uint16Array<ArrayBufferLike> = new Uint16Array(0);
@@ -1215,6 +1217,21 @@ export class WebGL2Backend {
 		this.counts.instances += instances;
 		if ((this.current as Pipeline).mode === TRIANGLES)
 			this.counts.triangles += Math.floor(count / 3) * instances;
+	}
+
+	/** Has `views` tell the backend when the memory grows, so that it drops its views of it. */
+	watchMemory(views: MemoryViews): void {
+		views.holdViews(this);
+	}
+
+	/** Forgets the views of engine memory, which the next replay makes again. */
+	dropViews(): void {
+		this.memory = undefined;
+		this.bytes = new Uint8Array(0);
+		this.halves = new Uint16Array(0);
+		this.ints = new Int32Array(0);
+		this.uints = new Uint32Array(0);
+		this.floats = new Float32Array(0);
 	}
 
 	/**

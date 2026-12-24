@@ -30,17 +30,25 @@
 //! from a model file can bring the tree that the asset tool stored
 //! ([`SceneQueries::store_mesh_bvh`]), which queries then use instead of building one. A mesh
 //! whose vertices change loses its tree and its box too ([`SceneQueries::mesh_changed`]).
+//!
+//! A large mesh's tree takes longer than a frame to build, so a single ray also looks ahead
+//! ([`SceneQueries::look_ahead`]). A job worker builds the trees of the meshes that the ray, made
+//! longer, meets past its end, between frames, from a copy of their stored positions, and the
+//! next sync takes them. A ray that moves with the camera then finds built the trees of the meshes
+//! that it comes to.
 
+use std::cell::UnsafeCell;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use super::mesh::{MeshBvh, Side, Triangles};
+use super::mesh::{MeshBvh, MeshCopy, Side, Triangles};
 use super::rows::{RowQuery, RowShape, row_raycast};
 use super::scene::{NO_MESH, SceneBvh, Source};
 use super::top::{WorldRay, cell_centre};
-use super::{Aabb, Ray, Reach};
+use super::{Aabb, Ray, Reach, comes_first};
 use crate::CoreError;
 use crate::instances::{BatchTable, InstanceBatch};
-use crate::jobs::JobSystem;
+use crate::jobs::{BackgroundTask, JobSystem, WorkerId};
 use crate::math::{Affine, invert64};
 use crate::scene::SceneStorage;
 use crate::shared::SharedMut;
@@ -56,6 +64,61 @@ const RAY_WORK: u32 = 370;
 const NO_TREE: u8 = 0;
 const WANTED: u8 = 1;
 const BUILT: u8 = 2;
+
+/// The most meshes, and the most triangles in all, whose trees one look ahead builds.
+const AHEAD_MESHES: usize = 8;
+const AHEAD_TRIANGLES: u32 = 1 << 18;
+
+/// How far a look ahead reaches along a ray, in the ray's lengths, and its least and most reach
+/// in metres.
+const AHEAD_LENGTHS: f32 = 32.0;
+const AHEAD_NEAREST: f32 = 2.0;
+const AHEAD_FARTHEST: f32 = 32.0;
+
+/// The lists of a build of mesh trees ahead of the queries (see [`SceneQueries::look_ahead`]),
+/// which each build fills again, so they grow only past the largest copy so far.
+#[derive(Debug, Default)]
+struct AheadLists {
+    /// Each mesh's id, and its triangles' generation at the copy.
+    meshes: Vec<[u32; 2]>,
+    /// The meshes' copies, in the order of `meshes`.
+    copy: MeshCopy,
+    /// Each mesh's tree, or `None` where memory refused its build.
+    trees: Vec<Option<MeshBvh>>,
+}
+
+/// Mesh trees that a job worker builds ahead of the queries, in lists that the builds reuse.
+///
+/// The lists pass from thread to thread with no lock, so the thread that syncs never waits:
+/// the worker alone touches them while `busy` is set, and clears it with release order once it
+/// is done. The syncing thread touches them only after it reads `busy` clear, with acquire order.
+#[derive(Debug, Default)]
+struct Ahead {
+    lists: UnsafeCell<AheadLists>,
+    busy: AtomicBool,
+}
+
+// SAFETY: `busy` orders every access to `lists`, as the type's note says, so no two threads touch
+// them at once.
+unsafe impl Sync for Ahead {}
+
+/// The background task of an [`Ahead`]: its argument is the address of a reference to it, which
+/// the task takes over.
+fn run_ahead(arg: u64, _: WorkerId) {
+    // SAFETY: `SceneQueries::look_ahead` made the address with `Arc::into_raw` for this one task.
+    let ahead = unsafe { Arc::from_raw(arg as usize as *const Ahead) };
+    // SAFETY: while `busy` is set, only this task touches the lists (see `Ahead`).
+    let AheadLists {
+        meshes,
+        copy,
+        trees,
+    } = unsafe { &mut *ahead.lists.get() };
+    for k in 0..meshes.len() {
+        // The list holds room for every mesh, so it never grows here.
+        trees.push(MeshBvh::build(&copy.mesh(k)).ok());
+    }
+    ahead.busy.store(false, Ordering::Release);
+}
 
 /// The triangle of a hit on a row of a sprite, point or line batch, which has none.
 pub const NO_TRIANGLE: u32 = u32::MAX;
@@ -188,6 +251,20 @@ pub struct SceneQueries {
     boxes: Vec<Aabb>,
     /// Stored trees of meshes that no sync has seen yet, by mesh id.
     stored: Vec<(u32, MeshBvh)>,
+    /// Each mesh's generation, by mesh id less one: it counts the times that the mesh lost its
+    /// tree, so a tree built from an older copy of its triangles is not taken.
+    generations: Vec<u32>,
+    /// The lists of the trees that a job worker builds ahead of the queries, made at the first
+    /// look ahead.
+    ahead: Option<Arc<Ahead>>,
+    /// True from a look ahead that queued a build until the sync that takes its trees.
+    ahead_running: bool,
+    /// For each mesh, by mesh id less one: the generation that the mesh's measure or the last
+    /// look ahead saw, and one more than the generation that a look ahead last built. A look
+    /// ahead builds a mesh whose generation was seen before, so a mesh that changes each frame
+    /// waits until it holds still, and it builds each generation once, so a build that memory
+    /// refused is not tried again.
+    ahead_marks: Vec<[u32; 2]>,
     /// The ids of removed meshes whose places in `trees` wait for the next mesh with the id.
     forgotten: Vec<u32>,
     raw: Vec<RawHit>,
@@ -414,6 +491,14 @@ impl SceneQueries {
         &self.bvh
     }
 
+    /// The bytes that the mesh trees built so far hold.
+    pub fn tree_bytes(&self) -> usize {
+        (1..=self.trees.len() as u32)
+            .filter_map(|id| self.mesh_bvh(id))
+            .map(MeshBvh::memory_bytes)
+            .sum()
+    }
+
     /// The tree of mesh `id`, once a query needed it or the mesh brought it.
     pub fn mesh_bvh(&self, id: u32) -> Option<&MeshBvh> {
         let index = id.checked_sub(1)? as usize;
@@ -465,7 +550,9 @@ impl SceneQueries {
                 continue;
             };
             *tree = MeshBvh::default();
-            *self.states[id as usize - 1].get_mut() = NO_TREE;
+            let index = id as usize - 1;
+            *self.states[index].get_mut() = NO_TREE;
+            self.generations[index] = self.generations[index].wrapping_add(1);
             if !self.forgotten.contains(&id) {
                 self.forgotten.push(id);
             }
@@ -496,7 +583,8 @@ impl SceneQueries {
         layers: u32,
     ) -> Result<(), CoreError> {
         self.bvh.want_layers(layers);
-        self.measure_meshes(view.meshes, jobs)?;
+        self.take_ahead(jobs);
+        self.measure_meshes(view.meshes, jobs, true)?;
         let boxes = &self.boxes;
         let bounds = |mesh: u32| match mesh.checked_sub(1) {
             Some(i) => boxes.get(i as usize).copied().unwrap_or(Aabb::EMPTY),
@@ -527,45 +615,63 @@ impl SceneQueries {
         }
     }
 
-    /// Measures the box of each mesh that is new or took a removed mesh's id, and gives the
-    /// stored trees their places.
-    fn measure_meshes<M: QueryMeshes>(
+    /// Measures the box of each mesh created since the last call or sync, on the job workers. The
+    /// engine calls it each frame, so a load spreads the passes over the frames that make the
+    /// meshes, and the first query after it takes none. A mesh that took a removed mesh's id waits
+    /// for the next sync, so a frame without queries pays only for its new meshes.
+    ///
+    /// # Errors
+    /// [`CoreError::OutOfMemory`] when a list cannot grow; the next sync tries again.
+    pub fn note_new_meshes<M: QueryMeshes>(
         &mut self,
         meshes: &M,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
+        self.measure_meshes(meshes, jobs, false)
+    }
+
+    /// Measures the box of each new mesh, and with `reuse` of each mesh that took a removed
+    /// mesh's id, and gives the stored trees their places.
+    fn measure_meshes<M: QueryMeshes>(
+        &mut self,
+        meshes: &M,
+        jobs: &JobSystem,
+        reuse: bool,
+    ) -> Result<(), CoreError> {
         let first = self.trees.len() as u32;
         let count = meshes.count().max(first);
         // The ids to measure: those of removed meshes that new meshes took, then the new ones.
-        let mut ids: Vec<u32> = self
-            .forgotten
-            .iter()
-            .copied()
-            .filter(|&id| meshes.mesh(id).is_some())
-            .collect();
-        let reused = ids.len();
+        let taken = |id: &&u32| reuse && meshes.mesh(**id).is_some();
+        let reused = self.forgotten.iter().filter(taken).count();
         if reused == 0 && count == first {
             return Ok(());
         }
         let more = (count - first) as usize;
-        let oom = |_| CoreError::OutOfMemory {
-            bytes: u32::try_from(more * std::mem::size_of::<MeshBvh>()).unwrap_or(u32::MAX),
-        };
+        let oom = |error| CoreError::refused(&error);
+        let mut ids: Vec<u32> = Vec::new();
+        ids.try_reserve_exact(reused + more).map_err(oom)?;
+        ids.extend(self.forgotten.iter().filter(taken));
         self.trees.try_reserve_exact(more).map_err(oom)?;
         self.states.try_reserve_exact(more).map_err(oom)?;
         self.boxes.try_reserve_exact(more).map_err(oom)?;
-        ids.try_reserve_exact(more).map_err(oom)?;
+        self.generations.try_reserve_exact(more).map_err(oom)?;
+        self.ahead_marks.try_reserve_exact(more).map_err(oom)?;
         self.trees.resize_with(count as usize, MeshBvh::default);
         self.states
             .resize_with(count as usize, || AtomicU8::new(NO_TREE));
         self.boxes.resize(count as usize, Aabb::EMPTY);
+        self.generations.resize(count as usize, 0);
+        self.ahead_marks.resize(count as usize, [0, 0]);
         ids.extend(first + 1..=count);
         self.forgotten.retain(|id| !ids[..reused].contains(id));
-        for (id, tree) in std::mem::take(&mut self.stored) {
-            if ids.contains(&id) {
+        // The stored trees of these meshes take their places, in place, so no list grows.
+        let mut k = 0;
+        while k < self.stored.len() {
+            if ids.contains(&self.stored[k].0) {
+                let (id, tree) = self.stored.swap_remove(k);
                 self.set_tree(id as usize - 1, tree);
             } else {
-                self.stored.push((id, tree));
+                k += 1;
             }
         }
         let boxes = SharedMut::new(&mut self.boxes[..]);
@@ -590,6 +696,139 @@ impl SceneQueries {
         Ok(())
     }
 
+    /// Starts the trees of the meshes ahead of `ray` on a job worker, between frames: the meshes
+    /// on `layers` without a tree that the ray, made many times longer up to a reach in metres,
+    /// meets before its first hit. The longer ray walks the scene as any raycast does, so it finds
+    /// them as a query would. A later sync takes the trees, so a ray that moves with the camera
+    /// finds built the trees of the meshes that it comes to, and its frame builds none. A mesh
+    /// that changed since its last look waits for one that sees the same triangles, and each of
+    /// its generations is built once (see `ahead_marks`). Does nothing while an earlier build
+    /// runs, and on a page with no job workers. Lists that memory cannot grow start nothing: the
+    /// query that needs a tree builds it.
+    pub fn look_ahead<M: QueryMeshes>(
+        &mut self,
+        view: &QueryScene<'_, M>,
+        jobs: &JobSystem,
+        ray: &WorldRay,
+        layers: u32,
+    ) {
+        if self.ahead_running || jobs.worker_count() == 0 {
+            return;
+        }
+        let reach = (AHEAD_LENGTHS * ray.t_max).clamp(AHEAD_NEAREST, AHEAD_FARTHEST);
+        // The ray's own query built the trees of the meshes up to its end, so a reach no longer
+        // than the ray finds nothing.
+        if reach <= ray.t_max {
+            return;
+        }
+        // The walk asks for the tree of each mesh without one that it meets; the look ahead
+        // takes those asks instead of building the trees in the frame. A walk that asked for
+        // none leaves no mesh to find.
+        self.raycast(view, &ray.with_max(reach), layers);
+        if !std::mem::take(self.asked.get_mut()) {
+            return;
+        }
+        let mut near = [0u32; AHEAD_MESHES];
+        let (mut found, mut triangles) = (0, 0u32);
+        let marks = self
+            .states
+            .iter_mut()
+            .zip(&self.generations)
+            .zip(&mut self.ahead_marks);
+        for (id, ((state, &generation), marks)) in (1..).zip(marks) {
+            if *state.get_mut() != WANTED {
+                continue;
+            }
+            *state.get_mut() = NO_TREE;
+            let seen = std::mem::replace(&mut marks[0], generation) == generation;
+            let more = view.meshes.mesh(id).map_or(0, |mesh| mesh.count());
+            if found < AHEAD_MESHES
+                && seen
+                && marks[1] != generation.wrapping_add(1)
+                && triangles + more <= AHEAD_TRIANGLES
+            {
+                marks[1] = generation.wrapping_add(1);
+                near[found] = id;
+                found += 1;
+                triangles += more;
+            }
+        }
+        if found == 0 {
+            return;
+        }
+        let ahead = self.ahead.get_or_insert_with(Arc::default);
+        // SAFETY: no build runs (see `Ahead`), so the lists are this thread's.
+        let lists = unsafe { &mut *ahead.lists.get() };
+        lists.meshes.clear();
+        lists.copy.clear();
+        if lists.meshes.try_reserve(found).is_err() || lists.trees.try_reserve(found).is_err() {
+            return;
+        }
+        for &id in &near[..found] {
+            if !view
+                .meshes
+                .mesh(id)
+                .is_some_and(|mesh| mesh.copy_into(&mut lists.copy))
+            {
+                return;
+            }
+            lists.meshes.push([id, self.generations[id as usize - 1]]);
+        }
+        ahead.busy.store(true, Ordering::Relaxed);
+        let task = BackgroundTask {
+            run: run_ahead,
+            arg: Arc::into_raw(Arc::clone(ahead)) as usize as u64,
+        };
+        if jobs.spawn_background(task).is_err() {
+            // The queue is full: a later ray tries again.
+            ahead.busy.store(false, Ordering::Relaxed);
+            // SAFETY: the task was never queued, so its reference is still this one.
+            drop(unsafe { Arc::from_raw(task.arg as usize as *const Ahead) });
+            return;
+        }
+        self.ahead_running = true;
+    }
+
+    /// True from a look ahead that queued a build until the sync that takes its trees.
+    pub fn looking_ahead(&self) -> bool {
+        self.ahead_running
+    }
+
+    /// The bytes of room that the look ahead's copies hold, or none while a build runs.
+    pub fn look_ahead_room(&self) -> usize {
+        match &self.ahead {
+            // SAFETY: no build runs (see `Ahead`), so the lists are this thread's.
+            Some(ahead) if !self.ahead_running => unsafe { (*ahead.lists.get()).copy.room() },
+            _ => 0,
+        }
+    }
+
+    /// Takes the trees that a job worker built ahead, once it is done, for the meshes that kept
+    /// the triangles of the copy and have no tree yet. Never waits.
+    fn take_ahead(&mut self, jobs: &JobSystem) {
+        let Some(ahead) = self.ahead.as_ref().filter(|_| self.ahead_running) else {
+            return;
+        };
+        if ahead.busy.load(Ordering::Acquire) {
+            return;
+        }
+        let ahead = Arc::clone(ahead);
+        self.ahead_running = false;
+        // The job worker may have grown the memory for the trees.
+        jobs.refresh_memory();
+        // SAFETY: the worker cleared `busy` after its last access, so the lists are this thread's.
+        let AheadLists { meshes, trees, .. } = unsafe { &mut *ahead.lists.get() };
+        for (&[id, generation], tree) in meshes.iter().zip(trees.drain(..)) {
+            let index = id as usize - 1;
+            if let Some(tree) = tree
+                && self.generations.get(index) == Some(&generation)
+                && *self.states[index].get_mut() != BUILT
+            {
+                self.set_tree(index, tree);
+            }
+        }
+    }
+
     /// Builds the trees that queries asked for, on the job workers. A build works in room of its
     /// own, several times its tree's size. Builds that found no room beside the others run again
     /// one by one.
@@ -598,7 +837,16 @@ impl SceneQueries {
         meshes: &M,
         jobs: &JobSystem,
     ) -> Result<(), CoreError> {
+        // The list of ids asks the heap for room first, so a refusal names its size and leaves
+        // the meshes wanted for the next query.
+        let wanted = self
+            .states
+            .iter_mut()
+            .filter_map(|state| (*state.get_mut() == WANTED).then_some(()))
+            .count();
         let mut ids = Vec::new();
+        ids.try_reserve_exact(wanted)
+            .map_err(|error| CoreError::refused(&error))?;
         for (index, state) in self.states.iter_mut().enumerate() {
             if *state.get_mut() == WANTED {
                 *state.get_mut() = NO_TREE;
@@ -831,7 +1079,9 @@ impl SceneQueries {
     }
 
     /// The ray's closest hit on the items on `layers`, or `None`. Of hits at the same distance,
-    /// the one the walk reaches last counts.
+    /// the item with the lowest id counts, as in [`SceneQueries::raycast_all`]'s order.
+    // One copy serves the query and the look ahead's longer cast.
+    #[inline(never)]
     pub fn raycast<M: QueryMeshes>(
         &self,
         view: &QueryScene<'_, M>,
@@ -853,14 +1103,14 @@ impl SceneQueries {
     ) -> Option<QueryHit> {
         let mut hit = None;
         self.bvh.raycast(ray, reach, |id, ray| {
-            // The walk narrows the ray to the closest hit so far, so the last hit it reports is the
-            // closest. An item whose box it meets but whose triangles the ray misses reports none
-            // and leaves that hit alone.
-            let found = self.item_raycast(view, id, ray, layers);
-            if found.is_some() {
-                hit = found;
+            // The walk narrows the ray to the closest hit so far, and keeps the hit that comes
+            // first by the trees' own order. An item whose box it meets but whose triangles the
+            // ray misses reports none and leaves that hit alone.
+            let found = self.item_raycast(view, id, ray, layers)?;
+            if comes_first(id, found.t, hit.map(|h: RawHit| (h.id, h.t))) {
+                hit = Some(found);
             }
-            found.map(|found| found.t)
+            Some(found.t)
         })?;
         Some(self.finish(view, ray, hit?))
     }

@@ -764,13 +764,19 @@ pub(crate) fn clamp_sampler(
 pub(crate) const REBUILD_BYTES_PER_SOURCE: usize = 72;
 
 /// The bytes of an ordinary block of an [`UploadArena`]. A larger copy takes a block of its own size.
-const UPLOAD_BLOCK: usize = 256 << 10;
+pub(crate) const UPLOAD_BLOCK: usize = 256 << 10;
 /// The share of a large copy, as its divisor, that a new block for it holds to spare, so the same
 /// copy a little larger in a later frame still fits.
 const LARGE_BLOCK_SPARE: usize = 8;
-/// The frames with no large copy after which an arena gives its large blocks back. Scenes that change
-/// often keep them, so those frames take no new block.
+/// The frames with no large copy after which an arena first gives its large blocks back. Scenes that
+/// change often keep them, so those frames take no new block.
 const LARGE_BLOCK_FRAMES: u32 = 30;
+/// The most frames with no large copy that an arena waits before it gives its room back. The wait
+/// doubles each time room that went back is needed again within the wait.
+const LARGE_BLOCK_FRAMES_MAX: u32 = 32 * LARGE_BLOCK_FRAMES;
+/// The fewest bytes that a piece of a split write puts in the rest of a block, so a long write
+/// does not spend a command on a sliver.
+const MIN_PIECE: usize = 4 << 10;
 
 /// Copies of data a frame's list uploads, in blocks that never move, so addresses stay valid until
 /// the arena is reset for the next frame of the same parity. It takes a block when a copy needs one,
@@ -791,11 +797,22 @@ pub(crate) struct UploadArena {
     high_water: usize,
     /// The frames since the last with a copy in a large block.
     frames_since_large: u32,
+    /// Whether the frame made a write longer than one block.
+    long_write: bool,
+    /// The most blocks that a frame with no large copy and no long write used.
+    quiet_blocks: usize,
+    /// The frames with no large copy after which the arena gives its room back, or 0 before the
+    /// first doubling, which stands for [`LARGE_BLOCK_FRAMES`]. A scene whose large copies come at a
+    /// steady pace, just past the wait, would otherwise free and take the same room again and again.
+    wait_frames: u32,
+    /// The frames since the arena last gave room back, while that room has not been needed again.
+    since_give_back: Option<u32>,
 }
 
 impl UploadArena {
     /// Empties the arena, whose last frame's list has been replayed. Once frames have gone on for a
-    /// while with no large copy, the large blocks go back to the heap: a first frame's copies of every
+    /// while with no large copy and no write longer than a block, the large blocks and the ordinary
+    /// blocks past what those quiet frames fill go back to the heap: a first frame's copies of every
     /// mesh leave no room standing for frames that never use it. One ordinary block stands ready, so
     /// a steady frame's first copy takes none.
     pub(crate) fn begin_frame(&mut self) -> Result<(), RecordError> {
@@ -808,11 +825,46 @@ impl UploadArena {
         {
             self.frames_since_large = 0;
         }
-        let drop_large = self.frames_since_large >= LARGE_BLOCK_FRAMES;
+        let used = if self.blocks.is_empty() {
+            0
+        } else {
+            self.at + 1
+        };
+        if self.long_write {
+            self.frames_since_large = 0;
+        } else if self.frames_since_large > 0 {
+            self.quiet_blocks = self.quiet_blocks.max(used);
+        }
+        self.long_write = false;
+        let wait = self.wait_frames.max(LARGE_BLOCK_FRAMES);
+        if let Some(since) = self.since_give_back {
+            // Room that went back is needed again within the wait: the next wait is twice as long.
+            if self.frames_since_large == 0 {
+                self.since_give_back = None;
+                if since < wait {
+                    self.wait_frames = wait.saturating_mul(2).min(LARGE_BLOCK_FRAMES_MAX);
+                }
+            } else {
+                self.since_give_back = Some(since.saturating_add(1));
+            }
+        }
+        // After frames with no large copy and no long write, the room that those copies took goes
+        // back: large blocks, and the ordinary blocks past what the quiet frames fill.
+        let drop_large = self.frames_since_large >= self.wait_frames.max(LARGE_BLOCK_FRAMES);
+        let keep = self.quiet_blocks.max(1);
+        let held = self.blocks.len();
+        let mut ordinary = 0;
         self.blocks.retain_mut(|block| {
             block.clear();
-            !drop_large || block.capacity() <= UPLOAD_BLOCK
+            if block.capacity() > UPLOAD_BLOCK {
+                return !drop_large;
+            }
+            ordinary += 1;
+            !drop_large || ordinary <= keep
         });
+        if self.blocks.len() < held {
+            self.since_give_back = Some(0);
+        }
         self.at = 0;
         self.before = 0;
         self.volatile.clear();
@@ -963,6 +1015,79 @@ impl UploadArena {
             self.volatile.push(start + range.start..start + range.end);
         }
         Ok(result)
+    }
+
+    /// Records writes of `len` bytes to the buffer `id` from byte `offset` on, from pieces in the
+    /// arena's ordinary blocks: one write per piece, each piece within one block, so no copy needs
+    /// a free run of the heap longer than one block however long the bytes are. `fill` gets each
+    /// piece in order, with the piece's first byte as a count from the start of the bytes. Every
+    /// piece but the last holds whole four-byte words.
+    pub(crate) fn write_buffer_with(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        len: usize,
+        mut fill: impl FnMut(usize, &mut [u8]),
+    ) -> Result<(), RecordError> {
+        self.long_write |= len > UPLOAD_BLOCK;
+        let mut done = 0;
+        while done < len {
+            let room = self
+                .blocks
+                .get(self.at)
+                .map_or(0, |block| (block.capacity() - block.len()) & !3);
+            let whole = (len - done).min(UPLOAD_BLOCK);
+            // The present block's room takes the piece, or its rest when that is worth a write;
+            // otherwise the piece starts a block of its own.
+            let piece = if room >= whole.next_multiple_of(4) || room < MIN_PIECE {
+                whole
+            } else {
+                room
+            };
+            let (at, bytes) = self.push_zeroed(piece)?;
+            let padded = bytes.len() as u32;
+            fill(done, &mut bytes[..piece]);
+            list.push(Op::WriteBuffer, &[id, offset + done as u32, at, padded])?;
+            done += piece;
+        }
+        Ok(())
+    }
+
+    /// Records writes of `len` bytes, given as runs in order, in pieces as
+    /// [`UploadArena::write_buffer_with`] makes them.
+    pub(crate) fn write_buffer_runs<'a>(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        len: usize,
+        runs: impl IntoIterator<Item = &'a [u8]>,
+    ) -> Result<(), RecordError> {
+        let mut runs = runs.into_iter();
+        let mut run: &[u8] = &[];
+        self.write_buffer_with(list, id, offset, len, |_, mut piece| {
+            while !piece.is_empty() {
+                if run.is_empty() {
+                    run = runs.next().expect("the runs hold `len` bytes");
+                }
+                let take = run.len().min(piece.len());
+                piece[..take].copy_from_slice(&run[..take]);
+                (piece, run) = (&mut piece[take..], &run[take..]);
+            }
+        })
+    }
+
+    /// Records writes of `bytes` to the buffer `id` from byte `offset` on, in pieces as
+    /// [`UploadArena::write_buffer_runs`] makes them.
+    pub(crate) fn write_buffer(
+        &mut self,
+        list: &mut DrawList,
+        id: u32,
+        offset: u32,
+        bytes: &[u8],
+    ) -> Result<(), RecordError> {
+        self.write_buffer_runs(list, id, offset, bytes.len(), [bytes])
     }
 
     /// Adds `len` zero bytes, padded to four bytes, for the caller to fill in place, and returns
@@ -5016,7 +5141,8 @@ impl MeshBuffers {
             .sum()
     }
 
-    /// Uploads the pages' data added since the last upload, from copies in the frame's arena. A
+    /// Uploads the pages' data added since the last upload, from copies in the frame's arena, in
+    /// pieces of at most one of its ordinary blocks. A
     /// page whose buffers are too small gets new ones, with room to grow, and uploads again whole.
     /// Returns true when it made a buffer again, which a recorded bundle that draws from it must
     /// see. Writes land on four-byte boundaries, so index uploads start at an even index; the index
@@ -5065,22 +5191,22 @@ impl MeshBuffers {
             let (first, end) = std::mem::take(&mut buffers.changed);
             let end = end.min(buffers.vertices);
             if first < end {
-                let (at, bytes) = arena.push(&page.vertices[first..end])?;
-                list.push(Op::WriteBuffer, &[vertex_id, first as u32, at, bytes])?;
+                let runs = page.vertices.slices(first..end);
+                arena.write_buffer_runs(list, vertex_id, first as u32, end - first, runs)?;
             }
-            let new_vertices = &page.vertices[buffers.vertices..];
-            if !new_vertices.is_empty() {
-                let offset = buffers.vertices as u32;
-                let (at, bytes) = arena.push(new_vertices)?;
-                list.push(Op::WriteBuffer, &[vertex_id, offset, at, bytes])?;
-                buffers.vertices = page.vertices.len();
+            let (held, len) = (buffers.vertices, page.vertices.len());
+            if held < len {
+                let runs = page.vertices.slices(held..len);
+                arena.write_buffer_runs(list, vertex_id, held as u32, len - held, runs)?;
+                buffers.vertices = len;
             }
             if buffers.indices < page.indices.len() {
                 let first = buffers.indices & !1;
                 let offset = (first * 2) as u32;
-                let (at, bytes) = arena.push(indices_as_bytes(&page.indices[first..]))?;
-                list.push(Op::WriteBuffer, &[index_id, offset, at, bytes])?;
-                buffers.indices = page.indices.len();
+                let len = page.indices.len();
+                let runs = page.indices.slices(first..len).map(indices_as_bytes);
+                arena.write_buffer_runs(list, index_id, offset, (len - first) * 2, runs)?;
+                buffers.indices = len;
             }
         }
         Ok(remade)
@@ -5478,6 +5604,131 @@ mod tests {
             reserved <= most * 3 / 2,
             "{reserved} bytes reserved for frames of at most {most}"
         );
+    }
+
+    /// The buffer bytes that a list's writes put in place, read back from the arena's blocks.
+    fn written(list: &DrawList, arena: &UploadArena, size: usize) -> Vec<u8> {
+        let mut out = vec![0u8; size];
+        for command in null3d_gpu::drawlist::decode(list.words()) {
+            let command = command.unwrap();
+            assert_eq!(command.op, Op::WriteBuffer);
+            let &[_, offset, at, len] = command.operands else {
+                panic!("a write has four operands");
+            };
+            let block = arena
+                .blocks
+                .iter()
+                .find(|block| {
+                    let start = address(block);
+                    (start..start + block.len() as u32).contains(&at)
+                })
+                .expect("each write reads from one block");
+            let start = (at - address(block)) as usize;
+            let len = (len as usize).min(size - offset as usize);
+            out[offset as usize..][..len].copy_from_slice(&block[start..start + len]);
+        }
+        out
+    }
+
+    /// A write far longer than a block lands whole and in order, from pieces that each lie in one
+    /// ordinary block, so the frame never asks the heap for a long free run.
+    #[test]
+    fn a_long_buffer_write_lands_whole_from_pieces_in_ordinary_blocks() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        arena.push(&[9u8; 1000]).unwrap();
+        let bytes: Vec<u8> = (0..5 * UPLOAD_BLOCK + 1234)
+            .map(|i| (i * 7 + i / 251) as u8)
+            .collect();
+        // Runs of uneven lengths, as a mesh page's blocks give them.
+        let runs = bytes.chunks(UPLOAD_BLOCK / 3 + 17);
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer_runs(&mut list, 5, 64, bytes.len(), runs)
+            .unwrap();
+        assert!(
+            arena
+                .blocks
+                .iter()
+                .all(|block| block.capacity() <= UPLOAD_BLOCK)
+        );
+        let mut wanted = vec![0u8; 64];
+        wanted.extend_from_slice(&bytes);
+        assert_eq!(written(&list, &arena, wanted.len())[64..], wanted[64..]);
+        // The first piece fills the rest of the block that the earlier copy began.
+        let pieces = null3d_gpu::drawlist::decode(list.words()).count();
+        assert!(
+            pieces <= bytes.len().div_ceil(UPLOAD_BLOCK) + 1,
+            "{pieces} writes"
+        );
+    }
+
+    /// A short write stays one write.
+    #[test]
+    fn a_short_buffer_write_stays_one_write() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(16);
+        arena
+            .write_buffer(&mut list, 3, 0, &[1, 2, 3, 4, 5, 6])
+            .unwrap();
+        assert_eq!(null3d_gpu::drawlist::decode(list.words()).count(), 1);
+        assert_eq!(written(&list, &arena, 6), [1, 2, 3, 4, 5, 6]);
+    }
+
+    /// The ordinary blocks that one large upload took go back after frames that need fewer, so a
+    /// one-time upload leaves no room standing.
+    #[test]
+    fn an_upload_arena_gives_back_ordinary_blocks_that_frames_no_longer_fill() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let mut list = DrawList::with_capacity(64);
+        arena
+            .write_buffer(&mut list, 1, 0, &vec![3u8; 20 * UPLOAD_BLOCK])
+            .unwrap();
+        assert!(arena.blocks.len() >= 20);
+        for _ in 0..2 * LARGE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+            arena.push(&[1u8; 100]).unwrap();
+        }
+        assert_eq!(arena.blocks.len(), 1);
+    }
+
+    /// Room that goes back and is needed again soon after makes the arena wait twice as long before
+    /// it gives the room back again, so large copies at a steady pace stop freeing and taking it.
+    #[test]
+    fn an_upload_arena_waits_longer_when_room_it_gave_back_is_needed_again() {
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let large = vec![2u8; UPLOAD_BLOCK * 3];
+        let holds_large = |arena: &UploadArena| {
+            arena
+                .blocks
+                .iter()
+                .any(|block| block.capacity() > UPLOAD_BLOCK)
+        };
+        // A large copy every few frames past the first wait: the room goes back after the first
+        // copy, and the second copy, which needs it again, doubles the wait.
+        let pace = LARGE_BLOCK_FRAMES + 5;
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
+        arena.push(&large).unwrap();
+        for _ in 0..pace {
+            arena.begin_frame().unwrap();
+            assert!(
+                holds_large(&arena),
+                "the room stays through the longer wait"
+            );
+        }
+        arena.push(&large).unwrap();
+        // With no more large copies, the room still goes back after the longer wait.
+        for _ in 0..=2 * LARGE_BLOCK_FRAMES {
+            arena.begin_frame().unwrap();
+        }
+        assert!(!holds_large(&arena));
     }
 
     #[test]

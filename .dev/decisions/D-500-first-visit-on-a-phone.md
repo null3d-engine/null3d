@@ -220,7 +220,7 @@ Built:
 - **A development build names the slowest shaders** when the first frame waited 3 s or longer. It stays silent on a software renderer, whose times say nothing about a phone.
 
 - **`createEngine`'s `leaveOut` option** names kinds of lighting that the scene never uses. The WebGPU material shaders then hold each kind's answer when it is off, in place of its code. The engine cannot know at the start what a sketch uses later, and Safari would freeze while it built the whole shaders in the background. So the page decides, and a development build throws [E1449](../../docs/errors/E1449.md) when the sketch uses a kind that the list names. A held scene drew the same picture with and without the option: 0 of 1,316,640 color values differed.
-- **A core for each GPU path**, at optimization level 2, whose panics stop at once. `CORE_CARGO_ARGS` in `tools/build-wasm.ts` holds the compiler's switches. The page guesses the path from the browser's WebGPU adapter, and loads the other core when the probe decides otherwise. A page that starts again on the other path in the same visit drops the first core and starts the second. The budget falls from 640 KB to 500 KB after Brotli for each file.
+- **A core for each GPU path**, at optimization level 2, whose panics stop at once. `CORE_CARGO_ARGS` in `tools/build-wasm.ts` holds the compiler's switches. The page guesses the path from the browser's WebGPU adapter, and loads the other core when the probe decides otherwise. A page that starts again on the other path in the same visit drops the first core and starts the second. The budget falls from 640 KB to 500 KB after Brotli for each file, and [D-510](D-510-core-budget-503-kb.md) raises it to 503 KB.
 
 Not built:
 
