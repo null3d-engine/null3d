@@ -1888,6 +1888,7 @@ export class SketchRunner {
 		// The work that the scene named may never end once the scene is gone, and the load that it
 		// waits for can fail as its objects go, so it neither holds the signals nor reports.
 		this.settleHolds = 0;
+		this.endFirstSight();
 		this.missingPart = undefined;
 		this.untoldFailures.length = 0;
 		this.settleFailed = false;
@@ -2399,8 +2400,14 @@ export class SketchRunner {
 			if (this.sightQuietSince < 0) this.sightQuietSince = now;
 			if (now - this.sightQuietSince < SETTLE_QUIET_MS) return;
 		}
+		this.endFirstSight();
+	}
+
+	/** Ends the hold of the first sight, as at its end or when a new setup replaces the scene. */
+	private endFirstSight(): void {
 		this.sightHeld = false;
-		Atomics.store(slots, Slot.FirstSightHold, 0);
+		this.sightHolds = 0;
+		Atomics.store(this.sketch.control.slots, Slot.FirstSightHold, 0);
 	}
 
 	/**
@@ -2674,20 +2681,26 @@ export class SketchRunner {
 		if (DEV) checkSettleOptions(options);
 		const holds = !this.settledReported;
 		if (holds) this.settleHolds++;
-		const sight = options?.beforeFirstFrame === true && this.firstFramePending;
+		// Marked work holds the first sight until the first frame shows, which under a hold comes
+		// after the sketch's `engine.firstFrame`, so work that waits for it may be marked too.
+		const sight = options?.beforeFirstFrame === true && (this.firstFramePending || this.sightHeld);
 		if (sight) {
 			this.holdFirstSight();
 			this.sightHolds++;
-		}
+		} else if (DEV && options?.beforeFirstFrame === true && !this.holdsFrames)
+			console.warn(
+				'null3D: ctx.engine.settleAfter() got beforeFirstFrame after the first frame had shown, so the work holds no frame back. Name such work in the setup, or before the first frame shows.',
+			);
 		const scene = this.settleScene;
 		Promise.resolve(work).then(
 			() => {
+				if (scene !== this.settleScene) return;
 				if (sight) this.sightHolds--;
-				if (holds && scene === this.settleScene) this.settleHolds--;
+				if (holds) this.settleHolds--;
 			},
 			(error: unknown) => {
-				if (sight) this.sightHolds--;
 				if (scene !== this.settleScene) return;
+				if (sight) this.sightHolds--;
 				// The text of a value never throws, and no frame runs between the release and the
 				// record, so the scene never settles as whole.
 				if (holds) {

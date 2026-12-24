@@ -3396,6 +3396,83 @@ describe('SketchRunner and the settled signal', () => {
 		expect(hold()).toBe(0);
 	});
 
+	it("holds the first sight for work marked after the sketch's first frame resolved under the hold", async () => {
+		const { scene, state, hold, built, finish } = await heldStart(true);
+		built();
+		scene.frames(50);
+		await flush();
+		expect(state.reached).toBe(true);
+		// Work that waited for the sketch's first frame is marked while the frame is still held.
+		let later = () => {};
+		scene.context.engine.settleAfter(
+			new Promise<void>((resolve) => {
+				later = resolve;
+			}),
+			{ beforeFirstFrame: true },
+		);
+		finish();
+		await flush();
+		scene.frames(1000);
+		expect(hold()).toBe(1);
+		later();
+		await flush();
+		scene.frames(400);
+		expect(hold()).toBe(0);
+	});
+
+	it('warns in a development build of a mark made after the first frame showed', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const { scene, state } = await heldStart(false, false);
+			scene.firstFrame();
+			scene.frames(500);
+			await flush();
+			expect(state.reached).toBe(true);
+			expect(warn).not.toHaveBeenCalled();
+			scene.context.engine.settleAfter(Promise.resolve(), { beforeFirstFrame: true });
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain('beforeFirstFrame');
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('gives a new setup its own hold of the first sight', async () => {
+		for (const marks of [false, true]) {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const never = () => new Promise<void>(() => {});
+			const { runner, stopDrawing } = await start(
+				(context) => {
+					context.engine.settleAfter(never(), { beforeFirstFrame: true });
+					return {};
+				},
+				undefined,
+				{ control, drawing: { presentedMs: 16, completedMs: 16 } },
+			);
+			const held = runner as unknown as { sightHolds: number; sightHeld: boolean };
+			try {
+				expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(1);
+				expect(held.sightHolds).toBe(1);
+				// The old setup's marked work never ends, and the new setup marks its own or none.
+				await runner.swap(
+					defineSketch((context) => {
+						if (marks) context.engine.settleAfter(never(), { beforeFirstFrame: true });
+						return {};
+					}),
+					'http://localhost/swapped.ts',
+					undefined,
+					{ stage: () => {} },
+				);
+				expect(held.sightHolds).toBe(marks ? 1 : 0);
+				expect(held.sightHeld).toBe(marks);
+				if (!marks) expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(0);
+			} finally {
+				stopDrawing();
+			}
+		}
+	});
+
 	it('refuses a settle option that it does not take', async () => {
 		const { scene } = await heldStart(false);
 		const engine = scene.context.engine as unknown as {

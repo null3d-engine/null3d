@@ -210,8 +210,11 @@ export interface SettleOptions {
 	 * frame shows once no such work runs and, for a short quiet time, no pipeline builds, so a load
 	 * that creates pipelines just after the last build ended is still held. It shows 45 seconds after
 	 * the first frame's pipelines are built whatever still runs. Mark the work whose builds would
-	 * freeze play on a phone, such as models that join after the first frame. Elsewhere, and for
-	 * work that does not set it, the first frame shows as soon as its pipelines are built.
+	 * freeze play on a phone, such as models that join after the first frame. A mark counts while
+	 * the first frame is held, after the sketch's `engine.firstFrame` resolved too, and a new setup
+	 * of `engine.swapScene` starts with no mark. A development build warns of a mark made once the
+	 * first frame has shown. Elsewhere, and for work that does not set it, the first frame shows as
+	 * soon as its pipelines are built.
 	 */
 	beforeFirstFrame?: boolean;
 }
