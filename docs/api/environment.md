@@ -310,9 +310,9 @@ export default defineSketch(({ scene, time }) => {
 | `clouds` | [Layered clouds](#layered-clouds) | none | Layers that cast the shadows in place of the sky's |
 | `time` | any number of seconds | 0 | The time that moves the layers of `clouds` |
 
-Cloud shadows fall on everything the sun lights, also where `receiveShadows` is off. The sun is the main directional light, which needs no `castShadows` for this. Custom materials, terrain and water take the shade too, and so does the sun's glint on the water. Unlit materials keep their color. Lamps and the light of the sky keep their strength.
+Cloud shadows fall on everything the sun lights, also where `receiveShadows` is off. The sun is the main directional light, which needs no `castShadows` for this. Custom materials, terrain and water take the shade too, and so does the sun's glint on the water. Unlit materials keep their color, and lamps keep their strength. The sky's light and the bounce light [dim as the clouds close](#the-skys-light-under-clouds).
 
-The strength of each shadow follows from how opaque the cloud looks from below. With the sun 55 degrees high:
+The strength of each shadow follows from how opaque the cloud looks from below. With the sun 55 degrees high, and without the [sky's own light](#the-skys-light-under-clouds):
 
 | Blue sky that the cloud hides | Direct sunlight left on the ground |
 | --- | --- |
@@ -326,15 +326,15 @@ The sky draws its clouds thinner than real ones, so that their soft edges show. 
 
 Clear patches need clouds with solid middles and open sky between them. A good start is a cumulus layer with a `thickness` of 500 m, a `density` of 2, a `coverage` of 0.45 and a `size` of 500. In a mountain valley under these clouds, the slope below a big cloud keeps about 40% of the sun's direct light, and the ground in the gaps keeps all of it. Shallow, broken clouds are mostly soft edges, and their patches look pale.
 
-Two settings change the shade. A layer's `density` changes the cloud and its shadow together. `intensity` changes the shadows alone: raise it above 1 for darker patches under pale clouds, and lower it for softer ones.
+Two settings change the shade. A layer's `density` changes the cloud and its shadow together. `intensity` changes the shade alone, and leaves the clouds as they are: raise it above 1 for darker patches under pale clouds, and lower it for softer ones.
 
 Point the light the way the sky's sun shines, so that each shadow lies where the eye expects it.
 
 A place above a cloud stays in the sun. A mountain that rises through a layer is shaded up to the cloud and lit over it.
 
-As the sun sinks from 12 to 5 degrees above the horizon, the shadows fade out. With the sun at 5 degrees or lower there are none, so a golden hour with a very low sun shows no patches. The rays then run so flat through the clouds that nearly all the ground would lie in one even shade.
+As the sun sinks from 12 to 5 degrees above the horizon, the patches give way to one even shade, the mean of what the clouds let through. The rays then run so flat through the clouds that single patches would smear into streaks. The even shade starts far away and draws in toward the camera. It stays until the sun has set, so a closed layer of cloud holds the sun's light back at any hour. Below 5 degrees it stays as deep as it is at 5.
 
-Under a closed layer of cloud, the ground therefore grows brighter between 12 and 5 degrees. If that shows, dim the light yourself over the same angles.
+A golden hour under broken clouds is therefore darker than one under a clear sky, although the sun may stand in a gap. To keep its full light, lower `intensity` in those hours.
 
 The clouds of `cloudCoverage`, on the physical sky and on the analytic sky, follow the camera like a picture on a dome. Their shadows stay on the ground. The two match near the scene's origin, and drift apart as the camera travels. Layered clouds match everywhere. On Low, the sky draws the layers as a simple picture of clouds, so there the shadows follow the layers and not that picture.
 
@@ -361,7 +361,35 @@ The shadows come from a map of 256 x 256 texels round the main camera, so a shor
 
 The code that reads the map comes with the [soft shadow edges](../concepts/shadows.md#soft-edges-that-follow-the-distance). It downloads at the first call that turns the shadows on, together with the shader that draws the map. A scene that never makes the call draws as it does without the feature. Its shader files are about 10 bytes larger, and those of a scene with soft shadow edges about 600. The lit materials then take new shaders. Until these are built, the scene draws without the shadows. An `intensity` of 0 keeps the shaders ready, so fade the shadows with `intensity` and leave `null` for a scene that has finished with them. The map uses the texture that also holds the area lights' tables and the reflection probes. The first call can make that texture larger, and the probes then capture again. Every GPU path draws the shadows. [`cloud_shadow.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cloud_shadow.rs) draws the map.
 
-The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6%, 3% or 2% of the fog's `distance` lose their glow. The light that bounces off the ground does not follow the clouds.
+The [volumetric fog](#fog) takes the same mean shade as land past the distance, from the clouds within about nine cloud widths of the camera. Fog above a layer of cloud stays in the sun. The fog shows no shafts between the clouds. While the clouds shade the scene, the fog's grid gives up one of its slices to carry the shade: 31 are left of Medium's 32, 63 of High's 64 and 95 of Ultra's 96. The other slices keep their places, so lamps glow as before. Only lamps in the last 6% of the fog's `distance` lose their glow, or 3% on High and 2% on Ultra with WebGPU. On WebGL2 and in compatibility mode, High and Ultra lose 6% too.
+
+### The sky's light under clouds
+
+The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, at any cover: about a quarter of it under a half-covered sky.
+
+The sky's light on level ground under a cumulus layer with a `density` of 0.4, in the units of a light's intensity:
+
+| Sky under cloud | Sun at 50°, as drawn | With cloud shadows | Sun at 15°, as drawn | With cloud shadows |
+| --- | --- | --- | --- | --- |
+| None | 0.28 | 0.28 | 0.18 | 0.18 |
+| A quarter, 700 m deep | 0.63 | 0.62 | 0.39 | 0.38 |
+| Half, 700 m deep | 0.98 | 0.86 | 0.60 | 0.48 |
+| Three quarters, 700 m deep | 1.33 | 0.93 | 0.81 | 0.39 |
+| Whole, 100 m deep | 0.68 | 0.67 | 0.42 | 0.40 |
+| Whole, 700 m deep | 1.68 | 0.90 | 1.03 | 0.21 |
+| Whole, 2,500 m deep | 1.86 | 0.71 | 1.13 | 0.10 |
+
+Light that a cloud scatters comes from the whole sky and casts no sharp shadow. The sky's light holds that light, so the clouds' shadows then leave only the sun's straight beam, which ends under a deep cloud. Trees and walls under a closed layer cast almost no shadow, and in the gaps between clouds they cast the full one. A scene that takes no light from the sky, or whose sky is clear, has no such light, so there a cloud leaves the shares of the table under [Shadows of the clouds](#shadows-of-the-clouds).
+
+A few small clouds and a thin veil change nothing that shows. The change grows with the part of the sky that the clouds hide, and with how deep they are. It fades out as the sun sinks below the horizon, so the night keeps its light. `intensity` scales it together with the shadows, and `null` turns both off.
+
+The limits:
+
+- It follows the sky's map, which takes some frames to fill. When the clouds change at once, the light eases over to them.
+- It is one value for the whole view. The light in the gap between two clouds dims as much as the light under them.
+- It follows the sky's own environment and the sun's part of the bounce. An ambient light, a hemisphere light, an HDRI and lamps that you set keep their strength. Dim those yourself if a storm needs it.
+- Reflections still show the sky as it is drawn.
+- `clouds` for the shadows alone, over a clear sky, dim the bounce. They seldom dim the sky's light, because a thick cloud over a high sun passes about as much light as a blue sky gives.
 
 ### Rules for every background
 
