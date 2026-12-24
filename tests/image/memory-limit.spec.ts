@@ -107,6 +107,8 @@ interface StoppedResult {
 	error?: string;
 	heard?: string[];
 	whileFull?: string;
+	code?: string;
+	docs?: string;
 	answerMs?: number;
 	tier?: string;
 	quarters?: Record<'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight', number>;
@@ -140,6 +142,8 @@ for (const [tier, gpu] of [
 				expect(result.heard?.join('\n')).toContain('E1109');
 				// The capture fails with the frame's own error, which names the cause.
 				expect(result.whileFull).toContain('E1109: the frame failed');
+				expect(result.code).toBe('E1109');
+				expect(result.docs).toContain('E1109');
 				expect(result.answerMs).toBeLessThan(ANSWER_MS);
 				// Each square covers a part of its quarter, and the quarter that they left is empty.
 				expect(result.quarters?.topLeft).toBeLessThan(1);
