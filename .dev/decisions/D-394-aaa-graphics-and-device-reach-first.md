@@ -18,7 +18,7 @@ The owner decides the engine's public description. Each claim must match the eng
 | --- | --- |
 | AAA-quality graphics | The README's Features section, which links the page of each feature. |
 | Faster than three.js | The README's performance table: null3D takes less time in S2, S4, S5, S1 and the desert, and more in S1-static (0.20 ms against 0.07 ms). |
-| Wide device compatibility | The README's table of browsers and GPU paths, and the [tested devices](../tested-devices.md). Engine tests have run on 24 models of phone and tablet: iPhone 13 to iPhone 18 Pro, Pixel 6 to Pixel 11, Galaxy S24 and S25, Galaxy M32, Redmi Note 13, iPads and Galaxy Tab tablets. They have also run on Macs. Devices first sold more than 5 years ago are not part of the claim ([GPU tiers and backends](../../docs/concepts/backends.md#the-age-of-devices)). |
+| Wide device compatibility | The README's table of browsers and GPU paths, and the [tested devices](../tested-devices.md). Engine tests have run on 24 models of phone and tablet: iPhone 13 to iPhone 18 Pro, Pixel 6 to Pixel 11, Galaxy S24 and S25, Galaxy M32, Redmi Note 13, iPads and Galaxy Tab tablets. They have also run on Macs. Four of the 24 were first sold more than 5 years ago. They count as tested, and the support claim leaves them out ([GPU tiers and backends](../../docs/concepts/backends.md#the-age-of-devices)). |
 
 The count of 24 leaves out three models of the record. The engine did not start on the iPad Air 6. The Galaxy S23 and the iPhone 17 Pro Max ran page-load measurements only. The Windows machines of the record are rented and have no graphics chip, so the opening does not name Windows.
 
@@ -32,7 +32,7 @@ The options look the same. The change is text only.
 
 The README opens with AAA-quality graphics, then the devices and browsers that the tests have run on. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
 
-The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+The docs home page opens with what null3D is and its three aims: speed, wide device compatibility and coding with agents. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene.
 
 The public text states the owner's aim for device reach: to support 90% of the phones, tablets and computers first sold in the last five years. It is an aim, so no sentence says that the share was measured or reached. The [tested devices page](../../docs/concepts/tested-devices.md) lists the devices that pass, and the [record of tested devices](../tested-devices.md#the-public-list) gives its rule.
 
