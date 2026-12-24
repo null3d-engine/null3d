@@ -577,6 +577,8 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 }
 ```
 
+The offset is in the mesh's own space, and the air is in the world's. A plant that is turned or scaled must undo that, or it leans the wrong way. Multiply the offset by `object.normalMatrix` from the right: `return lean * object.normalMatrix;`. The example leaves it out because its cards are not turned.
+
 The box follows the camera, so update the material's `origin` values in each frame with the field's. `field.origin` holds the box's near corner across the ground.
 
 A vertex offset that reads the field orders the pass before every pass that draws the material. The shadows and the motion vectors therefore move with the plant.

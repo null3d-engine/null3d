@@ -113,7 +113,7 @@ export interface GrassOptions {
 	readonly swayDistance?: number;
 	/**
 	 * The camera that draws the hill. Give it to cull the tiles outside the view and to thin the
-	 * far tufts, which widens their blades so the cover stays the same. Without it every tuft in
+	 * far tufts, which widens their blades so the ground stays covered. Without it every tuft in
 	 * the preset's share draws at full width, as on a page that does not draw the hill.
 	 */
 	readonly camera?: PerspectiveCamera;
@@ -231,6 +231,10 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 export interface TuftMesh {
 	readonly positions: Float32Array;
 	readonly normals: Float32Array;
+	/**
+	 * How far each vertex stands from the middle of its blade along x and z, in meters, plus 0.5,
+	 * in red and green. The shader widens the blades of far tufts by it. Blue is 0.
+	 */
 	readonly colors: Float32Array;
 	readonly uvs: Float32Array;
 	readonly indices: number[];
@@ -238,9 +242,8 @@ export interface TuftMesh {
 
 /**
  * One tuft's mesh: blades that lean out from its middle and curve over. Each blade is a strip
- * whose normal leans up so it lights like the ground, and whose colours run from a dark root to a
- * lighter tip. A blade narrows to a point, or takes the width and the keel that a blade shape
- * gives it.
+ * whose normal leans up so it lights like the ground. A blade narrows to a point, or takes the width
+ * and the keel that a blade shape gives it.
  *
  * @category api/grass
  */
@@ -292,12 +295,11 @@ export function tuftMesh(
 			const half = blade ? 0.5 * blade.widthAt(t) : (width / 2) * (1 - t) ** 0.9;
 			// A keel lifts each side of the cross-section, and the tip closes on one vertex.
 			const rise = across === 3 && blade ? half * Math.sin(radians(blade.fold)) : 0;
-			const shade = 0.3 + 0.7 * t;
 			if (j === segments) {
 				const v = first + segments * across;
 				positions.set([cx, cy, cz], v * 3);
 				normals.set([nx, ny, nz], v * 3);
-				colors.set([shade * (0.9 + 0.25 * t), shade, shade * (0.85 - 0.2 * t)], v * 3);
+				colors.set([0.5, 0.5, 0], v * 3);
 				uvs.set([0.5, t], v * 2);
 				continue;
 			}
@@ -315,7 +317,7 @@ export function tuftMesh(
 				];
 				const turn = Math.hypot(tx, ty, tz) || 1;
 				normals.set([tx / turn, ty / turn, tz / turn], v * 3);
-				colors.set([shade * (0.9 + 0.25 * t), shade, shade * (0.85 - 0.2 * t)], v * 3);
+				colors.set([0.5 + sx * half * side, 0.5 + sz * half * side, 0], v * 3);
 				uvs.set([s / (across - 1), t], v * 2);
 			}
 		}
@@ -381,7 +383,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			? { textures: { wind: options.wind.texture, airSettings } }
 			: { textures: stillTextures(ctx.textures) }),
 		color: options.color ?? '#5f9a2a',
-		vertexColors: true,
+		// The mesh's colors hold numbers for the vertex offset, not a color.
+		vertexColors: false,
 		roughness: 0.75,
 		specularIntensity: 0.4,
 		doubleSided: true,

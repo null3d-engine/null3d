@@ -356,7 +356,7 @@ fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir)
 // <tuft-density>
 /// The share of a tuft that the far ground draws, from all of it near the camera to this share far
 /// from it, and the distances where the share falls. A tuft's place keeps one share, and its
-/// blades widen by the inverse, so the hill's cover stays the same.
+/// blades widen by the inverse, which keeps most of the ground's cover.
 const DENSITY_FAR: f32 = 0.25;
 const DENSITY_START: f32 = 10.0;
 const DENSITY_END: f32 = 25.59;
@@ -440,7 +440,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
         let across = vec2f(at.x, at.z) + wind_surge_spring(reading, GRASS_SPRING, GRASS_DAMPING);
         let speed = length(across);
         // The air's direction in the tuft's own space, so a turned tuft bends downwind.
-        let local = object.normalMatrix * vec3f(across.x, 0.0, across.y);
+        let local = vec3f(across.x, 0.0, across.y) * object.normalMatrix;
         let reach = length(local);
         if (speed > 0.0 && reach > 0.00001) {
             let downwind = local / reach;
@@ -458,14 +458,11 @@ fn vertexOffset(input: VertexInput) -> vec3f {
             }
         }
     }
-    // Widen the strip about its radial centerline, so the far share covers the ground that the
-    // tufts it leaves out would have covered.
-    if (width > 1.0) {
-        let radial = normalize(input.position.xz);
-        let side = input.position.xz - radial * dot(input.position.xz, radial);
-        offset.x += side.x * (width - 1.0);
-        offset.z += side.y * (width - 1.0);
-    }
+    // Widen the blade about its middle, so the far share covers the ground that the tufts it
+    // leaves out would have covered. The mesh's color holds the way from the middle to the vertex.
+    let side = (input.colors.rg - 0.5) * (width - 1.0);
+    offset.x += side.x;
+    offset.z += side.y;
     return offset;
 }
 
@@ -475,6 +472,9 @@ fn surface(input: SurfaceInput) -> Surface {
     // A share of the tufts dry toward their tips, and each tuft's green differs a little.
     let dry = smoothstep(0.62, 1.0, tint) * input.uv.y;
     s.baseColor *= mix(vec3f(0.8 + 0.4 * tint), vec3f(1.7, 1.3, 0.45), dry);
+    // A blade runs from a dark root, where its neighbors shade it, to a lighter and warmer tip.
+    let up = input.uv.y;
+    s.baseColor *= (0.3 + 0.7 * up) * vec3f(0.9 + 0.25 * up, 1.0, 0.85 - 0.2 * up);
     // Both faces light as the upper face, since the blades' normals lean up.
     s.normal = select(input.normal, -input.normal, input.normal.y < 0.0);
     return s;
