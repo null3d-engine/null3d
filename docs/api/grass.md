@@ -90,7 +90,36 @@ quality.onChange(() => {
 <details>
 <summary>Technical details: how the tufts are placed</summary>
 
-Each tuft's turn and size come from integer hashes, so one seed places the same grass on every device. Each tuft's tint comes from a hash of its root's place, in the shader.
+Each tuft's turn and size come from integer hashes, so one seed places the same grass on every device.
+
+</details>
+
+### Clumps
+
+Within a tuft, the blades start close together under the ground and fan out. The outer blades are shorter and droop more, and no two have the same height, width or bend. Their roots are dark and dry, and a few blades are dead straw. In about a third of the tufts, a thin seed stem stands clear above the rest. From close by, each blade shows a fold along its middle and fine ribs along its length.
+
+Wild grass grows in clumps. The tufts of one clump draw toward its middle, and they share its height, its lean and its color. A tall clump is a deep green. A short one is pale, and its tips are dry. Each tuft differs a little from its neighbors.
+
+Where a `mask` ends the grass, the tufts near the edge often stay low. So a patch ends in a ragged low rim, not a wall.
+
+`clump` is the distance between the middles of two clumps, in meters, and the default is 0.5. Take less for short turf and more for tall reeds. A mown lawn grows no clumps, so give it `clump: 0`: every tuft then stands upright at one height.
+
+```ts
+const meadow = await createGrass(ctx, {
+  height,
+  area: { x: 0, z: 0, size: 40 },
+  count: 20000,
+  seed: 7,
+  clump: 1.1,
+});
+```
+
+<details>
+<summary>Technical details: how the clumps are made</summary>
+
+Each cell of a square grid holds the middle of one clump, at a place that the seed picks. A tuft belongs to the nearest middle, so the clumps have uneven outlines. All the shapes of tuft grow in the same clumps.
+
+The placement gives each tuft its clump's height and lean, and both GPU paths draw them from the tuft's matrix. The shader reads the clump's color from the tuft's height. A little of the tint comes from a hash of the tuft's own place.
 
 </details>
 
@@ -98,7 +127,7 @@ The blades bend in the wind add-on's field. Give `createGrass` its `wind` field,
 
 ## The blade shape
 
-Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
+Without a shape, each blade narrows to a point from its root. The `blade` option gives every blade one shape, which each blade draws a little narrower or wider. Its `widthAt(t)` is the blade's width in meters at a share `t` of its length, from 0 at the root to 1 at the tip. Its `fold` is the degrees that each half rises from the keel.
 
 A blade with a fold draws a vertex at its keel, so its two halves light apart. Give a plant's own blade with the plant's own `color`, so the cover reads as the same grass where the plant stands.
 

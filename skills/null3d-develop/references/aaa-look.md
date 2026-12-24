@@ -90,7 +90,7 @@ Each table gives when to use a technique and its setting. The engine docs page `
 | Rock that does not stretch on steep ground | Cliffs in a terrain | `steepFaces` |
 | Wet ground at the water | Beaches and banks | `wetness` in the terrain, with `porosity` in each layer (`api/terrain#wet-ground`) |
 | Objects that blend into the ground | Rocks, walls, steps and roots | `groundPicture` and `groundedMaterial` (`api/ground`) |
-| Grass | Every natural ground | `createGrass` (`api/grass`) |
+| Grass in clumps | Every natural ground | `createGrass`, with `clump` for the size of the clumps (`api/grass#clumps`) |
 | Wind that plants, cloth and water share | Every plant | `createWind` (`api/wind`) |
 | Levels of detail with a fade | Every large scene | `bunx @null3d/cli assets optimize --lod`, or `mesh.setLevels` (`concepts/lod`) |
 | Cluster levels | Large meshes that reach from near to far, such as a cliff | `bunx @null3d/cli assets optimize --clusters` (`concepts/lod#cluster-levels`) |

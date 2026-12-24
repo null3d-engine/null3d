@@ -40,6 +40,8 @@ struct ComputeBlock {
 const WORKGROUP: u32 = 128u;
 /// The vectors of one instance's row: its three matrix rows, then its ids.
 const ROW_VECTORS: u32 = 4u;
+/// The texels that hold one tuft in the tuft data.
+const TUFT_TEXELS: u32 = 3u;
 /// The side of a square of ground that the view cull tests as one tile, in meters.
 const TILE: f32 = 4.0;
 /// The radius about a tile's middle that covers the tile's ground and every tuft on it, in meters.
@@ -129,8 +131,9 @@ fn main(@builtin(local_invocation_index) lane: u32) {
     for (var k = lane; k < capacity; k += WORKGROUP) {
         // The first texel holds the place rounded to whole meters and the turn; the second holds
         // the rest of the place, which keeps a half float under a millimetre, and the size.
-        let coarse = textureLoad(tufts, tuft_texel(k * 2u, columns), 0, 0);
-        let fine = textureLoad(tufts, tuft_texel(k * 2u + 1u, columns), 0, 0);
+        let first = k * TUFT_TEXELS;
+        let coarse = textureLoad(tufts, tuft_texel(first, columns), 0, 0);
+        let fine = textureLoad(tufts, tuft_texel(first + 1u, columns), 0, 0);
         let x = coarse.x + fine.x;
         let y = coarse.y + fine.y;
         let z = coarse.z + fine.z;
@@ -143,15 +146,24 @@ fn main(@builtin(local_invocation_index) lane: u32) {
         }
         let turn = coarse.w;
         let size = fine.w;
-        let c = cos(turn);
-        let s = sin(turn);
+        let c = cos(turn) * size;
+        let s = sin(turn) * size;
+        // The third texel holds the clump's height and lean. The lean turns the tuft's up
+        // direction to the one that it names, by the shortest way.
+        let clump = textureLoad(tufts, tuft_texel(first + 2u, columns), 0, 0);
+        let tall = size * clump.x;
+        let lean = clump.yz;
+        let up_y = sqrt(1.0 - dot(lean, lean));
+        let bend = lean / (1.0 + up_y);
+        let side_x = vec3f(1.0 - lean.x * bend.x, lean.x, -lean.x * bend.y);
+        let side_z = vec3f(-lean.x * bend.y, lean.y, 1.0 - lean.y * bend.y);
         // A slot that only this lane can take, so the list is one row for each drawn tuft.
         let at = atomicAdd(&counts, 1u) * ROW_VECTORS;
-        // The engine's instance row: the world matrix's three rows, with the tuft's turn and size,
-        // then the ids. The first id is the material that the vertex shader reads.
-        instances[at] = vec4f(c * size, 0.0, s * size, x);
-        instances[at + 1u] = vec4f(0.0, size, 0.0, y);
-        instances[at + 2u] = vec4f(-s * size, 0.0, c * size, z);
+        // The engine's instance row: the world matrix's three rows, with the tuft's turn, size and
+        // lean, then the ids. The first id is the material that the vertex shader reads.
+        instances[at] = vec4f(side_x.x * c - side_x.z * s, side_x.y * tall, side_x.x * s + side_x.z * c, x);
+        instances[at + 1u] = vec4f(lean.y * s - lean.x * c, up_y * tall, -lean.x * s - lean.y * c, y);
+        instances[at + 2u] = vec4f(side_z.x * c - side_z.z * s, side_z.y * tall, side_z.x * s + side_z.z * c, z);
         instances[at + 3u] = vec4f(bitcast<f32>(material), 0.0, 0.0, 0.0);
     }
 }
