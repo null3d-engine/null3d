@@ -110,9 +110,12 @@ fn surface(input: SurfaceInput) -> Surface {
     // Moss of its own accord gathers on ledges and the tops of blocks, in broad patches.
     let ledge = material.ledges * smoothstep(0.62, 1.15, n.y + 0.9 * (broad - 0.5) + 0.35 * (fine - 0.5));
     // On a boulder it thins out over the proud places of the top.
-    let sheltered = mix(1.0, 1.1 - 0.35 * smoothstep(0.45, 0.9, rock.a), material.worn);
+    // None grows on one under the water.
+    let dry = smoothstep(-0.02, 0.06, p.y - material.water);
+    let sheltered = mix(1.0, dry * (1.1 - 0.35 * smoothstep(0.45, 0.9, rock.a)), material.worn);
     var share = max(max(painted, ledge * sheltered), material.moss) + 0.22 * fine;
-    var color = tone * rock.rgb / ROCK_MEAN;
+    // The scan's palest crystals would glint on a dark face in the sun, so its lightest shares are held.
+    var color = tone * min(rock.rgb / ROCK_MEAN, vec3f(1.7));
     var roughness = rockDetail.x;
     var occlusion = rockDetail.y;
     var bump = rockBump * material.relief;
@@ -179,7 +182,7 @@ fn surface(input: SurfaceInput) -> Surface {
     }
     // Dry rock is rough. A boulder's wet band shines above the water alone, and a wall's damp
     // streaks have only a dull sheen.
-    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.6, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
+    s.roughness = mix(max(roughness, mix(0.74, 0.9, material.worn)), select(0.7, 0.32, material.splash > 0.0), wet * smoothstep(-0.03, 0.01, p.y - material.water));
     s.occlusion = occlusion;
     return s;
 }
