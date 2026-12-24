@@ -10,7 +10,7 @@ The [technique review](technique-review.md) and the [gaps guide](gaps.md) alread
 
 - Bloom, FXAA, spatial upscaling, dither and grading in other engines: [Output and post-processing](technique-review.md#output-and-post-processing).
 - Color above the 16-bit limit: [HDR overflow and exposure](technique-review.md#hdr-overflow-and-exposure).
-- Edge smoothing on Low, FXAA's edge search and the HDR output option: [Open changes](technique-review.md#open-changes).
+- Edge smoothing on Low, FXAA's edge search and the HDR output option: [Where null3D's method falls short](technique-review.md#where-null3ds-method-falls-short).
 - Browser support for GPU features: [Browser GPU features](technique-review.md#browser-gpu-features).
 
 The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three companions.
@@ -55,7 +55,7 @@ Two habits give more than any of these. Review named views in gray, each with on
 | White balance and grading | One mood, with neutral whites where wanted | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine) | Yes: [D-214](decisions/D-214-grading-controls.md) and `.cube` tables | All paths | Low | High: one mild grade gives a mood | Built: `post.set({ grading })` and `lut`. Make one mild grade for each time of day |
 | Night vision shift | Moonlit scenes turn blue and lose color | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | None found | All paths | Low | Moonlit scenes | Not in the engine. A cooler `grading` with less saturation at night comes close |
 | Display P3 | Deeper reds, oranges and blues | Common on phones and laptops | No: [Gaps](gaps.md) | WebGPU, and [WebGL2](https://github.com/mdn/browser-compat-data) in Chrome 104, Firefox 132 and Safari 16.4 | Low | Red leaves, flowers and sea | Not in the engine. The canvas is 8-bit sRGB |
-| HDR output | Glints and lamps go brighter than white | [Gran Turismo 7](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/s2025_pbs_pdi_slides.pdf) | No: an [open change](technique-review.md#open-changes) | WebGPU only | Low to medium | Water and lamps | Not in the engine. The canvas is 8-bit sRGB, and the tone curve and bloom stand for bright glints |
+| HDR output | Glints and lamps go brighter than white | [Gran Turismo 7](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/s2025_pbs_pdi_slides.pdf) | No: see [the review](technique-review.md#where-null3ds-method-falls-short) | WebGPU only | Low to medium | Water and lamps | Not in the engine. The canvas is 8-bit sRGB, and the tone curve and bloom stand for bright glints |
 
 [Unreal's guide](https://dev.epicgames.com/documentation/en-us/unreal-engine/color-grading-and-the-filmic-tonemapper-in-unreal-engine) warns that a grading table made for a normal screen does not suit an HDR screen. null3D's table follows the tone curve, so that a custom curve still works ([D-214](decisions/D-214-grading-controls.md)). HDR output needs an answer to that conflict first.
 
