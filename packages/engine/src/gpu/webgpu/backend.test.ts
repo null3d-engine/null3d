@@ -1717,12 +1717,19 @@ describe('WebGPUBackend, with a material whose builds load one by one', () => {
 		expect(backend.building).toBe(true);
 		await settle();
 		expect([built(), backend.building, logged.mock.calls]).toEqual([4, false, []]);
-		// A build that failed leaves the old pipelines, and the frames go on.
-		images.setShader(TEMPLATE, shader());
-		expect(backend.building).toBe(true);
-		images.addBuilds(TEMPLATE, 0, 'the WGSL has a fault');
-		expect([backend.building, built()]).toEqual([false, 4]);
-		expect(String(logged.mock.calls[0])).toContain('the WGSL has a fault');
+		// New WGSL with a fault, or whose request was lost, leaves the old pipelines, and the frames
+		// go on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			logged.mockClear();
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, built()]).toEqual([false, 4]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+		}
 		logged.mockRestore();
 	});
 });

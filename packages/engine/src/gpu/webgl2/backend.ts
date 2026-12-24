@@ -983,7 +983,7 @@ export class WebGL2Backend {
 	/** Logs why the objects of a replaced shader keep the old one. */
 	private keepOld(reason: string): void {
 		console.error(
-			`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${reason}`,
+			`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${reason}`,
 		);
 	}
 

@@ -207,8 +207,8 @@ export class ImageTable {
 	askBuilds: (template: number, set: number) => void = () => {};
 	/**
 	 * The sets of each template's builds that the table asked for or that arrived, by their bits:
-	 * true once a set arrived, false while it is on its way, why it failed to
-	 * load, or the error of a build whose WGSL has a fault.
+	 * true once a set arrived, false while it is on its way, why it failed to load, or the error of
+	 * a build whose WGSL has a fault.
 	 */
 	private readonly sets = new Map<number, Map<number, boolean | string | ShaderLoadError>>();
 	/** Each distinct text of the builds that arrived, so that equal text is kept once. */
@@ -220,8 +220,8 @@ export class ImageTable {
 	 * holds it has arrived, so the backend builds the pipeline or reports its error. The first call
 	 * that needs a set asks for it, and the calls return false until it arrives. Throws E1424 when
 	 * the set failed to load. A build whose WGSL has a fault, which only the dev server finds this
-	 * late, throws the error of a missing shader file instead, so the frames go on without what it draws while the page shows
-	 * the WGSL's error.
+	 * late, throws the error of a missing shader file instead, so the frames go on without what it
+	 * draws while the page shows the WGSL's error.
 	 */
 	buildsReady(template: number, permutation: number, target: 'wgsl' | 'glsl'): boolean {
 		const shader = this.shaders.get(template);

@@ -1263,7 +1263,7 @@ export class WebGPUBackend {
 		const wanted = () => this.swaps.get(id) === swap;
 		const keep = (error: unknown) =>
 			console.error(
-				`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
+				`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${messageOf(error)}`,
 			);
 		try {
 			const build = this.pipelines.buildWord(template, permutation);

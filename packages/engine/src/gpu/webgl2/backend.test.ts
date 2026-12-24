@@ -957,14 +957,20 @@ describe('WebGL2Backend, with a material whose builds load one by one', () => {
 		images.addBuilds(TEMPLATE, 0, build);
 		expect(backend.building).toBe(false);
 		expect(links()).toBe(before + 1);
-		// A build that failed leaves the old program, and the frames go on.
-		const logged = spyOn(console, 'error').mockImplementation(() => {});
-		images.setShader(TEMPLATE, shader());
-		expect(backend.building).toBe(true);
-		images.addBuilds(TEMPLATE, 0, 'the WGSL has a fault');
-		expect([backend.building, links()]).toEqual([false, before + 1]);
-		expect(String(logged.mock.calls[0])).toContain('the WGSL has a fault');
-		logged.mockRestore();
+		// New WGSL with a fault, or whose request was lost, leaves the old program, and the frames go
+		// on.
+		for (const [answer, message] of [
+			[{ fault: 'the WGSL has a fault' }, 'the WGSL has a fault'],
+			['Failed to fetch', 'E1424: the builds of a custom shader did not load: Failed to fetch.'],
+		] as const) {
+			const logged = spyOn(console, 'error').mockImplementation(() => {});
+			images.setShader(TEMPLATE, shader());
+			expect(backend.building).toBe(true);
+			images.addBuilds(TEMPLATE, 0, answer);
+			expect([backend.building, links()]).toEqual([false, before + 1]);
+			expect(String(logged.mock.calls[0])).toContain(`keep the old shader: ${message}`);
+			logged.mockRestore();
+		}
 	});
 });
 
