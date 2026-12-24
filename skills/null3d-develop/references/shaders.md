@@ -134,6 +134,7 @@ Imports: the engine adds WGSL after yours. An `#import` line cannot bind the nam
   height += sin(angle) * amplitude / (1.0 + w * w);  // this octave fades out where it would alias
   ```
 
+- Compare a pattern that fades by `fwidth` on WebGL2 with `?gpu=compat`, from close by, on a mesh of many small triangles. If a grid of thin lines follows the triangle edges on WebGL2, `fwidth` jumps there. Work the size of a pixel out from `input.relativePosition`, `camera.viewProjection` and `frame.resolution` in its place. The water add-on's waterfall does this.
 - Gate an idle effect behind one uniform test, such as `if (material.ripples > 0.0) { ... }`. Every pixel takes the same branch, so the idle effect costs one comparison.
 - Give interaction effects a fixed number of uniform slots, such as three ripple centers, and reuse the oldest slot for a new tap. A material's uniforms are fixed when you create it, and a fixed count also caps the cost per frame.
 - Work out sizes from the texture with `textureDimensions` or `textureNumLevels`, never from a number written for one size. When a preset loads a smaller texture, a constant written for the larger one samples the wrong level, and nothing reports it.
