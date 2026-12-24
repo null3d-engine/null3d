@@ -466,12 +466,19 @@ export interface TerraceStone extends Placed {
 	readonly capping: boolean;
 }
 
+let wallStones: readonly TerraceStone[] | undefined;
+
 /**
- * The terrace walls' stones: along each stretch, a front row seated on the lowest ground under each
+ * The terrace walls' stones, laid once: along each stretch, a front row seated on the lowest ground under each
  * stone, so its face stands out of the slope; a back row behind it over the front row's joints, so
  * the wall has thickness; and a top course of smaller stones over both. Each lies along its wall.
  */
-export function terraceStones(): TerraceStone[] {
+export function terraceStones(): readonly TerraceStone[] {
+	wallStones ??= layTerraceStones();
+	return wallStones;
+}
+
+function layTerraceStones(): TerraceStone[] {
 	const next = random(77);
 	const stones: TerraceStone[] = [];
 	const between = (range: readonly [number, number]) => range[0] + (range[1] - range[0]) * next();
