@@ -687,6 +687,25 @@ test('a change between the sun and the moon puts the light out first, so no lit 
 			}
 });
 
+test('the main light fades out where it stands before the other body takes it', () => {
+	for (const [from, to] of [
+		['Morning', 'Night'],
+		['Night', 'Morning'],
+	] as const) {
+		const { stage, last, frames } = staged();
+		stage.set(from);
+		frames(400);
+		const start = [...(last.dir as readonly number[])];
+		const whole = last.sunIntensity as number;
+		stage.set(to);
+		stage.update(1 / 60);
+		// One frame takes a part of the light away. The rest still shines from the first body.
+		expect(last.sunIntensity as number).toBeGreaterThan(whole * 0.4);
+		expect(last.sunIntensity as number).toBeLessThan(whole);
+		expect(apart(last.dir as readonly number[], start)).toBeLessThan(0.5);
+	}
+});
+
 test('the sun’s light never blinks while the hour moves quickly through the day', () => {
 	for (const options of [{}, MOVED])
 		for (const rate of [15, 60, 144]) {

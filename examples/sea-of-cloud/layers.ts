@@ -3,7 +3,6 @@
 // builds the sky and runs the clock on them (./sketch.ts).
 import {
 	type CloudLayer,
-	color,
 	type GradingSettings,
 	math,
 	type Quality,
@@ -114,6 +113,10 @@ const NIGHT_GRADE = {
 /** How many steps the grade takes from day to night: each is too small to see. */
 export const GRADE_STEPS = 64;
 
+/** A hex tint's channels from 0 to 1, as the display holds them, which is how a grade takes a tint. */
+const displayTint = (hex: string): number[] =>
+	[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+
 /** The grade a share of the way from the day's to the night's, so nightfall fades with no jump. */
 export function gradeAt(share: number): GradingSettings {
 	const [day, night] = [DAY_GRADE, NIGHT_GRADE];
@@ -123,8 +126,7 @@ export function gradeAt(share: number): GradingSettings {
 			number,
 			number,
 		];
-	const tone = (a: string, b: string) =>
-		three(color.fromHex([0, 0, 0], a), color.fromHex([0, 0, 0], b));
+	const tone = (a: string, b: string) => three(displayTint(a), displayTint(b));
 	const [low, high] = [day.splitToning, night.splitToning];
 	return {
 		lift: three(day.lift, night.lift),
