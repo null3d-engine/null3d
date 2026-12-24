@@ -49,7 +49,7 @@ const PLANE_FADE: f32 = 0.2;
 /// things stand from the surface, in the scene's units: a ripple moves a far thing further than a
 /// near one. The share falls where the ripple looks past the picture's border, which the mirror does
 /// not hold, or down into the plane. A surface with no ripple gives the place that `reflection_uv`
-/// gives, and a share of 1.
+/// gives, and a share of 1 from the side that the plane's normal points to.
 fn rippled_reflection(
     view_projection: mat4x4f,
     position: vec3f,
