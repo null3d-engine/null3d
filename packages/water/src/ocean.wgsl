@@ -18,6 +18,8 @@ struct Uniforms {
     // The linear color of the light that deep water scatters back, and the meters of depth over which
     // it takes over from the bed. A distance of 0 leaves it out.
     body: vec4f,
+    // How fast the water takes each color out of the bed's light, as a rate for each meter.
+    absorption: vec3f,
 }
 
 // The three bands of the sea, a layer each, and the mirror of the scene above the water.
@@ -265,22 +267,25 @@ fn surface(input: SurfaceInput) -> Surface {
     let flecks = 0.55 * value2(p * 0.7 + vec2f(frame.time * 0.15, 0.0))
         + 0.45 * value2(p * 1.9 - vec2f(0.0, frame.time * 0.11));
     let foam = crest * smoothstep(0.35, 0.75, flecks);
+    // The tint colors the light that passes through the water, and foam covers it.
+    s.transmissionColor = mix(s.baseColor, vec3f(0.82), foam);
     // Water scatters light back as it deepens, so the deep hides its bed behind a color of its own,
-    // which the scene's lights light as they light any other surface.
-    // One color tints both the bed's light and the scattered light, so the share that passes takes up
-    // the difference in brightness: half-clear water then scatters its own dark color, not the tint.
-    var passes = 1.0;
-    if material.body.w > 0.0 {
+    // which the scene's lights light as they light any other surface. The two colors stay apart, so
+    // half-clear water shows its own dark color over the bed's light. Seen from below, what lies
+    // behind the surface is air, so the water in front of it hides nothing.
+    var clear = 1.0;
+    if material.body.w > 0.0 && input.frontFacing {
         // The shallows stay clear and the deep closes over, faster than an even haze would.
-        let clear = exp(-pow(depth / material.body.w, 1.5));
-        let body = material.body.rgb;
-        let scattered = max(max(body.r, body.g), body.b) * (1.0 - clear);
-        s.baseColor = mix(body, s.baseColor, clear);
-        passes = clear / max(clear + scattered, 1e-4);
+        clear = exp(-pow(depth / material.body.w, 1.5));
+        // The water's own light replaces the bed's in each color by itself, as fast as the water takes
+        // that color away. Red leaves first, and the deep's red is there by then, so no band of depth
+        // holds less red than the deep.
+        let passes = clear * exp(-material.absorption * depth);
+        s.baseColor = material.body.rgb * (1.0 - passes) / max(1.0 - clear, 0.001);
     }
     s.baseColor = mix(s.baseColor, vec3f(0.82), foam);
     s.roughness = mix(s.roughness, 0.55, foam);
-    s.transmission = passes * (1.0 - 0.8 * foam);
+    s.transmission = clear * (1.0 - 0.8 * foam);
     // The soft shore: the water fades to nothing as its gap to the bed closes, so its edge lies in a
     // band against the bed rather than on the mesh's own edge.
     s.alpha = smoothstep(0.0, material.softness, gap);

@@ -15,7 +15,7 @@ import type {
 	SketchContext,
 } from '@null3d/engine';
 import { activateAddonDebugView, hasAddonDebugView } from '@null3d/engine/internal';
-import { createOcean } from './ocean';
+import { createOcean, type OceanBody } from './ocean';
 import { createWater, type Water, type WaterOptions } from './water';
 
 /** A scale that the governor gives a budget. */
@@ -346,6 +346,25 @@ describe('the reflection cadence', () => {
 		ocean.update();
 		expect(context.passEvery.at(-1)?.[1]).toBe(4);
 		ocean.destroy();
+	});
+
+	it('refuses a sea whose body has no distance or no color', () => {
+		const sea = (body: { color: readonly number[]; distance?: number }) => () =>
+			createOcean(fakeContext('low').ctx as unknown as SketchContext, {
+				camera: fakeCamera() as unknown as Camera,
+				body: body as OceanBody,
+			});
+		const color = [0.012, 0.06, 0.105];
+		expect(sea({ color })).not.toThrow();
+		for (const distance of [0, -5, Number.NaN, Number.POSITIVE_INFINITY])
+			expect(sea({ color, distance })).toThrow(/distance above 0/);
+		for (const wrong of [
+			[-1, 0, 0],
+			[9, 9, 9],
+			[0.1, 0.2],
+			[0.1, Number.NaN, 0.2],
+		])
+			expect(sea({ color: wrong })).toThrow(/three numbers from 0 to 1/);
 	});
 
 	it('refuses a cadence outside the frames that the reflection can wait', () => {
