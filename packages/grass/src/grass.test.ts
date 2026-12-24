@@ -72,6 +72,20 @@ describe('the tuft mesh', () => {
 		for (const value of mesh.positions) expect(Number.isFinite(value)).toBe(true);
 	});
 
+	test('each vertex holds its way from the middle of its blade, which the far tufts widen by', () => {
+		const mesh = tuftMesh(7, 1, 3);
+		const pair = (list: Float32Array, vertex: number, second: number) =>
+			[list[vertex * 3] ?? Number.NaN, list[vertex * 3 + second] ?? Number.NaN] as const;
+		const [left, right] = [pair(mesh.positions, 0, 2), pair(mesh.positions, 1, 2)];
+		const [toLeft, toRight] = [pair(mesh.colors, 0, 1), pair(mesh.colors, 1, 1)];
+		for (const axis of [0, 1] as const) {
+			expect(toLeft[axis] - 0.5).toBeCloseTo((left[axis] - right[axis]) / 2, 6);
+			expect(toRight[axis] - 0.5).toBeCloseTo((right[axis] - left[axis]) / 2, 6);
+		}
+		// The tip is one vertex, so it stands on the blade's middle.
+		expect(pair(mesh.colors, 6, 1)).toEqual([0.5, 0.5]);
+	});
+
 	test('one seed grows the same tuft', () => {
 		expect(tuftMesh(7, 3, 3)).toEqual(tuftMesh(7, 3, 3));
 		expect(tuftMesh(7, 3, 3)).not.toEqual(tuftMesh(8, 3, 3));

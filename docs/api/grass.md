@@ -117,7 +117,7 @@ const grass = await createGrass(ctx, {
 
 On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
 
-Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, so the hill's cover stays the same.
+Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, which keeps the ground covered. The wide blades of one tuft hide each other, so sparse grass still loses some cover with distance.
 
 The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.wgsl), then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
 

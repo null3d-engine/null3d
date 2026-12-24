@@ -1,7 +1,12 @@
-// Grass bends downwind on every tier, whatever way each tuft is turned. `grass-wind-sketch.ts` draws
+// Grass on every tier: it bends downwind, and far grass covers its ground after it thins.
+//
+// The tufts bend one way, whatever way each is turned. `grass-wind-sketch.ts` draws
 // one patch of tufts from the side, in even wind. The test reads the middle of the blades across the
 // picture: a wind to the right moves it right, one to the left moves it left, and one toward the
 // camera moves it to neither side.
+//
+// Past the distance where the grass thins, the tufts that still draw widen their blades. The test
+// counts the pixels that they cover against those of the whole patch.
 import { expect, type Page, test } from '@playwright/test';
 import { imageRuns, TIERS, type Tier } from '../lib/images.ts';
 import { loadResult } from '../lib/page-result.ts';
@@ -14,7 +19,10 @@ const LEANS = 0.02;
 /** The most shift that a wind along the camera's view may give, as the same share. */
 const STILL = 0.01;
 
-/** The middle and the width of the drawn blades across the picture, in pixels. */
+/** The least share of the whole patch's cover that the thinned patch keeps. */
+const COVER = 0.42;
+
+/** The count, the middle and the width of the drawn blades across the picture, in pixels. */
 async function blades(page: Page, tier: Tier, query: string) {
 	const [run] = imageRuns([
 		{
@@ -40,7 +48,7 @@ async function blades(page: Page, tier: Tier, query: string) {
 		last = Math.max(last, x);
 	}
 	expect(count, 'the patch draws its blades').toBeGreaterThan(1000);
-	return { middle: sum / count, width: last - first };
+	return { count, middle: sum / count, width: last - first };
 }
 
 for (const tier of TIERS)
@@ -52,4 +60,17 @@ for (const tier of TIERS)
 		expect(await shift(0), 'a wind to the right').toBeGreaterThan(LEANS);
 		expect(await shift(2), 'a wind to the left').toBeLessThan(-LEANS);
 		expect(Math.abs(await shift(1)), 'a wind toward the camera').toBeLessThan(STILL);
+	});
+
+for (const tier of TIERS)
+	test(`far grass covers its ground after it thins on ${tier}`, async ({ page }) => {
+		test.setTimeout(300_000);
+		const whole = await blades(page, tier, 'wind=off&far=whole');
+		const thinned = await blades(page, tier, 'wind=off&far=thinned');
+		// The wide blades of one tuft hide each other, so the cover falls short of the whole patch's.
+		const cover = thinned.count / whole.count;
+		expect(cover, `the thinned patch keeps ${cover.toFixed(2)} of the cover`).toBeGreaterThan(
+			COVER,
+		);
+		expect(cover).toBeLessThan(2 - COVER);
 	});
