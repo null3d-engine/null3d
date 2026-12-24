@@ -54,6 +54,7 @@ use null3d_core::culling::{
     LevelChoice, LevelRows, NO_BUCKET, RowBiases, RowRadii, RowRanges, SetLayers, SetOrder,
 };
 use null3d_core::levels::{LevelLink, LevelRule};
+use null3d_core::memory::{MemoryUse, vec_bytes};
 use null3d_core::world::MATRIX_FLOATS;
 use null3d_gpu::drawlist::DrawList;
 
@@ -62,6 +63,7 @@ use super::ids;
 use super::layout::{Clusters, CullRoom, Layout, STREAMED};
 use super::opaque::PatchView;
 use crate::cells::{CellCulling, CellMask, MOVING};
+use crate::data_texture::grown_rows;
 use crate::frame::{
     CellOffsets, FrameInput, RecordError, RunCells, address, push_runs, words_as_bytes,
 };
@@ -90,6 +92,15 @@ const STILL_SET: u32 = 1;
 const MOVING_SET: u32 = 2;
 const FIRST_BATCH_SET: u32 = 3;
 
+/// The rows of a view's index list textures at first, so a view that draws little still has all
+/// that its groups bind, and a scene that fills up seldom makes them again.
+const FIRST_LIST_ROWS: u32 = 4;
+
+/// The seconds of one span, over which a view remembers the longest list that it needed. Textures far
+/// larger than the last two spans needed get smaller, so the room that a loading scene took goes
+/// back.
+const LIST_SPAN: f32 = 4.0;
+
 /// A view's culling output: its index list of each frame parity, and the textures it goes into.
 #[derive(Debug, Default)]
 pub(super) struct ViewCull {
@@ -103,6 +114,10 @@ pub(super) struct ViewCull {
     listed: RingSlot,
     /// Rows of each index list texture, 0 before they exist.
     rows: u32,
+    /// The span of time that sized the textures last, and the most rows that it and the span
+    /// before it needed.
+    span: u32,
+    needed: [u32; 2],
     /// The objects, rows and clusters that the view's runs covered in the frame that culled last.
     tested: u32,
     /// The objects, rows and clusters inside the view's frustum that its blockers hid, in the
@@ -128,6 +143,40 @@ pub(super) struct ViewCull {
     /// The camera's own view's counts of what each mesh's pieces drew, in the frame that culled
     /// last. Every other view has none.
     piece_counts: Vec<PieceCount>,
+}
+
+impl ViewCull {
+    /// The words that the view lists in the frame that culled last, whose parity is `parity`, or 0
+    /// for a view that the frame does not draw: the entries by bucket, then the sorted rows'.
+    fn words_in(&self, parity: usize) -> usize {
+        if self.frame.is_none() {
+            return 0;
+        }
+        self.culls[parity].len() + self.sorted_entries[parity].len()
+    }
+
+    /// True when `frame` draws from the ring slot that already holds its index list, as the frame
+    /// before it listed the same entries in the same buckets. A camera that moves keeps the same
+    /// sources in view but picks other patches, so the runs must match too.
+    fn keeps_list(&self, frame: u32) -> bool {
+        let parity = (frame & 1) as usize;
+        self.listed.holds_previous(frame)
+            && self.culls[parity].same_entries(&self.culls[parity ^ 1])
+            && self.sorted_entries[parity] == self.sorted_entries[parity ^ 1]
+            && self.patch_runs[parity] == self.patch_runs[parity ^ 1]
+            && self.patch_starts[parity] == self.patch_starts[parity ^ 1]
+    }
+
+    /// Adds the bytes that the view's lists hold to `use_`.
+    fn account(&self, use_: &mut MemoryUse) {
+        for parity in 0..2 {
+            use_.add(self.culls[parity].memory_use());
+            use_.add(vec_bytes(&self.sorted_entries[parity]));
+            use_.add(vec_bytes(&self.patch_starts[parity]));
+            use_.add(vec_bytes(&self.patch_runs[parity]));
+        }
+        use_.add(vec_bytes(&self.piece_counts));
+    }
 }
 
 /// Each view's culling output, and the runs of rows that a view culls. The views are of one kind,
@@ -302,7 +351,7 @@ fn list_pieces(
 
 /// What one mesh's pieces drew in a view: the triangles that its copies in view would draw whole,
 /// and those that its pieces drew.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct PieceCount {
     pub(super) mesh: u32,
     pub(super) would: u64,
@@ -388,6 +437,15 @@ impl ViewCull {
 }
 
 impl Culling {
+    /// Adds the bytes that the views' lists and the runs hold to `use_`.
+    pub(super) fn account(&self, use_: &mut MemoryUse) {
+        for view in &self.views {
+            view.account(use_);
+        }
+        use_.add(vec_bytes(&self.runs));
+        use_.add(vec_bytes(&self.clustered));
+    }
+
     /// No culling output yet, for views from `first` on.
     pub(super) fn new(first: ViewId) -> Self {
         Self {
@@ -515,8 +573,7 @@ impl Culling {
         let parity = (frame & 1) as usize;
         self.views
             .iter()
-            .filter(|view| view.frame.is_some())
-            .map(|view| (view.culls[parity].len() + view.sorted_entries[parity].len()) as u32)
+            .map(|view| view.words_in(parity) as u32)
             .sum()
     }
 
@@ -971,31 +1028,49 @@ impl Culling {
         }
     }
 
-    /// Makes a view's ring of index list textures big enough for the layout, at most `limit`
-    /// rows each. Returns true when it made them again.
+    /// Makes a view's ring of index list textures big enough for the list that the view culled in
+    /// `frame`, `seconds` into the scene's time, at most `limit` rows each. The list is known by
+    /// then, so the textures hold what the view sees, which is a small part of what the layout could
+    /// list. They keep room to grow, and a list that outgrows them makes them again before it
+    /// uploads. Textures far larger than any list of the last seconds get smaller, in a frame that
+    /// writes a new list anyway: a view that rests goes on resting. Returns true when it made them.
     pub(super) fn size(
         &mut self,
         list: &mut DrawList,
         view: ViewId,
-        layout: &Layout,
+        frame: u32,
+        seconds: f32,
         limit: u32,
     ) -> Result<bool, RecordError> {
+        let textures = DataTexture::indices(ids::visible(view), RING);
         let slot = self.slot(view);
-        let needed = layout
-            .room
-            .rows
-            .div_ceil(null3d_gpu::drawlist::sizes::INDICES_PER_TEXTURE_ROW);
-        DataTexture::indices(ids::visible(view), RING).grow(
-            list,
-            &mut self.views[slot].rows,
-            needed,
-            limit,
-        )
+        let view = &mut self.views[slot];
+        let words = view.words_in((frame & 1) as usize) as u32;
+        let needed = words
+            .div_ceil(null3d_gpu::drawlist::sizes::INDICES_PER_TEXTURE_ROW)
+            .max(FIRST_LIST_ROWS);
+        let span = (seconds / LIST_SPAN) as u32;
+        if view.span != span {
+            view.span = span;
+            view.needed = [0, view.needed[0]];
+        }
+        view.needed[0] = view.needed[0].max(needed);
+        let most = view.needed[0].max(view.needed[1]);
+        if view.rows > 2 * grown_rows(most, limit)
+            && view.frame.is_some()
+            && !view.keeps_list(frame)
+        {
+            view.rows = 0;
+        }
+        let wanted = if view.rows == 0 { most } else { needed };
+        let remade = textures.grow(list, &mut view.rows, wanted, limit)?;
+        // New textures hold no list, so the frame must write one.
+        debug_assert!(!remade || view.frame.is_none() || !view.keeps_list(frame));
+        Ok(remade)
     }
 
     /// Takes the slot of a view's index list textures for the frame, and writes the frame's
-    /// index list there, unless the slot holds the previous frame's list and it is the same: the
-    /// same entries in the same buckets. Returns the slot, and true when the list is new.
+    /// index list there, unless the slot already holds it. Returns the slot, and true when the list is new.
     pub(super) fn upload(
         &mut self,
         list: &mut DrawList,
@@ -1005,15 +1080,7 @@ impl Culling {
         let parity = (frame & 1) as usize;
         let k = self.slot(view);
         let state = &mut self.views[k];
-        let entries = &state.sorted_entries;
-        // A frame whose index list and patch runs equal the frame before it draws from the ring
-        // slot that already holds them. A camera that moves keeps the same sources in view but
-        // picks other patches, so the runs must match too.
-        let kept = state.listed.holds_previous(frame)
-            && state.culls[parity].same_entries(&state.culls[parity ^ 1])
-            && entries[parity] == entries[parity ^ 1]
-            && state.patch_runs[parity] == state.patch_runs[parity ^ 1]
-            && state.patch_starts[parity] == state.patch_starts[parity ^ 1];
+        let kept = state.keeps_list(frame);
         let slot = state.listed.take(frame, !kept);
         if !kept {
             let indices = state.culls[parity].indices();
@@ -1026,7 +1093,7 @@ impl Culling {
                 address(words_as_bytes(indices)),
             )?;
             // The sorted rows follow the opaque ones, back to front.
-            let sorted = &entries[parity];
+            let sorted = &state.sorted_entries[parity];
             if !sorted.is_empty() {
                 write_rows(
                     list,
@@ -1046,6 +1113,35 @@ impl Culling {
         for view in &mut self.views {
             view.rows = 0;
             view.listed.forget();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_views_figures_count_each_of_its_lists() {
+        let used = |view: &ViewCull| {
+            let mut use_ = MemoryUse::default();
+            view.account(&mut use_);
+            use_.used
+        };
+        let empty = used(&ViewCull::default());
+        let (entries, runs) = (vec![0; 8], vec![Default::default(); 8]);
+        let counts = vec![Default::default(); 8];
+        for parity in 0..2 {
+            let mut view = ViewCull::default();
+            view.sorted_entries[parity] = entries.clone();
+            assert_eq!(used(&view), empty + 32);
+            view.patch_starts[parity] = entries.clone();
+            assert_eq!(used(&view), empty + 64);
+            view.patch_runs[parity] = runs.clone();
+            let with_runs = used(&view);
+            assert_eq!(with_runs, empty + 64 + size_of_val(&runs[..]) as u64);
+            view.piece_counts = counts.clone();
+            assert_eq!(used(&view), with_runs + size_of_val(&counts[..]) as u64);
         }
     }
 }
