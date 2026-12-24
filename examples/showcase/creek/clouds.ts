@@ -217,6 +217,14 @@ fn wall_at(p: vec2f) -> vec4f {
     return vec4f(18.0 + 20.0 * w.r, w.g, w.b, w.a);
 }
 
+/// How far a point stands from where mist or spray can hang, in meters: over their highest rise, or
+/// outside both the ring along the walls and the discs round the falls' feet. Under 0 is within.
+fn mist_gap(p: vec3f) -> f32 {
+    let ring = length(p.xz) - wall_at(p.xz).x - 11.0;
+    let foot = min(length(p.xz - material.falls.xy), length(p.xz - material.falls.zw)) - 16.0;
+    return max(p.y - (material.top + 9.0), min(ring, foot));
+}
+
 /// The cloud at a point: its height there, in meters, from the sea's two layers of billows, the
 /// heaps against the walls and the far towers; the mist at the walls' foot; the small billows' own
 /// height, low in the clefts between domes; and a fray that eats into the billows' edges. The map's
@@ -300,6 +308,12 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         h += material.tower * rise * rise * pulse;
     }
     return vec4f(h, mist, a, fray);
+}
+
+/// How high a top stands in the sea, from 0 in its deepest hollow to 1 over its highest billows.
+fn lift_of(height: f32) -> f32 {
+    let deepest = material.depth * 1.6;
+    return clamp((height - material.top + deepest) / (deepest + 5.0), 0.0, 1.0);
 }
 
 /// The distance along the ray at which it leaves a disc round the cliff of radius r, in xz.
@@ -543,7 +557,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
                 let heapy = select(0.0, (1.0 - smoothstep(0.0, 17.0, reach - wall.x)) * wall.y, reach < NEAR);
                 let open = clamp(0.5 + (shading.x - around) / mix(2.0, 8.0, heapy), 0.0, 1.0);
                 let cleft = smoothstep(0.12, 0.75, shading.z);
-                let lift = clamp((shading.x - (material.top - material.depth * 1.6)) / (material.depth * 1.6 + 5.0), 0.0, 1.0);
+                let lift = lift_of(shading.x);
                 let up = max(normal.y, 0.0);
                 let sea = 0.1 * up + 0.25 * lambert + 0.45 * open + 0.1 * cleft + 0.2 * lift;
                 let round = 0.05 + 0.65 * up * up + 0.15 * lambert + 0.2 * open;
@@ -608,9 +622,14 @@ fn unlit(input: SurfaceInput) -> vec4f {
         } else {
             // Clear air: step a share of the height over the tops, never so far that a billow's
             // side slips between two steps, and in short steps through the mist by the walls.
+            // A step from clear air reaches no deeper into that mist than a short step does, or a ray
+            // that ends on the rock behind it would pass it by and leave the rock bare.
             // There the shortest step passes the longest, and the longest must win. clamp leaves
             // that case open, and some GPUs then take the shortest step and jump over the mist.
-            let longest = select(4.0 + t * 0.09, 0.5 + t * 0.01, length(p.xz) < MISTY && above < 8.5);
+            var longest = 4.0 + t * 0.09;
+            if length(p.xz) < MISTY + longest {
+                longest = min(longest, 0.5 + t * 0.01 + max(mist_gap(p), 0.0));
+            }
             last = t;
             wasClear = true;
             lit = lit && lights >= 3;
@@ -618,7 +637,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
         }
     }
     // A ray that runs out of steps over open sea would show the dome through a hole: it meets the
-    // sea's tops where they lie on average, at that distance's tone.
+    // sea's tops where they lie on average, in the tone of the cloud's height there.
     let clearLoop = clear;
     if probe(8192u) {
         return vec4f(f32(used) / f32(steps), clearLoop, f32(lights) / 8.0, 1.0);
@@ -628,7 +647,9 @@ fn unlit(input: SurfaceInput) -> vec4f {
     }
     if clear > 0.02 && t < limit && limit >= material.reach && dir.y < -0.002 && !probe(16u) {
         let meet = max((eye.y - (material.top - material.depth * 0.4)) / -dir.y, t);
-        color += clear * aerial(cloud_color(0.7, 0.0), meet);
+        let there = cloud_at(eye + dir * meet, log2(max(meet * pixel / texel, 1.0))).x;
+        let tone = cloud_color(mix(0.6, 1.0, lift_of(there)), 0.6 * max(material.toward.y, 0.0));
+        color += clear * aerial(tone, meet);
         clear = 0.0;
     }
     // The rock fades into the mist by its height, whatever its depth, so crags that stand at different
@@ -819,9 +840,43 @@ const smooth = (x: number, a: number, b: number) => {
 };
 
 /**
+ * The steepest slope of the billow map, as a share of its whole height in each meter. A dome that
+ * overhangs the edge of the one under it ends in a wall, which draws as a flat slab with one light
+ * down its whole side.
+ */
+export const STEEPEST = 0.07;
+
+/**
+ * Fills the foot of every wall in a repeating field of heights with a slope, so no height drops by
+ * more than `drop` from one texel to the next.
+ */
+function easeSlopes(field: Float32Array, size: number, drop: number): void {
+	const far = drop * Math.SQRT2;
+	// Two sweeps from each corner carry a slope across the tile's edges.
+	for (let pass = 0; pass < 4; pass++) {
+		const step = pass % 2 === 0 ? 1 : -1;
+		for (let n = 0; n < size * size; n++) {
+			const at = step > 0 ? n : size * size - 1 - n;
+			const i = at % size;
+			const row = at - i;
+			const last = (row - step * size + size * size) % (size * size);
+			const back = (i - step + size) % size;
+			const next = (i + step + size) % size;
+			field[at] = Math.max(
+				field[at] as number,
+				(field[row + back] as number) - drop,
+				(field[last + i] as number) - drop,
+				(field[last + back] as number) - far,
+				(field[last + next] as number) - far,
+			);
+		}
+	}
+}
+
+/**
  * One field of billows on a square tile that repeats: domes heaped in layers, each dome of a layer
  * sinking part way into the surface that the layers below made, as the rounded tops of cumulus do.
- * The heights are scaled to 0 at the lowest point and 1 at the highest.
+ * The heights are scaled to 0 at the lowest point and 1 at the highest, and no side is a wall.
  */
 export function billowField(size: number, seed: number): Float32Array {
 	const next = random(seed);
@@ -862,6 +917,7 @@ export function billowField(size: number, seed: number): Float32Array {
 		high = Math.max(high, h);
 	}
 	for (let i = 0; i < field.length; i++) field[i] = ((field[i] as number) - low) / (high - low);
+	easeSlopes(field, size, STEEPEST * texel);
 	return field;
 }
 

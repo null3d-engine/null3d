@@ -12,6 +12,7 @@ import {
 	fallOut,
 	RIM_RANGE,
 	RIM_TEXELS,
+	STEEPEST,
 	streakField,
 	wallData,
 } from './clouds';
@@ -72,6 +73,21 @@ describe.each([
 		expect(build(SIZE, 211)).toEqual(field);
 		expect(build(SIZE, 307)).not.toEqual(field);
 	});
+});
+
+test('no side of a billow is a wall, across the tile and its wrap', () => {
+	const size = 256;
+	const field = billowField(size, 211);
+	const at = (i: number, j: number) => field[(j % size) * size + (i % size)] as number;
+	let steepest = 0;
+	for (let j = 0; j < size; j++)
+		for (let i = 0; i < size; i++)
+			steepest = Math.max(
+				steepest,
+				Math.abs(at(i + 1, j) - at(i, j)),
+				Math.abs(at(i, j + 1) - at(i, j)),
+			);
+	expect(steepest).toBeLessThanOrEqual((STEEPEST * 160) / size + 1e-6);
 });
 
 describe("the walls' map", () => {

@@ -7,8 +7,11 @@
 // and a second frame of it, a little later, marks the pixels that move on their own, such as the
 // leaves and the falls, which the checks leave out. The checks, over the cloud's pixels:
 //
-// - the root mean square difference from the reference, in 8-bit levels, is under the view's bound;
+// - the root mean square difference from the reference, in 8-bit levels, is under 2;
 // - the fine detail at the cloud's soft edges is at most 1.5 times the reference's.
+//
+// One more view, close to a fall's foot, checks that no square of it draws much darker than the
+// reference.
 //
 // The 1.5 bar is this work's brief. The engine's own tier follows D-466's stricter rule, at most 5%
 // above the reference (1.05), and these clouds measure 1.43 on WebGPU and 1.49 on WebGL2, so they
@@ -198,10 +201,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			page,
 		}) => {
 			test.setTimeout(PAGE_MS * 3);
-			// The opening view's near spray still draws up to 30 levels too dark at the west fall's
-			// foot. The figures print, and the check is marked as the expected failure it is until
-			// the spray is fixed.
-			if (view === 'opening') test.fail(true, 'the west fall spray draws up to 30 levels too dark');
 			const name = `${gpu}-${view}`;
 			const at = `&view=${camera}`;
 			const tier = (await draw(page, gpu, at, `${name}-tier`)).frame;
@@ -233,13 +232,51 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			);
 			expect(count(cloud)).toBeGreaterThan(20_000);
 			expect(count(edges)).toBeGreaterThan(5_000);
-			// The opening view is mostly cloud, and the reference march keeps the noise's full detail
-			// where the tier filters it to the pixel, so the two differ by more there than the far
-			// view, which spends most of its frame on open sky. The tier's edge detail remains the
-			// reference's own, so its picture is no grainier.
-			expect(cloudDifference).toBeLessThan(name === 'opening' ? 7 : 2);
+			expect(cloudDifference).toBeLessThan(2);
 			expect(ratio).toBeLessThanOrEqual(1.5);
 		});
+
+/** The side of the squares, in pixels, over which the falls' foot is compared with its reference. */
+const BLOCK = 16;
+/** The most levels by which one square of the falls' foot may draw darker than the reference. */
+const DARKEST = 12;
+
+/**
+ * The mist at the foot of the east fall, close up. A ray that steps over the thin mist and stops at
+ * the rock behind it leaves the rock bare, in a dark patch with a grainy rim, while the picture's
+ * mean difference stays small. So this test compares small squares.
+ */
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	test(`creek-cloud-grain: the mist leaves no bare rock at the falls' foot on ${gpu}`, async ({
+		page,
+	}) => {
+		test.setTimeout(PAGE_MS * 2);
+		const at = '&view=30,4,27,21.5,-6,16';
+		const tier = (await draw(page, gpu, at, `${gpu}-foot-tier`, 1)).frame;
+		const reference = (
+			await draw(page, gpu, `${at}&cloud-reference&frames=32`, `${gpu}-foot-reference`, 1)
+		).frame;
+		let darkest = 0;
+		let place = '';
+		// The stream crosses the top of the view and the fall runs down its middle: both move on
+		// their own.
+		for (let y = BLOCK * 6; y < HEIGHT; y += BLOCK)
+			for (let x = 0; x < WIDTH; x += BLOCK) {
+				if (x > WIDTH * 0.28 && x < WIDTH * 0.62) continue;
+				let sum = 0;
+				for (let k = 0; k < BLOCK * BLOCK; k++) {
+					const p = (y + Math.floor(k / BLOCK)) * WIDTH + x + (k % BLOCK);
+					sum += (reference.luminance[p] ?? 0) - (tier.luminance[p] ?? 0);
+				}
+				const darker = sum / (BLOCK * BLOCK);
+				if (darker > darkest) {
+					darkest = darker;
+					place = `${x}, ${y}`;
+				}
+			}
+		console.log(`CREEKGRAIN ${gpu}-foot: the darkest square, ${darkest.toFixed(1)} at ${place}`);
+		expect(darkest).toBeLessThan(DARKEST);
+	});
 
 /**
  * The moving view: the clouds run on their own clock while the camera holds, as a live page shows
