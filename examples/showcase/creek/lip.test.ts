@@ -87,13 +87,37 @@ for (const lip of [LIPS.west, LIPS.east]) {
 		// How far out the rock's top runs before it drops, in narrow strips along the edge.
 		const strips = new Map<number, number>();
 		for (const { out, along, y } of under) {
-			if (y < WATER - 0.4) continue;
+			// The step under a notch lies lower than the top.
+			if (y < WATER - 0.1) continue;
 			const strip = Math.round(along / 0.16);
 			strips.set(strip, Math.max(strips.get(strip) ?? Number.NEGATIVE_INFINITY, out));
 		}
 		expect(strips.size).toBeGreaterThan(12);
 		expect(spread([...strips.values()]), 'the depth of the notches').toBeGreaterThan(0.05);
 		expect(spread([...strips.values()])).toBeLessThan(0.5);
+	});
+
+	test(`the ${name} lip's edge rises close under the water, so a low view meets rock there`, () => {
+		const sill = under.filter(({ out, y }) => out > -0.3 && out < -0.2 && y > WATER - 0.4);
+		expect(sill.length).toBeGreaterThan(20);
+		for (const { y } of sill) expect(y).toBeGreaterThan(WATER - 0.12);
+	});
+
+	test(`the ${name} lip's banks run to the edge whole, with no notch against the sky`, () => {
+		const strips = new Map<number, number>();
+		for (const { out, along, y } of rock) {
+			const ground = groundHeight(
+				lip - away * slope * along + away * out,
+				streamZ(lip) + away * along + away * slope * out,
+			);
+			// The rock's top on the bank, clear of the sides where it sinks into the ground.
+			if (ground < WATER + 0.1 || y < ground - 0.3 || Math.abs(along) > streamHalf(lip) * 1.1)
+				continue;
+			const strip = Math.round(along / 0.16);
+			strips.set(strip, Math.max(strips.get(strip) ?? Number.NEGATIVE_INFINITY, out));
+		}
+		expect(strips.size).toBeGreaterThan(3);
+		for (const reach of strips.values()) expect(reach).toBeGreaterThan(-0.03);
 	});
 
 	test(`the ground's coarse edge lies hidden under the ${name} lip's rock`, () => {
