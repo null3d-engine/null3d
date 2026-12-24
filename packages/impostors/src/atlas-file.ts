@@ -36,7 +36,7 @@ export interface ImpostorAtlasFile {
 	readonly texels: number;
 	/** The color atlas's PNG file, next to this file: sRGB color, with the coverage in alpha. */
 	readonly color: string;
-	/** The surface atlas's PNG file, next to this file: linear normals, depth and coverage. */
+	/** The surface atlas's PNG file, next to this file: linear normals, depth and outline distances. */
 	readonly surface: string;
 	/** The card's width and height at scale 1, as the bake's `size`. */
 	readonly size: readonly [number, number];
@@ -58,6 +58,22 @@ export interface ImpostorAtlasFile {
 }
 
 /**
+ * Throws when a baked atlas has another version than this package draws. `loadImpostorAtlas` calls
+ * it. Call it yourself when your own file describes the atlases, because pictures of another
+ * version draw a wrong outline and wrong light without an error.
+ *
+ * @category api/impostors
+ * @param version The version that your file holds.
+ * @param name The file's name or address, for the error.
+ */
+export function checkImpostorVersion(version: unknown, name: string): void {
+	if (version !== IMPOSTOR_FILE_VERSION)
+		throw new Error(
+			`${name} is not an impostor atlas file: its version is ${String(version)}, and this package reads version ${IMPOSTOR_FILE_VERSION}. Bake it again with the command of this version.`,
+		);
+}
+
+/**
  * The impostor atlas file that `value` holds, checked, or an error that names `name` and the field
  * that is wrong.
  *
@@ -72,10 +88,7 @@ export function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFi
 	if (file === null || typeof file !== 'object') return fail('it holds no JSON object');
 	if (file.format !== IMPOSTOR_FILE_FORMAT)
 		return fail(`its format is not "${IMPOSTOR_FILE_FORMAT}"`);
-	if (file.version !== IMPOSTOR_FILE_VERSION)
-		return fail(
-			`its version is ${String(file.version)}, and this package reads version ${IMPOSTOR_FILE_VERSION}. Bake it again with the command of this version`,
-		);
+	checkImpostorVersion(file.version, name);
 	const whole = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1;
 	const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
 	const triple = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(finite);

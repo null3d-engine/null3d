@@ -125,6 +125,8 @@ A view that is empty at a pixel gives it no color, normal or depth. Only the vie
 
 A distance is as fine as the atlas's texels. A twig or a gap thinner than one texel has no distance of its own, so between two views it can fade, or join the leaves beside it. Bake more texels for a plant whose thin parts matter, or keep its mesh for longer.
 
+A blended outline is also not the true outline of the angle between two views. A wide flat crown shows it most. In a test with a five by five grid, up to 26% of such a crown's cover lay off its mesh's outline at the worst angle. A slim tree stayed within a few percent. Bake more views, or hand over farther away, when a flat crown looks wrong.
+
 Block compression makes the distances coarser still. On three baked trees at 128 texels a view, UASTC and ETC1S moved some texels across the outline: 2.5% to 9.2% of the texels that the tree covers. Keep the surface atlas as PNG for a plant with thin twigs.
 
 The `depth` option is the object's depth along a view, in world units, on a card of `size`: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows. A card that `trees.batch.scales` makes taller or shorter than `size` scales its depth with its height, so pass the bake's `depth` with the bake's `size`.
@@ -247,7 +249,7 @@ import { loadImpostorAtlas } from '@null3d/impostors';
 const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 ```
 
-The images load from the JSON file's folder, with no mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version.
+The images load from the JSON file's folder, with no mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version. If your own JSON file describes the atlases, store the `version` of the bake's file in it, and pass that number to `checkImpostorVersion` before you load the images.
 
 The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
