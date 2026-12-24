@@ -107,13 +107,14 @@ const STILL = 0.5;
 const FRAMES = 4;
 /**
  * How long the engine's first frame may take to arrive. A page shows its controls while its sketch
- * finishes building the scene, which is before that frame, and the page takes its loading overlay
- * away on the frame. On a software GPU the shader builds before it take about 30 seconds on a quiet
+ * finishes building the scene, which is before that frame. On a software GPU the shader builds before it take about 30 seconds on a quiet
  * machine and minutes on a busy one. A picture read before the frame is an empty canvas, so this
  * wait is what keeps the checks below measuring the scene. A page that never draws fails here, which
  * names the page's start rather than a picture.
  */
 const FIRST_FRAME_MS = 300_000;
+/** How long the whole scene may take to load after the first frame, on a software GPU. */
+const SETTLED_MS = 600_000;
 /**
  * How long a part's departure may take to show in the canvas. A switch costs the page work, and a
  * frame read gives the frame drawn last when no new one comes. This wait is a hedge for a slow
@@ -271,6 +272,11 @@ async function openHud(page: Page, size?: { width: number; height: number }): Pr
 		.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
 	progress('the first frame');
 	watchReloads = true;
+	// The loading overlay takes the pointer until the scene has settled.
+	await page
+		.locator('.stage[data-scene-ready]')
+		.waitFor({ state: 'attached', timeout: SETTLED_MS });
+	progress('the settled scene');
 	// Open the panel, as a visitor does, with its chevron at the bottom of the scene. The scene's
 	// tabs reach the page's roles only while the panel is open.
 	await page.locator('.hud__chevron').click();
