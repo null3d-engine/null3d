@@ -503,7 +503,7 @@ function rimFringe(
 const WALL_SURFACE = {
 	rockTile: 5.5,
 	mossTile: 1.6,
-	relief: 1.8,
+	relief: 1.3,
 	cracks: 0.75,
 	ledges: 1,
 	seeps: 1,
