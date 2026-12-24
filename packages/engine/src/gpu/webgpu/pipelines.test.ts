@@ -387,6 +387,27 @@ describe('the WebGPU pipeline layouts', () => {
 		expect(render(G.PERMUTATION_PREPASS).fragment?.entryPoint).toBe('fs_mask');
 	});
 
+	it('draws a custom prepass from the one build that it names', () => {
+		const { PERMUTATION_ALPHA_MASK: MASK, PERMUTATION_PREPASS: PREPASS } = G;
+		// The engine's own shaders take no part here, so the table gets none.
+		const none = new Proxy({} as DeviceShaders, { get: () => ({}) });
+		const drawnFrom = (permutation: number, names: { coverage?: boolean }) => {
+			const pipelines = new Pipelines(fakeDevice(), none);
+			const id = G.TEMPLATE_CUSTOM_FIRST + 11;
+			const shader = { ...custom(undefined, 0, MASK | PREPASS), ...names };
+			pipelines.defineCustom(id, shader);
+			const word = pipelines.buildWord(id, permutation);
+			const only = Object.entries(shader.variants).filter(([, one]) => one.permutation === word);
+			pipelines.replaceCustom(id, { ...shader, variants: Object.fromEntries(only) });
+			pipelines.render(id, permutation, undefined, 'depth32float', 1, 0, G.VERTEX_ALL, 0, 0);
+			return word;
+		};
+		expect(drawnFrom(PREPASS, {})).toBe(0);
+		expect(drawnFrom(PREPASS | MASK, {})).toBe(MASK);
+		expect(drawnFrom(PREPASS | MASK, { coverage: true })).toBe(PREPASS | MASK);
+		expect(drawnFrom(MASK, { coverage: true })).toBe(MASK);
+	});
+
 	it('keep the compute pipelines within the default limits', () => {
 		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
 		const found: string[] = [];

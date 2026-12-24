@@ -90,7 +90,7 @@ use null3d_render::skinning::{self, SkinningMode};
 use null3d_render::sky_maps::MapSky;
 use null3d_render::ssr::Ssr;
 use null3d_render::subsurface;
-use null3d_render::textures::{MAX_TEXTURES, Sampling, TextureDesc, TextureError};
+use null3d_render::textures::{MAX_ARRAYS, MAX_TEXTURES, Sampling, TextureDesc, TextureError};
 use null3d_render::view::{
     CanvasRect, Compute, ComputeBuffers, Fullscreen, MAX_VIEWS, PassSource, View, ViewId,
     ViewNames, ViewTarget,
@@ -222,6 +222,10 @@ mod render_detail {
     pub const BUFFER_FULL: u32 = 19;
     /// The second detail is the size that a light's image was given, which no image takes.
     pub const BAD_IMAGE_SIZE: u32 = 20;
+    /// The second detail is the most texture arrays that the engine makes.
+    pub const TEXTURE_ARRAYS_FULL: u32 = 21;
+    /// The second detail is the most textures, and the most layers, that a frame's passes use.
+    pub const GRAPH_TEXTURES_FULL: u32 = 22;
 }
 
 struct Engine {
@@ -468,6 +472,7 @@ fn record_failure(error: RecordError) -> u32 {
         RecordError::ShadowAtlasTooLarge { megabytes } => {
             (render_detail::SHADOW_ATLAS_TOO_LARGE, megabytes)
         }
+        RecordError::GraphTexturesFull { limit } => (render_detail::GRAPH_TEXTURES_FULL, limit),
         RecordError::FeatureDrawAfterFirstFrame => {
             return fail(codes::FEATURE_DRAW_AFTER_FIRST_FRAME, [0, 0]);
         }
@@ -506,6 +511,7 @@ fn texture_failure(error: TextureError) -> u32 {
         TextureError::Core(error) => core_failure(error),
         TextureError::TooLarge { limit } => render_failure(render_detail::TEXTURE_TOO_LARGE, limit),
         TextureError::Full => render_failure(render_detail::TEXTURES_FULL, MAX_TEXTURES),
+        TextureError::ArraysFull => render_failure(render_detail::TEXTURE_ARRAYS_FULL, MAX_ARRAYS),
         TextureError::Unsupported => render_failure(render_detail::BAD_TEXTURE, 0),
     }
 }
@@ -1408,6 +1414,9 @@ pub fn record_frame(
         return fail(codes::NOT_READY, [0, 0]);
     };
     with_engine(|e| {
+        // The new meshes' boxes, so the first query after a load takes none. A failure leaves them
+        // to the next sync, which reports it.
+        let _ = e.queries.note_new_meshes(e.renderer.settings(), jobs);
         let scale = RenderScale::from_thousandths(scale);
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built, draws != 0);
         let picked = renderer.settings().picking();
@@ -7109,8 +7118,13 @@ struct QueryParts<'a> {
 }
 
 /// Runs a query on `layers` on the engine after a sync of its trees, and again once the trees that it asked
-/// for are built; returns its hit count, or `query::FAILED` with the last error set.
-fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>) -> u32 {
+/// for are built; returns its hit count, or `query::FAILED` with the last error set. With `ahead`,
+/// the input's ray then looks ahead for the trees of the meshes near its origin.
+fn run_query(
+    layers: u32,
+    ahead: bool,
+    mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>,
+) -> u32 {
     let Some(jobs) = JOBS.get() else {
         fail(codes::NOT_READY, [0, 0]);
         return query::FAILED;
@@ -7138,6 +7152,10 @@ fn run_query(layers: u32, mut f: impl FnMut(QueryParts<'_>) -> Result<u32, u32>)
                 jobs,
             })
         });
+        let input = &e.query_input;
+        if ahead && let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) {
+            e.queries.look_ahead(&view, jobs, &ray, layers);
+        }
         match answer {
             Ok(Ok(n)) => {
                 count = n;
@@ -7380,7 +7398,7 @@ pub fn reserve_rays(count: u32) -> u32 {
 /// Casts the input's ray on the layers of `layers`.
 #[wasm_bindgen(js_name = raycast)]
 pub fn raycast(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, true, |q| {
         let input = q.input;
         let Some(ray) = ray_from(input, input[query::INPUT_LIMIT as usize]) else {
             return Ok(0);
@@ -7400,7 +7418,7 @@ pub fn raycast(kind: u32, layers: u32) -> u32 {
 /// Casts the first `count` rays of the ray array on the job workers.
 #[wasm_bindgen(js_name = raycastBatch)]
 pub fn raycast_batch(count: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let (ray_floats, hit_floats) = (query::RAY_FLOATS as usize, query::HIT_FLOATS as usize);
         let room = (q.rays.len() / ray_floats).min(q.hits.len() / hit_floats) as u32;
         if count > room {
@@ -7427,7 +7445,7 @@ pub fn raycast_batch(count: u32, layers: u32) -> u32 {
 /// Finds the objects on the layers of `layers` with a triangle in the input's sphere or box.
 #[wasm_bindgen(js_name = overlap)]
 pub fn overlap(kind: u32, layers: u32) -> u32 {
-    run_query(layers, |q| {
+    run_query(layers, false, |q| {
         let input = q.input;
         let a = [input[0], input[1], input[2]];
         let found = if kind == query::BOX {

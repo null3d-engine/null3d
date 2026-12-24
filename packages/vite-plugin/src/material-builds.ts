@@ -1,4 +1,6 @@
-// Compiled shaders' builds load on first use, as the engine's own shader files do. A custom
+// Compiled shaders' builds load on first use, as the engine's own shader files do. The dev server
+// compiles a custom material's builds one by one as a page asks for them (word-builds.ts), so there
+// this file makes sets of effects and tone curves alone. A custom
 // material builds into every variant of the standard material on both GPU paths, and a device
 // draws with a few of them: those of its GPU path and of the permutation bits that it fixes, the
 // draw index on WebGL2 and tone mapping in the shader on the 8-bit path. A custom effect and a

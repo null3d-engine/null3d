@@ -63,6 +63,10 @@ const RENDER_LIMITS: Record<number, string | ((value: string) => string)> = {
 	19: (bytes) =>
 		`a buffer that the frame fills needs more than the ${bytes} bytes that one GPU buffer may take on this device`,
 	20: (texels) => `a light's image of ${texels} texels a side is not a size that an image takes`,
+	21: (arrays) =>
+		`the engine made all ${arrays} texture arrays that it has room for; each size and format of texture takes an array of its own, so use fewer different sizes`,
+	22: (limit) =>
+		`the frame's passes use more than ${limit} textures, or draw into more than ${limit} layers of them`,
 };
 
 /** What the renderer ran out of, for the details `limit` and `value` of E1501. */
@@ -102,6 +106,20 @@ const LEVEL_PROBLEMS: Record<number, string> = {
 	[LEVEL_PROBLEM_MATERIAL]: 'a level names a material that is destroyed',
 };
 
+/** The core's report of a request of the largest size, which stands for 4 GiB or more. */
+const LARGEST_REQUEST = 0xffff_ffff;
+
+/**
+ * What memory refused, in words: the size of the request that the engine could not get, and the
+ * memory's declared maximum in MiB, which `maximumMiB` gives, or 0 for a memory without one.
+ */
+export function memoryRefusal(bytes: number, maximumMiB: number): string {
+	const size = bytes >= LARGEST_REQUEST ? 'at least 4,096 MB' : `${Math.ceil(bytes / MB)} MB`;
+	const under =
+		maximumMiB > 0 ? ` under its memory maximum of ${maximumMiB.toLocaleString('en-US')} MiB` : '';
+	return `the engine could not get ${size} more memory${under}.`;
+}
+
 /**
  * The error for the core's last failure. `call` names the API call, such as 'createMesh', or in
  * words what failed, such as 'the frame' or a queued change. `what` describes the object it was
@@ -140,10 +158,7 @@ export function coreFailure(core: CoreErrors, call: string, what = 'an object'):
 		case 1108:
 			return error('E1108', `${name} got ${a}, above the limit of ${b}.`);
 		case 1109:
-			return error(
-				'E1109',
-				`${name} failed: the engine could not get ${Math.ceil(a / MB)} MB more memory.`,
-			);
+			return error('E1109', `${name} failed: ${memoryRefusal(a, b)}`);
 		case 1111:
 			return error(
 				'E1111',

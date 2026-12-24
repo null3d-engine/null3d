@@ -23,6 +23,7 @@ import {
 	cacheOff,
 	cacheRoot,
 	cargoEnv,
+	cargoTargetBase,
 	cpuSeconds,
 	HEAVY_SLOT_ENV,
 	type HolderWatch,
@@ -183,6 +184,21 @@ describe('cargoEnv', () => {
 				CARGO_TARGET_DIR: join('/work/one', 'target'),
 			});
 		});
+	});
+});
+
+describe('cargoTargetBase', () => {
+	it('gives two checkouts two Rust build folders by default, each inside its checkout', () => {
+		// Cargo finds the engine's crates at the same workspace paths in every checkout and judges
+		// them fresh by file times, so a shared folder lets one checkout link another's crates.
+		for (const override of [undefined, '', 'local']) {
+			const one = cargoTargetBase('/work/one', override);
+			const two = cargoTargetBase('/work/two', override);
+			expect(one).toBe('/work/one/target');
+			expect(two).toBe('/work/two/target');
+		}
+		expect(cargoTargetBase(process.cwd()).startsWith(CACHE_ROOT)).toBe(false);
+		expect(cargoTargetBase('/work/one', '/elsewhere')).toBe('/elsewhere');
 	});
 });
 
@@ -385,21 +401,27 @@ rm -rf '${lock}'`;
 		scaledBudget(120_000),
 	);
 
-	it('stops waiting for a holder at normal priority that makes no progress, and leaves it running', async () => {
-		const folder = mkdtempSync(join(tmpdir(), 'null3d-lock-'));
-		const lock = join(folder, 'build.lock');
-		const holder = await heldBySleeper(lock, ['sleep', '30']);
-		try {
-			expect(() => acquireLock(lock, { watch: QUICK_WATCH })).toThrow(
-				`stopped waiting for the lock at ${lock}: its holder, pid ${holder.pid}`,
-			);
-			expect(holder.exitCode).toBeNull();
-			expect(readFileSync(join(lock, 'pid'), 'utf8')).toBe(String(holder.pid));
-		} finally {
-			holder.kill();
-			rmSync(folder, { recursive: true, force: true });
-		}
-	});
+	// The holder inherits this process's priority, and macOS lets no process at background priority
+	// start a child above it, or lift one out of it. A run at background priority, such as one that
+	// the job queue lowers while a timing run measures, cannot start the holder, so it skips the test.
+	it.skipIf(processPriority() === BACKGROUND_PRIORITY)(
+		'stops waiting for a holder at normal priority that makes no progress, and leaves it running',
+		async () => {
+			const folder = mkdtempSync(join(tmpdir(), 'null3d-lock-'));
+			const lock = join(folder, 'build.lock');
+			const holder = await heldBySleeper(lock, ['sleep', '30']);
+			try {
+				expect(() => acquireLock(lock, { watch: QUICK_WATCH })).toThrow(
+					`stopped waiting for the lock at ${lock}: its holder, pid ${holder.pid}`,
+				);
+				expect(holder.exitCode).toBeNull();
+				expect(readFileSync(join(lock, 'pid'), 'utf8')).toBe(String(holder.pid));
+			} finally {
+				holder.kill();
+				rmSync(folder, { recursive: true, force: true });
+			}
+		},
+	);
 
 	// A process at background priority that only sleeps needs no processor time, so this test holds
 	// at any load, unlike the ones that wait for such a process to print.
@@ -576,7 +598,7 @@ describe('runCargo', () => {
 		const cargo = join(bin, 'cargo');
 		writeFileSync(
 			cargo,
-			`#!/bin/sh\nprintf '%s\\n' "$PWD" "$CARGO_TARGET_DIR" "$RUSTC_WRAPPER" "$@" > ${said}\n`,
+			`#!/bin/sh\nprintf '%s\\n' "$PWD" "$CARGO_TARGET_DIR" "$RUSTC_WRAPPER" "$@" > "${said}"\n`,
 		);
 		chmodSync(cargo, 0o755);
 		const checkout = join(folder, 'checkout');

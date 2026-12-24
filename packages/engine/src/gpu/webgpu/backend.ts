@@ -12,7 +12,7 @@ import { ImageTable } from '../../shared/images';
 import type { LeftOutPart } from '../../shared/left-out';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
 import { newBuildTimes, newBuildVersions } from '../build-times';
-import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
+import type { DeviceShaderSet } from '../device-shaders';
 import {
 	type EarlyBuild,
 	EarlyBuilds,
@@ -31,6 +31,7 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
+import { ShaderLoadError } from '../shader-load-error';
 import {
 	MissingShaderError,
 	MissingVariantError,
@@ -43,6 +44,7 @@ import type { CulledCounts } from './culled-counts';
 import type { CubeGenerator } from './environment';
 import type { GpuTimer } from './gpu-timer';
 import { IndirectArguments } from './indirect-arguments';
+import { JOINED_WRITE_BYTES, JoinedWrites } from './joined-writes';
 import { Pipelines, type RenderTemplate, SKIN_BUILDS } from './pipelines';
 import type { Generators } from './probes';
 import { RenderPassSetup, submitOne, TexelCopySetup } from './reusable';
@@ -299,6 +301,8 @@ export class WebGPUBackend {
 	/** The newest hot rebuild of each pipeline, by pipeline id, and the count of rebuilds so far. */
 	private readonly swaps = new Map<number, number>();
 	private swapCount = 0;
+	/** In development builds, the pipelines of replaced shaders whose build has not started. */
+	private swapsToBuild: { swap: number; operands: Uint32Array }[] = [];
 	/**
 	 * The operands of each `CreateComputePipeline` whose shader file has not arrived yet: the
 	 * skinning pass's, which loads with the first skinned mesh. Each builds once its file arrives.
@@ -371,6 +375,8 @@ export class WebGPUBackend {
 	private readonly pipelines: Pipelines;
 	/** Staging buffers for the uploads that writeBuffer copies slowly. */
 	private readonly staging: StagingRing;
+	/** The pieces of long buffer writes, joined into writes that the browser takes quickly. */
+	private readonly joined = new JoinedWrites();
 	private readonly canvasFormat: GPUTextureFormat;
 	/** Times the passes of each frame, while the page measures. */
 	timer: GpuTimer | undefined;
@@ -1200,7 +1206,8 @@ export class WebGPUBackend {
 	 * so do those of custom materials whose shader a hot update replaced.
 	 */
 	get building(): boolean {
-		if (DEV && this.images.replaced.length > 0) this.swapReplaced();
+		if (DEV && (this.images.replaced.length > 0 || this.swapsToBuild.length > 0))
+			this.swapReplaced();
 		if ((this.parked.length > 0 || this.parkedCompute.length > 0) && !this.holdBuilds)
 			this.unpark();
 		if (this.retries.length > 0 && this.running === 0) this.retryRefused();
@@ -1227,8 +1234,9 @@ export class WebGPUBackend {
 
 	/**
 	 * Builds each pipeline of a custom material whose shader a hot update replaced again, in the
-	 * background. The old pipeline draws until the new one is built, so no frame loses the
-	 * material's objects. A pipeline that fails to build keeps the old one and logs why.
+	 * background, each once its build of the new shader has loaded. The old pipeline draws until the
+	 * new one is built, so no frame loses the material's objects. A pipeline that fails to build
+	 * keeps the old one and logs why.
 	 */
 	private swapReplaced(): void {
 		if (!DEV) return;
@@ -1241,30 +1249,53 @@ export class WebGPUBackend {
 				if (operands[1] !== template) continue;
 				const swap = ++this.swapCount;
 				this.swaps.set(id, swap);
+				this.swapsToBuild.push({ swap, operands });
 				this.builds++;
-				this.running++;
 				this.counts.pipelines++;
-				const keep = (error: unknown) =>
-					console.error(
-						`null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader: ${messageOf(error)}`,
-					);
-				Promise.resolve()
-					.then(() => {
-						const descriptor = this.renderDescriptor(operands, 0);
-						return this.device
-							.createRenderPipelineAsync(descriptor)
-							.finally(() => this.pipelines.release(descriptor));
-					})
-					.then((pipeline) => {
-						// A pipeline destroyed meanwhile stays gone, and a later swap wins.
-						if (this.swaps.get(id) === swap) this.renderPipelines[id] = pipeline;
-					}, keep)
-					.finally(() => {
-						this.builds--;
-						this.running--;
-					});
 			}
 		}
+		this.swapsToBuild = this.swapsToBuild.filter((waiting) => !this.buildSwap(waiting));
+	}
+
+	/**
+	 * Starts to build the new pipeline of a replaced shader, and returns false while its build of the
+	 * shader loads. A pipeline destroyed meanwhile stays gone, and a later swap wins.
+	 */
+	private buildSwap({ swap, operands }: { swap: number; operands: Uint32Array }): boolean {
+		const [id, template, permutation] = operands as unknown as [number, number, number];
+		const wanted = () => this.swaps.get(id) === swap;
+		const keep = (error: unknown) =>
+			console.error(
+				`null3D could not build the new WGSL of a custom material, so its objects keep the old shader: ${messageOf(error)}`,
+			);
+		try {
+			const build = this.pipelines.buildWord(template, permutation);
+			if (wanted() && !this.images.buildsReady(template, build, 'wgsl')) return false;
+		} catch (error) {
+			keep(error);
+			this.builds--;
+			return true;
+		}
+		if (!wanted()) {
+			this.builds--;
+			return true;
+		}
+		this.running++;
+		Promise.resolve()
+			.then(() => {
+				const descriptor = this.renderDescriptor(operands, 0);
+				return this.device
+					.createRenderPipelineAsync(descriptor)
+					.finally(() => this.pipelines.release(descriptor));
+			})
+			.then((pipeline) => {
+				if (wanted()) this.renderPipelines[id] = pipeline;
+			}, keep)
+			.finally(() => {
+				this.builds--;
+				this.running--;
+			});
+		return true;
 	}
 
 	/**
@@ -1279,8 +1310,9 @@ export class WebGPUBackend {
 			if (!shader || !this.joins.ready(shader, this.moreShaders, 'wgsl')) return false;
 			this.pipelines.defineCustom(template, shader);
 		}
-		if (!this.images.buildsReady(template, permutation, 'wgsl')) return false;
-		return this.moreShaders?.ready(this.pipelines.variants(template), permutation, 'wgsl') ?? true;
+		const build = this.pipelines.buildWord(template, permutation);
+		if (!this.images.buildsReady(template, build, 'wgsl')) return false;
+		return this.moreShaders?.ready(this.pipelines.variants(template), build, 'wgsl') ?? true;
 	}
 
 	/**
@@ -1885,6 +1917,11 @@ export class WebGPUBackend {
 		let pass: GPURenderPassEncoder | undefined;
 		let computePass: GPUComputePassEncoder | undefined;
 		if (this.buildFailure) throw new Error(this.buildFailure.reason);
+		// The word after the run of buffer writes that the current write belongs to, its bytes, and
+		// whether its pieces go up joined.
+		let runEnd = start;
+		let runBytes = 0;
+		let joining = false;
 
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
@@ -1926,6 +1963,34 @@ export class WebGPUBackend {
 					// command, while writeBuffer lands before them all. A frame's writes never overlap
 					// and come before its passes, so either route leaves the same data. Mid-size
 					// uploads take the route that the timings of this device favor.
+					// The core splits a long write into pieces of at most one upload block each: a run
+					// of writes that follow one another to one buffer, each from the byte where the one
+					// before it ended. A run of 4 MiB or more of shorter pieces goes up joined, in
+					// writes of at least 4 MiB, which the browser takes quickly (./joined-writes.ts).
+					if (i >= runEnd) {
+						runBytes = size;
+						let longest = size;
+						for (
+							runEnd = i + length;
+							runEnd + length <= end &&
+							words[runEnd] === header &&
+							words[runEnd + 1] === words[a] &&
+							words[runEnd + 2] === offset + runBytes;
+							runEnd += length
+						) {
+							const piece = words[runEnd + 4] as number;
+							runBytes += piece;
+							longest = Math.max(longest, piece);
+						}
+						joining =
+							runEnd > i + length && runBytes >= JOINED_WRITE_BYTES && longest < JOINED_WRITE_BYTES;
+						if (joining) this.joined.begin(target, offset, runBytes);
+					}
+					if (joining) {
+						this.joined.add(device.queue, memory, source, size);
+						this.counts.uploadBytes += size;
+						break;
+					}
 					const covered = UploadRoutes.covers(size);
 					const timed = covered && this.routes.timing;
 					let staged = false;
