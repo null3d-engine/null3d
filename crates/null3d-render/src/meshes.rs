@@ -30,7 +30,7 @@
 //! keeps its vertices in their order and needs no such list.
 
 use null3d_core::bvh::heap_sort_by;
-use null3d_core::bvh::mesh::Triangles;
+use null3d_core::bvh::mesh::{MeshCopy, Triangles};
 use null3d_gpu::drawlist::vertex;
 
 use crate::chunk_list::ChunkList;
@@ -375,6 +375,77 @@ impl Triangles for MeshTriangles<'_> {
         }
         Some(normals)
     }
+
+    /// Copies each part's positions as their stored bytes, from the lowest vertex that its
+    /// triangles use to the highest, and its indices moved to name those copies. No position is
+    /// decoded: the copy's reader decodes them as [`Page::position`] does.
+    fn copy_into(&self, into: &mut MeshCopy) -> bool {
+        let Some(first) = self.parts.first() else {
+            return true;
+        };
+        let format = self.pages[first.page as usize].format;
+        let ty = vertex::type_of(format, vertex::POSITION).unwrap_or(vertex::Type::F32);
+        let size = 3 * ty.bytes() as usize;
+        into.size = size as u32;
+        into.format = format;
+        into.read = read_position;
+        // Each part's indices, and the lowest and highest vertex that they name.
+        let span = |part: &MeshPart| {
+            let page = &self.pages[part.page as usize];
+            let range = part.first_index as usize..(part.first_index + part.index_count) as usize;
+            let (mut low, mut high) = (u32::MAX, 0);
+            for run in page.indices.slices(range.clone()) {
+                for &i in run {
+                    low = low.min(u32::from(i));
+                    high = high.max(u32::from(i));
+                }
+            }
+            (page, range, low, high)
+        };
+        // The room for the whole copy comes first and exactly, so the lists hold no slack.
+        let (mut vertices, mut indices) = (0, 0);
+        for part in self.parts {
+            let (_, range, low, high) = span(part);
+            if low <= high {
+                vertices += (high - low + 1) as usize;
+                indices += range.len();
+            }
+        }
+        if into.bytes.try_reserve_exact(vertices * size).is_err()
+            || into.indices.try_reserve_exact(indices).is_err()
+        {
+            return false;
+        }
+        let stride = vertex::stride(format) as usize;
+        for part in self.parts {
+            let (page, range, low, high) = span(part);
+            if low > high {
+                continue;
+            }
+            let base = (into.bytes.len() / size) as u32;
+            let first = low as usize + part.base_vertex as usize;
+            for v in first..=first + (high - low) as usize {
+                let at = v * stride;
+                match size {
+                    12 => into.bytes.extend_from_slice(&page.vertices.bytes::<12>(at)),
+                    6 => into.bytes.extend_from_slice(&page.vertices.bytes::<6>(at)),
+                    _ => into.bytes.extend_from_slice(&page.vertices.bytes::<3>(at)),
+                }
+            }
+            for run in page.indices.slices(range) {
+                into.indices
+                    .extend(run.iter().map(|&i| u32::from(i) - low + base));
+            }
+        }
+        true
+    }
+}
+
+/// The position whose bytes `bytes` holds, in a vertex of `format`, as [`Page::position`] reads it.
+fn read_position(format: u32, bytes: &[u8]) -> [f32; 3] {
+    let ty = vertex::type_of(format, vertex::POSITION).unwrap_or(vertex::Type::F32);
+    let size = ty.bytes() as usize;
+    [0, 1, 2].map(|c| ty.decode(&bytes[c * size..]))
 }
 
 impl MeshTriangles<'_> {
@@ -2940,6 +3011,54 @@ mod tests {
             assert_eq!(storage.count(), 2);
             assert!(storage.triangles(2).is_none());
         }
+    }
+
+    /// The copy of a mesh that a job worker builds a tree from gives every triangle as the mesh
+    /// does, to the bit: for a mesh split over several pages behind another mesh, in both packings,
+    /// and for packed positions. A copy appends, and a cleared copy keeps its room.
+    #[test]
+    fn a_mesh_copy_gives_the_triangles_that_the_mesh_gives() {
+        let sphere = sphere(2.0, [48, 24]);
+        let format = vertex::with(0, vertex::POSITION, vertex::Type::Snorm16).unwrap();
+        let stride = vertex::stride(format) as usize;
+        let mut packed = vec![0u8; sphere.vertex_count() * stride];
+        for (v, bytes) in packed.chunks_exact_mut(stride).enumerate() {
+            for (c, value) in sphere.position(v).iter().enumerate() {
+                let value = (value / 2.0 * 32767.0) as i16;
+                bytes[c * 2..c * 2 + 2].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        let packed = Geometry {
+            format,
+            vertices: packed,
+            indices: sphere.indices.clone(),
+        };
+        let mut copy = MeshCopy::default();
+        for geometry in [&sphere, &packed] {
+            for packing in [Packing::Pages, Packing::SharedBuffers] {
+                // A small mesh first, so the parts of the next start past a page's first vertex.
+                let mut storage = MeshStorage::with_page_limit(packing, 4096);
+                storage
+                    .add(&box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
+                    .unwrap();
+                let id = storage.add(geometry).unwrap();
+                assert!(storage.mesh(id).unwrap().part_count > 1);
+                let mesh = storage.triangles(id).unwrap();
+                copy.clear();
+                assert!(mesh.copy_into(&mut copy));
+                assert_eq!(copy.count(), mesh.count());
+                for i in 0..mesh.count() {
+                    let (want, got) = (mesh.triangle(i), copy.triangle(i));
+                    assert_eq!(
+                        want.map(|c| c.map(f32::to_bits)),
+                        got.map(|c| c.map(f32::to_bits))
+                    );
+                }
+            }
+        }
+        let room = copy.bytes.capacity();
+        copy.clear();
+        assert!(copy.bytes.is_empty() && copy.bytes.capacity() == room);
     }
 
     #[test]

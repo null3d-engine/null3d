@@ -43,6 +43,85 @@ pub trait Triangles {
     fn triangle_normal(&self, _i: u32) -> Option<[[f32; 3]; 3]> {
         None
     }
+    /// Adds the mesh's triangles to `into`, which keeps its room from copy to copy. The copy
+    /// gives the corners that [`Triangles::triangle`] gives. A mesh that stores its positions in
+    /// its own encoding copies their bytes and leaves the decoding to the copy's reader, so the
+    /// copy costs little more than moving the bytes. Returns false when memory cannot grow.
+    fn copy_into(&self, into: &mut MeshCopy) -> bool {
+        let n = self.count() as usize;
+        if into.bytes.try_reserve_exact(n * 36).is_err()
+            || into.indices.try_reserve_exact(n * 3).is_err()
+        {
+            return false;
+        }
+        into.size = 12;
+        into.read = read_floats;
+        let first = (into.bytes.len() / 12) as u32;
+        for i in 0..self.count() {
+            for corner in self.triangle(i) {
+                into.bytes
+                    .extend(corner.iter().flat_map(|v| v.to_le_bytes()));
+            }
+        }
+        into.indices.extend(first..first + n as u32 * 3);
+        true
+    }
+}
+
+/// A copy of a mesh's triangles, which a job worker reads while the mesh itself may change: each
+/// vertex's position in the bytes that the mesh stores, and each triangle's three vertices.
+#[derive(Clone, Debug)]
+pub struct MeshCopy {
+    /// The positions' bytes, [`MeshCopy::size`] bytes per vertex.
+    pub bytes: Vec<u8>,
+    /// The bytes of one position.
+    pub size: u32,
+    /// The vertex format, which `read` takes.
+    pub format: u32,
+    /// The vertex of each triangle's corners, three per triangle.
+    pub indices: Vec<u32>,
+    /// Reads a position from its bytes, given the format, as the mesh itself reads it.
+    pub read: fn(u32, &[u8]) -> [f32; 3],
+}
+
+impl Default for MeshCopy {
+    /// An empty copy of positions in three little-endian 32-bit floats.
+    fn default() -> Self {
+        Self {
+            bytes: Vec::new(),
+            size: 12,
+            format: 0,
+            indices: Vec::new(),
+            read: read_floats,
+        }
+    }
+}
+
+/// A position held as three little-endian 32-bit floats.
+fn read_floats(_: u32, bytes: &[u8]) -> [f32; 3] {
+    std::array::from_fn(|k| f32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[k * 4 + i])))
+}
+
+impl MeshCopy {
+    /// Empties the copy and keeps its room.
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+        self.indices.clear();
+    }
+}
+
+impl Triangles for MeshCopy {
+    fn count(&self) -> u32 {
+        (self.indices.len() / 3) as u32
+    }
+
+    fn triangle(&self, i: u32) -> [[f32; 3]; 3] {
+        let size = self.size as usize;
+        std::array::from_fn(|c| {
+            let at = self.indices[i as usize * 3 + c] as usize * size;
+            (self.read)(self.format, &self.bytes[at..at + size])
+        })
+    }
 }
 
 /// The corner at `index` of a position array with three floats per vertex, or NaN when the index
@@ -191,17 +270,7 @@ impl MeshBvh {
         Self::build_over(mesh.count(), &|tri| Aabb::of_triangle(&mesh.triangle(tri)))
     }
 
-    /// Builds the tree over triangles whose boxes `boxes` holds, in their order: the tree that
-    /// [`MeshBvh::build`] gives the mesh with those boxes, to the bit. A job worker builds from
-    /// such a copy where the mesh itself may change under it.
-    ///
-    /// # Errors
-    /// As [`MeshBvh::build`].
-    pub fn build_from_boxes(boxes: &[Aabb]) -> Result<MeshBvh, CoreError> {
-        Self::build_over(boxes.len() as u32, &|tri| boxes[tri as usize])
-    }
-
-    /// The build of both: one copy of the code serves every kind of mesh.
+    /// The build of every kind of mesh: one copy of the code serves them all.
     fn build_over(n: u32, box_of: &dyn Fn(u32) -> Aabb) -> Result<MeshBvh, CoreError> {
         if n > child::MAX_PRIMITIVES {
             return Err(CoreError::OutOfRange {

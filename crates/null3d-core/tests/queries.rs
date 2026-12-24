@@ -635,8 +635,9 @@ fn settle_ahead(queries: &mut SceneQueries, view: &QueryScene<'_, Meshes>, jobs:
     }
 }
 
-/// A ray looks ahead: a job worker builds the tree of a mesh near its origin, the tree that a
-/// query would build, and the next ray that meets the mesh builds no tree in its frame.
+/// A ray looks ahead: a job worker builds the tree of a mesh past the ray's end, the tree that a
+/// query would build, and the next ray that meets the mesh builds no tree in its frame. A ray away
+/// from the mesh starts nothing.
 #[test]
 fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
     let workers = Workers::start(1);
@@ -652,18 +653,17 @@ fn a_ray_looks_ahead_so_the_next_ray_near_a_mesh_builds_no_tree() {
     };
     let mut queries = SceneQueries::new();
     queries.sync(&view, jobs, u32::MAX).unwrap();
-    // A short ray away from the sphere, whose look ahead reaches it.
-    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
+    // A ray that stops short of the sphere, whose look ahead reaches it.
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
     let missed = queries
-        .ask(&view, jobs, |q| q.raycast(&view, &away, u32::MAX))
+        .ask(&view, jobs, |q| q.raycast(&view, &short, u32::MAX))
         .unwrap();
     assert!(missed.is_none());
     assert!(queries.mesh_bvh(1).is_none(), "no ray met the sphere");
-    // The first look ahead sees the sphere, and the second, which sees the same triangles,
-    // builds its tree.
+    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(3.0);
     queries.look_ahead(&view, jobs, &away, u32::MAX);
     assert!(!queries.looking_ahead());
-    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
     assert!(queries.looking_ahead());
     settle_ahead(&mut queries, &view, jobs);
     let want = MeshBvh::build(&meshes.mesh(1).unwrap()).unwrap();
@@ -696,16 +696,17 @@ fn a_mesh_that_changes_each_frame_starts_no_look_ahead() {
         rows: Default::default(),
     };
     let mut queries = SceneQueries::new();
-    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
+    queries.sync(&view, jobs, u32::MAX).unwrap();
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
     for frame in 0..6 {
         queries.mesh_changed(1);
         queries.sync(&view, jobs, u32::MAX).unwrap();
-        queries.look_ahead(&view, jobs, &away, u32::MAX);
+        queries.look_ahead(&view, jobs, &short, u32::MAX);
         assert!(!queries.looking_ahead(), "frame {frame}");
     }
-    // Once it holds still, the second look ahead builds it.
+    // Once it holds still, the next look ahead builds it.
     queries.sync(&view, jobs, u32::MAX).unwrap();
-    queries.look_ahead(&view, jobs, &away, u32::MAX);
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
     assert!(queries.looking_ahead());
 }
 
@@ -727,10 +728,8 @@ fn a_look_ahead_tree_of_a_mesh_that_changed_is_not_taken() {
     let mut queries = SceneQueries::new();
     queries.sync(&view, jobs, u32::MAX).unwrap();
     let gate = Gate::hold(jobs);
-    let away = WorldRay::new([0.0; 3], [-1.0, 0.0, 0.0]).with_max(4.0);
-    for _ in 0..2 {
-        queries.look_ahead(&view, jobs, &away, u32::MAX);
-    }
+    let short = WorldRay::new([0.0; 3], [1.0, 0.0, 0.0]).with_max(3.0);
+    queries.look_ahead(&view, jobs, &short, u32::MAX);
     assert!(queries.looking_ahead());
     queries.mesh_changed(1);
     gate.open();
