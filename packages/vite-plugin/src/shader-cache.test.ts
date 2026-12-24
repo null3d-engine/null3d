@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashOf as sharedHashOf } from '../../../tools/lib/build-cache';
 import { fixture } from '../../../tools/lib/fixture';
@@ -8,6 +8,7 @@ import { ShaderPack } from './pack';
 import {
 	NO_CACHE,
 	NO_SHADER_CACHE,
+	pruneShaderCache,
 	ShaderCache,
 	shaderCacheFolder,
 	shaderCacheOff,
@@ -307,5 +308,82 @@ describe('the shader cache', () => {
 		writeFileSync(join(folder, entry as string), JSON.stringify({ some: 'value' }));
 		await cache.shader(request());
 		expect(inner.calls).toBe(3);
+	});
+});
+
+describe('the size of the cache', () => {
+	const DAY = 24 * 60 * 60;
+	/** A cache folder with entries of 100 bytes, each `days` old, by the first letter of its name. */
+	function aged(entries: Record<string, number>, tail = '.json') {
+		const folder = fixture({});
+		const now = Date.now() / 1000;
+		const fileOf = (letter: string) => join(folder, `${letter.repeat(64)}${tail}`);
+		for (const [letter, days] of Object.entries(entries)) {
+			writeFileSync(fileOf(letter), 'x'.repeat(100));
+			utimesSync(fileOf(letter), now - days * DAY, now - days * DAY);
+		}
+		const kept = () => Object.keys(entries).filter((letter) => existsSync(fileOf(letter)));
+		return { folder, kept };
+	}
+
+	it('stays under its limit, and loses the entries that no build used for longest', async () => {
+		const { folder, kept } = aged({ a: 1, b: 9, c: 5, d: 2 });
+		await pruneShaderCache(folder, 400);
+		expect(kept()).toEqual(['a', 'b', 'c', 'd']);
+		await pruneShaderCache(folder, 250);
+		expect(kept()).toEqual(['a', 'd']);
+	});
+
+	it('keeps the entries that this process uses', async () => {
+		const { folder, kept } = aged({ a: 1, b: 9 });
+		await pruneShaderCache(folder, 100, (name) => name.startsWith('b'));
+		expect(kept()).toEqual(['b']);
+	});
+
+	it('leaves other files alone, and takes what a stopped process left half written', async () => {
+		const { folder } = aged({ a: 9 });
+		writeFileSync(join(folder, 'notes.json'), 'x'.repeat(1000));
+		writeFileSync(join(folder, `${'b'.repeat(64)}.json.12.partial`), 'x');
+		const left = aged({ c: 1 }, '.json.12.partial');
+		await pruneShaderCache(folder, 0);
+		await pruneShaderCache(left.folder, 1000);
+		expect(readdirSync(folder).sort()).toEqual([`${'b'.repeat(64)}.json.12.partial`, 'notes.json']);
+		expect(left.kept()).toEqual([]);
+		await pruneShaderCache(join(folder, 'missing'), 0);
+	});
+
+	/** A project's cache that holds the results of `sources`, all last used long ago. */
+	async function filled(sources: string[]) {
+		const root = fixture({});
+		const open = (mostBytes?: number) =>
+			new ShaderCache(() => root, new CountingCompiler(), { version: '1', mostBytes });
+		const material = (source: string) => ({ path: 'a.wgsl', source });
+		const first = open();
+		for (const source of sources) await first.material(material(source));
+		await first.settled();
+		const folder = shaderCacheFolder(root);
+		for (const name of readdirSync(folder)) utimesSync(join(folder, name), 1000, 1000);
+		return { open, material, folder };
+	}
+
+	it('is checked by a cache that writes, which holds far more than one shader without a limit', async () => {
+		const { open, material, folder } = await filled(['old']);
+		const roomy = open();
+		await roomy.material(material('new'));
+		await roomy.settled();
+		expect(readdirSync(folder)).toHaveLength(2);
+		const tight = open(1);
+		await tight.material(material('newest'));
+		await tight.settled();
+		expect(readdirSync(folder)).toHaveLength(1);
+	});
+
+	it('counts a read of an entry as a use, also for the check of another process', async () => {
+		const { open, material, folder } = await filled(['a', 'b']);
+		const before = readdirSync(folder);
+		await open().material(material('a'));
+		const [read] = before.filter((name) => statSync(join(folder, name)).mtimeMs > 1_000_000);
+		await pruneShaderCache(folder, statSync(join(folder, String(read))).size);
+		expect(readdirSync(folder)).toEqual([String(read)]);
 	});
 });
