@@ -483,7 +483,7 @@ export default defineSketch(async (ctx) => {
 | `segments` | A whole number above 0 | 256 | The mesh's segments each way. The cells grow with distance, so the camera keeps fine waves |
 | `foam` | A number above 0, in meters | 1.1 | The height at which foam breaks on a crest |
 | `softness` | A number above 0, in meters | 0.12 | The gap to the bed over which the water fades at a shore |
-| `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, 12 by default |
+| `body` | `{ color, distance }` | None | The light that deep water scatters back: a linear color, and the depth in meters at which it hides about two thirds of the bed, above 0 and 12 by default |
 | `reflectionEvery` | A frame count from 1 to 16 for each preset | 2 on Low and Medium, 1 on High and Ultra | The frames between two draws of the reflection |
 | `reflectionFollowsBudget` | `true` or `false` | `true` | Whether the frame-budget governor may raise `reflectionEvery`. Between draws the sea shows the reflection of an older camera, so on a moving camera a raised count reads as a lag. `false` keeps the count |
 | `layers` | A 32-bit mask | The camera's layers | The layers that the reflection draws |
@@ -502,15 +502,28 @@ scatters light back, so the deep has a color of its own. `body` gives the sea th
 // sketch.ts
 const ocean = createOcean(ctx, {
   camera,
-  body: { color: [0.012, 0.06, 0.105], distance: 15 },
+  body: { color: [0.03, 0.06, 0.105], distance: 8 },
   material: { color: '#ffffff', attenuationColor: '#38b9e4', attenuationDistance: 12 },
 });
 ```
 
-The sea's default tint is dark, so the example sets a white one. The shallows then stay clear and
-show the bed through the attenuation's color, and the water closes over as it deepens. A bay runs
-from sand through turquoise to blue with no edge, and the open sea needs no floor under it. The
-scene's lights light the color, so it darkens at night.
+The two colors stay apart. The water scatters `body.color`, and the bed's light passes through the
+material's `color` and its attenuation. At each depth the sea shows a share of both, so a bay runs
+from sand through turquoise to blue with no gray between. The open sea needs no floor under it.
+
+Keep a little red in `body.color`. The default tone curve strengthens color, and a deep blue with
+almost no red falls outside what the screen can show. Its red then stops at black, and a line
+follows one depth around the bay. In the example, a red of 0.03 beside a blue of 0.105 has no line in
+daylight.
+
+Weaker light needs more red, and 0.044 keeps this color free of the line at dusk too. A longer
+`distance` also needs more: the bed's green and blue then reach deeper, where the red has gone.
+
+The sea's default `color` is dark and darkens the bed at every depth, so the example sets a white
+one. The scene's lights light the water's own color, so it darkens at night. From below, the surface
+leaves that color out and takes no light away, so the sky and what stands above the sea show
+through. The color and the distance hold for the life of the sea: to change them, destroy it and
+make another.
 
 ### The ocean object
 
