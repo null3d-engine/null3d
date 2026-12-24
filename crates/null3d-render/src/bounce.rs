@@ -32,6 +32,10 @@
 //! The feature draws only while the scene color is HDR: the copy that its samples read holds the
 //! display's color on the 8-bit path, which is no radiance to bounce.
 
+use null3d_core::instances::BatchTable;
+use null3d_core::layers::shares_layer;
+use null3d_core::scene::{SceneStorage, flags};
+use null3d_core::world::UNBOUNDED_RADIUS;
 use null3d_gpu::drawlist::{
     DrawList, NO_TARGET, Op, buffer_usage as usage, format, layout as bind_layout, pass_flags,
     resource_kind, state_flags, template, texture_usage, view,
@@ -43,6 +47,7 @@ use crate::camera::Mat4;
 use crate::frame::{RecordError, UploadArena, address};
 use crate::graph::{RenderScale, Size};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
+use crate::view::ViewFrame;
 
 /// The most mirrors whose surfaces the gather leaves out. A mirror past them sends bounce light as
 /// any surface does.
@@ -360,26 +365,26 @@ pub(crate) struct MeasureFrame {
     pub(crate) slot: u32,
     /// The page's run of the measure, from 1: a count of an earlier run is dropped.
     pub(crate) run: u32,
-    /// The luminance of the brightest diffuse light that the bounce light can take the place of,
-    /// in the frame's exposed units: the environment's, or [`UNBOUNDED_LIGHT`].
+    /// The strongest color channel of the brightest diffuse light that the bounce light can take
+    /// the place of, in the frame's exposed units: the environment's, or [`UNBOUNDED_LIGHT`].
     pub(crate) brightest: f32,
 }
 
-/// A bound of the luminance of the diffuse light that the environment's nine coefficients `sh`,
-/// times `intensity`, give a surface facing any way: each term at its largest, as `sh_irradiance`
-/// in `lighting.wgsl` weights them.
+/// A bound of every color channel of the diffuse light that the environment's nine coefficients
+/// `sh`, times `intensity`, give a surface facing any way: each channel's terms at their largest, as
+/// `sh_irradiance` in `lighting.wgsl` weights them, and the largest channel of the three.
 pub(crate) fn brightest_diffuse(sh: &[[f32; 4]; 9], intensity: f32) -> f32 {
     const WEIGHTS: [f32; 9] = [
         0.886_227, 1.023_328, 1.023_328, 1.023_328, 0.429_043, 0.429_043, 0.495_417, 0.429_043,
         0.429_043,
     ];
-    let luminance = |c: &[f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let bound: f32 = sh
-        .iter()
-        .zip(WEIGHTS)
-        .map(|(c, weight)| luminance(c).abs() * weight)
-        .sum();
-    bound * intensity.max(0.0)
+    let channel = |c: usize| -> f32 {
+        sh.iter()
+            .zip(WEIGHTS)
+            .map(|(term, weight)| term[c].abs() * weight)
+            .sum()
+    };
+    channel(0).max(channel(1)).max(channel(2)) * intensity.max(0.0)
 }
 
 /// The GPU objects of the measure, which the frame builder's id ranges set.
@@ -687,6 +692,148 @@ pub(crate) fn write_frame_values(
         0.0,
         0.0,
     ];
+}
+
+/// The share of the objects in view at the mark that must leave it, or the share of them that
+/// objects new to the view must outnumber, for the view to have changed as a whole: the page's
+/// rules for a change of the scene as a whole.
+pub const VIEW_GONE_SHARE: f32 = 0.5;
+pub const VIEW_NEW_SHARE: f32 = 1.0;
+/// The fewest objects that a change of the view as a whole moves, so that one object that comes
+/// into view or leaves it never counts as one.
+pub const VIEW_CHANGE_LEAST: u32 = 2;
+
+/// The drawn objects that the camera's view held at a mark, which finds a change of the view as a
+/// whole: more than half of the marked objects out of view, or more objects new to the view than
+/// marked ones, and at least two either way. The bounce light's verdict marks the view that it
+/// measured, and measures again after such a change. An object that bounds nothing lies in every
+/// view, so it counts for nothing, nor does one that draws no mesh, a hidden one, or one on a layer
+/// that the view leaves out. A batch of instances counts as one object, as the page's check of the
+/// scene as a whole counts it, in view while any of its drawn rows is. A check walks the scene's
+/// rows once and each batch's rows until one is in view, and allocates only when the scene has
+/// grown.
+#[derive(Debug, Default)]
+pub struct ViewMark {
+    /// One bit for each row in view at the mark, and for each row in view at the check.
+    marked: Vec<u64>,
+    seen: Vec<u64>,
+    /// The rows in view at the mark.
+    marked_count: u32,
+    marked_once: bool,
+}
+
+impl ViewMark {
+    /// True when the drawn objects in `view`, of `scene` and `batches`, changed as a whole since the
+    /// mark, which then moves to the view as it stands. With `mark` the mark moves either way. The
+    /// first check marks the view and finds no change.
+    pub fn check(
+        &mut self,
+        scene: &SceneStorage,
+        batches: &BatchTable,
+        parity: usize,
+        view: &ViewFrame,
+        mark: bool,
+    ) -> bool {
+        let world = scene.world(parity);
+        let (object_flags, layers, meshes, cells) =
+            (scene.flags(), scene.layers(), scene.meshes(), scene.cells());
+        let table = scene.cell_table();
+        let rows = world
+            .rows()
+            .min(object_flags.len())
+            .min(layers.len())
+            .min(meshes.len())
+            .min(cells.len());
+        let items = rows + batches.len() as usize;
+        self.seen.clear();
+        self.seen.resize(items.div_ceil(64), 0);
+        let (mut in_view, mut kept) = (0u32, 0u32);
+        let mut note = |seen: &mut [u64], item: usize| {
+            let (word, bit) = (item / 64, 1u64 << (item % 64));
+            seen[word] |= bit;
+            in_view += 1;
+            if self
+                .marked
+                .get(word)
+                .is_some_and(|marked| marked & bit != 0)
+            {
+                kept += 1;
+            }
+        };
+        for row in 0..rows {
+            let radius = world.radii()[row];
+            // A hidden row carries a negative radius, and an unculled one the unbounded radius.
+            if !radius.is_finite() || radius < 0.0 || radius == UNBOUNDED_RADIUS {
+                continue;
+            }
+            if meshes[row] == 0
+                || object_flags[row] & flags::VISIBLE == 0
+                || !shares_layer(layers[row], view.layers)
+            {
+                continue;
+            }
+            let offset = view.camera.offset_to(table.coords(cells[row]));
+            let (x, y, z) = (
+                world.xs()[row] + offset[0],
+                world.ys()[row] + offset[1],
+                world.zs()[row] + offset[2],
+            );
+            if view.frustum.contains_sphere(x, y, z, radius) {
+                note(&mut self.seen, row);
+            }
+        }
+        for (k, (_, batch)) in batches.iter().enumerate() {
+            if batch.mesh() == 0 || !shares_layer(batch.layers(), view.layers) {
+                continue;
+            }
+            if batch_in_view(batch, table, parity, view) {
+                note(&mut self.seen, rows + k);
+            }
+        }
+        let changed = self.marked_once && changed_as_whole(self.marked_count, in_view, kept);
+        if changed || mark || !self.marked_once {
+            std::mem::swap(&mut self.marked, &mut self.seen);
+            self.marked_count = in_view;
+            self.marked_once = true;
+        }
+        changed
+    }
+}
+
+/// True when any drawn row of `batch` lies in `view`.
+fn batch_in_view(
+    batch: &null3d_core::instances::InstanceBatch,
+    table: &null3d_core::cells::CellTable,
+    parity: usize,
+    view: &ViewFrame,
+) -> bool {
+    let world = batch.world(parity);
+    let cells = batch.cells();
+    let rows = (batch.frame_active_count(parity) as usize)
+        .min(world.rows())
+        .min(cells.len());
+    (0..rows).any(|row| {
+        let radius = world.radii()[row];
+        if !radius.is_finite() || radius < 0.0 || radius == UNBOUNDED_RADIUS {
+            return false;
+        }
+        let offset = view.camera.offset_to(table.coords(cells[row]));
+        view.frustum.contains_sphere(
+            world.xs()[row] + offset[0],
+            world.ys()[row] + offset[1],
+            world.zs()[row] + offset[2],
+            radius,
+        )
+    })
+}
+
+/// True when a view that held `marked` objects at the mark, and holds `in_view` now, `kept` of them
+/// marked, changed as a whole.
+fn changed_as_whole(marked: u32, in_view: u32, kept: u32) -> bool {
+    let gone = marked - kept;
+    let fresh = in_view - kept;
+    (gone >= VIEW_CHANGE_LEAST && gone as f32 > marked as f32 * VIEW_GONE_SHARE)
+        || (fresh >= VIEW_CHANGE_LEAST && fresh as f32 > marked as f32 * VIEW_NEW_SHARE)
 }
 
 #[cfg(test)]
@@ -1004,8 +1151,19 @@ mod tests {
         );
     }
 
+    /// An environment of one saturated color is bounded by that channel, which its luminance
+    /// understates: pure blue's luminance is a fourteenth of its blue.
+    #[test]
+    fn a_saturated_environment_is_bounded_by_its_strongest_channel() {
+        let mut sh = [[0.0; 4]; 9];
+        sh[0] = [0.0, 0.0, 1.0, 0.0];
+        let bound = brightest_diffuse(&sh, 1.0);
+        assert!((bound - 0.886_227).abs() < 1e-6);
+        assert!(0.0722 * 0.886_227 < bound / 13.0);
+    }
+
     /// The floor is the linear light of sRGB code 2, and the environment's bound is never below
-    /// the light that its coefficients give any direction.
+    /// any color channel of the light that its coefficients give any direction.
     #[test]
     fn the_measure_floor_and_the_environments_bound_hold() {
         let code = 2.0f32 / 255.0;
@@ -1022,7 +1180,6 @@ mod tests {
             [-0.1, 0.2, 0.3, 0.0],
         ];
         let bound = brightest_diffuse(&sh, 2.0);
-        let luminance = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         for k in 0..2000 {
             let z = 1.0 - 2.0 * (k as f32 + 0.5) / 2000.0;
             let r = (1.0 - z * z).sqrt();
@@ -1046,8 +1203,24 @@ mod tests {
                     .sum::<f32>()
                     * 2.0
             });
-            assert!(luminance(light) <= bound + 1e-5);
+            assert!(light.iter().all(|channel| channel.abs() <= bound + 1e-5));
         }
+    }
+
+    /// A view changes as a whole once more than half of its marked objects leave it, or more new
+    /// objects than marked ones come into it, and at least two either way.
+    #[test]
+    fn a_view_changes_as_a_whole_past_half_of_its_marked_objects() {
+        // Ten marked objects: five gone is half, six is more.
+        assert!(!changed_as_whole(10, 5, 5));
+        assert!(changed_as_whole(10, 4, 4));
+        // Ten new objects beside ten kept is as many as were marked, eleven is more.
+        assert!(!changed_as_whole(10, 20, 10));
+        assert!(changed_as_whole(10, 21, 10));
+        // One object leaving or coming never counts, even in a view of one.
+        assert!(!changed_as_whole(1, 0, 0));
+        assert!(!changed_as_whole(0, 1, 0));
+        assert!(changed_as_whole(0, 2, 0));
     }
 
     /// The shader counts the screen texture's second layer and writes the count in base 256.
@@ -1060,6 +1233,9 @@ mod tests {
             .expect("bounce.wgsl holds the measure");
         assert!(measure.contains("settings.extents.w)), 1, 0)"));
         assert!(measure.contains("change > settings.ray.z"));
+        // A display level moves per channel: the strongest channel counts, not the luminance.
+        assert!(measure.contains("max(max(light.r, light.g), light.b)"));
+        assert!(!measure.contains("luminance("));
         assert!(measure.contains("counted % 256u), f32(counted / 256u)"));
     }
 }

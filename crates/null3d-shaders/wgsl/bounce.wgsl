@@ -291,8 +291,10 @@ fn denoise(@builtin(position) position: vec4f) -> @location(0) vec4f {
 /// where the bounce light can change the picture past the measure's floor. It reads the screen
 /// texture's second layer, which binds at binding 3. A texel's light takes its share of the ambient
 /// light, at the frame's strength, in place of the environment's diffuse light, and a surface
-/// reflects at most all of it, so the change is at most the share times the larger of the bounce
-/// light and the environment's brightest diffuse light. The measure's block reuses the steps'
+/// reflects at most all of it, so the change of each color channel is at most the share times the
+/// larger of the bounce light's strongest channel and the environment's brightest diffuse channel.
+/// A display level moves per channel, so a saturated bounce counts by its strongest channel, which
+/// its luminance can understate many times over. The measure's block reuses the steps'
 /// fields: `ray` holds that brightest light, the strength and the floor, and `shape` the grid's
 /// size. The count is written in base 256 into the red and green bytes of an 8-bit target, which
 /// both GPU paths draw and copy as they are.
@@ -307,7 +309,8 @@ fn measure(@builtin(position) position: vec4f) -> @location(0) vec4f {
     for (var y = first.y; y < last.y; y++) {
         for (var x = first.x; x < last.x; x++) {
             let light = textureLoad(source, vec2i(x, turned(y, settings.extents.w)), 1, 0);
-            let change = light.a * settings.ray.y * max(luminance(light.rgb), settings.ray.x);
+            let strongest = max(max(light.r, light.g), light.b);
+            let change = light.a * settings.ray.y * max(strongest, settings.ray.x);
             counted += select(0u, 1u, change > settings.ray.z);
         }
     }

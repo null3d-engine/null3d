@@ -8,7 +8,12 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import { MEASURED_FRAMES, SETTLE_FRAMES } from '../quality/bounce-verdict';
+import {
+	MEASURE_GAP_MS,
+	MEASURED_FRAMES,
+	RESETTLE_MS,
+	SETTLE_FRAMES,
+} from '../quality/bounce-verdict';
 import { GovernorLoop } from '../quality/governor';
 import {
 	checkedSettings,
@@ -3303,6 +3308,10 @@ describe('SketchRunner and the settled signal', () => {
 		let values: Float64Array | undefined;
 		let landing: { counted: number; texels: number } | undefined;
 		let lights = 0;
+		// The core's check of the view answers 1 once after `viewChanges` is set, and each mark of
+		// the measured view is noted.
+		let viewChanges = false;
+		let viewMarks = 0;
 		const scene = await settling(undefined, {
 			quality: high,
 			device: compat,
@@ -3311,6 +3320,14 @@ describe('SketchRunner and the settled signal', () => {
 				createLight: () => ++lights,
 				measureBounce: (run: number, slot = 0) => {
 					runs.push(slot === Slot.BounceMeasure ? run : -1);
+					return 0;
+				},
+				bounceViewChanged: (mark: number) => {
+					if (mark !== 0) viewMarks++;
+					else if (viewChanges) {
+						viewChanges = false;
+						return 1;
+					}
 					return 0;
 				},
 				takeBounceMeasure: () => {
@@ -3364,26 +3381,48 @@ describe('SketchRunner and the settled signal', () => {
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		expect(moves()).toEqual(['fxaa', 'msaa']);
 		expect(runs).toEqual([0, 1, 0]);
-		// A light that hides measures again once the scene settles.
+		expect(viewMarks).toBe(1);
+		// A light that hides measures again once its new state has held and the gap has passed.
+		scene.frames(MEASURE_GAP_MS);
 		lamp.setVisible(false);
-		scene.frames(50 * (SETTLE_FRAMES + 2));
+		scene.frames(RESETTLE_MS - 100);
+		expect(moves()).toEqual(['fxaa', 'msaa']);
+		scene.frames(200);
 		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa']);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
-		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa']);
-		// So does a scene that loads in place of the last, once it settles.
+		const decided: ('fxaa' | 'msaa')[] = ['fxaa', 'msaa', 'fxaa', 'msaa'];
+		expect(moves()).toEqual(decided);
+		// Both of the light's states are known now, so it shows and hides with no measure.
+		for (let k = 0; k < 4; k++) {
+			lamp.setVisible(k % 2 === 0);
+			scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
+		}
+		expect(moves()).toEqual(decided);
+		// So does a scene that loads in place of the last, once it holds.
 		for (let k = 0; k < 3; k++) world.createGroup();
+		scene.frames(RESETTLE_MS + 100);
+		expect(moves()).toEqual([...decided, 'fxaa']);
 		scene.frames(50 * (SETTLE_FRAMES + 2));
-		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa', 'fxaa']);
+		for (let k = 0; k < MEASURED_FRAMES; k++) land(0);
+		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		expect(viewMarks).toBe(3);
+		// So does a view that the core finds changed as a whole, once the gap has passed.
+		viewChanges = true;
+		scene.frames(MEASURE_GAP_MS - 200);
+		expect(viewChanges).toBe(false);
+		expect(moves()).toEqual([...decided, 'fxaa', 'msaa']);
+		scene.frames(RESETTLE_MS + 200);
+		expect(moves()).toEqual([...decided, 'fxaa', 'msaa', 'fxaa']);
 		// A frame that shows the light keeps HDR color for good, through any later change.
 		scene.frames(50 * (SETTLE_FRAMES + 2));
 		land(160 * 90);
 		for (let k = 0; k < 6; k++) {
 			lamp.setVisible(k % 2 === 0);
-			scene.frames(50 * (SETTLE_FRAMES + 2));
+			scene.frames(MEASURE_GAP_MS + RESETTLE_MS);
 			land(0);
 		}
-		expect(moves()).toEqual(['fxaa', 'msaa', 'fxaa', 'msaa', 'fxaa']);
+		expect(moves()).toEqual([...decided, 'fxaa', 'msaa', 'fxaa']);
 	});
 
 	it('settles one quiet window after the first frame, and never before that frame', async () => {

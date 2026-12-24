@@ -507,6 +507,12 @@ const SETTLE_QUIET_MS = 300;
  */
 const BOUNCE_SETTLE_WAIT_FRAMES = 600;
 /**
+ * The frames between two checks of the camera's view for the bounce light's verdict, while the
+ * verdict says the light is negligible: a check walks every object of the scene, and a view
+ * change must hold for a second anyway before the verdict measures again.
+ */
+const VIEW_CHECK_FRAMES = 10;
+/**
  * The most frames that a held frame's first round draws while it waits for the core to count the
  * bounce light, which it does once enough frames in a row drew the light.
  */
@@ -1109,8 +1115,18 @@ export class SketchRunner {
 	private measureRuns = 0;
 	/** The control slot that the core's measure raises, 0 while the measure is not readied. */
 	private measureSlot = 0;
-	/** The changes of the scene as a whole that the bounce light's verdict has seen. */
+	/** The changes of the scene or the view as a whole that the bounce light's verdict has seen. */
 	private sceneChanges = 0;
+	/** The frames since the last check of the camera's view for the bounce light's verdict. */
+	private viewCheckFrames = 0;
+	/** The parts of the bounce light's key as of the key that they last made. */
+	private bounceKey = '';
+	private keyPreset: QualityPreset | '' = '';
+	private keyRays = -1;
+	private keyGrid = false;
+	private keyScreen = false;
+	/** The latest frame's timestamp, in whole milliseconds. */
+	private frameMs = 0;
 	/** The measure slot's value when the sketch last took a count. */
 	private measuresLanded = 0;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
@@ -3452,15 +3468,18 @@ export class SketchRunner {
 		const verdict = this.bounceVerdict;
 		if (!held) {
 			const measuring = verdict.frame({
-				lighting: this.bounceLighting(),
+				settings: this.bounceSettings(),
+				lighting: this.context.scene.lightingState,
+				scene: this.bounceScene(),
 				loaded: this.sceneLoaded(),
 				hdr: this.effectsHdr,
+				now: this.frameMs,
 			});
 			this.setMeasure(measuring, true);
 			if (measure !== undefined) {
+				const open = verdict.open;
 				verdict.take(measure);
-				// A later change of the scene as a whole is one against the scene that was measured.
-				if (!verdict.open) this.context.scene.composition.mark();
+				if (open && !verdict.open) this.markMeasured();
 			}
 		}
 		this.bounceOpenFrames = this.bounceHdr && verdict.open ? this.bounceOpenFrames + 1 : 0;
@@ -3478,15 +3497,51 @@ export class SketchRunner {
 	}
 
 	/**
-	 * The changes that can move the bounce light, as one key: the preset, the bounce light's
-	 * setting, the probe grid, the screen's light, the changes of what lights the scene, and the
-	 * changes of the scene as a whole. An object that comes or goes on its own changes none of them.
+	 * The engine's settings that the bounce light reads, as one key: the preset, the bounce light's
+	 * setting, the probe grid and the screen's light. The key comes back with the same values, and
+	 * is made again only when one changes.
 	 */
-	private bounceLighting(): string {
+	private bounceSettings(): string {
 		const facts = this.hdrLightFacts;
-		const { scene } = this.context;
-		if (scene.composition.changedAsWhole()) this.sceneChanges++;
-		return `${facts.preset} ${facts.settings.bounceRays} ${facts.probeGrid} ${facts.screenLight} ${scene.lightFacts} ${this.sceneChanges}`;
+		const { preset, probeGrid, screenLight } = facts;
+		const rays = facts.settings.bounceRays;
+		if (
+			preset !== this.keyPreset ||
+			rays !== this.keyRays ||
+			probeGrid !== this.keyGrid ||
+			screenLight !== this.keyScreen
+		) {
+			this.keyPreset = preset;
+			this.keyRays = rays;
+			this.keyGrid = probeGrid;
+			this.keyScreen = screenLight;
+			this.bounceKey = `${preset} ${rays} ${probeGrid} ${screenLight}`;
+		}
+		return this.bounceKey;
+	}
+
+	/**
+	 * The changes of the scene or of the camera's view as a whole so far, which the bounce light's
+	 * verdict measures again after. Only a light found negligible measures again, so the view is
+	 * checked only then, every few frames. An object that comes or goes on its own changes neither.
+	 */
+	private bounceScene(): number {
+		if (this.context.scene.composition.changedAsWhole()) this.sceneChanges++;
+		if (this.bounceVerdict.state !== 'negligible') this.viewCheckFrames = 0;
+		else if (++this.viewCheckFrames >= VIEW_CHECK_FRAMES) {
+			this.viewCheckFrames = 0;
+			if (this.sketch.glue.bounceViewChanged(0) !== 0) this.sceneChanges++;
+		}
+		return this.sceneChanges;
+	}
+
+	/**
+	 * Marks the scene and the camera's view that the bounce light's verdict measured, so a later
+	 * change as a whole is one against them.
+	 */
+	private markMeasured(): void {
+		this.context.scene.composition.mark();
+		this.sketch.glue.bounceViewChanged(1);
 	}
 
 	/** True while nothing that the scene draws still loads, after its first frame. */
@@ -3555,6 +3610,7 @@ export class SketchRunner {
 		this.resumed = this.resumes >= 0 && resumes !== this.resumes;
 		this.resumes = resumes;
 		this.clock.advance(timestamp, resumes);
+		this.frameMs = Math.floor(timestamp);
 		return this.frame();
 	}
 
@@ -3747,7 +3803,7 @@ export class SketchRunner {
 				return;
 			}
 			this.bounceVerdict.decideHeld(measure);
-			this.context.scene.composition.mark();
+			this.markMeasured();
 			if (this.bounceVerdict.drawsHdr) return;
 			atHeldTime();
 			const from = this.heldFrame(mode);

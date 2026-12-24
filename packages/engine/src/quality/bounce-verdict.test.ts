@@ -2,71 +2,163 @@ import { describe, expect, it } from 'bun:test';
 import {
 	type BounceFrameFacts,
 	BounceVerdict,
+	MEASURE_GAP_MS,
 	MEASURED_FRAMES,
 	NEGLIGIBLE_SHARE,
+	NEGLIGIBLE_STATES,
 	negligible,
+	RESETTLE_MS,
 	SceneComposition,
 	SETTLE_FRAMES,
 } from './bounce-verdict';
 
-const SCENE: BounceFrameFacts = { lighting: 'scene', loaded: true, hdr: true };
-
-/** Notes `count` frames with `facts`, and returns what the last one answered. */
-function frames(verdict: BounceVerdict, count: number, facts: BounceFrameFacts = SCENE): boolean {
-	let measured = false;
-	for (let k = 0; k < count; k++) measured = verdict.frame(facts);
-	return measured;
-}
-
-/** A verdict whose scene has settled, so its frames are measured. */
-function settled(facts: BounceFrameFacts = SCENE): BounceVerdict {
-	const verdict = new BounceVerdict();
-	frames(verdict, SETTLE_FRAMES, facts);
-	return verdict;
-}
-
-/** A verdict that found the scene's bounce light negligible. */
-function foundNegligible(): BounceVerdict {
-	const verdict = settled();
-	for (let k = 0; k < MEASURED_FRAMES; k++) verdict.take({ counted: 0, texels: TEXELS });
-	return verdict;
-}
+/** The milliseconds of one frame at 60 frames a second. */
+const FRAME_MS = 16;
 
 const TEXELS = 160 * 90;
 /** The most texels that a negligible measure may count. */
 const FLOOR = Math.floor(TEXELS * NEGLIGIBLE_SHARE);
 
+/** A verdict with a clock that moves one frame each time a frame is noted. */
+class Run {
+	readonly verdict = new BounceVerdict();
+	now = 0;
+	/** The facts of the frames that follow, other than the time. */
+	facts: Omit<BounceFrameFacts, 'now'> = {
+		settings: 'high',
+		lighting: 'scene',
+		scene: 0,
+		loaded: true,
+		hdr: true,
+	};
+
+	/** Notes `count` frames, and returns what the last one answered. */
+	frames(count: number, facts: Partial<BounceFrameFacts> = {}): boolean {
+		let measured = false;
+		for (let k = 0; k < count; k++) {
+			measured = this.verdict.frame({ ...this.facts, ...facts, now: this.now });
+			this.now += FRAME_MS;
+		}
+		return measured;
+	}
+
+	/** Takes `count` measures that count `counted` texels each. */
+	take(counted: number, count = 1): void {
+		for (let k = 0; k < count; k++) this.verdict.take({ counted, texels: TEXELS });
+	}
+}
+
+/** A run whose scene has settled, so its frames are measured. */
+function settled(): Run {
+	const run = new Run();
+	run.frames(SETTLE_FRAMES);
+	return run;
+}
+
+/** A run that found the scene's bounce light negligible. */
+function foundNegligible(): Run {
+	const run = settled();
+	run.take(0, MEASURED_FRAMES);
+	return run;
+}
+
+/** The frames that span `ms` milliseconds. */
+function framesOf(ms: number): number {
+	return Math.ceil(ms / FRAME_MS);
+}
+
+/** A stream of numbers from 0 to 1 that is the same on every run. */
+function stream(seed: number): () => number {
+	let state = seed;
+	return () => {
+		state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+		return state / 2 ** 32;
+	};
+}
+
+/**
+ * A page that follows the verdict for `seconds`: each frame takes its facts from `at`, the GPU
+ * counts each measured frame at once, and `shows` says whether the bounce light of a frame's
+ * lighting and scene shows. Returns each stretch of HDR color after the first verdict, the
+ * lighting of each verdict after it, the anti-aliasing switches after it, and the verdict. A
+ * stretch without a verdict is a measure that a change ended.
+ */
+function follow(
+	seconds: number,
+	at: (now: number) => Pick<BounceFrameFacts, 'lighting' | 'scene'> & { settings?: string },
+	shows: (facts: { lighting: string; scene: number }) => boolean = () => false,
+) {
+	const run = new Run();
+	let hdr = true;
+	let decided = false;
+	let switches = 0;
+	const stretches: { from: number; to: number; lighting: string }[] = [];
+	const verdicts: string[] = [];
+	for (; run.now < seconds * 1000; run.now += FRAME_MS) {
+		const facts = { settings: 'high', ...at(run.now), loaded: true, hdr, now: run.now };
+		if (run.verdict.frame(facts)) {
+			run.verdict.take({ counted: shows(facts) ? TEXELS : 0, texels: TEXELS });
+			if (decided && !run.verdict.open) verdicts.push(facts.lighting);
+		}
+		// The first verdict's own switch, at the start, is not one that the changes caused.
+		const first: boolean = !decided && !run.verdict.open;
+		decided ||= first;
+		const wants = run.verdict.drawsHdr;
+		if (wants === hdr || !decided || first) {
+			hdr = wants;
+			continue;
+		}
+		switches++;
+		hdr = wants;
+		if (hdr)
+			stretches.push({ from: run.now, to: Number.POSITIVE_INFINITY, lighting: facts.lighting });
+		else {
+			const last = stretches.at(-1);
+			if (last) last.to = run.now;
+		}
+	}
+	return { stretches, verdicts, switches, verdict: run.verdict };
+}
+
+/** Checks that each stretch of HDR color starts at least the gap after the one before ended. */
+function expectGaps(stretches: { from: number; to: number }[]): void {
+	for (let k = 1; k < stretches.length; k++) {
+		const [before, after] = [stretches[k - 1], stretches[k]];
+		expect((after?.from ?? 0) - (before?.to ?? 0)).toBeGreaterThanOrEqual(MEASURE_GAP_MS);
+	}
+}
+
 describe('BounceVerdict', () => {
 	it('measures only once the scene has kept its lighting, loaded and in HDR, for the settle frames', () => {
-		const verdict = new BounceVerdict();
-		expect(frames(verdict, SETTLE_FRAMES - 1)).toBe(false);
-		expect(verdict.state).toBe('waiting');
-		expect(verdict.drawsHdr).toBe(true);
-		expect(verdict.frame(SCENE)).toBe(true);
-		expect(verdict.state).toBe('measuring');
+		const run = new Run();
+		expect(run.frames(SETTLE_FRAMES - 1)).toBe(false);
+		expect(run.verdict.state).toBe('waiting');
+		expect(run.verdict.drawsHdr).toBe(true);
+		expect(run.frames(1)).toBe(true);
+		expect(run.verdict.state).toBe('measuring');
 	});
 
 	it('finds a bounce light that changes no texel negligible after the measured frames', () => {
-		const verdict = settled();
+		const run = settled();
 		for (let k = 0; k < MEASURED_FRAMES; k++) {
-			expect(verdict.drawsHdr).toBe(true);
-			verdict.take({ counted: 0, texels: TEXELS });
+			expect(run.verdict.drawsHdr).toBe(true);
+			run.take(0);
 		}
-		expect(verdict.state).toBe('negligible');
-		expect(verdict.drawsHdr).toBe(false);
-		expect(verdict.open).toBe(false);
-		expect(verdict.frame(SCENE)).toBe(false);
+		expect(run.verdict.state).toBe('negligible');
+		expect(run.verdict.drawsHdr).toBe(false);
+		expect(run.verdict.open).toBe(false);
+		expect(run.frames(1)).toBe(false);
 	});
 
 	it('keeps HDR color for good once one measured frame shows the bounce light', () => {
-		const verdict = settled();
-		verdict.take({ counted: 0, texels: TEXELS });
-		verdict.take({ counted: FLOOR + 1, texels: TEXELS });
-		expect(verdict.state).toBe('shows');
-		for (let k = 0; k < MEASURED_FRAMES; k++) verdict.take({ counted: 0, texels: TEXELS });
-		expect(frames(verdict, SETTLE_FRAMES * 2, { ...SCENE, lighting: 'another' })).toBe(false);
-		expect(verdict.state).toBe('shows');
-		expect(verdict.drawsHdr).toBe(true);
+		const run = settled();
+		run.take(0);
+		run.take(FLOOR + 1);
+		expect(run.verdict.state).toBe('shows');
+		run.take(0, MEASURED_FRAMES);
+		run.frames(framesOf(MEASURE_GAP_MS * 2), { lighting: 'another', scene: 1 });
+		expect(run.verdict.state).toBe('shows');
+		expect(run.verdict.drawsHdr).toBe(true);
 	});
 
 	it('draws the line at the negligible share of the texels read', () => {
@@ -76,64 +168,126 @@ describe('BounceVerdict', () => {
 	});
 
 	it('counts nothing for a frame that drew no bounce light', () => {
-		const verdict = settled();
-		for (let k = 0; k < MEASURED_FRAMES * 2; k++) verdict.take({ counted: 0, texels: 0 });
-		expect(verdict.state).toBe('measuring');
+		const run = settled();
+		for (let k = 0; k < MEASURED_FRAMES * 2; k++) run.verdict.take({ counted: 0, texels: 0 });
+		expect(run.verdict.state).toBe('measuring');
 	});
 
 	it('never moves a borderline scene back and forth', () => {
 		// Measures that sit on either side of the line in turn: the first that shows ends it.
-		const verdict = settled();
+		const run = settled();
 		const outputs: boolean[] = [];
 		for (let k = 0; k < 40; k++) {
-			verdict.frame(SCENE);
-			verdict.take({ counted: FLOOR + (k % 2), texels: TEXELS });
-			outputs.push(verdict.drawsHdr);
+			run.frames(1);
+			run.take(FLOOR + (k % 2));
+			outputs.push(run.verdict.drawsHdr);
 		}
-		expect(verdict.state).toBe('shows');
+		expect(run.verdict.state).toBe('shows');
 		expect(outputs.every((hdr) => hdr)).toBe(true);
 	});
 
-	it('measures a negligible scene again only once its new lighting settles', () => {
-		const verdict = foundNegligible();
-		const changed = { ...SCENE, lighting: 'moved', hdr: false };
-		expect(frames(verdict, SETTLE_FRAMES - 1, changed)).toBe(false);
-		expect(verdict.drawsHdr).toBe(false);
-		verdict.frame(changed);
-		expect(verdict.state).toBe('waiting');
-		expect(verdict.drawsHdr).toBe(true);
+	it('measures a negligible scene again once its new lighting has held, and the gap has passed', () => {
+		const run = foundNegligible();
+		const ended = run.now - FRAME_MS;
+		const moved = { lighting: 'moved', hdr: false };
+		// The new lighting holds after its first second, but the last measure ended less than the
+		// gap ago.
+		while (run.now < ended + MEASURE_GAP_MS) {
+			run.frames(1, moved);
+			expect(run.verdict.drawsHdr).toBe(false);
+		}
+		run.frames(1, moved);
+		expect(run.verdict.state).toBe('waiting');
+		expect(run.verdict.drawsHdr).toBe(true);
 		// The switch to HDR color settles before any frame is measured.
-		expect(frames(verdict, SETTLE_FRAMES - 1, { ...changed, hdr: true })).toBe(false);
-		expect(verdict.frame({ ...changed, hdr: true })).toBe(true);
+		expect(run.frames(SETTLE_FRAMES - 1, { ...moved, hdr: true })).toBe(false);
+		expect(run.frames(1, { ...moved, hdr: true })).toBe(true);
+	});
+
+	it('waits for a new lighting state to hold before it measures again', () => {
+		const run = foundNegligible();
+		run.frames(framesOf(MEASURE_GAP_MS));
+		run.frames(framesOf(RESETTLE_MS) - 1, { lighting: 'moved', hdr: false });
+		expect(run.verdict.drawsHdr).toBe(false);
+		run.frames(2, { lighting: 'moved', hdr: false });
+		expect(run.verdict.state).toBe('waiting');
 	});
 
 	it('never measures again a negligible scene whose lighting changes all the time', () => {
-		const verdict = foundNegligible();
-		for (let k = 0; k < SETTLE_FRAMES * 10; k++) {
-			verdict.frame({ ...SCENE, lighting: `frame ${k % 5 === 0 ? k : k - (k % 5)}`, hdr: false });
-			expect(verdict.drawsHdr).toBe(false);
+		const run = foundNegligible();
+		for (let k = 0; k < framesOf(MEASURE_GAP_MS * 3); k++) {
+			run.frames(1, { lighting: `frame ${k - (k % 30)}`, hdr: false });
+			expect(run.verdict.drawsHdr).toBe(false);
 		}
 	});
 
 	it('measures no frame drawn while the device is not in HDR color, nor while the scene loads', () => {
-		const verdict = new BounceVerdict();
-		expect(frames(verdict, SETTLE_FRAMES * 2, { ...SCENE, hdr: false })).toBe(false);
-		expect(frames(verdict, SETTLE_FRAMES * 2, { ...SCENE, loaded: false })).toBe(false);
-		const measuring = settled();
-		expect(measuring.frame({ ...SCENE, hdr: false })).toBe(false);
-		expect(measuring.state).toBe('waiting');
-		measuring.take({ counted: 0, texels: TEXELS });
-		expect(frames(measuring, SETTLE_FRAMES - 1)).toBe(false);
+		expect(new Run().frames(SETTLE_FRAMES * 2, { hdr: false })).toBe(false);
+		expect(new Run().frames(SETTLE_FRAMES * 2, { loaded: false })).toBe(false);
+		const run = settled();
+		expect(run.frames(1, { hdr: false })).toBe(false);
+		expect(run.verdict.state).toBe('waiting');
+		run.take(0);
+		expect(run.frames(SETTLE_FRAMES - 1)).toBe(false);
 	});
 
-	it('starts the quiet count over when the lighting changes during the measure', () => {
-		const verdict = settled();
-		for (let k = 1; k < MEASURED_FRAMES; k++) verdict.take({ counted: 0, texels: TEXELS });
-		verdict.frame({ ...SCENE, lighting: 'another' });
-		expect(verdict.state).toBe('waiting');
-		frames(verdict, SETTLE_FRAMES, { ...SCENE, lighting: 'another' });
-		verdict.take({ counted: 0, texels: TEXELS });
-		expect(verdict.state).toBe('measuring');
+	it('starts the quiet count over when the lighting changes during the first measure', () => {
+		const run = settled();
+		run.take(0, MEASURED_FRAMES - 1);
+		run.frames(1, { lighting: 'another' });
+		expect(run.verdict.state).toBe('waiting');
+		run.frames(SETTLE_FRAMES - 1, { lighting: 'another' });
+		run.take(0);
+		expect(run.verdict.state).toBe('measuring');
+	});
+
+	it('ends a measure that starts again at a change, back on MSAA, and waits the gap again', () => {
+		const run = foundNegligible();
+		run.frames(framesOf(MEASURE_GAP_MS) + 1, { lighting: 'moved', hdr: false });
+		expect(run.verdict.state).toBe('waiting');
+		run.frames(SETTLE_FRAMES, { lighting: 'moved' });
+		expect(run.verdict.state).toBe('measuring');
+		const ended = run.now;
+		run.frames(1, { lighting: 'moved again' });
+		expect(run.verdict.state).toBe('negligible');
+		expect(run.verdict.drawsHdr).toBe(false);
+		while (run.now < ended + MEASURE_GAP_MS) {
+			run.frames(1, { lighting: 'moved again', hdr: false });
+			expect(run.verdict.drawsHdr).toBe(false);
+		}
+		run.frames(1, { lighting: 'moved again', hdr: false });
+		expect(run.verdict.state).toBe('waiting');
+	});
+
+	it('measures again at once after a step of the settings, with no hold and no gap', () => {
+		const run = foundNegligible();
+		run.frames(2, { hdr: false });
+		run.frames(1, { settings: 'ultra', hdr: false });
+		expect(run.verdict.state).toBe('waiting');
+		run.frames(SETTLE_FRAMES, { settings: 'ultra' });
+		expect(run.verdict.state).toBe('measuring');
+		// A step during the measure starts it over at once.
+		run.frames(1, { settings: 'medium' });
+		expect(run.verdict.state).toBe('waiting');
+		run.frames(SETTLE_FRAMES, { settings: 'medium' });
+		run.take(0, MEASURED_FRAMES);
+		expect(run.verdict.state).toBe('negligible');
+		// A step back to settings found negligible measures nothing.
+		run.frames(1, { hdr: false });
+		expect(run.verdict.state).toBe('negligible');
+		// A change of the lighting after the step's measure still holds and waits the gap.
+		run.frames(framesOf(RESETTLE_MS) + 1, { lighting: 'moved', hdr: false });
+		expect(run.verdict.state).toBe('negligible');
+	});
+
+	it('measures each setting once when the settings step back and forth', () => {
+		const { stretches, verdicts } = follow(60, (now) => ({
+			settings: Math.floor(now / 3000) % 2 === 0 ? 'high' : 'ultra',
+			lighting: 'scene',
+			scene: 0,
+		}));
+		expect(verdicts).toEqual(['scene']);
+		expect(stretches.length).toBe(1);
 	});
 
 	it('decides a held frame on its one measure, the same on every run', () => {
@@ -146,6 +300,137 @@ describe('BounceVerdict', () => {
 			expect(new Set(answers).size).toBe(1);
 			expect(answers[0]).toBe(counted === FLOOR ? 'negligible' : 'shows');
 		}
+	});
+});
+
+describe('the verdict under a page whose lighting or view changes', () => {
+	/** The lighting of a light that turns on or off at times 0.75 to 5 seconds apart: 45 to 300 frames. */
+	function toggled(seed: number): (now: number) => { lighting: string; scene: number } {
+		const next = stream(seed);
+		const flips: number[] = [];
+		for (let at = 3000; at < 300_000; at += 750 + next() * 4250) flips.push(at);
+		return (now) => ({
+			lighting: flips.filter((at) => at <= now).length % 2 === 0 ? 'off' : 'on',
+			scene: 0,
+		});
+	}
+
+	it('decides each state of a light that toggles every 45 to 300 frames once', () => {
+		for (const seed of [1, 2, 3, 4, 5]) {
+			const { stretches, verdicts, switches } = follow(120, toggled(seed));
+			// The off state was decided first, so only the on state is decided again, once. A measure
+			// that the light ends by turning off again decides nothing, and tries again the gap later.
+			expect(verdicts).toEqual(['on']);
+			expect(stretches.every((s) => s.lighting === 'on')).toBe(true);
+			expect(switches).toBe(stretches.length * 2);
+			expectGaps(stretches);
+			// Once both states are known, the light turns on and off with no switch at all.
+			const decidedAt = stretches.at(-1)?.to ?? 0;
+			expect(decidedAt).toBeLessThan(60_000);
+		}
+	});
+
+	it('keeps HDR color for good once the toggled light shows', () => {
+		for (const seed of [1, 2, 3]) {
+			const { stretches, verdicts, switches, verdict } = follow(
+				120,
+				toggled(seed),
+				(f) => f.lighting === 'on',
+			);
+			expect(verdicts).toEqual(['on']);
+			expect(verdict.state).toBe('shows');
+			expect(stretches.at(-1)?.to).toBe(Number.POSITIVE_INFINITY);
+			expectGaps(stretches);
+			// Every try that the light ended came back to MSAA; the one that decided switched once.
+			expect(switches).toBe(stretches.length * 2 - 1);
+		}
+	});
+
+	it('holds the measures of a light made new every 1 to 5 seconds at least the gap apart', () => {
+		for (const seed of [1, 2, 3, 4, 5]) {
+			const next = stream(seed);
+			const lights: number[] = [];
+			for (let at = 3000; at < 300_000; at += 1000 + next() * 4000) lights.push(at);
+			const seconds = 120;
+			const { stretches, switches } = follow(seconds, (now) => ({
+				lighting: `light ${lights.filter((at) => at <= now).length}`,
+				scene: 0,
+			}));
+			expectGaps(stretches);
+			expect(stretches.length).toBeLessThanOrEqual(Math.ceil((seconds * 1000) / MEASURE_GAP_MS));
+			expect(switches).toBeLessThanOrEqual(stretches.length * 2);
+		}
+	});
+
+	it('never measures for a light that flashes for less than the hold', () => {
+		// A muzzle flash: a new light for a tenth of a second, every one and a half seconds.
+		const { stretches, switches } = follow(60, (now) => ({
+			lighting: now > 3000 && now % 1500 < 100 ? `flash ${Math.floor(now / 1500)}` : 'scene',
+			scene: 0,
+		}));
+		expect(stretches).toEqual([]);
+		expect(switches).toBe(0);
+	});
+
+	it('holds the measures of a walk whose view changes as a whole every 2 seconds the gap apart', () => {
+		const seconds = 120;
+		const { stretches, switches } = follow(seconds, (now) => ({
+			lighting: 'scene',
+			scene: Math.floor(now / 2000),
+		}));
+		expect(stretches.length).toBeGreaterThan(0);
+		expectGaps(stretches);
+		expect(stretches.length).toBeLessThanOrEqual(Math.ceil((seconds * 1000) / MEASURE_GAP_MS));
+		expect(switches).toBeLessThanOrEqual(stretches.length * 2);
+	});
+
+	it('gives the bounce light back to a page that starts on the sky and walks into a lit room', () => {
+		// The view changes as a whole at 20 seconds, into a room whose bounce light shows.
+		const { stretches, verdict } = follow(
+			40,
+			(now) => ({ lighting: 'scene', scene: now < 20_000 ? 0 : 1 }),
+			(facts) => facts.scene === 1,
+		);
+		expect(verdict.state).toBe('shows');
+		expect(stretches.length).toBe(1);
+		expect(stretches[0]?.from).toBeGreaterThanOrEqual(20_000 + RESETTLE_MS);
+	});
+
+	it('drops the oldest negligible state past its store, and keeps the rest', () => {
+		// A new state every 13 seconds, one past the store, then the second state and the first.
+		const step = MEASURE_GAP_MS + 3000;
+		const states = NEGLIGIBLE_STATES + 1;
+		const lighting = (now: number): string => {
+			const k = Math.floor(now / step);
+			if (k < states) return `light ${k}`;
+			return k === states ? 'light 1' : 'light 0';
+		};
+		const { stretches } = follow(((states + 2) * step) / 1000, (now) => ({
+			lighting: lighting(now),
+			scene: 0,
+		}));
+		expectGaps(stretches);
+		// The first state was the scene's own, decided at the start; each later one measured once,
+		// and the first, dropped for the last, measured again, while the second stayed known.
+		expect(stretches.map((s) => s.lighting)).toEqual([
+			...Array.from({ length: states - 1 }, (_, k) => `light ${k + 1}`),
+			'light 0',
+		]);
+	});
+
+	it('never measures for a torch whose flicker crosses a step every few frames', () => {
+		const next = stream(7);
+		let level = 0;
+		let until = 0;
+		const { stretches, switches } = follow(60, (now) => {
+			if (now >= until) {
+				level = 1 - level;
+				until = now + FRAME_MS * (5 + Math.floor(next() * 25));
+			}
+			return { lighting: now < 3000 ? 'scene' : `torch ${level}`, scene: 0 };
+		});
+		expect(stretches).toEqual([]);
+		expect(switches).toBe(0);
 	});
 });
 

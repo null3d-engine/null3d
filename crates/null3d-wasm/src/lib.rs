@@ -289,6 +289,9 @@ struct Engine {
     /// The engine frame that drew the pick whose answer landed, or `NO_PICK_FRAME`. The sketch casts
     /// a ray from that frame's camera to find the texture coordinates of the picked pixel.
     pick_frame: u32,
+    /// The camera's drawn objects at the bounce light's last measure, which finds a change of the
+    /// view as a whole.
+    bounce_view: null3d_render::bounce::ViewMark,
 
     /// The world matrix that `worldMatrix` copies last, which TypeScript reads in place, so a read
     /// passes no array across and allocates nothing.
@@ -862,6 +865,7 @@ pub fn init_engine(
         pick_recorded: false,
         pick_covered: false,
         pick_frame: NO_PICK_FRAME,
+        bounce_view: null3d_render::bounce::ViewMark::default(),
 
         post_values: Box::new(POST_DEFAULTS),
         environment_values: Box::new([0.0; constants::environment_value::COUNT as usize]),
@@ -5940,6 +5944,28 @@ pub fn take_bounce_measure() -> u32 {
 #[wasm_bindgen(js_name = bounceMeasurePending)]
 pub fn bounce_measure_pending() -> u32 {
     with_engine(|e| u32::from(e.renderer.bounce_measure_pending()))
+}
+
+/// 1 when the camera's drawn objects changed as a whole since the bounce light's verdict marked
+/// them, which then moves the mark; else 0. A `mark` of 1 moves the mark to the view as it stands
+/// either way, as the verdict does once it measured the view. 0 before the first recorded frame.
+#[wasm_bindgen(js_name = bounceViewChanged)]
+pub fn bounce_view_changed(mark: u32) -> u32 {
+    with_engine(|e| {
+        let settings = e.renderer.settings();
+        let Some((canvas, scale)) = settings.last_frame_size() else {
+            return 0;
+        };
+        let parity = e.scene.parity();
+        let Some(view) = settings.view_frame(ViewId::CAMERA, &e.scene, parity, canvas, scale)
+        else {
+            return 0;
+        };
+        u32::from(
+            e.bounce_view
+                .check(&e.scene, &e.batches, parity, &view, mark != 0),
+        )
+    })
 }
 
 /// 1 while a pipeline that a live start builds behind its first frame is not yet built or not yet

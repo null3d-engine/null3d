@@ -1273,6 +1273,12 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	bounceMeasurePending(): number;
 	/**
+	 * 1 when the camera's drawn objects changed as a whole since the bounce light's verdict marked
+	 * them, which then moves the mark; else 0. A `mark` of 1 moves the mark to the view as it
+	 * stands either way. 0 before the first recorded frame.
+	 */
+	bounceViewChanged(mark: number): number;
+	/**
 	 * Grades the canvas color with the color grading table in a 3D texture, or with none for 0,
 	 * from the next frame on, with the post-processing values' intensity and domain.
 	 */
@@ -1822,6 +1828,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'measureBounce',
 	'takeBounceMeasure',
 	'bounceMeasurePending',
+	'bounceViewChanged',
 	'setLut',
 	'setGrade',
 	'setVignette',
