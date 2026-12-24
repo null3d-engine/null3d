@@ -158,11 +158,14 @@ run('compute-state', async () => {
 			() => reject(new Error(`${CASE}: the sketch reported no state within 45 s`)),
 			45_000,
 		);
-		const off = engine.onSketchMessage((type, data) => {
-			if (type !== 'state') return;
+		// A message that came before this call is delivered inside it, before `off` holds its value.
+		let off: (() => void) | undefined;
+		off = engine.onSketchMessage((type, data) => {
+			if (type !== 'state' && type !== 'failed') return;
 			clearTimeout(timer);
-			off();
-			resolve(data as StateReport);
+			off?.();
+			if (type === 'failed') reject(new Error(`${CASE}: ${data}`));
+			else resolve(data as StateReport);
 		});
 	});
 	await engine.destroy();
