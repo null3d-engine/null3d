@@ -82,6 +82,38 @@ describe('a river’s mesh', () => {
 		}
 	});
 
+	// As many rows as a showcase stream takes on each quality preset, from Low to Ultra.
+	it.each([160, 240, 300, 360])(
+		'never folds in a bend tighter than its half width, with %i rows',
+		(rows) => {
+			// A stream 7 m wide whose last two meters turn by 38 degrees.
+			const turned = Array.from({ length: rows + 1 }, (_, k) => {
+				const x = (40 * k) / rows;
+				const past = Math.max(x - 38, 0);
+				return [x, 0.2 * past * past] as const;
+			});
+			const mesh = meshOf({ kind: 'river', middle: turned, halfWidth: 3.5, depth: 1 }, 0, {
+				step: 1e9,
+				reach: 1,
+			});
+			let down = 0;
+			for (let k = 0; k < mesh.indices.length / 3; k++) if (normalOf(mesh, k)[1] <= 0) down++;
+			expect(down).toBe(0);
+			// The end stays square across the stream, where a fall takes the water over.
+			const first = mesh.positions.length / 3 - 17;
+			const [ax, az] = [mesh.positions[first * 3], mesh.positions[first * 3 + 2]] as [
+				number,
+				number,
+			];
+			const [bx, bz] = [mesh.positions.at(-3), mesh.positions.at(-1)] as [number, number];
+			const [[px, pz], [lx, lz]] = turned.slice(-2) as [
+				readonly [number, number],
+				readonly [number, number],
+			];
+			expect((bx - ax) * (lx - px) + (bz - az) * (lz - pz)).toBeCloseTo(0, 4);
+		},
+	);
+
 	it('reads a current of its own at each vertex, where the middle line does not give it', () => {
 		// A current that turns across the river, so each vertex's own point decides its direction.
 		const turning: RiverShape = {

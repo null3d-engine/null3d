@@ -177,8 +177,9 @@ const DROPS_COVER: f32 = 0.056;
 
 /// How a stone on the lip parts the water at a place across it and a depth below it, in meters: the
 /// notch that it leaves, the white water down the notch's sides, and how close the notch's edge is,
-/// which tells where drops come off it: a hand's width at the top, and further in lower down. `reach` tells from 0 to 1 how far
-/// down the thread at this place starts, so the notch ends in a ragged fringe and not in a point.
+/// which tells where drops come off it: a hand's width at the top, and further in lower down.
+/// `reach` tells from 0 to 1 how far down the thread at this place starts, so the notch ends in a
+/// ragged fringe and not in a point.
 fn parting(place: f32, fallen: f32, before: f32, reach: f32, stone: vec2f) -> vec3f {
     if stone.y <= 0.0 {
         return vec3f(0.0);
@@ -187,7 +188,10 @@ fn parting(place: f32, fallen: f32, before: f32, reach: f32, stone: vec2f) -> ve
     let long = pow(0.5 + 0.5 * sin(stone.x * 1.9 + 0.22), 3.0);
     let depth = mix(1.2, 2.9, long) * mix(0.45, 1.35, reach) * stone.y;
     let left = 1.0 - fallen / depth;
-    let open = 0.8 * sqrt(max(left, 0.0)) + (reach - 0.5) * 0.3;
+    // Right at the lip the water stays in touch with the rock and leaves only the stone's narrow lee.
+    // The gap widens, and its edge turns ragged, as the water falls clear of the rock.
+    let clear_of = smoothstep(0.05, 0.6, fallen);
+    let open = mix(0.45, 0.8, clear_of) * sqrt(max(left, 0.0)) + (reach - 0.5) * mix(0.1, 0.3, clear_of);
     let away = abs(place - stone.x) / stone.y;
     let notch = (1.0 - smoothstep(open - 0.12, open + 0.08, away)) * smoothstep(-0.02, 0.12, left);
     let side = (1.0 - smoothstep(open + 0.1, open + 0.65, away)) * smoothstep(-0.9, 0.1, left);
@@ -339,7 +343,7 @@ fn surface(input: SurfaceInput) -> Surface {
     var alpha = mix(glassy, mix(0.82, 1.0, smoothstep(0.12, 0.42, strands)), white);
     // Dark gaps show between the threads down a notch's sides. In the notch, drops that the threads
     // have shed ride down with the water.
-    alpha *= 1.0 - 0.9 * parted.y * gaps * over;
+    alpha *= 1.0 - 0.9 * parted.y * gaps * smoothstep(0.1, 0.6, fallen);
     // They come off the notch's edges in loose groups, so most of the notch shows only the rock.
     let group = smoothstep(0.45, 0.8, streak_layer(lip, crossed, pixel, vec2f(4.0, 2.4), 11.3));
     let shed = parted.z * group * smoothstep(0.05, 0.5, fallen);

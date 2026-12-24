@@ -25,6 +25,15 @@ const CELL = 2;
 const SHORE_CELLS = 2;
 /** How far past a river's half width its mesh reaches, as a factor, which covers the shore band. */
 const REACH = 1.36;
+/**
+ * The least advance of a river's edge from one cross section to the next, as a share of the middle
+ * line's own. Below it the sections nearly cross.
+ */
+const LEAST_ADVANCE = 0.2;
+/** The least that a turned section may lie square to the middle line, from 0 to 1. */
+const LEAST_SQUARE = 0.5;
+/** The most passes that turn a river's cross sections, for each section that it has. */
+const MOST_PASSES = 8;
 
 /**
  * How fine a mesh is: the meters along a river, the sections across it, and a lake's grid cell.
@@ -114,11 +123,57 @@ interface Section {
 	/** The current's direction, as a unit vector. */
 	readonly dx: number;
 	readonly dz: number;
-	readonly halfWidth: number;
+	/** The direction across the river along which the section lies, as a unit vector. */
+	nx: number;
+	nz: number;
+	/** How far it reaches along that direction, which grows as it lies aslant to the middle line. */
+	span: number;
 }
 
+/** True where the edges of two neighboring sections run back, or nearly so, on either side. */
+function crosses(a: Section, b: Section): boolean {
+	const ex = b.x - a.x;
+	const ez = b.z - a.z;
+	const least = LEAST_ADVANCE * (ex * ex + ez * ez);
+	const sx = b.nx * b.span - a.nx * a.span;
+	const sz = b.nz * b.span - a.nz * a.span;
+	const wider = sx * ex + sz * ez;
+	return ex * ex + ez * ez - Math.abs(wider) < least;
+}
+
+/**
+ * Turns the cross sections so that no two cross. On the inside of a bend tighter than the river is
+ * wide, sections square to the middle line would cross, and the surface would fold over its own back.
+ * Each pass shares the turn of the bend out over one more section on both sides, and the two ends
+ * stay square. A river without such a bend keeps every section.
+ */
+function uncross(list: Section[]): void {
+	const folds = () => list.some((section, i) => i > 0 && crosses(list[i - 1] as Section, section));
+	for (let pass = 0; pass < MOST_PASSES * list.length && folds(); pass++) {
+		let { nx, nz } = list[0] as Section;
+		for (let i = 1; i + 1 < list.length; i++) {
+			const here = list[i] as Section;
+			const next = list[i + 1] as Section;
+			const x = nx + 2 * here.nx + next.nx;
+			const z = nz + 2 * here.nz + next.nz;
+			({ nx, nz } = here);
+			const length = Math.hypot(x, z);
+			if (length > 1e-6) {
+				const before = squareness(here);
+				here.nx = x / length;
+				here.nz = z / length;
+				// The section reaches as far from the middle line as it did, however it lies.
+				here.span *= before / squareness(here);
+			}
+		}
+	}
+}
+
+/** How square a section lies to the middle line: 1 when square, and never under a least share. */
+const squareness = ({ nx, nz, dx, dz }: Section) => Math.max(nz * dx - nx * dz, LEAST_SQUARE);
+
 /** The cross sections of a river, subdivided so that no two lie more than `step` meters apart. */
-function sections(shape: RiverShape, step: number): Section[] {
+function sections(shape: RiverShape, step: number, reach: number): Section[] {
 	const sections: Section[] = [];
 	const { middle } = shape;
 	const width = (index: number) =>
@@ -137,7 +192,9 @@ function sections(shape: RiverShape, step: number): Section[] {
 				z: az + (bz - az) * share,
 				dx,
 				dz,
-				halfWidth: width(i) + (width(i + 1) - width(i)) * share,
+				nx: -dz,
+				nz: dx,
+				span: (width(i) + (width(i + 1) - width(i)) * share) * reach,
 			});
 		}
 	}
@@ -150,7 +207,9 @@ function sections(shape: RiverShape, step: number): Section[] {
 		z: lz,
 		dx: (lx - px) / length,
 		dz: (lz - pz) / length,
-		halfWidth: width(last),
+		nx: -(lz - pz) / length,
+		nz: (lx - px) / length,
+		span: width(last) * reach,
 	});
 	return sections;
 }
@@ -167,15 +226,13 @@ function riverMesh(
 	body: number,
 	bed: boolean,
 ): MeshArrays {
-	const list = sections(shape, step);
+	const list = sections(shape, step, reach);
+	uncross(list);
 	const rows = across + 1;
 	const b = builder(bed);
 	const current = shape.current;
 	for (const section of list) {
-		// The direction across the current: the current's direction turned a quarter turn.
-		const nx = -section.dz;
-		const nz = section.dx;
-		const span = section.halfWidth * reach;
+		const { nx, nz, span } = section;
 		for (let j = 0; j < rows; j++) {
 			const offset = (j / across) * 2 - 1;
 			const x = section.x + nx * offset * span;
