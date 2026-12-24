@@ -43,6 +43,10 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import {
+	COMPILER_STAMP_FILE,
+	readCompilerStamp,
+} from '../../packages/vite-plugin/src/compiler-stamp';
 import { copyInPlace, linkInPlace } from './atomic-files';
 import {
 	acquireLock,
@@ -519,6 +523,31 @@ export function compilerInputStamp(root: string): string {
 		...unique.flatMap((file) => [file, readFileSync(join(root, file))]),
 		...templateTables(root).flatMap(({ name, text }) => [`shaders.${name}`, text]),
 	);
+}
+
+/** Where `bun run build` writes the Vite plugin's shader compiler and the record of its inputs. */
+const COMPILER_DIST = 'packages/vite-plugin/dist';
+
+/**
+ * The message that names the Vite plugin's shader compiler in `root` when its record of inputs is
+ * not the checkout's, or null when it is. The compiler embeds every shader, and `bun run shaders`
+ * builds the engine's modules without it. After a shader change, custom materials would then
+ * compile against the shaders of another build, whose inputs and bindings the engine no longer
+ * gives, and draw wrong with no error. A published plugin ships its compiler in step with the
+ * engine, and its version check refuses a mismatch, so a project that installs the packages needs
+ * no check here.
+ */
+export function compilerFromOtherSources(root: string): string | null {
+	if (!existsSync(join(root, COMPILER_WASM_CRATE, 'Cargo.toml'))) return null;
+	const built = readCompilerStamp(join(root, COMPILER_DIST, COMPILER_STAMP_FILE));
+	if (built === compilerInputStamp(root)) return null;
+	return `the shader compiler of the Vite plugin in ${root} was built from other shader sources than this checkout holds, so custom materials would compile against another build's shaders. Run bun run build.`;
+}
+
+/** Stops a build or a server with the message above when the compiler came from other sources. */
+export function refuseStaleCompiler(root: string): void {
+	const stale = compilerFromOtherSources(root);
+	if (stale) throw new Error(stale);
 }
 
 /**
