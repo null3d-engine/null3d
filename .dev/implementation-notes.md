@@ -1450,6 +1450,7 @@ Safari runs WebGL2 in its GPU process, through ANGLE on Metal. A call that retur
   1. S4 on WebGL2: the render worker's time per frame must stay near 1.5 ms, and no `fenceSync` may wait for a frame.
   2. The published Island at Low on WebGL2, during its loading and for 20 seconds after it: the frame rate, the longest frame, and the wait in `bufferData` and `bufferSubData`. Safari may wait in `bufferData` when a frame takes a second round.
   3. The test page `texture-rewrites.html`: every value it finds must equal the one it expects.
+  4. A single write above a round's size, about 175,000 matrices, into the texture that holds the scene objects' and static batches' matrices. It goes straight from engine memory, so measure how long `texSubImage2D` waits there.
 - If Safari waits in a later round, take the next buffer of a longer ring for it instead of new storage. If Safari waits in the first round too, give Safari one round per write, which is the way before the rounds. Both changes stay inside `texture-rewrites.ts`.
 - GLSL ES 3.00 has no `textureLod` for an array or cube comparison sampler. So naga writes a comparison at level 0 as `textureGrad` with zero gradients. ANGLE on Metal turns that into a Metal comparison with explicit gradients. So the GLSL build writes those reads as `texture()`, at the texture's own level (`implicit_comparison_levels` in `crates/null3d-shaders/src/glsl.rs`). Shadow maps have one level, so the result is the same. In S4 at Medium, WebGL2's GPU delay on a Mac is 8.2 ms with `texture()`, against about 17 ms with zero gradients. Its frame on the iPad is 59 ms against 62 ms ([D-16](decisions/D-16-moving-casters-and-bias.md#the-shadow-reads-on-webgl2-on-apple-gpus)).
 - ANGLE on Metal draws `blitFramebuffer` as a render pass of its own. A multisampled pass's targets are therefore stored to memory before its resolve reads them, and a discard after the blit comes too late. The backend's `endPass` discards a pass's unneeded depth, and its color when the pass neither stores nor resolves it, before the blit. It discards a resolved color after the blit. On the iPad, these discards save 7 ms per frame in S4 at Medium, even with FXAA instead of 4x multisampling.
@@ -1532,10 +1533,15 @@ renumbers every later use of the name in the build. A build that holds the funct
 almost no paragraph with one that does not. And a branch on a build's bits inside a long function
 makes the whole paragraph of that function differ between the builds.
 
+The GLSL writer also makes names of its own: `param`, `local`, `loop_init`, `should_continue` and
+`_e` with a number. It counts them across the whole shader. The WebGL2 build counts them again from
+the start of each function (`number_made_names` in `pieces.rs`), so these names never make two
+copies of one function differ. A name that the shader's author gave keeps the writer's number.
+
 The depth check of surfaces that let light through and the masked-surface rule for ambient occlusion
 show both. Written without the rules below, they grow 454 shader files by more than the size
 check's 2%. All the shader files grow by 0.95 MB after Brotli. Glass's own files grow 4 to 10%, and
-families without glass 2 to 4%. The three rules bring that down to 13 files: the twelve tables of
+families without glass 2 to 4%. The rules bring that down to 13 files: the twelve tables of
 glass's paragraphs and one file at 2.1%.
 
 - The new functions take names that no other code of those builds uses (`code_place`, `surface_at`).
@@ -1544,11 +1550,6 @@ glass's paragraphs and one file at 2.1%.
   constant's line differs.
 - No library module gains a module constant that every build would carry. A constant of an imported
   module lands in every build, whether it reads it or not, while unused functions do not.
-- A library function that a template's code calls takes and returns no struct. A build writes an
-  imported module's functions first, and a WebGL2 build passes a struct as numbered values named
-  `param_` and `local_`. Such a function then renumbers every later function in the builds that hold
-  it. With struct arguments, the parallax march of `lib/material_maps.wgsl` grew the WebGL2
-  displacement tables by 38% after Brotli.
 
 Check a shader change's cost with `bun tools/build-wasm.ts --check-size --base <commit before it>`.
 To see why a file grew, load one build's text from the old module and from the new one, from each
