@@ -700,14 +700,32 @@ const DEEP: f32 = 4.0;
 const SEAT_DEPTH: f32 = 0.35;
 const SEAT_STEP: f32 = 0.78;
 
+/// What a headlight shows at a place on its disc, from -1 to 1 each way: a mirrored bowl behind a
+/// fluted lens. The ray is the eye's way on through the lens: across, up and in.
+fn headlight(disc: vec2f, ray: vec3f) -> vec3f {
+    let flute = 0.12 * sin(disc.x * 26.0);
+    let deep = 0.75 * max(1.0 - dot(disc, disc), 0.0);
+    let at = disc + (ray.xy / ray.z) * deep + vec2f(flute * deep, 0.0);
+    let r = length(at);
+    // The bowl faces its own middle, and mirrors the bright sky or the dim road.
+    let bowl = normalize(vec3f(-at * 1.3, -1.0));
+    let sent = reflect(normalize(ray), bowl);
+    var color = mix(vec3f(0.06, 0.055, 0.05), vec3f(0.78, 0.8, 0.82), smoothstep(-0.35, 0.45, sent.y));
+    // The rim shades its edge, and the bulb stands in a dark hole at its middle.
+    color *= 1.0 - 0.7 * smoothstep(0.8, 1.02, r);
+    color = mix(color, vec3f(0.03), 1.0 - smoothstep(0.17, 0.21, r));
+    return mix(color, vec3f(0.85, 0.83, 0.75), 1.0 - smoothstep(0.08, 0.1, r));
+}
+
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     s.metalness = 0.0;
     s.roughness = 0.06;
     let at = vec2f(input.uv.x, 1.0 - input.uv.y) * PLACE;
+    // The cabin stands upright behind a pane that leans, so the ray is measured level and straight up.
     let n = normalize(input.normal);
     let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
-    let up = cross(n, along);
+    let inward = vec3f(along.z, 0.0, -along.x);
     // The coordinates may run either way along the glass. Their changes across the screen are read
     // before any branch, in uniform control flow.
     let run = dot(dpdx(input.relativePosition), along) * dpdx(input.uv.x)
@@ -715,8 +733,15 @@ fn surface(input: SurfaceInput) -> Surface {
     // A lens has no place of its own, and keeps the color of its mesh.
     if (at.y < 0.1) { return s; }
     let ray = -input.viewDirection;
-    let ahead = max(dot(ray, -n), 0.15);
-    let slide = vec2f(dot(ray, along) * select(-1.0, 1.0, run >= 0.0), dot(ray, up)) / ahead;
+    let facing = select(-1.0, 1.0, run >= 0.0);
+    if (at.y < 0.8) {
+        let disc = vec2f((input.uv.x - 0.5) / 0.4, (at.y / PLACE.y - 0.2) / 0.1);
+        s.baseColor = headlight(disc, vec3f(dot(ray, along) * facing, ray.y, max(dot(ray, inward), 0.2)));
+        s.roughness = 0.04;
+        return s;
+    }
+    let ahead = max(dot(ray, inward), 0.15);
+    let slide = vec2f(dot(ray, along) * facing, ray.y) / ahead;
 
     // The eye's ray goes on through the glass, past the near seats to the cabin's far side.
     let room = s.baseColor;
@@ -739,9 +764,96 @@ fn surface(input: SurfaceInput) -> Surface {
     color = mix(color, vec3f(0.03, 0.027, 0.024), max(back, rest));
     s.baseColor = color;
     s.roughness = 0.03;
+    if (room.r > 0.5) {
+        // The screens at both ends curve round the cabin, so the sky they mirror changes across them.
+        let bow = vec2f(0.3 * facing * (at.x - 1.5), 0.35 * (at.y - 0.5 * (low + high)));
+        s.normal = normalize(n + along * bow.x + vec3f(0.0, bow.y, 0.0));
+    }
     return s;
 }
 `;
+
+const VEHICLE_TRIM = /* wgsl */ `
+#import null3d::noise::{value2}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    // The first texture coordinate tells bare metal from the rest, and then how worn an edge is.
+    let metal = step(0.475, input.uv.x);
+    let edge = clamp((input.uv.x - 0.5 * metal) / 0.45, 0.0, 1.0);
+    // The second one runs over the vehicle and up it, so the marks travel with it. Its way up comes
+    // off again, which leaves the meters around the vehicle beside the meters over the road.
+    let place = vec2f((input.uv.y * 5.0 - 0.8 * input.worldPosition.y) / 0.6, input.worldPosition.y);
+    let coarse = value2(place * 9.0);
+    let fine = 0.5 * value2(place * 45.0) + 0.5 * value2(place * 130.0);
+    let worn = edge * edge * smoothstep(0.42, 0.72, 0.35 * coarse + 0.65 * fine);
+    s.baseColor = s.baseColor * (0.92 + 0.16 * coarse) + (1.0 - metal) * vec3f(0.036, 0.034, 0.031) * worn;
+    s.metalness = metal;
+    s.roughness = mix(0.4 + 0.32 * coarse + 0.1 * fine + 0.15 * worn, 0.16 + 0.25 * coarse, metal);
+    return s;
+}
+`;
+
+/** A vehicle's bumpers, rubber, chrome and wheels: worn pale at their edges, and uneven in their shine. */
+export function vehicleTrim({ materials }: Pick<SketchContext, 'materials'>): Material {
+	return materials.shader({ wgsl: VEHICLE_TRIM, vertexColors: true });
+}
+
+const VEHICLE_SHADE = /* wgsl */ `
+struct Uniforms {
+    // The patch's half width and half length, in meters.
+    half: vec2f,
+    // The vehicle's half width and half length.
+    body: vec2f,
+    // How far the wheels stand to each side, and where the two axles lie along the vehicle.
+    track: f32,
+    front: f32,
+    rear: f32,
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let at = (input.uv * 2.0 - 1.0) * material.half;
+    // Under the floor little of the sky is seen, and more of it toward the edge.
+    let out = length(max(abs(at) - material.body + 0.3, vec2f(0.0)));
+    let floor = 0.74 * (1.0 - smoothstep(0.0, 0.55, out));
+    // Each tire closes the ground off where it stands.
+    let axle = min(abs(at.y - material.front), abs(at.y - material.rear));
+    let tire = length(max(vec2f(abs(abs(at.x) - material.track), axle) - vec2f(0.06, 0.05), vec2f(0.0)));
+    let touch = 0.92 * (1.0 - smoothstep(0.0, 0.3, tire));
+    s.baseColor = vec3f(0.0);
+    s.roughness = 1.0;
+    s.alpha = 1.0 - (1.0 - floor) * (1.0 - touch);
+    return s;
+}
+`;
+
+/** How a vehicle stands on the road, in meters: its half width and length, its track and its axles. */
+export interface Stance {
+	readonly body: readonly [halfWidth: number, halfLength: number];
+	readonly track: number;
+	readonly front: number;
+	readonly rear: number;
+}
+
+/** How far the soft dark patch under a vehicle reaches past its body, in meters. */
+export const SHADE_REACH = 0.35;
+
+/** The soft dark patch on the ground under a vehicle, where the sky's light does not reach. */
+export function vehicleShade(
+	{ materials }: Pick<SketchContext, 'materials'>,
+	{ body, track, front, rear }: Stance,
+): Material {
+	return materials.shader({
+		wgsl: VEHICLE_SHADE,
+		alphaMode: 'blend',
+		depthWrite: false,
+		specularIntensity: 0,
+		// The ground is uneven, so the patch wins over a surface that lies a little higher.
+		depthBias: { constant: -8, slopeScale: -8 },
+		uniforms: { half: [body[0] + SHADE_REACH, body[1] + SHADE_REACH], body, track, front, rear },
+	});
+}
 
 /**
  * A vehicle's windows and lenses. A window mirrors the sky, most at a flat angle, and behind it lies a
@@ -760,9 +872,17 @@ fn surface(input: SurfaceInput) -> Surface {
     s.baseColor = vec3f(0.0);
     s.metalness = 0.0;
     s.roughness = 1.0;
+    // The flame burns behind the middle of each pane, and the glass round it scatters some of its
+    // light, least by the frame, so the lantern keeps its form.
+    let at = vec2f(input.uv.x * 2.0 - 1.0, input.uv.y);
+    let flame = exp(-26.0 * at.x * at.x - 30.0 * pow(at.y - 0.4 - 0.1 * abs(at.x), 2.0));
+    let glass = 0.32 + 0.9 * exp(-1.6 * at.x * at.x - 5.0 * (at.y - 0.42) * (at.y - 0.42));
     // Far off, the lantern is smaller than a pixel. Its glare keeps it a point of light there.
     let away = length(input.relativePosition) / 45.0;
-    s.emissive = vec3f(1.0, 0.56, 0.22) * (material.glow * 3.6 * clamp(away * away, 1.0, 9.3));
+    let glare = 3.6 * clamp(away * away, 1.0, 9.3);
+    let near = 1.0 - smoothstep(0.3, 1.0, away);
+    s.emissive = material.glow
+        * mix(vec3f(1.0, 0.56, 0.22) * glare, vec3f(1.0, 0.5, 0.17) * glass + vec3f(7.0, 4.6, 2.2) * flame, near);
     return s;
 }
 `;
@@ -770,7 +890,10 @@ fn surface(input: SurfaceInput) -> Surface {
 /** The material of the lamps' glass, whose uniform switches them on. */
 export type LampGlass = ReturnType<typeof lampGlass>;
 
-/** The lamps' glass: a warm glow that stays a point of light from across the bay. */
+/**
+ * The lamps' glass: a flame behind warm panes, which stays a point of light from across the bay. The
+ * mesh's texture coordinates run from 0 to 1 over each pane.
+ */
 export function lampGlass({ materials }: Pick<SketchContext, 'materials'>) {
 	return materials.shader({
 		wgsl: LAMP_GLASS,
