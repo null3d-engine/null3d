@@ -122,7 +122,9 @@ describe('the water’s waves', () => {
 		expect(waves).toContain('sqrt(lost)');
 		const surface = wgslFunction(read('water.wgsl'), 'surface');
 		expect(surface).toContain('let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;');
-		expect(surface).toContain('slope * MIRROR_SLOPE,\ncone,\nrise,\nabs(input.viewDirection.y),');
+		expect(surface).toContain(
+			'slope * MIRROR_SLOPE,\ncone,\nrise,\nshore,\nabs(input.viewDirection.y),',
+		);
 	});
 
 	it('holds a tap that a compact source lights far above the gather’s level, so it draws once', () => {
@@ -142,15 +144,17 @@ describe('the water’s waves', () => {
 		expect(gather).toContain('return vec4f(sum / max(kept, 1e-3), min(0.5 * kept, 1.0));');
 	});
 
-	it('holds each read of the mirror below the horizon, on the lake and on the open sea', () => {
+	it('holds each read of the mirror below the horizon, and on the lake short of a gentle shore', () => {
 		const surface = read('water.wgsl');
 		const gather = wgslFunction(surface, 'mirror_at');
 		expect(gather.match(/textureSampleLevel\(/g)).toHaveLength(5);
 		expect(gather).toContain(
-			'let middle = in_view(hold_below(offset, rise), rise, place, distance);',
+			'let middle = in_view(hold_below(offset, shore), rise, place, distance);',
 		);
 		expect(
-			gather.match(/= in_view\(fold_below\(middle\.xy [+-] [ab], rise\), rise, place, distance\)/g),
+			gather.match(
+				/= in_view\(fold_below\(middle\.xy [+-] [ab], shore\), rise, place, distance\)/g,
+			),
 		).toHaveLength(4);
 		const sea = read('ocean.wgsl');
 		expect(wgslFunction(sea, 'surface')).toContain('hold_below(');
@@ -159,6 +163,7 @@ describe('the water’s waves', () => {
 			'to_horizon',
 			'hold_below',
 			'off_the_shore',
+			'mirror_turn',
 			'hides_water',
 			'in_view',
 		])

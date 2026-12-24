@@ -52,6 +52,8 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - No shadows past the last cascade. docs/concepts/shadows.md. No workaround.
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
 - Water: a thing that hangs over the water, such as a bridge or a branch, can leave a little of its color on the water just behind it. On rough water, it can also leave faint streaks far behind it, up to the far shore, and a thing in the water leaves faint dashes and a few dark pixels. A near bank can draw a faint line to both sides of a thing. docs/api/water.md. No workaround.
+- Water: a pale line can show along the water's edge under a bright sky, where the mirror's blur reads the sky past the bank. Only the gentle shore of a still lake is free of it. Water with waves or a current, a bed from the shape, a steep bank, a round thing at its waterline and the open sea keep it. .dev/decisions/D-257-water-addon.md. No workaround.
+- Water: with waves, a shore some way off can still show white dashes of foam that change as the camera moves, most of all from about 30 to 45 m away. In a picture of 2560 x 1440 they stand in about a fifth of the columns of a far shore. .dev/decisions/D-257-water-addon.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
 - Cloth: does not read the pushes that a page gives to the air, pieces do not touch each other, and cloth does not tear or drop from its pins. docs/api/cloth.md. For a body that passes, move a `cloth.collider` with it.
 - Automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.

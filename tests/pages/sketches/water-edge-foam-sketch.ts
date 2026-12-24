@@ -2,7 +2,8 @@
 // over the near shore. The waterline runs close by at the foot of the frame and far off under the
 // horizon, so a white line along it shows at once. The sky is as dark as the beach and no sun glitters
 // on the waves, so foam is the only bright thing that the water can draw. The water lies calm, and
-// `waves` gives it the add-on's own waves.
+// `waves` gives it the add-on's own waves. `sky` draws a bright sky, which the water at the foot of
+// the far bank must not show.
 import { defineSketch } from '@null3d/engine';
 import { createWater } from '@null3d/water';
 
@@ -11,7 +12,8 @@ const RADIUS = 40;
 const SLOPE = 0.1;
 /** The depth of the lake's middle. */
 const DEPTH = RADIUS * SLOPE;
-const waves = new URL(import.meta.url).searchParams.has('waves');
+const params = new URL(import.meta.url).searchParams;
+const waves = params.has('waves');
 
 /** A cone with its tip below the middle of the lake, which meets the surface along the shore. */
 function bowl() {
@@ -35,7 +37,7 @@ function bowl() {
 
 export default defineSketch((ctx) => {
 	const { scene, geometry, materials } = ctx;
-	scene.setBackground('#2b2620');
+	scene.setBackground(params.has('sky') ? '#6f8ca3' : '#2b2620');
 	scene.createAmbientLight({ intensity: 2 });
 	scene.createMesh({
 		mesh: geometry.fromArrays(bowl()),

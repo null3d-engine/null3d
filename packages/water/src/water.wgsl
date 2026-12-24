@@ -737,6 +737,49 @@ fn off_the_shore(rise: vec2f) -> vec2f {
     return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
 }
 
+/// The bed's rise for each meter farther away up to which a rise counts as a shore, and the rise from
+/// which none does.
+const SHORE_SLOPE: vec2f = vec2f(0.3, 0.6);
+
+/// The part of `rise`, the offset to the horizon, that a lookup near a shore is held by. Past the shore
+/// the mirror holds bare sky under the bank, which would draw a pale line along the water's edge. The
+/// bed's change from one pixel to the next, `across` and `down` the picture, tells how far ahead it
+/// comes up through the surface from `depth` meters below, so no read of the scene is needed. The part
+/// shrinks with that way, and a lookup held by it ends before the shore. Only a bed that rises gently
+/// as it gets farther away along `ahead` counts. A steep side does not, and neither does the outline of
+/// a thing under water, where the ground seen comes nearer as it rises. `still` is the share of the
+/// rule that counts (`stillness`).
+fn to_shore(
+    rise: vec2f,
+    depth: f32,
+    across: vec3f,
+    down: vec3f,
+    ahead: vec2f,
+    still: f32,
+) -> vec2f {
+    let pixels = rise * frame.resolution * mirror_turn();
+    let climb = across * pixels.x + down * pixels.y;
+    let ashore = max(depth, 0.0) / max(climb.y, 1e-6);
+    let slope = climb.y / max(dot(climb.xz, ahead), 1e-6);
+    let gentle = 1.0 - smoothstep(SHORE_SLOPE.x, SHORE_SLOPE.y, slope);
+    return rise * mix(1.0, clamp(ashore / MIRROR_RISE, 1e-3, 1.0), gentle * still);
+}
+
+/// How still the water is, from 0 to 1. Waves or a current bend the mirror so much that the facets of
+/// the bed would show as seams in it. A bed that the shape describes is not the ground behind the
+/// pixel, so such water counts as moving.
+fn stillness(speed: f32) -> f32 {
+    let waves = smoothstep(0.1, 0.3, material.ripple * material.waveAmplitude);
+    let flows = smoothstep(0.05, 0.2, speed);
+    return (1.0 - waves) * (1.0 - flows) * (1.0 - material.bedFromShape);
+}
+
+/// How the mirror's columns and rows run against the picture's: its columns run the other way, and its
+/// rows do so on some GPU paths.
+fn mirror_turn() -> vec2f {
+    return vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+}
+
 /// How much nearer than the water a thing must stand, as a share of the water's distance, before it
 /// counts as standing in front of it. Waves lift the water off its level by less.
 const MIRROR_FRONT: f32 = 0.01;
@@ -775,8 +818,7 @@ fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
     // The lookup's part toward the camera, as a share of the way to the horizon.
     let nearer = -toward / dot(rise, rise);
     let down = -rise * nearer;
-    // The mirror's columns run against the picture's, and its rows do so on some GPU paths.
-    let turn = vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+    let turn = mirror_turn();
     let pixels = frame.resolution * turn;
     let long = length(down * pixels);
     if long < 1.0 {
@@ -861,8 +903,8 @@ fn fold_below(offset: vec2f, rise: vec2f) -> vec2f {
 /// resolves every wave keeps a glassy, sharp mirror. The four diagonal taps are held to a level that
 /// their own middle sets, raised to the center: a compact bright source then draws at the pixel whose
 /// center tap holds it, rather than once at each tap. Without the hold, a wide cone repeats the sun in
-/// five spots. Every tap stays below the horizon, `rise` away: the center by `hold_below`, and the
-/// others, which stand around it, by `fold_below`.
+/// five spots. Every tap stays below the horizon, `rise` away, and short of the shore, by `shore`
+/// (`to_shore`): the center by `hold_below`, and the others, which stand around it, by `fold_below`.
 ///
 /// At a low view, waves stretch a reflection toward the camera and hardly to the sides. So the taps
 /// close in on the line toward the horizon as `steepness`, the view's downward share, falls. Wide taps
@@ -875,6 +917,7 @@ fn mirror_at(
     offset: vec2f,
     radius: f32,
     rise: vec2f,
+    shore: vec2f,
     steepness: f32,
     place: vec2f,
     distance: f32,
@@ -885,15 +928,15 @@ fn mirror_at(
     let aside = vec2f(-ahead.y, ahead.x) * select(1.0, steepness, far > 0.0);
     let a = ahead + aside;
     let b = ahead - aside;
-    let middle = in_view(hold_below(offset, rise), rise, place, distance);
+    let middle = in_view(hold_below(offset, shore), rise, place, distance);
     let center = textureSampleLevel(mirror, mirrorSampler, uv + middle.xy, 0.0).rgb;
-    let at_p = in_view(fold_below(middle.xy + a, rise), rise, place, distance);
+    let at_p = in_view(fold_below(middle.xy + a, shore), rise, place, distance);
     let p = textureSampleLevel(mirror, mirrorSampler, uv + at_p.xy, 0.0).rgb;
-    let at_n = in_view(fold_below(middle.xy - a, rise), rise, place, distance);
+    let at_n = in_view(fold_below(middle.xy - a, shore), rise, place, distance);
     let n = textureSampleLevel(mirror, mirrorSampler, uv + at_n.xy, 0.0).rgb;
-    let at_q = in_view(fold_below(middle.xy + b, rise), rise, place, distance);
+    let at_q = in_view(fold_below(middle.xy + b, shore), rise, place, distance);
     let q = textureSampleLevel(mirror, mirrorSampler, uv + at_q.xy, 0.0).rgb;
-    let at_r = in_view(fold_below(middle.xy - b, rise), rise, place, distance);
+    let at_r = in_view(fold_below(middle.xy - b, shore), rise, place, distance);
     let r = textureSampleLevel(mirror, mirrorSampler, uv + at_r.xy, 0.0).rgb;
     let lp = luminance(p);
     let ln = luminance(n);
@@ -999,26 +1042,13 @@ fn surface(input: SurfaceInput) -> Surface {
     let clip = camera.viewProjection * vec4f(seen, 1.0);
     let mirrorUv = reflection_uv(clip, vec2f(0.0));
     let rise = to_horizon(seen, mirrorUv);
-    // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
-    // that it cannot resolve still scatters the light, and the surface's roughness spreads it
-    // further: their spread widens the gather, so a reflected bank seen through ripples meets the
-    // sheet on a soft edge rather than on a cut one.
-    let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
     let place = input.fragCoord.xy / frame.resolution;
     let distance = distance_of(input.fragCoord.z);
-    s.reflection = mirror_at(
-        mirrorUv + off_the_shore(rise),
-        slope * MIRROR_SLOPE,
-        cone,
-        rise,
-        abs(input.viewDirection.y),
-        place,
-        distance,
-    );
     // The water's depth: the gap between the sheet and the geometry behind the pixel along the view
     // ray, from the copy of the opaque scene's depth. The depth below the surface is that gap
     // measured against the view's slope.
-    let behind = sceneDistance(place) - distance;
+    let ground = sceneDistance(place);
+    let behind = ground - distance;
     let gap = max(behind, 0.0);
     // A bed that the shape describes rides in each vertex's color, and the water reads it in place
     // of the depth behind the pixel. Its alpha is 1 on a surface that takes no vertex colors.
@@ -1030,6 +1060,32 @@ fn surface(input: SurfaceInput) -> Surface {
     // The same depth with the ground above the water below zero, so that its change on screen holds
     // across the water's edge.
     let level = mix(behind * abs(input.viewDirection.y), input.vertexColor.a, material.bedFromShape);
+    // The point of the bed behind the pixel, from the camera. The waves do not move it. The rows of the
+    // picture may run against the direction in which the GPU takes a change.
+    let bedPoint = input.relativePosition * (ground / max(distance, 1e-4));
+    let shore = to_shore(
+        rise,
+        input.relativePosition.y - w.x - bedPoint.y,
+        dpdx(bedPoint),
+        dpdy(bedPoint) * dpdy(input.fragCoord.y),
+        normalize(input.relativePosition.xz + vec2f(1e-6, 0.0)),
+        stillness(current.z * share),
+    );
+    // The pixel's mirror reads the slope that it resolves as a bend of the image. The waves' slope
+    // that it cannot resolve still scatters the light, and the surface's roughness spreads it
+    // further: their spread widens the gather, so a reflected bank seen through ripples meets the
+    // sheet on a soft edge rather than on a cut one.
+    let cone = (w.w + s.roughness * s.roughness) * MIRROR_CONE;
+    s.reflection = mirror_at(
+        mirrorUv + off_the_shore(shore),
+        slope * MIRROR_SLOPE,
+        cone,
+        rise,
+        shore,
+        abs(input.viewDirection.y),
+        place,
+        distance,
+    );
     // A low view runs a long way through the water, which hides the bed's colors. From above the
     // depth alone gives the bed's own shading.
     let grazing = 1.0 - smoothstep(0.08, 0.4, abs(input.viewDirection.y));
