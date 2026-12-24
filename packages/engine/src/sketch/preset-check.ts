@@ -101,6 +101,12 @@ export interface CheckHost {
 	 * probe ran.
 	 */
 	stallProbeMs?(): number;
+	/**
+	 * True where a preset builds its pipelines at the switch to it, so the switch costs their whole
+	 * build: where builds ahead stalled a frame, or where pipelines build in the frame, as on WebGL2
+	 * without parallel compiles.
+	 */
+	buildsAtSwitch?(): boolean;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */

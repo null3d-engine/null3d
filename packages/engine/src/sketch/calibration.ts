@@ -10,7 +10,9 @@
 // or Low is reached. Each step must gain a tenth on the last preset that the steps kept: where
 // none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
 // whole run: shader builds and switches count, and time in the background does not. A heavier
-// preset starts only while its shortest trial still fits. A run that ends with a preset still to
+// preset starts only while its shortest trial still fits. Where each preset builds its pipelines
+// at the switch, its build must fit too, which the longest switch of the run so far estimates: a
+// build that leaves no time to measure the preset would freeze the frames for nothing. A run that ends with a preset still to
 // measure says that it is unfinished. A preset that holds climbs on only while its frame cost
 // leaves room for the next preset up, by the least cost ratio of that step that phones measured. The next start goes on from a preset that such a run held:
 // it keeps the earlier rounds, counts that preset as held, and tries the one above. The rules and
@@ -196,6 +198,8 @@ export async function calibratePreset(
 	const { from } = resumes ?? start;
 	let { targetFps } = start;
 	let losses = host.losses();
+	/** The longest switch of this run, in ms. */
+	let longestSwitchMs = 0;
 	/** True when the GPU was lost since the last call. */
 	const lost = () => {
 		const before = losses;
@@ -262,6 +266,7 @@ export async function calibratePreset(
 		if (!(await settle(clock, waitMs, settleIntervalMs(targetFps)))) return 'stopped';
 		if (lost()) return 'lost';
 		const switchMs = Math.round(clock.now() - from);
+		longestSwitchMs = Math.max(longestSwitchMs, switchMs);
 		const pipelines = (host.pipelinesStarted?.() ?? 0) - builds;
 		return trial(tries, host.pipelinesStarted ? { switchMs, pipelines } : { switchMs });
 	};
@@ -356,7 +361,10 @@ export async function calibratePreset(
 		// would only cost the frames of a switch and a miss.
 		const round = rounds.findLast((each) => each.preset === held);
 		if (round && !roomAbove(round, targetFps)) return at(held);
-		if (left() < trialMs) return at(held, true);
+		// Where the preset builds at its switch, the build must fit beside the trial, or the frames
+		// would freeze for a preset that no round measures.
+		const buildMs = host.buildsAtSwitch?.() ? longestSwitchMs : 0;
+		if (left() < trialMs + buildMs) return at(held, true);
 		const tried = await change(next, at(held), TRIES);
 		if (tried === 'stopped') return undefined;
 		if (tried !== 'holds') return back(held, tried);

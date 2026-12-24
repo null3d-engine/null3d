@@ -1015,6 +1015,20 @@ describe('BuildStallProbe', () => {
 		expect(await probe(PROBE_STALL_MS + 300, 1, 0, 200)).toEqual([2, 1, 1, PROBE_STALL_MS + 100]);
 	});
 
+	it('keeps the longest wait of its timings, not the last', async () => {
+		const { slots } = controlViews(createControlBuffer(false));
+		Atomics.store(slots, Slot.StallProbe, 1);
+		const reports = [300, 40, 120];
+		const stall = new BuildStallProbe(slots, () => Promise.resolve(reports.shift()));
+		for (let k = 0; k < 3; k++) {
+			stall.step();
+			await Promise.resolve();
+			await Promise.resolve();
+		}
+		expect(reports).toEqual([]);
+		expect(Atomics.load(slots, Slot.StallProbeMs)).toBe(300);
+	});
+
 	it('times nothing where the sketch asked for no probe, or where a stall is known', async () => {
 		expect(await probe(PROBE_STALL_MS * 4, 0)).toEqual([0, 0, 0, 0]);
 		expect(await probe(PROBE_STALL_MS * 4, 1, 1)).toEqual([1, 1, 0, 0]);

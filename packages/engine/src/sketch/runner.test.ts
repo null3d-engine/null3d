@@ -55,6 +55,7 @@ import {
 import { RESIDENT_WAIT } from '../shared/texture-progress';
 import type { Tier } from '../shared/tier';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
+import * as calibrationModule from './calibration';
 import {
 	defineSketch,
 	type ResidentOptions,
@@ -62,6 +63,7 @@ import {
 	type SketchOptions,
 } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
+import { PlayReading } from './preset-check';
 import type { QualityStart, QualityUpdate, SketchQuality } from './quality';
 import {
 	FRAMES_TO_RECOVER,
@@ -4887,6 +4889,86 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'lists the fades of measured levels from the first frame only where builds run behind the frames',
+		async () => {
+			/** Whether the frames list the fades on `tier`, with parallel compiles and a stored stall. */
+			const lists = async (tier: 'webgpu' | 'webgl2', parallel: boolean, stall: boolean) => {
+				const control = controlViews(createControlBuffer(false));
+				if (parallel) Atomics.store(control.slots, Slot.WebglParallel, 1);
+				if (stall) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const listed: boolean[] = [];
+				const { runner, metrics, stopDrawing } = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						// The fake takes numbers, so the flag arrives as one.
+						setListsFades: (on: number) => {
+							listed.push(Boolean(on));
+							return 0;
+						},
+					},
+				});
+				// The GPU finishes the first frame, and the next step reaches it.
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				runner.step(16);
+				stopDrawing();
+				return listed.at(-1);
+			};
+			expect(await lists('webgpu', false, false)).toBe(true);
+			expect(await lists('webgl2', true, false)).toBe(true);
+			// Where builds stall the frames, or compile in the frame, a raise builds the fades when it
+			// needs them, and the load builds none of them.
+			expect(await lists('webgpu', false, true)).toBe(false);
+			expect(await lists('webgl2', false, false)).toBe(false);
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
+		'tells the calibration where each preset builds at its switch',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			const told: (boolean | undefined)[] = [];
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((host, plan) => {
+				told.push(host.buildsAtSwitch?.());
+				return original(host, plan);
+			});
+			try {
+				/** What the calibration hears on `tier`, with parallel compiles and a stored stall. */
+				const buildsAtSwitch = async (
+					tier: 'webgpu' | 'webgl2',
+					parallel: boolean,
+					stall: boolean,
+				) => {
+					const control = controlViews(createControlBuffer(false));
+					if (parallel) Atomics.store(control.slots, Slot.WebglParallel, 1);
+					if (stall) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+					const { stopDrawing } = await start(() => ({}), undefined, {
+						quality: FIRST_RUN,
+						capabilities: { ...CAPABILITIES, tier },
+						drawing: { presentedMs: 16, completedMs: 16 },
+						control,
+					});
+					stopDrawing();
+					return told.at(-1);
+				};
+				// Builds ahead run on WebGPU, and on WebGL2 with parallel compiles.
+				expect(await buildsAtSwitch('webgpu', false, false)).toBe(false);
+				expect(await buildsAtSwitch('webgl2', true, false)).toBe(false);
+				// A stall of the builds ahead stops them, and WebGL2 without parallel compiles builds in
+				// the frame.
+				expect(await buildsAtSwitch('webgpu', false, true)).toBe(true);
+				expect(await buildsAtSwitch('webgl2', false, false)).toBe(true);
+			} finally {
+				spy.mockRestore();
+			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
 		'builds the heavier presets ahead in frames that draw nothing, before the calibration measures',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
@@ -5199,6 +5281,7 @@ describe('SketchRunner and quality presets', () => {
 				if (stored) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 				const sizes: number[] = [];
 				let asked: number | undefined;
+				const reads = spyOn(PlayReading.prototype, 'take');
 				const { stopDrawing } = await start(() => ({}), undefined, {
 					quality: FIRST_RUN,
 					capabilities: { ...CAPABILITIES, tier },
@@ -5222,27 +5305,38 @@ describe('SketchRunner and quality presets', () => {
 					},
 				});
 				stopDrawing();
-				return { sizes, asked };
+				// The reading of the room for the builds ahead, which times the GPU on every frame.
+				const readsRoom = reads.mock.calls.length > 0;
+				reads.mockRestore();
+				return { sizes, asked, readsRoom };
 			};
 			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
 				list.map((preset) => presetSettings(preset).morphTargets);
-			// A clean probe leaves the builds ahead as they are.
+			// A clean probe leaves the builds ahead, and the reading of the room for them, as they are.
 			expect(await presets(false)).toEqual({
 				sizes: morphs(['low', 'medium', 'low', 'high', 'low', 'medium', 'high']),
 				asked: 1,
+				readsRoom: true,
 			});
-			// A probe that stalled builds each preset at the calibration's switch to it.
-			expect(await presets(true)).toEqual({ sizes: morphs(['low', 'medium', 'high']), asked: 1 });
+			// A probe that stalled builds each preset at the calibration's switch to it, and reads no
+			// room for builds that never come.
+			expect(await presets(true)).toEqual({
+				sizes: morphs(['low', 'medium', 'high']),
+				asked: 1,
+				readsRoom: false,
+			});
 			// A stall that the page's note stored asks for no probe.
 			expect(await presets(false, true)).toEqual({
 				sizes: morphs(['low', 'medium', 'high']),
 				asked: 0,
+				readsRoom: false,
 			});
 			// Nor does WebGL2 without parallel compiles, where nothing builds ahead, and the probe
 			// would time the first frame's own compiles.
 			expect(await presets(false, false, 'webgl2')).toEqual({
 				sizes: morphs(['low', 'medium', 'high']),
 				asked: 0,
+				readsRoom: false,
 			});
 		},
 		scaledBudget(30_000),
@@ -5358,6 +5452,55 @@ describe('SketchRunner and quality presets', () => {
 		}
 		return time;
 	};
+
+	it(
+		"builds nothing ahead before the room's reading ends, for a game's call during the reading",
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			let aheadFrom = 0;
+			const drawing: FakeDrawing = {
+				presentedMs: 16,
+				completedMs: 16,
+				gpuDelayMs: 4,
+				timedFrom: 0,
+			};
+			const { runner, context, metrics, stopDrawing } = await start(
+				() => ({}),
+				{ calibrateOnCall: true },
+				{
+					quality: FIRST_RUN,
+					capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+					drawing,
+					control,
+					answers: {
+						recordFrame: () => {
+							if (aheadFrom === 0 && Atomics.load(control.slots, Slot.BuildingAhead) !== 0)
+								aheadFrom = Atomics.load(control.slots, Slot.FramesPublished) + 1;
+							return 0;
+						},
+					},
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				// The game calls for the calibration a few frames into the reading of the room.
+				await play(runner, control, () => (drawing.timedFrom ?? 0) > 0);
+				let frames = 0;
+				await play(runner, control, () => ++frames > 3);
+				let ended = false;
+				void context.quality.calibrate().then(() => {
+					ended = true;
+				});
+				await play(runner, control, () => ended);
+				expect(ended).toBe(true);
+				expect(aheadFrom).toBeGreaterThan(0);
+				expect(aheadFrom - (drawing.timedFrom ?? 0)).toBeGreaterThanOrEqual(15);
+			} finally {
+				stopDrawing();
+			}
+		},
+		scaledBudget(20_000),
+	);
 
 	/** What the core answers while `failing` says so: each frame fails for engine memory, while textures wait. */
 	const memoryFull = (failing: () => boolean): GlueAnswers => ({

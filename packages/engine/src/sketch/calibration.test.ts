@@ -761,3 +761,19 @@ test("the room for a climb comes from the held preset's last round, not a slow f
 	expect(result?.rounds[1]?.gpuMs).toBeGreaterThan(20);
 	expect(result?.endedAt).toBe('high');
 });
+
+test('where each preset builds at its switch, a heavier preset starts only while its build fits too', async () => {
+	// Medium's switch builds for 1.5 s, and High's would too. After Medium's round, a trial of High
+	// fits in the time left, but its build beside it does not.
+	const slow = { buildMs: { medium: 1500, high: 1500 } };
+	const atSwitch = await calibrate({ ...slow, buildsAtSwitch: true });
+	expect(atSwitch.measured).toEqual(['low', 'medium']);
+	expect(atSwitch.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	expect(atSwitch.host.restoreCalls).not.toContain('high');
+	// Where builds ahead run, the switch builds nothing, so the trial alone must fit.
+	const ahead = await calibrate(slow);
+	expect(ahead.host.restoreCalls).toContain('high');
+	// Builds that fit leave the climb as it was.
+	const quick = await calibrate({ buildMs: { medium: 400, high: 400 }, buildsAtSwitch: true });
+	expect(quick.measured).toEqual(['low', 'medium', 'high']);
+});

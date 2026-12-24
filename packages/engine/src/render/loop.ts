@@ -66,9 +66,11 @@ export const STALL_FLOOR_MS = 150;
  * frame's pipelines build, that counts as no stall. The thread's own work in that time, such as a
  * texture copy, does not count. Before the first frame, the GPU's queue may still hold the scene's
  * uploads, so the floor sits above them. A WebKit build holds the queue for its whole compile, and
- * the first frame's builds hold it for seconds.
+ * the first frame's builds hold it for seconds. The line sits near the middle, on a ratio scale,
+ * of the longest wait that phones whose builds never stall read and the shortest that phones whose
+ * builds stall read, so each side keeps a margin of about five times.
  */
-export const PROBE_STALL_MS = 500;
+export const PROBE_STALL_MS = 1500;
 
 /**
  * Watches the gaps between the frames that the thread that draws takes while the calibration

@@ -1366,6 +1366,13 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			await settle();
 			expect(backend.building).toBe(false);
 			expect(built.count).toBe(1);
+			// A pipeline refused for good keeps no held frame waiting while a build ahead runs.
+			backend.device.createComputePipelineAsync = (() =>
+				new Promise(() => {})) as unknown as GPUDevice['createComputePipelineAsync'];
+			const ahead = drawList([G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_CULL, 0]);
+			backend.prepare(ahead, 0, ahead.length, true);
+			expect(backend.building).toBe(true);
+			expect(backend.waitsFor(words, from, words.length)).toBe(false);
 			expect(() => replayFrom(backend, words, from)).toThrow(
 				`${message}: CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN`,
 			);

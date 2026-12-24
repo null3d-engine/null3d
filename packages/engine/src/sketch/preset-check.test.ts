@@ -52,9 +52,13 @@ test('a calibration starts its target at the rate that the meter read before it,
 });
 
 test("a reading of play gives the GPU timer's busy time where the GPU path has a timer", async () => {
-	/** The round of a reading of 15 frames, and whether the timer ran every frame meanwhile. */
-	const read = async (gpuMs?: number) => {
-		const timed = host({ ...(gpuMs !== undefined && { gpuMs }) });
+	/**
+	 * The round of a reading of 15 frames, whether the timer ran every frame meanwhile, and the
+	 * frames that the reading took. The timer times one frame in `gpuEvery`, as one whose readbacks
+	 * lag.
+	 */
+	const read = async (gpuMs?: number, gpuEvery?: number) => {
+		const timed = host({ ...(gpuMs !== undefined && { gpuMs }), ...(gpuEvery && { gpuEvery }) });
 		const timer = new FrameRecorder(timed.metrics, Role.Gpu);
 		const reading = new PlayReading(timed, 15);
 		let everyFrame = false;
@@ -62,7 +66,7 @@ test("a reading of play gives the GPU timer's busy time where the GPU path has a
 			everyFrame ||= timer.timesEveryFrame;
 			await timed.drawFrame();
 			const round = reading.take();
-			if (round) return { round, everyFrame, after: timer.timesEveryFrame };
+			if (round) return { round, everyFrame, after: timer.timesEveryFrame, frames: k + 1 };
 		}
 		return undefined;
 	};
@@ -75,4 +79,14 @@ test("a reading of play gives the GPU timer's busy time where the GPU path has a
 	const untimed = await read();
 	expect(untimed?.round.gpuMs).toBeUndefined();
 	expect(untimed?.round.gpuDelayMs).toBeDefined();
+	// A timer that times one frame in two has timed 7 or 8 by the 15th frame, so the reading
+	// draws on until it timed 10.
+	const lagging = await read(12, 2);
+	expect(lagging?.frames).toBeGreaterThanOrEqual(19);
+	expect(lagging?.round.gpuMs).toBe(12);
+	// One that times one frame in four has not timed 10 by twice the frames, so the reading ends
+	// there without the timer's figure.
+	const sparse = await read(12, 4);
+	expect(sparse?.frames).toBe(30);
+	expect(sparse?.round.gpuMs).toBeUndefined();
 });

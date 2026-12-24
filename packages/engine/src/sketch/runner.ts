@@ -2148,6 +2148,7 @@ export class SketchRunner {
 			losses: () => Atomics.load(this.sketch.control.slots, Slot.GpuEpoch),
 			pipelinesStarted: () => Atomics.load(this.sketch.control.slots, Slot.PipelinesStarted),
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
+			buildsAtSwitch: () => !this.buildsBehindFrames(),
 		};
 		return calibration.calibratePreset(host, {
 			highest: calibrateTo ?? quality.highest,
@@ -2234,9 +2235,10 @@ export class SketchRunner {
 
 	/**
 	 * True when this start builds the other presets ahead: it calibrates and has found no preset,
-	 * its pipelines build in the background, and the preset that runs left room for the next one up
-	 * once read (`readRoom`). The queue of builds also stops once a frame stalls while they build
-	 * (`queueProbes`).
+	 * its pipelines build in the background, no build ahead stalled a frame, and the preset that
+	 * runs left room for the next one up once read (`readRoom`). A start whose builds stalled, as
+	 * the probe before the first frame or the page's note found, reads no room for builds that never
+	 * come. The queue of builds also stops once a frame stalls while they build (`queueProbes`).
 	 */
 	private buildsAhead(): boolean {
 		if (
@@ -2248,7 +2250,7 @@ export class SketchRunner {
 			this.lacksPart()
 		)
 			return false;
-		return this.buildsInBackground();
+		return this.buildsBehindFrames();
 	}
 
 	/**
@@ -2279,6 +2281,14 @@ export class SketchRunner {
 		)
 			return;
 		Atomics.store(this.sketch.control.slots, Slot.StallProbe, 1);
+	}
+
+	/**
+	 * True where pipelines build behind the frames without stalling them: they build in the
+	 * background, and no build ahead stalled a frame.
+	 */
+	private buildsBehindFrames(): boolean {
+		return this.buildsInBackground() && !this.aheadStalled();
 	}
 
 	/** True once a frame stalled while pipelines built ahead, as the thread that draws measures. */
@@ -2467,13 +2477,19 @@ export class SketchRunner {
 	/**
 	 * Lets the frames ask for the pipelines that measured levels fade with once the governor raises
 	 * their threshold, and draw nothing with them: while the page records its shader list, and from
-	 * the first frame on where the governor may take steps. They then build after the first frame,
-	 * which never waits for them, and before play needs them. The core holds a raise that would
-	 * start those fades until they are built, so no fading band draws with a pipeline that builds.
+	 * the first frame on where the governor may take steps and pipelines build behind the frames.
+	 * They then build after the first frame, which never waits for them, and before play needs
+	 * them. The core holds a raise that would start those fades until they are built, so no fading
+	 * band draws with a pipeline that builds. Where builds stall the frames, or compile in the
+	 * frame, those builds would freeze the load for a raise that may never come, so a raise builds
+	 * them when it needs them.
 	 */
 	private listFades(): void {
 		const governs =
-			this.drewFirst && this.governorLoop !== undefined && this.quality.settings.governor;
+			this.drewFirst &&
+			this.governorLoop !== undefined &&
+			this.quality.settings.governor &&
+			this.buildsBehindFrames();
 		this.sketch.glue.setListsFades(this.sketch.device.recordsShaders || governs);
 	}
 
