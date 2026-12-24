@@ -12,7 +12,7 @@ const NET_MEAN: f32 = 0.3;
 
 /// The light that the water's ripples focus on the bed, from 0 to 1: thin lines between cells whose
 /// middles wander, bent by a slow noise, and broken where a second noise lets them fade.
-fn light_net(at: vec2f, t: f32) -> f32 {
+fn light_net(at: vec2f, sunk: f32, t: f32) -> f32 {
     let slow = vec2f(value2(at * 2.3 + vec2f(t * 0.35, 0.0)), value2(at * 2.3 + vec2f(5.2, t * 0.3))) - 0.5;
     let quick = vec2f(value2(at * 8.1 + vec2f(1.7, t * 0.6)), value2(at * 8.1 - vec2f(t * 0.5, 6.4))) - 0.5;
     let q = at * NET_CELLS + slow * 1.8 + quick * 0.75;
@@ -33,17 +33,18 @@ fn light_net(at: vec2f, t: f32) -> f32 {
             }
         }
     }
-    // The lines swell and thin along their length, so none closes round a whole cell.
-    let width = 0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22));
+    // The lines swell and thin along their length, so none closes round a whole cell. In shallow water
+    // the ripples have little room to gather the light, so the lines stay thin.
+    let width = (0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22))) * mix(0.4, 1.0, smoothstep(0.1, 0.5, sunk));
     let line = 1.0 - smoothstep(0.0, width, second - nearest);
     return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
 }
 
 /// The factor that the ripples put on the color of a surface `sunk` meters under the water at `at`:
 /// the net in its full lines close by, and in its mean where `width`, the meters that a pixel spans,
-/// is too wide to show them. The net sinks away with the depth.
+/// is too wide to show them. The net gathers over the first half meter and sinks away with the depth.
 fn ripple_light(at: vec2f, sunk: f32, width: f32, strength: f32, t: f32) -> f32 {
-    let net = mix(light_net(at, t), NET_MEAN * 0.5, smoothstep(0.12, 0.45, width * NET_CELLS));
-    let reach = smoothstep(0.02, 0.16, sunk) * exp(-1.7 * sunk);
+    let net = mix(light_net(at, sunk, t), NET_MEAN * 0.5, smoothstep(0.12, 0.45, width * NET_CELLS));
+    let reach = smoothstep(0.02, 0.5, sunk) * exp(-1.7 * sunk);
     return 1.0 + strength * reach * (2.6 * net - 0.35);
 }

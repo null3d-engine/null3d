@@ -62,6 +62,7 @@ import {
 	createLand,
 	FALL,
 	LIPS,
+	POOL,
 	streamCurrent,
 	streamCurrentInto,
 	streamDepth,
@@ -346,6 +347,11 @@ const WATER_REACH = 1.36;
  * runs on past it over the rim.
  */
 const WATER_AT_LIP = FALL.width;
+/**
+ * How far the sheet's north side draws in at the east lip, in half widths, so its corner ends inside
+ * the boulder there and does not stand out of the cliff's face beyond.
+ */
+const LIP_TUCK = 0.13;
 /** The water's depth under its middle line, in meters: the mean bed that the creek cuts. */
 const STREAM_DEPTH = 0.62;
 /** How far the foam reaches round each mark of the foam map, in meters. */
@@ -375,13 +381,22 @@ function createCreekWater(
 		{ length: columns + 1 },
 		(_, k) => LIPS.west + ((LIPS.east - LIPS.west) * k) / columns,
 	);
+	/** The share of a lip's own shape that the sheet takes at `x`: whole on the edge, none upstream. */
+	const atLip = (x: number) => 1 - smoothstep(Math.min(x - LIPS.west, LIPS.east - x), 0.5, 2.5);
+	/** Half of what the sheet draws in on its north side at `x`, in half widths. */
+	const tuck = (x: number) => (x > POOL.x ? 0.5 * LIP_TUCK * atLip(x) : 0);
 	const sheet: WaterShape = {
 		kind: 'river',
-		middle: xs.map((x) => [x, streamZ(x)] as const),
+		// The middle moves over as one side draws in, square to the creek, so the other side stays.
+		middle: xs.map((x) => {
+			const slope = streamSlope(x);
+			const over = (tuck(x) * streamHalf(x)) / Math.hypot(1, slope);
+			return [x - slope * over, streamZ(x) + over] as const;
+		}),
 		// Near each lip the sheet narrows to the water that shows, so it never runs on past the rim.
 		halfWidth: xs.map((x) => {
-			const lip = 1 - smoothstep(Math.min(x - LIPS.west, LIPS.east - x), 0.5, 2.5);
-			return streamHalf(x) * (WATER_REACH + (WATER_AT_LIP - WATER_REACH) * lip);
+			const reach = WATER_REACH + (WATER_AT_LIP - WATER_REACH) * atLip(x);
+			return streamHalf(x) * (reach - tuck(x));
 		}),
 		depth: STREAM_DEPTH,
 		current: streamCurrent,
@@ -395,9 +410,10 @@ function createCreekWater(
 		level: WATER,
 		camera,
 		layers: 1 | PLANT_LAYER,
-		// The creek runs smooth between its foam: the swell is a tenth of a lake's, and the fine
-		// ripples are faint, so a low view along the water shows no even lines of them.
-		waveAmplitude: 0.1,
+		// The creek runs smooth between its foam. Its surface is level, so the water's drawn height and
+		// the height where its tint begins are one, and the camera dives through a single waterline.
+		// The fine ripples are faint, so a low view along the water shows no even lines of them.
+		waveAmplitude: 0,
 		ripple: 0.2,
 		wind,
 		...(reflectScale !== undefined && { reflectionScale: reflectScale }),
