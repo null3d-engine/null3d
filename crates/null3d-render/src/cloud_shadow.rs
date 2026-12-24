@@ -15,6 +15,9 @@
 //! It draws again, whole, in each frame whose clouds, sun or grid cell differ from the last one drawn.
 //! A map drawn part by part would show the parts as steps when clouds or the sun move fast.
 //!
+//! A block of texels in the map's first corner, which lies past the reach of every receiver, holds the
+//! mean light under many clouds round the camera. Land past the shadows' reach reads it.
+//!
 //! The map has sky values of its own, seen from the middle of its grid. They hold the clouds of the
 //! physical sky, or layers that a scene names for its shadows alone, which draw nowhere else and work
 //! with any background.
@@ -47,8 +50,8 @@ const FADE_TO: f32 = 0.208;
 /// Where the volumetric tier's clouds without a height of their own start and end, as shares of the
 /// height that the shadows give them: the slab that `null3d::cloud_volume` marches.
 const SLAB: [f32; 2] = [0.55, 1.45];
-/// How the mean light under one way to draw clouds follows from their coverage and depth. The values
-/// are fitted to the light that the map holds for that way.
+/// How the mean light that the volumetric fog takes under one way to draw clouds follows from their
+/// coverage and depth. Land past the shadows' reach reads its mean from the map.
 #[derive(Clone, Copy, Debug)]
 struct MeanShade {
     /// The coverages at which the clouds start to hide the sun and hide it everywhere: their noise
@@ -125,8 +128,6 @@ struct ReceiverUniform {
     above: [f32; 4],
     /// How much of that share a receiver loses for each unit it climbs.
     climb: [f32; 4],
-    /// The mean light that each layer lets through, for receivers past the shadows' reach.
-    mean: [f32; 4],
 }
 
 /// Bytes of the receivers' values at the end of the frame's shadow settings.
@@ -394,18 +395,13 @@ fn values_of(
     let strength = strength_of(shadows, sy);
     // Where each layer starts and ends, in kilometres above the ground.
     let mut spans = [None; MOST_LAYERS];
-    let mut mean = [1.0; MOST_LAYERS];
     let layered = atmosphere.clouds.on;
     for (k, layer) in atmosphere.clouds.drawn().iter().enumerate() {
         let base = layer.base * 1e-3;
         spans[k] = Some((base, base + layer.thickness * 1e-3));
-        mean[k] =
-            MeanShade::of_layer(layer, steps).passes(shadows, layer.coverage, layer.depth(), sy);
     }
     if !layered && atmosphere.cloud_coverage > 0.0 {
         let height = shadows.height * 1e-3;
-        let depth = plain_depth(atmosphere);
-        mean[0] = MeanShade::of_plain(steps).passes(shadows, atmosphere.cloud_coverage, depth, sy);
         spans[0] = Some(if steps > 0 {
             (height * SLAB[0], height * SLAB[1])
         } else {
@@ -473,7 +469,6 @@ fn values_of(
             place,
             above,
             climb,
-            mean,
         },
     ))
 }
@@ -903,45 +898,13 @@ mod tests {
         assert_eq!(above(1400.0, -500.0), 1.0);
     }
 
-    #[test]
-    fn land_past_the_shadows_reach_takes_each_layers_mean_light() {
-        let mut sky = sky(0.0);
-        sky.clouds.count = 2;
-        sky.clouds.layers[0].coverage = 0.6;
-        let sheet = CloudLayer {
-            base: 6000.0,
-            thickness: 0.0,
-            coverage: 0.0,
-            ..CloudLayer::default()
-        };
-        sky.clouds.layers[1] = sheet;
-        let mean = |sky: &Atmosphere| {
-            let (_, r) =
-                values_of(&shadows(1000.0), sky, SUN, [0.0; 3], 1.0, 0, &mut [0.0; 3]).unwrap();
-            r.mean
-        };
-        let some = mean(&sky);
-        assert!(some[0] < 0.9 && some[0] > 0.2, "{some:?}");
-        // A layer without clouds, and the channels that no layer takes, pass every ray.
-        assert_eq!(some[1..], [1.0; 3]);
-        sky.clouds.layers[0].coverage = 1.0;
-        assert!(mean(&sky)[0] < some[0]);
-        // The clouds of the flat keys have a mean too.
-        let flat = Atmosphere {
-            cloud_coverage: 0.7,
-            ..Atmosphere::default()
-        };
-        assert!(mean(&flat)[0] < 1.0);
-        assert_eq!(mean(&flat)[1..], [1.0; 3]);
-    }
-
     /// `x` eased as the shaders' `smoothstep` does.
     fn eased(from: f64, to: f64, x: f64) -> f64 {
         f64::from(smoothstep(from as f32, to as f32, x as f32))
     }
 
     #[test]
-    fn far_land_takes_the_mean_light_of_flat_clouds() {
+    fn the_fog_takes_the_mean_light_of_flat_clouds() {
         // Gradient noise as the flat clouds draw it, with cells of `cell` at the place `p`.
         let noise = |p: [f64; 2], cell: f64, seed: u32| {
             let q = p.map(|p| p / cell);
