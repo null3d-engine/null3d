@@ -769,7 +769,9 @@ export async function createTrees(
 			}),
 		),
 	);
-	for (const lawn of lawns) for (const batch of lawn.batches) batch.setDrawRange(0, GRASS_REACH);
+	for (const lawn of lawns) {
+		for (const batch of lawn.batches) markPlant(batch).setDrawRange(0, GRASS_REACH);
+	}
 	ctx.quality.onChange(() => {
 		for (const lawn of lawns) lawn.fit(ctx.quality.preset);
 	});

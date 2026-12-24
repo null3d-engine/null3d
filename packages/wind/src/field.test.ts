@@ -293,6 +293,25 @@ describe('the read path through the task', () => {
 		expect(input[INPUT_ANSWER]).toBe(answer);
 	});
 
+	test('answers on a page with no shared memory, whose worker has no such class', async () => {
+		const worker = deferringWorker(moduleOf());
+		const probes = new WindProbes(worker.send);
+		const settings = state();
+		const answer = new Float32Array(3);
+		const points = new Float32Array([2, 3, -4]);
+		const ring = new Float32Array(16);
+		probes.ask(points, answer, createReading(settings), ring, askNumbers(settings, 1));
+		const kept = globalThis.SharedArrayBuffer;
+		Reflect.deleteProperty(globalThis, 'SharedArrayBuffer');
+		try {
+			worker.flush();
+		} finally {
+			globalThis.SharedArrayBuffer = kept;
+		}
+		await Promise.resolve();
+		expect(answer.some((x) => x !== 0)).toBe(true);
+	});
+
 	test('keeps the places of an ask that is on its way', async () => {
 		// The engine hands a shared request buffer to the worker without copying it, so a second ask
 		// may not write the bytes of the first. Two buffers hold the two asks apart.

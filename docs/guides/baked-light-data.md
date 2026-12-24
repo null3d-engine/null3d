@@ -73,6 +73,7 @@ A probe grid file holds the values of `LightProbeGridData`. They are the grid's 
 | `coefficients` | Base64 of 12 32-bit floats for each probe, little-endian. [`half-float`](#a-probe-grid-with-a-live-bounce) makes them 16-bit |
 | `validity` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
 | `skyVisibility` | Optional. Base64 of one 32-bit float for each probe, from 0 to 1 |
+| `closed` | Optional. `true` where no probe inside the bake's box sees the sky, as in a closed room. The environment then lights nothing past the grid's box |
 
 The probes run x fastest, then y, then z. Each probe holds four RGB coefficients in the order that the shader reads them:
 

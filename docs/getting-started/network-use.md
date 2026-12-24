@@ -92,6 +92,8 @@ heap profile. That browser listens on a loopback address on this machine, and th
 over that address and its debugging socket. Nothing leaves the machine, and no address is a server
 the tool chooses.
 
+With `--url`, the `bench start` command downloads the engine core of the page that it measures a second time, from the address on your site that the page took it from ([core-size.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench/core-size.js)). It compresses that copy on your computer to compare the sizes.
+
 The `mcp` command talks to the agent over its standard input and output. By default it serves the page and drives the browser on this machine, as `shot` does.
 
 - `--url` opens the dev server at the address that you give.

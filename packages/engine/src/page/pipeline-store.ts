@@ -5,9 +5,10 @@
 // builds each pipeline when the first frame asks for it. Chrome's own cache of compiled pipelines
 // is small on Android, so a scene of a few dozen pipelines outgrows it and each visit compiles
 // every pipeline again. A list applies only to a start on the same GPU path, with the same fixed
-// shader bits, at the same preset, with the same engine version. It only names pipelines, so a
-// list that the scene outgrew costs builds that no frame takes, never a wrong picture. Storage that
-// cannot be read or written counts as empty.
+// shader bits, at the same preset. It only names pipelines, so a list that the scene outgrew, or
+// that an older engine or an older build of the site wrote, costs builds that no frame takes, never
+// a wrong picture. The start then stores its own list. Storage that cannot be read or written
+// counts as empty.
 
 import {
 	commandsEnd,
@@ -17,7 +18,6 @@ import {
 } from '../gpu/early-builds';
 import type { QualityPreset } from '../quality/presets';
 import type { Tier } from '../shared/tier';
-import { VERSION } from '../shared/version';
 import { pageStorage } from './start-marker';
 
 const KEY_PREFIX = 'null3d.pipelines:';
@@ -31,9 +31,9 @@ interface StoredList {
 }
 
 /**
- * The facts that a pipeline list depends on, as one text: the engine's version, the GPU path, the
- * device's fixed shader bits, the preset and the canvas's format. Two starts with the same text
- * ask for the same pipelines for the same scene.
+ * The facts that a pipeline list depends on, as one text: the GPU path, the device's fixed shader
+ * bits, the preset and the canvas's format. Two starts with the same text ask for the same
+ * pipelines for the same scene.
  */
 export function pipelineConditions(
 	tier: Tier,
@@ -41,7 +41,7 @@ export function pipelineConditions(
 	preset: QualityPreset,
 	canvasFormat: string | undefined,
 ): string {
-	return JSON.stringify([VERSION, tier, shaderBits, preset, canvasFormat ?? null]);
+	return JSON.stringify([tier, shaderBits, preset, canvasFormat ?? null]);
 }
 
 /**
@@ -64,15 +64,15 @@ export class PipelineStore {
 	private readonly key: string;
 
 	/**
-	 * `conditions` are the start's, as `pipelineConditions` gives them. `storage` stands in for the
-	 * page's localStorage in tests.
+	 * `sketch` names the sketch, as `sketchKey` gives it. `conditions` are the start's, as
+	 * `pipelineConditions` gives them. `storage` stands in for the page's localStorage in tests.
 	 */
 	constructor(
-		sketchUrl: string,
+		sketch: string,
 		private readonly conditions: string,
 		private readonly storage: Storage | undefined = pageStorage(),
 	) {
-		this.key = KEY_PREFIX + sketchUrl;
+		this.key = KEY_PREFIX + sketch;
 	}
 
 	/** The stored list that applies to this start, or undefined. */

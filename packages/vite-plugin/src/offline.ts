@@ -35,7 +35,7 @@ export interface OfflineFiles {
 	/**
 	 * The modules for the head of a page that Vite does not build, by the file of the entry script
 	 * that the page loads. The first is the early core script, which the page adds as
-	 * `<script type="module" async src>`. The entry and the files that it imports statically follow,
+	 * `<script type="module" src>`. The entry and the files that it imports statically follow,
 	 * each for a `<link rel="modulepreload" href>`. An entry that does not load the engine core with
 	 * its static imports has no list.
 	 */

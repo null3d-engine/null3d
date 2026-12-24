@@ -20,6 +20,7 @@ function post(
 	motionBlurs: [boolean, number, number][];
 	cuts: number[];
 	exposures: [boolean, ...number[]][];
+	localExposures: [boolean, ...number[]][];
 	needs: string[];
 	calls: [number, number][];
 	blooms: [boolean, ...number[]][];
@@ -43,6 +44,7 @@ function post(
 	const cuts: number[] = [];
 	const ssrs: [boolean, ...number[]][] = [];
 	const exposures: [boolean, ...number[]][] = [];
+	const localExposures: [boolean, ...number[]][] = [];
 	const sharpens: [boolean, number][] = [];
 	const taas: [number, boolean, boolean, number, boolean][] = [];
 	const needs: string[] = [];
@@ -57,6 +59,7 @@ function post(
 		...[1, 100, 0.5, 0.5],
 		...[0],
 		...[0.5, 0.05],
+		...[0.7, 0.85],
 	);
 	expect(block.length).toBe(C.POST_VALUE_COUNT);
 	let views = 0;
@@ -136,6 +139,11 @@ function post(
 				exposures.push([on, ...values.map((v) => Math.round(v * 1e4) / 1e4)]);
 				return 0;
 			},
+			setLocalExposure(on: boolean) {
+				const kept = [C.POST_VALUE_LOCAL_EXPOSURE_SHADOWS, C.POST_VALUE_LOCAL_EXPOSURE_HIGHLIGHTS];
+				localExposures.push([on, ...kept.map((place) => Math.round(at(place) * 1e4) / 1e4)]);
+				return 0;
+			},
 			setOutline(on: boolean) {
 				const first = C.POST_VALUE_OUTLINE_COLOR;
 				const values = [...block.subarray(first, C.POST_VALUE_OUTLINE_WIDTH + 1)];
@@ -162,6 +170,7 @@ function post(
 			},
 		},
 		check: (result: number) => result,
+		checkLeftOut: () => {},
 		holdViews: () => {},
 	} as unknown as CoreMemory;
 	const shaders = { need: (feature: string) => needs.push(feature) } as unknown as ShaderPreloads;
@@ -171,6 +180,7 @@ function post(
 		motionBlurs,
 		cuts,
 		exposures,
+		localExposures,
 		needs,
 		calls,
 		blooms,
@@ -359,6 +369,54 @@ describe('post.set', () => {
 		expect(() =>
 			output.set({ autoExposure: { metering: 'mean', minEv: -20, maxEv: 20, compensation: 3 } }),
 		).not.toThrow();
+	});
+
+	it('turns local exposure on with the shares that places keep, and loads its shaders only when on', () => {
+		const { post: output, localExposures, needs } = post();
+		output.set({ localExposure: false });
+		expect([output.needsHdr, needs]).toEqual([false, []]);
+		output.set({ localExposure: {} });
+		output.set({ localExposure: { shadows: 0.6 } });
+		output.set({ localExposure: { highlights: 1 } });
+		expect(output.needsHdr).toBe(true);
+		output.set({ localExposure: false });
+		expect(localExposures).toEqual([
+			[false, 0.7, 0.85],
+			[true, 0.7, 0.85],
+			[true, 0.6, 0.85],
+			[true, 0.6, 1],
+			[false, 0.6, 1],
+		]);
+		expect(needs).toEqual(['local_exposure', 'local_exposure', 'local_exposure']);
+		expect(output.needsHdr).toBe(false);
+	});
+
+	it('refuses local exposure settings it does not know and values out of range', () => {
+		const { post: output } = post();
+		const bad = (settings: unknown) => () =>
+			output.set({ localExposure: settings } as PostSettings);
+		expect(bad({ midtones: 1 })).toThrow('E1213');
+		expect(bad({ shadows: 1.5 })).toThrow('E1213');
+		expect(bad({ highlights: -0.1 })).toThrow('E1213');
+		expect(bad({ shadows: Number.NaN })).toThrow('E1203');
+		expect(bad(true)).toThrow('E1213');
+	});
+
+	it('keeps local exposure off and its shaders unloaded where the device has no HDR target', () => {
+		const { post: output, localExposures, needs } = post(false);
+		const warnings: unknown[] = [];
+		const warn = console.warn;
+		console.warn = (message: unknown) => warnings.push(message);
+		try {
+			output.set({ localExposure: {} });
+			output.set({ localExposure: { shadows: 0.5 } });
+		} finally {
+			console.warn = warn;
+		}
+		expect(warnings).toHaveLength(1);
+		expect(String(warnings[0])).toContain('local exposure');
+		expect(needs).toEqual([]);
+		expect(localExposures).toHaveLength(2);
 	});
 
 	it('keeps automatic exposure off and its shaders unloaded where the device has no HDR target', () => {

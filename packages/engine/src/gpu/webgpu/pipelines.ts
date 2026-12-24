@@ -174,6 +174,9 @@ import {
 	TEMPLATE_LIGHT_WRITE,
 	TEMPLATE_LINE,
 	TEMPLATE_LINE_LIT,
+	TEMPLATE_LOCAL_EXPOSURE_ATLAS,
+	TEMPLATE_LOCAL_EXPOSURE_GRID,
+	TEMPLATE_LOCAL_EXPOSURE_LIGHT,
 	TEMPLATE_MOMENT_COMPOSITE,
 	TEMPLATE_MOMENT_DEPTH,
 	TEMPLATE_MOMENT_LIT,
@@ -251,6 +254,7 @@ import {
 	type WgslShader,
 } from '../../generated/shaders';
 import type { CustomShader } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { LINE_VERTICES } from '../line-vertices';
 import { PARTICLE_RECORDS } from '../particle-records';
 import { pipelineName } from '../pipeline-name';
@@ -269,6 +273,7 @@ import {
 	vertexAttribute,
 	vertexStride,
 } from '../vertex-format';
+import { leaveOut } from './leave-out';
 
 declare const __NULL3D_DEV__: boolean | undefined;
 
@@ -776,6 +781,7 @@ export class Pipelines {
 		private readonly device: GPUDevice,
 		shaders: DeviceShaders,
 		private readonly sunJoin?: SunJoin,
+		private readonly leftOut: readonly LeftOutPart[] = [],
 	) {
 		const fragment = GPUShaderStage.FRAGMENT;
 		// The frame's constants and the material table, which depth-only pipelines read too, then
@@ -1174,6 +1180,8 @@ export class Pipelines {
 			{ binding: 12, visibility: fragment, texture: { sampleType: 'unfilterable-float' } },
 			// The built-in grading table, a 3D texture that a job worker baked.
 			{ binding: 13, visibility: fragment, texture: { viewDimension: '3d' } },
+			// Local exposure's atlas, which the table's sampler filters.
+			{ binding: 14, visibility: fragment, texture: {} },
 		];
 		this.defineLayout(LAYOUT_FINAL, 'final', finalEntries);
 		// The base level of bloom's chain, which the final pass's bloom build reads with a linear
@@ -1649,6 +1657,27 @@ export class Pipelines {
 				LAYOUT_EFFECT,
 			],
 			[TEMPLATE_EXPOSURE_ADAPT, 'exposure adapt', shaders.exposure, 'adapt', LAYOUT_EFFECT],
+			[
+				TEMPLATE_LOCAL_EXPOSURE_LIGHT,
+				'local exposure light',
+				shaders.local_exposure,
+				'light',
+				LAYOUT_EFFECT,
+			],
+			[
+				TEMPLATE_LOCAL_EXPOSURE_GRID,
+				'local exposure grid',
+				shaders.local_exposure,
+				'grid',
+				LAYOUT_EFFECT,
+			],
+			[
+				TEMPLATE_LOCAL_EXPOSURE_ATLAS,
+				'local exposure atlas',
+				shaders.local_exposure,
+				'atlas',
+				LAYOUT_EFFECT,
+			],
 			[TEMPLATE_DOF_SETUP, 'dof setup', shaders.dof, 'setup', LAYOUT_EFFECT],
 			[TEMPLATE_DOF_SETUP_MS, 'dof setup ms', shaders.dof_ms, 'setup', LAYOUT_EFFECT_DEPTH_MS],
 			[TEMPLATE_DOF_BLUR, 'dof gather', shaders.dof, 'gather', LAYOUT_BLOOM],
@@ -2289,7 +2318,10 @@ export class Pipelines {
 		let entry = this.modules.get(shader);
 		if (!entry) {
 			entry = {
-				module: this.device.createShaderModule({ label, code: shader.source }),
+				module: this.device.createShaderModule({
+					label,
+					code: leaveOut(shader.source, this.leftOut),
+				}),
 				uses: 0,
 			};
 			this.modules.set(shader, entry);

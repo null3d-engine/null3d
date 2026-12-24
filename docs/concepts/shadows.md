@@ -259,6 +259,14 @@ A material with `doubleSided` casts both faces, so its map holds the face of the
 
 In far cascades, the engine raises `bias` to a floor set by the map's depth precision, so a smaller setting has no effect there.
 
+### A bright line under an object
+
+With a lamp behind an object, a thin bright line can run where the object meets the ground. The map holds the faces that point away from the lamp, and they end exactly at that line. The bias then lets the lamp's light in under them.
+
+Give the object's material `shadowSide: 'both'`. The faces toward the lamp then cast too, and their shadow covers the line. Sinking the object deeper into the ground does not help. [`groundedMaterial`](../api/ground.md) casts both faces by default.
+
+Casting both faces adds no draws and no vertices. Each shadow map fills the pixels of the near faces as well as the far ones. So keep `'auto'` for objects that no lamp lights from behind, and for coarse smooth-shaded meshes. On such a mesh, a triangle that leans away from a low sun can shade itself. A finer mesh avoids that.
+
 ### Ground that casts shadows
 
 By default, a material casts the faces that point away from the light, or both faces when it has `doubleSided`. That suits closed objects. A ground is an open sheet, and neither choice suits it:

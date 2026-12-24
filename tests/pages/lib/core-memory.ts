@@ -12,7 +12,7 @@ export function coreInitialPages(): Promise<number> {
 }
 
 async function read(): Promise<number> {
-	const response = await fetch(coreUrls('threaded').wasm);
+	const response = await fetch(coreUrls('threaded').wasm.webgpu);
 	const limits = response.body ? await readMemoryLimits(response.body) : null;
 	if (!limits) throw new Error('the threaded core imports no shared memory');
 	return limits.initial;

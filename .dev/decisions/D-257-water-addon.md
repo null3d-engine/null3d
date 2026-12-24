@@ -635,7 +635,7 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   single dark pixels also change behind small things in water that mirrors a bright sky. Behind a wide
   thing, the edge of a mirrored hill moves a little. A near bank can draw a faint line of a thing's
   color to both sides of it. A bridge or a branch over the water can leave some of its color just
-  behind it.
+  behind it, and in rough water faint streaks up to the far shore.
 - The step runs at a right angle to the upright line, so it climbs a little toward the picture's edges.
   A step level with the horizon drew no such line beside a bank. But it brought dark specks back
   between two large balls (6,461 changed pixels, from 3,440), and the far boulder's image paled (516
@@ -646,7 +646,7 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   same water without them. It counts each pixel behind the things that differs. Another
   view looks over a near bank, and compares the water beyond it with the view without the bank.
 - The far boulder's reflection in the water demo is a little shorter than before: 925 strong pixels at
-  1600 x 900, from 998. A flat mirror gives it about the same length.
+  1600 x 900, from 934. A flat mirror gives it about the same length.
 - These rules change scenes that use none of the new options, and that is wanted. The taps close in at
   every view but one straight down, so the edges of reflections move a little in rough water seen from
   high up too. From under the water, the bed's light no longer falls on the surface's underside, and it

@@ -12,6 +12,7 @@
 //   @null3d/engine/cache
 //   @null3d/engine/cards-planner
 //   @null3d/engine/early-core
+//   @null3d/engine/ground
 //   @null3d/engine/levels-planner
 //   @null3d/engine/light-map-placement
 //   @null3d/engine/light-map-stats
@@ -664,6 +665,7 @@ export interface EngineOptions {
 	keepTextureCopies?: boolean;
 	largeWorld?: boolean;
 	latency?: LatencyMode;
+	leaveOut?: readonly LeftOutPart[];
 	maxLabels?: number;
 	maxLabels3d?: number;
 	maxPixelRatio?: number;
@@ -1328,6 +1330,7 @@ export interface LabelOptions {
 
 export type LabelTransform = 'billboard' | 'screen' | 'world';
 export type LatencyMode = 'low' | 'pipelined';
+export type LeftOutPart = (typeof LEFT_OUT_PARTS)[number];
 
 export interface LevelBounds {
 	readonly centre: readonly [number, number, number];
@@ -1626,6 +1629,11 @@ export interface LoadLightMapOptions extends LoadGroupOptions {
 export interface LoadTextureOptions extends TextureOptions {
 	flipY?: boolean;
 	premultipliedAlpha?: boolean;
+}
+
+export interface LocalExposureSettings {
+	highlights?: number;
+	shadows?: number;
 }
 
 export interface LookAtOptions {
@@ -2247,6 +2255,7 @@ export interface PostSettings {
 	ev100?: false | number;
 	exposure?: number;
 	grading?: GradingSettings | false;
+	localExposure?: LocalExposureSettings | false;
 	lut?: Lut | false;
 	lutIntensity?: number;
 	motionBlur?: MotionBlurSettings | false;
@@ -3666,6 +3675,68 @@ export function rankPoints(points: Float32Array | Float64Array, count: number): 
 
 // A module with no exports.
 
+// Entry point @null3d/engine/ground
+
+export interface GroundLayer {
+	readonly normalStrength?: number;
+	readonly roughness?: number;
+	readonly tile?: number;
+}
+
+export interface GroundMaps {
+	readonly color: Texture;
+	readonly surface?: Texture;
+}
+
+export interface GroundPicture {
+	destroy(): void;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly textures: {
+		readonly groundHeights: Texture;
+		readonly groundTints: Texture;
+	};
+	readonly uniforms: {
+		readonly groundArea: readonly [number, number, number, number];
+		readonly groundBase: number;
+	};
+}
+
+export interface GroundPictureOptions extends GroundSource {
+	readonly center?: readonly [x: number, z: number];
+	readonly resolution?: number;
+	readonly size: number;
+}
+
+export interface GroundSource {
+	readonly height: (x: number, z: number) => number;
+	readonly layers: readonly GroundLayer[];
+	readonly maps: GroundMaps;
+	readonly tint?: (x: number, z: number, out: number[]) => void;
+	readonly weights?: (x: number, z: number, out: number[]) => void;
+	readonly wetness?: (x: number, z: number) => number;
+}
+
+export interface GroundedMaterialOptions {
+	readonly color?: ColorInput;
+	readonly edge?: number;
+	readonly ground: GroundPicture;
+	readonly height?: number;
+	readonly heightFrom?: 'alpha' | 'brightness';
+	readonly map?: Texture;
+	readonly metalness?: number;
+	readonly normalMap?: Texture;
+	readonly normalScale?: number;
+	readonly repeat?: number;
+	readonly roughness?: number;
+	readonly shadowSide?: ShadowSide;
+	readonly surfaceMap?: Texture;
+	readonly vertexColors?: boolean;
+}
+
+export declare function groundPicture({ textures }: Pick<SketchContext, 'textures'>, options: GroundPictureOptions): GroundPicture;
+export declare function groundedMaterial({ materials }: Pick<SketchContext, 'materials'>, options: GroundedMaterialOptions): Material;
+
 // Entry point @null3d/engine/levels-planner
 
 export const LOD_FLOOR_TRIANGLES: 32;
@@ -4475,6 +4546,7 @@ declare const ERROR_FIXES: {
 	E1438: string;
 	E1439: string;
 	E1448: string;
+	E1449: string;
 	E1501: string;
 	E1502: string;
 	E1503: string;
@@ -4493,6 +4565,13 @@ type FieldsText<Text extends string, Done extends string = ''> = Text extends `$
 type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
+
+declare const LEFT_OUT_PARTS: readonly [
+	"area_lights",
+	"environment",
+	"screen_light",
+	"shadow_catcher"
+];
 
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'lightMapDecode' | 'lightMapOffset' | 'lightMapRepeat' | 'uvTransform';
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
@@ -4531,6 +4610,7 @@ declare const SHADER_FEATURES: readonly [
 	"hash",
 	"instance_index",
 	"lines",
+	"local_exposure",
 	"lod_fade",
 	"moment",
 	"morph",

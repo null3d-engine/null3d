@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and mesh trees build on the first query. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and a mesh's tree builds when a query first meets its box. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -105,9 +105,21 @@ The moved box grows by 2^-20 of its size and position and by 0.24 mm, four float
 
 Each active row of a batch, as its last update wrote it, is one item. Rows of static batches join the static tree, and rows of dynamic batches the dynamic tree. Their ids count on from the scene's last slot, one run per batch. A batch's version counts its updates that wrote rows, so a sync refits the static tree only when a static batch's rows moved. A new batch, a destroyed batch or a new active count lists every item again.
 
-### Mesh trees build on the first query
+### A mesh's tree builds when a query first meets it
 
-The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. The first sync after new meshes builds their trees on the job workers, one mesh per job. A sketch that never queries never builds them. Loaded models bring stored trees for large meshes, as D-27 says.
+The renderer keeps every mesh's vertices and indices in its pages, which it needs again after a GPU loss. Queries read triangles from those pages, so a mesh costs no second copy, only its tree of about 20 bytes per triangle. The first sync after new meshes only measures the box around each one's triangles, on the job workers, one mesh per job.
+
+A query that meets the box of an item on its layers, whose mesh has no tree, asks for the tree. `SceneQueries::ask` then builds the trees that were asked for, one mesh per job, and runs the query again. The first run treats those meshes as missed, so no hit on one shortens the ray, and it meets every item that the second run can meet. A sketch that never queries builds no tree, and a mesh that no query comes near costs none.
+
+Before, the first query built the tree of every mesh in the scene. On the Island demo the first ray came from the camera's clearance guard, which tests solid objects alone. It grew the core's memory from 285 to 361 MB, and stopped the demo with E1109 under the 320 MB limit of `tests/image/memory-limit.spec.ts`. With the trees of the met meshes alone it grew to 319 MB, which still did not fit. With the rule on layers below too, the first ray adds 2 MB and takes 19 ms in place of 148 ms, in Chrome on a Mac.
+
+### The scene's trees hold the layers that queries test
+
+An item takes over 130 bytes in the scene's trees. Most items of an outdoor scene are rows of plant batches, which a camera guard or a walking test never asks for. So each sync names its query's layers, and the trees leave out the rows of the batches on none of the layers named so far. The named layers only grow, so queries on two layers in turn list the scene once and not in each frame. Objects of the scene stay listed on every layer, because they are few beside the rows, and a query tests each one's layers.
+
+Rejected: a tree for each layer. An item on several layers would stand in several trees, and a query on all layers would walk them all.
+
+Each build works in room of its own, about 36 bytes per triangle. Builds that find no room beside the others run again one by one. An error then names the bytes that the one build asked for. Loaded models bring stored trees for large meshes, as D-27 says.
 
 ### Positions of the last update
 

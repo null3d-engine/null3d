@@ -35,6 +35,7 @@ use null3d_render::frame::{CanvasOutput, FrameBuilder};
 use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::RenderScale;
 use null3d_render::light_grid::{ClusterParams, DEFAULT_GRID, GridView, LightGrid, LightLimits};
+use null3d_render::local_exposure::LocalExposure;
 use null3d_render::materials::Shading;
 use null3d_render::materials::feature;
 use null3d_render::motion_blur::MotionBlur;
@@ -1471,16 +1472,42 @@ fn exposure_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
     )
 }
 
+/// Local exposure after automatic exposure, with shares that change every frame.
+fn local_exposure_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let settings = world.renderer.settings_mut();
+    settings.set_auto_exposure(Some(AutoExposure::default()));
+    settings.set_local_exposure(Some(LocalExposure::default()));
+    feature_allocations(
+        &mut world,
+        "local exposure",
+        &[template::LOCAL_EXPOSURE_ATLAS],
+        |world, frame| {
+            let settings = world.renderer.settings_mut();
+            settings.set_clock(frame as f32 * 0.016, 0.016, frame);
+            settings.set_local_exposure(Some(LocalExposure {
+                shadows: 0.5 + (frame % 8) as f32 * 0.05,
+                ..LocalExposure::default()
+            }));
+        },
+    )
+}
+
 #[test]
-fn frames_with_the_exposure_meter_allocate_nothing() {
+fn frames_with_automatic_and_local_exposure_allocate_nothing() {
     let _only = CountingAllocator::exclusive();
     CountingAllocator::track_this_thread();
     assert_eq!(exposure_allocations(hdr_world()), 0, "WebGPU");
+    assert_eq!(local_exposure_allocations(hdr_world()), 0, "WebGPU, local");
     for multi_draw in [true, false] {
         assert_eq!(
             exposure_allocations(hdr_webgl2_world(multi_draw)),
             0,
             "WebGL2, multi-draw {multi_draw}"
+        );
+        assert_eq!(
+            local_exposure_allocations(hdr_webgl2_world(multi_draw)),
+            0,
+            "WebGL2, local, multi-draw {multi_draw}"
         );
     }
 }
@@ -1705,6 +1732,7 @@ fn probe_grid_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
         intensity: 1.0,
         environment_weight: 1.0,
         live_bounce: true,
+        sees_sky: true,
     };
     world.renderer.settings_mut().set_probe_grid(Some(grid));
     feature_allocations(

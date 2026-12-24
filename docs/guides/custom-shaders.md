@@ -219,6 +219,26 @@ With every build in it, the battle comparison's module would take 1,504 KB, or 4
 
 </details>
 
+### What a custom material costs on a phone
+
+The shader of a custom material holds the engine's whole lighting code around your function. So each custom material adds shaders of its own, where standard materials with the same features share theirs. On WebGL2, each one adds a program for the lit picture, and more for a depth prepass or for shadows.
+
+An iPhone 13 with iOS 18 compiled 6 new programs at a time on WebGL2, with the engine after 0.3.5:
+
+| Program | Time for each |
+| --- | --- |
+| A custom material's lit program | About 260 to 360 ms |
+| A custom material's depth program | About 70 to 100 ms |
+| A program of a few lines | About 4 ms |
+
+The length of your WGSL matters little. The same lit programs with twice the text, in functions that nothing called, took no longer. The count of materials matters:
+
+- Use one material for surfaces that differ only in values. Give it a uniform, vertex colors or a value per instance ([Instances](../concepts/instances.md)).
+- Put small textures in one atlas or a texture array, so that one material serves them all.
+- Leave materials out of the first view when they show later, and warm them up behind the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+
+A test scene with 10 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
+
 ## Share functions between shaders
 
 Your shaders can share WGSL functions, structs and constants through modules of your own. A shared module is a `.wgsl` file that starts with `#define_import_path` and an import path of your choice:
