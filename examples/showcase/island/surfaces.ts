@@ -705,14 +705,15 @@ fn surface(input: SurfaceInput) -> Surface {
     s.metalness = 0.0;
     s.roughness = 0.06;
     let at = vec2f(input.uv.x, 1.0 - input.uv.y) * PLACE;
-    // A lens has no place of its own, and keeps the color of its mesh.
-    if (at.y < 0.1) { return s; }
     let n = normalize(input.normal);
     let along = normalize(vec3f(n.z, 0.0, -n.x) + vec3f(1e-6, 0.0, 0.0));
     let up = cross(n, along);
-    // The coordinates may run either way along the glass.
+    // The coordinates may run either way along the glass. Their changes across the screen are read
+    // before any branch, in uniform control flow.
     let run = dot(dpdx(input.relativePosition), along) * dpdx(input.uv.x)
         + dot(dpdy(input.relativePosition), along) * dpdy(input.uv.x);
+    // A lens has no place of its own, and keeps the color of its mesh.
+    if (at.y < 0.1) { return s; }
     let ray = -input.viewDirection;
     let ahead = max(dot(ray, -n), 0.15);
     let slide = vec2f(dot(ray, along) * select(-1.0, 1.0, run >= 0.0), dot(ray, up)) / ahead;
