@@ -288,6 +288,12 @@ export interface CalibrationTimes {
 	 * (`found`). Without room, the start built nothing ahead. Absent where no reading ended.
 	 */
 	room?: RoomReading;
+	/**
+	 * The preset that the calibration did not switch to because the builds of the presets ahead
+	 * still ran when no trial fitted beside them any more: that switch would have built the
+	 * pipelines in its frames. Absent where every switch waited for them.
+	 */
+	unbuilt?: QualityPreset;
 }
 
 /**

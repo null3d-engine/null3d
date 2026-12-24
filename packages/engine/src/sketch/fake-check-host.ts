@@ -66,6 +66,11 @@ export interface HostOptions {
 	heldAhead?: boolean;
 	/** The presets whose pipelines were built ahead, before the calibration, besides the start's. */
 	prebuilt?: readonly QualityPreset[];
+	/**
+	 * The clock time, in ms, until which the `prebuilt` presets build ahead behind the frames: a
+	 * switch to one of them before then builds its pipelines in its frames.
+	 */
+	aheadUntil?: number;
 	/** The engine stops once the check has switched back to this preset. */
 	stopsAfterRestore?: QualityPreset;
 	/** The display's refresh rate, 60 without it. */
@@ -149,7 +154,13 @@ export function fakeCheckHost(options: HostOptions = {}) {
 	const held: QualityPreset[] = [];
 	const heard: PresetCheck[] = [];
 	/** The presets whose pipelines are built. */
-	const built = new Set<QualityPreset>([start, ...(options.prebuilt ?? [])]);
+	const built = new Set<QualityPreset>([start]);
+	const aheadBuilding = () => clock < (options.aheadUntil ?? 0);
+	/** Adds the presets built ahead once their builds ended. */
+	const builtAhead = () => {
+		if (!aheadBuilding()) for (const each of options.prebuilt ?? []) built.add(each);
+	};
+	builtAhead();
 	let draws = 0;
 	let restoredAt = 0;
 	/** The builds of `chain` that have started by the clock. */
@@ -199,6 +210,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 			(restores ? restoreCalls : lowerCalls).push(to);
 			heard.push(check);
 			preset = to;
+			builtAhead();
 			if (!built.has(to) && !options.heldAhead)
 				pipelines += options.switchPipelines?.[to] ?? PRESET_PIPELINES;
 			const builtAt = clock + (built.has(to) ? 0 : (options.buildMs?.[to] ?? 0));
@@ -301,6 +313,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		stallProbeMs: () => options.stallProbeMs ?? 0,
 		roomReading: () => options.roomReading,
 		buildsAtSwitch: () => options.buildsAtSwitch === true,
+		...(options.aheadUntil !== undefined && { aheadBuilding }),
 	};
 	return host;
 }

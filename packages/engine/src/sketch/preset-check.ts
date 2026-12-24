@@ -121,6 +121,8 @@ export interface CheckHost {
 	 * without parallel compiles.
 	 */
 	buildsAtSwitch?(): boolean;
+	/** True while frames that build other presets ahead are queued or their pipelines build. */
+	aheadBuilding?(): boolean;
 }
 
 /** Draws frames until `until` returns false; resolves with false when the engine stopped. */

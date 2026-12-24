@@ -2212,6 +2212,7 @@ export class SketchRunner {
 			stallProbeMs: () => Atomics.load(this.sketch.control.slots, Slot.StallProbeMs),
 			roomReading: () => this.roomRead,
 			buildsAtSwitch: () => !this.buildsBehindFrames(),
+			aheadBuilding: () => this.prebuilding,
 			switchPipelines: (preset) => this.switchPipelines(preset),
 		};
 		return calibration.calibratePreset(host, {

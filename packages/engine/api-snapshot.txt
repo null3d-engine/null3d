@@ -229,6 +229,7 @@ export interface CalibrationTimes {
 	readingMs: number;
 	room?: RoomReading;
 	stallProbeMs?: number;
+	unbuilt?: QualityPreset;
 	warmUpMs: number;
 }
 

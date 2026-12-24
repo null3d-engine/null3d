@@ -62,6 +62,48 @@ test('a switch to a preset whose pipelines were built ahead builds none and cost
 	for (const round of switches) expect(round.switchMs).toBeLessThan(100);
 });
 
+test('waits for the builds ahead before each switch, so no switch builds a pipeline', async () => {
+	// The builds ahead end after the first round, which would otherwise switch to Medium at once.
+	const aheadUntil = 2500;
+	const { host, result, measured } = await calibrate({
+		buildMs: { medium: 400, high: 600 },
+		prebuilt: ['medium', 'high'],
+		aheadUntil,
+	});
+	expect(measured).toEqual(['low', 'medium', 'high']);
+	expect(result?.rounds.slice(1).map((round) => round.pipelines)).toEqual([0, 0]);
+	expect(result?.times?.unbuilt).toBeUndefined();
+	expect(host.clock).toBeGreaterThan(aheadUntil);
+});
+
+test('switches to no preset whose builds ahead outlast the limit, and records which one', async () => {
+	// Up from Low that holds, and down from High that misses.
+	for (const [start, rates, unbuilt] of [
+		['low', {}, 'medium'],
+		['high', { high: 20 }, 'medium'],
+	] as const) {
+		const { host, result, measured } = await calibrate({
+			start,
+			rates,
+			prebuilt: ['low', 'medium', 'high'],
+			aheadUntil: CALIBRATION_LIMIT_MS * 2,
+		});
+		expect(measured).toEqual([start]);
+		expect(result).toMatchObject({ endedAt: start, unfinished: true });
+		expect(result?.times?.unbuilt).toBe(unbuilt);
+		expect([...host.restoreCalls, ...host.lowerCalls]).toEqual([]);
+	}
+});
+
+test('switches without a wait for the builds ahead where a preset builds at its switch', async () => {
+	const { measured } = await calibrate({
+		buildsAtSwitch: true,
+		prebuilt: ['medium', 'high'],
+		aheadUntil: CALIBRATION_LIMIT_MS * 2,
+	});
+	expect(measured?.slice(0, 2)).toEqual(['low', 'medium']);
+});
+
 test('a phone that holds High climbs from Low inside the limit, with time for one more measurement', async () => {
 	const { host, result, measured } = await calibrate({
 		prebuilt: ['medium', 'high'],

@@ -5346,6 +5346,38 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'tells the calibration that builds ahead run while frames that build ahead are queued or built',
+		async () => {
+			const original = calibrationModule.calibratePreset;
+			let host: CheckHost | undefined;
+			const spy = spyOn(calibrationModule, 'calibratePreset').mockImplementation((told, plan) => {
+				host = told;
+				return original(told, plan);
+			});
+			let runner: { prebuilding: boolean } | undefined;
+			try {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				const started = await start(() => ({}), undefined, {
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				started.stopDrawing();
+				runner = started.runner as unknown as { prebuilding: boolean };
+			} finally {
+				spy.mockRestore();
+			}
+			if (!runner) throw new Error('no runner');
+			for (const prebuilding of [true, false]) {
+				runner.prebuilding = prebuilding;
+				expect(host?.aheadBuilding?.()).toBe(prebuilding);
+			}
+		},
+		scaledBudget(30_000),
+	);
+
+	it(
 		'tells the calibration that a build runs only while the thread that draws compiles one',
 		async () => {
 			const original = calibrationModule.calibratePreset;
