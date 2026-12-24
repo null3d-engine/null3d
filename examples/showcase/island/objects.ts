@@ -1,14 +1,16 @@
 // The scanned objects of the island's square and lanes: the cafes' tables and chairs, chairs and
 // benches by the doors, potted plants, planter boxes, iron lamps, barrels, crates, flowers and the
 // church's door. They come from Poly Haven's CC0 models, which `island-objects.py` reduces and packs
-// into one file, each with two lower levels of detail.
+// into one file, each with two lower levels of detail. The parts whose maps share one size draw with
+// three shared texture arrays and one shader, so a square full of objects binds few textures.
 //
 // Each form stands as one instance batch for each of its materials, whatever the number of copies.
 // A copy takes its own turn, size and tint from its place, so that no two neighbors look the same and
 // every visit finds the same town.
-import type { InstanceBatch, LoadGltfOptions, SketchContext } from '@null3d/engine';
+import type { InstanceBatch, LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import { type Part, partsOf, type Stand, standPart } from '../../lib/blender-models';
 import { sampleUrl } from '../../lib/samples';
+import { OBJECT_LAYERS } from './object-layers';
 
 /** The one file that holds every object. */
 export const OBJECTS_MODEL = sampleUrl('sources/showcase/island-objects/objects.glb');
@@ -38,14 +40,116 @@ export type ObjectForm = keyof typeof FORMS;
 /** The loaded forms, each a list of its parts. */
 export type Objects = Readonly<Record<ObjectForm, readonly Part[]>>;
 
-/** Loads every form from the file. */
-export async function loadObjects(
-	{ assets }: SketchContext,
+/** The arrays that hold the maps of the layered parts: the color, the normal, and the roughness with the metal. */
+export const OBJECT_ARRAYS = [
+	sampleUrl('sources/showcase/island-objects/objects-color.ktx2'),
+	sampleUrl('sources/showcase/island-objects/objects-normal.ktx2'),
+	sampleUrl('sources/showcase/island-objects/objects-rough.ktx2'),
+] as const;
+
+type LayeredPart = (typeof OBJECT_LAYERS)[number];
+
+/** The layered parts whose roughness map also says where bare metal shows. */
+const METAL: ReadonlySet<LayeredPart> = new Set([
+	'barrel-wood',
+	'box-wood',
+	'cafe-chair-wood',
+	'cafe-table-wood',
+	'crate-wood',
+]);
+
+/** The layered parts that the color's alpha cuts out, and that show both their sides. */
+const CUT_OUT: ReadonlySet<LayeredPart> = new Set([
+	'broadleaf-leaves',
+	'fig-leaves',
+	'flowers-b-leaves',
+]);
+
+const LAYERED_SURFACE = /* wgsl */ `
+struct Uniforms {
+    // The part's layer in the arrays.
+    layer: f32,
+    // 1 for a part whose roughness map holds its metal, and 0 for one with none.
+    metal: f32,
+}
+
+var layerColor: texture_2d_array<f32>;
+var layerNormal: texture_2d_array<f32>;
+var layerRough: texture_2d_array<f32>;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let layer = i32(material.layer + 0.5);
+    let color = textureSample(layerColor, layerColorSampler, input.uv, layer);
+    let bump = textureSample(layerNormal, layerNormalSampler, input.uv, layer).xyz * 2.0 - 1.0;
+    let rough = textureSample(layerRough, layerRoughSampler, input.uv, layer);
+    s.baseColor *= color.rgb;
+    s.alpha *= color.a;
+    s.roughness *= rough.g;
+    s.metalness = rough.b * material.metal;
+    // The mesh has no tangents, so the ways that the picture runs over the surface come from how the
+    // place and the coordinates change over the screen.
+    let px = dpdx(input.worldPosition);
+    let py = dpdy(input.worldPosition);
+    let ux = dpdx(input.uv);
+    let uy = dpdy(input.uv);
+    let turned = select(-1.0, 1.0, ux.x * uy.y - ux.y * uy.x >= 0.0);
+    let n = normalize(input.normal);
+    var across = (px * uy.y - py * ux.y) * turned;
+    var down = (py * ux.x - px * uy.x) * turned;
+    across -= n * dot(n, across);
+    down -= n * dot(n, down);
+    let size = inverseSqrt(max(max(dot(across, across), dot(down, down)), 1e-20));
+    // An image's rows run down, and its normals' green points up it.
+    s.normal = normalize((across * bump.x - down * bump.y) * size + n * bump.z);
+    return s;
+}
+`;
+
+/** Loads the shared arrays, and returns the material of each layered part. */
+async function loadLayers(
+	{ assets, materials }: SketchContext,
 	load?: LoadGltfOptions,
-): Promise<Objects> {
-	const part = partsOf(await assets.loadGltf(OBJECTS_MODEL, load));
+): Promise<(part: string) => Material | undefined> {
+	// An array of layers arrives whole, so it takes the load's group and not its reduced first map.
+	const tiled = { group: load?.group, wrap: 'repeat' } as const;
+	const [layerColor, layerNormal, layerRough] = await Promise.all([
+		assets.loadTexture(OBJECT_ARRAYS[0], tiled),
+		assets.loadTexture(OBJECT_ARRAYS[1], tiled),
+		assets.loadTexture(OBJECT_ARRAYS[2], tiled),
+	]);
+	const made = new Map<string, Material>(
+		OBJECT_LAYERS.map((part, layer) => [
+			part,
+			materials.shader({
+				wgsl: LAYERED_SURFACE,
+				vertexColors: true,
+				roughness: 1,
+				...(CUT_OUT.has(part) && { alphaMode: 'mask' as const, doubleSided: true }),
+				uniforms: { layer, metal: METAL.has(part) ? 1 : 0 },
+				textures: { layerColor, layerNormal, layerRough },
+			}),
+		]),
+	);
+	return (part) => made.get(part);
+}
+
+/** Loads every form from the file. */
+export async function loadObjects(ctx: SketchContext, load?: LoadGltfOptions): Promise<Objects> {
+	const [prefab, layered] = await Promise.all([
+		ctx.assets.loadGltf(OBJECTS_MODEL, load),
+		loadLayers(ctx, load),
+	]);
+	const part = partsOf(prefab);
 	return Object.fromEntries(
-		Object.entries(FORMS).map(([form, parts]) => [form, parts.map((p) => part(`${form}-${p}`))]),
+		Object.entries(FORMS).map(([form, parts]) => [
+			form,
+			parts.map((p) => {
+				const name = `${form}-${p}`;
+				const found = part(name);
+				return { ...found, material: layered(name) ?? found.material };
+			}),
+		]),
 	) as unknown as Objects;
 }
 
