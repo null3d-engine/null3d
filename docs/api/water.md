@@ -278,7 +278,7 @@ Half the spacing makes four times the triangles, so give a fine mesh to a small 
 the view comes close to. The table's river also gets more sections `across` it at each step.
 
 A camera half in the water needs a fine mesh too. On the default mesh it can see a wedge of dry bed
-between the drawn water and the waterline. At 0.5 m it sees none.
+between the drawn water and the waterline. A finer mesh makes the wedge thinner, by the table above.
 
 ## The tint of the water
 
