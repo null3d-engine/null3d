@@ -97,6 +97,7 @@ import {
 } from './paragraphs.ts';
 import { writePackedCopies } from './precompress.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
+import type { ShaderProblem } from './shader-compiler.ts';
 import {
 	builtWords,
 	holdWord,
@@ -708,6 +709,11 @@ export function missingCoreFiles(root: string): string[] | null {
 export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const { precompress = false } = options;
 	let building = false;
+	/**
+	 * True on a dev server whose pages ask for the builds that they draw with. A server in Vite's
+	 * production mode compiles every build at the load, because its engine leaves the asking out.
+	 */
+	let buildsByPage = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
 	/**
@@ -877,7 +883,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const listedWords = () => shaderList?.sorted;
 	const wordBuilds = new WordBuilds(
 		cache,
-		() => !building,
+		() => buildsByPage,
 		(path) => resolve(root, path),
 	);
 	let shaders = listedCompiler(wordBuilds.compiler, listedWords);
@@ -895,10 +901,13 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const unloaded = new Map<string, 'failed' | 'reloaded'>();
 	/** The error that each file's WGSL gave when it last did not compile, as text. */
 	const lastErrors = new Map<string, string>();
-	/** The place of the WGSL behind each id of `wordBuilds`. */
-	const wordSources = new Map<string, WgslSource & { readonly slot: string }>();
-	/** The WGSL that each slot, a `.wgsl` file or a tagged literal, holds now, by its id. */
-	const wordSlots = new Map<string, { readonly id: string; readonly order: number }>();
+	/** The place where a load last found the WGSL behind each id of `wordBuilds`. */
+	const wordSources = new Map<string, WgslSource>();
+	/** The WGSL that each slot, a `.wgsl` file or a tagged literal, holds now, with its id. */
+	const wordSlots = new Map<
+		string,
+		{ readonly id: string; readonly order: number; readonly source: WgslSource }
+	>();
 	/** The number of the last compile of WGSL that started. */
 	let wordOrder = 0;
 	/**
@@ -913,8 +922,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		if (compiled.shader.kind !== 'material') return;
 		const id = compiled.shader.words;
 		if (id === undefined) return;
-		wordSources.set(id, { ...compiled.source, slot });
-		if ((wordSlots.get(slot)?.order ?? 0) <= order) wordSlots.set(slot, { id, order });
+		wordSources.set(id, compiled.source);
+		if ((wordSlots.get(slot)?.order ?? 0) <= order)
+			wordSlots.set(slot, { id, order, source: compiled.source });
 	};
 	/** Compiles the `.wgsl` file `id`, whose text is `text`. */
 	const compileFile = async (path: string, id: string, text: string): Promise<ShaderOrError> => {
@@ -1110,6 +1120,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		unloaded.delete(file);
 		lastErrors.delete(file);
 	};
+	/** The problems of the WGSL behind `id` as problems of `source`, a file or literal that holds it. */
+	const inSource = (id: string, problems: readonly ShaderProblem[], source: WgslSource) =>
+		problems.map((problem) =>
+			problem.file === id ? { ...problem, file: source.origin.path } : problem,
+		);
 	/**
 	 * What the server at `environment` does with the problems of the builds that pages ask for. An
 	 * error shows as an error in the file itself does, and the next WGSL of the file that compiles
@@ -1118,20 +1133,26 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 */
 	const wordReports = (environment: DevEnvironment): WordReports => ({
 		failed(id, problems) {
-			const source = wordSources.get(id);
-			if (!source) return 'the WGSL did not compile';
-			const error = buildsError(problems, source);
-			if (wordSlots.get(source.slot)?.id === id) {
+			// Files with the same WGSL share an id, so each file that holds it now gets the error. A
+			// renamed file leaves its old name behind, which no longer holds anything.
+			const holders = [...wordSlots.values()]
+				.filter((held) => held.id === id && existsSync(held.source.id))
+				.sort((a, b) => a.order - b.order);
+			for (const { source } of holders) {
+				const error = buildsError(inSource(id, problems, source), source);
 				const fresh = noteError(source.id, error);
 				unloaded.set(source.id, 'failed');
 				shown = { file: source.id, error };
 				showError(environment, error, fresh);
 			}
-			return error.message;
+			const source = holders.at(-1)?.source ?? wordSources.get(id);
+			return source
+				? buildsError(inSource(id, problems, source), source).message
+				: 'the WGSL did not compile';
 		},
 		warned(id, warnings) {
 			const source = wordSources.get(id);
-			if (source) showWarnings(environment, buildsWarnings(warnings, source));
+			if (source) showWarnings(environment, buildsWarnings(inSource(id, warnings, source), source));
 		},
 	});
 	/**
@@ -1342,6 +1363,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		},
 		configResolved(config) {
 			building = config.command === 'build';
+			buildsByPage = !building && config.mode !== 'production';
 			buildingPages = building && !config.build.lib && !config.build.ssr;
 			root = config.root;
 			// The resolved root is where the project resolves its packages, whatever the user's

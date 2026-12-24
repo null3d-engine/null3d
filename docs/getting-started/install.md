@@ -109,7 +109,7 @@ A file that the `shaders.modules` option lists compiles with each shader that im
 
 A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
-The cache takes up to 4 GB. Above that, the plugin deletes the entries that no build has used for longest. It deletes only its own files.
+The cache takes up to 4 GB. Above that, the plugin deletes the entries that no build has used for longest. It deletes only its own files, and none that the running build or server wrote or read, so one long run can pass the limit.
 
 <details>
 <summary>Technical details: what the cache keys on</summary>

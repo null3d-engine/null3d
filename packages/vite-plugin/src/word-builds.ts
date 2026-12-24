@@ -41,7 +41,10 @@ export type WordAnswer =
 	| { readonly builds: Readonly<Record<string, ShaderVariant>> }
 	| { readonly error: string };
 
-/** What a server does with the problems that the builds of a request have. */
+/**
+ * What a server does with the problems that the builds of a request have. A problem in the text itself
+ * has the text's id as its file, since several files can hold the same text.
+ */
 export interface WordReports {
 	/** Shows the problems that stopped builds of the text `id`, and gives the page's message. */
 	failed(id: string, problems: readonly ShaderProblem[]): string;
@@ -128,7 +131,10 @@ export class WordBuilds {
 		if (!result.ok) return result;
 		const id = idOf(request);
 		if (!this.loaded.has(id)) this.loaded.set(id, { request, warned: new Set() });
-		this.fresh(id, result.warnings);
+		this.fresh(
+			id,
+			result.warnings.map((warning) => this.located(warning, id, request)),
+		);
 		return { ...result, material: { ...result.material, variants: {}, words: id } };
 	}
 
@@ -180,15 +186,21 @@ export class WordBuilds {
 		try {
 			const { request } = text;
 			const result = await this.inner.material({ ...request, build: { word, target } });
-			if (result.ok) return result;
-			return { ok: false, problems: result.problems.map((p) => this.located(p, request)) };
+			const located = (problem: ShaderProblem) => this.located(problem, id, request);
+			return result.ok
+				? { ...result, warnings: result.warnings.map(located) }
+				: { ok: false, problems: result.problems.map(located) };
 		} catch (error) {
 			return (error as Error).message;
 		}
 	}
 
-	/** A problem of `request`, with the file and the text of the shared module that it is in. */
-	private located(problem: ShaderProblem, request: MaterialSource): ShaderProblem {
+	/**
+	 * A problem of `request`, the text `id`, with the id as its file where it is in the text itself,
+	 * or the file and the text of the shared module that it is in.
+	 */
+	private located(problem: ShaderProblem, id: string, request: MaterialSource): ShaderProblem {
+		if (problem.file === request.path) return { ...problem, file: id };
 		const module = request.modules?.find(({ path }) => path === problem.file);
 		if (!module) return problem;
 		return { ...problem, module: { file: this.fileOf(module.path), text: module.source } };
