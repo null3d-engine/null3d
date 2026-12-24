@@ -203,6 +203,9 @@ impl OutputUniform {
     /// The flag that tells the scene shaders that the device writes the packed small float format
     /// by rounding toward zero. The dither then adds the half step that the conversion takes away.
     pub const SCENE_COLOR_TRUNCATES: u32 = 1 << 11;
+    /// The flag that makes the final pass bring each pixel's surroundings toward middle gray by
+    /// local exposure.
+    pub const LOCAL_EXPOSURE: u32 = 1 << 12;
 
     /// Sets the size the scene drew at, in pixels. Each side keeps its low 16 bits, which hold any
     /// texture size a GPU makes.

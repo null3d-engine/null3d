@@ -67,6 +67,8 @@ struct Surface {
   reflection: vec4f,       // light from the mirror direction in rgb, its share of the environment's reflection in a
   lobe: vec4f,             // four values that the engine passes to the material's fn lobe; zero by default
   shadowOffset: vec3f,     // where the sun's shadow lookup reads, relative to the point and in world space; zero reads the point itself
+  lampOffset: vec3f,       // where point, spot and area lights light the point, relative to it; zero by default, and only WGSL that names it pays
+  faceShade: f32,          // 0 to 1; 1 fades lights out before the lit side's edge, so triangles do not show under a normal map with shadowSide 'both'; only WGSL that names it pays
   transmission: f32,       // share of the light behind that passes through; WGSL that sets it builds the see-through shaders
   thickness: f32,          // depth of the volume under the point, in the mesh's own units
   diffuseTransmission: f32,      // share of the diffuse light that passes to the other side; WGSL that names it builds the shaders that light the back
@@ -504,7 +506,7 @@ Each material, effect, tone curve, sky layer or full shader then writes `#import
 ## 10. Debugging shaders
 
 - A shader error stops Vite with the file, line and column. It shows in Vite's overlay and the terminal on the dev server, and in the output of `vite build`. Fix the WGSL; never edit generated GLSL. (`guides/custom-shaders`)
-- The plugin caches each compiled shader in `node_modules/.cache/null3d-shaders`, so a later build compiles only what changed. Set `NULL3D_NO_CACHE=1` to ignore the cache. (`getting-started/install`, "Builds")
+- The plugin caches each compiled shader in `node_modules/.cache/null3d-shaders`, so a later build compiles only what changed. A custom material's first compile can take a minute or more, and a page on the dev server waits for it. Set `NULL3D_NO_CACHE=1` to ignore the cache. (`getting-started/install`, "Builds")
 - A surface function's error names its own line in your file. An error that says it is in the engine's standard material usually comes from a name clash or a whole-module import.
 - Output an intermediate value as color: `s.emissive = vec3f(n); s.baseColor = vec3f(0.0);` shows `n` directly.
 - `debug.view('normals')` and `debug.view('overdraw')` show normals and overdraw for the whole scene, in development builds. A debug view ignores custom shaders.

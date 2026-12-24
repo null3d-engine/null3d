@@ -11,6 +11,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Particles: cast no shadows, lights do not light them, no back-to-front sort inside a system. docs/api/particles.md. No workaround.
 - `materials.shader` and custom materials take no standard texture maps. docs/api/materials.md, docs/concepts/materials.md. They take up to 6 textures of their own.
 - The presets do not apply the light caps `maxLights` and `maxLightsPerCluster`. docs/api/quality.md, docs/concepts/quality-presets.md, docs/concepts/lighting.md. The generated preset table leaves out the two rows.
+- Ground blending takes one height for each place, so a cave's roof or a bridge does not take part, and the object brings two maps at most. With a lamp behind an object, a bright spot can stay on a round foot's outer edge. A sculpted stone of few triangles, with hollows in its shape, can show large dark triangles on its lit side, which the material's fade does not remove: give it `shadowSide: 'auto'`, which lights the foot again. The fade darkens a flat top in a very low sun, by 23% at 5 degrees. Under a high sun, a thin dark line can stay where the object meets the ground. In compatibility mode the sun can light small slivers of the shaded foot, and a thin line under a single open sheet, where the other paths show a few lit specks. Far from the origin the ground's maps on the object break into blocks: clean at 100 km, not at 1,000 km. docs/api/ground.md. Pack the normal, the roughness and the occlusion into one `surfaceMap`.
 - Terrain has no collision. docs/api/terrain.md. Read `heightAt` and `normalAt` to place things on the ground.
 - Materials cannot sample a cube map. docs/api/textures.md. A cube map can be a background (`assets.loadCubemap`).
 - Direct array writes to a single object. docs/concepts/static-dynamic.md. Move a single object with its setters.
@@ -54,8 +55,10 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Water: no ripples or wakes from objects, no foam memory and no shore waves, and foam trails only toward +x. docs/api/water.md. No workaround.
 - Water: a thing that hangs over the water, such as a bridge or a branch, can leave a little of its color on the water just behind it. On rough water, it can also leave faint streaks far behind it, up to the far shore, and a thing in the water leaves faint dashes and a few dark pixels. A near bank can draw a faint line to both sides of a thing. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
-- No cloth or rope solver. No page covers it. Move the vertices in a custom material, or run a physics library in the sketch worker.
-- No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Cloth: does not read the pushes that a page gives to the air, pieces do not touch each other, and cloth does not tear or drop from its pins. docs/api/cloth.md. For a body that passes, move a `cloth.collider` with it.
+- Automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Local exposure lifts a night as it lifts a dark lane by day, because both hold the same light. docs/api/post.md. Give a scene whose black should stay black `shadows: 1`.
+- Local exposure measures the whole canvas, so in a split screen a bright view changes a dark one near their shared edge. docs/api/post.md. No workaround.
 - Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
 - No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
 - Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.

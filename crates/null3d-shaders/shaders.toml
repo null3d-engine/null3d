@@ -742,6 +742,23 @@ variants.webgpu = { targets = ["wgsl"] }
 [first_use.exposure]
 shaders = ["exposure", "exposure_histogram"]
 
+# Local exposure's steps (see local_exposure.wgsl): `light` draws a small image of the picture's
+# brightness, `grid` sorts it into a bilateral grid by place and brightness, and `atlas` blurs both
+# into the texture that the final pass reads.
+[shaders.local_exposure]
+file = "local_exposure.wgsl"
+by_device = true
+pipelines.light = { vertex = "vs", fragment = "light" }
+pipelines.grid = { vertex = "vs", fragment = "grid" }
+pipelines.atlas = { vertex = "vs", fragment = "atlas" }
+variants.webgpu = { targets = ["wgsl"] }
+variants.webgl2 = { targets = ["glsl"] }
+
+# A page downloads the steps when the sketch first turns local exposure on. The final pass leaves the
+# color as it is until the steps' pipelines are built.
+[first_use.local_exposure]
+shaders = ["local_exposure"]
+
 # The volumetric fog's light step (see fog_light.wgsl): one triangle over the grid's texture, which
 # lights each cell of the grid with the sun through its cascades and the clustered point and spot
 # lights through their shadow tiles. It binds the camera's frame group, so it builds with the
@@ -1390,6 +1407,7 @@ variants.atmosphere = { defs = ["ATMOSPHERE"], targets = ["wgsl", "glsl"] }
 variants.color = { defs = ["COLOR"], targets = ["wgsl", "glsl"] }
 variants.depth = { defs = ["DEPTH"], targets = ["wgsl", "glsl"] }
 variants.fog = { defs = ["FOG"], targets = ["wgsl", "glsl"] }
+variants.ground = { defs = ["GROUND"], targets = ["wgsl", "glsl"] }
 # The lighting's split-sum table sits in the material table on WebGL2 and in the texture of a
 # material's custom values on WebGPU, so its GLSL build has the def of the engine's WebGL2 builds.
 variants.lighting = { defs = ["LIGHTING"], targets = ["wgsl"] }

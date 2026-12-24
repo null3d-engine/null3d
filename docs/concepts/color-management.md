@@ -103,14 +103,15 @@ The final pass reads each pixel of the scene color, and runs these steps in orde
 1. Multiply the color by the adapted exposure, when automatic exposure is on.
 2. In the FXAA mode, smooth the edges.
 3. Add the custom effects that fold into the pass.
-4. Add bloom's glow.
-5. Darken the edges by the vignette, when the sketch sets one.
-6. Apply the tone mapping.
-7. Encode as sRGB.
-8. Sharpen, or scale the image up from a lower render scale.
-9. Draw the outline's line.
-10. Apply any color grading table.
-11. Add the dither, so smooth gradients show no bands.
+4. Bring dark and bright places closer together, when [local exposure](post-processing.md#local-exposure) is on.
+5. Add bloom's glow.
+6. Darken the edges by the vignette, when the sketch sets one.
+7. Apply the tone mapping.
+8. Encode as sRGB.
+9. Sharpen, or scale the image up from a lower render scale.
+10. Draw the outline's line.
+11. Apply any color grading table.
+12. Add the dither, so smooth gradients show no bands.
 
 The canvas is 8-bit sRGB. The engine has no Display P3 or HDR display output.
 

@@ -39,6 +39,7 @@ export declare class Terrain {
 	get building(): boolean;
 	destroy(): void;
 	get drawn(): number;
+	ground(): TerrainGround;
 	heightAt(x: number, z: number): number;
 	get heightfield(): Heightfield;
 	normalAt(x: number, z: number, out: Float32Array | number[]): void;
@@ -49,6 +50,17 @@ export declare class Terrain {
 	get size(): number;
 	get triangles(): number;
 	update(eye: Vec3Like): void;
+}
+
+export interface TerrainGround {
+	readonly height: (x: number, z: number) => number;
+	readonly layers: readonly TerrainLayer[];
+	readonly maps: TerrainMaps;
+	readonly resolution: number;
+	readonly size: number;
+	readonly tint: (x: number, z: number, out: number[]) => void;
+	readonly weights: SplatFunction;
+	readonly wetness?: (x: number, z: number) => number;
 }
 
 export interface TerrainLayer {

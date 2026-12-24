@@ -42,6 +42,7 @@
 		"packages/terrain/**",
 		"packages/three-compat/**",
 		"packages/splats/**",
+		"packages/cloth/**",
 		"packages/water/**",
 		"packages/wind/**",
 		"packages/sound/**"

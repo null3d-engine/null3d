@@ -286,6 +286,7 @@ export type {
 	DofSettings,
 	ExposureMetering,
 	GradingSettings,
+	LocalExposureSettings,
 	MotionBlurSettings,
 	OutlineSettings,
 	Post,

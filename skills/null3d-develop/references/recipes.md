@@ -30,6 +30,7 @@ Each recipe states the goal, gives the code, explains why it is written that way
 24. Trees that sway in the wind
 25. A game whose simulation a server replays
 26. Sound that fits the scene
+27. Flags, awnings and laundry in the wind
 
 ## 1. Start a new project
 
@@ -1054,6 +1055,8 @@ The quadtree splits a block by the screen error of its cells. The camera's posit
 
 A color map alone looks flat up close. For ground that the camera walks on, use `maps: terrainMaps(textures, { layers: ['grass', 'soil', 'rock', 'snow'], seed: 7 })` in place of the four `map` fields. Add `steepFaces: true` for cliffs, `farTile` on rock, `variation: true`, and `wetness: { height: waterLevel }` beside water. `variation`, `wetness` and `farTile` need `maps`. For maps of your own, load the images with `assets.loadImageBitmap(url)`, and with `{ colorSpace: 'linear' }` for every map but the color.
 
+Rocks, walls and roots on such ground show a hard line at their foot. Blend them in: `const ground = groundPicture(ctx, terrain.ground())`, then `groundedMaterial(ctx, { ground, map, normalMap, height: 0.18 })`, both from `@null3d/engine/ground`. `height` is how high the grass climbs in meters. The material uses all six texture slots, so the object brings two maps: `map`, and `normalMap` or a packed `surfaceMap` (normal x and y, roughness, occlusion). Sink each rock a little into the ground. For a wide terrain, pass `center` and `size` to cover the place where the camera comes close.
+
 Sunlit ground casts no shadow on a room below it. Give a cellar or a tunnel a closed ceiling mesh with `castShadows: true`.
 
 ## 23. Outdoor land with an edge the camera never sees
@@ -1241,3 +1244,50 @@ Leave a group's members at one rate unless each source really differs. Each voic
 Check the mix at fixed camera places, not by ear alone. The opening pose should be silent where nothing makes a sound, each place should lead with the sound its view shows, and no level should move faster between frames than a listener would expect. An app can read each voice's gain while it drives the scene, as the add-on's own tests do.
 
 Docs: `guides/audio`, `api/sound`.
+
+## 27. Flags, awnings and laundry in the wind
+
+`createCloth` from `@null3d/cloth` makes each piece with one call. Do not write a solver in the sketch, and do not move cloth with a sine in a custom shader. Give it the page's wind, so that one gust crosses the plants and the cloth:
+
+```ts
+import { createCloth } from '@null3d/cloth';
+import type { Camera, SketchContext } from '@null3d/engine';
+import { createWind } from '@null3d/wind';
+
+/** A lane with washing, two awnings and a flag. Call `update` in each frame. */
+export function lane(ctx: SketchContext, camera: Camera) {
+  const wind = createWind(ctx, { camera, box: 128 });
+  const cloth = createCloth(ctx, { camera, wind });
+  // A list of places shares one mesh and one material.
+  cloth.awning({
+    at: [
+      [-3, 2.8, 0],
+      [3, 2.8, 0],
+    ],
+    width: 2.4,
+    depth: 1.2,
+    colors: ['#f4efe2', '#a63a32'],
+  });
+  cloth.flag({ at: [0, 6, -2], size: [1.8, 1.2], colors: ['#4b2e5e', '#e6b23a'] });
+  // Walls shelter the lane, and the cloth knows nothing of them: `exposure` weakens its wind.
+  cloth.sheet({
+    corners: [
+      [-1, 2.4, 4],
+      [1, 2.4, 4],
+      [1, 1, 4],
+      [-1, 1, 4],
+    ],
+    exposure: 0.4,
+  });
+  return {
+    update() {
+      wind.update();
+      cloth.update();
+    },
+  };
+}
+```
+
+A low sun behind a sheet shows the light that passes through it. Hang cloth between the camera and the sun where the scene allows.
+
+Docs: `api/cloth`.

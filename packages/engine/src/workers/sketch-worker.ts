@@ -37,7 +37,7 @@ import {
 	setJobTasks,
 } from '../shared/task-host';
 import type { TaskWorkerHost } from '../shared/tasks';
-import type { TextureProgressFigures } from '../shared/texture-progress';
+import { SETUP_STARTED, type TextureProgressFigures } from '../shared/texture-progress';
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
 import { loadSketch, type SketchDefinition } from '../sketch/define-sketch';
@@ -296,7 +296,9 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 				if (!drawing) return;
 				tier = drawing.renderer.tier;
 			}
-			await runner.setup(await sketch);
+			const loaded = await sketch;
+			if (DEV) step(SETUP_STARTED);
+			await runner.setup(loaded);
 			// The page publishes this with the held frame, so it must arrive before the ready reply
 			// that the page's start waits for.
 			const scriptResult = runner.holdScriptResult;
