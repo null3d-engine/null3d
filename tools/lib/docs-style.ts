@@ -146,7 +146,7 @@ export function misspelledEngineName(text: string): string | undefined {
  * (AGENTS.md, hard rule 48).
  */
 const TASK_STATUS =
-	/\bPlanned \(|(?:^|\|\s*)Planned:|\|\s*(?:Being built\b|(?:[Pp]lanned|[Ii]n progress)\s*(?:[|:]|$))|^Status: (?:planned|in progress)\b|\b[Bb]eing built (?:in|on) (?:a|another|its own) (?:\w+ )?branch\b/;
+	/\bPlanned \(|(?:^|\|\s*)Planned:|\|\s*(?:[Bb]eing built\b|(?:[Pp]lanned|[Ii]n progress)\s*(?:[|:]|$))|^Status: (?:planned|in progress)\b|\b[Bb]eing built (?:in|on) (?:a|another|its own) (?:\w+ )?branch\b|\b[Aa]nother session takes\b/;
 
 export function tracksTask(text: string): boolean {
 	return TASK_STATUS.test(text);

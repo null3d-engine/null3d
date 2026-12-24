@@ -104,8 +104,9 @@ describe('checkDocsStyle errors', () => {
 		expect(rules('| Rain | Planned (engine gaps) |')).toEqual(['error:task_status:1']);
 		expect(contributors('| Rain | Being built: the rings |')).toEqual(['error:task_status:1']);
 		expect(contributors('Planned (small demos): a cloud layer.')).toEqual(['error:task_status:1']);
-		for (const cell of ['Planned', 'Planned: rings', 'In progress', 'in progress'])
+		for (const cell of ['Planned', 'Planned: rings', 'in progress', 'being built'])
 			expect(contributors(`| Rain | ${cell} |`)).toEqual(['error:task_status:1']);
+		expect(contributors('Another session takes this up.')).toEqual(['error:task_status:1']);
 		expect(contributors('Planned: rain.')).toEqual(['error:task_status:1']);
 		expect(contributors('Status: planned. The release comes first.')).toEqual([
 			'error:task_status:1',
