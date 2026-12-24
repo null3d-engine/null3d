@@ -116,7 +116,8 @@ const countSizes = (steps: readonly string[]) => {
 // The first picture on a new device must be a normal one. A picture over the whole canvas takes a slow
 // phone's GPU for far longer than the asked size, and a picture that leaves a step out looks wrong.
 // The engine starts at its lowest quality tier after a loss in the first minute, which ?tier=off keeps
-// away here, so both pictures take the same steps.
+// away here, so both pictures take the same steps. ?occlusion=off keeps occlusion culling away too:
+// it adds a depth step, which the engine drops where it hides nothing and tries again now and then.
 const WHOLE = '320x180';
 for (const gpu of ['webgpu', 'webgl2'] as const) {
 	for (const [way, wayQuery] of [
@@ -131,7 +132,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const) {
 				page,
 			}) => {
 				await page.goto(
-					`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off&tier=off${wayQuery}${scaleQuery}`,
+					`gpu-loss.html?gpu=${gpu}&simulate&steps&threads=off&tier=off&occlusion=off${wayQuery}${scaleQuery}`,
 				);
 				const result = await pageResult<LossResult>(page, 60_000);
 				expect(result.error).toBeUndefined();
