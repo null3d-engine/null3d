@@ -460,6 +460,8 @@ export function createStones(
 	bankModels: BankModels | Promise<BankModels>,
 ): {
 	clear(x: number, z: number): boolean;
+	/** Sets how strongly the water's ripples draw their light on the stones under it, from 0. */
+	setRipples(ripples: number): void;
 	fit(preset: QualityPreset): void;
 	obstacles: Obstacle[];
 } {
@@ -578,8 +580,10 @@ export function createStones(
 	// of a larger boulder, so the row is no string of like beads. Each copy is as wide as the stone it
 	// stands for, tipped a little and sunk unevenly into the bank. It wears the scanned rock and moss of
 	// the stream's stones, so both read as one stone.
+	const stone = boulderRock(materials, scans);
+	/** The ripples' light on the stones, written in place, so a change of hour allocates nothing. */
+	const light = { ripples: 0 };
 	const standModels = (models: BankModels): void => {
-		const stone = boulderRock(materials, scans);
 		const broken = rocks.map((place) => {
 			const model = place.top === undefined ? pickModel(ROCKS.mix) : 0;
 			const ground = groundHeight(place.x, place.z);
@@ -642,6 +646,11 @@ export function createStones(
 	return {
 		obstacles,
 		clear: stoneFootprints(places),
+		setRipples(ripples) {
+			if (ripples === light.ripples) return;
+			light.ripples = ripples;
+			stone.set(light);
+		},
 		fit(preset) {
 			for (const batch of pebbleBatches) batch.setActiveCount(Math.ceil(PEBBLES[preset] / 6));
 		},
