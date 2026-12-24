@@ -4,12 +4,19 @@
 // and the frame builder reads a built frame other than 0 before any frame skips a draw.
 import { describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
-import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import {
+	type DeviceShaders,
+	type FirstUseShaders,
+	loadGlslShaders,
+	type ShaderVariants,
+} from '../../generated/shaders';
 import { Presenter } from '../../render/loop';
 import type { Renderer } from '../../render/renderer';
 import { FrameReplay, recordCounts } from '../../render/scene-renderer';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
+import { type CustomShader, ImageTable } from '../../shared/images';
 import { createMetricsBuffer, type FrameRecorder } from '../../shared/metrics';
+import type { DeviceShaderSet } from '../device-shaders';
 import { WebGL2Backend } from './backend';
 
 /** A WebGL2 context without extensions that lists its calls; every program links. */
@@ -479,6 +486,89 @@ describe('the WebGL2 compile queue', () => {
 			backend.compileStep();
 			expect(links() - before).toBe(2);
 			expect(backend.building).toBe(false);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("starts every program that the first frame draws in one step, once the frame's shader files have arrived, and particles with a map need none", async () => {
+		let now = 1000;
+		const { gl, calls } = fakeContext((name) => {
+			if (name === 'getProgramParameter') now += 400;
+			return undefined;
+		});
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const images = new ImageTable();
+		const particles = { particle_map: shader };
+		const shaders = { ...(await loadGlslShaders(0)), ...particles } as unknown as DeviceShaders;
+		const backend = new WebGL2Backend(gl, canvas, shaders, true, 'reversed', images);
+		backend.moreShaders = { shaders, ready: () => true } as unknown as DeviceShaderSet;
+		// The particles' file arrives during the start: the build of particles with a map compiles.
+		backend.precompile(['particles'], particles as unknown as FirstUseShaders);
+		const front = G.TEMPLATE_CUSTOM_FIRST;
+		const among = front + 1;
+		const lateFront = front + 2;
+		const lateAmong = front + 3;
+		for (const template of [front, among])
+			backend.defineTemplate(template, { shader, pipeline: 'main', objects: true });
+		// The two late materials' shaders come in files that arrive after the list.
+		const custom = { variants: shader, locations: [], textures: 0 } as unknown as CustomShader;
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(4, front));
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(5, lateFront));
+		const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+		push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+		// Two pipelines come among the list's other commands, one of them with a late shader.
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(6, among));
+		push(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(7, lateAmong));
+		push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		for (const id of [4, 5, 6, 7]) {
+			push(G.OP_SET_PIPELINE, [id]);
+			push(G.OP_DRAW, [3, 1, 0, 0]);
+		}
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const links = () => calls.filter((name) => name === 'linkProgram').length;
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const early = links();
+			const from = backend.prepare(list, 0, list.length);
+			// While a file that the frame needs is still to come, the frame waits, and no program
+			// compiles alone ahead of it.
+			now += 400;
+			backend.compileStep();
+			expect(backend.building).toBe(true);
+			expect(links()).toBe(early);
+			images.setShader(lateFront, custom);
+			images.setShader(lateAmong, custom);
+			// Once they arrive, one step starts the frame's four programs before it waits for any.
+			now += 400;
+			const start = calls.length;
+			expect(backend.building).toBe(false);
+			const step = calls.slice(start);
+			expect(step.filter((name) => name === 'linkProgram').length).toBe(4);
+			expect(step.lastIndexOf('linkProgram')).toBeLessThan(step.indexOf('getProgramParameter'));
+			// The frame draws every pipeline with no compile of its own.
+			backend.resetCounts();
+			backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));
+			expect(links()).toBe(early + 4);
+			expect(backend.counts.skippedDraws).toBe(0);
+			// Particles whose map turned live while the frame waited come in a newer list, after the
+			// step: their program compiled as their file arrived, so the frame waits for no compile.
+			const later: number[] = [];
+			const add = (op: number, operands: number[]) =>
+				later.push(op | ((operands.length + 1) << 8), ...operands);
+			add(G.OP_CREATE_RENDER_PIPELINE, pipelineOperands(8, G.TEMPLATE_PARTICLE_MAP));
+			add(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+			add(G.OP_SET_PIPELINE, [8]);
+			add(G.OP_END_RENDER_PASS, []);
+			const next = new Uint32Array(later);
+			const at = backend.prepare(next, 0, next.length);
+			expect(backend.building).toBe(false);
+			backend.replay(next, new Float32Array(next.buffer), at, next.length, new ArrayBuffer(64));
+			expect(links()).toBe(early + 4);
 		} finally {
 			clock.mockRestore();
 		}

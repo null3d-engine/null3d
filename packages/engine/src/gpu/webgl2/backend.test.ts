@@ -697,7 +697,7 @@ describe('WebGL2Backend', () => {
 		backend.destroy();
 	});
 
-	it('compiles no preloaded build of a shader of the scene’s objects, and every build of a sprite and of a pass', async () => {
+	it('compiles no preloaded build of a shader of the scene’s objects but that of particles with a map, and every build of a sprite and of a pass', async () => {
 		const stage = (source: string) => ({ source, uniformBlocks: [], textures: [] });
 		const builds = (name: string, count: number): ShaderVariants =>
 			Object.fromEntries(
@@ -716,6 +716,8 @@ describe('WebGL2Backend', () => {
 			shadow_cutout: builds('cutout', 4),
 			sprite: builds('sprite', 2),
 			moment_smaa_edges: builds('pass', 3),
+			particle: builds('plain particle', 1),
+			particle_map: builds('mapped particle', 1),
 		};
 		const loaded = await loadGlslShaders(0);
 		const { gl, log } = fakeContext(false, (name, args) =>
@@ -737,6 +739,8 @@ describe('WebGL2Backend', () => {
 		expect(compiled('cutout')).toBe(0);
 		expect(compiled('sprite')).toBe(4);
 		expect(compiled('pass')).toBe(6);
+		expect(compiled('plain particle')).toBe(0);
+		expect(compiled('mapped particle')).toBe(2);
 	});
 
 	it('compiles the program of a pipeline that a list before the first frame creates after other commands in the background', async () => {
@@ -1090,10 +1094,10 @@ describe('WebGL2Backend', () => {
 		// The pipeline comes after other commands, and its shader has not arrived: the frame waits.
 		expect(backend.building).toBe(true);
 		expect(backend.holding).toBe(true);
-		// Once the shader arrives, its program waits in the queue, and the frame no longer waits:
-		// while the frames wait for builds, its draw compiles it.
+		// Once the shader arrives, its program joins those that the frame draws with, and the held
+		// frame's step compiles it before the frame draws.
 		arrived = true;
-		expect(backend.building).toBe(true);
+		expect(backend.building).toBe(false);
 		expect(backend.holding).toBe(false);
 		backend.resetCounts();
 		backend.replay(list, new Float32Array(list.buffer), from, list.length, new ArrayBuffer(64));

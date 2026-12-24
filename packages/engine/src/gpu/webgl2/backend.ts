@@ -468,6 +468,11 @@ const NATIVE_MIP_FORMATS: ReadonlySet<number> = new Set([
  * (`generateMipmaps` in the backend says why).
  */
 /** True when `error` is a link that the driver refused, on a context that is not lost. */
+/** The key of a template's program among the backend's programs. */
+function programKey(template: number, permutation: number, mask: boolean): string {
+	return `${template} ${permutation}${mask ? ' mask' : ''}`;
+}
+
 function linkRefused(gl: WebGL2RenderingContext, error: unknown): error is LinkFailure {
 	return error instanceof LinkFailure && !gl.isContextLost();
 }
@@ -604,6 +609,11 @@ export class WebGL2Backend {
 	 * too, and once one arrives, its program starts as `compileAhead` starts it.
 	 */
 	private readonly awaited = new Map<string, readonly [number, number, boolean]>();
+	/**
+	 * The keys of the programs that a prepared frame which waits for builds draws with, before they
+	 * exist: each joins the programs that the frame waits for once it is created.
+	 */
+	private readonly drawnLater = new Set<string>();
 	/** The builds of joined effects' shaders, which never stop the engine when they fail. */
 	readonly joins: JoinedBuilds;
 	/** True once a list has replayed, after which no frame waits for a joined shader's compile. */
@@ -912,32 +922,63 @@ export class WebGL2Backend {
 			i += (words[i] as number) >>> 8;
 		}
 		this.compileAhead(words, i, end, this.waitForPrograms || !this.parallel);
-		if (this.queue.waitingCount > 0 && !this.queue.background) this.wantDrawn(words, i, end);
+		if (
+			!this.queue.background &&
+			(this.queue.waitingCount > 0 ||
+				(this.waitForPrograms && this.awaited.size + this.parked.size > 0))
+		)
+			this.wantDrawn(words, i, end);
 		return i;
 	}
 
 	/**
 	 * Moves each queued program that the list in `words[start, end)` draws with to the programs
 	 * that compile first, which the frame waits for. The rest of the queue compiles after them.
+	 * While the frames wait for builds, so does each program that the list draws with but that does
+	 * not exist yet: one of a pipeline that the list creates among its draws, or that waits for its
+	 * shader's file. It joins them once it is created, so the first frame's programs compile
+	 * together.
 	 */
 	private wantDrawn(words: Uint32Array, start: number, end: number): void {
+		const later = this.drawnLater;
+		later.clear();
+		let created: Map<number, string> | undefined;
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
 			const length = header >>> 8;
 			if (length === 0) return;
-			if ((header & 0xff) === G.OP_SET_PIPELINE) {
-				const program = this.pipelines[words[i + 1] as number]?.program;
-				if (program?.waiting) this.queue.want(program);
+			const op = header & 0xff;
+			if (op === G.OP_CREATE_RENDER_PIPELINE) {
+				created ??= new Map();
+				created.set(words[i + 1] as number, this.keyOf(words, i + 1));
+			} else if (op === G.OP_SET_PIPELINE) {
+				const id = words[i + 1] as number;
+				const parked = this.parked.get(id);
+				const key = created?.get(id) ?? (parked && this.keyOf(parked, 0));
+				const program = key === undefined ? this.pipelines[id]?.program : this.programs.get(key);
+				if (program) {
+					if (program.waiting) this.queue.want(program);
+				} else if (key !== undefined && this.waitForPrograms) later.add(key);
 			}
 			i += length;
 		}
+	}
+
+	/** The key of the program of the `CreateRenderPipeline` command with its operands at `a`. */
+	private keyOf(words: Uint32Array, a: number): string {
+		return programKey(
+			words[a + 1] as number,
+			words[a + 2] as number,
+			(words[a + 3] as number) === G.FORMAT_R8_UNORM,
+		);
 	}
 
 	/**
 	 * Starts to build the program of each pipeline that the list in `words[start, end)` creates
 	 * after other commands. Where the context compiles in the background, the frame then waits for
 	 * them, as for the programs of the pipelines at the list's front. Otherwise they wait in the
-	 * queue, and a draw while the frames wait compiles its program at once. The frame waits for the
+	 * queue, and while the frames wait, the frame's step compiles those that it draws with together
+	 * with its other programs (`wantDrawn`). The frame waits for the
 	 * shaders that they still need, rather than skip their draws. Without background compiles it
 	 * runs in play too: the frame loop names a frame as drawn with every pipeline built before the
 	 * frame's replay creates these, so their programs must be building by then, or a frame that a
@@ -962,7 +1003,11 @@ export class WebGL2Backend {
 						if (this.templateReady(template, permutation)) {
 							if (starts) this.programOf(template, permutation, true, mask);
 						} else
-							this.awaited.set(`${template} ${permutation} ${mask}`, [template, permutation, mask]);
+							this.awaited.set(programKey(template, permutation, mask), [
+								template,
+								permutation,
+								mask,
+							]);
 					}
 				} catch {
 					// The pipeline's own command meets the error.
@@ -1088,13 +1133,17 @@ export class WebGL2Backend {
 	 * frames are held, as during a warm-up or a held frame, a step compiles for longer, so the
 	 * compiles run back to back. Until a frame has drawn, a step compiles only the programs that a
 	 * prepared frame draws with, so the first frame waits for no other. While the frames are held
-	 * and wait for builds, those start together. In play the frames wait for none: a resting view
+	 * and wait for builds, those start together, once every shader file that the frame waits for
+	 * has arrived. In play the frames wait for none: a resting view
 	 * or a capture's wait holds them, and the input that ends it waits for one compile at most.
 	 */
 	private compileQueued(held: boolean): void {
-		if (held && this.waitForPrograms && this.queue.wantedCount > 0) {
-			this.compileWanted();
-			return;
+		if (this.waitForPrograms && this.queue.wantedCount > 0) {
+			if (this.awaitsFiles()) return;
+			if (held) {
+				this.compileWanted();
+				return;
+			}
 		}
 		const start = performance.now();
 		const budget = held ? HELD_COMPILE_BUDGET_MS : QUEUED_COMPILE_BUDGET_MS;
@@ -1127,6 +1176,15 @@ export class WebGL2Backend {
 		const linked = performance.now();
 		this.gl.getProgramParameter(program.program, this.gl.LINK_STATUS);
 		this.programTimes?.started(program, linked - linking, performance.now() - linked);
+	}
+
+	/**
+	 * True while a shader file that a waiting frame needs has not arrived: its program would
+	 * otherwise compile alone after the others, and the frame waits for it either way. Pipelines
+	 * held back while the builds are held (`holdBuilds`) wait by choice, not for a file.
+	 */
+	private awaitsFiles(): boolean {
+		return this.awaited.size > 0 || (this.parked.size > 0 && !this.holdBuilds);
 	}
 
 	/**
@@ -1235,7 +1293,8 @@ export class WebGL2Backend {
 	 * shadows or marks them. It has a build for each mix of a material's features, spread over the
 	 * files of features and of their mixes, a scene draws with a few of them, and the first frame
 	 * would wait for all of them. The frame that first draws one starts it, or `scene.warmUp()` before
-	 * that, as for any material. Sprites' builds compile ahead, so the first sprites draw at once.
+	 * that, as for any material. Sprites' builds compile ahead, so the first sprites draw at once, and
+	 * so does the build of particles with a map, which begin to draw once their map is live.
 	 */
 	precompile(features: readonly string[], module: FirstUseShaders): void {
 		if (features.some((feature) => WARM_UP_FEATURES.has(feature))) return;
@@ -1245,7 +1304,7 @@ export class WebGL2Backend {
 			if (!variants) continue;
 			const list = Object.values(builds as ShaderVariants);
 			this.templates.forEach((template, id) => {
-				if (template?.shader !== variants || template.objects) return;
+				if (template?.shader !== variants || (template.objects && !template.early)) return;
 				for (const build of list)
 					if (build.glsl?.[template.pipeline]) this.compileEarly(id, build.permutation);
 			});
@@ -1902,7 +1961,7 @@ export class WebGL2Backend {
 		background: boolean,
 		mask = false,
 	): Program {
-		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
+		const key = programKey(template, permutation, mask);
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
@@ -1951,6 +2010,7 @@ export class WebGL2Backend {
 				program.background = true;
 				if (this.queue.background) this.compiling.push(program);
 				this.queue.add(program);
+				if (this.drawnLater.delete(key)) this.queue.want(program);
 			} else if (joined && this.replayed) {
 				// Without background compiles, the first draw would wait for the compile, so the
 				// effects stay one pass each after the first frame, which waits for every program.

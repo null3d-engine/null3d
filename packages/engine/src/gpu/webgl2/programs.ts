@@ -241,6 +241,13 @@ export interface GlslTemplate {
 	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
 	 */
 	readonly objects?: boolean;
+	/**
+	 * True for a template of the scene's objects whose one build compiles once its file arrives, as
+	 * sprites' do. A particle system with a map draws nothing until its map is live, and then draws
+	 * with the map's template: often after the first frame's other programs compiled together, so
+	 * its first draw would wait for a compile of its own.
+	 */
+	readonly early?: boolean;
 }
 
 /**
@@ -421,6 +428,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
 		objects: true,
+		early: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
