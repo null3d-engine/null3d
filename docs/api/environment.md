@@ -365,7 +365,7 @@ The [volumetric fog](#fog) takes the same mean shade as land past the distance, 
 
 ### The sky's light under clouds
 
-The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, at any cover: about a quarter of it under a half-covered sky.
+The sky draws its clouds bright from below, however deep they are, and `assets.skyEnvironment()` takes that brightness as light. Under a closed layer, the ground would then get far more light from the sky than on a clear day. While the cloud shadows are on, the engine lowers the sky's diffuse light to what real clouds of that cover and depth let through. The light of a [probe grid's live bounce](#a-bounce-that-follows-the-sun) loses the part of the sun that the clouds hold back, in step with the part of the ground in shade. Under small, scattered clouds it loses almost nothing, and under a half-covered sky about a fifth.
 
 The sky's light on level ground under a cumulus layer with a `density` of 0.4, in the units of a light's intensity:
 

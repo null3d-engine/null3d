@@ -49,6 +49,8 @@ const TOWER_RADIUS: f32 = 0.25;
 const TOWER_RISE: f32 = 0.45;
 const TOWER_LIVES: f32 = 0.75;
 const TOWER_SOLID: f32 = 0.3;
+/// The covers between which a layer drawn in depth goes from no shade on the ground to all of it.
+const SHADES: [f32; 2] = [0.25, 0.85];
 /// The cover of a layer from which all of its towers count.
 const TOWER_COVER: f32 = 0.05;
 
@@ -146,6 +148,28 @@ fn full_depth(layer: &CloudLayer) -> f32 {
     }
 }
 
+/// The part of the ground that a layer of the cover `coverage` shades, with the sky's clouds drawn in
+/// depth or, without `marched`, as flat planes. A little cover leaves clouds too small and thin to
+/// shade much, and the edges of clouds drawn in depth close their gaps before the cover is full. Both
+/// curves follow drawn shadow maps.
+fn ground_shaded(coverage: f32, marched: bool) -> f32 {
+    let cover = coverage.clamp(0.0, 1.0);
+    if marched {
+        smoothstep(SHADES[0], SHADES[1], cover)
+    } else {
+        cover * cover * (1.6 - 0.6 * cover)
+    }
+}
+
+/// The layers of `clouds` with the part of the ground that each shades as its cover.
+fn over_ground(clouds: &CloudLayers, marched: bool) -> CloudLayers {
+    let mut clouds = *clouds;
+    for layer in &mut clouds.layers {
+        layer.coverage = ground_shaded(layer.coverage, marched && layer.thickness > 0.0);
+    }
+    clouds
+}
+
 /// The mean depth of a cloud whose full depth is `depth`.
 fn mean_depth(depth: f32) -> f32 {
     MOST_DEPTH * (1.0 - (-depth * MEAN_FILL / MOST_DEPTH).exp())
@@ -198,21 +222,24 @@ pub(crate) fn sky_left(shadows: &CloudShadows, clouded: Option<&Atmosphere>, sky
 /// The share of the light toward `light`, which casts the shadows, that the clouds of `shadows` leave
 /// on the ground at large, for the light that the ground sends on. `clouded` is the scene's sky with
 /// the clouds that cast them, unless `shadows` has its own. `scattered` is how much of the light that
-/// the clouds scatter the ground takes from the sky, which counts there and not here.
+/// the clouds scatter the ground takes from the sky, which counts there and not here. `marched` tells
+/// that the clouds are drawn in depth.
 pub(crate) fn sun_left(
     shadows: &CloudShadows,
     clouded: Option<&Atmosphere>,
     light: [f32; 3],
     scattered: f32,
+    marched: bool,
 ) -> f32 {
     let height = clouded.copied().unwrap_or_default().height_of(0.0);
-    let (sheet, layers) = match (&shadows.own, clouded) {
-        (Some((clouds, _)), _) => (Ceiling::of_layers(clouds, height), Some(clouds)),
-        (None, Some(sky)) => (
-            Ceiling::of_sky(sky, height),
-            Some(&sky.clouds).filter(|clouds| clouds.on),
-        ),
-        (None, None) => (Ceiling::default(), None),
+    let layers = match (&shadows.own, clouded) {
+        (Some((clouds, _)), _) => Some(clouds),
+        (None, sky) => sky.map(|sky| &sky.clouds).filter(|clouds| clouds.on),
+    };
+    let sheet = match (layers, clouded) {
+        (Some(clouds), _) => Ceiling::of_layers(&over_ground(clouds, marched), height),
+        (None, Some(sky)) => Ceiling::of_sky(sky, height),
+        (None, None) => Ceiling::default(),
     };
     let factor = depth_factor(shadows);
     shaded(shadows, light, |up| {
@@ -348,6 +375,7 @@ mod tests {
                 Some(a),
                 a.sun_position,
                 scattered_in(&map, a.height_of(0.0)),
+                true,
             ),
         }
     }
@@ -503,7 +531,13 @@ mod tests {
         for (degrees, _) in SUNS {
             let closed = heaped(degrees, 1.0, 2500.0, 0.4);
             let share = |scattered: f32| {
-                sun_left(&shadows(), Some(&closed), closed.sun_position, scattered)
+                sun_left(
+                    &shadows(),
+                    Some(&closed),
+                    closed.sun_position,
+                    scattered,
+                    true,
+                )
             };
             // The ground takes that light from the sky, so it counts here only without the sky's light.
             assert!(
@@ -518,12 +552,40 @@ mod tests {
     }
 
     #[test]
+    fn broken_clouds_shade_the_part_of_the_ground_that_their_drawn_shadows_do() {
+        // The part in shade in drawn pictures of one layer without towers, for each tenth of cover from the first.
+        const MARCHED: [f32; 10] = [
+            0.0, 0.0, 0.025, 0.115, 0.338, 0.664, 0.876, 0.961, 0.99, 1.0,
+        ];
+        const FLAT: [f32; 10] = [
+            0.012, 0.041, 0.1, 0.19, 0.313, 0.459, 0.614, 0.755, 0.862, 1.0,
+        ];
+        let lost = |coverage: f32, thickness: f32, marched: bool| {
+            let mut sky = heaped(50.0, coverage, thickness, 0.4);
+            sky.clouds.layers[0].towers = 0.0;
+            1.0 - sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, marched)
+        };
+        for (drawn, marched) in [(MARCHED, true), (FLAT, false)] {
+            for (tenth, shaded) in drawn.iter().enumerate() {
+                let coverage = (tenth + 1) as f32 * 0.1;
+                let share = lost(coverage, 700.0, marched) / lost(1.0, 700.0, marched);
+                assert!(
+                    (share - shaded).abs() < 0.05,
+                    "cover {coverage}, marched {marched}: {share} for {shaded}"
+                );
+            }
+        }
+        // A layer without a height is flat on every path.
+        assert_eq!(lost(0.4, 0.0, true), lost(0.4, 0.0, false));
+    }
+
+    #[test]
     fn towers_shade_the_ground_beside_them_more_under_a_lower_sun() {
         let share = |degrees: f32, towers: f32| {
             let mut sky = heaped(degrees, 0.1, 700.0, 0.4);
             sky.clouds.layers[0].towers = towers;
             sky.clouds.layers[0].top = 4500.0;
-            sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0)
+            sun_left(&shadows(), Some(&sky), sky.sun_position, 0.0, true)
         };
         for degrees in [15.0, 50.0, 90.0] {
             assert!(share(degrees, 1.0) < share(degrees, 0.3), "{degrees}");

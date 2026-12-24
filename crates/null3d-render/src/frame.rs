@@ -3024,7 +3024,9 @@ impl SceneSettings {
                         None => clouded.unwrap_or_default().height_of(0.0),
                     };
                     let scattered = self.clouds_in_sky_light(ground);
-                    let left = sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered);
+                    let marched = self.cloud_steps() > 0;
+                    let left =
+                        sun_left(shadows, clouded.as_ref(), [-x, -y, -z], scattered, marched);
                     for value in &mut suns[0].1[..3] {
                         *value *= left;
                     }
