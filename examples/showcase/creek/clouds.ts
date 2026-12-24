@@ -225,6 +225,9 @@ fn mist_gap(p: vec3f) -> f32 {
     return max(p.y - (material.top + 9.0), min(ring, foot));
 }
 
+/// How much of a far tower stands at the last point that cloud_at read, from 0 to 1.
+var<private> towering: f32;
+
 /// The cloud at a point: its height there, in meters, from the sea's two layers of billows, the
 /// heaps against the walls and the far towers; the mist at the walls' foot; the small billows' own
 /// height, low in the clefts between domes; and a fray that eats into the billows' edges. The map's
@@ -249,6 +252,7 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
     var mist = 0.0;
     var fray = 0.0;
     let r = length(p.xz);
+    towering = 0.0;
     if r < NEAR {
         let wall = wall_at(p.xz);
         // Against the walls, domes of their own heap up over the sea where the walls' map lets them.
@@ -306,6 +310,7 @@ fn cloud_at(p: vec3f, lod: f32) -> vec4f {
         let rise = smoothstep(NEAR, 450.0, r) * (1.0 - smoothstep(900.0, 1350.0, r)) * smoothstep(0.3, 1.0, big);
         let pulse = 0.55 + 0.45 * sin(clock * 0.22 + big * 6.2831853 + r * 0.02);
         h += material.tower * rise * rise * pulse;
+        towering = rise;
     }
     return vec4f(h, mist, a, fray);
 }
@@ -437,7 +442,11 @@ fn unlit(input: SurfaceInput) -> vec4f {
     var used = 0;
     var wasClear = true;
     var mistSteps = 0;
-    for (var i = 0; i < steps; i++) {
+    // A step through clear air reads the cloud's height alone, so it spends half of what a step
+    // through cloud does, and a ray along the horizon reaches the far edge of the sea.
+    var spent = 0;
+    for (var i = 0; i < 2 * steps && spent < 2 * steps; i++) {
+        spent += 2;
         if t >= limit || clear < 0.02 {
             break;
         }
@@ -452,6 +461,7 @@ fn unlit(input: SurfaceInput) -> vec4f {
         // the cloud with no cut line along its blocks.
         let contact = select(1.0, smoothstep(0.0, 5.0, limit - t), limitHit);
         var here = cloud_at(p, lod);
+        let near_tower = towering;
         // The billows thin over their last meters before the rock; the mist only over its last
         // meter, so it runs on up to the rock and veils it.
         // No mist fills the rock that the ray runs through.
@@ -626,14 +636,17 @@ fn unlit(input: SurfaceInput) -> vec4f {
             // that ends on the rock behind it would pass it by and leave the rock bare.
             // There the shortest step passes the longest, and the longest must win. clamp leaves
             // that case open, and some GPUs then take the shortest step and jump over the mist.
+            // Far off a step is longer than a tower's top is wide, so near a tower the steps are short.
+            let shortest = 0.3 + t * mix(0.07, 0.022, smoothstep(0.0, 0.12, near_tower));
             var longest = 4.0 + t * 0.09;
             if length(p.xz) < MISTY + longest {
                 longest = min(longest, 0.5 + t * 0.01 + max(mist_gap(p), 0.0));
             }
             last = t;
             wasClear = true;
+            spent -= 1;
             lit = lit && lights >= 3;
-            t += min(max(above * 0.5, (0.3 + t * 0.07) / fineClear), longest / fineClear);
+            t += min(max(above * 0.5, shortest / fineClear), longest / fineClear);
         }
     }
     // A ray that runs out of steps over open sea would show the dome through a hole: it meets the
