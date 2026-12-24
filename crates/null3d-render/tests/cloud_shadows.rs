@@ -50,6 +50,8 @@ struct Maps<B: FrameBuilder> {
     world: World<B>,
     mock: MockBackend,
     pipeline: Option<u32>,
+    /// The texels along each side of the last draw.
+    side: u32,
 }
 
 impl<B: FrameBuilder> Maps<B> {
@@ -58,6 +60,7 @@ impl<B: FrameBuilder> Maps<B> {
             world,
             mock: MockBackend::default(),
             pipeline: None,
+            side: 0,
         }
     }
 
@@ -70,10 +73,17 @@ impl<B: FrameBuilder> Maps<B> {
                 self.pipeline = Some(o[0]);
             }
         }
-        commands
-            .iter()
-            .filter(|(op, o)| *op == Op::SetPipeline && Some(o[0]) == self.pipeline)
-            .count()
+        let mut draws = 0;
+        let mut side = 0;
+        for (op, o) in &commands {
+            if *op == Op::SetViewport {
+                side = o[2];
+            } else if *op == Op::SetPipeline && Some(o[0]) == self.pipeline {
+                self.side = side;
+                draws += 1;
+            }
+        }
+        draws
     }
 
     fn sky(&mut self, source: BackgroundSource) {
@@ -130,6 +140,11 @@ fn the_map_draws_only_when_it_changes<B: FrameBuilder>(world: World<B>, steps: u
     let settings = maps.world.renderer.settings_mut();
     settings.set_sun([-1.0, -2.2, -1.0], [3.0; 3]);
     assert_eq!(maps.drawn(false), 1, "the sun moved");
+    assert_eq!(maps.side, 256);
+    let settings = maps.world.renderer.settings_mut();
+    settings.set_sun([-1.0, -0.05, -1.0], [3.0; 3]);
+    assert_eq!(maps.drawn(false), 1);
+    assert_eq!(maps.side, 4, "a low sun draws the clouds' mean alone");
     maps.shadows(None);
     assert_eq!(maps.drawn(false), 0);
 }
