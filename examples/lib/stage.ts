@@ -380,6 +380,12 @@ export interface Stage {
 		readonly color: readonly [number, number, number];
 	};
 	/**
+	 * The unit direction toward the sun itself, eased with the look and written in place. It holds
+	 * under the horizon too, where the main light no longer comes from the sun. Its height is the sine
+	 * of the sun's elevation. The studio keeps the sun of the last hour.
+	 */
+	readonly sunToward: readonly [number, number, number];
+	/**
 	 * Resolves once the light maps that the mood on show needs have arrived: the sky's for an hour,
 	 * the room's for the studio. A held frame waits for it, so it draws the light its mood describes.
 	 */
@@ -483,6 +489,8 @@ export function createMoods(
 	const target = structuredClone(current);
 	/** The main light that `light` gives, written in place. */
 	const shining = { toward: [0, 1, 0] as Vec3, color: [0, 0, 0] as Vec3 };
+	/** The direction that `sunToward` gives, written in place. */
+	const sunToward: Vec3 = [0, 0, -1];
 	/** The two moods whose looks the target's hour lies between, written in place. */
 	const mix = moodMix(HOURS.Afternoon);
 	/**
@@ -821,6 +829,11 @@ export function createMoods(
 				shining.color[k] = (current.color[k] as number) * strength;
 			}
 			return shining;
+		},
+		get sunToward() {
+			const length = Math.hypot(...current.sunPosition) || 1;
+			for (let k = 0; k < 3; k++) sunToward[k] = (current.sunPosition[k] as number) / length;
+			return sunToward;
 		},
 		set(next) {
 			// Auto carries on from the hour on show, so turning it on never jumps the sky; from the
