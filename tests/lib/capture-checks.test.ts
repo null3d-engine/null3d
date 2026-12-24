@@ -23,6 +23,8 @@ function result(
 		pixels: Buffer.from(frame).toString('base64'),
 		image: Buffer.from(png).toString('base64'),
 		imageType: 'image/png',
+		beside: Buffer.from(frame).toString('base64'),
+		atStop: 'ended',
 		afterStop,
 	};
 }
@@ -65,6 +67,16 @@ describe('captureProblems', () => {
 		]);
 		expect(captureProblems(of(changed(1, 2)), pipelined, 'on')).toEqual([
 			"1 of 1600 bytes of the image differ from the frame, more than Brave's Shields change",
+		]);
+	});
+
+	it('finds another frame beside the image, and a capture that never ended', () => {
+		const frame = [1, 2, 3, 255, 4, 5, 6, 255];
+		const other = Buffer.from([9, 2, 3, 255, 4, 5, 6, 255]).toString('base64');
+		const given = { ...result(frame, frame), beside: other, atStop: 'no answer' };
+		expect(captureProblems(given, pipelined)).toEqual([
+			'a capture that waited while the engine stopped gave no answer',
+			'a frame read beside the image differs from the frame read before it',
 		]);
 	});
 

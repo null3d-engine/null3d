@@ -161,7 +161,9 @@ button {
 .ring .arc { stroke: var(--ok); stroke-linecap: round; stroke-dasharray: 87.96; }
 .ring[data-level='warn'] .arc { stroke: var(--warn); }
 .ring[data-level='bad'] .arc { stroke: var(--bad); }
-.fps { font-family: ${MONO}; letter-spacing: -0.02em; }
+.fps { position: relative; font-family: ${MONO}; letter-spacing: -0.02em; }
+/* The header shows the number alone. Screen readers still hear its unit. */
+.fps-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .chevron { width: 10px; height: 10px; flex: none; color: var(--amber); transition: transform 0.18s ease; }
 .header[aria-expanded='true'] .chevron,
 [data-corner='bottom-right'] .header[aria-expanded='false'] .chevron { transform: rotate(180deg); }
@@ -347,14 +349,14 @@ button {
 .update-error-line { font-size: 11px; font-weight: 600; color: var(--bad-text); }
 .figs {
 	display: grid;
-	grid-template-columns: repeat(3, 1fr);
+	grid-template-columns: 0.8fr 0.9fr 1.5fr 1.2fr;
 	flex: none;
 	gap: 8px;
 	margin-top: 10px;
 	padding-top: 10px;
 	border-top: 1px solid var(--line-soft);
 }
-.fig b { display: block; font: 600 16px/1 ${MONO}; letter-spacing: -0.03em; color: #f1f5fb; }
+.fig b { display: block; white-space: nowrap; font: 600 16px/1 ${MONO}; letter-spacing: -0.03em; color: #f1f5fb; }
 .fig small {
 	display: block;
 	margin-top: 4px;
@@ -849,14 +851,18 @@ export function buildPanel(): HTMLDivElement {
 	return element('div', 'panel');
 }
 
+/** A frame rate as a whole number, or dashes before the first frames (`frames` 0). */
+function rateText(frames: number, fps: number): string {
+	return frames === 0 ? '--' : `${Math.round(fps)}`;
+}
+
 /** The header: a button with the ring gauge, the frame rate and a chevron. */
 export class StatsHeader {
 	readonly button: HTMLButtonElement;
 	private readonly ring: SVGSVGElement;
 	private readonly arc: SVGCircleElement;
 	private readonly rate: Text;
-	/** The whole frame rate and the ring's percent that the header shows, or -1 before any. */
-	private shown = -2;
+	/** The ring's percent that the header shows, or -1 before any. */
 	private percent = -1;
 
 	constructor() {
@@ -866,7 +872,9 @@ export class StatsHeader {
 		const circle = { cx: '18', cy: '18', r: '14' };
 		svg('circle', { ...circle, class: 'track' }, ring);
 		this.arc = svg('circle', { ...circle, class: 'arc', transform: 'rotate(-90 18 18)' }, ring);
-		this.rate = figure('span', 'fps', button, 'fps').text;
+		const rate = figure('span', 'fps', button, 'fps');
+		this.rate = rate.text;
+		element('span', 'fps-unit', rate.element).textContent = ' fps';
 		const chevron = svg(
 			'svg',
 			{ class: 'chevron', viewBox: '0 0 10 10', 'aria-hidden': 'true' },
@@ -891,11 +899,7 @@ export class StatsHeader {
 
 	/** Shows a frame rate against the target, or no rate before the first frames (`frames` 0). */
 	update(frames: number, fps: number, target: number): void {
-		const shown = frames === 0 ? -1 : Math.round(fps);
-		if (shown !== this.shown) {
-			this.shown = shown;
-			this.rate.data = shown < 0 ? '-- fps' : `${shown} fps`;
-		}
+		setText(this.rate, rateText(frames, fps));
 		const percent = frames === 0 ? 0 : Math.round(Math.min(fps / target, 1) * 100);
 		if (percent !== this.percent) {
 			this.percent = percent;
@@ -1117,6 +1121,7 @@ export class StatsCard {
 	private readonly memoryParts: Part[] = [];
 	private readonly memoryRows: MemoryRow[] = [];
 	private readonly wholePage: { element: HTMLElement; text: Text };
+	private readonly rate: Text;
 	private readonly draws: Text;
 	private readonly triangles: Text;
 	private readonly objects: Text;
@@ -1196,6 +1201,7 @@ export class StatsCard {
 		this.updateError = figure('div', 'update-error', frame, 'update-error-line');
 		this.updateError.element.hidden = true;
 		const figs = element('div', 'figs', frame);
+		this.rate = countCell(figs, 'rate', 'fps');
 		this.draws = countCell(figs, 'draws');
 		this.triangles = countCell(figs, 'triangles');
 		this.objects = countCell(figs, 'objects');
@@ -1344,6 +1350,7 @@ export class StatsCard {
 				this.updateError.text,
 				`The scene's update failed in ${Math.round(failed)} of the last ${figures.frames} frames: the frames still present.`,
 			);
+		setText(this.rate, rateText(figures.frames, figures.presentedFps));
 		setText(this.draws, `${Math.round(figures.drawCalls)}`);
 		setText(this.triangles, count(figures.triangles));
 		setText(this.objects, count(figures.objects));
@@ -1505,9 +1512,9 @@ function sectionHead(parent: Node, label: string): { element: HTMLElement; text:
 }
 
 /** A cell of the counts: the figure over its label. */
-function countCell(parent: Node, name: string): Text {
+function countCell(parent: Node, name: string, label = name): Text {
 	const cell = element('div', 'fig', parent);
 	const value = figure('b', name, cell).text;
-	element('small', '', cell).textContent = name;
+	element('small', '', cell).textContent = label;
 	return value;
 }

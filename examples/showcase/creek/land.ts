@@ -5,7 +5,7 @@
 // patches, between shelves of bare rock, with darker moss in the hollows and gold lichen on the rock.
 // Everything that stands on the ground asks this module for its height, so the stones, the water
 // and the walls meet the ground where it is.
-import { type MeshArrays, math, type SketchContext } from '@null3d/engine';
+import { type Mesh, type MeshArrays, math, type SketchContext } from '@null3d/engine';
 import { Noise, terrain, terrainEdge } from '../../lib/procedural';
 import type { Scans } from './surfaces';
 
@@ -715,6 +715,27 @@ function bankAt(x: number): { from: number; to: number } {
  */
 const LIP_BED = { under: 0.2, uneven: 0.35, reach: 1.4 } as const;
 
+/**
+ * The seat that the ground's mesh leaves for the finer rock at each lip: how deep it lies, how far up
+ * the creek it is whole and where it ends, in meters, and how wide it is, in half widths.
+ */
+export const LIP_SEAT = { deep: 0.62, whole: 0.5, ends: 1.1, wide: 1.3 } as const;
+
+/** How far the ground's mesh lies under the ground at a point, to seat the rock at a lip, in meters. */
+function lipSeat(x: number, z: number): number {
+	const lip = x < 0 ? LIPS.west : LIPS.east;
+	const slope = streamSlope(lip);
+	const length = Math.hypot(1, slope);
+	const [dx, dz] = [x - lip, z - streamZ(lip)];
+	const back = Math.abs(dx + slope * dz) / length;
+	const across = Math.abs(dz - slope * dx) / length / streamHalf(lip);
+	return (
+		LIP_SEAT.deep *
+		(1 - smoothstep(back, LIP_SEAT.whole, LIP_SEAT.ends)) *
+		(1 - smoothstep(across, LIP_SEAT.wide - 0.2, LIP_SEAT.wide - 0.05))
+	);
+}
+
 /** The height of the ground at a point, on the cliff's top. */
 export function groundHeight(x: number, z: number): number {
 	const d = fromStream(x, z);
@@ -956,6 +977,7 @@ function rakeMap(textures: SketchContext['textures']) {
  * Soil and fallen leaves show where the moss thins, and the creek's bed and its shore are gravel.
  */
 const groundWgsl = /* wgsl */ `
+#import creek::ripple_light::{UNDER_WATER, ripple_light}
 #import null3d::noise::{fbm3, value2, value3}
 
 struct Uniforms { gravel: vec3f, spacing: f32, box: vec4f, water: f32, ripples: f32, bedLight: f32, relief: f32 }
@@ -981,40 +1003,6 @@ const GRAVEL_MEAN: vec3f = vec3f(0.27, 0.25, 0.185);
 const SOIL_TONE: vec3f = vec3f(0.088, 0.062, 0.034);
 /// Older litter, which has turned to dark humus.
 const HUMUS_TONE: vec3f = vec3f(0.05, 0.041, 0.026);
-
-/// How many of the light net's cells cross a meter of the bed.
-const NET_CELLS: f32 = 5.0;
-/// The net's mean, which a bed too far off to show the lines keeps.
-const NET_MEAN: f32 = 0.3;
-
-/// The light that the water's ripples focus on the bed, from 0 to 1: thin lines between cells whose
-/// middles wander, bent by a slow noise, and broken where a second noise lets them fade.
-fn light_net(at: vec2f, t: f32) -> f32 {
-    let slow = vec2f(value2(at * 2.3 + vec2f(t * 0.35, 0.0)), value2(at * 2.3 + vec2f(5.2, t * 0.3))) - 0.5;
-    let quick = vec2f(value2(at * 8.1 + vec2f(1.7, t * 0.6)), value2(at * 8.1 - vec2f(t * 0.5, 6.4))) - 0.5;
-    let q = at * NET_CELLS + slow * 1.8 + quick * 0.75;
-    let cell = floor(q);
-    var nearest = 9.0;
-    var second = 9.0;
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
-            let c = cell + vec2f(f32(i), f32(j));
-            let turn = 6.2831853 * vec2f(value2(c + vec2f(0.5, 0.5)), value2(c + vec2f(31.5, 17.5)));
-            let away = c + 0.5 + 0.42 * sin(turn * 2.0 + vec2f(t * 1.1, t * 0.9)) - q;
-            let d = length(away);
-            if (d < nearest) {
-                second = nearest;
-                nearest = d;
-            } else {
-                second = min(second, d);
-            }
-        }
-    }
-    // The lines swell and thin along their length, so none closes round a whole cell.
-    let width = 0.06 + 0.34 * value2(at * 3.7 + vec2f(9.0, t * 0.22));
-    let line = 1.0 - smoothstep(0.0, width, second - nearest);
-    return line * line * smoothstep(0.25, 0.7, value2(at * 1.7 + vec2f(t * 0.12, 3.0 - t * 0.09)));
-}
 
 /// How high the moss swells at a point, from 0 in a dip to 1 on a cushion: broad ones with small ones on
 /// their backs.
@@ -1232,13 +1220,10 @@ fn surface(input: SurfaceInput) -> Surface {
     // Under the water the ripples gather the sun into a moving net, which sinks away with the depth.
     let sunk = material.water - p.y;
     if (material.ripples > 0.0 && sunk > 0.0) {
-        let across = max(length(dx), length(dy)) * NET_CELLS;
-        let net = mix(light_net(p.xz, frame.time), NET_MEAN * 0.5, smoothstep(0.12, 0.45, across));
-        let reach = smoothstep(0.02, 0.16, sunk) * exp(-1.7 * sunk);
-        s.baseColor *= 1.0 + material.ripples * reach * (2.6 * net - 0.35);
+        s.baseColor *= ripple_light(p.xz, sunk, max(length(dx), length(dy)), material.ripples, frame.time);
     }
     // Seen through water the bed is darker, and it has next to no shine of its own.
-    s.baseColor *= mix(1.0, 0.68 * material.bedLight, smoothstep(0.0, 0.25, sunk));
+    s.baseColor *= mix(1.0, UNDER_WATER * material.bedLight, smoothstep(0.0, 0.25, sunk));
     // The ground is dry litter, moss and weathered rock, so a sun ahead lays no shine on it. Only the
     // band at the water's edge stays wet.
     let dry = mix(max(d.z, 0.72), 1.0, 0.85 * open);
@@ -1252,6 +1237,8 @@ fn surface(input: SurfaceInput) -> Surface {
 export interface Land {
 	/** The rim's vertices, x, y and z, in order up the bearings: where the walls hang from. */
 	readonly rim: Float32Array;
+	/** The ground itself, which the bounce light's bake tells from the stream's level sheet. */
+	readonly ground: Mesh;
 	/**
 	 * Sets the light on the bed under the water: how strongly the sun, through the water's ripples,
 	 * draws its moving net there, from 0, and how much of the scene's light the bed takes, as a factor.
@@ -1259,6 +1246,40 @@ export interface Land {
 	setBed(ripples: number, light: number): void;
 	/** Turns the depth that the ground's scans have close to the eye on or off. */
 	setRelief(on: boolean): void;
+}
+
+/** How far apart a quad's two diagonals pass, in meters, before its split makes a difference. */
+const SPLIT_SEEN = 0.002;
+
+/**
+ * Splits each quad of the ground's grid along the diagonal that lies nearer the real ground. A grid
+ * split one way everywhere folds against a bank that runs across it, which shows as saw teeth along
+ * the water's edge.
+ */
+function splitAlongGround(positions: Float32Array, indices: Uint32Array): void {
+	const at = (v: number, c: number) => positions[v * 3 + c] as number;
+	/** True where the triangle faces up, so it does not fold back over its neighbor. */
+	const up = (i: number, j: number, k: number) =>
+		(at(j, 2) - at(i, 2)) * (at(k, 0) - at(i, 0)) > (at(j, 0) - at(i, 0)) * (at(k, 2) - at(i, 2));
+	for (let q = 0; q < indices.length; q += 6) {
+		const a = indices[q] as number;
+		const c = indices[q + 1] as number;
+		const b = indices[q + 2] as number;
+		const d = indices[q + 5] as number;
+		const now = (at(b, 1) + at(c, 1)) / 2;
+		const other = (at(a, 1) + at(d, 1)) / 2;
+		if (Math.abs(now - other) < SPLIT_SEEN) continue;
+		const real = groundHeight(
+			(at(a, 0) + at(b, 0) + at(c, 0) + at(d, 0)) / 4,
+			(at(a, 2) + at(b, 2) + at(c, 2) + at(d, 2)) / 4,
+		);
+		if (Math.abs(real - other) >= Math.abs(real - now) || !up(a, c, d) || !up(a, d, b)) continue;
+		// The same quad, wound the same way, along its other diagonal.
+		indices[q + 2] = d;
+		indices[q + 3] = a;
+		indices[q + 4] = d;
+		indices[q + 5] = b;
+	}
 }
 
 /** The ground's arrays at a detail of `quads`, and its rim's vertices in order up the bearings. */
@@ -1273,6 +1294,9 @@ export function landArrays(quads: number): { arrays: MeshArrays; rim: Float32Arr
 		outline: rimRadius,
 	});
 	const positions = arrays.positions as Float32Array;
+	splitAlongGround(positions, arrays.indices as Uint32Array);
+	for (let v = 0; v < positions.length; v += 3)
+		(positions[v + 1] as number) -= lipSeat(positions[v] as number, positions[v + 2] as number);
 	const edge = terrainEdge(quads);
 	const rim = new Float32Array(edge.length * 3);
 	edge.forEach((v, k) => {
@@ -1307,7 +1331,7 @@ export function createLand(
 			rake: rakeMap(textures),
 		},
 	});
-	scene.createMesh({
+	const ground = scene.createMesh({
 		mesh: geometry.fromArrays(arrays),
 		material,
 		receiveShadows: true,
@@ -1317,6 +1341,7 @@ export function createLand(
 	const bed = { ripples: 0, bedLight: 1 };
 	return {
 		rim,
+		ground,
 		setBed(ripples, light) {
 			if (ripples === bed.ripples && light === bed.bedLight) return;
 			bed.ripples = ripples;

@@ -64,6 +64,8 @@ So a build contacts GitHub only when `NULL3D_ENGINE_SHADERS` is unset and the ca
 
 The release asset holds the full set of shader modules, which is thousands of files and gigabytes. A page downloads only the few that its device needs. A build without a list of permutation words copies every module into its output, and it warns with the size that it copied. A build with a list copies only the builds of the listed words, and downloads and compiles nothing more. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) shows how to record the list.
 
+In development, a page asks the dev server for each shader build of a custom material when it first draws with it ([word-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/word-builds.ts)). A built page holds these builds as files and never sends that request.
+
 In development, Vite keeps its own connection to the local dev server, for hot reload. That connection belongs to Vite, and it goes to the dev server, not to another server.
 
 ## The command-line tool

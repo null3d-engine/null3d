@@ -706,6 +706,7 @@ async function start(
 		workFailed,
 		settledFailed,
 		sketchError,
+		frameStopped,
 		stall,
 		textureProgress,
 		calibrating,
@@ -768,6 +769,8 @@ async function start(
 		settledFailed?: () => void;
 		/** How the page hears of an error of the sketch's own code. */
 		sketchError?: (message: string) => void;
+		/** How the page hears of the error that stops the frames now. */
+		frameStopped?: (message: string) => void;
 		/** How the page hears how far the calibration of a first run is. */
 		calibrating?: (done: number, total: number, preset: string, waits?: boolean) => void;
 		/** How the page hears of a texture upload stall. */
@@ -873,6 +876,7 @@ async function start(
 			workFailed,
 			settledFailed,
 			reportSketchError: sketchError,
+			frameStopped,
 			textureStall: stall,
 			textureProgress,
 		},
@@ -1816,6 +1820,33 @@ describe('SketchRunner', () => {
 			const step = await stopping(() => frame++ % 2 === 1);
 			step(2 * FRAMES_TO_RECOVER);
 			expect(error).toHaveBeenCalledTimes(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('names each cause that stops the frames, also one that returns before they recover', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			let mib = 0;
+			const causes: string[] = [];
+			const { runner } = await start(() => ({}), undefined, {
+				frameStopped: (message) => causes.push(message),
+				answers: {
+					cullFrame: () => (mib > 0 ? 1 : 0),
+					recordFrame: () => (mib > 0 ? 1 : 0),
+					lastErrorCode: () => 1109,
+					lastErrorDetail: (index) => (index === 0 ? mib << 20 : 0),
+				},
+			});
+			let frame = 0;
+			for (const size of [12, 0, 10, 0, 12]) {
+				mib = size;
+				for (let k = 0; k < 3; k++) runner.step((frame++ * 1000) / 60);
+			}
+			expect(causes.map((cause) => /\d+ MB/.exec(cause)?.[0])).toEqual(['12 MB', '10 MB', '12 MB']);
+			// The page's handlers still hear each cause once.
+			expect(error).toHaveBeenCalledTimes(2);
 		} finally {
 			error.mockRestore();
 		}
