@@ -194,9 +194,10 @@ The cost depends on where a pixel lies:
 - The object does not copy the terrain's hidden repeats or its `farTile`. The pattern of the grass on the stone is then not the exact continuation of the pattern on the ground. In grass, moss, soil and gravel the eye does not see this. In paving stones it would.
 - The picture holds the terrain's `variation` and `wetness` at its samples. The object's foot is as dark as the wet ground around it, but it does not shine in quite the same places.
 - Under a high sun, a thin dark line can stay where the object meets the ground.
-- With a lamp behind an object, a small bright spot can stay on a round foot's outer edge.
-- On a very coarse mesh, such as a ball of ten parts, a single triangle can still shade itself at the edge of the light. Use a finer mesh there.
-- In compatibility mode, the sun can light small slivers of the shaded foot. A thin lit line can also run under a single open sheet, such as a sign without a back.
+- With a lamp behind an object and to one side, a bright spot can stay on a round foot's outer edge. On a ball it covers up to a fifth of the width.
+- A sculpted stone of few triangles, with hollows in its shape, can show large dark triangles on its lit side. The fade before the edge of the light does not remove them. Give the material `shadowSide: 'auto'`, which lights the foot again on wide ground and under a lamp from behind. A finer mesh should also help: on test balls, fewer triangles stayed dark as the mesh got finer.
+- That fade also darkens a flat top in a very low sun, and `shadowSide: 'auto'` does not turn it off. With the sun at 5 degrees, a slab's top is 23% darker than without the fade. At 15 degrees the loss is 3% at most.
+- In compatibility mode, the sun can light small slivers of the shaded foot. A thin lit line can also run under a single open sheet, such as a sign without a back. On WebGPU and WebGL2, a few lit specks show there instead.
 - With `shadowSide: 'auto'` on wide ground, the foot glows in the object's own shadow when the sun stands behind it. Keep the default there, or give the sun a shorter shadow `distance`.
 - The ground's maps on the object break into blocks 1,000 km from the origin, also in large-world mode. At 100 km they are clean.
 
