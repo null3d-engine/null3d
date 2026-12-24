@@ -184,6 +184,17 @@ phase at the camera. The lift loses the grid's wakes, which are small beside a s
 gains one rule everywhere, so it no longer steps at the edge of the grid's box. The short crests of
 `windRipple` still read the grid.
 
+The surface reads the wind's settings from a half-float texture. A half float holds a time of ten
+minutes to half a second, so a sent gust stood up to 45 mm off the page's height. Two rules keep both
+sides on the same numbers. The wind rounds its settings to half precision as a page sets them. The
+water sends the time of a gust as whole steps and a short rest, which rides in a number that the
+swirl leaves free. The shader adds one number to another, and no texture grows.
+
+The page's height is exact at the mesh's vertices alone. On the default mesh of 2 m cells the drawn
+triangles lie 15 mm off it at the median and 43 mm at the 95th percentile. A finer default was left
+out, as half the spacing makes four times the triangles. A height read off the drawn triangle was
+left out too: it takes three times the wave sums, and a river's triangles need a search.
+
 ### Where bodies meet
 
 Each body draws its own mesh at the water's level, and the meshes overlap where a river runs into a

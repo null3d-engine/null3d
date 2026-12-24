@@ -69,8 +69,9 @@ export interface WaterWind {
 	};
 	/**
 	 * Writes the steady air at a ground place into `out`, as x and z in meters a second. `place`
-	 * holds x, z and the sketch time. The surface's shader works out the same air from `air`, so the
-	 * height that the page reads follows the drawn surface.
+	 * holds x, z and the sketch time. The surface's shader works out the same air from `air`, which it
+	 * reads at half precision, so a field that rounds its settings in the same way keeps the height
+	 * that the page reads on the drawn surface.
 	 */
 	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
@@ -456,7 +457,7 @@ const READING_TEXELS = 5;
  * texture holds the numbers as 32-bit floats at most, so the check compares at that precision, or
  * a value that the texture rounds would look changed in every frame.
  */
-function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean {
+function writeTexel(v: ArrayLike<number>, out: Float32Array, k: number): boolean {
 	let changed = false;
 	for (let c = 0; c < 4; c++) {
 		const n = Math.fround((v[c] ?? 0) as number);
@@ -469,15 +470,33 @@ function writeTexel(v: readonly number[], out: Float32Array, k: number): boolean
 }
 
 /**
+ * The steps, in seconds, that split the time at which a gust was sent. The texture's half floats
+ * hold a whole number of steps exactly for hours, and the short rest to within milliseconds.
+ */
+const SENT_STEP = 32;
+/** The swirl and the sent gust as the texture takes them, kept so that a frame allocates nothing. */
+const swirlTexel = new Float64Array(4);
+const sentTexel = new Float64Array(4);
+
+/**
  * Writes the field's settings into `out`, one vector to a texel: the air, the gust, the swirl, the
- * sent gust and the long gusts. Answers whether any of them changed.
+ * sent gust and the long gusts. The sent gust's texel holds the time it was sent in whole steps, and
+ * the swirl's last number, which the field leaves free, holds the rest. Answers whether any of them
+ * changed.
  */
 function writeReading(air: WaterWind['air'], out: Float32Array): boolean {
 	// Each write runs, so a change to an early vector does not leave a later one behind.
 	const base = writeTexel(air.base, out, 0);
 	const gust = writeTexel(air.gust, out, 1);
-	const swirl = writeTexel(air.swirl, out, 2);
-	const sent = writeTexel(air.sent, out, 3);
+	for (let c = 0; c < 3; c++) {
+		swirlTexel[c] = air.swirl[c] ?? 0;
+		sentTexel[c] = air.sent[c] ?? 0;
+	}
+	const sentAt = air.sent[3] ?? 0;
+	sentTexel[3] = Math.round(sentAt / SENT_STEP) * SENT_STEP;
+	swirlTexel[3] = sentAt - (sentTexel[3] as number);
+	const swirl = writeTexel(swirlTexel, out, 2);
+	const sent = writeTexel(sentTexel, out, 3);
 	const surge = writeTexel(air.surge, out, 4);
 	return base || gust || swirl || sent || surge;
 }
@@ -565,6 +584,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// The wind is a plain texture and its box. Without one the surface still declares the field's
 	// textures, which a page that names no field never reads.
 	const wind = options.wind;
+	if (wind && typeof wind.steadyAt !== 'function')
+		throw new Error(
+			"@null3d/water: the wind field needs a steadyAt function, as the field of the wind add-on's createWind has",
+		);
 	const calm = stillWind(ctx.textures);
 	const windTexture = wind?.texture ?? calm.wind;
 	/** The field's settings as the texture holds them, so a change costs one upload. */

@@ -146,7 +146,7 @@ the bed at a point, and the current there.
 | `bed` | `'scene'` or `'shape'` | `'scene'` | Where the surface reads the depth of the bed: the copy of the scene's depth behind each pixel, or the depth that each shape describes |
 | `material` | The standard material values | None | The surface's material, such as its volume's tint. The surface works its own thickness and transmission out, so it takes no value for those |
 | `camera` | A `Camera` | None | The camera that the reflection follows. While it moves or turns, the reflection draws in every frame, so a moving view shows no mirror of an older one; a still camera keeps the cadence above. Without one, the cadence holds whatever the view does |
-| `wind` | A wind field's `texture`, `size` and `air` | None | The wind that lifts the surface's short waves and carries their crests. The surface reads it once for each vertex |
+| `wind` | A wind field's `texture`, `size`, `air` and `steadyAt` | None | The wind that lifts a long, low swell on the surface and shifts its crest. The surface works the air out once for each vertex. A field without `steadyAt` throws an error |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
 
@@ -209,7 +209,7 @@ return {
 };
 ```
 
-`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout and answers `steadyAt`, the steady air at a place. `surfaceHeight` and the view from under the water use that answer, so they follow the surface that the wind lifts. A surface that names no field still declares the field's textures, which it never reads.
+`createWater` takes a plain texture and its box, so the water package does not import the wind add-on. A page can connect any field that gives a texture with the same layout and answers `steadyAt`, the steady air at a place. `surfaceHeight` and the view from under the water use that answer, so they follow the surface that the wind lifts. The shader reads `air` at half precision, so a field of your own should round its settings in the same way. A surface that names no field still declares the field's textures, which it never reads.
 
 `waveAmplitude` scales the lift that the wind gives the surface, along with the long waves. A slow stream can therefore keep a nearly flat surface, with fine ripples. Its wind field still moves the plants and the leaves around it.
 
@@ -262,6 +262,20 @@ A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x,
 and `out` takes the height and the current. An `out` of six numbers also takes the waves' height
 factor, and the height and the phase of the swell that the wind lifts. The lists carry the fractions, so the call allocates
 nothing.
+
+The height is exact at the mesh's vertices. Between two vertices the surface draws a flat triangle,
+which cuts across the short waves. So a buoy can stand a little above or below the drawn water. A
+finer `mesh` closes that gap, and a smaller `waveAmplitude` shrinks it in proportion:
+
+| Meters between vertices, `cell` or `step` | Usual gap at `waveAmplitude` 1 | 95% of places stay within |
+|---|---|---|
+| 2, the default | 15 mm | 43 mm |
+| 1 | 9 mm | 26 mm |
+| 0.5 | 3 mm | 9 mm |
+| 0.25 | 1 mm | 3 mm |
+
+Half the spacing makes four times the triangles, so give a fine mesh to a small body, or to one that
+the view comes close to. The table's river also gets more sections `across` it at each step.
 
 ## The tint of the water
 

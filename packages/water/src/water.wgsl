@@ -833,13 +833,16 @@ fn shared_waves(p: vec2f, t: f32, current: vec3f, share: f32, fine: bool, footpr
     return mix(waves(p, t, vec3f(0.0), fine, footprint), moving, share);
 }
 
-/// The field's settings now, which every reader of the air starts from.
+/// The field's settings now, which every reader of the air starts from. The texture holds the time
+/// that the gust was sent in two parts, so that half precision keeps it exact, and the second part
+/// rides in the swirl's last number.
 fn air_reading() -> WindAir {
+    let swirl = textureLoad(airSettings, vec2i(2, 0), 0);
     return wind_reading(
         textureLoad(airSettings, vec2i(0, 0), 0),
         textureLoad(airSettings, vec2i(1, 0), 0),
-        textureLoad(airSettings, vec2i(2, 0), 0),
-        textureLoad(airSettings, vec2i(3, 0), 0),
+        swirl,
+        textureLoad(airSettings, vec2i(3, 0), 0) + vec4f(0.0, 0.0, 0.0, swirl.w),
         textureLoad(airSettings, vec2i(4, 0), 0),
         frame.time,
     );
