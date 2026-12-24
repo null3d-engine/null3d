@@ -110,7 +110,8 @@ Options rejected:
 
 - `crates/null3d-shaders/wgsl/lit.wgsl` declares and uses both fields under their defs.
   `crates/null3d-shaders/src/material.rs` keeps one table of the surface's named fields and their
-  defs, `diffuseNormal` among them.
+  defs, `diffuseNormal` among them. `lampOffset` and `faceShade` joined it with
+  [D-509](D-509-ground-blending.md).
 - The shader crate's tests check three things. Each field reaches every shading build that names
   it and no other. It adds no build. A swaying, cut-out leaf that names both fields builds its
   caster, motion and pick builds. `tests/image/light-hooks.spec.ts` checks the pixels on every tier.

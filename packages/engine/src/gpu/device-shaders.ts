@@ -40,6 +40,7 @@ const HDR_FEATURES: ReadonlySet<string> = new Set([
 	'dof',
 	'exposure',
 	'fog_volume',
+	'motion_blur',
 	'taa',
 ]);
 
@@ -63,6 +64,10 @@ export class ShaderLoadError extends Error {
 		this.name = 'ShaderLoadError';
 	}
 }
+
+/** What the console says before why a pipeline kept a custom material's shader of before a hot update. */
+export const NEW_WGSL_REFUSED =
+	'null3D could not build the new WGSL of a custom material on this GPU, so its objects keep the old shader';
 
 /** The error for `what`, a file of shaders or of the code that joins them, whose load failed. */
 export function loadError(what: string, reason: unknown): ShaderLoadError {

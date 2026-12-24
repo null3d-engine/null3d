@@ -50,6 +50,10 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 			'when `post.set` turns ambient occlusion on, or with the first opaque material where the preset draws the screen-space bounce light that reads its steps',
 	},
 	dof: { group: 'Post-processing', downloads: 'when `post.set` turns depth of field on' },
+	motion_blur: {
+		group: 'Post-processing',
+		downloads: 'when `post.set` turns motion blur on',
+	},
 	exposure: {
 		group: 'Post-processing',
 		downloads: 'when `post.set` turns automatic exposure on',

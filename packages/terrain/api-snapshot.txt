@@ -39,6 +39,7 @@ export declare class Terrain {
 	get building(): boolean;
 	destroy(): void;
 	get drawn(): number;
+	ground(): TerrainGround;
 	heightAt(x: number, z: number): number;
 	get heightfield(): Heightfield;
 	normalAt(x: number, z: number, out: Float32Array | number[]): void;
@@ -51,12 +52,50 @@ export declare class Terrain {
 	update(eye: Vec3Like): void;
 }
 
+export interface TerrainGround {
+	readonly height: (x: number, z: number) => number;
+	readonly layers: readonly TerrainLayer[];
+	readonly maps: TerrainMaps;
+	readonly resolution: number;
+	readonly size: number;
+	readonly tint: (x: number, z: number, out: number[]) => void;
+	readonly weights: SplatFunction;
+	readonly wetness?: (x: number, z: number) => number;
+}
+
 export interface TerrainLayer {
 	contrast?: number;
+	farTile?: number;
 	heightFrom?: 'alpha' | 'brightness';
-	map: Texture;
+	hideRepeat?: boolean;
+	map?: Texture;
+	normalStrength?: number;
+	porosity?: number;
 	roughness?: number;
 	tile?: number;
+	variation?: number;
+}
+
+export interface TerrainLayerMaps {
+	color: TerrainMapSource;
+	height?: TerrainMapSource;
+	normal?: TerrainMapSource;
+	occlusionRoughness?: TerrainMapSource;
+	relief?: number;
+}
+
+export type TerrainLayerName = 'grass' | 'rock' | 'sand' | 'snow' | 'soil';
+export type TerrainMapSource = ImageBitmap | Uint8Array | Uint8ClampedArray;
+
+export interface TerrainMaps {
+	color: Texture;
+	surface?: Texture;
+}
+
+export interface TerrainMapsOptions {
+	layers?: readonly (TerrainLayerMaps | TerrainLayerName)[];
+	seed?: number;
+	size?: number;
 }
 
 export interface TerrainOptions {
@@ -70,6 +109,7 @@ export interface TerrainOptions {
 	error?: number;
 	height: ((x: number, z: number) => number) | Float32Array;
 	layers: readonly TerrainLayer[];
+	maps?: TerrainMaps;
 	maxBlocks?: number;
 	maxLevel?: number;
 	metalness?: number;
@@ -81,6 +121,8 @@ export interface TerrainOptions {
 	splat?: SplatFunction;
 	splatResolution?: number;
 	steepFaces?: boolean;
+	variation?: TerrainVariation | boolean;
+	wetness?: TerrainWetness;
 }
 
 export interface TerrainTextureOptions {
@@ -95,6 +137,21 @@ export interface TerrainTextures {
 	soil: Texture;
 }
 
+export interface TerrainVariation {
+	brightness?: number;
+	roughness?: number;
+	scale?: number;
+	tint?: readonly [number, number, number];
+}
+
+export interface TerrainWetness {
+	at?: (x: number, z: number) => number;
+	band?: number;
+	height?: number;
+	roughness?: number;
+}
+
 export declare function createHeightfield(options: HeightfieldOptions): Heightfield;
 export declare function createTerrain(context: SketchContext, options: TerrainOptions): Terrain;
+export declare function terrainMaps(textures: SketchContext['textures'], options?: TerrainMapsOptions): Required<TerrainMaps>;
 export declare function terrainTextures(textures: SketchContext['textures'], options?: TerrainTextureOptions): TerrainTextures;

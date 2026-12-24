@@ -154,12 +154,17 @@ const DOCS = {
 	E1206: {
 		title: 'Invalid mesh arrays',
 		cause:
-			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity.',
+			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity. Or the mesh is valid, and a custom material needs a vertex list that it lacks.',
+		cases: [
+			'The arrays do not fit: the message names the call, the array and what it got.',
+			"The mesh is valid, but the shader of its custom material reads a vertex list that the mesh lacks, such as `tangents`, `colors` or `targets`. The mesh does not draw with that material. A development build says so on the console, once for each mesh and material, with the names of the missing lists and the material's name. A production build does not check.",
+		],
 		example: 'E1206: geometry.fromArrays() got 9 numbers in normals for 4 vertices, not 12.',
 		details:
 			'| Call | Refuses |\n| --- | --- |\n| `geometry.fromArrays()` | an array of the wrong length, an index past the last vertex, a NaN or Infinity value, missing normals, normals both given and computed, both `targets` and `morphTargets`, no indices with a vertex count that is not a multiple of three, more than 255 targets that move one vertex, more deltas in all than the engine holds for the targets of every mesh, and `targets`, `morphTargets` or `joints` beside `levels: { cards: true }` |\n| `scene.createLines()` | fewer than 2 points, an odd count for segment pairs, and colors that do not match the points |\n| `scene.createPoints()` | no points, and colors that are not 3 or 4 numbers per point |\n| `mesh.updateVertices()` | an attribute that the mesh lacks or that takes no updates, another array type than the mesh keeps, an array that does not hold every vertex, vertices past the last one, a mesh with joints or morph targets, `targets` for a mesh of leaf cards, and a start or count that is not a whole number of 0 or more |',
 		detailsSummary: 'what each call checks',
 		fixCases: [
+			'For a mesh that lacks a vertex list: give `geometry.fromArrays` the list that the message names. Or take the input out of the shader, or draw the mesh with another material.',
 			'For `mesh.updateVertices()`: give values for every vertex, in the array type that the mesh keeps, for an attribute that the mesh has.',
 		],
 	},
@@ -427,7 +432,7 @@ const DOCS = {
 		cause:
 			'A file of the engine core did not download whole, or a file that a call loads the first time it runs. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off.',
 		example:
-			'E1406: the threaded engine core did not download from /assets/null3d_bg-3f9c1a2b.wasm: HTTP 404.',
+			'E1406: the threaded engine core did not download from /assets/null3d_bg-webgpu-3f9c1a2b.wasm: HTTP 404.',
 		details:
 			'| First use | File |\n| --- | --- |\n| a KTX2 texture | the KTX2 transcoder |\n| a glTF model | the glTF loader and its worker |\n| a mesh that plans its levels of detail | the level planner and its simplifier |\n| a glTF file with meshopt compression | the meshopt decoder |\n| a glTF file with Draco compression | the Draco decoder |\n| a color grading table | its readers |\n| an environment map | its reader |\n| a baked light file | its reader |\n| a light map load that checks its payloads | the light map checks |\n| a sprite or point batch | the sprite code |\n| a line batch | the line code |\n| a feature draw, instance draw or full-screen effect | that adapter |\n| `scene.lightingReport()`, or the lighting check where it runs | the lighting rules |',
 		detailsSummary: 'the files that load on first use',
@@ -538,9 +543,9 @@ const DOCS = {
 	E1421: {
 		title: 'Unknown feature to preload',
 		cause:
-			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, lod_fade, morph, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
+			"createEngine()'s preload option names a feature whose shaders the engine does not have. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, lines, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, transmission and views, and instance_index and texcoords for the engine's own tests.",
 		example:
-			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, lod_fade, morph, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
+			"E1421: createEngine() got 'skining' in preload. The features are ao, background, bloom, coat_sheen, coverage, cutout, dof, effect_groups, hash, instance_index, lines, lod_fade, morph, motion_blur, occlusion, row_values, skinning, sky, sprites, texcoords, transmission, views.",
 	},
 	E1422: {
 		title: 'Engine file blocked by the page',
@@ -669,6 +674,14 @@ const DOCS = {
 		example:
 			'E1448: work that the sketch named with ctx.engine.settleAfter() failed: the garden did not grow.',
 		see: ['api/sketch', 'api/engine', 'guides/loading-screens'],
+	},
+	E1449: {
+		title: 'Left-out lighting used',
+		cause:
+			"The sketch uses a kind of lighting that `createEngine()`'s `leaveOut` option names, so the materials' shaders hold no code for it. The message names the call and the kind. Only development builds throw this error. Other builds draw the scene without that lighting.",
+		example:
+			"E1449: scene.setEnvironment() needs the lighting 'environment', which createEngine()'s leaveOut names.",
+		see: ['api/engine', 'guides/start-time'],
 	},
 	E1501: {
 		title: 'Render space full',

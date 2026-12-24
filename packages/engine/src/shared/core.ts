@@ -7,6 +7,7 @@ import { DEV } from '../errors/checks';
 import type { CoreErrors } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { CORE_SOURCES } from './core-sources';
+import type { GpuPath } from './tier';
 
 export type Build = 'threaded' | 'single';
 
@@ -83,16 +84,14 @@ export interface CoreGlue extends CoreErrors {
 	/** Drops the engine, so this instance can create another; the page's own instance needs it. */
 	destroyEngine(): void;
 	/**
-	 * Drops the instance that the threaded build's glue keeps for this thread, so the browser can
-	 * free its memory, and the next start makes a new instance. The single-threaded build lacks it:
-	 * the page keeps that instance for the next engine.
+	 * Drops the instance that the glue keeps for this thread, so the browser can free its memory,
+	 * and the next start makes a new instance.
 	 */
-	releaseInstance?(): void;
+	releaseInstance(): void;
 	/**
-	 * Forgets the views of the shared memory that the threaded build's glue keeps for passing
-	 * strings and arrays, which it makes again at its next use. Without it, a view made before the
-	 * memory grew keeps the old buffer object. The single-threaded build lacks it: its memory is
-	 * not shared, and a growth empties the old views.
+	 * Forgets the views of the memory that the glue keeps for passing strings and arrays, which it
+	 * makes again at its next use. Without it, a view made before a shared memory grew keeps the
+	 * old buffer object.
 	 */
 	dropMemoryViews?(): void;
 	sceneCapacity(): number;
@@ -1088,6 +1087,10 @@ export interface CoreGlue extends CoreErrors {
 	setContactSteps(steps: number): number;
 	/** Turns depth of field on with the post-processing values' lens, blur and focus, or off. */
 	setDof(on: boolean): number;
+	/** Turns motion blur on with the post-processing values' shutter and longest streak, or off. */
+	setMotionBlur(on: boolean): number;
+	/** Draws no motion blur in the next frame, and starts temporal anti-aliasing's history again. */
+	cutPost(): number;
 	/** Turns screen-space reflections on with the post-processing values' settings, or off. */
 	setSsr(on: boolean): number;
 	/**
@@ -1108,6 +1111,8 @@ export interface CoreGlue extends CoreErrors {
 	setBounceRays(rays: number): number;
 	/** The taps of depth of field's gather, from the next frame on: 0 draws none. */
 	setDofTaps(taps: number): number;
+	/** The taps of motion blur's gather, from the next frame on: 0 draws none. */
+	setMotionBlurSamples(samples: number): number;
 	/**
 	 * The generation of the plan's texture list, which changes when a pass change makes the frame
 	 * make some targets again. A frame's list recorded under an older generation names textures
@@ -1342,10 +1347,16 @@ export interface CoreGlue extends CoreErrors {
 	/**
 	 * The shadow filter's texels on each side, 3 or 5, the frames between two draws of a far
 	 * shadow cascade, from 1 to 8, whether a far cascade draws in every frame while a moving
-	 * caster touches it, and, as the first call value, the share of each cascade's length over
+	 * caster touches it, the taps of the disc that blends the soft edges of a light with an angular
+	 * size, or 0 for none, and, as the first call value, the share of each cascade's length over
 	 * which it blends into the next, from 0 to 0.5, from the next frame on.
 	 */
-	setShadowQuality(filter: number, farInterval: number, followMovers: boolean): number;
+	setShadowQuality(
+		filter: number,
+		farInterval: number,
+		followMovers: boolean,
+		softTaps: number,
+	): number;
 	/**
 	 * How objects and batches pick their meshes' levels of detail, from the next frame on. The call
 	 * values give the error in pixels under which a coarser level draws, 0 for none, the error in
@@ -1748,6 +1759,9 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setContactSteps',
 	'setDof',
 	'setDofTaps',
+	'setMotionBlur',
+	'setMotionBlurSamples',
+	'cutPost',
 	'planEpoch',
 	'setSubsurfaceTaps',
 	'setTaa',
@@ -1865,12 +1879,12 @@ export const JOB_LOOP_YIELDED = 2;
 export interface CoreFiles {
 	/** The generated JavaScript that binds the core. */
 	glue: URL;
-	/** The compiled core. */
-	wasm: URL;
+	/** The compiled core of each GPU path, which holds the frame builder of that path alone. */
+	wasm: Readonly<Record<GpuPath, URL>>;
 }
 
 /**
- * Each build's files. Every path is written out in full in the standard form, `new URL('<file>',
+ * Each build's files. The cores of both GPU paths share the build's glue. Every path is written out in full in the standard form, `new URL('<file>',
  * import.meta.url)`, so a bundler finds the files, ships them with the app and rewrites the
  * addresses to the shipped copies. The null3D Vite plugin keeps Vite from turning an engine file
  * into a data: address: a Content-Security-Policy that allows only the page's origin blocks the
@@ -1880,11 +1894,17 @@ export function coreUrls(build: Build): CoreFiles {
 	return build === 'threaded'
 		? {
 				glue: new URL('../../dist/wasm/threaded/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/threaded/null3d_bg.wasm', import.meta.url),
+				wasm: {
+					webgpu: new URL('../../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url),
+					webgl2: new URL('../../dist/wasm/threaded/null3d_bg-webgl2.wasm', import.meta.url),
+				},
 			}
 		: {
 				glue: new URL('../../dist/wasm/single/null3d.js', import.meta.url),
-				wasm: new URL('../../dist/wasm/single/null3d_bg.wasm', import.meta.url),
+				wasm: {
+					webgpu: new URL('../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url),
+					webgl2: new URL('../../dist/wasm/single/null3d_bg-webgl2.wasm', import.meta.url),
+				},
 			};
 }
 
@@ -1937,18 +1957,28 @@ export interface StartedCore {
 	memory: WebAssembly.Memory | undefined;
 }
 
+/** The GPU path of the single-threaded instance that the glue keeps in this thread. */
+let keptPath: GpuPath | undefined;
+
 /**
  * Instantiates the core in this thread with an already compiled module. `step` hears each step as
- * it finishes: the glue loaded, then the core started.
+ * it finishes: the glue loaded, then the core started. `path` is the GPU path of a single-threaded
+ * core. The glue gives such an instance to each later engine of the page, so its memory serves
+ * them all. An engine on the other path needs the other core, so the kept instance goes first.
  */
 export async function startCore(
 	build: Build,
 	module: WebAssembly.Module,
 	memory?: WebAssembly.Memory,
 	step?: (name: string) => void,
+	path?: GpuPath,
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
+	if (build === 'single') {
+		if (keptPath !== path) glue.releaseInstance();
+		keptPath = path;
+	}
 	const exports = glue.initSync(
 		build === 'threaded' ? { module, memory, thread_stack_size: THREAD_STACK_BYTES } : { module },
 	);

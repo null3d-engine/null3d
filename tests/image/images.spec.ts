@@ -13,6 +13,7 @@ import {
 	type ImageRun,
 	imageProblems,
 	referenceDigest,
+	reportProblems,
 	runIn,
 	runWordList,
 	sharedReferenceProblems,
@@ -62,7 +63,7 @@ async function runProblems(
 				]
 			: [failureText(result)];
 		const where = run.mode?.name ?? run.tier;
-		for (const problem of [...found, ...pageErrors.splice(0)])
+		for (const problem of [...found, ...reportProblems(pageErrors.splice(0), run.reports)])
 			problems.push(`${where}: ${problem}`);
 	}
 	return problems;

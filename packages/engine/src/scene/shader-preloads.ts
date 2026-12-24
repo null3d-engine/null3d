@@ -8,7 +8,7 @@ import { FORMAT_CANVAS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import type { CoreDevice } from '../page/limits';
 import type { QualitySettings } from '../quality/presets';
-import { GENERATORS_PRELOAD, type PreloadSender } from '../shared/images';
+import { GENERATORS_PRELOAD, type PreloadSender, SUN_JOIN_PRELOAD } from '../shared/images';
 import type { Tier } from '../shared/tier';
 
 /**
@@ -17,7 +17,7 @@ import type { Tier } from '../shared/tier';
  */
 export interface PassFacts {
 	tier: Tier;
-	device: Pick<CoreDevice, 'gpuOcclusion' | 'directDraws' | 'sceneColor'>;
+	device: Pick<CoreDevice, 'gpuOcclusion' | 'directDraws' | 'sceneColor' | 'leaveOut'>;
 	settings: () => Pick<QualitySettings, 'bounceRays' | 'cloudSteps'>;
 }
 
@@ -30,8 +30,8 @@ export interface PassFacts {
 export function passFeatures({ tier, device, settings }: PassFacts): ShaderFeature[] {
 	const features: ShaderFeature[] = [];
 	if (tier !== 'webgl2' && device.gpuOcclusion && !device.directDraws) features.push('occlusion');
-	if (settings().bounceRays > 0 && device.sceneColor !== FORMAT_CANVAS)
-		features.push('ao', 'color_copy');
+	const bounces = settings().bounceRays > 0 && !device.leaveOut.includes('screen_light');
+	if (bounces && device.sceneColor !== FORMAT_CANVAS) features.push('ao', 'color_copy');
 	return features;
 }
 
@@ -42,6 +42,8 @@ export class ShaderPreloads {
 	private readonly unusable = new Set<ShaderFeature>();
 	/** The listed features held back while unusable, asked for once they turn usable. */
 	private readonly held = new Set<ShaderFeature>();
+	/** Whether the settings soften the sun's edges, or a light waits for that, or has asked. */
+	private softSun: 'usable' | 'unusable' | 'held' | 'asked' = 'usable';
 	/** What decides the passes that the scene's objects bring, once the runner gives it. */
 	private passes: PassFacts | undefined;
 
@@ -89,6 +91,32 @@ export class ShaderPreloads {
 		if (this.asked.has(GENERATORS_PRELOAD)) return;
 		this.asked.add(GENERATORS_PRELOAD);
 		this.send([GENERATORS_PRELOAD]);
+	}
+
+	/**
+	 * Asks for the soft edges of the sun's shadow, once, for a light with an angular size. It waits
+	 * while the quality settings give every edge a fixed width.
+	 */
+	needSoftSun(): void {
+		if (this.softSun === 'asked') return;
+		if (this.softSun !== 'usable') {
+			this.softSun = 'held';
+			return;
+		}
+		this.softSun = 'asked';
+		this.send([SUN_JOIN_PRELOAD]);
+	}
+
+	/** Says whether the quality settings soften the sun's shadow edges. */
+	setSoftSunUsable(usable: boolean): void {
+		if (this.softSun === 'asked') return;
+		const held = this.softSun === 'held';
+		if (!usable) {
+			if (!held) this.softSun = 'unusable';
+			return;
+		}
+		this.softSun = 'usable';
+		if (held) this.needSoftSun();
 	}
 
 	/**

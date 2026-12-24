@@ -1,0 +1,11 @@
+[package]
+name = "null3d-wind"
+description = "The wind add-on's analytic air as plain functions, which the wind and cloth WebAssembly modules share."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

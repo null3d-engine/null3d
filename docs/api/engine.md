@@ -255,8 +255,9 @@ A group reports once a second while any of its work remains: a load that runs, a
 or a full chain. The wait then grows, and the stall appears without another count change.
 
 The page warns in the console when no report arrives for 30 seconds while a group has work left.
-The warning names the last item and its reason, because the thread that loads is then blocked. A
-group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
+The warning names the last item and its reason. A development build also says which part of the
+start the scene is in: its setup has not started, or it still builds a number of GPU programs, or
+neither, and then the thread that loads may be blocked. A group's report of a `fraction` of 1 ends its part of the watch, and a group that finishes after the
 start does not warn.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
@@ -348,6 +349,7 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `hold` | None | Holds the sketch at a time for image tests: [Testing your sketch](../guides/testing.md). The `?hold=` switch wins over it. |
 | `input` | true | `false` keeps the engine from listening for input, for a page whose input another library records. The sketch's `ctx.input` then stays at rest, and `requestPointerLock()` fails with [E1426](../errors/E1426.md): [Input off](input.md#input-off) |
 | `preload` | None | Features whose shaders load before the first frame, such as `['skinning', 'bloom']`, for a game that must fetch nothing while it plays. Each feature's shaders otherwise download the first time the sketch uses it: [Loading screens](../guides/loading-screens.md). A name that the engine does not know throws [E1421](../errors/E1421.md). |
+| `leaveOut` | None | Kinds of lighting that the scene never uses, whose code the WebGPU material shaders then leave out, so a phone compiles them sooner: `'area_lights'`, `'environment'`, `'screen_light'` and `'shadow_catcher'`. A development build throws [E1449](../errors/E1449.md) when the sketch uses one of them: [Leave out lighting that the scene never uses](../guides/start-time.md#leave-out-lighting-that-the-scene-never-uses) |
 | `still` | true | `false` draws every frame of a view that holds still, which otherwise blends its frames into a sharper picture and then stops drawing until something changes: [Still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation). The `?still-camera=off` switch turns it off too. |
 | `stats` | false | `true` shows the stats overlay from the first frame, `{ collapsed: true }` shows it with its card closed, and `{ corner: 'bottom-right' }` puts it over the canvas's bottom-right corner: [Stats overlay and frame figures](stats.md#stats-overlay-and-frame-figures). The `?stats` switch shows it too, and `?stats=off` hides it. A held engine shows no overlay. |
 

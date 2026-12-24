@@ -75,6 +75,29 @@ impl Environment {
     }
 }
 
+impl EnvironmentUniform {
+    /// The irradiance on level ground that faces the open sky, as the shaders' `sh_irradiance`
+    /// gives it: turned and scaled as the frame's. Black while the scene has no environment.
+    pub(crate) fn irradiance_up(&self) -> [f32; 3] {
+        let [x, y, z] = self.rotation.map(|row| row[1]);
+        let basis = [
+            0.886227,
+            1.023328 * y,
+            1.023328 * z,
+            1.023328 * x,
+            0.858086 * x * y,
+            0.858086 * y * z,
+            0.743125 * z * z - 0.247708,
+            0.858086 * x * z,
+            0.429043 * (x * x - y * y),
+        ];
+        std::array::from_fn(|c| {
+            let sum: f32 = self.sh.iter().zip(basis).map(|(sh, b)| sh[c] * b).sum();
+            sum.max(0.0) * self.params[1]
+        })
+    }
+}
+
 /// Records the creation of the blank cube of one black texel per face, which the frame's groups
 /// bind while the scene has no environment, and of the map's sampler: linear within and between
 /// levels, clamped at the edges, as cube maps filter across their faces' edges anyway.

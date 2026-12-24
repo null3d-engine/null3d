@@ -17,6 +17,16 @@
 //! sketch gives the object smaller bounds of its own. A hidden object has an empty box, which
 //! no query meets.
 //!
+//! # Layers
+//!
+//! A batch of plants can hold far more rows than the rest of the scene has items, on layers that
+//! no query tests. So a caller can name the layers that its queries test
+//! ([`SceneBvh::want_layers`]), and the trees then leave out the rows of the batches on other
+//! layers, with their memory and their builds. The named layers only grow. A layer that is named
+//! later, or a batch that moves to a named layer, lists the items again at the next sync.
+//!
+//! # Rows that are not meshes
+//!
 //! The rows of sprite, point and line batches pack their own values into their matrices (see
 //! [`super::rows`]), so their boxes come from those values: a sprite's sphere, as culling takes
 //! it, or a segment's box grown by half a width in world units. A sprite or a line sized in
@@ -38,7 +48,7 @@
 //! | Rows of a static batch were updated, and kept their cells | refitted | rebuilt |
 //! | A static object or row changed cell | rebuilt | rebuilt |
 //! | An object was created or destroyed, or changed its mesh, or between static and dynamic | rebuilt | rebuilt |
-//! | A batch was created or destroyed, or its active rows changed | rebuilt | rebuilt |
+//! | A batch was created or destroyed, or its active rows or its place on the wanted layers changed | rebuilt | rebuilt |
 //!
 //! The engine calls it only before a query, so a frame without queries costs nothing. After the
 //! first sync of a scene, a sync allocates nothing until the scene holds more items than it
@@ -97,10 +107,12 @@ struct BatchRows {
     screen_reach: f32,
 }
 
-/// The rows of `batch` that its last update wrote, or `None` before its first update.
-fn rows_of(batch: &InstanceBatch) -> Option<u32> {
+/// The rows of `batch` that its last update wrote, or `None` before its first update and for a batch
+/// on none of `layers`.
+fn rows_of(batch: &InstanceBatch, layers: Option<u32>) -> Option<u32> {
     let frame = batch.frame();
-    (frame != 0).then(|| batch.frame_active_count((frame & 1) as usize))
+    let wanted = layers.is_none_or(|layers| batch.layers() & layers != 0);
+    (frame != 0 && wanted).then(|| batch.frame_active_count((frame & 1) as usize))
 }
 
 /// How the trees bound the rows of one batch.
@@ -224,6 +236,8 @@ pub struct SceneBvh {
     /// The meshes whose geometry changed after the listing. The next sync takes the boxes of the
     /// items that draw them, where a listing would take the whole scene's.
     mesh_changes: Bitset,
+    /// The layers whose batches the trees hold, or `None` for every layer.
+    layers: Option<u32>,
 }
 
 /// True when a change stamp lies after frame `since` and at or before frame `now`, or there was
@@ -233,8 +247,12 @@ fn changed_after(stamp: u32, since: Option<u32>, now: u32) -> bool {
     since.is_none_or(|since| stamp.wrapping_sub(since).wrapping_sub(1) < now.wrapping_sub(since))
 }
 
-fn out_of_memory(_: TryReserveError) -> CoreError {
-    CoreError::OutOfMemory { bytes: u32::MAX }
+/// The error for trees over `items` items that found no room, with about the bytes that they take.
+fn out_of_memory(items: u32) -> impl Fn(TryReserveError) -> CoreError {
+    let each = (super::NODE_BYTES + std::mem::size_of::<Aabb>()) as u32;
+    move |_| CoreError::OutOfMemory {
+        bytes: items.saturating_mul(each),
+    }
 }
 
 impl SceneBvh {
@@ -265,6 +283,12 @@ impl SceneBvh {
             batch: rows.batch,
             row: id - rows.first,
         }
+    }
+
+    /// Adds `layers` to the layers that queries test. From the first call on, the trees hold the
+    /// rows of batches on those layers alone. Without a call they hold every batch's rows.
+    pub fn want_layers(&mut self, layers: u32) {
+        self.layers = Some(self.layers.unwrap_or(0) | layers);
     }
 
     /// Makes the next sync list every item again, as after a structure change, so each item's box
@@ -303,7 +327,7 @@ impl SceneBvh {
     fn same_batches(&self, batches: &BatchTable) -> bool {
         let mut held = self.batches.iter();
         for (id, batch) in batches.iter() {
-            let Some(rows) = rows_of(batch) else {
+            let Some(rows) = rows_of(batch, self.layers) else {
                 continue;
             };
             match held.next() {
@@ -504,7 +528,10 @@ impl SceneBvh {
             }
         }
         if rebuild {
-            self.statics.build_sah(table, jobs).map_err(out_of_memory)?;
+            let items = self.statics.len();
+            self.statics
+                .build_sah(table, jobs)
+                .map_err(out_of_memory(items))?;
         }
         self.dynamics
             .update_parallel(jobs, 0..self.dynamic_objects, &|_, slot| {
@@ -529,9 +556,10 @@ impl SceneBvh {
             rows.screen_reach = screen_reach(batch, rows.rows);
         }
         self.refresh_pending(scene, &object_box);
+        let items = self.dynamics.len();
         self.dynamics
             .build_morton(table, jobs)
-            .map_err(out_of_memory)?;
+            .map_err(out_of_memory(items))?;
         Ok(())
     }
 
@@ -565,11 +593,11 @@ impl SceneBvh {
         if self.batches.capacity() < batches.capacity() as usize {
             self.batches
                 .try_reserve_exact(batches.capacity() as usize)
-                .map_err(out_of_memory)?;
+                .map_err(out_of_memory(batches.capacity()))?;
         }
         let mut next = self.row_base;
         for (id, batch) in batches.iter() {
-            let Some(rows) = rows_of(batch) else {
+            let Some(rows) = rows_of(batch, self.layers) else {
                 continue;
             };
             let dynamic = batch.is_dynamic();
@@ -590,8 +618,12 @@ impl SceneBvh {
                 limit: u32::MAX - self.row_base,
             })?;
         }
-        self.statics.try_reserve(statics).map_err(out_of_memory)?;
-        self.dynamics.try_reserve(dynamics).map_err(out_of_memory)?;
+        self.statics
+            .try_reserve(statics)
+            .map_err(out_of_memory(statics))?;
+        self.dynamics
+            .try_reserve(dynamics)
+            .map_err(out_of_memory(dynamics))?;
         for slot in created.iter_ones().filter(drawn) {
             let cell = cells[slot as usize];
             if is_dynamic(slot) {

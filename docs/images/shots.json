@@ -78,7 +78,7 @@
 		],
 		"source": "manual",
 		"steps": "bun run build; bun run examples:build; bun run examples:preview (set the Vite plugin's http2: true to show h2). Open any demo in Chrome. DevTools Network: Disable cache, Big request rows, filter Wasm, add Protocol, Content-Encoding and Content-Type columns. Load, wait a few seconds (the preview recompresses at best quality while idle), reload. Capture the null3d_bg-<hash>.wasm row. Match the alt text to the captured numbers.",
-		"alt": "The network panel shows the engine core sent with Brotli over HTTP/2: about 0.6 MB transferred for a 2.0 MB file.",
+		"alt": "The network panel shows the engine core sent with Brotli over HTTP/2: about 0.5 MB transferred for a 1.6 MB file.",
 		"caption": "Compare the transferred size with the full size. Read the protocol column for h2.",
 		"files": ["packages/vite-plugin/src/index.ts", "packages/vite-plugin/src/compress.ts"],
 		"verdict": "shots-guides__deploying.md; shots-getting-started__hosting.md; shots-guides__start-time.md"
@@ -1574,6 +1574,22 @@
 		"note": "On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU."
 	},
 	{
+		"id": "api/cloth/cloth-rooftop",
+		"pages": ["api/cloth#under the intro"],
+		"source": "scripted",
+		"images": ["webgpu/demo-rooftop.png"],
+		"steps": "Capture at 1280x720 after about 3 s (?demo=rooftop&stats=off or the demo test page).",
+		"alt": "Washing on two lines on a rooftop terrace, lit from behind by a low sun, with a flag, bunting and a striped awning.",
+		"caption": "The cloth demo: washing, a flag, bunting and an awning in one wind.",
+		"files": [
+			"examples/rooftop/sketch.ts",
+			"packages/cloth/src/cloth.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/demo-rooftop.png"
+		],
+		"verdict": "shots-api__cloth.md",
+		"note": ""
+	},
+	{
 		"id": "api/grass/grass-presets",
 		"pages": ["api/grass#Grass on the ground"],
 		"source": "scripted",
@@ -2038,12 +2054,26 @@
 		"verdict": "shots-api__tasks.md"
 	},
 	{
+		"id": "api/ground/grounded",
+		"pages": ["api/ground#under the intro"],
+		"source": "reference",
+		"images": ["webgpu/grounded.png"],
+		"steps": "The image test `grounded` at 1600x900.",
+		"alt": "Three stones, a brick wall and the root of a tree on a meadow. Grass climbs the foot of each one with an uneven edge.",
+		"caption": "Stones, a wall and a tree root that wear the meadow's own maps near their feet.",
+		"files": [
+			"tests/pages/sketches/grounded-sketch.ts",
+			"tests/image/references/chrome-real-gpu/webgpu/grounded.png"
+		],
+		"verdict": "drawn and reviewed with the feature"
+	},
+	{
 		"id": "api/terrain/terrain-demo",
 		"pages": ["api/terrain#under the intro"],
 		"source": "scripted",
 		"images": ["webgpu/demo-terrain.png"],
 		"steps": "examples page ?demo=terrain&still at 1280x720, wait about 3 s, capture.",
-		"alt": "A hilly valley at golden hour drawn by the terrain add-on, with snow on the far ridge.",
+		"alt": "A pebble beach beside a still mountain lake, wet and shining at the water's edge, with rocky hills behind it.",
 		"caption": "The terrain demo.",
 		"files": [
 			"examples/terrain/",

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
-import { GENERATORS_PRELOAD } from '../shared/images';
+import { GENERATORS_PRELOAD, SUN_JOIN_PRELOAD } from '../shared/images';
 import { type PassFacts, passFeatures, ShaderPreloads } from './shader-preloads';
 
 /** A desktop's facts at High on WebGPU: occlusion culling on, HDR color, the bounce light's rays. */
 const HIGH: PassFacts = {
 	tier: 'webgpu',
-	device: { gpuOcclusion: true, directDraws: false, sceneColor: FORMAT_RGBA16_FLOAT },
+	device: { gpuOcclusion: true, directDraws: false, sceneColor: FORMAT_RGBA16_FLOAT, leaveOut: [] },
 	settings: () => ({ bounceRays: 4, cloudSteps: 32 }),
 };
 
@@ -26,6 +26,20 @@ describe('ShaderPreloads', () => {
 		preloads.needGenerators();
 		preloads.needGenerators();
 		expect(sent).toEqual([[GENERATORS_PRELOAD]]);
+	});
+
+	it('asks for the soft edges of the sun once, and only when the settings can draw them', () => {
+		const sent: (readonly string[])[] = [];
+		const preloads = new ShaderPreloads((features) => sent.push(features));
+		preloads.setSoftSunUsable(false);
+		preloads.needSoftSun();
+		preloads.setSoftSunUsable(false);
+		expect(sent).toEqual([]);
+		preloads.setSoftSunUsable(true);
+		preloads.needSoftSun();
+		preloads.setSoftSunUsable(false);
+		preloads.setSoftSunUsable(true);
+		expect(sent).toEqual([[SUN_JOIN_PRELOAD]]);
 	});
 
 	it('asks for the files that a recorded list names, and leaves out a name it does not know', () => {
@@ -84,6 +98,8 @@ describe('ShaderPreloads', () => {
 			}),
 		).toEqual([]);
 		expect(passFeatures(HIGH)).toEqual(['occlusion', 'ao', 'color_copy']);
+		const device = { ...HIGH.device, leaveOut: ['screen_light'] } as const;
+		expect(passFeatures({ ...HIGH, device })).toEqual(['occlusion']);
 	});
 
 	it('asks for the passes of an opaque object as the settings stand when it asks', () => {

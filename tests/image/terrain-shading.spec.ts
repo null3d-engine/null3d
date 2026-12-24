@@ -33,7 +33,7 @@ const HEIGHT = 180;
 const MOVED = 1 / 255;
 
 /**
- * The pixels that one load of the terrain test draws with these switches and preset. The switches
+ * The pixels that one load of a manifest test, the terrain test by default, draws with these switches and preset. The switches
  * join the sketch's own query, which the page passes to the module.
  */
 async function draw(
@@ -41,8 +41,9 @@ async function draw(
 	tier: Tier,
 	switches: string,
 	preset: string,
+	name = 'terrain',
 ): Promise<Uint8Array> {
-	const url = new URL(manifestRun('terrain', tier, 'pipelined').path, 'http://localhost');
+	const url = new URL(manifestRun(name, tier, 'pipelined').path, 'http://localhost');
 	url.searchParams.set('preset', preset);
 	const sketch = url.searchParams.get('sketch') ?? '';
 	url.searchParams.set('sketch', `${sketch}${sketch.includes('?') ? '&' : '?'}${switches}`);
@@ -100,4 +101,70 @@ for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
 		expect(normals).toBeGreaterThan(TOLERANCE.maxDiffRatio);
 		expect(hills).toBeGreaterThan(TOLERANCE.maxDiffRatio);
 		expect(layers).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+	});
+
+/** The parts of the full material maps, each with the switch of the sketch that leaves it out. */
+const MAP_PARTS = [
+	['normals, roughness and occlusion', 'surface=off'],
+	['variation', 'variation=off'],
+	['wetness', 'wetness=off'],
+	['maps from the sides', 'steep=off'],
+	['hidden repeat', 'repeat=on'],
+	['far tile', 'far=off'],
+] as const;
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	test(`each part of the terrain's full material maps moves the picture on ${tier}`, async ({
+		page,
+	}) => {
+		// One load for each part and one with them all, and the software GPU draws each slowly.
+		test.setTimeout(600_000);
+		const whole = await draw(page, tier, '', 'high', 'terrain-maps');
+		for (const [part, without] of MAP_PARTS) {
+			const moved = share(whole, await draw(page, tier, without, 'high', 'terrain-maps'));
+			console.log(`terrain maps on ${tier}: ${part} moves ${percent(moved)} of the frame`);
+			expect(moved, part).toBeGreaterThan(TOLERANCE.maxDiffRatio);
+		}
+	});
+
+/** The mean of a picture's colors, from 0 to 255. */
+function brightness(data: Uint8Array): number {
+	let sum = 0;
+	for (let i = 0; i < data.length; i += 4)
+		sum += (data[i] as number) + (data[i + 1] as number) + (data[i + 2] as number);
+	return sum / (data.length * 0.75);
+}
+
+for (const tier of ['webgpu', 'compat', 'webgl2'] as const)
+	test(`terrain maps take small weights, images and normal files on ${tier}`, async ({ page }) => {
+		// Seven loads, and the software GPU draws each slowly.
+		test.setTimeout(700_000);
+		const maps = (switches: string, preset = 'high') =>
+			draw(page, tier, switches, preset, 'terrain-maps');
+
+		// The Low preset drops the layers with little weight. A splat map of small weights must not
+		// lose them all, which would draw black ground.
+		const whole = brightness(await maps('', 'low'));
+		const small = brightness(await maps('weights=small', 'low'));
+		console.log(`small weights at Low on ${tier}: brightness ${small} beside ${whole}`);
+		expect(Math.abs(small - whole)).toBeLessThan(whole * 0.02);
+
+		// An image keeps its color where the height in its alpha is zero, so it packs as its bytes do.
+		const plain = 'variation=off&wetness=off&heights=low';
+		const bytes = await maps(`layers=files&${plain}`);
+		const images = await maps(`layers=images&${plain}`);
+		console.log(`images beside bytes on ${tier}: ${percent(share(bytes, images))} moves`);
+		expect(share(bytes, images)).toBeLessThanOrEqual(TOLERANCE.maxDiffRatio);
+
+		// Normals from a file whose green points to its top light the studs as their height does. The
+		// same file with its green turned over lights them as dents, which lie much further off.
+		const apart = (a: Uint8Array) => {
+			let sum = 0;
+			for (let i = 0; i < a.length; i++) sum += Math.abs((a[i] as number) - (bytes[i] as number));
+			return sum / a.length;
+		};
+		const file = apart(await maps(`layers=files&normals=file&${plain}`));
+		const wrong = apart(await maps(`layers=files&normals=wrong&${plain}`));
+		console.log(`normals from a file on ${tier}: ${file} levels off, turned over ${wrong}`);
+		expect(file).toBeLessThan(wrong / 4);
 	});

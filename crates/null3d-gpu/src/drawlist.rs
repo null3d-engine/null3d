@@ -1867,7 +1867,7 @@ pub mod sizes {
     /// physical sky's aerial perspective's six vectors, the vignette that the 8-bit path's fragment
     /// shaders apply, the camera's view-projection, target size and eye, which a masked custom
     /// material's caster reads in a light's view, and screen-space bounce light's strength.
-    pub const FRAME_UNIFORM_BYTES: u32 = 1216;
+    pub const FRAME_UNIFORM_BYTES: u32 = 1248;
     /// Bytes of the output settings: the exposure, the tone mapping, the flags and the render
     /// size.
     pub const OUTPUT_UNIFORM_BYTES: u32 = 16;
@@ -2429,6 +2429,22 @@ pub mod template {
     /// [`DEBUG_LIT_CHANNEL`] for a material that draws maps, which it binds at the group after the
     /// frame's, as [`INSTANCED_STANDARD_MAPS`] does. Only development builds of the engine have it.
     pub const DEBUG_LIT_CHANNEL_MAPS: u32 = 109;
+    /// Motion blur's first step: one triangle over a target of the render size, which writes each
+    /// pixel's streak from the motion target and the scene's depth. It binds as a custom effect
+    /// that reads depth does.
+    pub const MOTION_BLUR_SETUP: u32 = 117;
+    /// [`MOTION_BLUR_SETUP`] from a multisampled depth target, whose nearest sample it takes.
+    /// WebGPU only.
+    pub const MOTION_BLUR_SETUP_MS: u32 = 118;
+    /// A step that keeps two of motion blur's streaks for each block of texels. It binds as a step
+    /// of bloom does.
+    pub const MOTION_BLUR_LONGEST: u32 = 119;
+    /// The step that keeps two streaks for each tile and its neighbors. It binds as a step of
+    /// bloom does.
+    pub const MOTION_BLUR_SPREAD: u32 = 120;
+    /// Motion blur's gather: one triangle over a target of the render size, which blurs the
+    /// scene's color along the streaks. It binds as depth of field's last step does.
+    pub const MOTION_BLUR_GATHER: u32 = 121;
 
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
@@ -2437,7 +2453,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 114] = [
+    pub const NAMES: [(&str, u32); 119] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2557,6 +2573,11 @@ pub mod template {
         ("LIGHT_MAP_VIEW_MAPS", LIGHT_MAP_VIEW_MAPS),
         ("DEBUG_LIT_CHANNEL", DEBUG_LIT_CHANNEL),
         ("DEBUG_LIT_CHANNEL_MAPS", DEBUG_LIT_CHANNEL_MAPS),
+        ("MOTION_BLUR_SETUP", MOTION_BLUR_SETUP),
+        ("MOTION_BLUR_SETUP_MS", MOTION_BLUR_SETUP_MS),
+        ("MOTION_BLUR_LONGEST", MOTION_BLUR_LONGEST),
+        ("MOTION_BLUR_SPREAD", MOTION_BLUR_SPREAD),
+        ("MOTION_BLUR_GATHER", MOTION_BLUR_GATHER),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2817,6 +2838,14 @@ pub mod groups {
         (template::DOF_FILTER, own!(layout::BLOOM)),
         (template::DOF_COMPOSITE, own!(layout::DOF_COMPOSITE)),
         (template::DOF_COMPOSITE_MS, own!(layout::DOF_COMPOSITE_MS)),
+        (template::MOTION_BLUR_SETUP, own!(layout::EFFECT)),
+        (
+            template::MOTION_BLUR_SETUP_MS,
+            own!(layout::EFFECT_DEPTH_MS),
+        ),
+        (template::MOTION_BLUR_LONGEST, own!(layout::BLOOM)),
+        (template::MOTION_BLUR_SPREAD, own!(layout::BLOOM)),
+        (template::MOTION_BLUR_GATHER, own!(layout::DOF_COMPOSITE)),
         (
             template::TRANSMISSION_COPY,
             own!(layout::WEIGHTED_COMPOSITE, layout::TRANSMISSION_COPY_MS),

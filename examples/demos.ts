@@ -155,6 +155,8 @@ export interface DemoChoice {
 	 * page's start data names another.
 	 */
 	options: readonly string[];
+	/** The sketch's own option at its start for a visitor who asks for less motion. */
+	reducedMotion?: string;
 }
 
 /** The demo's sketch module, from the examples folder. */
@@ -580,6 +582,25 @@ export const DEMOS: readonly Demo[] = [
 		timeoutSeconds: 60,
 	},
 	{
+		name: 'motion-blur',
+		group: 'Light, materials and effects',
+		sketch: new URL('./motion-blur/sketch.ts', import.meta.url),
+		title: 'Motion blur',
+		scene: 'Chair swing at a fair',
+		summary:
+			"A chair swing turns at a fair at dusk. The bulbs on its rim draw arcs of light and the riders streak past, while the lamp post and the ticket booth in front stay sharp. The choice sets how long the camera's shutter stays open. The blur starts off for a visitor who asks for less motion.",
+		choices: [
+			{
+				name: 'shutter',
+				label: 'Shutter',
+				options: ['1/60 s', '1/30 s', '1/120 s', 'Off'],
+				reducedMotion: 'Off',
+			},
+		],
+		hold: 3,
+		timeoutSeconds: 60,
+	},
+	{
 		name: 'wet-street',
 		group: 'Light, materials and effects',
 		sketch: new URL('./wet-street/sketch.ts', import.meta.url),
@@ -929,11 +950,11 @@ export const DEMOS: readonly Demo[] = [
 		sketch: new URL('./terrain/sketch.ts', import.meta.url),
 		code: 'terrain/',
 		title: 'Terrain',
-		scene: 'Golden valley',
+		scene: 'Mountain lake',
 		summary:
-			'A 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks, each with a skirt that hides the seam and normals baked over the whole ground, so the far hills keep their relief. Grass, soil, rock and snow blend by a splat map filled from the height and the slope, each layer pushing through its neighbours where two meet, and boulders made in code stand on the ground.',
-		hold: 3,
-		timeoutSeconds: 60,
+			'A still lake in a 1.2 km valley from the terrain add-on. The ground near the camera draws at about a meter of detail and the far hills draw coarser blocks. Grass, gravel, rock and snow each carry a normal, a roughness and an occlusion beside their color, all made in code, and blend by a splat map filled from the height and the slope. The cliff maps its rock from the sides, wide patches vary the slopes, and the shore is dark and shines where the water has soaked it.',
+		hold: 1,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'splats',
@@ -998,6 +1019,19 @@ export const DEMOS: readonly Demo[] = [
 		// The grove's crowns and grass take CI's software GPU close to a minute to draw on WebGPU and
 		// WebGL2, so the held capture waits longer than the default.
 		timeoutSeconds: 300,
+	},
+	{
+		name: 'rooftop',
+		group: 'Building scenes',
+		sketch: new URL('./rooftop/sketch.ts', import.meta.url),
+		code: 'rooftop/',
+		title: 'Cloth',
+		scene: 'Washing on a rooftop',
+		summary:
+			"A terrace above an old town at the end of the day. Sheets and towels hang on two lines with the low sun behind them, so the light comes through the cloth and the shadows of the posts and the other sheets move across it. An awning shades the door, a flag with a golden palm streams from its pole, and bunting runs between them. The cloth add-on makes every piece with one call. It solves the pieces near the camera on the engine's job workers and bends the ones far away in the vertex shader. The rest of the place is made in code.",
+		controls: [],
+		hold: 3,
+		timeoutSeconds: 180,
 	},
 	{
 		name: 'forest',

@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import * as C from '../generated/core';
+import { readBakedLight, writeBakedProbeGrid } from './baked-light';
 import { Environment } from './environment';
 import { toHalfFloat } from './half-float';
 import {
@@ -135,21 +136,27 @@ test('the shader keeps a grid in place at an intensity of 0, lighting nothing', 
 	const source = readFileSync(SHADER_FILE, 'utf8');
 	const presence = source.slice(
 		source.indexOf('fn has_probe_grid'),
-		source.indexOf('fn probe_grid_irradiance'),
+		source.indexOf('fn probe_grid_light'),
 	);
 	expect(presence).toContain('grid.origin.w');
-	expect(presence).not.toContain('grid.params');
+	expect(presence).not.toContain('grid.bounce');
 	// Both the baked light and the live sky take the intensity, so 0 gives none of either.
-	expect(source).toContain('bounce * grid.params.x + sky * grid.params.z');
+	expect(source).toContain('sent * keep_bounce + sky * grid.bounce_x.w * keep_sky');
+	expect(source).toContain(
+		'grid.bounce.xyz + grid.bounce_x.xyz * normal.x + grid.bounce_z.xyz * normal.z',
+	);
 	// The sky comes from the live environment and the fourth sub-volume, so it needs no bake. The
 	// mask counts the whole sphere and the environment's irradiance the surface's hemisphere, so
 	// the surface's own tilt toward a sky above the horizon weights the share. The weight fades as
 	// the probe sees the whole sphere, where every normal takes the environment's own light.
 	expect(source).toContain('let tilt = min(1.0, 2.0 * (1.0 - mask.y));');
-	expect(source).toContain('let sky = environment * saturate(mask.y * (1.0 + normal.y * tilt));');
+	expect(source).toContain('let guess = mask.y * (1.0 + normal.y * tilt);');
+	expect(source).toContain('let sky = environment * saturate(seen);');
+	// A live grid holds the sky by direction.
+	expect(source).toContain('select(guess, mask.x + dot(mask.yzw, normal.yzx), live)');
 	expect(source).toContain('step * 3.0');
-	// A probe that geometry encloses lends no light.
-	expect(source).toContain('saturate(mask.x) *');
+	// A probe that geometry encloses lends no light in a plain grid.
+	expect(source).toContain('select(saturate(mask.x), 1.0, live) *');
 });
 
 test('packing puts each coefficient in its sub-volume, the masks in the fourth, and leaves the padding zero', () => {
@@ -180,6 +187,41 @@ test('packing puts each coefficient in its sub-volume, the masks in the fourth, 
 			expect(at(1, 0, s * 4, c)).toBe(0);
 			expect(at(1, 0, s * 4 + 3, c)).toBe(0);
 		}
+});
+
+test('a live grid lights beside an enclosed probe at full strength, with the sky in front', () => {
+	const counts = [2, 2, 2] as [number, number, number];
+	const coefficients = new Float32Array(8 * PROBE_FLOATS);
+	for (let p = 0; p < 8; p++) coefficients.fill(1, p * PROBE_FLOATS, p * PROBE_FLOATS + 3);
+	// The probes at x = 0 stand inside the ground.
+	const validity = Float32Array.from({ length: 8 }, (_, p) => p % 2);
+	// Half of the sky, which lies along +x.
+	const sky = Float32Array.from({ length: 32 }, (_, k) => [0.5, 0, 0, 0.5][k % 4] as number);
+	const out = new Float32Array(4);
+	const light = (nx: number, live: boolean) => {
+		const work = new Float32Array(PROBE_CHANNELS);
+		const [origin, spacing] = [
+			[0, 0, 0],
+			[1, 1, 1],
+		];
+		sampleGrid(
+			...([coefficients, validity, sky, counts, origin, spacing] as const),
+			...([0.25, 0.5, 0.5, nx, 0, 0] as const),
+			...([work, out, live] as const),
+		);
+		return Array.from(out);
+	};
+	expect(light(0, true)[0]).toBeCloseTo(0.886227, 5);
+	// Three quarters of the filter falls on the enclosed probes, which dim a plain grid by it.
+	expect(light(0, false)[0]).toBeCloseTo(0.886227 / 4, 5);
+	expect(light(1, true)[3]).toBeCloseTo(1, 5);
+	expect(light(0, true)[3]).toBeCloseTo(0.5, 5);
+	expect(light(-1, true)[3]).toBeCloseTo(0, 5);
+	const [w, h, d] = gridTexels(counts);
+	const texels = new Uint16Array(w * h * d * 4);
+	packProbes(counts, coefficients, validity, sky, texels, toHalfFloat, true);
+	const mask = (3 * (2 + 2) + 1) * h * w * 4;
+	expect(Array.from(texels.subarray(mask, mask + 4))).toEqual([0.5, 0, 0, 0.5].map(toHalfFloat));
 });
 
 test('a uniform grid gives every surface the same light as one probe does', () => {
@@ -547,6 +589,212 @@ test("the bounce takes the environment's intensity and its rotation", () => {
 		rotation: [0, Math.PI / 2, 0],
 	});
 	expect(turned.light(0, 1, 0)[0]).toBeCloseTo(0.5 * 2 * (0.886227 - 1.023328), 2);
+});
+
+/** A floor at y = 0 and, where `wall` is on, a wall at x = 0: both without end. */
+function openGround(wall: boolean): Scene {
+	return {
+		raycastBatchFaces(
+			rays: Float32Array,
+			_options: unknown,
+			hits: RaycastBatchHits,
+			backFacing: Uint8Array,
+		) {
+			for (let i = 0; i < rays.length / 6; i++) {
+				const [x, y, z, dx, dy, dz] = rays.subarray(i * 6, i * 6 + 6) as unknown as number[] &
+					[number, number, number, number, number, number];
+				const floor = dy < 0 ? -y / dy : Number.POSITIVE_INFINITY;
+				const side = wall && dx < 0 ? -x / dx : Number.POSITIVE_INFINITY;
+				const near = Math.min(floor, side);
+				hits.distances[i] = Number.isFinite(near) ? near : -1;
+				backFacing[i] = 0;
+				hits.points?.set([x + dx * near, y + dy * near, z + dz * near], i * 3);
+				hits.normals?.set(floor < side ? [0, 1, 0] : [1, 0, 0], i * 3);
+			}
+		},
+	} as unknown as Scene;
+}
+
+/** The irradiance that a live bounce's bake gives a surface with the unit normal `n`. */
+function liveLight(scene: Scene, n: [number, number, number]): number {
+	const grey = [0.4, 0.4, 0.4] as const;
+	const grid = bakeProbes(scene, {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 2048,
+		liveBounce: true,
+		albedo: () => grey,
+	}).finish();
+	expect(grid.liveBounce).toBe(true);
+	const out = new Float32Array(3);
+	l1Irradiance(grid.coefficients, 0, ...n, out);
+	return out[0] as number;
+}
+
+test('a live bounce bakes the light that open ground sends back under a white sky', () => {
+	// The floor sees the whole sky, so it sends back its color, and a surface that faces it takes pi
+	// times that.
+	expect(liveLight(openGround(false), [0, -1, 0]) / (Math.PI * 0.4)).toBeCloseTo(1, 1);
+});
+
+test('a live bounce counts the sky that the surroundings hide from each other', () => {
+	// A floor and a wall without end hide half of the sky from each other, so both send back half of
+	// their color. They fill three quarters of the probe's sphere, and the constant and linear terms
+	// that a probe holds give a surface that faces the corner this share of a full sphere's light.
+	const share = 3 / 4 + Math.SQRT2 / 4;
+	const corner = liveLight(openGround(true), [-Math.SQRT1_2, -Math.SQRT1_2, 0]);
+	expect(corner / (Math.PI * 0.4)).toBeCloseTo(0.5 * share, 1);
+});
+
+test('a live bounce bakes the sky by direction', () => {
+	// A wall and a floor without end leave a quarter of the sphere open, toward +x and up.
+	const grid = bakeProbes(openGround(true), {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 1024,
+		liveBounce: true,
+	}).finish();
+	const [share, y, z, x] = grid.skyVisibility;
+	expect(share).toBeCloseTo(0.25, 2);
+	expect(y).toBeCloseTo(0.25, 2);
+	expect(x).toBeCloseTo(0.25, 2);
+	expect(z).toBeCloseTo(0, 2);
+});
+
+test('a live bounce bakes the same light whatever the step, and only when it is asked for', () => {
+	const box = { min: [1, 1, 1], max: [3, 3, 3] } as const;
+	const options = { box, spacing: 1, samples: 32, albedo: () => [0.5, 0.5, 0.5] as const };
+	const whole = bakeProbes(openGround(true), { ...options, liveBounce: true }).finish();
+	const steps = bakeProbes(openGround(true), { ...options, liveBounce: true });
+	while (!steps.step(5));
+	expect(Array.from(steps.finish().coefficients)).toEqual(Array.from(whole.coefficients));
+	const plain = bakeProbes(openGround(true), options).finish();
+	expect(plain.liveBounce).toBe(false);
+	expect(plain.coefficients.every((value) => value === 0)).toBe(true);
+});
+
+test('the bake casts all its rays with the layers and the distance that it was given', () => {
+	const ground = openGround(true);
+	const cast: unknown[] = [];
+	const scene = {
+		raycastBatchFaces(...args: Parameters<Scene['raycastBatchFaces']>) {
+			cast.push(args[1]);
+			ground.raycastBatchFaces(...args);
+		},
+	} as unknown as Scene;
+	bakeProbes(scene, {
+		box: { min: [1, 1, 1], max: [1.01, 1.01, 1.01] },
+		samples: 16,
+		distance: 30,
+		layers: 6,
+		liveBounce: true,
+		albedo: () => [0.5, 0.5, 0.5],
+	}).finish();
+	// Each probe casts its own rays, and then the rays from the surfaces that those met.
+	expect(cast.length).toBeGreaterThan(1);
+	for (const options of cast) expect(options).toEqual({ maxDistance: 30, layers: 6 });
+});
+
+test('a bake whose rays all miss says that it is empty', () => {
+	const warn = spyOn(console, 'warn').mockImplementation(() => {});
+	try {
+		const box = { min: [1, 1, 1], max: [3, 3, 3] } as const;
+		bakeProbes(openGround(false), { box, spacing: 1, samples: 32 }).finish();
+		expect(warn).not.toHaveBeenCalled();
+		const nothing = {
+			raycastBatchFaces(
+				_rays: Float32Array,
+				_options: unknown,
+				hits: RaycastBatchHits,
+				backFacing: Uint8Array,
+			) {
+				hits.distances.fill(-1);
+				backFacing.fill(0);
+			},
+		} as unknown as Scene;
+		const bake = bakeProbes(nothing, { box, spacing: 1, samples: 32 });
+		bake.finish();
+		bake.finish();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(String(warn.mock.calls[0]?.[0])).toContain('W1450');
+	} finally {
+		warn.mockRestore();
+	}
+});
+
+test('the texture tells the scene whether its bounce is live and whether its probes see the sky', () => {
+	const block = new Float32Array(C.LIGHT_PROBE_VALUE_COUNT);
+	const core = {
+		generation: 0,
+		f32: () => block,
+		check: (status: number) => status,
+		glue: { lightProbeValues: () => 0, setLightProbeGrid: () => 0 },
+		holdViews: () => {},
+	} as unknown as CoreMemory;
+	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	for (const [liveBounce, closed] of [
+		[true, false],
+		[false, false],
+		[false, true],
+	] as const) {
+		const grid = bakeProbes(openGround(true), {
+			box: { min: [1, 1, 1], max: [3, 3, 3] },
+			samples: 16,
+			liveBounce,
+		}).finish();
+		if (closed) grid.skyVisibility.fill(0);
+		new SceneLightProbeGrid(core).set({
+			texture: grid.toTexture(textures),
+			origin: grid.origin,
+			spacing: grid.spacing,
+			counts: grid.counts,
+		});
+		expect(block[C.LIGHT_PROBE_VALUE_LIVE_BOUNCE]).toBe(liveBounce ? 1 : 0);
+		expect(block[C.LIGHT_PROBE_VALUE_SEES_SKY]).toBe(closed ? 0 : 1);
+	}
+});
+
+/** A sealed room 4 m wide around the origin, in a world that is empty outside its walls. */
+const sealedRoom = {
+	raycastBatchFaces(
+		rays: Float32Array,
+		_options: unknown,
+		hits: RaycastBatchHits,
+		backFacing: Uint8Array,
+	) {
+		for (let i = 0; i < rays.length / 6; i++) {
+			let near = Number.POSITIVE_INFINITY;
+			for (let k = 0; k < 3; k++) {
+				const at = rays[i * 6 + k] as number;
+				const toward = rays[i * 6 + 3 + k] as number;
+				if (Math.abs(at) > 2) near = -1;
+				else if (toward !== 0) near = Math.min(near, (2 * Math.sign(toward) - at) / toward);
+			}
+			hits.distances[i] = near;
+			backFacing[i] = 0;
+		}
+	},
+} as unknown as Scene;
+
+test('no sky enters past the box of a sealed room, live or not, baked or read from a file', () => {
+	const textures = { fromVolumeData: () => ({ handle: 5 }) } as unknown as Textures;
+	for (const liveBounce of [true, false])
+		for (const [max, last] of [
+			[1, 1],
+			// The count rounds up, so the last probes stand past the wall and see the sky.
+			[1.6, 2],
+		] as const) {
+			const grid = bakeProbes(sealedRoom, {
+				box: { min: [-1.5, -1.5, -1.5], max: [max, max, max] },
+				spacing: last === 1 ? 1.25 : 1.2,
+				samples: 16,
+				liveBounce,
+			}).finish();
+			const end = (grid.origin[0] as number) + (grid.counts[0] - 1) * (grid.spacing[0] as number);
+			expect(end > 2).toBe(last === 2);
+			expect(grid.skyVisibility.some((share) => share > 0)).toBe(last === 2);
+			const file = readBakedLight(writeBakedProbeGrid(grid));
+			if (file.kind !== 'probe-grid') throw new Error('the text is not a probe grid');
+			for (const held of [grid, file.grid]) expect(held.toTexture(textures).seesSky).toBe(false);
+		}
 });
 
 test('a probe inside a wall takes no validity, and the fill gives it its neighbours light', () => {

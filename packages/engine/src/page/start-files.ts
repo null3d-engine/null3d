@@ -15,28 +15,93 @@ interface PathStartFiles {
 	sketch?: readonly string[];
 	render?: readonly string[];
 	shaders?: Readonly<Record<string, readonly string[]>>;
+	/** The files of each feature, and of each group of features joined with a space, by the bits. */
+	features?: Readonly<Record<string, NumberedFiles>>;
+	/** The files of each sketch's custom materials, by the sketch's file and the bits. */
+	materials?: Readonly<Record<string, NumberedFiles>>;
 }
+
+/** Lists of files by the bits or the drawing role, each file as its place in the manifest's names. */
+type NumberedFiles = Readonly<Record<string, readonly number[]>>;
 
 interface StartFileManifest {
 	base?: string;
+	names?: readonly string[];
 	webgpu?: PathStartFiles;
 	webgl2?: PathStartFiles;
+	/** A name for each sketch that stays the same from build to build, by the sketch's file. */
+	sketches?: Readonly<Record<string, string>>;
+}
+
+/** The manifest that the early core script left on the page, if the build wrote one. */
+const pageManifest = () =>
+	(globalThis as Record<symbol, StartFileManifest | undefined>)[START_FILES_SLOT];
+
+/** The address that the names in `manifest` start from. */
+const baseOf = (manifest: StartFileManifest) => manifest.base ?? globalThis.location?.href;
+
+/** What `bySketch` holds for the sketch at `sketchUrl`, whose own query does not count. */
+function ofSketch<T>(
+	bySketch: Readonly<Record<string, T>> | undefined,
+	base: string | undefined,
+	sketchUrl: string,
+): T | undefined {
+	const file = sketchUrl.replace(/[?#].*/, '');
+	return Object.entries(bySketch ?? {}).find(([name]) => new URL(name, base).href === file)?.[1];
+}
+
+/**
+ * An address that stands for the sketch at `sketchUrl` in what the browser keeps for it. A new build
+ * of the site changes the hash in the sketch's file name, so the address takes the name that the
+ * build gave the sketch's source. Without one it is the sketch's own address.
+ */
+export function sketchKey(sketchUrl: string): string {
+	const manifest = pageManifest();
+	const base = manifest && baseOf(manifest);
+	const name = ofSketch(manifest?.sketches, base, sketchUrl);
+	return name === undefined ? sketchUrl : new URL(name + new URL(sketchUrl).search, base).href;
 }
 
 /**
  * The start files for the chosen GPU path, drawing role and device shader bits, as absolute
- * addresses. Returns an empty list when the page has no build manifest, as on the dev server.
+ * addresses. They hold the files of the features in `preload` and of each group of those features,
+ * where the build ships a recorded list's shaders alone. Returns an empty list when the page has no
+ * build manifest, as on the dev server.
  */
-export function startFilesFor(tier: Tier, bits: number, role: StartFileRole): string[] {
-	const manifest = (globalThis as Record<symbol, StartFileManifest | undefined>)[START_FILES_SLOT];
+export function startFilesFor(
+	tier: Tier,
+	bits: number,
+	role: StartFileRole,
+	preload: readonly string[] = [],
+): string[] {
+	const manifest = pageManifest();
 	if (manifest === undefined) return [];
 	const path: GpuPath = pathOfTier(tier);
 	const files = manifest[path];
 	if (files === undefined) return [];
-	const base = manifest.base ?? globalThis.location?.href;
+	const base = baseOf(manifest);
 	if (base === undefined) return [];
 	const names = [...(files[role] ?? []), ...(files.shaders?.[String(bits)] ?? [])];
+	const wanted = new Set(preload);
+	for (const [group, lists] of Object.entries(files.features ?? {}))
+		if (group.split(' ').every((feature) => wanted.has(feature)))
+			for (const k of [...(lists[role] ?? []), ...(lists[String(bits)] ?? [])])
+				names.push(manifest.names?.[k] as string);
 	return [...new Set(names)].map((name) => new URL(name, base).href);
+}
+
+/**
+ * The files of the custom materials that the sketch at `sketchUrl` loads on the chosen GPU path
+ * with the device's shader bits, as absolute addresses, where the build names them.
+ */
+export function materialFilesFor(tier: Tier, bits: number, sketchUrl: string): string[] {
+	const manifest = pageManifest();
+	if (manifest === undefined) return [];
+	const base = baseOf(manifest);
+	const lists = ofSketch(manifest[pathOfTier(tier)]?.materials, base, sketchUrl);
+	return (lists?.[String(bits)] ?? []).map(
+		(k) => new URL(manifest.names?.[k] as string, base).href,
+	);
 }
 
 /**

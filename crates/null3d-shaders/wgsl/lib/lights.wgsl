@@ -252,6 +252,23 @@ fn spot_map(
     return light_image(light.up_image.w, uv, level);
 }
 
+#ifdef CUSTOM_FACE_SHADE
+/// The dot product of the mesh's normal and the way to a light at which the fade ends. The steepest
+/// triangles of a mesh with a few dozen parts around it turn away from the light below this value.
+const FACE_FADE: f32 = 0.2;
+
+/// The mesh's unit normal, and the share by which a light fades where it turns away, which the
+/// fragment shader sets before it gathers the lights.
+var<private> face_shade: vec4f;
+
+/// How much of a light that casts shadows reaches the surface, for the unit direction `to_light`:
+/// all of it where the mesh's normal clearly faces the light, and none of the fading share where it
+/// looks away.
+fn face_light(to_light: vec3f) -> f32 {
+    return 1.0 - face_shade.w * (1.0 - smoothstep(0.0, FACE_FADE, dot(face_shade.xyz, to_light)));
+}
+#endif
+
 /// One point or spot light of a cluster, ready for a surface to shade: the unit direction from the
 /// surface toward the light, and the light's color after its distance and cone attenuation, its
 /// shadow, its spot map and the layers. `relative` is the surface's position relative to the
@@ -299,6 +316,9 @@ fn cluster_sample(
         strength *= light_shadow(u32(tile) - 1u, seen, side, face_normal, to_light, gap);
 #else
         strength *= light_shadow(u32(tile) - 1u, seen, mesh_normal, face_normal, to_light, gap);
+#ifdef CUSTOM_FACE_SHADE
+        strength *= face_light(to_light);
+#endif
 #endif
     }
 #endif

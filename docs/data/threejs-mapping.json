@@ -642,7 +642,7 @@
       "three": "LightProbeGrid (addons: a baked grid of L2 irradiance probes)",
       "status": "changed",
       "target": "scene.setLightProbeGrid with a grid that bakeProbes bakes in the sketch",
-      "notes": "three.js's grid stores L2 spherical harmonics per probe, and null3D's stores L1. That takes four texture reads per pixel in place of seven: three of coefficients and one of its masks. The light keeps its direction, but small bright patches spread a little wider. Bake the grid again with `bakeProbes` when the scene changes.",
+      "notes": "three.js's grid stores L2 spherical harmonics per probe, and null3D's stores L1. That takes four texture reads per pixel in place of seven: three of coefficients and one of its masks. The light keeps its direction, but small bright patches spread a little wider. Bake the grid again with `bakeProbes` when the scene changes. With `liveBounce`, the sun and the sky light the bounce in each frame, so a change of the hour needs no new bake.",
       "details": "three.js adds the grid's light to the environment's diffuse light. null3D's grid takes the environment's place, and the live environment's light times each probe's sky visibility.",
       "docs": "api/environment",
       "detect": "\\bLightProbeGrid\\b"
@@ -695,9 +695,9 @@
       "category": "Lights and shadows",
       "three": "light.shadow.mapSize / bias / normalBias / intensity / radius / camera",
       "status": "changed",
-      "target": "shadow: { mapSize, bias, normalBias, intensity, cascades, distance } in the directional light's options, or light.setShadow()",
-      "notes": "`mapSize` is one number, the texels on each side. `bias` and `normalBias` are in world units, taken as meters, where three.js gives `bias` in depth units. Start from the defaults, scaled to the scene's unit. `shadow.camera` has no equivalent, and `shadowSide` has no option.",
-      "details": "`intensity` is 0 to 1 and carries over as it stands. The directional light's map stores 16-bit depth. In each cascade, `bias` covers at least 1.5 of its depth steps. That is about 2 cm in a far cascade 200 m out.\n\n`radius` and `blurSamples` become the `shadowFilter` quality setting, 3 or 5 texels on each side. `shadow.camera` has no equivalent: the cascades fit the camera's view. The shader mixes each shadow lookup toward full light by the rest, at no cost to the frame.\n\nCasters draw only the faces that point away from the light, as three.js's default `shadowSide` does. Double-sided materials draw both.",
+      "target": "shadow: { mapSize, bias, normalBias, intensity, cascades, distance, angularSize } in the directional light's options, or light.setShadow()",
+      "notes": "`mapSize` is one number, the texels on each side. `bias` and `normalBias` are in world units, taken as meters, where three.js gives `bias` in depth units. Start from the defaults, scaled to the scene's unit. `shadow.camera` has no equivalent. `shadowSide` is an option of the material.",
+      "details": "`intensity` is 0 to 1 and carries over as it stands. The directional light's map stores 16-bit depth. In each cascade, `bias` covers at least 1.5 of its depth steps. That is about 2 cm in a far cascade 200 m out.\n\n`radius` and `blurSamples` become the `shadowFilter` quality setting, 3 or 5 texels on each side. For edges that soften with the distance to the caster, which `radius` cannot give, set the directional light's `angularSize`. `shadow.camera` has no equivalent: the cascades fit the camera's view. The shader mixes each shadow lookup toward full light by the rest, at no cost to the frame.\n\nCasters draw only the faces that point away from the light, as three.js's default `shadowSide` does. Double-sided materials draw both. For `shadowSide: DoubleSide`, set `shadowSide: 'both'` on the material.",
       "docs": "concepts/shadows",
       "detect": "\\.shadow\\.(mapSize|bias|normalBias|intensity|camera|radius|blurSamples)\\b"
     },
@@ -845,7 +845,7 @@
       "status": "changed",
       "target": "materials.standard({ transmission, thickness, ior, dispersion, roughness, attenuationColor, attenuationDistance })",
       "notes": "Same names, ranges and formulas, and glTF's transmission, volume and dispersion extensions load into them. Give `transmission` when you create the material, even as 0, to change it later. A masked material keeps its transmission, and the hash alpha mode has no counterpart and throws. A thickness map never shares a specular color map's array, because one is linear and the other sRGB. A development build refuses that pair. A layered material keeps the two maps beside its layers, unless a layer map fills the array that one of them samples. A development build refuses that too.",
-      "details": "The surface samples a mipmapped copy of the opaque objects' colors where its bent ray leaves the volume, as three.js does. The copy holds opaque objects only. three.js also draws the back faces of double-sided glass into it. Where the bent ray lands on an opaque object in front of the surface, null3D shows what lies straight behind. three.js shows that object's color. `transmissionMap` and `thicknessMap` keep row slots of their own and sample the specular slots' arrays. The red and green channels there scale the transmission and the thickness. So a material with them may also give the specular maps where the two textures share an array. `dispersion` spreads the index of refraction over three rays, one per color, with red taking the lowest. A prism then separates the light behind it into colors. Its cost falls on the materials that set it. A custom material sets `s.transmission` in its surface function.",
+      "details": "The surface samples a mipmapped copy of the opaque objects' colors where its bent ray leaves the volume, as three.js does. The copy holds opaque objects only. three.js also draws the back faces of double-sided glass into it. Where the bent ray lands on an opaque object in front of the surface, null3D shows what lies straight behind. three.js shows that object's color. Where the bend takes up more than a third of the way to the screen's edge, null3D shortens it, and three.js repeats the edge's pixels in streaks once the ray passes the edge. `transmissionMap` and `thicknessMap` keep row slots of their own and sample the specular slots' arrays. The red and green channels there scale the transmission and the thickness. So a material with them may also give the specular maps where the two textures share an array. `dispersion` spreads the index of refraction over three rays, one per color, with red taking the lowest. A prism then separates the light behind it into colors. Its cost falls on the materials that set it. A custom material sets `s.transmission` in its surface function.",
       "docs": "api/material-layers",
       "detect": "\\b(transmission|thickness|attenuationColor|attenuationDistance|dispersion)\\s*[:=]"
     },
@@ -1710,7 +1710,7 @@
       "three": "SSGINode / ssgi() (bounce light from the screen) / VXGINode",
       "status": "changed",
       "target": "A light probe grid for bounce light (scene.setLightProbeGrid), with ambient occlusion (post.set({ ao }))",
-      "notes": "null3D has no bounce light from the screen and no voxel cone tracing. The probe grid gives colored bounce light everywhere, from objects off the screen too, at a fixed cost per pixel. Light from moving objects reaches it only when the sketch bakes it again.",
+      "notes": "null3D draws bounce light from the screen on its own from the High preset up, or from Medium on WebGL2, and has no voxel cone tracing. A plain probe grid turns the screen's bounce light off, and one with `liveBounce` keeps it. The probe grid gives colored bounce light everywhere, from objects off the screen too, at a fixed cost per pixel. Light from moving objects reaches it only when the sketch bakes it again.",
       "docs": "api/environment",
       "detect": "\\b(SSGI|VXGI)Node\\b|\\bssgi\\s*\\("
     },
@@ -1778,6 +1778,17 @@
       "details": "Its aperture scales the blur with the distance from the focus. null3D's aperture is an f-number, so pick one by eye, such as 2.8, with the camera's focal length (`camera.setFocalLength`). `maxblur` is a share of the canvas's width, and `maxBlur` of its height, so multiply by the aspect ratio. pmndrs `DepthOfFieldEffect`: `worldFocusDistance` becomes `focusDistance`, a target to focus on becomes `focusPoint`, and `bokehScale` becomes `maxBlur` with the aperture. It draws where the quality setting `dofSamples` is above 0: Medium and up, or `quality.set({ dofSamples: 16 })` on Low.",
       "docs": "concepts/post-processing",
       "detect": "\\bBokehPass\\b|\\bDepthOfField(Effect)?\\b|\\bdof\\s*\\("
+    },
+    {
+      "id": "motion-blur",
+      "category": "Post-processing",
+      "three": "motionBlur() node",
+      "status": "changed",
+      "target": "post.set({ motionBlur: { shutter, maxBlur } })",
+      "notes": "The engine finds the motion of the camera and of each object itself, so the scene pass needs no `velocity` output. A moving object keeps a soft edge over a still background, and a still object in front keeps a sharp one.",
+      "details": "The node blurs along the motion of each whole frame, so its streaks grow when the frame rate drops. null3D's `shutter` is a fixed time in sixtieths of a second: 1 matches the node at 60 frames per second. `maxBlur` caps a streak as a share of the image's height. The node's `numSamples` becomes the quality setting `motionBlurSamples`. Call `post.cut()` when the camera jumps a short way.",
+      "docs": "concepts/post-processing",
+      "detect": "\\bmotionBlur\\s*\\("
     },
     {
       "id": "auto-exposure",
@@ -1956,9 +1967,9 @@
       "category": "Geometry",
       "three": "A PlaneGeometry displaced on the CPU, with heights from ImprovedNoise or a height map",
       "status": "changed",
-      "target": "createTerrain(ctx, { size, height, layers, splat, maxLevel, camera }) from @null3d/terrain; terrain.update(eye) in onUpdate; terrain.heightAt(x, z)",
+      "target": "createTerrain(ctx, { size, height, layers, maps, splat, maxLevel, camera }) from @null3d/terrain; terrain.update(eye) in onUpdate; terrain.heightAt(x, z)",
       "notes": "A port replaces one displaced grid with a height field drawn as a camera-centered quadtree of blocks. The ground near the camera keeps fine detail, and the far hills draw coarse blocks. A skirt around each block hides the seam between neighbors more than one level apart. Up to four tiled layers blend by a splat map. The add-on fills the map by default from the height and the slope, in place of a hand-painted or vertex-colored ground. The terrain carries no collision. A port that walked on the ground reads `heightAt` and `normalAt` to place objects instead of a physics collider. A port that morphed between levels drops its own morph. `morph: false` switches each block at once.",
-      "details": "Each layer's own height pushes it through its neighbors at a boundary. Every pixel lights from normals baked over the whole ground, so the far hills keep their relief. Each block morphs toward its parent block's surface before it hands over, so the ground does not pop.",
+      "details": "Each layer's own height pushes it through its neighbors at a boundary. Every pixel lights from normals baked over the whole ground, so the far hills keep their relief. Each block morphs toward its parent block's surface before it hands over, so the ground does not pop. `terrainMaps` packs each layer's normal, roughness and occlusion maps, which a three.js ground reads from a `MeshStandardMaterial`.",
       "docs": "api/terrain",
       "detect": "\\bImprovedNoise\\b|\\bgenerateHeight\\b|\\bgetHeightAt\\b"
     },
@@ -1972,6 +1983,17 @@
       "details": "For wind, replace the three.js shader's sway with one custom material whose vertex offset reads the wind add-on's field, as `api/wind` shows. The sway fades to nothing at the material's `swayDistance`, so far trees stand still and keep their cached shadows. Past the last level, cards from the impostors add-on stand in for the trees, and `handOverToCards` sets the two distance bands.",
       "docs": "api/wind",
       "detect": "\\b(Tree|Foliage|Vegetation)(Generator|Factory)\\b|\\bSapling\\b|\\bez-tree\\b"
+    },
+    {
+      "id": "cloth",
+      "category": "Geometry",
+      "three": "A cloth simulated on the CPU into a PlaneGeometry, an AmmoPhysics soft body, or a flag moved by a sine in onBeforeCompile",
+      "status": "changed",
+      "target": "const cloth = createCloth(ctx, { camera, air: { speed, heading, gust } }) from @null3d/cloth; cloth.flag, cloth.awning, cloth.sheet, cloth.bunting or cloth.rope for each piece; cloth.update() in onUpdate",
+      "notes": "A port replaces the solver loop, its vertex uploads and its normals with one call for each piece. The add-on solves the pieces near the camera on the engine's workers and bends the rest in the vertex shader. A sphere, capsule or plane that the old cloth collided with becomes a `cloth.collider`.",
+      "details": "Pinned particles become `pins` on a sheet. `through` sets how much light passes through the cloth, in place of a translucent material. A page with the wind add-on passes its wind, so that the cloth and the plants share one gust. The solver does not tear cloth or drop it from its pins, and pieces do not touch each other.",
+      "docs": "api/cloth",
+      "detect": "\\b(ClothFunction|simulateCloth|createSoftVolume|btSoftBody\\w*)\\b"
     },
     {
       "id": "css-renderers",

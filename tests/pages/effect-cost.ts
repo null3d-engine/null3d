@@ -1,5 +1,6 @@
 // Measures what an effect costs on this device: ?effect=bloom (the default), ?effect=ao,
-// ?effect=dof, ?effect=subsurface, ?effect=exposure, ?effect=fog, ?effect=contact (the sun's contact
+// ?effect=dof, ?effect=blur (motion blur of a turning camera and of moving objects, with ?samples=
+// for the quality setting motionBlurSamples, which is otherwise the preset's), ?effect=subsurface, ?effect=exposure, ?effect=fog, ?effect=contact (the sun's contact
 // shadows, with ?steps= steps per march, 8 by default), ?effect=fills (one more directional light
 // than the side before, from ?count= directional lights, 4 by default), ?effect=sky, ?effect=effects, ?effect=tone,
 // ?effect=vignette, ?effect=sharpen, ?effect=lens or ?effect=motion names it. The effects effect adds ?count=
@@ -61,6 +62,7 @@ const SKETCHES = {
 	ao: './sketches/ao-sketch.ts',
 	tone: './sketches/bloom-sketch.ts',
 	dof: './sketches/dof-sketch.ts',
+	blur: './sketches/motion-blur-sketch.ts',
 	subsurface: './sketches/subsurface-sketch.ts',
 	exposure: './sketches/exposure-sketch.ts',
 	contact: './sketches/contact-shadows-sketch.ts',
@@ -131,6 +133,7 @@ if (rounds !== null && !(Number.isSafeInteger(Number(rounds)) && Number(rounds) 
 const asked = params.get('effect') ?? 'bloom';
 if (!Object.hasOwn(SKETCHES, asked)) throw new Error(`the page measures no effect ${asked}`);
 const effect = asked as Effect;
+const samples = effect === 'blur' ? params.get('samples') : null;
 // ?gltiming times each WebGL call of the thread that draws. The device runner takes switch names
 // of letters only, so the page passes it on as the engine's own ?gl-timing switch.
 const glTiming = params.has('gltiming');
@@ -147,7 +150,7 @@ run('effect-cost', async () => {
 	const area = `${kind === null ? '' : `&kind=${kind}`}${params.has('image') ? '&image' : ''}`;
 	/** The switches that a sketch uses to lift a small cost above the frame's own movement. */
 	const smallCost = `${repeat === null ? '' : `&repeat=${repeat}`}${clear ? '&clear' : ''}${bloomOff ? '&bloom=off' : ''}${bounceOff ? '&bounce=off' : ''}${reflection === null ? '' : `&reflection=${reflection}`}`;
-	sketch.search = `?scale=${scale}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}`;
+	sketch.search = `?scale=${scale}&fixed${size === null ? '' : `&size=${size}`}${count === null ? '' : `&count=${count}`}${taps === null ? '' : `&taps=${taps}`}${effect === 'blur' ? '&pan' : ''}${samples === null ? '' : `&samples=${samples}`}${meter === null ? '' : `&meter=${meter}`}${slices === null ? '' : `&slices=${slices}`}${steps === null ? '' : `&steps=${steps}`}${strength === null ? '' : `&strength=${strength}`}${aoScale === null ? '' : `&aoscale=${aoScale}`}${area}${moving ? '&moving' : ''}${base === null ? '' : `&base=${base}`}${fill === null ? '' : `&fill=${fill}`}${background === null ? '' : `&background=${background}`}${night ? '&night' : ''}${look === null ? '' : `&look=${encodeURIComponent(look)}`}${smallCost}`;
 	const engine = await createEngine({
 		canvas,
 		sketch,
@@ -244,6 +247,7 @@ run('effect-cost', async () => {
 		clear,
 		bloomSize: size === null ? null : Number(size),
 		dofSamples: effect === 'dof' && taps !== null ? Number(taps) : null,
+		motionBlurSamples: samples === null ? null : Number(samples),
 		subsurfaceSamples: effect === 'subsurface' && taps !== null ? Number(taps) : null,
 		exposureMeter: meter,
 		fogSlices: slices === null ? null : Number(slices),

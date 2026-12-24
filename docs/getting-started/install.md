@@ -68,6 +68,7 @@ The plugin warns if another setting builds workers in another format.
 | `certDir` | `target/dev-cert` | [During development](hosting.md#during-development) |
 | `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
 | `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
+| `precompress` | Off | [Compress the files in the build](hosting.md#compress-the-files-in-the-build) |
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths) |
@@ -104,7 +105,7 @@ The plugin compiles the WGSL in your project on each build and each start of the
 
 A file that the `shaders.modules` option lists compiles with each shader that imports it.
 
-A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
+A custom material builds into every variant of the standard material, so its first compile can take a minute or more. On the dev server, a page that needs the shader waits for it, and the scene's setup starts after that. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
 <details>
 <summary>Technical details: what the cache keys on</summary>

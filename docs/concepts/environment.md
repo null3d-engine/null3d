@@ -191,16 +191,18 @@ An environment map lights every surface the same way. A light probe grid varies 
 
 The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and the lit shader samples it. [Sky, environment and fog](../api/environment.md#the-light-probe-grid) gives its options, and the calls that make a grid.
 
-Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light, and the environment keeps its reflections. `environmentWeight` sets the share of the diffuse light that the grid takes over.
+Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light. The environment keeps its reflections, which [a grid with a live bounce dims](#reflections-in-shade) where the sky is closed off. `environmentWeight` sets the share of the environment's light that the grid takes over.
+
+The grid lights the space between its probes and one probe spacing around it, which covers the box of a bake. Over the next spacing, its light and its dimming of reflections fade out, and the environment lights the world beyond. Where no probe inside the bake's box sees the sky, as in a closed room, the grid does not fade out. The probes at its edge then light everything outside it, so no sky enters the room. A probe that sees the sky through a window or a door is enough to make the grid fade out.
 
 <details>
 <summary>Technical details: what a probe holds</summary>
 
-The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached.
+The coefficients are four RGB values. The first mask is the probe's validity: 1 where the probe stands in open space, and 0 where geometry encloses it, so the light of a probe inside a wall never leaks through the wall. The second is its sky visibility: the share of the sky that its rays reached. A grid with a live bounce holds the sky by direction in four numbers in place of the two masks. Its enclosed probes hold the average of the open probes around them.
 
 </details>
 
-A scene with a grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice.
+A scene with a plain grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice. A grid with a live bounce keeps the screen's light, which takes the place of the grid's own bounce first, and of its sky light only past that.
 
 `bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe.
 
@@ -209,6 +211,37 @@ A probe that more than half of its rays leave through back faces stands inside g
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
 The sky itself never bakes. The shader weights each probe's sky visibility by how much the surface faces the sky above the horizon, multiplies that by the environment's live light, and adds it to the baked bounce. A time of day that moves the sky, or an environment that turns or changes its intensity, then lights the grid again with no new bake. Only the bounce keeps the environment that the bake read.
+
+### Bounce light from the sun and the moon
+
+A bake with `liveBounce` lets the bounce follow the hour too. It lights the surroundings with a plain white sky. Each probe then holds how much light its surroundings can send back, and in which color.
+
+In each frame the engine works out how much light the live sky and the directional lights put on level ground. The shader multiplies the baked bounce by it. A surface that faces the sun's side takes less of the sun's part, and one that faces away takes more, because the surfaces it faces are the lit ones.
+
+The model has a price: it takes how much sky a surface sees as a stand-in for whether the sun reaches it. That holds on average over a place. It misses in a street under a low sun, where one wall is lit and the other is not.
+
+The probes also hold the sky by direction, so a wall in shade takes the light of the side that is open. [The options page](../api/environment.md#a-bounce-that-follows-the-sun) says when to turn the live bounce on, when to bake again, and which cases it misses.
+
+### Reflections in shade
+
+Without a grid, wet stone in a dark alley shines as if it stood under the open sky, because the environment knows no walls. A grid with a live bounce corrects that. The shader looks along the reflection and reads how much of the sky the probes see that way. It takes away the closed share of the environment's reflection, and puts the light that the surroundings send back in its place. A surface in the open keeps its whole reflection.
+
+The light in a [reflection probe](#reflection-probes)'s box and mirrors stay as they are. So do a clear coat and wet or glossy decals, which keep the environment's whole reflection and still shine in shade. A grid without a live bounce changes no reflection.
+
+A probe holds soft light in four numbers per color, so it cannot tell a dark wall from a bright road close by. Closer probes do not change that. In a test street, a window that faces a dark wall stayed too bright, and a car door that faces a sunlit road became too dark. A puddle seen from above keeps a part of the strip of sky that it mirrors. Seen along a narrow lane, it loses the strip and comes out too dark.
+
+Where a mirror image matters, put a reflection probe there. It holds the lane as pictures, so the strip of sky comes back at its full brightness. [Screen-space reflections](post-processing.md#screen-space-reflections) do not bring it back: they show objects that are on the screen, and the dimmed sky where they find none.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  scene.setEnvironment(await assets.skyEnvironment());
+  // A lane 3 m wide between walls 6 m tall, with puddles on the ground.
+  scene.createReflectionProbe({ box: { min: [-1.5, 0, -8], max: [1.5, 6, 8] }, position: [0, 1.5, 0] });
+  return {};
+});
+```
 
 ### What takes the grid's light
 

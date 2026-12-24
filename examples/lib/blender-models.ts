@@ -116,7 +116,8 @@ export interface Stand {
 
 /**
  * One instance batch of a part over the copies that stand it, each copy at its own place, turn and
- * size, so every copy picks its own level of detail.
+ * size, so every copy picks its own level of detail. With `colors`, each copy has a color of its
+ * own, white at first, so the batch shares its shader's builds with batches that tint their copies.
  */
 export function standPart(
 	{ scene }: SketchContext,
@@ -124,11 +125,13 @@ export function standPart(
 	stands: readonly Stand[],
 	material: Material,
 	shadows = true,
+	colors = false,
 ): InstanceBatch {
 	const batch = scene.createInstances(part.mesh, stands.length, {
 		material,
 		castShadows: shadows,
 		receiveShadows: true,
+		colors,
 	});
 	stands.forEach((stand, row) => {
 		const { position, rotation, scale } = placed(

@@ -6,8 +6,8 @@
 //! triangle for the tree (see [`MeshBvh::memory_bytes`]).
 //!
 //! Leaves hold up to [`LEAF_TRIANGLES`] triangles. The build is the SAH build (see
-//! [`super::build`]): it runs once per mesh, on a job worker when the mesh loads, or in the asset
-//! tool, which stores the result in the file (see [`super::format`]).
+//! [`super::build`]): it runs once per mesh, on a job worker when a query first meets the mesh, or in the
+//! asset tool, which stores the result in the file (see [`super::format`]).
 
 use super::build::{SahScratch, build_sah};
 use super::{
@@ -107,6 +107,8 @@ pub enum Side {
     Back,
     /// Both faces.
     Double,
+    /// No face: a surface that no picture shows.
+    Neither,
 }
 
 /// A ray's hit on a triangle.
@@ -150,6 +152,7 @@ pub fn ray_triangle(ray: &Ray, v: &[[f32; 3]; 3], side: Side) -> Option<(f32, f3
         Side::Front => front,
         Side::Back => det < 0.0,
         Side::Double => det != 0.0,
+        Side::Neither => false,
     };
     if !wanted {
         return None;

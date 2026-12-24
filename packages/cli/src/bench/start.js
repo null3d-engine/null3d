@@ -13,6 +13,7 @@ import { unbuiltPage } from '../runner.js';
 import { startBuildServer } from '../server.js';
 import { readPage, writeJson } from '../shot.js';
 import { counted, listed, shownPath } from '../text.js';
+import { coreLines, measureCore } from './core-size.js';
 import { START_MARKS } from './marks.js';
 import { NETWORKS, PROFILE_NAMES, PROFILES } from './profiles.js';
 import { listConditions, timeStart } from './start-run.js';
@@ -22,6 +23,8 @@ import { listConditions, timeStart } from './start-run.js';
 /** @import { StartMark } from './marks.js' */
 /** @import { ProfileName, StartProfile } from './profiles.js' */
 /** @import { StartRun } from './start-run.js' */
+/** @import { CoreSize } from './core-size.js' */
+/** @import { ShaderText } from './shader-text.js' */
 
 /** Cold starts under each profile, by default. */
 const RUNS = 3;
@@ -31,6 +34,7 @@ const DEFAULT_PROFILE = 'phone-20';
 
 const OPTIONS = /** @type {const} */ ({
 	page: { type: 'string', default: '/' },
+	url: { type: 'string' },
 	profile: { type: 'string', default: DEFAULT_PROFILE },
 	runs: { type: 'string', default: String(RUNS) },
 	budget: { type: 'string' },
@@ -57,6 +61,8 @@ run apart, since it can build its shaders cold, and saves every run in a JSON fi
 
 Options:
   --page <path>             The page to open, from the server's root (/)
+  --url <address>           Time a deployed site at this address, and build nothing. The command then
+                            also compares the core's download with Brotli's best level
   --profile <names>         The profiles to time, joined by commas (${DEFAULT_PROFILE}):
 ${PROFILE_HELP}
   --runs <count>            Cold starts under each profile (${RUNS})
@@ -73,6 +79,7 @@ and the network. The workers and the GPU run at this computer's own speed.`;
 /**
  * @typedef {object} StartOptions
  * @property {string} page
+ * @property {string} [url] The deployed page to time in place of a build.
  * @property {ProfileName[]} profiles
  * @property {number} runs
  * @property {string} [budget] The budget file, from the current folder.
@@ -109,8 +116,12 @@ function readProfiles(text) {
  */
 export function parseStartArgs(args) {
 	const values = readOptions(args, OPTIONS);
-	const { page, out, budget, config, help } = values;
+	const { page, url, out, budget, config, help } = values;
 	readPage(page);
+	if (url !== undefined && !/^https?:\/\/[^/]/i.test(url))
+		throw new UsageError(`--url takes a whole address, such as https://example.com/, not "${url}"`);
+	if (url !== undefined && (config !== undefined || page !== '/'))
+		throw new UsageError('--url names the whole page, so it takes no --page and no --config');
 	if (!/\.json$/i.test(out)) throw new UsageError(`--out must name a .json file, not "${out}"`);
 	if (budget !== undefined && !/\.json$/i.test(budget))
 		throw new UsageError(`--budget must name a .json file, not "${budget}"`);
@@ -118,7 +129,8 @@ export function parseStartArgs(args) {
 	if (!(Number.isSafeInteger(runs) && runs >= 1))
 		throw new UsageError(`--runs takes a whole number from 1, such as 3, not "${values.runs}"`);
 	return {
-		page,
+		page: url ?? page,
+		...(url !== undefined && { url }),
 		profiles: readProfiles(values.profile),
 		runs,
 		...(budget !== undefined && { budget }),
@@ -140,6 +152,8 @@ export function parseStartArgs(args) {
  * @property {Partial<Record<StartMark, number>>} marks
  * @property {number | null} pipelines The canvas's count.
  * @property {number | null} listedPipelines The stored list's count.
+ * @property {number | null} firstFrameWaitMs From the setup's end to the first frame.
+ * @property {ShaderText | null} shaderText The last run's.
  * @property {number | null} firstFrameBytes
  * @property {number | null} transferBytes Every request's bytes over the network.
  * @property {number | null} decodedBytes Every request's bytes after decompression.
@@ -181,6 +195,7 @@ export function parseStartArgs(args) {
  * @property {string} [browser]
  * @property {ProfileReport[]} profiles
  * @property {{ file: string, ok: boolean, checks: BudgetCheck[] }} [budget]
+ * @property {CoreSize} [core] For a deployed site, its core's download against Brotli's best level.
  * @property {string} [error] What stopped the command before its runs, such as a failed build.
  * @property {string[]} errors What the pages and the server logged as errors, each once.
  * @property {string[]} warnings What the pages logged as warnings, each once.
@@ -194,6 +209,17 @@ export function parseStartArgs(args) {
 function knownMedian(values) {
 	const known = /** @type {number[]} */ (values.filter((value) => typeof value === 'number'));
 	return known.length > 0 ? median(known) : null;
+}
+
+/**
+ * How long a run took from the end of the setup to its first frame, or null without both marks.
+ *
+ * @param {StartRun} run
+ */
+function firstFrameWait({ marks }) {
+	const first = marks['first-frame'];
+	const end = marks['setup-end'];
+	return first === undefined || end === undefined ? null : first - end;
 }
 
 /**
@@ -220,6 +246,8 @@ export function startMedians(runs) {
 		marks,
 		pipelines: knownMedian(taken.map((run) => run.pipelines)),
 		listedPipelines: knownMedian(taken.map((run) => run.listedPipelines)),
+		firstFrameWaitMs: knownMedian(taken.map(firstFrameWait)),
+		shaderText: taken.at(-1)?.shaderText ?? null,
 		firstFrameBytes: knownMedian(taken.map((run) => run.totals.beforeFirstFrame?.transferBytes)),
 		transferBytes: knownMedian(taken.map((run) => run.totals.all.transferBytes)),
 		decodedBytes: knownMedian(taken.map((run) => run.totals.all.decodedBytes)),
@@ -308,6 +336,26 @@ const countsText = (counts) =>
 		.join(', ') || 'none';
 
 /**
+ * The line of a start's shader text.
+ *
+ * @param {ShaderText | null} text
+ */
+function shaderLines(text) {
+	if (!text) return [];
+	const parts = [
+		...(text.programs > 0
+			? [`${counted(text.programs, 'WebGL2 program')} from ${megabytes(text.glslBytes)} of GLSL`]
+			: []),
+		...(text.modules > 0
+			? [
+					`${counted(text.modules, 'WebGPU shader module')} from ${megabytes(text.wgslBytes)} of WGSL`,
+				]
+			: []),
+	];
+	return parts.length > 0 ? [`Shaders of the whole start: ${parts.join(' and ')}.`] : [];
+}
+
+/**
  * The lines of one profile's runs: the median of each mark, the pipelines and the requests.
  *
  * @param {ProfileReport} report
@@ -340,10 +388,15 @@ function profileLines({ name, profile, medians, runs }, page) {
 				`The first start, which can build its shaders cold: first frame at ${marks['first-frame'] === undefined ? 'n/a' : shownMs(marks['first-frame'])}${step}.`,
 			);
 		}
+		if (medians.firstFrameWaitMs !== null)
+			lines.push(
+				`From the setup's end to the first frame: ${shownMs(medians.firstFrameWaitMs)}. A phone takes many times longer to build pipelines than this computer, so time this step on a real one.`,
+			);
 		const stored = storedListOf(last);
 		lines.push(
 			`Pipelines of the first frame: ${medians.pipelines ?? 'none'} on the canvas and ${medians.listedPipelines ?? 'none'} in the stored list${stored ? `: ${stored}` : ''}.`,
 			...pipelineFaults(name, runs),
+			...shaderLines(medians.shaderText),
 		);
 		const before = last.totals.beforeFirstFrame;
 		lines.push(
@@ -370,6 +423,7 @@ export function startSummary(report, json) {
 				...(index > 0 ? [''] : []),
 				...profileLines(profile, report.page),
 			]);
+	if (report.core) lines.push('', ...coreLines(report.core));
 	if (report.budget) {
 		lines.push('', `Budget ${report.budget.file}:`);
 		for (const check of report.budget.checks) {
@@ -426,16 +480,18 @@ export async function run(args) {
 	const json = resolve(options.out);
 	const { page, profiles } = options;
 	console.log(
-		`Timing the start of ${page} in a production build: ${counted(options.runs, 'cold start')} under ${profiles.join(', ')}.`,
+		`Timing the start of ${page}${options.url ? '' : ' in a production build'}: ${counted(options.runs, 'cold start')} under ${profiles.join(', ')}.`,
 	);
 	const environment = defaultEnvironment();
 	/** @type {StartReport} */
 	let report;
 	let server;
 	try {
-		server = await startBuildServer({ switches: false, configFile: options.config });
-		unbuiltPage(page, server.hasFile);
-		const url = new URL(page, server.url).href;
+		if (!options.url) {
+			server = await startBuildServer({ switches: false, configFile: options.config });
+			unbuiltPage(page, server.hasFile);
+		}
+		const url = options.url ?? new URL(page, server?.url).href;
 		/** @type {StartRun[][]} */
 		const runs = profiles.map(() => []);
 		/** @type {Set<string>} */
@@ -448,7 +504,7 @@ export async function run(args) {
 			browserName ||= `${environment === 'chrome-real-gpu' ? 'Chrome' : 'Chromium'} ${browser.version()}`;
 			return browser;
 		};
-		const serverErrors = server.errors.length;
+		const serverErrors = server?.errors.length ?? 0;
 		for (let round = 1; round <= options.runs; round++)
 			for (const [index, name] of profiles.entries()) {
 				const timed = await timeStart({
@@ -463,7 +519,8 @@ export async function run(args) {
 				for (const warning of timed.warnings) warnings.add(warning);
 				console.log(runLine(timed.run, `Start ${round} of ${options.runs} under ${name}`));
 			}
-		for (const error of server.errors.slice(serverErrors)) errors.add(`server error: ${error}`);
+		for (const error of server?.errors.slice(serverErrors) ?? [])
+			errors.add(`server error: ${error}`);
 		/** @type {ProfileReport[]} */
 		const reports = profiles.map((name, index) => {
 			const profile = PROFILES[name];
@@ -475,6 +532,8 @@ export async function run(args) {
 				runs: runs[index] ?? [],
 			};
 		});
+		const drawn = runs.flat().findLast((one) => one.ok);
+		const core = options.url && drawn ? await measureCore(drawn.requests) : null;
 		const checks = budget?.start
 			? reports.flatMap(({ name, medians }) =>
 					budgetChecks(name, startLimits(/** @type {StartBudget} */ (budget.start), name), medians),
@@ -486,6 +545,7 @@ export async function run(args) {
 			environment,
 			browser: browserName,
 			profiles: reports,
+			...(core && { core }),
 			...(budget && {
 				budget: {
 					file: shownPath(budget.path),

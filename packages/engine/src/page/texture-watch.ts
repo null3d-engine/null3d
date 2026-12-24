@@ -5,24 +5,10 @@
 // covers the case where no report arrives at all. It ignores a hidden document, which gets no frames
 // and no timers worth judging. A destroy stops it for good.
 
-import {
-	TEXTURE_STALL_SECONDS,
-	type TextureProgressCurrent,
-	type TextureWaitReason,
-} from '../shared/texture-progress';
+import { TEXTURE_STALL_SECONDS, type TextureProgressCurrent } from '../shared/texture-progress';
 
 /** The milliseconds without a texture report after which the watch warns. */
 const STALL_MS = TEXTURE_STALL_SECONDS * 1000;
-
-/** What an item that a report named waited for, as the warning says it. */
-const WAITS: Record<TextureWaitReason, string> = {
-	turn: 'its turn behind an earlier residency group',
-	load: 'its file to download and parse',
-	decode: 'its data to download and decode',
-	upload: 'its first map to upload',
-	'first-frame': 'the first frame before its full chain uploads',
-	'full-chain': 'its full chain to upload',
-};
 
 /** How the watch warns and how it reads the document's visibility, for tests. */
 export interface TextureLoadWatchOptions {
@@ -30,6 +16,11 @@ export interface TextureLoadWatchOptions {
 	warn?(message: string): void;
 	/** True while the document is hidden. It reads `document.visibilityState` by default. */
 	hidden?(): boolean;
+	/**
+	 * Gives the warning's text from the item that the last report named. Without it the warning says
+	 * only how long the load was silent, and that item. A development build gives one.
+	 */
+	explain?: (current: TextureProgressCurrent | undefined) => string;
 }
 
 /**
@@ -49,12 +40,14 @@ export class TextureLoadWatch {
 	private current: TextureProgressCurrent | undefined;
 	private readonly warn: (message: string) => void;
 	private readonly hidden: () => boolean;
+	private readonly explain: TextureLoadWatchOptions['explain'];
 	/** True when the default `document` visibility drives the watch. */
 	private readonly listens: boolean;
 	private readonly onVisibility = () => this.arm();
 
 	constructor(options: TextureLoadWatchOptions = {}) {
 		this.warn = options.warn ?? ((message) => console.warn(message));
+		this.explain = options.explain;
 		const readsDocument = options.hidden === undefined;
 		this.listens = readsDocument && typeof document !== 'undefined';
 		this.hidden =
@@ -119,13 +112,12 @@ export class TextureLoadWatch {
 		this.timer = timer;
 	}
 
-	/** The warning that names the item that the last report waited for, and what it waited for. */
+	/** The warning, with the item that the last report named when nothing explains the silence. */
 	private message(): string {
-		const current = this.current;
-		const silence = `The texture load reported nothing for ${TEXTURE_STALL_SECONDS} seconds`;
-		if (current === undefined)
-			return `${silence}. The thread that loads may be blocked: check the console of the sketch's worker.`;
-		return `${silence}. The last report named ${current.address}, which waited for ${WAITS[current.reason]}. The thread that loads may be blocked: check the console of the sketch's worker.`;
+		const { current, explain } = this;
+		if (explain) return explain(current);
+		const last = current ? `, last for ${current.address} (${current.reason})` : '';
+		return `The texture load reported nothing for ${TEXTURE_STALL_SECONDS} seconds${last}.`;
 	}
 
 	/** Stops the silence timer without disarming the watch. */

@@ -123,7 +123,7 @@ The extension points it uses are public, so other add-ons can use them too:
 
 ### Lighting, materials and environment light
 
-- null3D's base BRDF is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does.
+- null3D's highlight model is the most complete in the sources read. It has exact correlated Smith, energy compensation, and a (1 − F) diffuse weight that Filament still lists as a to-do. three.js r187 and Filament floor roughness at 0.045, as null3D does. For diffuse light null3D uses Lambert, and Call of Duty: WWII and OpenPBR [go further](aaa-surfaces.md#shading-models).
 - three.js r186's environment atlas blurs each level less than its own GGX lobe. Filament and three.js r187 read the cube at `lod = (n − 1) r (2 − r)`. r187 adds no offset for the base level's own blur ([three.js PR #34645](https://github.com/mrdoob/three.js/pull/34645)).
 - r187's EON rough diffuse (`diffuseRoughness`) is Lambert at its default of 0, so default materials still compare strictly.
 - null3D keeps three.js's falloff formulas. No engine derives a light's range from its intensity.
@@ -155,7 +155,7 @@ The extension points it uses are public, so other add-ons can use them too:
 
 - null3D picks a cascade by distance from the camera. Every other engine read picks by view depth, which moves when the camera turns ([D-16](decisions/D-16-moving-casters-and-bias.md)).
 - Godot caps shadow redraws at 512 passes per frame. null3D caps shadow tile redraws at 12 tiles per frame ([D-61](decisions/D-61-shadow-tile-redraws.md)).
-- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has no PCSS before 1.0.
+- Filament has no PCSS or DPCF filters of its own. Godot 4 has contact shadows in Forward+. null3D has PCSS for the sun ([D-508](decisions/D-508-soft-sun-shadows.md)).
 - Bevy's bitmask AO does not run in browsers: it needs 5 storage textures per stage, where WebGPU gives 4. It has 6 sectors, not 32.
 - three.js's `LightProbeGrid` adds to the environment's light. null3D's grid replaces the environment's diffuse light by default.
 
@@ -254,10 +254,10 @@ three.js has basic versions of most screen effects, so a basic version does not 
 
 | three.js feature | Where | What it does and lacks | null3D's answer |
 | --- | --- | --- | --- |
-| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen |
+| `SSGINode` | r187 branch, display nodes | Bounce light from what is on screen, with visibility bitmasks. Needs TRAA or a denoiser, and loses all light whose source is off screen | Screen-space bounce light at half size on High and above, and on Medium on WebGL2 ([D-284](decisions/D-284-screen-space-bounce-light.md)); the probe volume of D-179 ruling 12 gives bounce light from off screen, for the environment's light only |
 | `VXGINode` | Example only, WebGPU only | Voxel cone tracing in one 64³ volume, diffuse only | No equivalent; too heavy for phones |
 | `LightProbeGrid` | Add-on, WebGPU and WebGL | A baked L2 probe grid with several bounces. No validity mask, no sky term, so light leaks through walls | The L1 probe grid ([D-146](decisions/D-146-light-probe-grid.md)), with a validity mask and a sky term per probe |
-| `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: the temporal resolve does not ship, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |
+| `TAAUNode` | r187 branch, display nodes | A temporal upscaler: Halton jitter, variance clipping, a hand-tuned lock. Needs MSAA off | No equivalent: no preset turns on the temporal resolve, so the upscaler is dropped ([D-206](decisions/D-206-temporal-resolve.md); D-179 rulings 16 and 24) |
 | `TRAANode`, `FSR1Node` | Display nodes | Temporal anti-aliasing; FSR 1's spatial upscale and RCAS sharpening | MSAA from Medium up; below render scale 1, the two-step output with GSR 1 ([D-167](decisions/D-167-two-step-output.md)) |
 | `SSRNode` | Display nodes | Reflections from what is on screen, with a denoiser example | Screen-space reflections ([D-134](decisions/D-134-screen-space-reflections.md)) |
 | `OITPassNode` | Display nodes | Weighted blended transparency, for plain blended materials only | The `weighted` blending ([D-150](decisions/D-150-weighted-blended-transparency.md)) |
@@ -265,7 +265,7 @@ three.js has basic versions of most screen effects, so a basic version does not 
 | `ClusteredLighting` | Add-on, WebGPU only | Clustered point lights, built with compute. No shadows, no spot lights | Clustered point and spot lights with shadows on both GPU paths |
 | `SunLight`, `SunShadowNode` | Add-on, r186 | Two shadow cascades fitted to the view, in one atlas | Native cascades, with a blend between them |
 | `GaussianSplat` | Add-on, r186 | Splats with a GPU counting sort and spherical harmonics up to degree 3. No detail levels, no streaming; on WebGL2 it sorts on the main thread | The splats add-on, `@null3d/splats`, with detail levels, streaming, a budget and depth mixing |
-| `webgpu_compute_rasterizer` | Example only | A software rasterizer in compute with a visibility buffer, for over a billion triangles | Waits for 64-bit atomics in browsers (D-179 ruling 27) |
+| `webgpu_compute_rasterizer` | Example only | A software rasterizer in compute with a visibility buffer, for over a billion triangles | Not built. Chrome has the 64-bit atomics as an optional feature, and other browsers do not (D-179 ruling 27) |
 
 three.js lacks:
 
@@ -295,7 +295,7 @@ null3D has these in its core, and three.js does not: GPU and CPU occlusion culli
 | Feature | Chrome | Firefox | Safari |
 | --- | --- | --- | --- |
 | WebGPU | Desktop since 113, Android 12 and up since 121 | Windows since 141, Apple silicon since 145; Android behind a flag | 26 and up, on every Apple platform |
-| Subgroups | 134 | No | No |
+| Subgroups | 134 | No | 27.3 |
 | `shader-f16` | 120 desktop, 121 Android | No | 26 |
 | Compatibility mode (OpenGL ES 3.1) | 146 | No | No |
 | Immediates | 149 and 150 | No | No |
@@ -305,7 +305,7 @@ null3D has these in its core, and three.js does not: GPU and CPU occlusion culli
 | WebNN | Origin trial | No | No |
 | WebXR with WebGPU | Behind a flag | No | visionOS since 26.2 |
 
-So subgroups can only be an optional speed-up, because iPhones lack them. Anything that needs ray tracing, bindless resources or 64-bit atomics stays off phones.
+So subgroups can only be an optional speed-up, because Firefox and older iPhones lack them. Anything that needs ray tracing, bindless resources or 64-bit atomics stays off phones.
 
 ### Planned techniques
 
@@ -335,7 +335,7 @@ Watch list, with no work planned:
 - Many lights: [HypeHype's stochastic tile lighting, Advances 2025](https://www.advances.realtimerendering.com/s2025/content/s2025_stb_lighting_v1.1_notes.pdf), [Arm on MegaLights](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/lighting-at-scale-bringing-hundreds-of-dynamic-lights-to-mobile-with-unreal-megalights).
 - Upscaling: [Snapdragon GSR 2](https://www.qualcomm.com/developer/blog/2024/10/introducing-snapdragon-game-super-resolution-2), [@pmndrs/upscaler](https://github.com/pmndrs/upscaler).
 - Splats: [Spark 2.0](https://www.worldlabs.ai/blog/spark-2.0), [PlayCanvas splat streaming](https://developer.playcanvas.com/user-manual/gaussian-splatting/building/lod-streaming/), [Babylon.js 9 splats](https://radiancefields.com/babylon.js-v9.0-3dgs-gets-shadows-sogs-and-triangle-splatting-support-announced).
-- Materials: [glints, Deliot and Belcour 2023](https://diglib.eg.org/items/d3e19c8a-e9e3-424b-be75-8b984153b39b/full), [OpenPBR](https://arxiv.org/abs/2512.23696).
+- Materials: [glints, Deliot and Belcour 2023](https://arxiv.org/pdf/2306.05051), [OpenPBR](https://arxiv.org/abs/2512.23696).
 - Effects: [takram's volumetric clouds](https://cdn.jsdelivr.net/npm/@takram/three-clouds@0.7.4/README.md), [frostbitten hair on WebGPU](https://github.com/Scthe/frostbitten-hair-webgpu), [six-way lit smoke](https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph), [Ghost of Tsushima's grass](https://gdcvault.com/play/1027214/Advanced-Graphics-Summit-Procedural-Grass), [Unity's FFT water](https://unity.com/blog/engine-platform/new-hdrp-water-system-in-2022-lts-and-2023-1).
 - Browsers: [gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status), [MDN GPUSupportedFeatures data](https://github.com/mdn/browser-compat-data/blob/main/api/GPUSupportedFeatures.json), [web3dsurvey](https://web3dsurvey.com/webgpu), [New in WebGPU 146](https://developer.chrome.com/blog/new-in-webgpu-146), [New in WebGPU 149 and 150](https://developer.chrome.com/blog/new-in-webgpu-149-150), [the bindless proposal](https://github.com/gpuweb/gpuweb/blob/main/proposals/bindless.md), [the 64-bit atomics proposal](https://github.com/gpuweb/gpuweb/blob/main/proposals/atomic-64-min-max.md).
 - Other engines: [Babylon.js 9.0](https://blogs.windows.com/windowsdeveloper/2026/03/26/announcing-babylon-js-9-0/), [PlayCanvas releases](https://github.com/playcanvas/engine/releases), [Needle Engine features](https://engine.needle.tools/docs/explanation/core-concepts/features-overview).
