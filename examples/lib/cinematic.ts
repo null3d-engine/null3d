@@ -32,6 +32,7 @@ import {
 } from '@null3d/engine';
 import { CAMERA_KEYS } from './cinematic-keys';
 import { CAMERA_OPTIONS, type HudGroup, radioGroup } from './controls';
+import { sway } from './handheld';
 import { type CoveredData, OPENED_MESSAGE } from './progress';
 
 /** One shot of a route: where the camera stands, what it looks at, and how long the shot lasts. */
@@ -342,6 +343,11 @@ export interface CinematicOptions {
 	 * drives may leave it off, since the camera belongs to the vehicle. The default is on.
 	 */
 	focus?: boolean;
+	/**
+	 * Sways the view of Auto by a fraction of a degree, as if a person held the camera. A visitor who
+	 * asks for less motion sees no sway, and neither does a held frame or a replay. The default is off.
+	 */
+	handheld?: boolean;
 }
 
 /** What a scene that the user drives gives the cinematic camera. */
@@ -630,6 +636,8 @@ function parameterAt(table: Float32Array, traveled: number): number {
 
 /** Seconds to glide from the user's camera onto the route, after a switch back to Auto. */
 const GLIDE = 1.5;
+/** The seconds over which the sway fades when the visitor changes the wish for less motion. */
+const SWAY_FADE_SECONDS = 1;
 /** How long a double-click's focus takes to ease the camera there, in seconds. */
 const FOCUS_SECONDS = 0.7;
 /** How often, in seconds, the page's route slider follows the camera along the route in Auto. */
@@ -761,7 +769,7 @@ export function createCinematic(
 	const seek = (seconds: number): void => {
 		phaseShift = Math.min(Math.max(seconds, 0), total) - clock();
 		glide = 1;
-		routePose(clock() + phaseShift, pose);
+		shownPose(clock() + phaseShift, pose);
 		apply(pose);
 	};
 
@@ -802,6 +810,17 @@ export function createCinematic(
 
 	/** Writes the route's pose at a phase into `out`. */
 	const routePose = (phase: number, out: Float32Array): void => routePosition(route, phase, out);
+
+	/** True while Auto sways: the scene asks for it and the visitor takes motion. */
+	const sways = (): boolean => options.handheld === true && !ctx.preferences.reducedMotion;
+	/** The share of the sway in the view, which fades when the visitor changes the wish for motion. */
+	let swayShare = sways() ? 1 : 0;
+
+	/** Writes the pose that Auto shows now into `out`: the route's at a phase, and the sway over it. */
+	const shownPose = (phase: number, out: Float32Array): void => {
+		routePose(phase, out);
+		if (swayShare > 0 && !ctx.engine.held) sway(out, clock(), camera.fov, smooth(swayShare));
+	};
 
 	// The controls orbit the route's opening look-at until a takeover gives them their own target,
 	// so their first update never turns the camera around the origin. The camera also takes the
@@ -993,7 +1012,7 @@ export function createCinematic(
 			if (glide < 1) {
 				heldPose(pose);
 			} else {
-				routePose(clock() + phaseShift, pose);
+				shownPose(clock() + phaseShift, pose);
 				apply(pose);
 			}
 			// A fling that damping still carries is dropped, so the camera is still from the first
@@ -1078,6 +1097,8 @@ export function createCinematic(
 				announced = true;
 				postControls();
 			} else if (mode === 'auto' && time.now - postedAt >= ROUTE_SLIDER_EVERY) postControls();
+			const fade = dt / SWAY_FADE_SECONDS;
+			swayShare = Math.min(1, Math.max(0, swayShare + (sways() ? fade : -fade)));
 			if (input.wasPressed(KEY.mode)) toggleMode();
 			for (const key of keys) if (input.wasPressed(key.code)) key.press();
 			// A double press on the canvas focuses the camera on what it hit.
@@ -1224,12 +1245,12 @@ export function createCinematic(
 				// blend reaches the route's own pose at the route's own speed.
 				glide = Math.min(1, glide + dt / glideSeconds);
 				const b = smooth(glide);
-				routePose(glideFrom + (clock() - glideStart), sample);
+				shownPose(glideFrom + (clock() - glideStart), sample);
 				for (let c = 0; c < 6; c++)
 					pose[c] = (from[c] as number) + ((sample[c] as number) - (from[c] as number)) * b;
 				if (glide >= 1) phaseShift = glideFrom - glideStart;
 			} else {
-				routePose(clock() + phaseShift, pose);
+				shownPose(clock() + phaseShift, pose);
 			}
 			apply(pose);
 		},
