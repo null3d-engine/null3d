@@ -13,9 +13,11 @@ import {
 	type CloudLayers,
 	type DirectionalLight,
 	type Environment,
+	type Lut,
 	type SketchContext,
 	timeOfDay,
 } from '@null3d/engine';
+import { nightEyeTable, nightShare } from './night-eye';
 
 /** The moods, as the HUD names them. `Auto` eases through the hours and loops. */
 export const MOODS = [
@@ -369,6 +371,15 @@ export interface StageOptions {
 	 * lit city. The faint stars drop out first. The default is 1.
 	 */
 	starScale?: number;
+	/**
+	 * How far the picture goes over to the way an eye sees in the dark once the sky's light is gone,
+	 * from 0 to 1: dim things lose color, red first, and lean to blue, and a lamp keeps its own. It
+	 * follows the sun in the sky. While it shows, it takes the place of a color grading table of the
+	 * scene's own. As it goes, the stage leaves the picture with no table at full strength, and
+	 * writes neither again until the next dark, so a scene may set its own by day.
+	 * The default is 0, which makes no table.
+	 */
+	nightEye?: number;
 	/** The minutes a whole day takes in Auto. The default is 4/3, a day in 80 seconds. */
 	minutesPerDay?: number;
 	/** The plain background color, in linear RGB, that shows while the sky is off. */
@@ -508,6 +519,7 @@ export function createMoods(
 		sunScale = 1,
 		skyScale = 1,
 		starScale = 1,
+		nightEye = 0,
 	} = options;
 	const perDay = options.minutesPerDay ?? MINUTES_PER_DAY;
 	/** The scene's own weather over the hour's look, which its HUD may change. */
@@ -529,6 +541,8 @@ export function createMoods(
 		stars: 0,
 		clouds: cloudCoverage,
 		lamps: 0,
+		/** The share of night sight in the picture. */
+		night: 0,
 	};
 	const target = structuredClone(current);
 	/** The main light that `light` gives, written in place. */
@@ -610,7 +624,7 @@ export function createMoods(
 				: { height: options.fogHeight.height, heightFalloff: options.fogHeight.falloff }),
 			...(options.fogCurve === undefined ? {} : { curve: options.fogCurve }),
 		},
-		post: { exposure: 1 },
+		post: { exposure: 1 } as { exposure: number; lut?: Lut | false; lutIntensity?: number },
 	};
 	/** False while any value still eases toward its target, so the frame writes the look again. */
 	let still = false;
@@ -620,6 +634,34 @@ export function createMoods(
 	 * their target while the scene holds the studio's look.
 	 */
 	let needsLook = false;
+
+	/** The table of night sight once it is made, for a scene that asks for it. */
+	let nightTable: Lut | undefined;
+	const nightTableArrives = nightEye
+		? ctx.assets.lutFromData(nightEyeTable()).then((made) => {
+				nightTable = made;
+				needsLook = true;
+			})
+		: undefined;
+	// The scene has settled only with the table in the picture.
+	if (nightTableArrives) ctx.engine.settleAfter(nightTableArrives);
+	/**
+	 * Puts a share of night sight into the look's post settings. The write that ends it turns the
+	 * table off and gives its strength back, and later writes leave both to the scene.
+	 */
+	const seeByNight = (share: number): void => {
+		const { post } = look;
+		if (nightTable && share > 0) {
+			post.lut = nightTable;
+			post.lutIntensity = share;
+		} else if (post.lut) {
+			post.lut = false;
+			post.lutIntensity = 1;
+		} else {
+			delete post.lut;
+			delete post.lutIntensity;
+		}
+	};
 
 	/** Works out the target from an hour, with the physical sky. */
 	const aimAt = (hours: number): void => {
@@ -668,6 +710,7 @@ export function createMoods(
 		for (let k = 0; k < 3; k++)
 			target.fog[k] = (target.fog[k] as number) * blend(1, fogTint[k] as number, high);
 		target.lamps = lampShare(sunHeight);
+		target.night = nightEye * nightShare(sunHeight);
 		target.exposure =
 			blend(daylight, nightExposure, smoothstep(0, -0.25, sunHeight)) *
 			exposureScale *
@@ -716,6 +759,12 @@ export function createMoods(
 		current.stars = mix(current.stars, target.stars);
 		current.clouds = mix(current.clouds, target.clouds);
 		current.lamps = mix(current.lamps, target.lamps);
+		current.night = mix(current.night, target.night);
+		// The last trace of night sight goes with a write of its own, since a settled look writes none.
+		if (current.night > 0 && current.night <= STILL && !target.night) {
+			current.night = 0;
+			needsLook = true;
+		}
 		for (let k = 0; k < 3; k++) {
 			current.fog[k] = mix(current.fog[k] as number, target.fog[k] as number);
 			current.sunPosition[k] = mix(
@@ -742,6 +791,7 @@ export function createMoods(
 			Math.abs(current.stars - target.stars) <= STILL &&
 			Math.abs(current.clouds - target.clouds) <= STILL &&
 			Math.abs(current.lamps - target.lamps) <= STILL &&
+			Math.abs(current.night - target.night) <= STILL &&
 			near(current.dir, target.dir) &&
 			near(current.color, target.color) &&
 			near(current.fog, target.fog) &&
@@ -761,6 +811,7 @@ export function createMoods(
 		current.stars = target.stars;
 		current.clouds = target.clouds;
 		current.lamps = target.lamps;
+		current.night = target.night;
 		for (let k = 0; k < 3; k++) {
 			current.dir[k] = target.dir[k] as number;
 			current.color[k] = target.color[k] as number;
@@ -815,6 +866,7 @@ export function createMoods(
 			scene.setFog(look.fog);
 		}
 		look.post.exposure = current.exposure;
+		seeByNight(current.night);
 		post.set(look.post);
 	};
 
@@ -842,6 +894,7 @@ export function createMoods(
 			scene.setFog(look.fog);
 		}
 		look.post.exposure = 1;
+		seeByNight(0);
 		post.set(look.post);
 	};
 
@@ -963,7 +1016,7 @@ export function createMoods(
 			apply();
 		},
 		async ready() {
-			await (mood === 'Studio' ? askRoom() : skyArrives);
+			await Promise.all([mood === 'Studio' ? askRoom() : skyArrives, nightTableArrives]);
 		},
 		setShafts(on) {
 			shafts = on && options.volumetric !== undefined;
