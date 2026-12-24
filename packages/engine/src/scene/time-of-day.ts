@@ -154,6 +154,19 @@ const NIGHTFALL = [-6, -12] as const;
 const MOONRISE_SHARE = 0.002;
 
 /**
+ * The moon's heights, in degrees, between which its sky's air clears as the moon sinks: the haze and
+ * the air of a high moon above the second, and the air of a low one under the first. The sky's model
+ * is made for a sun, so in a hazy air a low moon would draw a sunset's warm, bright glow.
+ */
+const LOW_MOON = [15, 45] as const;
+/** The sun heights, in degrees, over which the dusk's air clears before the moon's sky fades in. */
+const AIR_CLEARS = [-4, -8] as const;
+/** The sky's haze by day, under a high moon, and under a low one. */
+const [HAZE, LOW_MOON_HAZE] = [0.005, 0.0002] as const;
+/** How strongly the air scatters blue light under a high moon, and under a low one. */
+const [NIGHT_AIR, LOW_MOON_AIR] = [1.2, 0.8] as const;
+
+/**
  * The sky's intensity by day. three.js's sky is about 5 at the horizon. Lights take colors
  * from 0 to 1, and a sun of about 3. This scale brings the sky to the lights' range, so the fog's
  * color can match the horizon and the sun outshines the sky.
@@ -262,11 +275,14 @@ export function timeOfDay(
 	// Haze and scattering grow as the sky's sun nears the horizon, which warms a low sun. The moon's
 	// sky, whose sun stands high, has clear air, and the air clears as it fades in.
 	const haze = mix(smoothstep(2, 15, Math.asin(SKY_SUN[1]) / DEGREE), 1, nightfall);
+	const lowMoon =
+		smoothstep(AIR_CLEARS[0], AIR_CLEARS[1], elevation) *
+		smoothstep(LOW_MOON[1], LOW_MOON[0], -elevation);
 	const sky = out.sky;
 	copyVec(sky.sunPosition, SKY_SUN);
 	sky.turbidity = mix(4, 2.5, haze);
-	sky.rayleigh = mix(2, 1.2, haze);
-	sky.mieCoefficient = 0.005;
+	sky.rayleigh = mix(mix(2, NIGHT_AIR, haze), LOW_MOON_AIR, lowMoon);
+	sky.mieCoefficient = mix(HAZE, LOW_MOON_HAZE, lowMoon);
 	sky.mieDirectionalG = 0.8;
 	copyVec(sky.secondSunPosition, MOON);
 	sky.secondSkyWeight = 0;
