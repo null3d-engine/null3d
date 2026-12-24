@@ -136,6 +136,8 @@ Beyond its box the field carries on. The box sets the detail, not the field's ex
 
 The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
 
+`field.steadyAt(place, out)` gives a page the steady field at a ground place: `place` holds x, z and the time, and `out` takes the air's x and z. A page uses it to follow a surface that a shader moves by the steady field, as the water does.
+
 A page's pushes and its sent gust reach readers as [Costs and limits](#costs-and-limits) says.
 
 <details>

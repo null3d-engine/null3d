@@ -221,9 +221,13 @@ describe('the water’s waves', () => {
 			'select(material.waveAmplitude, 1.0, k >= 3u)',
 		);
 		expect(wgslFunction(surface, 'vertexOffset')).toContain('material.waveAmplitude');
-		// The view from under the water scales its waterline with the same factor.
-		expect(wgslFunction(read('underwater.wgsl'), 'surface_height')).toContain(
-			'uniforms.waveAmplitude',
+		// The view from under the water takes both waves' heights at the camera from the page, and holds
+		// the wind's wave as the surface does.
+		const under = wgslFunction(read('underwater.wgsl'), 'surface_height');
+		expect(under).toContain('uniforms.waves.x * 0.05 / w.z');
+		expect(under).toContain('sin(dot(p, vec2f(0.7, 0.3)) * 0.5 + t * 2.0 + uniforms.waves.z)');
+		expect(wgslFunction(surface, 'vertexOffset')).toContain(
+			'sin(dot(input.position.xz, vec2f(0.7, 0.3)) * 0.5 + frame.time * 2.0 + along)',
 		);
 	});
 
@@ -483,11 +487,20 @@ describe('the view from under the water', () => {
 	it('swallows each color as the options say, mirrors the bed, and leaves the bed its own caustics', () => {
 		const plain = viewAt(0.5);
 		plain.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
-		expect(plain.effects[0]?.uniforms).toMatchObject({ red: 1, green: 1, blue: 1, mirror: 0 });
+		expect(plain.effects[0]?.uniforms).toMatchObject({
+			red: 0.07,
+			green: 0.07,
+			blue: 0.07,
+			mirror: 0,
+		});
 		expect(plain.effects[0]?.uniforms.caustics).not.toEqual([0, 0, 0]);
 		const deep = viewAt(0.5, 0, { absorption: [2, 0.8, 0.7], mirror: 1, bedCaustics: 0 });
 		deep.view.update([1, 1, 1], [0.4, 0.4, 0.4]);
-		expect(deep.effects[0]?.uniforms).toMatchObject({ red: 2, green: 0.8, blue: 0.7, mirror: 1 });
+		expect(deep.effects[0]?.uniforms).toMatchObject({ mirror: 1 });
+		const swallowed = deep.effects[0]?.uniforms as Record<'red' | 'green' | 'blue', number>;
+		expect(swallowed.red).toBeCloseTo(0.07 * 2, 9);
+		expect(swallowed.green).toBeCloseTo(0.07 * 0.8, 9);
+		expect(swallowed.blue).toBeCloseTo(0.07 * 0.7, 9);
 		expect(deep.effects[0]?.uniforms.caustics).toEqual([0, 0, 0]);
 	});
 

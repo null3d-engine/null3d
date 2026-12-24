@@ -67,6 +67,12 @@ export interface WaterWind {
 		readonly sent: readonly number[];
 		readonly surge: readonly number[];
 	};
+	/**
+	 * Writes the steady air at a ground place into `out`, as x and z in meters a second. `place`
+	 * holds x, z and the sketch time. The surface's shader works out the same air from `air`, so the
+	 * height that the page reads follows the drawn surface.
+	 */
+	steadyAt(place: ArrayLike<number>, out: { [index: number]: number }): void;
 }
 
 /**
@@ -234,13 +240,15 @@ export interface Water {
 	update(): void;
 	/**
 	 * The height of the water's surface at a point and a sketch time, in meters, as its long waves
-	 * move it. It uses the current of the body that the point lies over. Where two bodies meet, it
+	 * and the wind move it. It uses the current of the body that the point lies over. Where two bodies meet, it
 	 * follows the surface there, which lies flat and mixes the river's waves into the lake's.
 	 */
 	surfaceHeight(x: number, z: number, t: number): number;
 	/**
 	 * The surface's height and the current at a point and a sketch time, in one call for a frame's
-	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z.
+	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z. An
+	 * `out` of six also takes what a view needs to work out the surface near the point: the height
+	 * factor of the long waves there, then the height and the phase of the wave that the wind lifts.
 	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
 	 */
 	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
@@ -264,6 +272,12 @@ function rainAmount(amount: number): number {
 		throw new Error(`@null3d/water: the rain must be from 0 to 1, and it is ${amount}`);
 	return amount;
 }
+
+/**
+ * The wave that the wind lifts, as the surface's shader holds it: its height for each meter a second
+ * of air, its wave vector, how fast it runs, and how the air's direction shifts it.
+ */
+const LIFT = { height: 0.035, x: 0.35, z: 0.15, speed: 2, airX: 0.919, airZ: 0.394 } as const;
 
 /** The passes that the add-on added, so that each one names a texture of its own. */
 let passes = 0;
@@ -660,7 +674,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	// public calls with numbers write before they reach the list forms.
 	const mix = new Float64Array(2);
 	const callPlace = new Float64Array(3);
-	const callSample = new Float64Array(3);
+	const callSample = new Float64Array(6);
+	// The long waves' height factor, then the height and the phase of the wind's wave; and the air.
+	const lift = new Float64Array(3);
+	const air = new Float64Array(2);
 	// The body that owns a point: the one that the junction map names, else a lake whose shore holds
 	// it, else the first body that holds it, as the surface draws them.
 	const overAt = (place: ArrayLike<number>): SampledBody | undefined => {
@@ -677,8 +694,10 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		return first;
 	};
 	// The surface's height at a point, with the junction's mix of the river's and the lake's waves,
-	// written into `out[0]`. The current there is the owning body's.
-	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+	// written into `out[0]`, and the waves' height factor there into `lift[0]`. The current there is
+	// the owning body's.
+	const wavesAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		lift[0] = ripple * waveAmplitude;
 		if (!junction) {
 			waveHeightAt(place, current, waveSettings, out);
 			return;
@@ -697,6 +716,25 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			height += ((out[0] as number) - height) * (1 - share);
 		}
 		out[0] = level + (height - level) * (1 - flatness);
+		lift[0] *= 1 - flatness;
+	};
+	// The surface's height with the wave that the wind lifts, whose height and phase go into `lift`.
+	// The shader lifts each vertex by the same steady air.
+	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		wavesAt(place, out);
+		if (!wind) return;
+		wind.steadyAt(place, air);
+		const x = air[0] as number;
+		const z = air[1] as number;
+		const height = waveAmplitude * LIFT.height * Math.sqrt(x * x + z * z);
+		const phase = x * LIFT.airX + z * LIFT.airZ;
+		lift[1] = height;
+		lift[2] = phase;
+		const run =
+			(place[0] as number) * LIFT.x +
+			(place[1] as number) * LIFT.z +
+			(place[2] as number) * LIFT.speed;
+		out[0] = (out[0] as number) + height * Math.sin(run + phase);
 	};
 	// The height and the current at a point, which the view from under the water asks for in every
 	// frame. The lists carry the fractions, so no call boxes one. Outside every body the current is
@@ -712,6 +750,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			out[2] = 0;
 		}
 		heightAt(place, out);
+		for (let k = 0; k < 3; k++) out[3 + k] = lift[k] as number;
 	};
 	return {
 		level,
