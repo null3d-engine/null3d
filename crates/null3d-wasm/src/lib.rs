@@ -31,7 +31,7 @@ use null3d_core::chunk_rows::ChunkRowTable;
 use null3d_core::error::CoreError;
 use null3d_core::frames::{frame_after, next_frame};
 use null3d_core::handle::{Handle, MAX_SLOTS};
-use null3d_core::instances::BatchTable;
+use null3d_core::instances::{BatchTable, InstanceBatch};
 use null3d_core::jobs::{BackgroundTask, JobConfig, JobSystem, LoopExit, WorkerId};
 use null3d_core::levels::{Card, Switch};
 use null3d_core::lights::{LightTable, kind as light_kind, value as light_value};
@@ -63,7 +63,7 @@ use null3d_render::exposure::{AutoExposure, Meter as ExposureMeter, Metering};
 use null3d_render::fog::Fog;
 use null3d_render::fog_volume::{self, Volumetric};
 use null3d_render::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, LevelQuality, RecordError, SceneSettings,
 };
 use null3d_render::frame_graph::PrepassColor;
 use null3d_render::geometry::{Geometry, OutOfMemory, Shape, generate};
@@ -1143,14 +1143,21 @@ fn grow_scene(e: &mut Engine, capacity: u32, needed: u32) -> Result<(), u32> {
         return Err(record_failure(RecordError::TooManySources { limit }));
     }
     let added = capacity.saturating_sub(e.scene.capacity());
+    let rows = AddedRows {
+        rows: added,
+        mesh: 0,
+        // The arrays grow into new ones, so the old rows count again.
+        bytes: u64::from(capacity) * u64::from(null3d_core::scene::ROW_BYTES),
+    };
     e.renderer
-        .reserve_sources(capacity + 1 + batch_rows)
+        .reserve_sources(capacity + 1 + batch_rows, &rows)
         .map_err(|_| {
             core_failure(CoreError::OutOfMemory {
                 bytes: added.saturating_mul(BYTES_PER_SOURCE),
             })
         })?;
     e.scene.try_grow(capacity).map_err(core_failure)?;
+    e.renderer.note_added(&rows);
     e.structure_changed = true;
     arrays_moved();
     Ok(())
@@ -1655,18 +1662,25 @@ pub fn create_batch(
 ) -> u32 {
     value_with_engine(|e| {
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create(
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create(
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1695,20 +1709,27 @@ pub fn create_batch_part(
         let n = part.len().min(matrix.len());
         matrix[..n].copy_from_slice(&part[..n]);
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, material, |batches, center, radius| {
-            let id = batches.create_part(
-                source,
-                capacity,
-                dynamic,
-                row_values,
-                mesh,
-                material,
-                radius + margin,
-                matrix,
-            )?;
-            batches.get_mut(id)?.set_local_center(center);
-            Ok(id)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::row_bytes(row_values),
+            |batches, center, radius| {
+                let id = batches.create_part(
+                    source,
+                    capacity,
+                    dynamic,
+                    row_values,
+                    mesh,
+                    material,
+                    radius + margin,
+                    matrix,
+                )?;
+                batches.get_mut(id)?.set_local_center(center);
+                Ok(id)
+            },
+        )
     })
 }
 
@@ -1731,9 +1752,16 @@ pub fn create_sprite_batch(
     let look = SpriteLook::new(columns, rows, screen_size);
     let look = if points { look.as_points() } else { look };
     value_with_engine(|e| {
-        add_batch(e, capacity, mesh, material, |batches, _, radius| {
-            batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
-        })
+        add_batch(
+            e,
+            capacity,
+            mesh,
+            material,
+            InstanceBatch::sprite_row_bytes(),
+            |batches, _, radius| {
+                batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
+            },
+        )
     })
 }
 
@@ -1766,6 +1794,7 @@ pub fn create_line_batch(
             mode.rows(points),
             mesh,
             material,
+            InstanceBatch::line_point_bytes(),
             |batches, _, radius| {
                 batches.create_lines(points, dynamic, mesh, material, radius, look)
             },
@@ -1798,7 +1827,7 @@ fn displacement_margin(e: &Engine, material: u32) -> f32 {
         .bounds_margin(material.wrapping_sub(1))
 }
 
-/// Adds a batch of `capacity` rows of `mesh`, made by `make` with the mesh's bounding center and
+/// Adds a batch of `capacity` rows of `mesh`, each `row_bytes` bytes of engine memory, made by `make` with the mesh's bounding center and
 /// radius, once the renderer has room for its rows, and returns its id. A batch of copies of the
 /// mesh takes its sphere at that center; sprite and line batches pack their rows around the origin.
 fn add_batch(
@@ -1806,6 +1835,7 @@ fn add_batch(
     capacity: u32,
     mesh: u32,
     material: u32,
+    row_bytes: u64,
     make: impl FnOnce(&mut BatchTable, [f32; 3], f32) -> Result<Handle, CoreError>,
 ) -> Result<u32, u32> {
     let Some(slot) = mesh
@@ -1830,7 +1860,12 @@ fn add_batch(
     }
     // The renderer's own room for the new rows comes first, so no later frame runs out of
     // memory while it records.
-    e.renderer.reserve_sources(sources).map_err(|_| {
+    let rows = AddedRows {
+        rows: capacity,
+        mesh,
+        bytes: u64::from(capacity) * row_bytes,
+    };
+    e.renderer.reserve_sources(sources, &rows).map_err(|_| {
         core_failure(CoreError::OutOfMemory {
             bytes: capacity.saturating_mul(BYTES_PER_SOURCE),
         })
@@ -1850,6 +1885,7 @@ fn add_batch(
             return Err(core_failure(error));
         }
     };
+    e.renderer.note_added(&rows);
     e.structure_changed = true;
     Ok(id.raw())
 }

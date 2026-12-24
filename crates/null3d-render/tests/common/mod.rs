@@ -414,10 +414,10 @@ impl<B: FrameBuilder> World<B> {
             animations: self.animations.as_ref(),
             morphs: &self.morphs,
         };
-        let recorded = self
-            .renderer
-            .cull(&input)
-            .and_then(|()| self.renderer.record(&input));
+        // The engine records a frame whose cull failed too, so the record step must fail with it.
+        let culled = self.renderer.cull(&input);
+        let recorded = self.renderer.record(&input);
+        let recorded = culled.and(recorded);
         self.lines.clear();
         let rebuilt = recorded?;
         self.check_pipelines_first();

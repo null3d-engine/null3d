@@ -128,9 +128,9 @@ use crate::exposure::ExposureIds;
 use crate::final_pass::FinalIds;
 use crate::fog_volume::FogVolumeIds;
 use crate::frame::{
-    CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage, MeshBuffers,
-    ParityLists, RecordError, SceneSettings, StillMarks, UploadArena, bind_frame_group, drawn_rows,
-    joined_rows, settled, unbound_buffer_bytes, words_as_bytes,
+    AddedRows, CanvasOutput, FrameBuilder, FrameInput, HaltFigures, KeyCounts, MaterialStorage,
+    MeshBuffers, ParityLists, RecordError, SceneSettings, StillMarks, UploadArena,
+    bind_frame_group, drawn_rows, joined_rows, settled, unbound_buffer_bytes, words_as_bytes,
 };
 use crate::frame_graph::{
     DrawnViews, FrameGraph, GraphIds, PrepassColor, Role, ShadowPasses, TilePasses,
@@ -679,6 +679,27 @@ struct LayoutWanted {
     motion: bool,
 }
 
+/// The kinds of view, each with culling of its own.
+const VIEW_KINDS: usize = 6;
+
+/// The most words that some rows list in one view of the scene's layout, and in one view of any
+/// other layout.
+#[derive(Clone, Copy, Debug, Default)]
+struct ListWords {
+    scene: u32,
+    others: u32,
+}
+
+impl ListWords {
+    /// The words of both sets of rows.
+    fn and(&self, more: &ListWords) -> ListWords {
+        ListWords {
+            scene: self.scene.saturating_add(more.scene),
+            others: self.others.saturating_add(more.others),
+        }
+    }
+}
+
 /// Records one draw list per frame for the WebGL2 path.
 pub struct CpuCulledRenderer {
     config: CpuCulledConfig,
@@ -729,6 +750,8 @@ pub struct CpuCulledRenderer {
     cells: CellCulling,
     /// The working space that every view's culling uses in turn.
     cull_space: CullSpace,
+    /// The words that the rows which joined since the layouts were built will list in a view.
+    words_ahead: ListWords,
     culling: Culling,
     /// The camera's blockers for software occlusion culling.
     occluders: Occluders,
@@ -1023,6 +1046,7 @@ impl CpuCulledRenderer {
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
             cull_space: CullSpace::default(),
+            words_ahead: ListWords::default(),
             culling: Culling::new(ViewId::CAMERA),
             occluders: Occluders::default(),
             opaque: Opaque::new(ViewId::CAMERA, config.multi_draw),
@@ -1192,6 +1216,77 @@ impl CpuCulledRenderer {
         PassTargets {
             permutation: targets.permutation | draw_index,
             ..targets
+        }
+    }
+
+    /// The culling of each kind of view: the cameras', the cascades', the shadow tiles', the
+    /// outline's, the subsurface blur's and the tone mask's.
+    fn cullings(&self) -> [&Culling; VIEW_KINDS] {
+        [
+            &self.culling,
+            &self.cascade_culling,
+            &self.tile_culling,
+            &self.outline_culling,
+            &self.skin_culling,
+            &self.tone_culling,
+        ]
+    }
+
+    /// Gives every view that the frame culls its index list, before any of them culls. So memory
+    /// that cannot hold all the lists stops the frame before it does the work.
+    fn make_lists(&mut self, frame: u32) -> Result<(), RecordError> {
+        let settings = &self.settings;
+        let (shadow, tiles) = (self.shadow.as_ref(), &self.tiles);
+        let cascades = |view: ViewId| {
+            (view.cascade_index()).is_some_and(|k| shadow.is_some_and(|shadow| shadow.draws(k)))
+        };
+        let lamps = |view: ViewId| view.tile_index().is_some_and(|k| tiles.frame(k).is_some());
+        // The outline, the subsurface and the tone views draw while their layouts hold a bucket.
+        let holds = |layout: &Layout| {
+            let any = !layout.buckets.is_empty();
+            move |_| any
+        };
+        let out_of_memory = |layout: &Layout| RecordError::OutOfMemory {
+            bytes: layout.room.rows.saturating_mul(8),
+        };
+        let layout = &self.layout;
+        self.culling
+            .make_lists(layout, frame, |view| settings.view_draws(view))
+            .map_err(|_| out_of_memory(layout))?;
+        let layout = &self.casters;
+        self.cascade_culling
+            .make_lists(layout, frame, cascades)
+            .and_then(|()| self.tile_culling.make_lists(layout, frame, lamps))
+            .map_err(|_| out_of_memory(layout))?;
+        for (culling, layout) in [
+            (&mut self.outline_culling, &self.outlined),
+            (&mut self.skin_culling, &self.scattering),
+            (&mut self.tone_culling, &self.tone),
+        ] {
+            culling
+                .make_lists(layout, frame, holds(layout))
+                .map_err(|_| out_of_memory(layout))?;
+        }
+        Ok(())
+    }
+
+    /// The most words that rows about to join the scene list in a view, as a layout's rebuild
+    /// counts them. Rows that pick levels or thin their cards list two pairs of words, and a
+    /// camera's view may list a row again in each piece of its mesh.
+    fn words_of(&self, added: &AddedRows) -> ListWords {
+        let (picks, pieces) = if added.mesh == 0 {
+            (self.layout.scene_picks(), 0)
+        } else {
+            let levels = self.settings.levels();
+            let picks = levels.of(added.mesh).is_some() || levels.card(added.mesh).on();
+            (picks, self.settings.meshes().pieces(added.mesh - 1).len())
+        };
+        let (row, piece) = if picks { (4, 2) } else { (1, 1) };
+        let pieced = (2..=crate::pieces::MAX_PIECES).contains(&pieces);
+        let pieces = if pieced { pieces as u32 } else { 0 };
+        ListWords {
+            scene: added.rows.saturating_mul(row + piece * pieces),
+            others: added.rows.saturating_mul(row),
         }
     }
 
@@ -1427,6 +1522,7 @@ impl CpuCulledRenderer {
         }
         self.layouts_scattered = scatters;
         self.layouts_picked = picking;
+        self.words_ahead = ListWords::default();
         let room = self.layout.room;
         let out_of_memory = |_: TryReserveError| RecordError::OutOfMemory {
             bytes: room.rows.saturating_mul(8),
@@ -2007,7 +2103,8 @@ impl CpuCulledRenderer {
         let requested = self.settings.picking();
         let picking = requested || self.pick.keep > 0;
         self.graph.set_picking(picking);
-        if self.culling.culled_frame() != input.frame {
+        // A frame whose cull failed for any view culls again, and so fails with its cause.
+        if (self.cullings().iter()).any(|culling| culling.culled_frame() != input.frame) {
             self.cull(input)?;
         }
         self.add_culled_views()?;
@@ -3216,21 +3313,41 @@ impl FrameBuilder for CpuCulledRenderer {
         max_sources(self.config.max_texture_size)
     }
 
-    fn reserve_sources(&mut self, sources: u32) -> Result<(), TryReserveError> {
-        self.cull_space.try_reserve(sources, 0, 0, 0)?;
-        // Each view's lists grow as the view culls, so here the heap shows that they all fit.
-        let short = [
-            &self.culling,
-            &self.cascade_culling,
-            &self.tile_culling,
-            &self.outline_culling,
-            &self.skin_culling,
-            &self.tone_culling,
-        ]
-        .iter()
-        .map(|culling| culling.short_lists(sources))
-        .sum();
-        keep_blocks(short, sources as usize * size_of::<u32>())
+    fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError> {
+        let words = self.words_ahead.and(&self.words_of(added));
+        // Nothing holds what is checked here, so the lists and the rows that the caller makes count
+        // together: each view's lists grow only in the frame that culls into them.
+        let mut blocks = [(0, 0); VIEW_KINDS + 1];
+        // No array of the rows takes more than a quarter of them.
+        blocks[VIEW_KINDS] = (4, added.bytes.div_ceil(4) as usize);
+        let layouts = [
+            &self.layout,
+            &self.casters,
+            &self.casters,
+            &self.outlined,
+            &self.scattering,
+            &self.tone,
+        ];
+        let mut most = sources;
+        for (k, (culling, layout)) in self.cullings().into_iter().zip(layouts).enumerate() {
+            let (views, ahead) = if k == 0 {
+                (self.settings.views().len(), words.scene)
+            } else {
+                (0, words.others)
+            };
+            let needed = layout.room.rows.saturating_add(ahead).max(sources);
+            let short = culling.short_lists(needed, views);
+            if short > 0 {
+                most = most.max(needed);
+            }
+            blocks[k] = (short, needed as usize * size_of::<u32>());
+        }
+        self.cull_space.try_reserve(most, 0, 0, 0)?;
+        keep_blocks(&blocks)
+    }
+
+    fn note_added(&mut self, added: &AddedRows) {
+        self.words_ahead = self.words_ahead.and(&self.words_of(added));
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {
@@ -3359,6 +3476,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.redraw_layout
             .gather(input.scene, input.batches, input.parity())
             .map_err(|_| out_of_memory(&self.layout))?;
+        self.make_lists(input.frame)?;
         let (settings, cells, sorted) = (&self.settings, &self.cells, &self.sorted);
         let (decal_layout, redraw_layout) = (&self.decal_layout, &self.redraw_layout);
         self.culling
