@@ -235,6 +235,19 @@ export interface GlslTemplate {
 	 * shader that writes nothing.
 	 */
 	readonly meshPrepass?: boolean;
+	/**
+	 * True for a template that draws the scene's objects, whose builds vary with each material's
+	 * features, so a scene draws with a few of the builds that a shader's files hold. Sprites have a
+	 * build or two in a file, so theirs compile ahead and the first sprites draw at once.
+	 */
+	readonly objects?: boolean;
+	/**
+	 * True for a template of the scene's objects whose one build compiles once its file arrives, as
+	 * sprites' do. A particle system with a map draws nothing until its map is live, and then draws
+	 * with the map's template: often after the first frame's other programs compiled together, so
+	 * its first draw would wait for a compile of its own.
+	 */
+	readonly early?: boolean;
 }
 
 /**
@@ -293,8 +306,8 @@ export interface Program {
 	 */
 	early?: 'listed' | 'preloaded';
 	/**
-	 * True until the compile starts, for a program that waits its turn behind the compiles that run
-	 * (see `ProgramQueue`).
+	 * True until the compile starts, for a program that waits its turn in the queue (see
+	 * `ProgramQueue`). The draws that use it draw nothing until then.
 	 */
 	waiting?: boolean;
 	/** In development builds, when a program of the queue started to compile. */
@@ -342,7 +355,7 @@ export interface Pipeline {
  */
 export function customTemplate(shader: CustomShader): GlslTemplate {
 	return shader.kind === undefined
-		? { shader: shader.variants, pipeline: 'main', meshPrepass: true }
+		? { shader: shader.variants, pipeline: 'main', meshPrepass: true, objects: true }
 		: { shader: shader.variants, pipeline: 'main' };
 }
 
@@ -353,6 +366,7 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 		shader,
 		pipeline: 'main',
 		meshPrepass: true,
+		objects: true,
 	});
 	templates[TEMPLATE_INSTANCED_LIT] = mesh(shaders.lit);
 	templates[TEMPLATE_INSTANCED_UNLIT] = mesh(shaders.unlit);
@@ -364,30 +378,57 @@ export function engineTemplates(shaders: DeviceShaders): (GlslTemplate | undefin
 	templates[TEMPLATE_FINAL] = { shader: shaders.final, pipeline: 'main' };
 	templates[TEMPLATE_FINAL_BLOOM] = { shader: shaders.final, pipeline: 'main' };
 	templates[TEMPLATE_BLOOM] = { shader: shaders.bloom, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_DEPTH] = { shader: shaders.shadow_depth, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_CUTOUT] = { shader: shaders.shadow_cutout, pipeline: 'main' };
-	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = { shader: shaders.shadow_cutout_map, pipeline: 'main' };
-	templates[TEMPLATE_OUTLINE_MASK] = { shader: shaders.outline_mask, pipeline: 'main' };
+	templates[TEMPLATE_SHADOW_DEPTH] = {
+		shader: shaders.shadow_depth,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_CUTOUT] = {
+		shader: shaders.shadow_cutout,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_SHADOW_CUTOUT_MAP] = {
+		shader: shaders.shadow_cutout_map,
+		pipeline: 'main',
+		objects: true,
+	};
+	templates[TEMPLATE_OUTLINE_MASK] = {
+		shader: shaders.outline_mask,
+		pipeline: 'main',
+		objects: true,
+	};
 	templates[TEMPLATE_TONE_MASK] = { shader: shaders.tone_mask, pipeline: 'main' };
-	templates[TEMPLATE_MOTION] = { shader: shaders.motion, pipeline: 'main' };
-	templates[TEMPLATE_PICK] = { shader: shaders.pick, pipeline: 'main' };
-	templates[TEMPLATE_PICK_MAPS] = { shader: shaders.pick_maps, pipeline: 'main' };
-	templates[TEMPLATE_PICK_TEXTURE_MAPS] = { shader: shaders.pick_texture_maps, pipeline: 'main' };
+	templates[TEMPLATE_MOTION] = { shader: shaders.motion, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK] = { shader: shaders.pick, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK_MAPS] = { shader: shaders.pick_maps, pipeline: 'main', objects: true };
+	templates[TEMPLATE_PICK_TEXTURE_MAPS] = {
+		shader: shaders.pick_texture_maps,
+		pipeline: 'main',
+		objects: true,
+	};
 	templates[TEMPLATE_PICK_RESOLVE] = { shader: shaders.pick_resolve, pipeline: 'main' };
 	// Sprites turn their quads to face the camera, so their prepass draws with their own vertex
 	// shader too.
-	templates[TEMPLATE_SPRITE] = mesh(shaders.sprite);
-	templates[TEMPLATE_SPRITE_MAP] = mesh(shaders.sprite_map);
+	templates[TEMPLATE_SPRITE] = { shader: shaders.sprite, pipeline: 'main', meshPrepass: true };
+	templates[TEMPLATE_SPRITE_MAP] = {
+		shader: shaders.sprite_map,
+		pipeline: 'main',
+		meshPrepass: true,
+	};
 	// Particles read their system's records, one for each instance.
 	templates[TEMPLATE_PARTICLE] = {
 		shader: shaders.particle,
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
+		objects: true,
 	};
 	templates[TEMPLATE_PARTICLE_MAP] = {
 		shader: shaders.particle_map,
 		pipeline: 'main',
 		vertices: PARTICLE_RECORDS,
+		objects: true,
+		early: true,
 	};
 	// The soft particles' depth copy reads the one-sample copy of the depth that the backend keeps.
 	templates[TEMPLATE_PARTICLE_DEPTH] = { shader: shaders.particle_depth, pipeline: 'main' };
@@ -613,19 +654,74 @@ export const COMPILES_AT_ONCE = 6;
 const QUEUE_LOOK_MS = 16;
 
 /**
- * The programs that compile in the background, a few at a time and in the order they came. It looks
- * for finished ones by itself, so the compiles go on while a setup runs and no frame draws.
+ * The programs that wait for their turn to compile, in one of two modes, by the context:
+ *
+ * - In the background, where the context has `KHR_parallel_shader_compile`: a few compile at the
+ *   same time, in the order they came. The queue looks for finished ones by itself, so the
+ *   compiles go on while a setup runs and no frame draws.
+ * - In steps, where the context compiles each program in the foreground: none starts by itself.
+ *   The backend takes them one at a time between frames (`next`), those that a prepared frame
+ *   draws with first (`want`), so a slow compile holds at most one frame.
+ *
+ * In either mode a program that a frame waits for goes ahead of the others, and the early ones,
+ * which no pipeline has taken yet, come last.
  */
 export class ProgramQueue {
 	private readonly running: Program[] = [];
 	private readonly waiting: Program[] = [];
+	/** In steps, the waiting programs that a prepared frame draws with: the frames wait for these. */
+	private readonly wanted: Program[] = [];
 	private timer: ReturnType<typeof setTimeout> | undefined;
 
+	/**
+	 * A queue on `gl` that compiles in the background when `completed`, the extension's completion
+	 * status, is given, and in steps otherwise.
+	 */
 	constructor(
 		private readonly gl: WebGL2RenderingContext,
-		private readonly completed: number,
+		private readonly completed: number | undefined,
 		private readonly times?: BuildTimes,
 	) {}
+
+	/** True where the context compiles in the background. */
+	get background(): boolean {
+		return this.completed !== undefined;
+	}
+
+	/** In steps, the programs that wait and that no prepared frame has drawn with yet. */
+	get waitingCount(): number {
+		return this.waiting.length;
+	}
+
+	/** In steps, the waiting programs that a prepared frame draws with. */
+	get wantedCount(): number {
+		return this.wanted.length;
+	}
+
+	/**
+	 * In steps, moves a waiting program that a prepared frame draws with ahead of the rest, and the
+	 * frames wait for it. False when it does not wait here.
+	 */
+	want(p: Program): boolean {
+		const at = this.waiting.indexOf(p);
+		if (at < 0) return false;
+		this.waiting.splice(at, 1);
+		this.wanted.push(p);
+		return true;
+	}
+
+	/**
+	 * In steps, takes the next program to compile: one that a prepared frame draws with, else, with
+	 * `any`, the first that waits.
+	 */
+	next(any: boolean): Program | undefined {
+		return this.wanted.shift() ?? (any ? this.waiting.shift() : undefined);
+	}
+
+	/** In steps, takes every program that a prepared frame draws with. */
+	takeWanted(): Program[] {
+		return this.wanted.splice(0);
+	}
 
 	/** Adds a program made with `waits`, and starts it when there is room. */
 	add(p: Program): void {
@@ -654,12 +750,11 @@ export class ProgramQueue {
 
 	/** Drops the finished programs and starts as many of the waiting ones. */
 	look(): void {
-		const { gl, running } = this;
-		if (running.length === 0) return;
+		const { gl, running, completed } = this;
+		if (running.length === 0 || completed === undefined) return;
 		let kept = 0;
 		for (const p of running)
-			if (!p.ready && gl.getProgramParameter(p.program, this.completed) !== true)
-				running[kept++] = p;
+			if (!p.ready && gl.getProgramParameter(p.program, completed) !== true) running[kept++] = p;
 			else if (DEV && this.times && p.objects && p.startedAt !== undefined)
 				this.times.note(p.objects.template, performance.now() - p.startedAt);
 		if (kept === running.length) return;
@@ -667,9 +762,9 @@ export class ProgramQueue {
 		this.fill();
 	}
 
-	/** Forgets a program that is deleted. */
+	/** Forgets a program that is deleted, or that compiles now outside its turn. */
 	remove(p: Program): void {
-		for (const list of [this.running, this.waiting]) {
+		for (const list of [this.running, this.waiting, this.wanted]) {
 			const at = list.indexOf(p);
 			if (at >= 0) list.splice(at, 1);
 		}
@@ -681,6 +776,7 @@ export class ProgramQueue {
 		this.timer = undefined;
 		this.running.length = 0;
 		this.waiting.length = 0;
+		this.wanted.length = 0;
 	}
 
 	/** Puts a program behind those that wait, or ahead of the early ones when a frame needs it. */
@@ -691,10 +787,12 @@ export class ProgramQueue {
 	}
 
 	/**
-	 * Starts as many waiting programs as there is room for. A lost context makes no shader, and the
-	 * engine's recovery then replaces the queue with its backend, so the rest stay where they are.
+	 * Starts as many waiting programs as there is room for, in the background. A lost context makes
+	 * no shader, and the engine's recovery then replaces the queue with its backend, so the rest stay
+	 * where they are. In steps, the backend starts each.
 	 */
 	private fill(): void {
+		if (!this.background) return;
 		while (this.running.length < COMPILES_AT_ONCE && !this.gl.isContextLost()) {
 			const next = this.waiting.shift();
 			if (!next) break;

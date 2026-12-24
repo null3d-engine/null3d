@@ -439,6 +439,12 @@ impl SortedLayout {
         self.transmits
     }
 
+    /// True when some bucket's material reads the copy of the camera's opaque depth, so the
+    /// camera's view needs that copy. A material that no blended object takes needs none.
+    pub(crate) fn reads_scene_depth(&self) -> bool {
+        self.buckets.iter().any(|bucket| bucket.scene_depth)
+    }
+
     /// True when some bucket's material takes the weighted blending, and the builder asked for
     /// the weighted layer's pipelines, so the camera's view may draw that layer.
     pub(crate) fn weighs(&self) -> bool {

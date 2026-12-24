@@ -38,11 +38,19 @@ const EXPECTED = [
 	{ name: 'empty', expect: null, got: null },
 ];
 
-for (const tier of ['webgpu', 'webgl2'] as const)
-	test(`picks name the object that the image shows at each pixel, on ${tier}`, async ({ page }) => {
+// The last run compiles WebGL2 programs one at a time between frames, as a browser without
+// background compiles does: CI's software GPU and many Android phones.
+for (const [tier, extra] of [
+	['webgpu', ''],
+	['webgl2', ''],
+	['webgl2', '&compile=wait'],
+] as const)
+	test(`picks name the object that the image shows at each pixel, on ${tier}${extra ? ' with ?compile=wait' : ''}`, async ({
+		page,
+	}) => {
 		// The first pick loads the picking shader files and builds their pipelines.
 		test.setTimeout(120_000);
-		const result = await open(page, tier);
+		const result = await open(page, tier, extra);
 		expect(result.failures).toEqual([]);
 		expect(result.picks.answers, JSON.stringify(result.picks)).toEqual(EXPECTED);
 		// The ray tests the card's triangles, so it finds the card through the hole that the mask
