@@ -31,6 +31,8 @@ interface StartFileManifest {
 	webgl2?: PathStartFiles;
 	/** A name for each sketch that stays the same from build to build, by the sketch's file. */
 	sketches?: Readonly<Record<string, string>>;
+	/** 1 where the build wrote the file of the held materials' lists beside the script. */
+	held?: 1;
 }
 
 /** The manifest that the early core script left on the page, if the build wrote one. */
@@ -107,13 +109,12 @@ export function materialFilesFor(tier: Tier, bits: number, sketchUrl: string): s
 /**
  * The address of the file that lists the custom materials of each sketch for a page whose marked
  * work holds its first frame, where the build wrote one: a build that ships the whole shader set
- * names its materials there, beside its early core script and with its name, and not in the
- * script itself.
+ * and has custom materials names them there, beside its early core script and with its name, and
+ * the script says only that the file exists.
  */
 export function heldMaterialsFor(): string | undefined {
 	const manifest = pageManifest();
-	if (manifest?.base === undefined || manifest.webgpu?.materials || manifest.webgl2?.materials)
-		return undefined;
+	if (manifest?.held !== 1 || manifest.base === undefined) return undefined;
 	const url = new URL(manifest.base);
 	if (!url.pathname.endsWith('.js')) return undefined;
 	url.pathname = url.pathname.replace(/\.js$/, '-materials.json');

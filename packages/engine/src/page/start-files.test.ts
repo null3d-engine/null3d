@@ -128,11 +128,14 @@ describe('sketchKey', () => {
 describe('the held materials', () => {
 	const at = (file: string) => `https://example.test/assets/${file}`;
 
-	it('lie beside the early script, with its name, in a build that names no material in it', () => {
+	it('lie beside the early script, with its name, where the script says that the build wrote them', () => {
 		expect(heldMaterialsFor()).toBeUndefined();
-		slots[START_FILES_SLOT] = { base: at('early-core-a1.js?v=2') };
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js?v=2'), held: 1 };
 		expect(heldMaterialsFor()).toBe(at('early-core-a1-materials.json'));
+		// A build that wrote no such file, as one without custom materials, gives no address.
 		slots[START_FILES_SLOT] = { base: at('early-core-a1.js'), webgpu: { materials: {} } };
+		expect(heldMaterialsFor()).toBeUndefined();
+		slots[START_FILES_SLOT] = { base: at('early-core-a1.js') };
 		expect(heldMaterialsFor()).toBeUndefined();
 	});
 

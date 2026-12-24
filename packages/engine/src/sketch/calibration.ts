@@ -211,8 +211,11 @@ export async function calibratePreset(
 	const { from } = resumes ?? start;
 	let { targetFps } = start;
 	let losses = host.losses();
-	/** The presets whose pipelines the browser built, whose switches then build nothing. */
-	const built = new Set(switches?.built);
+	/**
+	 * The presets whose pipelines the browser built, whose switches then build nothing: the stored
+	 * ones, and the one that runs, whose pipelines the start built.
+	 */
+	const built = new Set([...(switches?.built ?? []), host.preset]);
 	/** The longest cold switch of this run and of the device's stored calibrations, in ms. */
 	const stored = slowestSwitches([], switches?.times);
 	let longestSwitchMs = stored?.switchMs ?? 0;

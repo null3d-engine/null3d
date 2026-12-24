@@ -31,7 +31,8 @@ export interface PathStartFiles {
 	 * In a build that ships the whole shader set, the files of the custom materials that a sketch
 	 * loads, by its built file and the bits. They stay out of the early core script, in a file of
 	 * their own (`heldMaterialsList`), which a page reads only while marked work holds its first
-	 * frame.
+	 * frame. The script says only that the file exists, so a build without custom materials writes
+	 * no file, and its pages ask for none.
 	 */
 	heldMaterials?: Record<string, Record<string, string[]>>;
 }
@@ -358,6 +359,8 @@ export type ScriptManifest = Partial<Record<GpuPath, PathScriptFiles>> & {
 	names?: string[];
 	/** A name for each sketch that stays the same from build to build, by the sketch's built file. */
 	sketches?: Record<string, string>;
+	/** 1 where the build wrote the file of the held materials' lists (`heldMaterialsList`). */
+	held?: 1;
 };
 
 /**
@@ -398,6 +401,7 @@ export function manifestRelativeTo(
 		out[path] = converted;
 	}
 	if (numbers.size > 0) out.names = [...numbers.keys()];
+	if (Object.values(manifest).some((entry) => entry?.heldMaterials)) out.held = 1;
 	if (sources.size > 0)
 		out.sketches = Object.fromEntries(
 			[...sources].map(([file, source]) => [

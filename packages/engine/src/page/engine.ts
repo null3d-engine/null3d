@@ -4004,7 +4004,8 @@ async function startEngine(
 		runsCalibrated = calibrated !== undefined;
 		const calibrates = plan?.calibrates === true;
 		// A calibration that goes on from an unfinished one begins at the preset that held there.
-		const resumes = choosesItself && calibrates ? plan?.resumes : undefined;
+		const planned = firstRunParts?.plannedCalibration(plan, choosesItself && calibrates) ?? {};
+		const resumes = planned.calibrationResumes;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -4073,8 +4074,7 @@ async function startEngine(
 			automatic,
 			calibrateTo: calibrates ? calibrateTo : undefined,
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
-			calibrationResumes: resumes,
-			calibrationSwitches: choosesItself && calibrates ? plan?.switches : undefined,
+			...planned,
 			roomMs: plan?.roomMs,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',

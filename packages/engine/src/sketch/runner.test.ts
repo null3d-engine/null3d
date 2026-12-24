@@ -8,7 +8,7 @@ import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
 import type { EngineCapabilities } from '../page/engine';
 import type { HoldScript } from '../page/hold';
 import type { CoreDevice, SceneOutput } from '../page/limits';
-import type { PresetCheck } from '../quality/check';
+import type { KnownSwitches, PresetCheck } from '../quality/check';
 import { WINDOW_MS } from '../quality/governor';
 import type { HeadroomWatch } from '../quality/headroom';
 import { LOWEST_TIER_SCALE, lowestTierSettings, presetSettings } from '../quality/presets';
@@ -3530,6 +3530,60 @@ describe('SketchRunner and the settled signal', () => {
 		}
 	});
 
+	it('lets no unmarked work hold the first sight, and ends the hold once marked work ends or fails', async () => {
+		for (const ends of ['resolve', 'reject'] as const) {
+			const control = controlViews(createControlBuffer(false));
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			let end: { resolve: () => void; reject: (error: Error) => void } | undefined;
+			const scene = await settling(
+				(context) => {
+					context.engine.settleAfter(
+						new Promise<void>((resolve, reject) => {
+							end = { resolve, reject };
+						}),
+						{ beforeFirstFrame: true },
+					);
+					// Unmarked work that never ends holds the settled scene, and no frame.
+					context.engine.settleAfter(new Promise<void>(() => {}));
+					return {};
+				},
+				{ control },
+			);
+			const hold = () => Atomics.load(control.slots, Slot.FirstSightHold);
+			const recorded = (scene.runner as unknown as { recorded: { frame: number } }).recorded;
+			scene.frames(100);
+			Atomics.store(control.slots, Slot.PipelinesBuilt, recorded.frame);
+			scene.frames(100);
+			await flush();
+			expect(hold()).toBe(1);
+			if (ends === 'resolve') end?.resolve();
+			else end?.reject(new Error('the marked load failed'));
+			await flush();
+			// A quiet window after the marked work ended or failed, the hold ends, far before its limit.
+			scene.frames(500);
+			expect(hold()).toBe(0);
+		}
+	});
+
+	it('holds no first sight in a start that holds its frames for a test', async () => {
+		const control = controlViews(createControlBuffer(false));
+		Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+		const { runner, stopDrawing } = await start(
+			(context) => {
+				context.engine.settleAfter(new Promise<void>(() => {}), { beforeFirstFrame: true });
+				return {};
+			},
+			undefined,
+			{ control, holdSeconds: 0 },
+		);
+		try {
+			expect(Atomics.load(control.slots, Slot.FirstSightHold)).toBe(0);
+			expect((runner as unknown as { sightHeld: boolean }).sightHeld).toBe(false);
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('refuses a settle option that it does not take', async () => {
 		const { scene } = await heldStart(false);
 		const engine = scene.context.engine as unknown as {
@@ -5089,6 +5143,25 @@ describe('SketchRunner and quality presets', () => {
 			ahead: true,
 			rounds: ['low', 'medium', 'high'],
 		});
+	});
+
+	it('builds each switch of a calibration by the stored switch times that the page hands it', async () => {
+		const climb = async (calibrationSwitches?: KnownSwitches) => {
+			const control = controlViews(createControlBuffer(false));
+			// After a stall, each preset builds its pipelines at its switch.
+			Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+			const { updates, stopDrawing } = await start(() => ({}), undefined, {
+				quality: { ...FIRST_RUN, calibrationSwitches },
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+			});
+			stopDrawing();
+			return updates.at(-1)?.check?.rounds.map((round) => round.preset);
+		};
+		// Each stored pipeline took a minute, so no switch fits the calibration's time.
+		const slow = { built: [], times: { switchMs: 60_000, pipelineMs: 60_000 } };
+		expect(await climb(slow)).toEqual(['low']);
+		expect((await climb())?.length).toBeGreaterThan(1);
 	});
 
 	it('goes on from an unfinished calibration whose preset held, without measuring that preset again', async () => {

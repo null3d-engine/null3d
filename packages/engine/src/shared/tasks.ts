@@ -133,7 +133,11 @@ export function compileOnce(file: WasmFile, error: WasmError): Promise<WebAssemb
 	const key = hrefOf(file.url);
 	let module = compiled.get(key);
 	if (!module) {
-		const started = early.get(key);
+		// An early download that failed is fetched once more, so its failure is not the load's.
+		const started = early.get(key)?.then(
+			(response) => (response.ok ? response : fetch(file.url)),
+			() => fetch(file.url),
+		);
 		early.delete(key);
 		module = compileWasm(file.url, file.what, error, undefined, started).then((result) => {
 			RESOLVED.set(file.url, result.module);

@@ -150,7 +150,7 @@ describe('the files of features and custom materials', () => {
 		expect(whole.webgl2?.features).toBeUndefined();
 		expect(whole.webgl2?.materials).toBeUndefined();
 		// The materials' lists go to a file of their own, which a page reads only while marked work
-		// holds its first frame, so the early core script stays as it was without them.
+		// holds its first frame, so the early core script only says that the file exists.
 		const lists = {
 			'assets/sketch.js': {
 				'0': ['assets/material-glsl-0-0a1b.js'],
@@ -160,9 +160,15 @@ describe('the files of features and custom materials', () => {
 		expect(whole.webgl2?.heldMaterials).toEqual(lists);
 		const without = structuredClone(whole);
 		delete without.webgl2?.heldMaterials;
-		expect(JSON.stringify(manifestRelativeTo(whole, 'assets/early.js'))).toBe(
-			JSON.stringify(manifestRelativeTo(without, 'assets/early.js')),
-		);
+		expect(manifestRelativeTo(whole, 'assets/early.js')).toEqual({
+			...manifestRelativeTo(without, 'assets/early.js'),
+			held: 1,
+		});
+		// A build without custom materials writes no file, and its script says nothing of one.
+		const plain = startFilesManifest(files.filter((each) => !each.fileName.includes('material')));
+		expect(plain.webgl2?.heldMaterials).toBeUndefined();
+		expect(heldMaterialsList(plain, 'assets/early.js')).toBeUndefined();
+		expect(manifestRelativeTo(plain, 'assets/early.js').held).toBeUndefined();
 		expect(heldMaterialsFile('assets/early-0a1b2c3d.js')).toBe(
 			'assets/early-0a1b2c3d-materials.json',
 		);

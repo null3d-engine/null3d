@@ -197,6 +197,22 @@ interface StoreOptions {
 	now?: () => number;
 }
 
+/**
+ * What a start's calibration takes from `plan`, as the quality start names it: the unfinished run
+ * that it goes on from, and what the stored calibrations know of the switches. A start whose engine
+ * does not calibrate (`calibrates` false) takes neither.
+ */
+export function plannedCalibration(
+	plan: CalibrationPlan | undefined,
+	calibrates: boolean,
+): { calibrationResumes?: CheckWithPreset; calibrationSwitches?: KnownSwitches } {
+	if (!calibrates || !plan) return {};
+	return {
+		...(plan.resumes && { calibrationResumes: plan.resumes }),
+		...(plan.switches && { calibrationSwitches: plan.switches }),
+	};
+}
+
 /** What a start does with the stored calibration. */
 export interface CalibrationPlan {
 	/** The stored result that the start runs, or undefined when it runs none. */
@@ -560,8 +576,8 @@ export class CalibrationStore {
 
 	/**
 	 * What the store keeps of the switches with the new rounds of `check`, the ones that it does not
-	 * keep already. Each switch adds its preset to the built ones, and only one to a preset that the
-	 * browser had not built raises the times.
+	 * keep already. Each round adds its preset to the built ones, and only a switch to a preset that
+	 * the browser had not built raises the times.
 	 */
 	private raisedSwitches(check: PresetCheck): StoredSwitches | undefined {
 		const stored = this.stored();
@@ -576,7 +592,8 @@ export class CalibrationStore {
 			(round) => round.switchMs !== undefined && !kept.has(JSON.stringify(round)),
 		);
 		const cold = switched.filter((round) => !built.has(round.preset));
-		for (const round of switched) built.add(round.preset);
+		// Each preset that a round drew had its pipelines built, at a switch or at the start.
+		for (const round of check.rounds) built.add(round.preset);
 		const times = slowestSwitches(cold, live);
 		const rose =
 			times !== undefined &&

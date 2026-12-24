@@ -8,7 +8,7 @@ import {
 } from '../quality/check';
 import { afterCrashes } from '../quality/chooser';
 import type { QualityPreset } from '../quality/presets';
-import { CalibrationStore, type StartChoice } from './calibration-store';
+import { CalibrationStore, plannedCalibration, type StartChoice } from './calibration-store';
 import { NO_HISTORY, StartMarker } from './start-marker';
 
 const GAME = 'my-game';
@@ -580,7 +580,10 @@ describe('CalibrationStore, calibrating again', () => {
 				{ ...round('high', 20), switchMs: 1500, pipelines: 20 },
 			],
 		};
-		const slowest = { built: ['medium', 'high'], times: { switchMs: 1500, pipelineMs: 416.5 } };
+		const slowest = {
+			built: ['low', 'medium', 'high'],
+			times: { switchMs: 1500, pipelineMs: 416.5 },
+		};
 		const { storage } = memoryStorage();
 		const at = () => new CalibrationStore(GAME, { storage });
 		calibrate(at(), { ...switched, unfinished: true });
@@ -634,20 +637,21 @@ describe('CalibrationStore, calibrating again', () => {
 		day = 3;
 		calibrateAgain(switched('high', 12_000, 'high'));
 		at().markRoom();
-		expect(plan().switches).toEqual({ built: ['high'], times: times(8000) });
+		expect(plan().switches).toEqual({ built: ['low', 'medium', 'high'], times: times(8000) });
 		// The first switch to Ultra is cold, and its slower time raises them.
 		calibrateAgain(switched('ultra', 15_000, 'high'));
 		at().markRoom();
-		expect(plan().switches).toEqual({ built: ['high', 'ultra'], times: times(15_000) });
+		const all: QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
+		expect(plan().switches).toEqual({ built: all, times: times(15_000) });
 		// 30 days after they last rose, the times count as none. The built presets mirror the
 		// browser's cache and stay, so a switch to one of them still sets no time.
 		day = 3 + 30;
 		at().markRoom();
 		expect(plan()).toMatchObject({ calibrates: true });
-		expect(plan().switches).toEqual({ built: ['high', 'ultra'] });
+		expect(plan().switches).toEqual({ built: all });
 		calibrateAgain(switched('high', 3000, 'high'));
 		at().markRoom();
-		expect(plan().switches).toEqual({ built: ['high', 'ultra'] });
+		expect(plan().switches).toEqual({ built: all });
 		// A damaged stored value counts as none.
 		const key = 'null3d.calibration:my-game';
 		const kept = JSON.parse(items.get(key) as string);
@@ -666,6 +670,25 @@ describe('CalibrationStore, calibrating again', () => {
 		expect(plan().switches).toBeUndefined();
 	});
 
+	it("hands the stored switches and the run to go on from to a start's calibration only", () => {
+		const { storage } = memoryStorage();
+		const at = () => new CalibrationStore(GAME, { storage });
+		calibrate(at(), {
+			...UNFINISHED,
+			rounds: [round('low'), { ...round('medium'), switchMs: 800, pipelines: 2 }],
+		});
+		const plan = at().plan(NO_HISTORY, undefined, ENGINE);
+		expect(plan.switches).toBeDefined();
+		expect(plan.resumes).toBeDefined();
+		expect(plannedCalibration(plan, true)).toEqual({
+			calibrationResumes: plan.resumes,
+			calibrationSwitches: plan.switches,
+		});
+		// A start whose engine does not calibrate, or that has no plan, takes neither.
+		expect(plannedCalibration(plan, false)).toEqual({});
+		expect(plannedCalibration(undefined, true)).toEqual({});
+	});
+
 	it('takes in only the new rounds of a run that goes on from an earlier one', () => {
 		const { storage } = memoryStorage();
 		let day = 0;
@@ -678,14 +701,14 @@ describe('CalibrationStore, calibrating again', () => {
 		};
 		calibrate(at(), earlier);
 		expect(plan().switches).toEqual({
-			built: ['medium'],
+			built: ['low', 'medium'],
 			times: { switchMs: 8000, pipelineMs: 800 },
 		});
 		// Long after, the times have lapsed. The next run carries the earlier rounds, and its own
 		// cold switch to High is quick: only that one counts.
 		day = 31;
 		expect(plan()).toMatchObject({ calibrates: true });
-		expect(plan().switches).toEqual({ built: ['medium'] });
+		expect(plan().switches).toEqual({ built: ['low', 'medium'] });
 		const store = at();
 		store.begin();
 		const next: PresetCheck = {
@@ -698,7 +721,7 @@ describe('CalibrationStore, calibrating again', () => {
 		store.startLived();
 		store.markRoom();
 		expect(plan().switches).toEqual({
-			built: ['medium', 'high'],
+			built: ['low', 'medium', 'high'],
 			times: { switchMs: 2000, pipelineMs: 200 },
 		});
 	});
