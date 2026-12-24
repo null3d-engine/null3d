@@ -4,21 +4,26 @@
 // alone, so it holds no state and a clock that stands still holds the view.
 
 /**
- * The waves of each axis: the size in radians, the turns a second and the start of each. No two
- * rates share a common beat within a tour, so the sway never reads as a loop.
+ * The waves of each axis: the size in radians, the turns a second and the start of each. The rates
+ * meet again only after hours, so the sway never reads as a loop.
  */
 const ACROSS = [
-	[0.0019, 0.13, 0.4],
-	[0.0011, 0.29, 2.1],
-	[0.00025, 0.83, 4.4],
+	[0.0019, 0.1307, 0.4],
+	[0.0011, 0.2893, 2.1],
+	[0.00025, 0.8311, 4.4],
 ] as const;
 const UP = [
-	[0.0013, 0.17, 3.2],
-	[0.0008, 0.37, 0.9],
-	[0.0002, 1.01, 5.6],
+	[0.0013, 0.1709, 3.2],
+	[0.0008, 0.3697, 0.9],
+	[0.0002, 1.0103, 5.6],
 ] as const;
 /** The seconds over which the sway grows from nothing, so the opening view is the route's own. */
 const RISE = 4;
+/**
+ * Half the height that a normal lens sees, over the distance: that of 50 mm on a full-frame sensor.
+ * It is the narrowest view that takes the whole sway.
+ */
+const NORMAL_LENS = 0.24;
 
 /** The sum of an axis's waves at `seconds`, in radians. */
 function wave(waves: typeof ACROSS | typeof UP, seconds: number): number {
@@ -30,12 +35,15 @@ function wave(waves: typeof ACROSS | typeof UP, seconds: number): number {
 
 /**
  * Sways the view of `pose`, a camera's position and then the point it looks at, for a clock of
- * `seconds`. The point moves across and up as the camera sees it, by the same angle at any distance,
- * and the horizon stays level.
+ * `seconds`, by a share of the whole sway from 0 to 1. The point moves across and up as the camera
+ * sees it, by the same angle at any distance, and the horizon stays level. A lens longer than a
+ * normal one, by its vertical field of view of `fov` degrees, turns less, so the picture moves no
+ * further on the screen.
  */
-export function sway(pose: Float32Array, seconds: number): void {
+export function sway(pose: Float32Array, seconds: number, fov: number, amount = 1): void {
 	const risen = Math.min(1, Math.max(0, seconds / RISE));
-	const share = risen * risen * (3 - 2 * risen);
+	const lens = Math.min(1, Math.tan((fov * Math.PI) / 360) / NORMAL_LENS);
+	const share = risen * risen * (3 - 2 * risen) * lens * amount;
 	if (share === 0) return;
 	const dx = (pose[3] as number) - (pose[0] as number);
 	const dy = (pose[4] as number) - (pose[1] as number);
