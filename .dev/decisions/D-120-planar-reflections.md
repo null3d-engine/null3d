@@ -76,7 +76,7 @@ The surface's `reflection` holds the light from the mirror direction in `rgb`, a
 
 The light grid lists each cluster's lights for a view, and a shader finds a point's cluster from the view's own matrix. Each camera view has its own grid, the reflection's included ([D-104](D-104-scene-passes.md#point-and-spot-lights-in-scene-passes)). The reflection's grid takes its planes from the reflection's own matrix. So a shader finds the right cluster, and the reflection draws the lamps that it sees. The camera's grid would find the wrong cluster through the reflection's matrix. Reading it right would need the camera's matrix in every view's values and a change to every lit shader. It would still miss the lamps by the banks that only the mirror sees.
 
-The 8-bit path serves compatibility mode with MSAA and WebGL2 without float targets. There the reflection's texture holds tone mapped color, as a scene pass's does ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). The material applies the tone curve again, so the reflected sky looks grayer there. The image tests show it in compatibility mode.
+The 8-bit path serves WebGL2 without float targets, and any page with `?hdr=off`. Compatibility mode with MSAA leaves it as soon as a sketch adds a reflection pass. There the reflection's texture holds tone mapped color, as a scene pass's does ([D-104](D-104-scene-passes.md#display-color-on-the-8-bit-path)). The material applies the tone curve again, so the reflected sky looks grayer there.
 
 ### Size and pace
 

@@ -138,8 +138,7 @@ function selfPath(tier: string, panel: boolean): string {
 		'%2F',
 		'/',
 	);
-	// FXAA keeps compatibility mode on HDR color, which is where a reflection view draws into its
-	// own target. The default anti-aliasing there multisamples an 8-bit target and keeps the copy.
+	// On full-range color a reflection view draws into its texture directly, with no copy between.
 	return `/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&antialias=fxaa&size=320x180&sketch=${sketch}`;
 }
 
@@ -206,15 +205,15 @@ function ballReflection(image: Image): { x: number; y: number } {
 	return found;
 }
 
-// With multisampling, compatibility mode draws 8-bit color, and its mirror keeps its rows the other
-// way up from the full-range path's.
-for (const [tier, antialias] of [
-	['webgpu', 'fxaa'],
-	['compat', 'fxaa'],
-	['compat', 'msaa'],
-	['webgl2', 'fxaa'],
+// A mirror in 8-bit color keeps its rows the other way up from a full-range one. A sketch with a
+// reflection pass draws full-range color wherever it can, so the address turns that color off.
+for (const [tier, color, path] of [
+	['webgpu', 'full-range', 'aa=fxaa'],
+	['compat', 'full-range', 'aa=fxaa'],
+	['compat', '8-bit', 'aa=msaa&hdr=off'],
+	['webgl2', 'full-range', 'aa=fxaa'],
 ] as const)
-	test(`${tier} with ${antialias}: a ripple moves the reflection as a leaning mirror does, from any side`, async ({
+	test(`${tier} in ${color} color: a ripple moves the reflection as a leaning mirror does, from any side`, async ({
 		page,
 	}) => {
 		test.setTimeout(300_000);
@@ -225,7 +224,7 @@ for (const [tier, antialias] of [
 			return ballReflection(
 				await imageOf(
 					page,
-					`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&aa=${antialias}&size=320x180&sketch=${sketch}`,
+					`/tests/pages/image.html?gpu=${tier}&hold=0&preset=high&${path}&size=320x180&sketch=${sketch}`,
 				),
 			);
 		};
