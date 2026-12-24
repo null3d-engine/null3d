@@ -3473,6 +3473,20 @@ describe('SketchRunner and the settled signal', () => {
 		}
 	});
 
+	it('starts the model loaders only while marked work holds the first sight where builds stall', async () => {
+		for (const [stalled, marked, warms] of [
+			[true, true, true],
+			[false, true, false],
+			[true, false, false],
+		] as const) {
+			const { scene } = await heldStart(stalled, marked);
+			scene.frames(50);
+			await flush();
+			const runner = scene.runner as unknown as { loadersWarmed: boolean };
+			expect(runner.loadersWarmed).toBe(warms);
+		}
+	});
+
 	it('refuses a settle option that it does not take', async () => {
 		const { scene } = await heldStart(false);
 		const engine = scene.context.engine as unknown as {

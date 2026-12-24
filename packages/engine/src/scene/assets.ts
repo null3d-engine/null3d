@@ -1480,6 +1480,15 @@ async function environmentReader(call: string, what: string): Promise<Environmen
 	}
 }
 
+/**
+ * Starts the downloads of the glTF loader and of the KTX2 transcoder, which work that loads models
+ * then finds ready. A failure only loses that head start: the load itself tries again and reports.
+ */
+export function warmModelLoaders(): void {
+	void import('./gltf').catch(() => {});
+	void import('./ktx2').then(({ warmTranscoder }) => warmTranscoder()).catch(() => {});
+}
+
 /** Imports the glTF loader, which a page downloads with its first glTF file, or throws E1406. */
 async function loadModule(address: URL, call: string): Promise<typeof import('./gltf')> {
 	try {

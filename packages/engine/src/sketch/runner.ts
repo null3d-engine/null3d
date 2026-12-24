@@ -939,6 +939,8 @@ export class SketchRunner {
 	private sightHeld = false;
 	/** The work that holds back the first sight and still runs. */
 	private sightHolds = 0;
+	/** True once a held first sight started the model loaders' downloads (`warmLoaders`). */
+	private loadersWarmed = false;
 	/** The first frame of play that the held start recorded, or 0 before it. */
 	private sightFrame = 0;
 	/** When the held start last became quiet, on the sketch's clock, or -1 while work runs. */
@@ -2390,8 +2392,10 @@ export class SketchRunner {
 	 * first frame shows whatever still runs.
 	 */
 	private checkFirstSight(): void {
-		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
 		const { slots } = this.sketch.control;
+		if (this.sightHeld && !this.loadersWarmed && Atomics.load(slots, Slot.BuildsAheadStall) !== 0)
+			this.warmLoaders();
+		if (!this.sightHeld || this.firstFramePending || !this.setUp) return;
 		const now = this.clock.ms;
 		if (now - this.sightReachedAt < FIRST_SIGHT_LIMIT_MS) {
 			if (this.sightHolds > 0 || Atomics.load(slots, Slot.PipelinesBuilding) !== 0) {
@@ -2402,6 +2406,19 @@ export class SketchRunner {
 			if (now - this.sightQuietSince < SETTLE_QUIET_MS) return;
 		}
 		this.endFirstSight();
+	}
+
+	/**
+	 * Starts the downloads of the glTF loader and the KTX2 transcoder once marked work holds the
+	 * first sight where builds stall. Such work most often loads models after the sketch's first
+	 * frame, and its pipelines cannot start until that code has arrived and decoded them, so the code
+	 * downloads during the first frame's own builds instead of after them, in series with the work.
+	 */
+	private warmLoaders(): void {
+		this.loadersWarmed = true;
+		void import('../scene/assets')
+			.then(({ warmModelLoaders }) => warmModelLoaders())
+			.catch(() => {});
 	}
 
 	/** Ends the hold of the first sight, as at its end or when a new setup replaces the scene. */
