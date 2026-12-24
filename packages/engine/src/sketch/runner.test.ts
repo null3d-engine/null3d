@@ -5125,6 +5125,36 @@ describe('SketchRunner and quality presets', () => {
 	);
 
 	it(
+		'counts the heavier presets first on a start above Low once builds ahead stalled',
+		async () => {
+			const order = async (stalled: boolean) => {
+				const control = controlViews(createControlBuffer(false));
+				Atomics.store(control.slots, Slot.WebglParallel, 1);
+				if (stalled) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
+				const { calls, stopDrawing } = await start(() => ({}), undefined, {
+					quality: { ...FIRST_RUN, preset: 'medium', settings: presetSettings('medium') },
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+				});
+				stopDrawing();
+				return calls
+					.filter((call) => call[0] === 'setMorphTargets')
+					.map((call) => call[1])
+					.filter((size, at, all) => size !== all[at - 1])
+					.slice(0, 5);
+			};
+			const morphs = (list: readonly ('low' | 'medium' | 'high')[]) =>
+				list.map((preset) => presetSettings(preset).morphTargets);
+			// Builds ahead serve a step down first.
+			expect(await order(false)).toEqual(morphs(['medium', 'low', 'medium', 'high', 'medium']));
+			// Held frames list only the pipelines that no frame created before them, so High's frame
+			// comes first and counts a pipeline that it shares with Low, which High's switch builds.
+			expect(await order(true)).toEqual(morphs(['medium', 'high', 'medium', 'low', 'medium']));
+		},
+		scaledBudget(20_000),
+	);
+
+	it(
 		'builds the heavier presets ahead again once the named work arrived, before the calibration',
 		async () => {
 			const control = controlViews(createControlBuffer(false));
@@ -5164,6 +5194,67 @@ describe('SketchRunner and quality presets', () => {
 			} finally {
 				stopDrawing();
 			}
+		},
+		scaledBudget(10_000),
+	);
+
+	it(
+		'adds the pipelines that each pass of a preset counted under the hold, as a later pass lists only new ones',
+		async () => {
+			const control = controlViews(createControlBuffer(false));
+			const { slots } = control;
+			Atomics.store(slots, Slot.WebglParallel, 1);
+			// A stall from the start, as the page's stored note says, so each frame built ahead holds
+			// what it asks for and counts it.
+			Atomics.store(slots, Slot.BuildsAheadStall, 1);
+			let grown = () => {};
+			const growth = new Promise<void>((resolve) => {
+				grown = resolve;
+			});
+			const morph = (preset: 'low' | 'medium' | 'high') => presetSettings(preset).morphTargets;
+			// The pipelines that each pass's frame of a preset creates: the first pass creates every
+			// one, and the second only those of the work that arrived since.
+			const passes = { [morph('medium')]: [2, 0], [morph('high')]: [12, 3] };
+			const seen = new Map<number, number>();
+			let last = 0;
+			const { runner, context, metrics, stopDrawing } = await start(
+				({ engine }) => {
+					engine.settleAfter(growth);
+					return {};
+				},
+				undefined,
+				{
+					quality: FIRST_RUN,
+					drawing: { presentedMs: 16, completedMs: 16 },
+					control,
+					answers: {
+						setMorphTargets: (size: number) => {
+							const counts = passes[size];
+							if (counts && size !== last) {
+								const pass = seen.get(size) ?? 0;
+								seen.set(size, pass + 1);
+								Atomics.store(slots, Slot.PipelinesHeldAhead, counts[pass] ?? 0);
+							}
+							last = size;
+							return 0;
+						},
+					},
+				},
+			);
+			try {
+				new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+				let frames = 0;
+				await play(runner, control, () => ++frames > 40);
+				grown();
+				frames = 0;
+				await play(runner, control, () => ++frames > 60);
+			} finally {
+				stopDrawing();
+			}
+			expect(seen.get(morph('high'))).toBeGreaterThanOrEqual(2);
+			const counted = runner as unknown as { switchPipelines(preset: string): number | undefined };
+			expect(counted.switchPipelines('high')).toBe(15);
+			expect(counted.switchPipelines('medium')).toBe(2);
 		},
 		scaledBudget(10_000),
 	);
@@ -5280,6 +5371,7 @@ describe('SketchRunner and quality presets', () => {
 			let mediumAt = 0;
 			let highHeld: boolean | undefined;
 			let highAt = 0;
+			let laterHighAt = 0;
 			let hostBeforeDraw = false;
 			let beforeDraw: number | undefined;
 			const original = calibrationModule.calibratePreset;
@@ -5298,6 +5390,12 @@ describe('SketchRunner and quality presets', () => {
 							// The frame that builds Medium ahead is the one that the start records now.
 							if (size === medium && mediumAt === 0)
 								mediumAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+							// A later pass of High creates nothing new: its pipelines exist, held, and a
+							// frame that builds ahead draws nothing, so it lists no pipeline.
+							if (size === high && highAt !== 0 && laterHighAt === 0 && sizes.at(-1) !== high) {
+								laterHighAt = Atomics.load(slots, Slot.FramesPublished) + 1;
+								Atomics.store(slots, Slot.PipelinesHeldAhead, 0);
+							}
 							// High's frame, under the hold, asks for the pipelines of its switch.
 							if (size === high && highHeld === undefined) {
 								highHeld = Atomics.load(slots, Slot.BuildsAheadStall) !== 0;
@@ -5317,8 +5415,9 @@ describe('SketchRunner and quality presets', () => {
 							return 0;
 						},
 						recordFrame: () => {
-							// High's frame draws, and the thread that draws publishes its count.
-							if (highAt !== 0 && frameReached(Atomics.load(slots, Slot.FramesTaken), highAt))
+							// High's frames draw, and the thread that draws publishes the count of each.
+							const taken = Atomics.load(slots, Slot.FramesTaken);
+							if (laterHighAt === 0 && highAt !== 0 && frameReached(taken, highAt))
 								Atomics.store(slots, Slot.PipelinesHeldAhead, 12);
 							// The thread that draws counts the stall as it takes the frame after the one
 							// that built Medium ahead, as WebKit's builds hold that frame back.
@@ -5342,6 +5441,7 @@ describe('SketchRunner and quality presets', () => {
 			// holds what it asks for, and the calibration hears how many pipelines its switch builds.
 			expect(highHeld).toBe(true);
 			expect([hostBeforeDraw, beforeDraw]).toEqual([true, undefined]);
+			expect(laterHighAt).toBeGreaterThan(highAt);
 			expect(host?.switchPipelines?.('high')).toBe(12);
 			// Medium built ahead before the stall, so no frame counted its switch.
 			expect(host?.switchPipelines?.('medium')).toBeUndefined();

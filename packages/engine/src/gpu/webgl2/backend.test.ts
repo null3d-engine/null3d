@@ -894,8 +894,8 @@ describe('WebGL2Backend', () => {
 		expect(backend.pendingBuilds).toBe(1);
 		expect(backend.waitsFor(switched, 0, switched.length)).toBe(true);
 		expect(backend.buildsCompiling).toBe(1);
-		// A compile that never ends no longer counts once it ran for a stuck build's time.
-		const stuck = performance.now() + STUCK_BUILD_MS;
+		// A compile that never ends no longer counts once it ran past a stuck build's time.
+		const stuck = performance.now() + STUCK_BUILD_MS + 1;
 		const clock = spyOn(performance, 'now').mockImplementation(() => stuck);
 		try {
 			expect(backend.building).toBe(true);

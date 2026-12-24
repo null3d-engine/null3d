@@ -704,7 +704,8 @@ describe('WebGPUBackend', () => {
 		expect(backend.waitsFor(held, rest, held.length)).toBe(false);
 		// The shader arrives while a held frame is prepared, and the pipeline starts to build.
 		arrived = true;
-		const start = performance.now();
+		// A whole number of ms, so that adding a stuck build's time to it rounds to nothing.
+		const start = Math.ceil(performance.now());
 		let now = start;
 		const clock = spyOn(performance, 'now').mockImplementation(() => now);
 		try {

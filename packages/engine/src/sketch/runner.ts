@@ -2322,13 +2322,19 @@ export class SketchRunner {
 	 * pipelines built ahead, in this start or, as the page stored it, an earlier one, each frame
 	 * builds nothing and counts the pipelines that its preset's switch builds: where builds stall, as
 	 * WebKit's do, each preset builds at its switch, and the calibration needs to know how long.
+	 * A frame that builds ahead draws nothing, so it lists only the pipelines that no frame created
+	 * before it. The heavier presets then come first, nearest first, as the climb reaches them: a
+	 * pipeline that several of them share counts for the one whose switch builds it, and a step down
+	 * needs no count.
 	 */
 	private queueProbes(calibrateTo: QualityPreset | undefined): void {
 		if (calibrateTo === undefined) return;
 		const from = presetIndex(this.quality.preset);
-		const order: number[] = [];
-		for (let k = from - 1; k >= 0; k--) order.push(k);
-		for (let k = from + 1; k <= presetIndex(calibrateTo); k++) order.push(k);
+		const lighter: number[] = [];
+		const heavier: number[] = [];
+		for (let k = from - 1; k >= 0; k--) lighter.push(k);
+		for (let k = from + 1; k <= presetIndex(calibrateTo); k++) heavier.push(k);
+		const order = this.aheadStalled() ? [...heavier, ...lighter] : [...lighter, ...heavier];
 		for (const k of order) {
 			const preset = QUALITY_PRESETS[k] as QualityPreset;
 			const probe = { preset, settings: this.quality.stepSettings(preset) };
@@ -2440,8 +2446,10 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Takes the count of the last held frame as its preset's, once that frame drew: the pipelines
-	 * that it asked for that are not built, which a later pass of the same preset counts afresh.
+	 * Adds the count of the last held frame to its preset's, once that frame drew: the pipelines
+	 * that it asked for that are not built. A frame that builds ahead draws nothing, so it lists
+	 * only the pipelines that do not exist yet, and a later pass of the same preset lists only those
+	 * of the work that arrived since.
 	 */
 	private countHeld(): void {
 		const preset = this.heldFrame;
@@ -2449,7 +2457,8 @@ export class SketchRunner {
 		this.heldFrame = undefined;
 		this.heldPipelines.set(
 			preset,
-			Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
+			(this.heldPipelines.get(preset) ?? 0) +
+				Atomics.load(this.sketch.control.slots, Slot.PipelinesHeldAhead),
 		);
 	}
 
