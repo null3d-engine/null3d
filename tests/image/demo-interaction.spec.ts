@@ -302,12 +302,12 @@ for (const demo of ['instances', 'replay']) {
 		await page.goto(`/examples/index.html?demo=${demo}&preset=low&bench`);
 		// The demo draws on the canvas that replaced the first once that canvas shows its first
 		// frame. A settled scene waits for more that a software GPU takes minutes over, such as the
-		// preset check and every full texture chain, so this waits for that frame. The loading
-		// overlay leaves once the scene settles, or a short time after the first frame at the latest.
+		// preset check and every full texture chain, so this waits for that frame and for an overlay
+		// without a failure. The overlay itself stays until the scene settles.
 		await page
 			.locator('main > canvas[data-null3d-first-frame]')
 			.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
-		await expect(page.locator('.loader')).toHaveCount(0, { timeout: PATIENCE });
+		await expect(page.locator('.loader--error')).toHaveCount(0);
 		expect(
 			await page.evaluate(
 				() =>
@@ -390,6 +390,10 @@ test('a key swaps the weighted demo between its two blends, as the HUD does, and
 	await page.waitForTimeout(400);
 	const rest = await readFrame(page);
 	const drift = frameDifference(rest, before);
+	// The loading overlay takes the pointer until the scene has settled.
+	await page
+		.locator('.stage[data-scene-ready]')
+		.waitFor({ state: 'attached', timeout: FIRST_FRAME_MS });
 	// A hover over the right half of the canvas leaves the blend alone.
 	const box = await page.locator('canvas').boundingBox();
 	if (!box) throw new Error('the page has no canvas');
@@ -631,7 +635,8 @@ test('a demo starts at the choice that the address names, in its sketch and on i
 		'aria-pressed',
 		'false',
 	);
-	expect((await probe(page)).data).toEqual({ mode: 'Rotate' });
+	// The page also tells the sketch that its loading overlay covers the scene.
+	expect((await probe(page)).data).toEqual({ mode: 'Rotate', covered: true });
 	expect(errors).toEqual([]);
 });
 
@@ -658,12 +663,12 @@ test('a page part that fails after the first frame brings the overlay back with 
 					globalThis as unknown as { document: { querySelector(selector: string): unknown } }
 				).document.querySelector('.loader') === null,
 			undefined,
-			{ timeout: PATIENCE },
+			{ timeout: FIRST_FRAME_MS },
 		);
 		await route.fulfill({ status: 500, body: 'the page part failed on purpose' });
 	});
 	await page.goto('demo-probe.html?demo=replay&preset=low');
-	const result = await pageResult<{ error?: string }>(page, PATIENCE);
+	const result = await pageResult<{ error?: string }>(page, FIRST_FRAME_MS);
 	expect(result.error).toMatch(/^The demo's page part did not start: /);
 	await expect(page.locator('.loader')).toBeVisible();
 	await expect(page.locator('.loader')).toContainText("The demo's page part did not start");

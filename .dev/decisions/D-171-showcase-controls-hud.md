@@ -43,7 +43,7 @@ A takeover from the HUD halts the route at once ([D-170](D-170-showcase-camera.m
 
 ## The loading overlay
 
-`examples/lib/run.ts` shows a glass overlay over the canvas before the engine starts. It names the engine's start stages (`core`, `sketch`, `first-frame`) through `onProgress`, and any progress a scene posts while it loads. `examples/lib/progress.ts` reports a scene's file count from `assets.onProgress`; a scene with nothing to load posts its build phases. The overlay fades out when the first frame draws, with a short fade that `prefers-reduced-motion` removes, and shows the error text instead when the start fails.
+`examples/lib/run.ts` covers the canvas with a solid overlay before the engine starts. It names the engine's start stages (`core`, `sketch`, `first-frame`) through `onProgress`, and any progress a scene posts while it loads. `examples/lib/progress.ts` reports a scene's file count from `assets.onProgress`; a scene with nothing to load posts its build phases. The overlay fades out when the scene has settled ([D-449](D-449-loading-card-waits-for-settled-scene.md)), with a short fade that `prefers-reduced-motion` removes, and shows the error text instead when the start fails.
 
 ## The effects a scene opens with
 
