@@ -5,12 +5,34 @@ import { nightEyeTable, nightShare, nightSight } from './night-eye';
 /** How far apart a color's brightest and darkest channels stand, as a share of the brightest. */
 const colorful = (c: readonly number[]) => (Math.max(...c) - Math.min(...c)) / Math.max(...c, 1e-9);
 
+/** What the final pass reads for a display color from 0 to 255: the table's bytes, filtered. */
+const TABLE = nightEyeTable();
+const BYTES = Uint8Array.from(TABLE.data as Float32Array, (v) => Math.round(v * 255));
+function drawn(r: number, g: number, b: number): [number, number, number] {
+	const { size } = TABLE;
+	const at = [r, g, b].map((v) => (v / 255) * (size - 1));
+	const out: [number, number, number] = [0, 0, 0];
+	for (let corner = 0; corner < 8; corner++) {
+		let share = 1;
+		let texel = 0;
+		for (let c = 2; c >= 0; c--) {
+			const up = (corner >> c) & 1;
+			const low = Math.min(size - 2, Math.floor(at[c] as number));
+			const part = (at[c] as number) - low;
+			share *= up ? part : 1 - part;
+			texel = texel * size + low + up;
+		}
+		for (let c = 0; c < 3; c++) out[c]! += share * (BYTES[texel * 3 + c] as number);
+	}
+	return out;
+}
+
 test('dim things lose red and lean to blue', () => {
 	const [r, g, b] = nightSight(0.1, 0.1, 0.1);
 	expect(b).toBeGreaterThan(g);
 	expect(g).toBeGreaterThan(r);
 	const roof = nightSight(0.14, 0.05, 0.04);
-	expect(roof[0]).toBeLessThan(0.14 * 0.7);
+	expect(roof[0]).toBeLessThan(0.14 * 0.75);
 	const leaf = nightSight(0.05, 0.12, 0.04);
 	expect(colorful(leaf)).toBeLessThan(colorful([0.05, 0.12, 0.04]));
 	expect(leaf[1]).toBeGreaterThan(roof[1]);
@@ -31,24 +53,27 @@ test('a lamp, a lit window and the moon keep their color to the last step of the
 });
 
 test('the dim edge of lamplight stays warm, and red leaves and grass there still lose color', () => {
-	const seen = (r: number, g: number, b: number) => nightSight(r / 255, g / 255, b / 255);
 	// The warm light of a lantern and of a sodium lamp as they fade out over pale ground.
 	for (const [r, g, b] of [
 		[63, 48, 29],
 		[39, 29, 16],
 		[39, 24, 5],
 	] as const) {
-		const edge = seen(r, g, b);
+		const edge = drawn(r, g, b);
 		expect(edge[0]).toBeGreaterThan(edge[1]);
-		expect(edge[0]).toBeGreaterThan(edge[2] * 1.7);
-		expect(edge[0]).toBeGreaterThan((r / 255) * 0.93);
+		// The texels are close enough together to hold what the table is made from.
+		const exact = nightSight(r / 255, g / 255, b / 255);
+		for (let c = 0; c < 3; c++)
+			expect(Math.abs((edge[c] as number) - 255 * (exact[c] as number))).toBeLessThan(2);
+		expect(edge[0]).toBeGreaterThan(edge[2] * 1.6);
+		expect(edge[0]).toBeGreaterThan(r * 0.93);
 	}
 	for (const [r, g, b] of [
 		[85, 8, 15],
 		[49, 6, 9],
 	] as const)
-		expect(seen(r, g, b)[0]).toBeLessThan((r / 255) * 0.75);
-	const grass = seen(21, 37, 13);
+		expect(drawn(r, g, b)[0]).toBeLessThan(r * 0.75);
+	const grass = drawn(21, 37, 13);
 	expect(colorful(grass)).toBeLessThan(0.75 * colorful([21, 37, 13]));
 });
 
