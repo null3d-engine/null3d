@@ -23,14 +23,20 @@ const [DARK, LIT] = [0.012, 0.16] as const;
 /** The most that night sight takes of a pixel, so a dark thing keeps a trace of its color. */
 const MOST = 0.7;
 /**
- * The hues that count as lamplight on a pale thing: orange to yellow, as steps between the channels
- * of the display color, in shares of red. The first two are the step from red down to green, from
- * where the hue starts to where it is whole. The next two are that step where the hue fades and ends,
- * since the red of leaves holds hardly any green. The last two are the step from green down to blue,
- * which leaves out grays and pinks. The ranges start a little early, on the side of green and of
- * blue, so the table's texels around a dim warm color hold the hue as well.
+ * The hues that count as lamplight on a pale thing: orange to yellow. Each range runs from where
+ * the hue starts to where it is whole, over steps between the channels of the display color in
+ * shares of red. The first is the step from red down to green, which leaves out green things. The
+ * second is the step from green down to blue, which leaves out grays and pinks. The last is that
+ * second step less most of the first, which leaves out the red of leaves and of roof tiles. The
+ * ranges start a little early, on the side of green and of blue, so the table's texels around a dim
+ * warm color hold the hue as well.
  */
-const LAMP = { red: [-0.25, 0.1], tooRed: [0.5, 0.95], yellow: [-0.08, 0.25] } as const;
+const LAMP = {
+	red: [-0.25, 0.1],
+	yellow: [-0.05, 0.2],
+	notRed: [-0.2, -0.15],
+	lessRed: 0.9,
+} as const;
 /** Light too weak to tell a hue by, which keeps near black steady. */
 const NO_HUE = 0.01;
 /** The most that a lamplit pixel holds back of the change. */
@@ -50,10 +56,11 @@ const smoothstep = (a: number, b: number, x: number) => {
 /** How far a display color has the hue of lamplight, from 0 to 1. */
 const lampHue = (r: number, g: number, b: number) => {
 	const down = (r - g) / (r + NO_HUE);
+	const yellow = (g - b) / (r + NO_HUE);
 	return (
 		smoothstep(LAMP.red[0], LAMP.red[1], down) *
-		smoothstep(LAMP.tooRed[1], LAMP.tooRed[0], down) *
-		smoothstep(LAMP.yellow[0], LAMP.yellow[1], (g - b) / (r + NO_HUE))
+		smoothstep(LAMP.yellow[0], LAMP.yellow[1], yellow) *
+		smoothstep(LAMP.notRed[0], LAMP.notRed[1], yellow - LAMP.lessRed * down)
 	);
 };
 
