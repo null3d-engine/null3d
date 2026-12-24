@@ -1133,6 +1133,13 @@ struct Surface {
     /// stored depth sets it to that depth along the view, so the card takes the shadow that falls
     /// on the surface it shows rather than on its own plane.
     shadowOffset: vec3f,
+#ifdef CUSTOM_LAMP_OFFSET
+    /// Where the point, spot and area lights light the surface, relative to it and in world space:
+    /// their distance, their cone and their shadow all count from there. It is zero unless the
+    /// function sets it. A surface that shows something beside it, such as grass on the foot of a
+    /// stone, then takes the light and the shade of that place.
+    lampOffset: vec3f,
+#endif
     /// The unit normal that lights the surface's diffuse and ambient light, in world space, where a
     /// surface function names one of its own. It is the mesh's normal unless the function sets it,
     /// so a crown of leaves can light as the volume it stands for and keep each leaf's own normal
@@ -1593,6 +1600,9 @@ fn defaultSurface(input: SurfaceInput) -> Surface {
     s.reflection = vec4f(0.0);
     s.lobe = vec4f(0.0);
     s.shadowOffset = vec3f(0.0);
+#ifdef CUSTOM_LAMP_OFFSET
+    s.lampOffset = vec3f(0.0);
+#endif
     // The diffuse light takes the surface's own normal unless the function names another.
     s.diffuseNormal = input.normal;
 #ifdef CUSTOM_AMBIENT_NORMAL
@@ -2216,7 +2226,8 @@ fn clustered_lobed_light(
 /// off the triangle's own stored face.
 /// `contact` is the share of the sun's light that the sun's contact shadows let through. `relative`
 /// is the surface's position relative to the camera, and `shadow_offset` a distance from it that
-/// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `to_view`
+/// the sun's shadow reads instead, which a surface names with `Surface.shadowOffset`. `lamp_offset`,
+/// from `Surface.lampOffset`, moves the point that the clustered lights light. `to_view`
 /// points from the surface toward the camera, and `dfg` holds the split-sum terms at the surface's
 /// roughness and view angle.
 /// `reflection` holds light from the mirror direction and its share, from screen-space
@@ -2234,6 +2245,9 @@ fn light_surface(
     m: PbrMaterial,
     relative: vec3f,
     shadow_offset: vec3f,
+#ifdef CUSTOM_LAMP_OFFSET
+    lamp_offset: vec3f,
+#endif
     normal: vec3f,
     diffuse_normal: vec3f,
 #ifdef CUSTOM_AMBIENT_NORMAL
@@ -2262,7 +2276,8 @@ fn light_surface(
     let sun_face = select(face_normal, sun_side, both_faces);
     let own_face = select(face_normal, vec3f(0.0), both_faces);
     // The sun's shadow reads the point that the surface names, which a card moves to the surface
-    // that it shows. Every other light and probe reads the point itself.
+    // that it shows. The clustered lights read a point of their own where the surface names one, and
+    // the other lights and the probes read the surface itself.
     let shadow_point = relative + shadow_offset;
     var sun_color = engine_frame.sun_color.rgb;
 #ifdef RECEIVE_SHADOWS
@@ -2341,12 +2356,50 @@ fn light_surface(
     gather_back_light(normal, to_sun, sun_color);
     back_indirect = ambient_light(-normal) * occlusion;
 #endif
+#ifdef CUSTOM_LAMP_OFFSET
+    // The mesh's triangle does not lie at a moved point, so the shadow lookup there takes the
+    // shading normal, which the surface function gives for that place.
+    let lamp_moved = any(lamp_offset != vec3f(0.0));
+    let lamp_vertex_normal = select(vertex_normal, normal, lamp_moved);
+    let lamp_face = select(own_face, normal, lamp_moved);
+#endif
 #ifdef CUSTOM_LOBE
     // The material's own lobe answers each light, so the cluster's point and spot lights run
     // through the loop of this file.
-    let clustered = clustered_lobed_light(m, relative, normal, vertex_normal, own_face, to_view, compensation, lobe_values);
+    let clustered = clustered_lobed_light(
+        m,
+#ifdef CUSTOM_LAMP_OFFSET
+        relative + lamp_offset,
+        normal,
+        lamp_vertex_normal,
+        lamp_face,
 #else
-    let clustered = clustered_light(m, relative, normal, vertex_normal, own_face, to_view, compensation);
+        relative,
+        normal,
+        vertex_normal,
+        own_face,
+#endif
+        to_view,
+        compensation,
+        lobe_values,
+    );
+#else
+    let clustered = clustered_light(
+        m,
+#ifdef CUSTOM_LAMP_OFFSET
+        relative + lamp_offset,
+        normal,
+        lamp_vertex_normal,
+        lamp_face,
+#else
+        relative,
+        normal,
+        vertex_normal,
+        own_face,
+#endif
+        to_view,
+        compensation,
+    );
 #endif
     let n_dot_v = saturate(dot(normal, to_view));
     // Screen-space bounce light adds to the ambient and hemisphere lights. It takes the place of
@@ -2684,6 +2737,9 @@ fn shade(s: Surface, input: SurfaceInput, pixel: vec4f) -> vec4f {
         pbr,
         input.relativePosition,
         shadow_offset,
+#ifdef CUSTOM_LAMP_OFFSET
+        s.lampOffset,
+#endif
         normal,
         diffuse_normal,
 #ifdef CUSTOM_AMBIENT_NORMAL

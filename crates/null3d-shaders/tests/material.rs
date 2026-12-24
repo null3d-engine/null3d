@@ -2237,6 +2237,33 @@ fn the_occlusion_by_minimum_reaches_only_the_builds_that_name_it() {
     }
 }
 
+/// A surface that takes its lamps' light from a place beside it, as grass on the foot of a stone does.
+const LIT_BESIDE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.lampOffset = input.normal * 0.1;
+    return s;
+}
+";
+
+#[test]
+fn the_lamp_offset_reaches_only_the_builds_that_name_it() {
+    // A material that names the place moves the point that its lamps light in every shading build of
+    // both paths, and a material that never names it keeps the plain call.
+    let words = shading_words();
+    let named =
+        compile_with(LIT_BESIDE, None, &words).expect("the surface lit from beside it builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert!(source.contains("lamp_offset"), "{name}");
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("lamp_offset"), "{name}");
+    }
+}
+
 /// A leaf that names both hooks, with a sway and a cut shape, as a plant material does.
 const SWAYING_LEAF: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01 * sin(input.uv.x * 6.0);

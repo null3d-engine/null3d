@@ -19,6 +19,7 @@ Some null3D packages ship code from other projects, as the original file or as a
 | `@null3d/controls` | three.js 0.186.1, the math and the option names of its controls | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/geometry` | three.js 0.186.1, its generators, curves, paths and shapes; earcut 3.0.2 | MIT and ISC | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/three-compat` | three.js 0.186.1, its tone curves and its outline pass | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/cloth` | The Rust standard library in its solver, beside its own code | MIT | `dist/cloth.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/grass` | None, its own code | None | `lib/index.js` | None |
 | `@null3d/impostors` | None, its own code | None | `lib/index.js` | None |
 | `@null3d/particles` | The Rust standard library in its module, beside its own code | MIT | `dist/particles.wasm` | `THIRD-PARTY-NOTICES.txt` |

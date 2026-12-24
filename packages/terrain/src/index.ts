@@ -7,6 +7,7 @@ import { VERSION } from './version';
 
 checkAddonVersion('@null3d/terrain', VERSION);
 
+export type { TerrainGround } from './ground-source';
 export type { HeightfieldOptions } from './heightfield';
 export { createHeightfield, Heightfield } from './heightfield';
 export type {

@@ -2446,6 +2446,14 @@ pub mod template {
     /// scene's color along the streaks. It binds as depth of field's last step does.
     pub const MOTION_BLUR_GATHER: u32 = 121;
 
+    /// Local exposure's first step: one triangle over a small target, which draws the brightness of
+    /// the scene's color. It binds as a custom effect does, and so do the two steps after it.
+    pub const LOCAL_EXPOSURE_LIGHT: u32 = 122;
+    /// The step that sorts the brightness into a grid by place and brightness.
+    pub const LOCAL_EXPOSURE_GRID: u32 = 123;
+    /// The step that blurs the grid and the brightness into the texture that the final pass reads.
+    pub const LOCAL_EXPOSURE_ATLAS: u32 = 124;
+
     /// The first template of custom materials: each compiled custom material's WGSL has its own
     /// template from here up, which the thread that draws receives from the sketch. The engine's
     /// own templates take ids below it.
@@ -2453,7 +2461,7 @@ pub mod template {
 
     /// Every engine template with its name, in id order: the constants that the TypeScript replay
     /// loop reads, and the templates whose groups [`super::groups`] knows.
-    pub const NAMES: [(&str, u32); 119] = [
+    pub const NAMES: [(&str, u32); 122] = [
         ("INSTANCED_LIT", INSTANCED_LIT),
         ("INSTANCED_UNLIT", INSTANCED_UNLIT),
         ("INSTANCED_TEXCOORDS", INSTANCED_TEXCOORDS),
@@ -2578,6 +2586,9 @@ pub mod template {
         ("MOTION_BLUR_LONGEST", MOTION_BLUR_LONGEST),
         ("MOTION_BLUR_SPREAD", MOTION_BLUR_SPREAD),
         ("MOTION_BLUR_GATHER", MOTION_BLUR_GATHER),
+        ("LOCAL_EXPOSURE_LIGHT", LOCAL_EXPOSURE_LIGHT),
+        ("LOCAL_EXPOSURE_GRID", LOCAL_EXPOSURE_GRID),
+        ("LOCAL_EXPOSURE_ATLAS", LOCAL_EXPOSURE_ATLAS),
         ("CUSTOM_FIRST", CUSTOM_FIRST),
     ];
 }
@@ -2832,6 +2843,9 @@ pub mod groups {
         (template::VIEW_COPY, own!(layout::VIEW_COPY)),
         (template::ACCUMULATE, own!(layout::ACCUMULATE)),
         (template::EXPOSURE_ADAPT_HISTOGRAM, own!(layout::EXPOSURE)),
+        (template::LOCAL_EXPOSURE_LIGHT, own!(layout::EFFECT)),
+        (template::LOCAL_EXPOSURE_GRID, own!(layout::EFFECT)),
+        (template::LOCAL_EXPOSURE_ATLAS, own!(layout::EFFECT)),
         (template::DOF_SETUP, own!(layout::EFFECT)),
         (template::DOF_SETUP_MS, own!(layout::EFFECT_DEPTH_MS)),
         (template::DOF_BLUR, own!(layout::BLOOM)),
