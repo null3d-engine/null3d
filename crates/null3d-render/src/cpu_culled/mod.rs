@@ -750,8 +750,9 @@ pub struct CpuCulledRenderer {
     cells: CellCulling,
     /// The working space that every view's culling uses in turn.
     cull_space: CullSpace,
-    /// The words that the rows which joined since the layouts were built will list in a view.
-    words_ahead: ListWords,
+    /// The words that the rows which joined since the layouts were built will list in a view, by
+    /// the batch that holds the rows.
+    words_ahead: Vec<(Handle, ListWords)>,
     culling: Culling,
     /// The camera's blockers for software occlusion culling.
     occluders: Occluders,
@@ -1046,7 +1047,7 @@ impl CpuCulledRenderer {
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
             cull_space: CullSpace::default(),
-            words_ahead: ListWords::default(),
+            words_ahead: Vec::new(),
             culling: Culling::new(ViewId::CAMERA),
             occluders: Occluders::default(),
             opaque: Opaque::new(ViewId::CAMERA, config.multi_draw),
@@ -1522,7 +1523,7 @@ impl CpuCulledRenderer {
         }
         self.layouts_scattered = scatters;
         self.layouts_picked = picking;
-        self.words_ahead = ListWords::default();
+        self.words_ahead.clear();
         let room = self.layout.room;
         let out_of_memory = |_: TryReserveError| RecordError::OutOfMemory {
             bytes: room.rows.saturating_mul(8),
@@ -3314,7 +3315,10 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError> {
-        let words = self.words_ahead.and(&self.words_of(added));
+        let words = self
+            .words_ahead
+            .iter()
+            .fold(self.words_of(added), |sum, (_, words)| sum.and(words));
         // Nothing holds what is checked here, so the lists and the rows that the caller makes count
         // together: each view's lists grow only in the frame that culls into them.
         let mut blocks = [(0, 0); VIEW_KINDS + 1];
@@ -3346,8 +3350,13 @@ impl FrameBuilder for CpuCulledRenderer {
         keep_blocks(&blocks)
     }
 
-    fn note_added(&mut self, added: &AddedRows) {
-        self.words_ahead = self.words_ahead.and(&self.words_of(added));
+    fn note_added(&mut self, batch: Handle, added: &AddedRows) {
+        let words = self.words_of(added);
+        self.words_ahead.push((batch, words));
+    }
+
+    fn note_removed(&mut self, batch: Handle) {
+        self.words_ahead.retain(|&(id, _)| id != batch);
     }
 
     fn cull(&mut self, input: &FrameInput<'_>) -> Result<(), RecordError> {

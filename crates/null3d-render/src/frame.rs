@@ -406,8 +406,11 @@ pub trait FrameBuilder {
     /// checks here that memory also has room for the views' lists.
     fn reserve_sources(&mut self, sources: u32, added: &AddedRows) -> Result<(), TryReserveError>;
     /// Notes that rows joined the scene after [`FrameBuilder::reserve_sources`] made room for them,
-    /// so a later call before the next frame counts them too.
-    fn note_added(&mut self, _added: &AddedRows) {}
+    /// so a later call before the next frame counts them too. They are the rows of `batch`, or new
+    /// scene slots where it is [`Handle::NONE`].
+    fn note_added(&mut self, _batch: Handle, _added: &AddedRows) {}
+    /// Notes that `batch` left the scene, so its rows count no more.
+    fn note_removed(&mut self, _batch: Handle) {}
     /// Finds the frame's visible objects, where the builder does that on the CPU. The frame's
     /// `record` then draws them, and culls itself if this did not run for the frame.
     fn cull(&mut self, _input: &FrameInput<'_>) -> Result<(), RecordError> {

@@ -363,3 +363,46 @@ fn a_batch_that_memory_cannot_hold_stops_frames_with_an_error_at_every_size_of_m
         "refused, failed, drawn: {seen:?}"
     );
 }
+
+/// A page may make and destroy a batch again and again between two frames. Only the batches that
+/// still live count toward the room that the next frame needs.
+#[test]
+fn a_batch_that_is_gone_before_the_next_frame_takes_no_room() {
+    let _alone = alone();
+    let mut world = World::build_sized(CpuCulledRenderer::new(CpuCulledConfig::default()), 64);
+    for k in 0..12 {
+        world.add_view([k as f32 * 100.0, 0.0, 20.0]);
+    }
+    frames(&mut world, 4);
+    let added = AddedRows {
+        rows: ROWS,
+        mesh: 1,
+        bytes: u64::from(ROWS) * InstanceBatch::row_bytes(false),
+    };
+    let sources = world.scene.capacity() + 1 + ROWS;
+    // The lists of every view for two parities, their working space and the rows, with a quarter
+    // to spare.
+    let room = (27 * ROWS as usize * 4 + added.bytes as usize) * 5 / 4;
+    MOST.store(LIVE.load(Ordering::Relaxed) + room, Ordering::Relaxed);
+    let mut refused = Vec::new();
+    // The readings have their room before the first one, so they never count themselves.
+    let mut held = Vec::with_capacity(20);
+    for k in 1..=20 {
+        if world.renderer.reserve_sources(sources, &added).is_err() {
+            refused.push(k);
+        }
+        let batch = Handle::from_raw(k);
+        world.renderer.note_added(batch, &added);
+        world.renderer.note_removed(batch);
+        held.push(LIVE.load(Ordering::Relaxed));
+    }
+    // A batch that lives still counts: many of them do not fit together.
+    for k in 21..=40 {
+        world.renderer.note_added(Handle::from_raw(k), &added);
+    }
+    let together = world.renderer.reserve_sources(sources, &added);
+    MOST.store(usize::MAX, Ordering::Relaxed);
+    assert_eq!(refused, [0; 0]);
+    assert_eq!(held.first(), held.last(), "the working space grew");
+    assert!(together.is_err());
+}
