@@ -10,7 +10,7 @@ The stats overlay shows the engine's frame figures over the canvas's top-right o
 
 ## Stats overlay and frame figures
 
-The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate, such as `58 fps`. The overlay is drawn by [stats-panel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats-panel.ts) and [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts), from the figures of [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/stats.ts).
+The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate as a number, such as `58`. The open card shows the same rate with its unit. The overlay is drawn by [stats-panel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats-panel.ts) and [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts), from the figures of [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/stats.ts).
 
 <details>
 <summary>Technical details: Stats overlay and frame measurement at a glance</summary>
@@ -64,7 +64,7 @@ The card's own header keeps these figures in view on every tab: the mode's symbo
 
 | Tab | What it shows |
 | --- | --- |
-| `Frame` | One work bar per engine thread and one for the GPU, against the target. Below them, the `Held back by` line below the target rate and the counts of draw calls, triangles and objects per frame. The last line names the GPU path, the quality preset and the render scale |
+| `Frame` | One work bar per engine thread and one for the GPU, against the target. Below them, the `Held back by` line below the target rate and the frame rate and the counts of draw calls, triangles and objects per frame. The last line names the GPU path, the quality preset and the render scale |
 | `Memory` | The engine's memory, the GPU's textures and buffers, and the page's JavaScript heap, as one bar with a legend. Under it, the memory of the whole page and its workers, as the browser counts it |
 | `Steps` | One row for each add-on feature that reports figures: its name, its GPU time beside it, and under them its settings, its budget and its memory. Then one row for each pass of the frame that the GPU timed, such as `opaque` or `bloom 2`, with its GPU time per frame |
 | `Systems` | Development builds only: one row for each engine table and allocator, with the bytes that it uses, reserves and has used at most. A build that reports none says so |
