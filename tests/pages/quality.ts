@@ -19,8 +19,10 @@
 // stored note held at each calibration report that came before the calibration's end. The thread
 // that draws counts the stalls in that block, and ?stall=plant counts enough of them to stop the
 // builds ahead of later starts, once the sketch builds ahead. ?stall=fresh removes the stored note
-// before the start, and counts as many at once. The page also reports whether the sketch built
-// pipelines ahead, the stalls of the stored note as it ends, and the stalls that it counted.
+// before the start, and counts as many at once. ?stall=probe removes the stored note too, and marks
+// a stall that the probe before the first frame found, as soon as createEngine resolves. The page
+// also reports whether the sketch built pipelines ahead, the stalls of the stored note at the first
+// frame and as it ends, and the stalls that it counted.
 import {
 	createEngine,
 	type EngineOptions,
@@ -88,7 +90,7 @@ run('quality', async () => {
 	const card = () => document.querySelector('[role=progressbar]') !== null;
 	let cardSeen = false;
 	const stall = params.get('stall');
-	if (stall === 'fresh')
+	if (stall === 'fresh' || stall === 'probe')
 		for (const key of Object.keys(localStorage))
 			if (key.startsWith(STALL_NOTE)) localStorage.removeItem(key);
 	/** The stored stalls at each calibration report before the calibration's end. */
@@ -125,8 +127,19 @@ run('quality', async () => {
 	}
 	const planted = stall === 'plant' || stall === 'fresh' ? STALLS_TO_SKIP : 0;
 	if (slots && planted > 0) Atomics.add(slots, Slot.BuildsAheadStall, planted);
+	let drawn = false;
+	void engine.firstFrame.then(() => {
+		drawn = true;
+	});
+	await Promise.resolve();
+	const probedBeforeFirstFrame = !drawn;
+	if (slots && stall === 'probe') {
+		Atomics.store(slots, Slot.StallProbe, 2);
+		Atomics.add(slots, Slot.BuildsAheadStall, 1);
+	}
 	await engine.firstFrame;
 	const notesAtFirstFrame = crashNotes();
+	const stallsAtFirstFrame = storedStalls();
 	let grown: unknown;
 	if (calibrate === 'grown') {
 		await message('grown', CALIBRATED_MS);
@@ -169,6 +182,8 @@ run('quality', async () => {
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
 	const stalls = slots && {
 		atStart: stallsAtStart,
+		probedBeforeFirstFrame,
+		atFirstFrame: stallsAtFirstFrame,
 		inReports: stallsInReports,
 		builtAhead: Atomics.load(slots, Slot.BuildingAhead) !== 0,
 		atEnd: storedStalls(),

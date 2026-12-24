@@ -3715,9 +3715,11 @@ export const recordPlan = (): PlanItem<Check>[] => [
 
 /**
  * Creek's first and repeat visits on WebGPU, for D-489: each first visit is a cold load with fresh
- * shaders and a fresh calibration, and the repeat visit after it loads the same files again from the
- * browser's cache with the result that the first visit stored. The page reports the first frame, the
- * calibration's start and end, and when the scene settled, where a loading overlay leaves.
+ * shaders and a fresh calibration, and the repeat visit after it loads the same address again, as a
+ * player's return does. It takes the files from the browser's cache, and the notes that the first
+ * visit stored under the page's address, its calibration's result and its builds' stalls among them.
+ * The page reports the first frame, the calibration's start and end, and when the scene settled,
+ * where a loading overlay leaves.
  */
 export function calibrationVisitsPlan({
 	runs = CALIBRATION_RUNS,
@@ -3745,7 +3747,7 @@ export function calibrationVisitsPlan({
 					{
 						switches,
 						timeoutSeconds: CALIBRATION_TIMEOUT_SECONDS,
-						load: { kind: 'warm', key },
+						load: { kind: 'cold', key },
 					},
 				),
 			];

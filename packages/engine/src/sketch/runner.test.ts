@@ -5190,14 +5190,18 @@ describe('SketchRunner and quality presets', () => {
 			 * while the first frame waited; `stored` marks the stall from the start, as the page's note
 			 * does.
 			 */
-			const presets = async (probeStalls: boolean, stored = false) => {
+			const presets = async (
+				probeStalls: boolean,
+				stored = false,
+				tier: 'webgpu' | 'webgl2' = 'webgpu',
+			) => {
 				const control = controlViews(createControlBuffer(false));
 				if (stored) Atomics.store(control.slots, Slot.BuildsAheadStall, 1);
 				const sizes: number[] = [];
 				let asked: number | undefined;
 				const { stopDrawing } = await start(() => ({}), undefined, {
 					quality: FIRST_RUN,
-					capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+					capabilities: { ...CAPABILITIES, tier },
 					drawing: { presentedMs: 16, completedMs: 16 },
 					control,
 					answers: {
@@ -5231,6 +5235,12 @@ describe('SketchRunner and quality presets', () => {
 			expect(await presets(true)).toEqual({ sizes: morphs(['low', 'medium', 'high']), asked: 1 });
 			// A stall that the page's note stored asks for no probe.
 			expect(await presets(false, true)).toEqual({
+				sizes: morphs(['low', 'medium', 'high']),
+				asked: 0,
+			});
+			// Nor does WebGL2 without parallel compiles, where nothing builds ahead, and the probe
+			// would time the first frame's own compiles.
+			expect(await presets(false, false, 'webgl2')).toEqual({
 				sizes: morphs(['low', 'medium', 'high']),
 				asked: 0,
 			});

@@ -11,4 +11,4 @@ The table gives the time in frames longer than 100 ms, from the first frame to t
 | Repeat 1 | 2.29 | 1077 | 4 | Medium |
 | Repeat 2 | 0 | 0 | 0 | Low |
 
-The longest frame of each first visit, about 6 s, is a freeze that main has too: the running preset's 25 pipelines build before its first frames show. The builds ahead stopped after one stall, and no frame that built ahead waited for its pipelines. The first repeat visit went on from its unfinished calibration at Medium.
+The longest frame of each first visit, about 6 s, is a freeze that main has too: the running preset's 25 pipelines build before its first frames show. The builds ahead stopped after one stall, and no frame that built ahead waited for its pipelines. The first repeat visit went on from its unfinished calibration at Medium. The runner loaded each repeat visit from another address than its first visit, so the repeat visit found none of the notes that the first one stored under the page's address, such as the stalls of the builds ahead. A player's return at the same address finds them.

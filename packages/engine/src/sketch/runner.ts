@@ -2248,23 +2248,34 @@ export class SketchRunner {
 			this.lacksPart()
 		)
 			return false;
-		const { slots } = this.sketch.control;
+		return this.buildsInBackground();
+	}
+
+	/**
+	 * True where pipelines build in the background, so builds ahead can run behind the frames: on
+	 * WebGPU always, and on WebGL2 only with parallel compiles.
+	 */
+	private buildsInBackground(): boolean {
 		return (
-			this.sketch.capabilities.tier !== 'webgl2' || Atomics.load(slots, Slot.WebglParallel) !== 0
+			this.sketch.capabilities.tier !== 'webgl2' ||
+			Atomics.load(this.sketch.control.slots, Slot.WebglParallel) !== 0
 		);
 	}
 
 	/**
 	 * Asks the thread that draws to probe the builds' stalls while the first frame waits for its
 	 * pipelines, on a start that may build the other presets ahead (`BuildStallProbe`). A stall that
-	 * it finds stops the builds ahead before any frame shows.
+	 * it finds stops the builds ahead before any frame shows. Where pipelines build in the frame, as
+	 * on WebGL2 without parallel compiles, nothing builds ahead, and a probe would time the first
+	 * frame's own compiles.
 	 */
 	private askStallProbe(): void {
 		if (
 			this.holdsFrames ||
 			this.sketch.quality.calibrateTo === undefined ||
 			this.quality.picked ||
-			this.aheadStalled()
+			this.aheadStalled() ||
+			!this.buildsInBackground()
 		)
 			return;
 		Atomics.store(this.sketch.control.slots, Slot.StallProbe, 1);

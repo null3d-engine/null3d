@@ -95,12 +95,15 @@ interface QualityResult {
 	grown?: { reportsBefore: number; reports: number; checkAtSettled: PresetCheck | null };
 	/**
 	 * With ?stall=: the stalls of the builds ahead in the control block when createEngine
-	 * resolved, those of the stored note at each calibration report before the calibration's end,
+	 * resolved, whether the page marked a probe's stall before the first frame drew, the stalls of
+	 * the stored note at the first frame and at each calibration report before the calibration's end,
 	 * whether the sketch built pipelines ahead, the stalls of the stored note as the page ends, and
 	 * the stalls that the page counted, which are enough to stop later starts' builds ahead.
 	 */
 	stalls?: {
 		atStart: number;
+		probedBeforeFirstFrame: boolean;
+		atFirstFrame: number;
 		inReports: number[];
 		builtAhead: boolean;
 		atEnd: number;
@@ -546,6 +549,16 @@ test.describe('on a phone', () => {
 		// A start at a named preset runs no calibration, so its stalls are stored as it settles.
 		const settled = await openQuality(page, `${query}&stall=fresh&option=low`);
 		expect(settled.stalls).toMatchObject({ atStart: 0, inReports: [], atEnd: planted });
+	});
+
+	test('a stall that the probe found before the first frame is stored at the first frame', async ({
+		page,
+	}) => {
+		const result = await openQuality(page, 'gpu=webgpu&key=probe-stall&stall=probe');
+		expect(result.stalls?.probedBeforeFirstFrame).toBe(true);
+		// Nothing showed the stall, so one is enough: the page stores the count that stops the next
+		// start's builds ahead.
+		expect(result.stalls?.atFirstFrame).toBe(2);
 	});
 
 	test("a start at the player's pick measures nothing, 'auto' runs an unfinished calibration's preset, and the next start goes on from it", async ({
