@@ -2751,6 +2751,10 @@ export interface SecondRates {
 	presentedFps: number;
 }
 
+export interface SettleOptions {
+	beforeFirstFrame?: boolean;
+}
+
 export type ShaderFeature = (typeof SHADER_FEATURES)[number];
 
 export interface ShaderOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends StandardBaseOptions {
@@ -2819,7 +2823,7 @@ export interface SketchEngine {
 	readonly held: boolean;
 	onGpuChange(handler: (state: GpuState) => void): () => void;
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
-	settleAfter(work: PromiseLike<unknown>): void;
+	settleAfter(work: PromiseLike<unknown>, options?: SettleOptions): void;
 	readonly viewport: SketchViewport;
 }
 

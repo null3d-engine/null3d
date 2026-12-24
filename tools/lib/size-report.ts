@@ -413,6 +413,9 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{ name: 'page-gltf.js', module: 'scene/gltf.ts', loadedBy: 'page-sketch-runner.js' },
 	{ name: 'page-assets.js', module: 'scene/assets.ts', loadedBy: 'page-sketch-runner.js' },
+	// The limits of a loaded file are shared by the asset, glTF, KTX2 and baked-light loaders, so the
+	// bundler writes them to a file of their own, which loads beside the asset loader.
+	{ name: 'page-file-limits.js', module: 'scene/file-limits.ts', loadedBy: 'page-assets.js' },
 	{ name: 'page-baked-light.js', module: 'scene/baked-light.ts', loadedBy: 'page-assets.js' },
 	{
 		// The payload figures and the error type are shared modules: the bundler writes them to files
@@ -565,6 +568,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	},
 	{ name: 'sketch-worker-gltf.js', module: 'scene/gltf.ts', loadedBy: 'sketch-worker.js' },
 	{ name: 'sketch-worker-assets.js', module: 'scene/assets.ts', loadedBy: 'sketch-worker.js' },
+	{
+		name: 'sketch-worker-file-limits.js',
+		module: 'scene/file-limits.ts',
+		loadedBy: 'sketch-worker-assets.js',
+	},
 	{
 		name: 'sketch-worker-baked-light.js',
 		module: 'scene/baked-light.ts',
