@@ -482,7 +482,7 @@ notch as wide as the lip shows rock at both edges of the falling water. A view a
 which sees the ends of the oval face on, keeps them whole; the material learns the lip's direction
 across the water for that. A fall may give the height of a cloud that it drops into
 (`fadeBelow`). The Creek's cloud draws before the blended objects and cannot hide a fall, so below
-that height the fall vanishes itself over 2.5 m, each clump at its own depth. The water breaks up
+that height the fall vanishes itself over the option's depth (`fadeDepth`), each clump at its own height. The water breaks up
 and dissolves into mist over the part of the drop above the cloud, so the burst shows. The
 concept's falls are short streams that end in a broad mist; a build whose falls ran 6 m on into the
 cloud drew a long column where the concept shows only mist. The mesh's texture coordinates carry

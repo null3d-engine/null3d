@@ -37,6 +37,12 @@ struct Uniforms {
     stonesB: vec4f,
     // The light of the air round the fall, which its white water scatters as the mist does.
     glow: vec3f,
+    // The share of the lip's width that the water draws in over its first meters, and how far each
+    // side widens for each meter that it falls lower down.
+    narrow: f32,
+    spread: f32,
+    // The current's speed at the lip, in meters a second.
+    speed: f32,
 }
 
 /// The share of the air's light that the white water gives back, as the mist round it does.
@@ -54,17 +60,43 @@ const CLUMP_LENGTH: f32 = 0.9;
 /// path of falling water gives them.
 const FALL_SPEED: f32 = 15.0;
 const DRAG_TIME: f32 = 1.5290520;
+/// The meters that the water falls before it spreads at its full rate, and before the column nears
+/// its full depth; that depth as a share of the lip's half width; and the water's thickness as it
+/// leaves the lip, in meters. The mesh of the fall takes the same.
+const VEIL_START: f32 = 4.0;
+const DEPTH_GROWTH: f32 = 3.0;
+const COLUMN_DEPTH: f32 = 0.6;
+const TONGUE: f32 = 0.12;
 
 /// How fast the water falls after `t` seconds, near enough for the length of a pattern on it.
 fn fall_speed(t: f32) -> f32 {
     return max(1.2, FALL_SPEED * tanh(t / DRAG_TIME));
 }
 
+/// How fast the water moves along its path `t` seconds after the lip, or on the apron before it, in
+/// meters a second: out from the lip and down at once.
+fn path_speed(t: f32) -> f32 {
+    let out = material.speed * exp(-max(t, 0.0) / DRAG_TIME);
+    return max(length(vec2f(out, FALL_SPEED * tanh(max(t, 0.0) / DRAG_TIME))), 0.1);
+}
+
+/// The meters of the pattern in each real meter round the column. The pattern keeps the lip's
+/// measure all the way down, while the column draws in, widens and deepens as the mesh does.
+fn drawn_together(around: f32, fallen: f32) -> f32 {
+    let drawn = material.narrow * (1.0 - exp(-fallen));
+    let half = material.halfWidth * (1.0 - drawn) + material.spread * fallen * fallen / (fallen + VEIL_START);
+    let grown = 1.0 - exp(-fallen / DEPTH_GROWTH);
+    let deep = select(0.0, mix(TONGUE, COLUMN_DEPTH * material.halfWidth, grown), fallen > 0.0);
+    let turn = around * 6.2831853;
+    let round_it = length(vec2f(half * cos(turn), deep * sin(turn)));
+    return 5.7 * material.halfWidth / (6.2831853 * max(round_it, 0.02 * material.halfWidth));
+}
+
 /// How far the fall's pattern moves from one pixel to the next: in x the meters across the lip, and
 /// in y the seconds since the water crossed it. It comes from the camera, the distance and the
 /// surface's normal, which are smooth over the whole sheet. The GPU's own difference between two
 /// pixels jumps at each edge of a triangle in WebGL2, which would draw the mesh's grid on the water.
-fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32) -> vec2f {
+fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32, around: f32, fallen: f32) -> vec2f {
     // The surface's two directions: round the column, and down it.
     let level = cross(vec3f(0.0, 1.0, 0.0), normal);
     let along = select(-material.across, material.across, dot(level, material.across) >= 0.0);
@@ -82,8 +114,8 @@ fn pattern_pixel(relative: vec3f, normal: vec3f, view: vec3f, t: f32) -> vec2f {
     let on_right = right - view * (dot(right, normal) * slide);
     let on_up = up - view * (dot(up, normal) * slide);
     return vec2f(
-        abs(dot(on_right, ring)) + abs(dot(on_up, ring)),
-        (abs(dot(on_right, down)) + abs(dot(on_up, down))) / fall_speed(t),
+        (abs(dot(on_right, ring)) + abs(dot(on_up, ring))) * drawn_together(around, fallen),
+        (abs(dot(on_right, down)) + abs(dot(on_up, down))) / path_speed(t),
     );
 }
 
@@ -169,7 +201,7 @@ fn surface(input: SurfaceInput) -> Surface {
     // lip's half width.
     let lip = around * 5.7 * material.halfWidth;
 
-    let pixel = pattern_pixel(input.relativePosition, input.normal, input.viewDirection, t);
+    let pixel = pattern_pixel(input.relativePosition, input.normal, input.viewDirection, t, around, fallen);
 
     // Froth: clumps a third of a meter across that ride down with the water, and a finer grain.
     // They break the ropes' outlines and give the white water its rough, broken look. A grain finer

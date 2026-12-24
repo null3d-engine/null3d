@@ -1272,13 +1272,17 @@ fn surface(input: SurfaceInput) -> Surface {
         }
         let strands = white_froth(laid, flow, frame.time, footprint);
         let froth = strands.x;
-        let body = 1.1 * marks.g + 1.2 * (froth - 0.5) * smoothstep(0.0, 0.25, marks.g);
+        // Solid foam takes over from the plain foam beside it as its mark grows, so no edge shows
+        // where the two meet.
+        let torn = smoothstep(0.0, 0.25, marks.g);
+        let solid = close * torn;
+        let body = 1.1 * marks.g + 1.2 * (froth - 0.5) * torn;
         let cover = smoothstep(0.3, 0.85, body);
         let lit = smoothstep(0.2, 0.75, 0.8 * froth + 0.3 * cover);
         white = mix(vec3f(1.0), mix(vec3f(0.42, 0.53, 0.58), vec3f(1.0), lit), cover);
         // The strands' height is their froth where the white water covers, so it slopes as the froth does.
         let part = saturate((body - 0.3) / 0.55);
-        let rise = cover + froth * (6.0 * part * (1.0 - part) / 0.55) * 1.2 * smoothstep(0.0, 0.25, marks.g);
+        let rise = cover + froth * (6.0 * part * (1.0 - part) / 0.55) * 1.2 * torn;
         foamTilt = held(strands.yz * (WHITE_HEIGHT * rise * (1.0 - close)), 1.2);
         var thick = cover * mix(0.72, 1.0, froth);
         if close > 0.0 {
@@ -1298,12 +1302,11 @@ fn surface(input: SurfaceInput) -> Surface {
             let ahead = smoothstep(0.35, 0.9, facing);
             let shoulder = smoothstep(-0.2, -0.45, facing) * smoothstep(-0.95, -0.7, facing);
             let kept = mix(1.0, saturate(ahead + 0.6 * shoulder), beside);
-            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * mix(1.0, kept * smoothstep(0.3, 0.6, froth), close));
+            foam = max(min(edgeFoam * material.foamOpacity, 1.0), foam * mix(1.0, kept * smoothstep(0.3, 0.6, froth), solid));
             // Wide patches along the current say where foam lies, the strands tear their edges, and the
             // water beside and downstream of each patch stays milky.
             let patches = foam_patches(laid, flow, frame.time);
             let wake = max(patches.x, patches.y);
-            let torn = smoothstep(0.0, 0.25, marks.g);
             let piled = 0.25 * beside * (ahead - 1.3 * (1.0 - kept));
             let lies = 1.1 * marks.g - FOAM_CLEAR + torn * (1.1 * (froth - 0.5) + piled);
             let laying = lies + torn * (patches.x - 0.5);
@@ -1319,15 +1322,15 @@ fn surface(input: SurfaceInput) -> Surface {
             let lace = mix(near.lace, 1.0, smoothstep(0.42, 0.75, dense)) - 0.55 * near.specks * (1.0 - smoothstep(0.3, 0.6, dense));
             let film = smoothstep(0.0, soft, 1.25 * dense + lace - 0.95) * smoothstep(0.0, 0.15, dense);
             let deep = smoothstep(0.0, 1.15, 0.7 * dense + 1.2 * (froth - 0.5) + 0.8 * near.lump + 0.8 * near.streak);
-            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep) * (1.0 - 0.12 * near.pits), close);
+            white = mix(white, mix(FOAM_THIN, FOAM_THICK, deep) * (1.0 - 0.12 * near.pits), solid);
             thick = mix(thick, film * mix(0.7, 1.0, deep), close);
-            milk = close * torn * smoothstep(-0.75, 0.2, cloud);
+            milk = solid * smoothstep(-0.75, 0.2, cloud);
             foamTilt += held((strands.yz * (0.33 * WHITE_HEIGHT * smoothstep(0.1, 0.6, dense))
                 + near.lumpSlope * (FOAM_HEIGHT.x * dense)
                 + near.laceSlope * (FOAM_HEIGHT.y * (1.0 - smoothstep(0.3, 0.7, dense)))) * (close * film), 0.5);
         }
         foam = max(foam, thick);
-        matte = close * foam;
+        matte = solid * foam;
     }
     // Foam is broken white water: nearly white, and too full of air to show the bed through it.
     s.baseColor = mix(s.baseColor, white, foam);
