@@ -1001,7 +1001,8 @@ const DECALS_SKETCH = 'tests/pages/sketches/decals-sketch.ts';
  * for the tests it is told apart from. At High the preset's bounce light needs HDR color, which
  * compatibility mode cannot multisample, so it would move the frame to FXAA (D-499) and draw
  * every test of the group alike. Each test of the group takes it, so they still differ by their
- * subject alone.
+ * subject alone. A test that draws one picture on every tier takes it too, so that compatibility
+ * mode's edges match the MSAA edges of the reference that WebGPU draws.
  */
 const COMPAT_KEEPS_MSAA: SketchTest['sketchSwitchesOn'] = { compat: ['bounce=off'] };
 
@@ -2384,6 +2385,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 			sameOnEveryTier: true,
+			sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 			...(variant && { tolerance: { maxDiffRatio: 0.002 } }),
 		}),
 	),
@@ -2395,6 +2397,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		sameOnEveryTier: true,
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	{
 		name: 'morph-names',
@@ -2402,6 +2405,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0,
 		size: [MORPH_IMAGE.width, MORPH_IMAGE.height],
 		reference: 'morph',
+		sketchSwitchesOn: COMPAT_KEEPS_MSAA,
 	},
 	// WebGL2 keeps a preset's count of each object's weights, the largest. With two kept, the third
 	// sphere draws without its smallest weight, as the scene with that weight set to 0 draws it.
