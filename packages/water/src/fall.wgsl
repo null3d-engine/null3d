@@ -114,9 +114,11 @@ fn parting(place: f32, fallen: f32, torn: f32, stone: vec2f) -> vec2f {
     if stone.y <= 0.0 {
         return vec2f(0.0);
     }
-    let open = 0.9 - fallen / (4.5 * stone.y);
-    let away = abs(place - stone.x) / stone.y + (torn - 0.5) * 0.3;
-    let notch = 1.0 - smoothstep(open - 0.12, open + 0.1, away);
+    // Each notch closes at a depth of its own: here and there a long one between short ones.
+    let long = pow(0.5 + 0.5 * sin(stone.x * 1.9 + 0.22), 3.0);
+    let open = 0.75 - fallen / (mix(1.6, 3.8, long) * stone.y) + (torn - 0.5) * 0.35;
+    let away = abs(place - stone.x) / stone.y;
+    let notch = 1.0 - smoothstep(open - 0.2, open + 0.15, away);
     let side = (1.0 - smoothstep(open + 0.1, open + 0.6, away)) * smoothstep(-0.5, 0.2, open);
     return vec2f(notch, side);
 }
