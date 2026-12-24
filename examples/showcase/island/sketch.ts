@@ -305,7 +305,7 @@ const AMBIENT_NIGHT = { sky: '#2a3550', ground: '#14161c', intensity: 0.14 } as 
  * it and the lamps' cones at night. The haze is very thin across the island's kilometres, so the
  * lit part is strong and reaches far.
  */
-const SHAFTS = { intensity: 12, anisotropy: 0.6, distance: 2200 } as const;
+const SHAFTS = { intensity: 6, anisotropy: 0.6, distance: 2200 } as const;
 
 /**
  * A fair summer sky: heaps of cumulus over the sea, with blue between them.
@@ -351,6 +351,11 @@ function hexOf(hex: string): [number, number, number] {
 	const value = Number.parseInt(hex.slice(1), 16);
 	return [((value >> 16) & 0xff) / 255, ((value >> 8) & 0xff) / 255, (value & 0xff) / 255];
 }
+
+/** How dark the lens turns the picture's corners by day and by night, whose corners are dark already. */
+const VIGNETTE = { day: 0.3, night: 0.1, size: 1.1 } as const;
+/** The least change of the vignette that is worth a write. */
+const VIGNETTE_STEP = 0.004;
 
 /** The glow around the sun's glints on the sea, the white walls in full sun and the lamps at night. */
 const BLOOM = { blend: 'mix', intensity: 0.06 } as const;
@@ -426,9 +431,10 @@ export default defineSketch(
 			// The first frame may draw before the sky's light is ready, with neither sun nor moon up.
 			intensity: AMBIENT_NIGHT.intensity,
 		});
-		// Auto exposure and the vignette start off; the HUD's Post buttons turn each on. Ambient
-		// occlusion and a light bloom start on, so the shade and the bright glints both read. The shaded
-		// lanes and the sunlit walls then keep their own detail in one picture, by day and by lamplight.
+		// Automatic exposure starts off, since each hour sets its own light; the HUD's Post buttons turn
+		// each effect on or off. Ambient occlusion and a light bloom start on, so the shade and the bright
+		// glints both read. The shaded lanes and the sunlit walls then keep their own detail in one
+		// picture, by day and by lamplight.
 		post.set({
 			ao: { radius: 0.7 },
 			bloom: BLOOM,
@@ -508,8 +514,15 @@ export default defineSketch(
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
 		});
-		// `?shafts=on` starts the lit fog on, so a cost run or a picture can compare both states.
-		const shaftsOn = params.get('shafts') === 'on';
+		// The vignette follows the lamps' share, from its strength by day to its strength by night.
+		let vignetteOn = true;
+		let vignetteNow = Number.NaN;
+		const shadeCorners = (): void => {
+			const aim = VIGNETTE.day + (VIGNETTE.night - VIGNETTE.day) * stage.lamps;
+			if (!vignetteOn || Math.abs(aim - vignetteNow) < VIGNETTE_STEP) return;
+			vignetteNow = aim;
+			post.set({ vignette: { intensity: aim, size: VIGNETTE.size } });
+		};
 		const start = params.get('mood');
 		if (isMood(start)) stage.set(start);
 		else stage.setHour(MORNING);
@@ -528,7 +541,8 @@ export default defineSketch(
 				// The haze is part of the summer light, so it starts on. The HUD's Fog switch clears the air,
 				// and `?fog=off` starts the scene without it.
 				fog: params.get('fog') !== 'off',
-				shafts: shaftsOn,
+				// `?shafts=off` starts without the lit part of the air, for a cost run or a bisect.
+				shafts: params.get('shafts') !== 'off',
 				shadows: true,
 				contact: true,
 				ao: true,
@@ -536,9 +550,10 @@ export default defineSketch(
 				bloom: true,
 				dof: false,
 				exposure: false,
-				vignette: false,
+				vignette: true,
 			},
 			supported: SUPPORTED,
+			own: ['vignette'],
 			apply(id, on) {
 				switch (id) {
 					case 'contact':
@@ -549,6 +564,11 @@ export default defineSketch(
 						break;
 					case 'bloom':
 						post.set({ bloom: on ? BLOOM : false });
+						break;
+					case 'vignette':
+						vignetteOn = on;
+						vignetteNow = Number.NaN;
+						if (!on) post.set({ vignette: false });
 						break;
 				}
 			},
@@ -734,6 +754,7 @@ export default defineSketch(
 				ambient.setColor(ambientNow.sky);
 				ambient.setGroundColor(ambientNow.ground);
 				ambient.setIntensity(ambientNow.intensity);
+				shadeCorners();
 				controls.update(t);
 				film.update(dt);
 				const lens = controls.lens();
