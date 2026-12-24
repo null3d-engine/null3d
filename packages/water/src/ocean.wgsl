@@ -136,6 +136,12 @@ fn off_the_shore(rise: vec2f) -> vec2f {
     return rise * (-MIRROR_LIFT * max(1.0 - texels / MIRROR_LIFT_SPAN, 0.0) / texels);
 }
 
+/// How the mirror's columns and rows run against the picture's: its columns run the other way, and its
+/// rows do so on some GPU paths.
+fn mirror_turn() -> vec2f {
+    return vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+}
+
 /// How much nearer than the water a thing must stand, as a share of the water's distance, before it
 /// counts as standing in front of it. Waves lift the water off its level by less.
 const MIRROR_FRONT: f32 = 0.01;
@@ -174,8 +180,7 @@ fn in_view(offset: vec2f, rise: vec2f, place: vec2f, distance: f32) -> vec3f {
     // The lookup's part toward the camera, as a share of the way to the horizon.
     let nearer = -toward / dot(rise, rise);
     let down = -rise * nearer;
-    // The mirror's columns run against the picture's, and its rows do so on some GPU paths.
-    let turn = vec2f(-1.0, 1.0 - 2.0 * reflection_uv(vec4f(0.0, 1.0, 0.0, 1.0), vec2f(0.0)).y);
+    let turn = mirror_turn();
     let pixels = frame.resolution * turn;
     let long = length(down * pixels);
     if long < 1.0 {

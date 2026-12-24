@@ -637,6 +637,18 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   its taps still reach up and down past the boulder, and it draws no copies. The ocean reads its
   mirror once, so it needs only the shrink. `tests/image/water-options.spec.ts` counts what lies
   beside the things, and it fails on the fold and on the shrink of all five.
+- The foam at the edge follows the waves and the current, and a band narrower than a pixel shows at the
+  share that it covers. In a round lake with waves, white dashes stood in 45 to 50 per cent of the
+  columns of the far shore at 2560 x 1440, and 20 to 21 per cent remain. At 960 x 540 the dashes are
+  nearly gone from 50 m on. At 37 m they fall only from 39 to 30 per cent, and nearer than 27 m the foam
+  is as before. Creek's close view changes by a few pixels.
+- The mirror of a still lake also reads short of a gentle shore. Past the shore the mirror holds bare sky
+  under the bank, and the blur drew it as a pale line of a few rows along the far shore. The point of
+  the bed behind each pixel tells how far ahead the ground comes up, so this costs no read. Other
+  forms of the rule left marks. A depth taken from the waving surface gave specks along a river's bank and
+  dashes round a ball under water. The bed's own points left a seam at the edge of each of its
+  triangles, which shows where waves or a current bend the mirror. So the rule holds on still water
+  alone. `tests/image/water-edge-foam.spec.ts` checks the far shore under a bright sky.
 - No read of the mirror may find a thing that stands nearer than the water that reads it. Water behind
   a ball cannot reflect the ball, but a read toward the camera can pass the ball and find its image in
   the nearer water. It then drew a patch of the ball's color behind it. Reads toward the horizon only
