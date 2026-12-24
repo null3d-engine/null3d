@@ -89,7 +89,8 @@ ms).
   motion label. The timing part is now read from audio stats; both APKs were rebuilt and both
   valid runs are the ones tabled above. No device fault occurred; no TestMu session was left open.
 - Evidence: the two results are tracked beside this report as `ear-cost-galaxytab-a9plus-before.json`
-  and `ear-cost-galaxytab-a9plus-after.json`, formatted copies of `results/before.json` (sha256
+  and `ear-cost-galaxytab-a9plus-after.json`, formatted copies of `results/before.json` with the
+  raw-log path made repository-relative (sha256
   `f7fc07ae200441178746efe895483c7f38dd8200bb07612ff0bd17ea189413a2`) and `results/after.json`
   (sha256 `72c64bdcb8703b37cd4b3e5ae6960674ed82414de1a2231b5561cacd7f5732b2`). Raw logs:
   `results/before-raw.log` (`6b967b5beed9de4c24bd2cf95c9dbef34600f1851a32dc40642bca5893bbfa0d`),

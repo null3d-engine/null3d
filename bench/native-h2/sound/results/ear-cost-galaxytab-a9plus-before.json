@@ -2540,5 +2540,5 @@
 		}
 	],
 	"rawLogBytes": 2406926,
-	"rawLogPath": "/Users/ram/dev/orca/workspaces/null3d/feat-native-multi-platform-support-android-first/target/ws1/ear-cost/results/before-raw.log"
+	"rawLogPath": "target/ws1/ear-cost/results/before-raw.log"
 }
