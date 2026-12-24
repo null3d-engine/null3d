@@ -211,7 +211,7 @@ A custom material has many builds: one for each variant of the standard material
 
 Custom materials build without the half-precision builds that the standard material uses on devices with `shader-f16`. Their color math therefore runs at 32-bit precision.
 
-The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. The dev server has no such files: it compiles each build when a page first draws with it.
+The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. The dev server has no such files: it compiles each build when a page first draws with it. An object stays missing while its build compiles. That can happen in the middle of a session, for example after a quality change that gives its material other features. A production build compiles nothing at that time.
 
 A custom effect and a custom tone curve build into every variant of their template, on each GPU path. An effect or a curve gets one file for each GPU path, named `effect-*.js` or `curve-*.js`, and its value holds its uniforms, its textures and a function that imports a file.
 

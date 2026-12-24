@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashOf as sharedHashOf } from '../../../tools/lib/build-cache';
 import { fixture } from '../../../tools/lib/fixture';
@@ -352,22 +352,38 @@ describe('the size of the cache', () => {
 		await pruneShaderCache(join(folder, 'missing'), 0);
 	});
 
-	it('is checked by a cache that writes, and an entry that is read counts as used', async () => {
+	/** A project's cache that holds the results of `sources`, all last used long ago. */
+	async function filled(sources: string[]) {
 		const root = fixture({});
+		const open = (mostBytes?: number) =>
+			new ShaderCache(() => root, new CountingCompiler(), { version: '1', mostBytes });
 		const material = (source: string) => ({ path: 'a.wgsl', source });
-		const first = new ShaderCache(() => root, new CountingCompiler(), { version: '1' });
-		await first.material(material('old'));
-		await first.material(material('read'));
+		const first = open();
+		for (const source of sources) await first.material(material(source));
 		await first.settled();
 		const folder = shaderCacheFolder(root);
 		for (const name of readdirSync(folder)) utimesSync(join(folder, name), 1000, 1000);
-		const inner = new CountingCompiler();
-		const next = new ShaderCache(() => root, inner, { version: '1', mostBytes: 1 });
-		await next.material(material('read'));
-		expect(inner.calls).toBe(0);
-		await next.material(material('new'));
-		await next.settled();
-		// The entry that neither call used is gone.
+		return { open, material, folder };
+	}
+
+	it('is checked by a cache that writes, which holds far more than one shader without a limit', async () => {
+		const { open, material, folder } = await filled(['old']);
+		const roomy = open();
+		await roomy.material(material('new'));
+		await roomy.settled();
 		expect(readdirSync(folder)).toHaveLength(2);
+		const tight = open(1);
+		await tight.material(material('newest'));
+		await tight.settled();
+		expect(readdirSync(folder)).toHaveLength(1);
+	});
+
+	it('counts a read of an entry as a use, also for the check of another process', async () => {
+		const { open, material, folder } = await filled(['a', 'b']);
+		const before = readdirSync(folder);
+		await open().material(material('a'));
+		const [read] = before.filter((name) => statSync(join(folder, name)).mtimeMs > 1_000_000);
+		await pruneShaderCache(folder, statSync(join(folder, String(read))).size);
+		expect(readdirSync(folder)).toEqual([String(read)]);
 	});
 });

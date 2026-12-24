@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
+import { brotliDecompressSync } from 'node:zlib';
 import type {
 	MaterialResult,
 	MaterialSource,
@@ -217,19 +218,25 @@ describe('the builds of a custom material on the dev server', () => {
 });
 
 describe("a page's request for builds", () => {
-	/** What the server answers a request with, or `next` when it leaves it to a later step. */
-	async function answer(words: WordBuilds, method: string, body: string) {
+	/**
+	 * What the server answers a request from the device at `peer` with, or `next` when it leaves it
+	 * to a later step.
+	 */
+	async function answer(words: WordBuilds, method: string, body: string, peer = '127.0.0.1') {
 		const req = Object.assign(Readable.from([Buffer.from(body)]), {
 			method,
-			headers: { host: 'localhost' },
-			socket: { remoteAddress: '127.0.0.1' },
+			headers: { host: 'localhost', 'accept-encoding': 'br' },
+			socket: { remoteAddress: peer },
 		}) as unknown as IncomingMessage;
-		return new Promise<{ status: number; body: string } | 'next'>((resolve) => {
+		return new Promise<{ status: number; body: Buffer; encoding?: string } | 'next'>((resolve) => {
+			const headers: Record<string, string> = {};
 			const res = {
 				statusCode: 200,
-				setHeader() {},
-				end(text?: Buffer) {
-					resolve({ status: this.statusCode, body: text?.toString() ?? '' });
+				setHeader(name: string, value: string) {
+					headers[name] = value;
+				},
+				end(body = Buffer.alloc(0)) {
+					resolve({ status: this.statusCode, body, encoding: headers['Content-Encoding'] });
 				},
 			};
 			words.middleware(reports())(req, res as unknown as ServerResponse, () => resolve('next'));
@@ -242,11 +249,28 @@ describe("a page's request for builds", () => {
 		const asks = [ask(id, 34), ask(id, 2, 'glsl')];
 		const got = await answer(words, 'POST', JSON.stringify(asks));
 		expect(got).toMatchObject({ status: 200 });
-		const answers = JSON.parse((got as { body: string }).body);
+		const answers = JSON.parse(String((got as { body: Buffer }).body));
 		expect(answers.map((one: { builds: object }) => Object.keys(one.builds))).toEqual([
 			['wgsl_34'],
 			['glsl_2'],
 		]);
+	});
+
+	it('gets a compressed answer on another device, and a plain one on this computer', async () => {
+		const words = serving(recorder().compiler);
+		const asks = JSON.stringify([ask(await idOf(words, 'long '.repeat(1000)), 2)]);
+		const near = await answer(words, 'POST', asks);
+		const far = await answer(words, 'POST', asks, '192.168.1.20');
+		if (near === 'next' || far === 'next') throw new Error('the server gave no answer');
+		expect([near.encoding, far.encoding]).toEqual([undefined, 'br']);
+		expect(String(brotliDecompressSync(far.body))).toBe(String(near.body));
+	});
+
+	it('is refused when it is larger than any scene needs', async () => {
+		const words = serving(recorder().compiler);
+		const asks = JSON.stringify([ask(await idOf(words, 'one'), 2)]);
+		expect(await answer(words, 'POST', asks.padEnd(1 << 20))).toMatchObject({ status: 200 });
+		expect(await answer(words, 'POST', asks.padEnd((1 << 20) + 1))).toMatchObject({ status: 400 });
 	});
 
 	it('is refused in another form, and other methods go on', async () => {

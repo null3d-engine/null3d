@@ -160,6 +160,25 @@ describe('the hot client', () => {
 		expect(hotClientCode('/@null3d/words', false, false)).not.toContain(GPU_PATH_EVENT);
 	});
 
+	it('hands the engine each material with the address of its builds', () => {
+		const meta = {
+			url: 'http://localhost:5173/app/@null3d/hot.js',
+			hot: { on: (_: string, hear: typeof update) => (update = hear) },
+		};
+		let update = (_: { updates: object[] }) => {};
+		const page = { querySelectorAll: () => [] };
+		const heard: Event[] = [];
+		const target = { dispatchEvent: (event: Event) => heard.push(event) };
+		const code = hotClientCode('/app/@null3d/words', false).replaceAll('import.meta', 'meta');
+		new Function('meta', 'document', 'globalThis', code)(meta, page, target);
+		const words = { shader: { kind: 'material', words: 'abc' } };
+		const whole = { shader: { kind: 'effect' } };
+		update({ updates: [words, whole] });
+		expect(words.shader.words).toBe('http://localhost:5173/app/@null3d/words#abc');
+		expect(whole.shader).toEqual({ kind: 'effect' });
+		expect(heard).toHaveLength(1);
+	});
+
 	it('parses as JavaScript', () => {
 		// The page's module parses the same code, so a stray quote or brace would stop it there.
 		for (const listed of [false, true])
