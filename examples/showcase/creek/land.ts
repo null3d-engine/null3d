@@ -89,7 +89,7 @@ const RIDGE = { x: 10.3, z: 9, half: 3.5 } as const;
 
 const noise = new Noise(11);
 const rimNoise = new Noise(13);
-const { smoothstep } = math;
+const { lerp, smoothstep } = math;
 
 /** The angle from `a` to `b`, from -π to π. */
 const turn = (a: number, b: number) => {
@@ -894,6 +894,10 @@ const SCAN_MEANS = [
 	[0.08, 0.072, 0.061],
 	[0.27, 0.25, 0.185],
 ] as const;
+/** The linear color of open ground: damp, dark litter, as the ground's own material draws it. */
+const OPEN_GROUND = [0.046, 0.034, 0.018] as const;
+/** The litter's share of open ground. */
+const LITTER_SHARE = 0.55;
 /** A scratch for the scans' shares at a point. */
 const SHARES = [0, 0, 0, 0];
 
@@ -905,11 +909,12 @@ export function groundTint(x: number, z: number, out: number[]): void {
 	groundColor(x, z, sameHeight(x, z), 0, out);
 	groundCover(x, z, SHARES);
 	const raked = rakedAt(x, z);
+	const open = (SHARES[1] as number) / LITTER_SHARE;
 	for (let c = 0; c < 3; c++) {
 		let mean = 0;
 		for (let k = 0; k < 4; k++)
 			mean += (SHARES[k] as number) * ((SCAN_MEANS[k] as readonly number[])[c] as number);
-		const tone = out[c] as number;
+		const tone = lerp(out[c] as number, OPEN_GROUND[c] as number, open);
 		out[c] = (tone + ((RAKED[c] as number) - tone) * raked) / mean;
 	}
 }
@@ -924,7 +929,7 @@ export function groundCover(x: number, z: number, out: number[]): void {
 	groundZones(x, z, y, ZONES);
 	const open = ZONES.shelf * (1 - ZONES.mats) * (1 - shore);
 	out[0] = 1 - shore - 0.7 * open;
-	out[1] = 0.55 * open;
+	out[1] = LITTER_SHARE * open;
 	out[2] = 0.15 * open;
 	out[3] = shore;
 }
