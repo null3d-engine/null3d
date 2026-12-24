@@ -155,3 +155,19 @@ target by about 87 ms, and the two places that could close it stand unchanged.
 Two pictures hold the look. `vegetation-grass` holds the hill. `vegetation-grass-shadow` holds it at a
 low sun, where the grass's shadows follow the count, so a view that drew the capacity would show the
 rows past it.
+
+**The clumps.** Tufts that each choose their own height, lean and tint average out to an even carpet.
+So each tuft takes them from the nearest clump of a jittered grid, and draws toward its middle, as in
+the grass of Ghost of Tsushima. The rest was judged on pictures of the creek's sedge:
+
+- Clumps 0.8 meters apart left the top of a patch a level line. At 0.5 meters, with a height of its
+  own for each tuft, more clumps of different height stand in the same view.
+- In about a third of the tufts, a thin seed stem stands above the blades. Two on every tuft hid the
+  green, so each mesh holds one, and the shader lowers it among the blades of the other tufts.
+- The rim of masked ground stays low, so the outline of a patch is uneven. A tuft finds the rim with
+  one more call of the mask at load.
+- The clump's height and lean travel in the tuft's matrix, so a draw reads no new data on either
+  path. The tuft data texture of the compute path holds three texels for each tuft, one more than
+  before. The vertices, the triangles and the draws stay as they were.
+- The fold and the ribs of a blade are shaded, not built, and they fade out where a pixel is too wide
+  to hold them.

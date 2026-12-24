@@ -32,9 +32,17 @@ const PRESETS: readonly QualityPreset[] = ['low', 'medium', 'high', 'ultra'];
 const CELL = 4;
 /** The most attempts per tuft, so a ground that mostly refuses grass still ends. */
 const ATTEMPTS = 8;
+/** How far a blade's lower end reaches under its tuft's root, in meters, so no cut end shows. */
+const SINK = 0.04;
+/** The share of a tuft's blades that are dead, and stand among the green ones as straw. */
+const DEAD = 0.12;
+/** How far a seed stem has turned to straw. */
+const STEM_STRAW = 3;
+/** The steps from a green blade to one of dead straw. */
+const STRAWS = 7;
 /** A blade's root's lift above the ground, in meters. */
 const LIFT = 0.02;
-/** The texels across the blade list's tuft data texture; two texels hold one tuft. */
+/** The texels across the blade list's tuft data texture. */
 const TUFT_COLUMNS = 2048;
 /** The numbers that a blade-list pass takes: the camera and its lens, then the count and material. */
 const CULL_VALUES = 24;
@@ -88,14 +96,22 @@ export interface GrassOptions {
 	/**
 	 * The shape that every blade takes: its width along its length and the fold of its keel. Give a
 	 * plant's own blade with the plant's own color, so the cover reads as the same grass where the
-	 * plant stands in it. Without it each blade narrows to a point from its root.
+	 * plant stands in it. Each blade draws it a little narrower or wider. Without it each blade
+	 * narrows to a point.
 	 */
 	readonly blade?: GrassBladeShape;
+	/**
+	 * The distance between the middles of two clumps, in meters. The tufts of one clump draw toward
+	 * its middle and share its height, its lean and its color, as wild grass grows. The default is
+	 * 0.5. A mown lawn grows no clumps, so give it 0.
+	 */
+	readonly clump?: number;
 	/** The steepest ground that a tuft grows on, as rise over run. The default is 0.6. */
 	readonly maxSlope?: number;
 	/**
 	 * Where grass may grow. A candidate on ground that the mask refuses is skipped, as water, a rock
-	 * or a footprint leaves no grass. Leave it out to grow grass wherever the ground is not steep.
+	 * or a footprint leaves no grass. The tufts near its edge often stay low. Leave it out to grow
+	 * grass wherever the ground is not steep.
 	 */
 	readonly mask?: (x: number, z: number) => boolean;
 	/**
@@ -187,14 +203,98 @@ export interface GrassTuft {
 	readonly turn: number;
 	/** The tuft's size, as a scale of its grown shape. */
 	readonly size: number;
+	/** The height that the tuft's clump gives it, as a scale on top of its size. */
+	readonly height: number;
+	/** Where the tuft's up direction points along x and along z. Both are 0 for an upright tuft. */
+	readonly leanX: number;
+	readonly leanZ: number;
 	/** A value from 0 to 1 that picks the tuft's tint. */
 	readonly tint: number;
 }
 
+/** One clump of the grass: its middle on the ground, and what its tufts share. */
+interface Clump {
+	readonly x: number;
+	readonly z: number;
+	readonly height: number;
+	readonly leanX: number;
+	readonly leanZ: number;
+}
+
+/** The meters between the middles of two clumps, where the options give none. */
+const CLUMP_SPACING = 0.5;
+/** The tufts of ground without clumps: they stand upright at their own height. */
+const LONE = { height: 1, leanX: 0, leanZ: 0 } as const;
+/** The key that sets a clump's choices apart from a tuft's. */
+const CLUMP_KEY = 0x636c;
+/** The shortest and the tallest clump, as scales of a tuft's grown height. */
+export const CLUMP_HEIGHT = [0.35, 1.65] as const;
+/** The sine of the steepest angle that a clump leans from upright. */
+const CLUMP_LEAN = 0.55;
+/** How far a tuft moves from its place toward its clump's middle, as a share of the way. */
+const CLUMP_PULL = 0.35;
+/** How far a tuft's own height goes from its clump's, either way, as a share. */
+const CLUMP_LEVEL = 0.2;
+/** How far inside the edge of the masked ground the grass grows low, in meters, and how low. */
+const EDGE = { width: 0.5, height: 0.5 } as const;
+
+/**
+ * Finds the clump that a point belongs to: the nearest of the middles that the seed puts one to a
+ * cell of a square grid. Each cell's clump is made once.
+ */
+function clumpFinder(seed: number, spacing: number): (x: number, z: number) => Clump {
+	const columns = new Map<number, Map<number, Clump>>();
+	const clumpOf = (column: number, row: number): Clump => {
+		let cells = columns.get(column);
+		if (!cells) {
+			cells = new Map();
+			columns.set(column, cells);
+		}
+		let clump = cells.get(row);
+		if (!clump) {
+			const pick = (choice: number) => unitAt(seed, CLUMP_KEY, column, row, choice);
+			const heading = pick(3) * Math.PI * 2;
+			const lean = CLUMP_LEAN * pick(4);
+			clump = {
+				x: (column + pick(0)) * spacing,
+				z: (row + pick(1)) * spacing,
+				height: CLUMP_HEIGHT[0] + (CLUMP_HEIGHT[1] - CLUMP_HEIGHT[0]) * pick(2),
+				leanX: Math.cos(heading) * lean,
+				leanZ: Math.sin(heading) * lean,
+			};
+			cells.set(row, clump);
+		}
+		return clump;
+	};
+	return (x, z) => {
+		const column = Math.floor(x / spacing);
+		const row = Math.floor(z / spacing);
+		let nearest = clumpOf(column, row);
+		let least = Number.POSITIVE_INFINITY;
+		for (let c = column - 1; c <= column + 1; c++)
+			for (let r = row - 1; r <= row + 1; r++) {
+				const clump = clumpOf(c, r);
+				const away = (clump.x - x) ** 2 + (clump.z - z) ** 2;
+				if (away < least) {
+					least = away;
+					nearest = clump;
+				}
+			}
+		return nearest;
+	};
+}
+
+/** `place` moved toward a clump's `middle`, and kept within `half` of the area's own middle. */
+function drawnTo(place: number, middle: number, about: number, half: number): number {
+	const inside = Math.min(about + half, Math.max(about - half, middle));
+	return place + (inside - place) * CLUMP_PULL;
+}
+
 /**
  * Places the tufts of one shape on the ground, by integer hash, and skips the ground steeper than
- * the option allows and the ground that the mask refuses. The calls with one seed, shape and count
- * give the same list on every device.
+ * the option allows and the ground that the mask refuses. The tufts of one clump draw together and
+ * share its height and lean, and every shape grows in the same clumps. The calls with one seed,
+ * shape and count give the same list on every device.
  *
  * @category api/grass
  */
@@ -202,11 +302,27 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 	const { area, seed, height, mask } = options;
 	const maxSlope = options.maxSlope ?? 0.6;
 	const step = 0.25;
+	const spacing = options.clump ?? CLUMP_SPACING;
+	const clumpNear = spacing > 0 ? clumpFinder(seed, spacing) : undefined;
 	const tufts: GrassTuft[] = [];
 	for (let i = 0; tufts.length < count && i < count * ATTEMPTS; i++) {
-		const x = area.x + (unitAt(seed, i, shape, 0) - 0.5) * area.size;
-		const z = area.z + (unitAt(seed, i, shape, 1) - 0.5) * area.size;
+		let x = area.x + (unitAt(seed, i, shape, 0) - 0.5) * area.size;
+		let z = area.z + (unitAt(seed, i, shape, 1) - 0.5) * area.size;
+		const clump = clumpNear?.(x, z);
+		if (clump) {
+			x = drawnTo(x, clump.x, area.x, area.size / 2);
+			z = drawnTo(z, clump.z, area.z, area.size / 2);
+		}
 		if (mask && !mask(x, z)) continue;
+		// A tuft looks once, a random way out. The nearer it stands to the edge, the more often it
+		// sees bare ground and stays low, so a patch ends in a ragged low rim.
+		let grown = (clump ?? LONE).height;
+		if (clump) {
+			const way = unitAt(seed, i, shape, 6) * Math.PI * 2;
+			const out = EDGE.width * unitAt(seed, i, shape, 7);
+			const rim = mask?.(x + Math.cos(way) * out, z + Math.sin(way) * out) === false;
+			grown *= (1 + CLUMP_LEVEL * (2 * unitAt(seed, i, shape, 8) - 1)) * (rim ? EDGE.height : 1);
+		}
 		const y = height(x, z);
 		const dx = (height(x + step, z) - height(x - step, z)) / (2 * step);
 		const dz = (height(x, z + step) - height(x, z - step)) / (2 * step);
@@ -216,7 +332,10 @@ export function placeTufts(options: GrassOptions, shape: number, count: number):
 			y: y - LIFT,
 			z,
 			turn: unitAt(seed, i, shape, 2) * Math.PI * 2,
-			size: 0.75 + 0.6 * unitAt(seed, i, shape, 3),
+			size: 0.9 + 0.3 * unitAt(seed, i, shape, 3),
+			height: grown,
+			leanX: (clump ?? LONE).leanX,
+			leanZ: (clump ?? LONE).leanZ,
 			tint: unitAt(seed, i, shape, 5),
 		});
 	}
@@ -233,17 +352,25 @@ export interface TuftMesh {
 	readonly normals: Float32Array;
 	/**
 	 * How far each vertex stands from the middle of its blade along x and z, in meters, plus 0.5,
-	 * in red and green. The shader widens the blades of far tufts by it. Blue is 0.
+	 * in red and green. The shader widens the blades of far tufts by it.
+	 * Blue is 1 on a seed stem and 0 on a blade.
 	 */
 	readonly colors: Float32Array;
+	/**
+	 * In u, the place across the blade from 0 to 1, plus twice the blade's straw: a whole number
+	 * from 0 for a green blade to 7 for a dead one. In v, the place along the blade from its root.
+	 */
 	readonly uvs: Float32Array;
 	readonly indices: number[];
 }
 
 /**
- * One tuft's mesh: blades that lean out from its middle and curve over. Each blade is a strip
- * whose normal leans up so it lights like the ground. A blade narrows to a point, or takes the width
- * and the keel that a blade shape gives it.
+ * One tuft's mesh: blades that start close together, fan out and curve over. The outer blades are
+ * shorter and droop more. Each blade's own height, width and bend differ, its root is dry, and its
+ * lower end stands under the ground. A few blades are dead. The last is a thin seed stem that
+ * stands clear above the rest, and the shader raises it in some tufts. Each blade is a strip whose
+ * normal leans up so it lights like the ground. A blade narrows to a point, or takes the width and
+ * the keel that a blade shape gives it.
  *
  * @category api/grass
  */
@@ -267,11 +394,21 @@ export function tuftMesh(
 	for (let b = 0; b < blades; b++) {
 		const angle = next() * Math.PI * 2;
 		const [ox, oz] = [Math.cos(angle), Math.sin(angle)];
-		const root = 0.015 + 0.11 * next();
-		const height = 0.12 + 0.22 * next() ** 1.5;
-		const lean = (0.1 + 0.25 * next()) * height;
-		// A shaped blade takes its width from the shape, so it draws no width of its own.
-		const width = blade ? 0 : 0.016 + 0.012 * next();
+		// How far out in the tuft the blade grows, which sets its lean and its droop.
+		const outer = next();
+		const root = 0.004 + 0.03 * outer;
+		const stem = b > 0 && b === blades - 1;
+		const dead = !stem && next() < DEAD;
+		const height = stem
+			? 0.42 + 0.06 * next()
+			: (0.12 + 0.3 * next() ** 1.5) * (1 - 0.35 * outer) * (dead ? 0.7 : 1);
+		const lean = (stem ? 0.08 + 0.25 * outer : 0.1 + 0.7 * outer) * height;
+		const droop = stem ? 0.05 : 0.08 + 0.3 * outer;
+		// A shaped blade takes a scale of its shape's width.
+		const width = (blade ? 0.75 + 0.45 * next() : 0.011 + 0.018 * next()) * (stem ? 0.55 : 1);
+		// Each green blade is yellow in its own measure. One number holds that and the place across
+		// the blade, so the shader finds both in one coordinate.
+		const straw = 2 * (dead ? STRAWS : stem ? STEM_STRAW : Math.floor(3 * next() ** 2));
 		const twist = angle + Math.PI / 2 + (next() - 0.5) * 0.8;
 		const [sx, sz] = [Math.cos(twist), Math.sin(twist)];
 		// The face's normal, across the strip, leaned up by two thirds.
@@ -291,16 +428,19 @@ export function tuftMesh(
 			const t = j / segments;
 			const cx = ox * (root + lean * t * t);
 			const cz = oz * (root + lean * t * t);
-			const cy = height * (t - 0.15 * t * t);
-			const half = blade ? 0.5 * blade.widthAt(t) : (width / 2) * (1 - t) ** 0.9;
+			const cy = height * (t - droop * t * t) - (j === 0 ? SINK : 0);
+			// A blade without a shape is narrow at its root, widest above it, and closes in a point.
+			const half =
+				(width / 2) *
+				(blade ? blade.widthAt(t) : (1 - t) ** 0.9 * (0.55 + 0.45 * Math.min(1, t * 3)));
 			// A keel lifts each side of the cross-section, and the tip closes on one vertex.
 			const rise = across === 3 && blade ? half * Math.sin(radians(blade.fold)) : 0;
 			if (j === segments) {
 				const v = first + segments * across;
 				positions.set([cx, cy, cz], v * 3);
 				normals.set([nx, ny, nz], v * 3);
-				colors.set([0.5, 0.5, 0], v * 3);
-				uvs.set([0.5, t], v * 2);
+				colors.set([0.5, 0.5, stem ? 1 : 0], v * 3);
+				uvs.set([straw + 0.5, t], v * 2);
 				continue;
 			}
 			for (let s = 0; s < across; s++) {
@@ -317,8 +457,8 @@ export function tuftMesh(
 				];
 				const turn = Math.hypot(tx, ty, tz) || 1;
 				normals.set([tx / turn, ty / turn, tz / turn], v * 3);
-				colors.set([0.5 + sx * half * side, 0.5 + sz * half * side, 0], v * 3);
-				uvs.set([s / (across - 1), t], v * 2);
+				colors.set([0.5 + sx * half * side, 0.5 + sz * half * side, stem ? 1 : 0], v * 3);
+				uvs.set([straw + s / (across - 1), t], v * 2);
 			}
 		}
 		for (let j = 0; j < segments - 1; j++) {
@@ -341,8 +481,18 @@ function radians(degrees: number): number {
 	return (degrees * Math.PI) / 180;
 }
 
-/** A scratch quaternion for each tuft's turn. */
+/** Scratch quaternions for each tuft's turn and its lean. */
 const spin = quat.create();
+const tilt = quat.create();
+/** The up direction of an upright tuft. */
+const UP = [0, 1, 0] as const;
+
+/** The rotation that turns a tuft about up and then leans it, in `out`. */
+function tuftRotation(out: typeof spin, tuft: GrassTuft): typeof spin {
+	const { leanX, leanZ } = tuft;
+	quat.rotationTo(tilt, UP, [leanX, Math.sqrt(1 - leanX * leanX - leanZ * leanZ), leanZ]);
+	return quat.multiply(out, tilt, quat.fromEuler(out, 0, tuft.turn, 0));
+}
 
 /**
  * Orders a draw's tufts so each preset's share is spread over the hill and nearby rows sit
@@ -476,8 +626,8 @@ export async function createGrass(ctx: SketchContext, options: GrassOptions): Pr
 			const scales = batch.scales;
 			rows.forEach((tuft, row) => {
 				positions.set([tuft.x, tuft.y, tuft.z], row * 3);
-				rotations.set(quat.fromEuler(spin, 0, tuft.turn, 0), row * 4);
-				scales.set([tuft.size, tuft.size, tuft.size], row * 3);
+				rotations.set(tuftRotation(spin, tuft), row * 4);
+				scales.set([tuft.size, tuft.size * tuft.height, tuft.size], row * 3);
 			});
 			batch.markDirty();
 			draws.push({ batch, material });
@@ -570,22 +720,27 @@ interface GradedPass {
 	readonly values: number[];
 }
 
+/** The texels that hold one tuft in the data of the blade list's pass. */
+const TUFT_TEXELS = 3;
+
 /**
- * The tuft data that the blade list's pass reads: two texels for each tuft, the first with its
- * place rounded to whole meters and its turn, the second with the rest of the place and its size.
+ * The tuft data that the blade list's pass reads: three texels for each tuft, the first with its
+ * place rounded to whole meters and its turn, the second with the rest of the place and its size,
+ * and the third with its clump's height and lean.
  * The rounding keeps a half float's precision under a millimetre, where a whole place in meters
  * would land centimeters from the tuft that the CPU path would place.
  */
 function tuftTexture(textures: Textures, tufts: readonly GrassTuft[]): Texture {
-	const texels = Math.max(2, tufts.length * 2);
+	const texels = Math.max(1, tufts.length) * TUFT_TEXELS;
 	const height = Math.ceil(texels / TUFT_COLUMNS);
 	const data = new Float32Array(TUFT_COLUMNS * height * 4);
 	tufts.forEach((tuft, k) => {
 		const x = Math.round(tuft.x);
 		const y = Math.round(tuft.y);
 		const z = Math.round(tuft.z);
-		data.set([x, y, z, tuft.turn], k * 2 * 4);
-		data.set([tuft.x - x, tuft.y - y, tuft.z - z, tuft.size], (k * 2 + 1) * 4);
+		data.set([x, y, z, tuft.turn], k * TUFT_TEXELS * 4);
+		data.set([tuft.x - x, tuft.y - y, tuft.z - z, tuft.size], (k * TUFT_TEXELS + 1) * 4);
+		data.set([tuft.height, tuft.leanX, tuft.leanZ, 0], (k * TUFT_TEXELS + 2) * 4);
 	});
 	return textures.fromData({
 		width: TUFT_COLUMNS,
