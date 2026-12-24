@@ -3,13 +3,15 @@
 // thread, so the loop is a function on the page's global object that the test calls. Before it
 // posts 'ready', the sketch casts a ray down onto the flat grid, lifts every vertex by one, and
 // casts again: the second ray must hit the lifted grid. The loop updates every vertex's
-// positions, a run of vertices' normals from a plain array, and the colors without alpha.
-import { defineSketch, type RaycastHit, vec3 } from '@null3d/engine';
+// positions, a run of vertices' normals from a plain array, and the colors without alpha. A second
+// loop sets the shadows of moving clouds, as a sketch does in each frame.
+import { type CloudLayers, defineSketch, type RaycastHit, vec3 } from '@null3d/engine';
 
 /** The page's global object, which holds the loop and the heights that the rays hit. */
 const scope = globalThis as {
 	__null3dVertexLoop?: (iterations: number) => void;
 	__null3dVertexHits?: number[];
+	__null3dCloudShadeLoop?: (iterations: number) => void;
 };
 
 /** Quads along each side of the grid. */
@@ -60,6 +62,21 @@ export default defineSketch(({ scene, geometry, materials, page }) => {
 			colors[(i % count) * 3] = lift * 0.25;
 			grid.updateVertices('colors', colors);
 		}
+	};
+
+	// The options object lives outside the loop, as a sketch that calls this in each frame keeps it.
+	const shade: { intensity: number; clouds: CloudLayers; time: number } = {
+		intensity: 1,
+		clouds: { wind: 6, layers: [{ kind: 'cumulus', base: 600 }, { kind: 'cirrus' }] },
+		time: 0,
+	};
+	scope.__null3dCloudShadeLoop = (iterations) => {
+		for (let i = 0; i < iterations; i++) {
+			shade.time = i * 0.016;
+			shade.intensity = (i % 64) / 64;
+			scene.setCloudShadows(shade);
+		}
+		scene.setCloudShadows(null);
 	};
 
 	let frame = 0;
