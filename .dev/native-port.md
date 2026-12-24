@@ -180,7 +180,21 @@ P0 to P2 reuse the spikes in `bench/native-h2/`: `dawn-spike`, `dawn-android-spi
   whether to strip backends per platform (Metal only on iOS, Vulkan only on Android).
 - **Minimum OS versions.** iOS 16 and Android 8 for the first build.
 
-## 9. Risks
+## 9. Techniques that a browser blocks
+
+A native build can run techniques, or the hardware form of them, that a browser blocks: HDR output
+on every screen, the display's own frame clock, the vendors' upscalers, ray queries and more.
+[What a native build can add](aaa-rendering.md#what-a-native-build-can-add) lists each one. It
+says what a browser blocks, whether shaders can do the job there, what Metal and Vulkan offer,
+which phones have it and a sensible order.
+
+- **The seam:** Dawn exposes none of ray tracing, mesh shaders, shading rate or sparse textures.
+  Decide first whether to extend Dawn or to add a Metal and Vulkan pass that shares textures with
+  it.
+- **The rule:** these techniques are not optional where the device can run them. A scene also looks
+  right without them, and only the presets or the quality control turn one off.
+
+## 10. Risks
 
 - **ABI breadth.** 305 functions with error codes and addresses; hand-writing the native path
   would drift. Generation plus the parity test is the mitigation.
@@ -196,7 +210,7 @@ P0 to P2 reuse the spikes in `bench/native-h2/`: `dawn-spike`, `dawn-android-spi
 - **Startup and app size.** Dawn static linking and JSC dominate; measure first-frame time and
   binary size in P0.
 
-## 10. What else is needed
+## 11. What else is needed
 
 - New decision records: C ABI generation, threading model, packaging and distribution, minimum OS
   versions, JSC vs Hermes.

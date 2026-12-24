@@ -559,6 +559,12 @@ pub trait FrameBuilder {
     fn allow_motion(&mut self, one_sample: bool, multisampled: bool);
     /// The list recorded for a frame's parity, as the render worker replays it.
     fn list(&self, frame: u32) -> &DrawList;
+    /// Empties the list of a frame that failed or that stops before it records, so the thread that
+    /// draws replays nothing for it. What changed in that frame then never reached the GPU, and the
+    /// next frame's changes do not name it. So it returns true when the next frame must build its
+    /// tables and upload every row again, as after a structure change. It returns false for a
+    /// builder that a failure halted, which starts again from nothing once it records.
+    fn skip(&mut self, frame: u32) -> bool;
     /// The generation of the plan's texture list. A list recorded under an older generation names
     /// textures that a later plan replaced, so the thread that draws skips that frame.
     fn plan_epoch(&self) -> u32;
@@ -1112,7 +1118,7 @@ impl ParityLists {
     pub(crate) fn restore(
         &mut self,
         frame: u32,
-        mut list: DrawList,
+        list: DrawList,
         mut arena: UploadArena,
         marks: StillMarks<'_>,
         result: Result<bool, RecordError>,
@@ -1139,10 +1145,6 @@ impl ParityLists {
             if !same && let Some(at) = marks.weight_at {
                 arena.patch(at, &1.0f32.to_le_bytes());
             }
-        } else {
-            // A frame that failed compared nothing: the next frame of this parity starts again.
-            self.snapshots[parity].forget();
-            self.still = self.still.after(false);
         }
         if let Err(error) = result {
             if !list.is_empty() {
@@ -1151,16 +1153,29 @@ impl ParityLists {
                 self.halted_forecast = figures.forecast;
                 self.halted_sources = figures.active;
             }
-            list.clear();
-        }
-        // A failed frame's copies never replay, and the memory they hold is what the frame that
-        // records next may need.
-        if result.is_err() {
+            // A failed frame's copies never replay, and the memory they hold is what the frame
+            // that records next may need.
             arena.give_back();
         }
         self.lists[parity] = list;
         self.arenas[parity] = arena;
+        if result.is_err() {
+            self.skip(frame);
+        }
         result
+    }
+
+    /// Empties the list of the frame's parity, for a frame that failed or that stops before it
+    /// records. Without this the parity would publish the list of two frames ago again, which makes
+    /// and copies objects that the lists after it replaced or destroyed. Returns what
+    /// [`FrameBuilder::skip`] does.
+    pub(crate) fn skip(&mut self, frame: u32) -> bool {
+        let parity = (frame & 1) as usize;
+        self.lists[parity].clear();
+        // The frame compared nothing: the next frame of this parity starts again.
+        self.snapshots[parity].forget();
+        self.still = self.still.after(false);
+        self.halted.is_none()
     }
 
     /// Lets frames record again, which the builder fills from the start: a new GPU device holds
@@ -1415,6 +1430,11 @@ pub struct SceneSettings {
     mirror_halvings: u8,
     /// The area lights' tables and the lights' images, and their texture's state.
     light_tables: LightTables,
+    /// How the sky's clouds shade the scene, or none while they cast no shadows.
+    cloud_shadows: Option<crate::cloud_shadow::CloudShadows>,
+    /// True while the objects that receive no other shadows draw with the pipelines that read the
+    /// clouds'.
+    cloud_shading: bool,
     /// The most area lights that one frame shades, which the quality settings set.
     area_light_cap: u32,
     /// True while the GPU may fit the light clusters' depth slices to the depth it measured, which
@@ -1617,6 +1637,8 @@ impl SceneSettings {
             decal_layers: ALL_LAYERS,
             mirror_halvings: 1,
             light_tables: LightTables::default(),
+            cloud_shadows: None,
+            cloud_shading: false,
             area_light_cap: DEFAULT_AREA_LIGHT_CAP,
             light_fit: true,
             area_shading: AreaShading::default(),
@@ -1667,6 +1689,44 @@ impl SceneSettings {
     /// Takes the read that a frame recorded, once its copy is on that frame's list.
     pub fn take_pass_read(&mut self) -> Option<crate::readback::PassRead> {
         self.pass_read.take()
+    }
+
+    /// Sets how the sky's clouds shade the scene, from the next frame on, or `None` for no shadows.
+    pub fn set_cloud_shadows(&mut self, shadows: Option<crate::cloud_shadow::CloudShadows>) {
+        self.cloud_shadows = shadows;
+        if shadows.is_some() {
+            self.light_tables.keep_cloud_map();
+        }
+    }
+
+    /// Moves the objects that receive no other shadows to or from the pipelines that read the clouds'
+    /// shadows, once those are built, so no object goes missing meanwhile. Before the first frame,
+    /// while `pipelines_built` is 0, it moves at once, as that frame waits for every pipeline.
+    /// Returns true when it moves them, so the layouts take their keys again.
+    pub(crate) fn update_cloud_shading(
+        &mut self,
+        pipelines: &mut PipelineCache,
+        pipelines_built: u32,
+    ) -> bool {
+        let wanted = self.cloud_shadows.is_some();
+        if self.cloud_shading == wanted
+            || (pipelines_built != 0
+                && !pipelines.others_built(|key| key.clouded(wanted), pipelines_built))
+        {
+            return false;
+        }
+        self.cloud_shading = wanted;
+        true
+    }
+
+    /// How the sky's clouds shade the scene, or `None` while they cast no shadows.
+    pub fn cloud_shadows(&self) -> Option<&crate::cloud_shadow::CloudShadows> {
+        self.cloud_shadows.as_ref()
+    }
+
+    /// The direction that the main directional light's rays travel in.
+    pub(crate) fn sun_direction(&self) -> [f32; 4] {
+        self.lighting.sun_direction
     }
 
     /// The area lights' tables and the lights' images.
@@ -2409,6 +2469,12 @@ impl SceneSettings {
         let drawn = (self.fog_slices >> self.fog_halvings.min(31)).max(fog_volume::SLICES_PER_ROW);
         let [x, y, z, _] = self.lighting.sun_direction;
         let [r, g, b, _] = self.lighting.sun_color;
+        // One value for the whole view, so the fog's shaders read nothing more.
+        let through = if self.cloud_shading {
+            crate::cloud_shadow::light_through(self, at.map(|value| value as f32))
+        } else {
+            1.0
+        };
         Some(FogVolumeFrame {
             volumetric,
             slices: self.fog_slices,
@@ -2421,7 +2487,7 @@ impl SceneSettings {
             perspective: matches!(lens, Lens::Perspective(_)),
             camera: at,
             sun_direction: [x, y, z],
-            sun_color: [r, g, b],
+            sun_color: [r * through, g * through, b * through],
         })
     }
 
@@ -3460,6 +3526,24 @@ impl SceneSettings {
         }
     }
 
+    /// The sky whose clouds shade the scene, whatever draws it on this quality setting. The analytic
+    /// sky has the clouds of the five flat keys alone.
+    pub(crate) fn clouded_sky(&self) -> Option<Atmosphere> {
+        match self.background?.source {
+            BackgroundSource::Atmosphere(atmosphere) => Some(atmosphere),
+            BackgroundSource::Sky(sky) => Some(Atmosphere {
+                cloud_scale: sky.cloud_scale,
+                cloud_speed: sky.cloud_speed,
+                cloud_coverage: sky.cloud_coverage,
+                cloud_density: sky.cloud_density,
+                cloud_elevation: sky.cloud_elevation,
+                time: sky.time,
+                ..Atmosphere::default()
+            }),
+            _ => None,
+        }
+    }
+
     /// Brings the sky maps, the air's model and the analytic stand-in in line with the background
     /// and the quality settings.
     fn update_sky(&mut self) {
@@ -4198,6 +4282,7 @@ impl SceneSettings {
     pub fn forget_shadow_maps(&mut self) {
         self.shadow_schedule.reset();
         self.area_shading.forget_gpu();
+        self.cloud_shading = false;
     }
 
     /// Turns area shading on or off for the frame (see [`AreaShading::update`]): on once the last
@@ -4533,17 +4618,14 @@ impl SceneSettings {
     /// The pipeline that draws an object with `pipeline` where `receives` says whether it receives
     /// shadows: the same one, reading the shadow maps where its shading reflects the lights, or
     /// showing the shadows in the shadows debug views. Custom materials light their surfaces as the
-    /// standard material does, so they receive shadows too.
+    /// standard material does, so they receive shadows too. While the sky's clouds cast shadows,
+    /// they fall on everything that the sun lights, so an object that receives no shadows takes the
+    /// clouds' alone.
     pub fn receiving(&self, pipeline: DrawKey, receives: bool) -> DrawKey {
         if pipeline.template == template::DEBUG_VIEW {
             debug_view::receiving(pipeline, self.debug_view, receives)
-        } else if receives && debug_view::shades_with_lights(pipeline.template) {
-            DrawKey {
-                permutation: pipeline.permutation | permutation::RECEIVE_SHADOWS,
-                ..pipeline
-            }
         } else {
-            pipeline
+            pipeline.shadowed(receives, self.cloud_shading)
         }
     }
 

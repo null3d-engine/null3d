@@ -98,6 +98,26 @@ describe('checkDocsStyle errors', () => {
 		expect(rules('Since version 0.2, and in 2026, the core owns it.')).toEqual([]);
 	});
 
+	it('blocks a status that tracks a task, for every audience', () => {
+		const contributors = (md: string) =>
+			checkDocsStyle(md, 'contributors').map((f) => `${f.severity}:${f.rule}:${f.line}`);
+		expect(rules('| Rain | Planned (engine gaps) |')).toEqual(['error:task_status:1']);
+		expect(contributors('| Rain | Being built: the rings |')).toEqual(['error:task_status:1']);
+		expect(contributors('Planned (small demos): a cloud layer.')).toEqual(['error:task_status:1']);
+		for (const cell of ['Planned', 'Planned: rings', 'in progress', 'being built'])
+			expect(contributors(`| Rain | ${cell} |`)).toEqual(['error:task_status:1']);
+		expect(contributors('Another session takes this up.')).toEqual(['error:task_status:1']);
+		expect(contributors('Planned: rain.')).toEqual(['error:task_status:1']);
+		expect(contributors('Status: planned. The release comes first.')).toEqual([
+			'error:task_status:1',
+		]);
+		expect(contributors('Rain is being built in a branch.')).toEqual(['error:task_status:1']);
+		expect(contributors('That scene is still being built when the page opens.')).toEqual([]);
+		expect(
+			contributors('Meshes draw at planned levels, and the status `planned` is refused.'),
+		).toEqual([]);
+	});
+
 	it('lets contributor files name the build process, but not the private plan', () => {
 		const contributors = (md: string) =>
 			checkDocsStyle(md, 'contributors').map((f) => `${f.severity}:${f.rule}:${f.line}`);

@@ -146,7 +146,7 @@ pub(crate) fn fill(texels: &mut [u8]) {
                 let shape = value(p, 8.0, 0x9e37_79b9) * 0.65 + value(p, 16.0, 0x85eb_ca6b) * 0.35;
                 let detail = value(p, 32.0, 0xc2b2_ae35) * 0.6 + value(p, 64.0, 0x27d4_eb2f) * 0.4;
                 let billow = 1.0 - (2.0 * value(p, 12.0, 0x1656_67b1) - 1.0).abs();
-                let cover = value(p, 4.0, 0x7feb_352d);
+                let cover = cover_at(p);
                 texels[at] = (shape * 255.0) as u8;
                 texels[at + 1] = (detail * 255.0) as u8;
                 texels[at + 2] = (billow * 255.0) as u8;
@@ -154,6 +154,11 @@ pub(crate) fn fill(texels: &mut [u8]) {
             }
         }
     }
+}
+
+/// The field's coverage at `p`, in texels, which its fourth channel holds.
+pub(crate) fn cover_at(p: [f32; 3]) -> f32 {
+    value(p, 4.0, 0x7feb_352d)
 }
 
 /// Value noise at `p`, whose coordinates are texels of a side of [`SIZE`], with `period` cells

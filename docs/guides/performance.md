@@ -47,7 +47,7 @@ Run the pass on a development build first, because its console names faults that
 | Too much geometry | `triangles`, against the size of the objects on the screen | Give file meshes levels of detail, and simplify what never fills the view ([Levels of detail](../concepts/lod.md)) |
 | Too many layers of pixels | GPU time that falls with a smaller canvas | Cut out leaves with `alphaMode: 'mask'` instead of blending, keep large see-through surfaces few, and cap the pixel ratio ([See-through objects](#see-through-objects)) |
 | Lights and shadows | GPU time that falls with shadows off | Fewer lights that cast shadows, and shorter light ranges ([Point and spot lights](#point-and-spot-lights), [Shadows](#shadows)) |
-| Post effects | GPU time that falls with each effect off | Leave the costly ones to the higher presets ([Post effects](#post-effects-and-scene-passes)) |
+| Post effects | GPU time that falls with each effect off | Keep the effects on, and let the [quality presets](../concepts/quality-presets.md) and the governor lower or turn them off ([Post effects](#post-effects-and-scene-passes)) |
 | Memory | The peak, against the device's limit | Smaller compressed textures, indexed meshes, and rays that test only the `layers` they need ([Memory peak](#memory-peak), [Raycasts](../api/raycast.md)) |
 
 A check that changes the picture needs a look at the picture too. Compare the views before and after, and keep the change only when the scene still looks right.
@@ -595,6 +595,7 @@ The engine starts one job worker for each logical core that the browser reports,
 
 ## Related pages
 
+- [The AAA look](aaa-look.md): the techniques to keep on while you remove other cost.
 - [Quality presets](../concepts/quality-presets.md): the presets, the preset check and the frame-budget governor.
 - [Stats API](../api/stats.md): the stats overlay and frame measurement.
 - [Phones and tablets](phones.md): the budgets and tests on a phone.
