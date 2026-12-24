@@ -620,7 +620,7 @@ describe('the water at a point', () => {
 	it('keeps the time of a sent gust exact in the half-float texture that the surface reads', () => {
 		const settings = [1, 1, 1, 0];
 		// A gust sent after an hour, when a half float alone would hold the time to 2 seconds.
-		const sent = [10.5, -3.25, 6, 3601.37];
+		const sent = [10.5, -3.25, 6, 3601.359375];
 		const wind = {
 			texture: { layer: 0 },
 			size: 0,
@@ -639,7 +639,7 @@ describe('the water at a point', () => {
 		const data = made.find(({ data }) => data.length === 20 && data[14] === 6)
 			?.data as Float32Array;
 		const texels = [...data].map(half);
-		expect((texels[15] as number) + (texels[11] as number)).toBeCloseTo(3601.37, 2);
+		expect((texels[15] as number) + (texels[11] as number)).toBe(3601.359375);
 		expect(texels.slice(12, 15)).toEqual([10.5, -3.25, 6]);
 		water.destroy();
 	});

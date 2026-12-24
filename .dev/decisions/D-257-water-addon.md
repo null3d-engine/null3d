@@ -188,7 +188,9 @@ The surface reads the wind's settings from a half-float texture. A half float ho
 minutes to half a second, so a sent gust stood up to 45 mm off the page's height. Two rules keep both
 sides on the same numbers. The wind rounds its settings to half precision as a page sets them. The
 water sends the time of a gust as whole steps and a short rest, which rides in a number that the
-swirl leaves free. The shader adds one number to another, and no texture grows.
+swirl leaves free. The wind rounds that time down to a step which both parts hold exactly, so the
+drawn gust starts in the frame that sends it. The shader adds one number to another, and no texture
+grows.
 
 The page's height is exact at the mesh's vertices alone. On the default mesh of 2 m cells the drawn
 triangles lie 15 mm off it at the median and 43 mm at the 95th percentile. A finer default was left
