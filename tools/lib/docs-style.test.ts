@@ -104,12 +104,16 @@ describe('checkDocsStyle errors', () => {
 		expect(rules('| Rain | Planned (engine gaps) |')).toEqual(['error:task_status:1']);
 		expect(contributors('| Rain | Being built: the rings |')).toEqual(['error:task_status:1']);
 		expect(contributors('Planned (small demos): a cloud layer.')).toEqual(['error:task_status:1']);
-		for (const cell of ['Planned', 'Planned: rings', 'In progress'])
+		for (const cell of ['Planned', 'Planned: rings', 'In progress', 'in progress'])
 			expect(contributors(`| Rain | ${cell} |`)).toEqual(['error:task_status:1']);
+		expect(contributors('Planned: rain.')).toEqual(['error:task_status:1']);
+		expect(contributors('Status: planned. The release comes first.')).toEqual([
+			'error:task_status:1',
+		]);
 		expect(contributors('Rain is being built in a branch.')).toEqual(['error:task_status:1']);
 		expect(contributors('That scene is still being built when the page opens.')).toEqual([]);
 		expect(
-			contributors('See [Planned techniques](technique-review.md#planned-techniques).'),
+			contributors('Meshes draw at planned levels, and the status `planned` is refused.'),
 		).toEqual([]);
 	});
 

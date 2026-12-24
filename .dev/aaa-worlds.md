@@ -13,7 +13,7 @@ The [technique review](technique-review.md) compares the engine's methods with o
 - Culling, drawing and three.js's own effects: [Geometry, culling and drawing](technique-review.md#geometry-culling-and-drawing) and [What three.js has](technique-review.md#what-threejs-has).
 - Limb solvers (IK) and the physics adapter: [Gaps, ranked](technique-review.md#gaps-ranked).
 - Baked joint textures for crowds: [Animation](technique-review.md#animation).
-- Six-way lit smoke, ribbons and strand hair: [the review of newer techniques](technique-review.md#planned-techniques).
+- Six-way lit smoke, ribbons and strand hair: [the review of newer techniques](technique-review.md#newer-techniques).
 
 The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three companions.
 
@@ -114,7 +114,7 @@ Rules for placement, composition and small life need no engine work. They decide
 
 ## Particles and effects
 
-The [technique review](technique-review.md#planned-techniques) covers six-way lit smoke and ribbons too, so the table gives only what a source adds to them.
+The [technique review](technique-review.md#newer-techniques) covers six-way lit smoke and ribbons too, so the table gives only what a source adds to them.
 
 | Technique | What it does for the eye | Who uses it | In null3D | In a browser | Cost | Value | State |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -142,7 +142,7 @@ The [technique review](technique-review.md#planned-techniques) covers six-way li
 | Ropes, cables and garlands | Mooring lines, bunting and lamp strings hang and sway | [Ghost of Tsushima](https://blog.playstation.com/2021/01/12/how-stunning-visual-effects-bring-ghost-of-tsushima-to-life/); [Ghost of Yōtei](https://blog.playstation.com/?p=411201) makes some ropes and chains on the GPU | Yes: [cloth](../docs/api/cloth.md) hangs ropes and bunting | All paths: a hanging curve with a sideways sway | Very low | High for harbors and squares | Built: `cloth.rope` and `cloth.bunting` |
 | Destruction | Walls and wood break | [Unreal's Chaos Destruction](https://dev.epicgames.com/documentation/en-us/unreal-engine/chaos-destruction-in-unreal-engine); [Assassin's Creed Shadows](https://www.ubisoft.com/en-au/game/assassins-creed/news/4XbPPtFyQEtIMWrA9xVDmZ/assassins-creed-shadows-tech-qa) takes an object out of a merged batch when it must move | None found. A physics library and a model in parts can do it ([Using a physics library](../docs/guides/physics.md)) | All paths | Medium to high | Games | Partly: a model in parts with a [physics library](../docs/guides/physics.md) can break. The engine has no tool that cuts it |
 | Soft bodies | Things squash and wobble | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | No | All paths in WebAssembly | Medium | Games | Not in the engine. A physics library that has them can move the vertices |
-| Hair and fur as strands | Real hair | [SIGGRAPH Advances 2025](https://advances.realtimerendering.com/s2025/index.html), Indiana Jones and the Great Circle at 60 Hz; [Unreal's hair](https://dev.epicgames.com/documentation/en-us/unreal-engine/hair-rendering-and-simulation-in-unreal-engine) | No ([technique review](technique-review.md#planned-techniques)) | Heavy. Cards or shells suit the web | High | People and animals close to the camera | Not in the engine. Cut-out hair cards serve every device |
+| Hair and fur as strands | Real hair | [SIGGRAPH Advances 2025](https://advances.realtimerendering.com/s2025/index.html), Indiana Jones and the Great Circle at 60 Hz; [Unreal's hair](https://dev.epicgames.com/documentation/en-us/unreal-engine/hair-rendering-and-simulation-in-unreal-engine) | No ([technique review](technique-review.md#newer-techniques)) | Heavy. Cards or shells suit the web | High | People and animals close to the camera | Not in the engine. Cut-out hair cards serve every device |
 
 ### What the engine gives a cloth
 
@@ -208,7 +208,7 @@ Check that each cultural item is used correctly before it goes in.
 
 | Technique | What it does for the eye | Who uses it | In null3D | In a browser | Cost | Value | State |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Crowds with baked poses | Streets full of people | Common | Partly. Far characters update less often ([D-161](decisions/D-161-crowd-update-rates.md)). The baked path is an [open change](technique-review.md#animation) | All paths | Low | Streets with many people | Partly: far characters update less often. There are no baked poses |
+| Crowds with baked poses | Streets full of people | Common | Partly. Far characters update less often ([D-161](decisions/D-161-crowd-update-rates.md)). There is no baked path ([technique review](technique-review.md#animation)) | All paths | Low | Streets with many people | Partly: far characters update less often. There are no baked poses |
 | Motion matching | Steps and turns fit the path | [Unreal's motion matching](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine) | No. Inertial transitions exist ([D-165](decisions/D-165-inertial-transitions.md)) | CPU work, with large clip data | Medium | Low | Replaced by inertial transitions between clips |
 | Foot placement | Feet meet steps and slopes | Common | Partly. [D-139](decisions/D-139-joint-overrides.md) has joint overrides and look-at. The limb solver is a [ranked gap](technique-review.md#gaps-ranked) | All paths | Very low | People on stairs and slopes | Partly: joint overrides and look-at. There is no limb solver |
 | Secondary motion | Skirts, hats and tassels lag behind the body | [Ghost of Yōtei](https://blog.playstation.com/?p=411201) | None found. A sketch can drive joints by hand | All paths | Very low | Medium: clothes and hats | Not in the engine. A sketch can drive the joints with springs of its own |
