@@ -130,14 +130,15 @@ for (const { tier, query } of TIERS) {
 		expect(faults).toEqual([]);
 	});
 
-	test(`meshes of many vertex formats draw beside a light on ${tier}`, async ({ page }) => {
-		// Each format takes buffers of its own, so a clash of their ids with the light clusters'
-		// buffers shows as a GPU error or a stopped page.
-		const faults = watchGpuFaults(page);
-		const result = await stateCase(page, query, 'formats');
-		expect(result.values).toEqual([40]);
-		expect(faults).toEqual([]);
-	});
+	for (const formats of [33, 40])
+		test(`meshes of ${formats} vertex formats draw beside a light on ${tier}`, async ({ page }) => {
+			// Each format takes buffers of its own, so a clash of their ids with the light clusters'
+			// buffers shows as a GPU error or a stopped page.
+			const faults = watchGpuFaults(page);
+			const result = await stateCase(page, query, `formats-${formats}`);
+			expect(result.values).toEqual([formats]);
+			expect(faults).toEqual([]);
+		});
 
 	test(`a history pass of 40 runs reads what 40 frames of one run read on ${tier}`, async ({
 		page,
@@ -265,6 +266,7 @@ for (const { tier, query } of TIERS.slice(0, 2)) {
 	for (const [layers, maps] of [
 		[63, 0],
 		[64, 0],
+		[65, 0],
 		[128, 0],
 		[128, 3],
 	]) {

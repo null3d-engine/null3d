@@ -20,8 +20,8 @@
 // - tall-<layers>-<maps>: one run of a pass of that many layers that binds that many maps, then a
 //   sun with shadows, whose cascades are layers of one texture, then 40 runs. The first and the last
 //   layer both read 41 when the pass keeps its states.
-// - formats: meshes of many vertex formats, each of which takes GPU buffers of its own, under a
-//   point light. The value is the count of meshes once the frames have drawn them.
+// - formats-<count>: meshes of that many vertex formats, each of which takes GPU buffers of its
+//   own, under a point light. The value is the count of meshes once the frames have drawn them.
 // - loss: two runs read two, the page loses the GPU, and one run then reads one.
 import { defineFeature, defineSketch } from '@null3d/engine';
 
@@ -242,8 +242,8 @@ const CROWD_ACROSS = 24;
 /** The layers and the maps of the pass in the tall case. */
 const [, LAYER_COUNT, MAP_COUNT] = /^tall-(\d+)-(\d+)$/.exec(CASE)?.map(Number) ?? [];
 
-/** The meshes of the formats case, and how many of them stand in a row. */
-const FORMATS = 40;
+/** The meshes of the formats case, up to 54, and how many of them stand in a row. */
+const FORMATS = Number(/^formats-(\d+)$/.exec(CASE)?.[1] ?? 0);
 const FORMATS_ACROSS = 8;
 
 const LAYERS = /* wgsl */ `
@@ -568,7 +568,7 @@ export default defineSketch(({ scene, geometry, materials, textures, render, pag
 			render.setPassSteps(field, 0);
 			values[0] = await read(0);
 			values[1] = await read(LAYER_COUNT - 1);
-		} else if (CASE === 'formats') {
+		} else if (FORMATS > 0) {
 			scene.createPointLight({ position: [0, 0, 3], intensity: 20, range: 10 });
 			const material = materials.standard();
 			const corners = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
