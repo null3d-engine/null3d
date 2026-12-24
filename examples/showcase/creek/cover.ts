@@ -505,7 +505,7 @@ export function createGroundStones(
 		const mine = stones.filter((_, k) => k % STONE_TONES.length === shape);
 		const mesh = geometry.fromArrays(whitened(rock(610 + shape, 1, [1, 0.6, 0.78])));
 		const batch = scene.createInstances(mesh, mine.length, {
-			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5 }),
+			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot: 0.05 }),
 			receiveShadows: true,
 		});
 		mine.forEach(({ x, z, size, turn }, row) => {

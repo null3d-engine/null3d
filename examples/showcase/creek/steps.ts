@@ -308,7 +308,7 @@ export function createSteps(
 	standRock(
 		scene,
 		geometry.fromArrays(arrays),
-		mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8 }),
+		mossyRock(materials, scans, { rockTile: 1.2, growth: 0.8, foot: 0.04 }),
 	);
 	// The walls: low courses of rounded stones laid along each side, beyond a band of moss, with moss
 	// over their tops, so each side reads as a low mossy rock wall.
@@ -318,7 +318,7 @@ export function createSteps(
 	const places = wallPlaces();
 	const walls = scene.createInstances(stone, places.length, {
 		// The stones' own colors, with the rock's grain: grey rock under moss, darker than the treads.
-		material: mossyRock(materials, scans),
+		material: mossyRock(materials, scans, { foot: 0.1 }),
 		castShadows: true,
 		receiveShadows: true,
 	});

@@ -842,6 +842,70 @@ export function groundColor(x: number, z: number, y: number, slope: number, out:
 	}
 }
 
+/** The raked gravel's linear color. */
+const RAKED = [0.44, 0.33, 0.27] as const;
+
+/** The last point whose height was asked for, since its picture needs its height, tone and cover. */
+const LAST = { x: Number.NaN, z: Number.NaN, y: 0 };
+/** The ground's height at a point, computed once for calls in a row at the same point. */
+export function sameHeight(x: number, z: number): number {
+	if (x !== LAST.x || z !== LAST.z) {
+		LAST.x = x;
+		LAST.z = z;
+		LAST.y = groundHeight(x, z);
+	}
+	return LAST.y;
+}
+
+/** How much of the ground at a point is raked gravel, from 0 to 1: none on the moss islands in it. */
+function rakedAt(x: number, z: number): number {
+	const inside = 1 - smoothstep(gravelPlace(x, z).edge, -0.15, 0.1);
+	if (inside === 0) return 0;
+	return inside * (1 - smoothstep(sameHeight(x, z), GRAVEL.height + 0.01, GRAVEL.height + 0.05));
+}
+
+/** Each scan's mean linear color, in the scans' order: moss, litter on soil, rock and gravel. */
+const SCAN_MEANS = [
+	[0.069, 0.13, 0.015],
+	[0.138, 0.1, 0.072],
+	[0.08, 0.072, 0.061],
+	[0.27, 0.25, 0.185],
+] as const;
+/** A scratch for the scans' shares at a point. */
+const SHARES = [0, 0, 0, 0];
+
+/**
+ * What the ground multiplies its scans by at a point to reach its broad color there, for what stands
+ * on it and wears it at its foot.
+ */
+export function groundTint(x: number, z: number, out: number[]): void {
+	groundColor(x, z, sameHeight(x, z), 0, out);
+	groundCover(x, z, SHARES);
+	const raked = rakedAt(x, z);
+	for (let c = 0; c < 3; c++) {
+		let mean = 0;
+		for (let k = 0; k < 4; k++)
+			mean += (SHARES[k] as number) * ((SCAN_MEANS[k] as readonly number[])[c] as number);
+		const tone = out[c] as number;
+		out[c] = (tone + ((RAKED[c] as number) - tone) * raked) / mean;
+	}
+}
+
+/**
+ * The shares of the four scans on the ground at a point, in their order: moss, litter on soil, rock
+ * and gravel, as the ground's own material lays them, without its fine patches.
+ */
+export function groundCover(x: number, z: number, out: number[]): void {
+	const y = sameHeight(x, z);
+	const shore = Math.max(1 - smoothstep(y, WATER - 0.06, WATER + 0.1), rakedAt(x, z));
+	groundZones(x, z, y, ZONES);
+	const open = ZONES.shelf * (1 - ZONES.mats) * (1 - shore);
+	out[0] = 1 - shore - 0.7 * open;
+	out[1] = 0.55 * open;
+	out[2] = 0.15 * open;
+	out[3] = shore;
+}
+
 /** The meters that one repeat of the ground's detail covers. */
 const TILE = 1.6;
 
@@ -1168,7 +1232,7 @@ export function createLand(
 		vertexColors: true,
 		roughness: 1,
 		uniforms: {
-			gravel: [0.44, 0.33, 0.27],
+			gravel: [...RAKED],
 			spacing: RAKE.spacing,
 			box: [RAKE_BOX.x, RAKE_BOX.z, RAKE_BOX.size, RAKE_BOX.size],
 			water: WATER,
