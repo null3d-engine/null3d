@@ -11,6 +11,7 @@ use common::{World, count, grid};
 use null3d_core::handle::Handle;
 use null3d_core::scene::{Command, flags};
 use null3d_core::testing::CountingAllocator;
+use null3d_gpu::caps::Capabilities;
 use null3d_gpu::drawlist::{Op, format, template};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
@@ -711,4 +712,58 @@ fn a_screen_samples_a_pass_that_runs_after_the_camera_on_both_paths() {
     let (webgpu, webgl2) = worlds(Antialias::Fxaa);
     replay_shown_echo(webgpu);
     replay_shown_echo(webgl2);
+}
+
+/// A full-screen pass and an effect that go, with a material whose end lets the engine free the
+/// pipelines that nothing uses, and then come back in the same places with the same shaders. They
+/// draw with new pipelines, as the old ones are gone.
+fn passes_that_come_back_get_new_pipelines<B: FrameBuilder>(mut world: World<B>) {
+    const EFFECT_TEMPLATE: u32 = PASS_TEMPLATE + 1;
+    let mut mock = MockBackend::with_capabilities(Capabilities::MSAA_FLOAT16);
+    let mut record = |world: &mut World<B>| {
+        world.record(true);
+        let commands = world.commands();
+        mock.replay(world.renderer.list(world.frame).words())
+            .unwrap();
+        world.frame += 1;
+        commands
+    };
+    let effect = Effect {
+        template: EFFECT_TEMPLATE,
+        depth: false,
+        bloom: None,
+        values: [0.0; EFFECT_FLOATS],
+        maps: EffectMaps::NONE,
+    };
+    for round in 0..3 {
+        let pass = add_fullscreen(&mut world, "Echo", PassSource::SceneColor, EffectMaps::NONE);
+        let settings = world.renderer.settings_mut();
+        settings.set_effect(0, Some(effect));
+        let materials = settings.materials_mut();
+        let material = materials.create(Shading::Unlit, 0, [1.0; 4]).unwrap();
+        let commands = record(&mut world);
+        for template in [PASS_TEMPLATE, EFFECT_TEMPLATE] {
+            let made = commands
+                .iter()
+                .filter(|(op, o)| *op == Op::CreateRenderPipeline && o[1] == template);
+            assert_eq!(made.count(), 1, "template {template} in round {round}");
+        }
+        record(&mut world);
+        let settings = world.renderer.settings_mut();
+        settings.remove_view(pass);
+        settings.set_effect(0, None);
+        settings.materials_mut().destroy(material).unwrap();
+        let commands = record(&mut world);
+        assert_eq!(count(&commands, Op::DestroyPipeline), 2);
+        record(&mut world);
+    }
+}
+
+#[test]
+fn a_pass_or_an_effect_that_comes_back_gets_a_new_pipeline() {
+    for antialias in [Antialias::None, Antialias::Msaa] {
+        let (webgpu, webgl2) = worlds(antialias);
+        passes_that_come_back_get_new_pipelines(webgpu);
+        passes_that_come_back_get_new_pipelines(webgl2);
+    }
 }
