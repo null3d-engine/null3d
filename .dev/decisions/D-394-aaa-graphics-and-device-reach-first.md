@@ -2,7 +2,7 @@
 
 Status: decided and written. The README, the docs home page, the engine package's README, and the descriptions of the repository and the engine package carry the wording. The command line tool's package, the skills' marketplace entry and the develop skill name the engine the same way.
 
-Summary: The owner ruled that the front pages open with two claims. null3D is a high-performance 3D engine for AAA-quality graphics. Its tests have run on a wide range of devices and browsers. The speed claim against three.js stands in the README's Performance section, as five of six benchmark scenes, because null3D loses S1-static. The docs home page gives the S2 comparison with three.js in its third point, "Performance", and names no scene that null3D loses.
+Summary: The owner ruled that the front pages open with two claims. null3D is a high-performance 3D engine for AAA-quality graphics. It is built for maximum compatibility across devices and browsers. The speed claim against three.js stands in the README's Performance section, as five of six benchmark scenes, because null3D loses S1-static. The docs home page gives the S2 comparison with three.js in its third point, "Performance", and names no scene that null3D loses.
 
 ## Question
 
@@ -20,7 +20,7 @@ The owner decides the engine's public description. Each claim must match the eng
 | Faster than three.js | The README's performance table: null3D takes less time in S2, S4, S5, S1 and the desert, and more in S1-static (0.20 ms against 0.07 ms). |
 | Wide device compatibility | The README's table of browsers and GPU paths, and the [tested devices](../tested-devices.md). Engine tests have run on 24 models of phone and tablet: iPhone 13 to iPhone 18 Pro, Pixel 6 to Pixel 11, Galaxy S24 and S25, Galaxy M32, Redmi Note 13, iPads and Galaxy Tab tablets. They have also run on Macs. Four of the 24 were first sold more than 5 years ago. They count as tested, and the support claim leaves them out ([GPU tiers and backends](../../docs/concepts/backends.md#the-age-of-devices)). |
 
-The count of 24 leaves out three models of the record. The engine did not start on the iPad Air 6. The Galaxy S23 and the iPhone 17 Pro Max ran page-load measurements only. The Windows machines of the record are rented and have no graphics chip, so the opening does not name Windows.
+The count of 24 leaves out three models of the record. The engine did not start on the iPad Air 6. The Galaxy S23 and the iPhone 17 Pro Max ran page-load measurements only. The Windows machines of the record are rented and have no graphics chip, so no front page says that the tests ran on Windows.
 
 How the data was produced: the figures are those of the README's performance table, and the devices are the folders in `tested-devices/`. No new run was made.
 
@@ -30,7 +30,7 @@ The options look the same. The change is text only.
 
 ## Decision
 
-The README opens with AAA-quality graphics, then the devices and browsers that the tests have run on. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
+The README opens with AAA-quality graphics, then compatibility across devices and browsers. It gives no count of devices or browsers. Its "Where it runs" section names them. Its "Why null3D" section gives four points in this order: graphics, devices, performance and coding agents. The comparison with three.js stands in the Performance section and in the porting section.
 
 The docs home page opens with the same claims, and names four aims: AAA-quality graphics, wide device compatibility, speed and coding with agents. Its points follow that order. The third is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene.
 
@@ -47,4 +47,4 @@ Options rejected:
 
 ## Consequences
 
-A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device may join the README's opening and its "Where it runs" section. The docs home page and the engine package's README repeat the opening's device and browser counts, so they change with it.
+A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device joins the README's "Where it runs" section. The openings hold no device or browser count, so they do not change with it.
