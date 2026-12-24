@@ -230,9 +230,15 @@ pub(crate) fn sun_left(
 
 /// How much of the light that the clouds scatter down the light of `sky` holds, from 0 to 1. The
 /// shadows leave that part out: it comes from the whole sky, so nothing under the clouds casts a sharp
-/// shadow in it.
+/// shadow in it. The clouds count as they stand over the ground, because the shadows fall there,
+/// also while the camera is above them. A point above the clouds takes none of their shadow.
 pub(crate) fn scattered_in(sky: &MapSky) -> f32 {
-    Ceiling::drawn_in(sky).closed()
+    match sky {
+        MapSky::Physical { atmosphere, .. } => {
+            Ceiling::of_sky(atmosphere, atmosphere.height_of(0.0)).closed()
+        }
+        MapSky::Analytic { .. } => Ceiling::drawn_in(sky).closed(),
+    }
 }
 
 /// The part of the light, from a height whose sine is `up`, that keeps its way through a cloud of the
@@ -451,6 +457,17 @@ mod tests {
         assert!(held(heaped(50.0, 0.1, 700.0, 0.4)) < 0.01);
         assert!((0.1..0.6).contains(&held(heaped(50.0, 0.45, 700.0, 0.4))));
         assert!(held(heaped(50.0, 1.0, 2500.0, 0.4)) > 0.95);
+    }
+
+    #[test]
+    fn a_camera_above_the_clouds_sees_no_sharp_shadow_on_the_ground_under_them() {
+        for atmosphere in [heaped(50.0, 1.0, 700.0, 0.4), heaped(50.0, 0.5, 700.0, 0.4)] {
+            let held = |height: f32| scattered_in(&MapSky::Physical { atmosphere, height });
+            for height in [0.5, 1.3, 2.3, 9.0] {
+                assert_eq!(held(height), held(0.0), "{height} km up");
+            }
+            assert!(held(9.0) > 0.1);
+        }
     }
 
     #[test]

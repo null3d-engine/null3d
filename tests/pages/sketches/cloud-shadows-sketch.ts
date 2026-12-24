@@ -11,6 +11,7 @@
 // sun's height in degrees. ?fog= adds volumetric fog of that density, which takes the clouds' mean shade.
 // ?overcast closes the layer and lights the scene with the sky's own light, so the wall under it casts
 // hardly a shadow.
+// ?clear takes every cloud out of the layer, so its shadows leave the scene as it is.
 import { type AtmosphereOptions, type CloudLayers, defineSketch } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -36,7 +37,7 @@ const CLOUDS: CloudLayers = {
 			kind: 'cumulus',
 			base: 500,
 			thickness: 300,
-			coverage: params.has('overcast') ? 1 : 0.45,
+			coverage: params.has('clear') ? 0 : params.has('overcast') ? 1 : 0.45,
 			size: 700,
 			towers: 0,
 			density: 2,
