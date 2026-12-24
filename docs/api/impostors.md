@@ -233,6 +233,8 @@ A solid object keeps most of the wide fall-off. In a browser test, a crown of lo
 
 `occlusion` bakes the crown's own shelter into the color, from 0, the default, to 1. A flat card has no inner crown shading, so its middle reads as light as its rim. The bake casts a fixed spread of rays over the hemisphere above each covered texel's surface, and darkens the texel by the share that the object's own parts block. A cut-out leaf lets a ray through its clear texels, as the mesh's leaves pass the light. `occlusionReach` sets how far a ray reaches, as a share of the radius of the sphere that holds the object; the default is 0.5. Pass about 0.7 for a far crown, and check the card beside its mesh as [Make a card read as its mesh](#make-a-card-read-as-its-mesh) says.
 
+`normalTrim` corrects the light of a loose crown. The leaves face every side and shade each other, but a texel stores one normal for many of them. The card then draws too bright with the sun behind the viewer, or under a high sun. `viewer` takes a share off the part of each normal that points at the viewer, and `up` takes one off the vertical part. Each goes from 0, the default, to below 1. Start with a `viewer` of 0.2, and add an `up` of 0.4 for a flat crown. Leave a solid object at 0. The card reads nothing more for it.
+
 Bake a crown of fine leaves from its full mesh at the hand-over's share and texture level, with `samples: 4`, rather than from a lower level with fewer, larger leaves. The card then shows the crown that it replaces, with the same outline and the same share of sky through it.
 
 A card at scale 1 stands where its mesh stands: on the object's origin, turned about its vertical axis. Each view is centered on the middle of the object's bounds, which the card places by its `offset`. So the card's picture lies where the mesh draws from every side, also for a crown that leans off its trunk or a root below the origin.
@@ -275,6 +277,8 @@ The bake decides the result:
   catches the sun everywhere. It reads flat and bright, and its trunk lights like a crown.
 - Bake the crown's own shelter into the color with `occlusion`. A flat card otherwise lights its
   middle as brightly as its rim, where the mesh's crown shades its inside.
+- Set `occlusion` and `normalTrim` for each kind of tree.
+  [Find the light settings for a new tree](#find-the-light-settings-for-a-new-tree) gives the steps.
 - Store enough views that no direction lies far from one, and choose the texels in a cell against
   the card's apparent size. [Bake several views, not one side](#bake-several-views-not-one-side)
   gives the numbers.
@@ -288,6 +292,27 @@ The bake decides the result:
   each to the same size. Compare the mean color per channel within 10 per cent. Compare the
   silhouette's area within 10 per cent, and the crown's shading spread within 25 per cent. A card
   outside those limits reads as another tree at the distance where it appears.
+
+### Find the light settings for a new tree
+
+Each kind of crown needs its own `occlusion` and `normalTrim`. Measure them against the tree's mesh in your scene's own light:
+
+1. Bake the card with `occlusion: 0.7` and `normalTrim: { viewer: 0.2 }`.
+2. Draw the mesh and the card at the size where the card takes over. Turn on the shadows, and turn off the fog, the bloom, the automatic exposure and the tone mapping. Keep every pixel below white.
+3. Take four pictures of each: a high sun and a low sun, each behind the viewer and ahead of the viewer. Average a few angles around each one.
+4. Turn the pixels into linear light and add up the light of the plant. Divide by the area that it covers, so that a card with a different outline still compares. Then divide the card's figure by the mesh's.
+5. Change the settings by the table, bake again and measure again.
+
+| What you see | What to change |
+|---|---|
+| The card is too bright in all four pictures | Raise `occlusion` |
+| The card is too dark in all four pictures | Lower `occlusion` |
+| Too bright with the sun behind the viewer, too dark ahead of it | Raise `normalTrim.viewer` |
+| Too bright under the high sun, too dark under the low one | Raise `normalTrim.up`, and lower `occlusion` a little |
+
+Aim for 5% with the sun behind the viewer, and for 10% ahead of the viewer. A flat crown can miss that, because it shades itself more under a high sun than under a low one. Settle in the middle, and judge by the pictures.
+
+`bunx @null3d/cli assets impostor` does not take these two settings. A tree that needs them bakes with `bakeImpostorAtlas`.
 
 ## Bake several views, not one side
 
@@ -416,7 +441,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 - A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
 - A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
 - A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
-- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds.
+- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake of an Island plant's full mesh at the Island's grid, at four samples a side, takes about one to three and a half seconds. Of that, matching the card's cover takes about 0.02 seconds for 25 views at 128 texels, and 0.05 for 49. It grows with the number of views: about 0.11 seconds for 100 views at 128 texels, and 0.27 for 256 at 64. A page that bakes while it loads can notice the larger grids, so bake those ahead of time.
 - A card that stands far away needs fewer texels and fewer views. Lower both for a phone's memory and its bake time.
 
 <details>
