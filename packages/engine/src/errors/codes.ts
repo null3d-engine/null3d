@@ -409,6 +409,7 @@ const DOCS = {
 		cases: [
 			"The message may quote a failed import of a table of shared shader paragraphs. An older build's module names a fixed table file, so a deploy that mixes builds can pair it with a table from another build. The browser reports that the module does not provide an export that it imports, such as AREA_LIGHTS_SHARED_126.",
 			'The message may name a bound texture that does not exist. The draw-list words and the binding table then come from two engine builds, and a dependency cache served an older build beside a newer one.',
+			'The message may say that the engine could not download the shaders that a pipeline needs. The engine imports a shader file that did not load once more, after half a second, and the console notes it. Firefox and Safari download the file again then. Chrome keeps the failed download, so its second import fails at once. The error comes when both imports fail.',
 		],
 		fixCases: [
 			"If an older build's page shows this, rebuild it with this version of the plugin. That version names each table after its content, so the page cannot ask for an old table. A cache purge also removes the old files.",
@@ -561,7 +562,7 @@ const DOCS = {
 	E1424: {
 		title: 'Custom shader builds not downloaded',
 		cause:
-			"A file that holds a custom shader's builds did not download, so the engine draws no new frames. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off.",
+			"A file that holds a custom shader's builds did not download, so the engine draws no new frames. The server answered with an error, sent another file in its place, such as a web page, or the connection broke off. The engine imports such a file once more, after half a second, before it reports this error.",
 		example:
 			'E1424: the builds of a custom shader did not load: Failed to fetch dynamically imported module: https://example.com/assets/material-glsl-3-4c1d2e9a5b6f7081-Bx3kQ9.js.',
 		details:

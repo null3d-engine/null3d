@@ -22,6 +22,7 @@ import type { PowerPreference } from '../page/capabilities';
 import { type CoreDevice, TEXTURE_COMPRESSION } from '../page/limits';
 import type { GlTimingMode } from '../page/switches';
 import type { ImageTable } from '../shared/images';
+import { importOnceMore } from '../shared/import-once-more';
 import { DrawingSteps, type FrameRecorder } from '../shared/metrics';
 import type { Tier } from '../shared/tier';
 import { contextLoss, contextRestored, type GpuErrorReport } from './loss';
@@ -188,7 +189,7 @@ export function linearToSrgb(c: number): number {
 }
 
 /** The shader modules of a GPU path, which a thread that draws on that path loads. */
-interface PathShaders {
+export interface PathShaders {
 	/** Loads the device module of the fixed bits that it is given. */
 	load: (bits: number) => Promise<DeviceShaders>;
 	/** Loads a module of features that load on first use, by its key, for the fixed bits given. */
@@ -206,19 +207,28 @@ interface PathShaders {
  */
 const WGSL_FEATURE_FILES: Readonly<Record<string, string>> = { morph: 'skinning' };
 
-const WGSL: PathShaders = {
-	load: loadWgslShaders,
-	loadFeature: loadWgslFeature,
-	files: wgslFirstUseFiles,
-	featureFiles: WGSL_FEATURE_FILES,
-};
+/**
+ * The loads of a GPU path's shader modules from its loaders, `load` and `loadFeature`. A module
+ * whose download failed is imported once more, as a weak network can lose one.
+ */
+export function pathOf(
+	load: PathShaders['load'],
+	loadFeature: PathShaders['loadFeature'],
+	files: PathShaders['files'],
+	featureFiles: PathShaders['featureFiles'],
+): PathShaders {
+	return {
+		load: (bits) => importOnceMore(() => load(bits), "the device's shaders"),
+		loadFeature: (file, bits) =>
+			importOnceMore(() => loadFeature(file, bits), `the shaders of ${file}`),
+		files,
+		featureFiles,
+	};
+}
 
-const GLSL: PathShaders = {
-	load: loadGlslShaders,
-	loadFeature: loadGlslFeature,
-	files: glslFirstUseFiles,
-	featureFiles: {},
-};
+const WGSL = pathOf(loadWgslShaders, loadWgslFeature, wgslFirstUseFiles, WGSL_FEATURE_FILES);
+
+const GLSL = pathOf(loadGlslShaders, loadGlslFeature, glslFirstUseFiles, {});
 
 const pathShaders = (tier: Tier): PathShaders => (tier === 'webgl2' ? GLSL : WGSL);
 

@@ -396,6 +396,26 @@ describe('waitForRunners', () => {
 		});
 	});
 
+	it('runs a page once more in a new runner page, in any browser, when its sketch module did not arrive', () => {
+		const url = 'https://bs-local.com:7174/__null3d/load/cold/k/assets/demo/sketch-BGh1mHOA.js';
+		const hint =
+			"Pass the sketch as new URL('./sketch.ts', import.meta.url), so that the bundler ships the module and the engine finds it.";
+		// The cloud iPhone 17 failed two visits so in run 20261224-054633-calibration-visits.
+		const safari = `E1410: the sketch module ${url} did not load: Importing a module script failed. ${hint}`;
+		const firefox = `E1410: the sketch module ${url} did not load: error loading dynamically imported module: ${url}. ${hint}`;
+		const chrome = `E1410: the sketch module ${url} did not load: Failed to fetch dynamically imported module: ${url}. ${hint}`;
+		for (const browser of ['Firefox', 'Chrome', 'Safari'])
+			for (const problem of [safari, firefox, chrome])
+				expect(rerunsInNewTab(browser, ['another problem', problem])).toBe(true);
+		// A sketch module whose own code threw would throw again in a new runner page.
+		expect(
+			rerunsInNewTab('Chrome', [
+				`E1410: the sketch module ${url} did not load: TypeError: setup is not a function. ${hint}`,
+			]),
+		).toBe(false);
+		expect(unloadedModule([safari])).toEqual({ url });
+	});
+
 	it('runs a page once more in a new runner page on iOS, whatever the browser is called', () => {
 		// Chromium on iOS names itself Chrome, but its memory is WebKit's.
 		const iphone = {

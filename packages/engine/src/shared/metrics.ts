@@ -102,6 +102,19 @@ export const GPU_TIMED_PASSES = PHASE_NAMES.length - 1;
 /** A GPU record's time for a part of the frame that the browser gave no timestamps for. */
 export const UNTIMED = -1;
 
+/** The ms by which a GPU timer's span may pass the wall time it fits in, for the clocks' rounding. */
+const GPU_SPAN_SLACK_MS = 2;
+
+/**
+ * True when a frame's GPU time, `gpuMs`, fits in `wallMs`, the wall time from before the GPU could
+ * begin the frame's work until the news that it had ended. A longer time cannot be the frame's, such
+ * as a span from a timestamp that the GPU left from an earlier frame, so the timer counts that frame
+ * as untimed.
+ */
+export function gpuTimeFits(gpuMs: number, wallMs: number): boolean {
+	return gpuMs <= wallMs + GPU_SPAN_SLACK_MS;
+}
+
 /** Records each ring holds: several seconds of frames, far longer than the page waits between drains. */
 export const RING_RECORDS = 1024;
 

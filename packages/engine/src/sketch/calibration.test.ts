@@ -279,6 +279,23 @@ test('reports the share that has passed, which never falls and never passes the 
 	);
 });
 
+test('goes on from an unfinished calibration whose preset held, trying the preset above without measuring that one again', async () => {
+	const earlier = await calibrate({ buildMs: { medium: 3000 } });
+	expect(earlier.result).toMatchObject({ endedAt: 'medium', unfinished: true });
+	const resumes = earlier.result;
+	// The next start runs Medium. High holds, so the run ends there with the earlier rounds first.
+	const up = await calibrate({ start: 'medium' }, { resumes });
+	expect(up.measured).toEqual(['low', 'medium', 'high']);
+	expect(up.result).toMatchObject({ from: 'low', endedAt: 'high' });
+	expect(up.result?.unfinished).toBeUndefined();
+	// High misses, so Medium is the result that stays, and the run measured Medium no more.
+	const missed = await calibrate({ start: 'medium', rates: { high: 20 } }, { resumes });
+	expect(missed.measured?.slice(2).every((preset) => preset === 'high')).toBe(true);
+	expect(missed.result).toMatchObject({ endedAt: 'medium' });
+	expect(missed.result?.unfinished).toBeUndefined();
+	expect(missed.host.preset).toBe('medium');
+});
+
 test('says that it is unfinished when its time ends before the next preset was measured', async () => {
 	const end = async (options: HostOptions) => {
 		const { result, measured } = await calibrate(options);

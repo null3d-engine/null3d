@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import type { CustomShader } from '../shared/images';
+import { IMPORT_RETRY_WAIT_MS } from '../shared/import-once-more';
 import { ShaderTemplates } from './shader-templates';
 
 /** A build for one GPU path. */
@@ -115,15 +116,26 @@ describe('the templates of compiled WGSL', () => {
 		expect(sent.map(([template]) => template)).toEqual([first, first + 1]);
 	});
 
-	test('send why a set did not load', async () => {
-		const { templates, builds } = recording('wgsl');
-		const template = templates.of(
-			{},
-			() => [shader(true)],
-			() => Promise.reject(new Error('the network failed')),
-		);
-		await settle();
-		expect(builds).toEqual([[template, TONE_MAP, 'the network failed']]);
+	test('import a set once more when its download failed, and send why when the second import fails too', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			for (const failures of [1, 2]) {
+				const { templates, builds } = recording('wgsl');
+				let imports = 0;
+				const later = async () => {
+					if (++imports <= failures) throw new Error(`the network failed ${imports}`);
+					return { build: wgsl(0) } as unknown as ShaderVariants;
+				};
+				const template = templates.of({}, () => [shader(true)], later);
+				await new Promise((resolve) => setTimeout(resolve, IMPORT_RETRY_WAIT_MS + 50));
+				expect(imports).toBe(2);
+				expect(builds).toEqual([
+					[template, TONE_MAP, failures === 1 ? { build: wgsl(0) } : 'the network failed 1'],
+				]);
+			}
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('give compiled WGSL of one content key one template, however many values carry it', () => {

@@ -3998,6 +3998,8 @@ async function startEngine(
 		const calibrated = plan?.result;
 		runsCalibrated = calibrated !== undefined;
 		const calibrates = plan?.calibrates === true;
+		// A calibration that goes on from an unfinished one begins at the preset that held there.
+		const resumes = choosesItself && calibrates ? plan?.resumes : undefined;
 		const kept = choosesItself
 			? calibrated?.check
 			: switches.freshCheck
@@ -4005,7 +4007,7 @@ async function startEngine(
 				: calibrationStore?.result;
 		const automatic = kept
 			? afterCrashes(withinTier(checkedPreset(kept), tier), calibrated?.crashes ?? 0)
-			: choosePreset({ ...presetRequest, wanted: 'auto' }, tier);
+			: (resumes?.endedAt ?? choosePreset({ ...presetRequest, wanted: 'auto' }, tier));
 		const preset = choosesItself ? automatic : (chosenByVisitor ?? chosen);
 		const chosenForSettings = chosenByVisitor ?? chosen;
 		// A page that names a heavier preset than WebGL2 can run gets Medium with no other sign. When
@@ -4066,6 +4068,7 @@ async function startEngine(
 			automatic,
 			calibrateTo: calibrates ? calibrateTo : undefined,
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
+			calibrationResumes: resumes,
 			roomMs: plan?.roomMs,
 			lowest: startLowest,
 			afterCrashes: startLowest && switches.lowestTier !== 'lowest',

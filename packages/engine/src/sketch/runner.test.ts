@@ -17,6 +17,7 @@ import { MATERIAL_PART_DIFFUSE } from '../scene/material-parts';
 import type { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import { boundsOf, Prefab } from '../scene/prefab';
+import { Render } from '../scene/render';
 import { Material, type MeshGeometry } from '../scene/resources';
 import {
 	controlViews,
@@ -5078,6 +5079,45 @@ describe('SketchRunner and quality presets', () => {
 		},
 		scaledBudget(30_000),
 	);
+
+	it('holds no frame that builds ahead for the passes that another preset makes', async () => {
+		// Every frame finds new passes, as the frames that give add-on features another preset's
+		// settings do: their features make that preset's passes.
+		const passes = spyOn(Render.prototype, 'takeNewPipelines').mockReturnValue(true);
+		try {
+			const control = controlViews(createControlBuffer(false));
+			const running = presetSettings('low').morphTargets;
+			let size = running;
+			const ahead: number[] = [];
+			const held = new Set<number>();
+			const { stopDrawing } = await start(() => ({}), undefined, {
+				quality: FIRST_RUN,
+				capabilities: { ...CAPABILITIES, tier: 'webgpu' },
+				drawing: { presentedMs: 16, completedMs: 16 },
+				control,
+				answers: {
+					setMorphTargets: (next: number) => {
+						size = next;
+						return 0;
+					},
+					recordFrame: (frame: number) => {
+						held.add(Atomics.load(control.slots, Slot.PipelineHold));
+						if (size !== running && Atomics.load(control.slots, Slot.BuildingAhead) === 1)
+							ahead.push(frame);
+						return 0;
+					},
+				},
+			});
+			stopDrawing();
+			held.add(Atomics.load(control.slots, Slot.PipelineHold));
+			expect(ahead.length).toBeGreaterThan(0);
+			expect(ahead.filter((frame) => held.has(frame))).toEqual([]);
+			// The frames that draw the running preset still hold for the passes that they found.
+			expect(held.size).toBeGreaterThan(2);
+		} finally {
+			passes.mockRestore();
+		}
+	});
 
 	it('builds nothing ahead on WebGL2 without background compiles', async () => {
 		const drawing: FakeDrawing = { presentedMs: 16, completedMs: 16 };

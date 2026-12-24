@@ -69,6 +69,11 @@ export interface QualityStart {
 	/** The longest that a start waits for the scene to settle before it calibrates, in ms. */
 	calibrationLoadMs?: number;
 	/**
+	 * The unfinished calibration of an earlier start that this start's calibration goes on from, as
+	 * the store plans it: one whose time ended after its preset held. The start runs that preset.
+	 */
+	calibrationResumes?: PresetCheck;
+	/**
 	 * How long play must keep lasting headroom at the stored preset before the next start calibrates
 	 * again, in ms. Without it, play watches for none.
 	 */

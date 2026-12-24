@@ -14,8 +14,9 @@
 // four each time, until a calibration ends or a start lives through its first seconds at the stored
 // preset. After an end later in play it rests for one start (see play-note.ts).
 // A calibration whose time ended before it had measured the next preset is no result yet: the store
-// keeps its preset apart, the next start calibrates again, and after the second such run the heavier
-// preset of the two stays. Storage that cannot be read or written counts as empty.
+// keeps its preset apart, and the next start calibrates again. Where the preset it ended at held, the
+// next start begins there and goes on with the preset above, without measuring the held one again.
+// After the second such run the heavier preset of the two stays. Storage that cannot be read or written counts as empty.
 
 import {
 	type PresetCheck,
@@ -174,6 +175,12 @@ export interface CalibrationPlan {
 	 * calibrates again, in ms, or undefined when no headroom would make it.
 	 */
 	roomMs?: number;
+	/**
+	 * In a start that calibrates, the unfinished calibration that it goes on from: one whose time
+	 * ended after the preset it ended at held. The start begins at that preset, and tries the
+	 * preset above first.
+	 */
+	resumes?: CheckWithPreset;
 }
 
 /** How a start chooses its preset, which the plan of its calibration follows. */
@@ -238,9 +245,19 @@ export class CalibrationStore {
 			history.crashed === 0 &&
 			(from !== 'low' || ceiling !== 'low');
 		if (!open) return { result, calibrates: false };
-		if (!result) return { result, calibrates: true };
+		if (!result) return { result, calibrates: true, resumes: fresh ? undefined : this.resumes() };
 		if (this.dueAgain(ceiling)) return { result, calibrates: true };
 		return { result, calibrates: false, roomMs: this.roomWait(ceiling) };
+	}
+
+	/**
+	 * The unfinished calibration whose preset held, which the start goes on from, or undefined. A
+	 * preset that a step down reached without a trial did not hold, so the next start measures it.
+	 */
+	private resumes(): CheckWithPreset | undefined {
+		const { unfinished } = this.stored();
+		if (!unfinished?.rounds.some((round) => round.preset === unfinished.endedAt)) return undefined;
+		return { ...unfinished, endedAt: this.runs(unfinished) };
 	}
 
 	/**

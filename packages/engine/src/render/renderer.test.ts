@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import {
 	LIMIT_MAX_USEFUL_BINDING_BYTES,
 	LIMIT_PORTABLE_BUFFER_BYTES,
@@ -9,7 +9,13 @@ import { releaseContext, webgl2Context } from '../gpu/webgl2/context';
 import { A12X_LIMITS } from '../page/a12x-limits';
 import { type CoreDevice, storageBindingBytes } from '../page/limits';
 import { createMetricsBuffer, MetricsReader } from '../shared/metrics';
-import { createRenderer, EarlyStart, type RenderCanvas } from './renderer';
+import {
+	createRenderer,
+	EarlyStart,
+	type PathShaders,
+	pathOf,
+	type RenderCanvas,
+} from './renderer';
 
 type ContextRequest = { type: string; settings: unknown };
 
@@ -398,6 +404,40 @@ describe('the early WebGPU device', () => {
 			expect(reader.drawingStep('renderer')).toBe(0);
 		} finally {
 			restore();
+		}
+	});
+});
+
+describe("a GPU path's shader modules", () => {
+	it('imports the device module and a module of first-use features once more after a failed download', async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			const imports = { device: 0, feature: 0 };
+			// Each module's first download fails, as a weak network can lose one, and its second arrives.
+			const loader =
+				<T>(name: keyof typeof imports) =>
+				(): Promise<T> =>
+					imports[name]++ === 0
+						? Promise.reject(new TypeError('Importing a module script failed.'))
+						: Promise.resolve({} as T);
+			const path = pathOf(
+				loader<Awaited<ReturnType<PathShaders['load']>>>('device'),
+				loader<Awaited<ReturnType<PathShaders['loadFeature']>>>('feature'),
+				() => [],
+				{},
+			);
+			await path.load(0);
+			await path.loadFeature('ao', 0);
+			expect(imports).toEqual({ device: 2, feature: 2 });
+			const notes = warn.mock.calls.map(([note]) => String(note));
+			expect(
+				notes.filter((note) => note.includes('did not load')).map((note) => note.split(' (')[0]),
+			).toEqual([
+				"null3D: the device's shaders did not load",
+				'null3D: the shaders of ao did not load',
+			]);
+		} finally {
+			warn.mockRestore();
 		}
 	});
 });

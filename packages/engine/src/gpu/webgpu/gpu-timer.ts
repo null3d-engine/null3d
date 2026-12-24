@@ -8,15 +8,20 @@
 // frame's work completes, so a copy in the frame's own commands reads the values of an earlier
 // frame. Results come back through mappable buffers a few frames later. A frame that finds no free
 // buffer goes untimed instead of stalling the GPU. A pass that the GPU left untimed stays out of the
-// frame's parts, and the frame keeps the others. The passes after the ones the timer times alone
+// frame's parts, and the frame keeps the others. A timestamp that reads the same as the last time
+// its slot was read is one that the GPU left from an earlier frame, so it counts as untimed. A frame
+// whose span is longer than the wall time from the end of its commands to the news of its finish
+// cannot be measured right, so it goes untimed too. The passes after the ones the timer times alone
 // share one span of their own, so no pass reads as another step's time. Timing runs only while the
-// page measures, on one drawn frame in every SAMPLED_EVERY.
+// page measures, on one drawn frame in every SAMPLED_EVERY, or on every frame where a reader asks
+// for it.
 
 import { TIMER_MARK_SHADER } from '../../generated/shaders';
 import { commonStep } from '../../shared/gpu-clock';
 import {
 	FrameRecorder,
 	GPU_TIMED_PASSES,
+	gpuTimeFits,
 	Role,
 	SAMPLED_EVERY,
 	UNTIMED,
@@ -25,8 +30,15 @@ import { GpuMemory } from '../memory';
 import { wgslOf } from './pipelines';
 import { submitOne } from './reusable';
 
-/** Frames whose results can be in flight at once. */
-const SLOTS = 4;
+/**
+ * Frames whose results can be in flight at once. A frame's slot stays busy until its timestamps
+ * are read: the frame ends on the GPU, and the copy of its timestamps then waits behind the frames
+ * submitted after it, so a result comes back a few frames late. A round of the calibration times
+ * every frame, so the slots cover many more frames than that wait, and no frame goes untimed for
+ * lack of one. Fewer slots would leave out the frames that come while results are late, which a
+ * scene whose frames alternate in cost ties to their cost.
+ */
+const SLOTS = 16;
 
 /**
  * Drawn frames between two timed frames. A test page that hunts one long frame sets it to 1, so
@@ -71,6 +83,12 @@ function written(words: Uint32Array, q: number): boolean {
 	return (low !== 0 || high !== 0) && (low !== 0xffffffff || high !== 0xffffffff);
 }
 
+/** Whether the times from the frame's start hold an ordered pass at index `at`: begin, then end. */
+function ordered(times: Float64Array, at: number): boolean {
+	const begin = times[at] as number;
+	return begin >= 0 && (times[at + 1] as number) >= begin;
+}
+
 /** Whether the GPU timed the pass whose beginning is timestamp `q`: both written, in order. */
 function timedPass(words: Uint32Array, q: number): boolean {
 	if (!written(words, q) || !written(words, q + 1)) return false;
@@ -109,6 +127,17 @@ export class GpuTimer {
 	private readonly scopes = new Uint32Array(SLOTS * GPU_TIMED_PASSES);
 	/** Each timestamp of a frame as read back, in nanoseconds from the beginning of its first pass. */
 	private readonly times = new Float64Array(QUERIES);
+	/**
+	 * Per slot, the two words of each timestamp as last read. A timestamp that reads the same again
+	 * is one that the GPU left from an earlier frame, as a driver can for a pass that held no work.
+	 */
+	private readonly lastWords = new Uint32Array(SLOTS * QUERIES * 2);
+	/** The words of the frame being read, with each timestamp left from an earlier frame cleared. */
+	private readonly words = new Uint32Array(QUERIES * 2);
+	/** Per slot, the wall time at which the frame's commands ended, before the GPU could begin them. */
+	private readonly endedAt = new Float64Array(SLOTS);
+	/** Per slot, the wall time at which the news came that the GPU had ended the frame. */
+	private readonly doneAt = new Float64Array(SLOTS);
 	private slot = -1;
 	private passes = 0;
 	private renderMask = 0;
@@ -120,6 +149,7 @@ export class GpuTimer {
 		private readonly device: GPUDevice,
 		private readonly recorder: FrameRecorder,
 		private readonly memory: GpuMemory,
+		private readonly now: () => number,
 	) {
 		memory.addBuffers(TIMER_BYTES);
 		this.querySet = device.createQuerySet({ type: 'timestamp', count: SLOTS * QUERIES });
@@ -155,7 +185,10 @@ export class GpuTimer {
 				this.writes(base + LATER_PASS, base + LATER_PASS + 1),
 				this.writes(undefined, base + LATER_PASS + 1),
 			]);
-			this.onDone.push(() => this.copyOut(slot));
+			this.onDone.push(() => {
+				this.doneAt[slot] = this.now();
+				this.copyOut(slot);
+			});
 			this.onMapped.push(() => this.read(slot));
 			this.onFailed.push(() => {
 				this.pending[slot] = 0;
@@ -169,15 +202,16 @@ export class GpuTimer {
 
 	/**
 	 * A timer when the device has timestamp queries, else undefined. `memory` counts the timer's
-	 * bytes with the rest of the backend's GPU memory.
+	 * bytes with the rest of the backend's GPU memory, and `now` gives the wall time in ms.
 	 */
 	static create(
 		device: GPUDevice,
 		metrics: ArrayBufferLike,
 		memory = new GpuMemory(),
+		now: () => number = () => performance.now(),
 	): GpuTimer | undefined {
 		if (!device.features.has('timestamp-query')) return undefined;
-		return new GpuTimer(device, new FrameRecorder(metrics, Role.Gpu), memory);
+		return new GpuTimer(device, new FrameRecorder(metrics, Role.Gpu), memory, now);
 	}
 
 	/** Starts timing a frame, if a reader wants GPU times, it is a sampled frame, and a readback buffer is free. */
@@ -232,6 +266,7 @@ export class GpuTimer {
 		}
 		this.passCounts[slot] = this.passes;
 		this.renderMasks[slot] = this.renderMask;
+		this.endedAt[slot] = this.now();
 	}
 
 	/** Reads the frame's timestamps back once the GPU has finished it. Call it after the submit. */
@@ -264,7 +299,19 @@ export class GpuTimer {
 		const timed = Math.min(passes, GPU_TIMED_PASSES);
 		const later = passes > GPU_TIMED_PASSES;
 		const count = FIRST_PASS + 2 * timed + (later ? 2 : 0);
-		const words = new Uint32Array(buffer.getMappedRange(0, count * TIMESTAMP_BYTES));
+		const mapped = new Uint32Array(buffer.getMappedRange(0, count * TIMESTAMP_BYTES));
+		const { words, lastWords } = this;
+		const base = slot * QUERIES * 2;
+		for (let w = 0; w < 2 * count; w += 2) {
+			const low = mapped[w] as number;
+			const high = mapped[w + 1] as number;
+			const left = low === lastWords[base + w] && high === lastWords[base + w + 1];
+			words[w] = left ? 0 : low;
+			words[w + 1] = left ? 0 : high;
+			lastWords[base + w] = low;
+			lastWords[base + w + 1] = high;
+		}
+		buffer.unmap();
 		// The frame's times count from the beginning of its first pass that the GPU timed, or from
 		// the later passes' span where the GPU timed none of the seven. Each timestamp is two 32-bit
 		// words, low word first. Differences from that beginning stay exact as numbers, where whole
@@ -283,7 +330,6 @@ export class GpuTimer {
 					? ((words[2 * q + 1] as number) - high) * HIGH_WORD_NS + ((words[2 * q] as number) - low)
 					: Number.NaN;
 		}
-		buffer.unmap();
 		this.pending[slot] = 0;
 		// A frame with no timed pass goes unrecorded.
 		if (first >= timedEnd && !laterTimed) return;
@@ -293,42 +339,39 @@ export class GpuTimer {
 		const markBegin = times[0] as number;
 		const markEnd = times[1] as number;
 		const marked = markBegin <= markEnd && markEnd <= 0;
+		// The frame's time is the span of its passes: the latest pass end less the earliest pass
+		// begin. Passes may overlap on a tile GPU, so adding their own times would count the overlap
+		// again. A pass that the GPU left untimed, or timed out of order, stays out of the frame's
+		// parts and of its span, and the frame keeps the others. The passes after the seven share one
+		// span, which keeps their time out of the seventh pass's figure and keeps the frame's span
+		// whole.
+		let earliest = marked ? markBegin : 0;
+		let latest = 0;
+		// A frame with more passes than the seven has the later passes' span right after them.
+		const spansEnd = later ? LATER_PASS + 2 : timedEnd;
+		for (let at = FIRST_PASS; at < spansEnd; at += 2) {
+			if (!ordered(times, at)) continue;
+			if ((times[at] as number) < earliest) earliest = times[at] as number;
+			if ((times[at + 1] as number) > latest) latest = times[at + 1] as number;
+		}
+		const spanMs = (latest - earliest) / NS_PER_MS;
+		if (!gpuTimeFits(spanMs, (this.doneAt[slot] as number) - (this.endedAt[slot] as number)))
+			return;
 		const recorder = this.recorder;
 		recorder.begin(this.frames[slot] as number);
 		recorder.gpuPasses(passes, this.renderMasks[slot] as number);
 		recorder.gpuTick(commonStep(times, count));
 		recorder.gpuTime(0, marked ? -markEnd / NS_PER_MS : UNTIMED);
-		// The frame's time is the span of its passes: the latest pass end less the earliest pass
-		// begin. Passes may overlap on a tile GPU, so adding their own times would count the overlap
-		// again. A pass that the GPU left untimed, or timed out of order, stays out of the frame's
-		// parts and of its span, and the frame keeps the others.
-		let earliest = marked ? markBegin : 0;
-		let latest = 0;
 		for (let pass = 0; pass < timed; pass++) {
 			const at = FIRST_PASS + 2 * pass;
-			const begin = times[at] as number;
-			const end = times[at + 1] as number;
-			const ordered = begin >= 0 && end >= begin;
-			recorder.gpuTime(1 + pass, ordered ? (end - begin) / NS_PER_MS : UNTIMED);
+			const time = ((times[at + 1] as number) - (times[at] as number)) / NS_PER_MS;
+			recorder.gpuTime(1 + pass, ordered(times, at) ? time : UNTIMED);
 			recorder.gpuPassRole(pass, this.passLabels[slot * GPU_TIMED_PASSES + pass] as number);
 			recorder.gpuScope(pass, this.scopes[slot * GPU_TIMED_PASSES + pass] as number);
-			if (!ordered) continue;
-			if (begin < earliest) earliest = begin;
-			if (end > latest) latest = end;
 		}
-		// The passes after the seven share one span. It keeps their time out of the seventh pass's
-		// figure, and it keeps the frame's span whole.
-		if (later) {
-			const begin = times[LATER_PASS] as number;
-			const end = times[LATER_PASS + 1] as number;
-			const ordered = begin >= 0 && end >= begin;
-			recorder.gpuLater(ordered ? (end - begin) / NS_PER_MS : UNTIMED);
-			if (ordered) {
-				if (begin < earliest) earliest = begin;
-				if (end > latest) latest = end;
-			}
-		} else recorder.gpuLater(UNTIMED);
-		recorder.commit((latest - earliest) / NS_PER_MS);
+		const laterMs = ((times[LATER_PASS + 1] as number) - (times[LATER_PASS] as number)) / NS_PER_MS;
+		recorder.gpuLater(later && ordered(times, LATER_PASS) ? laterMs : UNTIMED);
+		recorder.commit(spanMs);
 	}
 
 	destroy(): void {

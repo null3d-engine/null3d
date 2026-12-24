@@ -103,6 +103,15 @@ for (const mode of ENGINE_MODES) {
 	});
 }
 
+/** The console's notes of a second import, from the page and its workers, as they come. */
+function secondImports(page: Page): string[] {
+	const notes: string[] = [];
+	page.on('console', (message) => {
+		if (message.text().includes('so the engine imports it once more')) notes.push(message.text());
+	});
+	return notes;
+}
+
 // An engine can fail before a page attaches its handler, as a page that does its own work first
 // does. The first handler that attaches must still hear the failure.
 for (const mode of ENGINE_MODES) {
@@ -124,12 +133,33 @@ for (const mode of ENGINE_MODES) {
 	}) => {
 		// A set's module on the dev server and its file in a build both carry the set's name.
 		await page.context().route(/\/material-(wgsl|glsl)-\d+-[0-9a-f]+/, (route) => route.abort());
+		const notes = secondImports(page);
 		await page.goto(`failures.html?case=material-fault&${mode.query}`);
 		const result = await pageResult<FailureResult>(page, 30_000);
 		expect(result.error).toBeUndefined();
 		expect(result.codes[0]).toBe('E1424');
 		expect(result.messages[0]).toContain('the builds of a custom shader did not load: ');
 		expect(result.ticks).toBeGreaterThan(0);
+		// The engine imported the set once more before it reported the failure.
+		expect(notes.join('\n')).toContain('the builds of a custom shader did not load (');
+	});
+}
+
+for (const mode of ENGINE_MODES) {
+	test(`a device module of shaders whose download fails is imported once more, ${mode.name}`, async ({
+		page,
+	}) => {
+		// The device module on the dev server and its file in a build both carry the path's name.
+		// Chromium keeps a failed module download, so its second import fails too, and the start
+		// fails; Firefox and Safari download the module again.
+		await page
+			.context()
+			.route(/\/shaders-(wgsl|glsl)(-[0-9a-f]{8})?\.(js|ts)(\?|$)/, (route) => route.abort());
+		const notes = secondImports(page);
+		await page.goto(`failures.html?case=stop-order&${mode.query}`);
+		const result = await pageResult<FailureResult>(page, 30_000);
+		expect(result.error).toMatch(/dynamically imported module: .*\/shaders-(wgsl|glsl)/);
+		expect(notes.join('\n')).toContain("the device's shaders did not load (");
 	});
 }
 

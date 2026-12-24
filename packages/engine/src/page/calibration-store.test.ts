@@ -404,6 +404,31 @@ describe('CalibrationStore', () => {
 		]);
 	});
 
+	it('goes on from the preset that held in a run that ran out of time, and measures one that a step down reached', () => {
+		const choice: StartChoice = {
+			chooses: true,
+			fresh: false,
+			replays: false,
+			from: 'low',
+			ceiling: 'high',
+		};
+		const plan = (check: PresetCheck, fresh = false) => {
+			const { storage } = memoryStorage();
+			calibrate(new CalibrationStore(GAME, { storage }), check);
+			return new CalibrationStore(GAME, { storage }).plan(NO_HISTORY, undefined, {
+				...choice,
+				fresh,
+			});
+		};
+		// Medium held before the time ended, so the next start begins there and tries High.
+		expect(plan(UNFINISHED)).toMatchObject({ calibrates: true, resumes: UNFINISHED });
+		// A step down from Medium reached Low with no time for its trial, so Low is measured.
+		const down: PresetCheck = { ...UNFINISHED, rounds: [round('medium', 30)], endedAt: 'low' };
+		expect(plan(down)).toMatchObject({ calibrates: true, resumes: undefined });
+		// A new calibration that the page asks for begins from the device's own preset.
+		expect(plan(UNFINISHED, true).resumes).toBeUndefined();
+	});
+
 	it('takes the result of a calibration that ended after one that ran out of time', () => {
 		for (const endedAt of ['low', 'high'] as const) {
 			const store = new CalibrationStore(GAME, { storage: memoryStorage().storage });

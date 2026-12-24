@@ -18,6 +18,7 @@ import type { Geometry, Materials } from '../scene/resources';
 import type { Scene } from '../scene/scene';
 import type { Textures } from '../scene/textures';
 import type { GpuState } from '../shared/gpu-state';
+import { IMPORT_RETRY_WAIT_MS } from '../shared/import-once-more';
 import { violationFor, watchPolicy } from '../shared/policy';
 import type { Input } from './input';
 import type { Quality } from './quality';
@@ -410,9 +411,6 @@ function isSketchDefinition(value: unknown): value is SketchDefinition {
 /** The directives that can block a module's download. */
 const SCRIPT_DIRECTIVES = /^(script-src|worker-src|default-src)/;
 
-/** How long the loader waits before it imports a sketch module that did not load once more, in ms. */
-const RETRY_WAIT_MS = 500;
-
 /** The query parameter that gives a sketch module a fresh address for its second import. */
 const RETRY_PARAM = 'null3d-retry';
 
@@ -475,7 +473,7 @@ async function importAgain(
 	url: string,
 	first: unknown,
 	load: ModuleImport,
-	{ step, retryWaitMs = RETRY_WAIT_MS }: SketchLoadOptions,
+	{ step, retryWaitMs = IMPORT_RETRY_WAIT_MS }: SketchLoadOptions,
 ): Promise<{ default?: unknown }> {
 	const reason = reasonOf(first);
 	const failed = (e: unknown) =>

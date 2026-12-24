@@ -11,7 +11,9 @@
 // none does, the kept preset comes back. A lost GPU counts as a miss. A fixed time limits the
 // whole run: shader builds and switches count, and time in the background does not. A heavier
 // preset starts only while its shortest trial still fits. A run that ends with a preset still to
-// measure says that it is unfinished. The rules and the times live in quality/check.ts.
+// measure says that it is unfinished. The next start goes on from a preset that such a run held:
+// it keeps the earlier rounds, counts that preset as held, and tries the one above. The rules and
+// the times live in quality/check.ts.
 
 import {
 	CALIBRATION_TIMING,
@@ -153,6 +155,12 @@ export interface CalibrationPlan {
 	 */
 	viewShown?: boolean;
 	report?: CalibrationReporter;
+	/**
+	 * An unfinished calibration of an earlier start whose time ended after its preset held. Where
+	 * the start runs that preset, the calibration goes on from it: it keeps the earlier rounds,
+	 * counts the preset as held without a trial, and tries the preset above.
+	 */
+	resumes?: PresetCheck;
 }
 
 /**
@@ -164,7 +172,15 @@ export interface CalibrationPlan {
  */
 export async function calibratePreset(
 	host: CheckHost,
-	{ highest, start, loadMs, spentMs = 0, viewShown = false, report = () => {} }: CalibrationPlan,
+	{
+		highest,
+		start,
+		loadMs,
+		spentMs = 0,
+		viewShown = false,
+		report = () => {},
+		resumes,
+	}: CalibrationPlan,
 ): Promise<PresetCheck | undefined> {
 	const timing: CalibrationTiming = { ...CALIBRATION_TIMING, ...host.timing };
 	const { clock, tick, begin } = timedHost(host, timing.limitMs, report);
@@ -174,8 +190,8 @@ export async function calibratePreset(
 	/** The ms of the limit that have passed. */
 	const since = () => Math.round(clock.now() - (end - timing.limitMs));
 	let times: Pick<CalibrationTimes, 'readingMs' | 'warmUpMs'> | undefined;
-	const rounds: PresetCheckRound[] = [];
-	const { from } = start;
+	const rounds: PresetCheckRound[] = [...(resumes?.rounds ?? [])];
+	const { from } = resumes ?? start;
 	let { targetFps } = start;
 	let losses = host.losses();
 	/** True when the GPU was lost since the last call. */
@@ -287,7 +303,7 @@ export async function calibratePreset(
 	targetFps = checkTargetFps(targetFps, host.maxTargetFps);
 
 	const first = host.preset;
-	const found = await trial(TRIES);
+	const found = resumes?.endedAt === first ? 'holds' : await trial(TRIES);
 	if (found === 'stopped') return undefined;
 	if (found === 'untested') return at(first);
 	// A first preset that misses steps down, one preset at a time, until one holds or Low is

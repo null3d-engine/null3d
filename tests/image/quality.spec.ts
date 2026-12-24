@@ -4,10 +4,11 @@
 // the preset: up from the device's preset while each holds, and down from it while it misses. Each
 // preset's texture settings reach the core. Starts that crash the tab make the next start lighter.
 // The crash note stays out of storage that the browser refuses, and leaves after the first seconds
-// of play. A later start takes the stored result of the calibration. A sketch changes its settings,
-// its own upload budget stays until the setting changes, and a setting that the engine does not
-// take is refused. A sketch changes the preset, and no frame draws without the pipelines of the new
-// preset.
+// of play. A later start takes the stored result of the calibration. The stalls of the builds
+// ahead are stored while the calibration runs, and stop a later start's builds ahead. A sketch
+// changes its settings, its own upload budget stays until the setting changes, and a setting that
+// the engine does not take is refused. A sketch changes the preset, and no frame draws without the
+// pipelines of the new preset.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { recordedWords } from '../../packages/cli/src/shader-words.js';
 import {
@@ -92,6 +93,19 @@ interface QualityResult {
 	calibrated?: SketchReport & { preset: QualityPreset; choice: string; measured: boolean };
 	/** For work that the setup named: the reports until it ended and until the scene settled. */
 	grown?: { reportsBefore: number; reports: number; checkAtSettled: PresetCheck | null };
+	/**
+	 * With ?stall=: the stalls of the builds ahead in the control block when createEngine
+	 * resolved, those of the stored note at each calibration report before the calibration's end,
+	 * whether the sketch built pipelines ahead, the stalls of the stored note as the page ends, and
+	 * the stalls that the page counted, which are enough to stop later starts' builds ahead.
+	 */
+	stalls?: {
+		atStart: number;
+		inReports: number[];
+		builtAhead: boolean;
+		atEnd: number;
+		planted: number;
+	};
 	/** Whether the engine's calibration card showed, and whether it is still there. */
 	cardSeen: boolean;
 	cardLeft: boolean;
@@ -150,7 +164,8 @@ function reportFirstRun(
 /**
  * The run whose result stays after the first run `first` of the game. A run whose time ended before it
  * had measured the next preset is repeated once, as on a slow test machine. The next start then
- * calibrates again, and the heavier preset of the two stays unless the second run measured it.
+ * calibrates again, from the preset that held where one did, and the heavier preset of the two stays
+ * unless the second run measured it.
  */
 async function keptRun(page: Page, query: string, first: QualityResult): Promise<QualityResult> {
 	if (!first.mode.presetCheck?.unfinished) return first;
@@ -515,7 +530,25 @@ test.describe('on a phone', () => {
 			expect([later.sketch.preset, later.calibration]).toEqual([kept, []]);
 		});
 
-	test("a start at the player's pick measures nothing, and 'auto' runs an unfinished calibration's preset", async ({
+	test('the stalls of the builds ahead are stored as the calibration reports and as the scene settles, and stop the next start building ahead', async ({
+		page,
+	}) => {
+		// The scene settles after the calibration, so a calibration report that sees the stored note
+		// shows that a page that closes during the calibration keeps the stalls.
+		const query = 'gpu=webgpu&target-fps=2&key=stalls&calibrate=grown';
+		const first = await openQuality(page, `${query}&stall=plant`);
+		expect(first.stalls?.builtAhead).toBe(true);
+		const planted = first.stalls?.planted ?? 0;
+		expect(planted).toBeGreaterThan(0);
+		expect(first.stalls?.inReports).toContain(planted);
+		const next = await openQuality(page, `${query}&stall=read`);
+		expect(next.stalls).toMatchObject({ atStart: 1, builtAhead: false });
+		// A start at a named preset runs no calibration, so its stalls are stored as it settles.
+		const settled = await openQuality(page, `${query}&stall=fresh&option=low`);
+		expect(settled.stalls).toMatchObject({ atStart: 0, inReports: [], atEnd: planted });
+	});
+
+	test("a start at the player's pick measures nothing, 'auto' runs an unfinished calibration's preset, and the next start goes on from it", async ({
 		page,
 	}) => {
 		// A first run whose time ended before it had measured High, and a pick that came after it.
@@ -544,10 +577,13 @@ test.describe('on a phone', () => {
 			[],
 		]);
 		expect(first.picked).toMatchObject({ preset: 'medium', choice: 'auto' });
-		// Without a pick the game calibrates once more, from the device's own preset.
+		// Without a pick the game calibrates once more. Medium held, so the start begins there and
+		// tries High next, with the earlier rounds first.
 		const second = await openQuality(page, query);
+		expect(second.calibration[0]?.preset).toBe('medium');
 		expect(second.mode.presetCheck).toMatchObject({ from: 'low', reused: false });
-		expect(second.calibration.length).toBeGreaterThan(1);
+		const measured = second.mode.presetCheck?.rounds.map((round) => round.preset);
+		expect(measured?.slice(0, 3)).toEqual(['low', 'medium', 'high']);
 	});
 
 	test('a first run whose scene never settles keeps no crash note during play', async ({

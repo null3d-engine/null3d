@@ -20,6 +20,7 @@ import { SHADING_CUSTOM_FIRST } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import type { PieceBuilds, ShaderPiece } from '../gpu/effect-join';
 import type { BuildsSender, CustomShader, ShaderSender } from '../shared/images';
+import { importOnceMore } from '../shared/import-once-more';
 
 /** The GPU path whose builds a page draws with. */
 export type ShaderTarget = 'wgsl' | 'glsl';
@@ -155,7 +156,7 @@ export class ShaderTemplates {
 	/**
 	 * Imports the set `set` of the builds of `template` that load on first use, which the thread
 	 * that draws asked for or which the template's first use sends, and sends it, or why it did not
-	 * load. A set that this thread imports or sent already is not sent again.
+	 * load. A set whose download failed is imported once more first. A set that this thread imports or sent already is not sent again.
 	 */
 	answer(template: number, set: number): void {
 		let sent = this.sent.get(template);
@@ -171,7 +172,7 @@ export class ShaderTemplates {
 			this.sendBuilds(template, set, 'the sketch holds no such builds');
 			return;
 		}
-		load(target, set).then(
+		importOnceMore(() => load(target, set), 'the builds of a custom shader').then(
 			(variants) => this.sendBuilds(template, set, variants),
 			(error: unknown) => this.sendBuilds(template, set, messageOf(error)),
 		);

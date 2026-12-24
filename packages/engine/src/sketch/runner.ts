@@ -1162,6 +1162,10 @@ export class SketchRunner {
 	private keepsSkyTiers = false;
 	/** The last frame that built another preset's pipelines ahead. */
 	private probeFrame = 0;
+	/** True when the last frame recorded built another preset's pipelines ahead. */
+	private probedLast = false;
+	/** True when the sketch's handlers heard a restart in a frame that built ahead. */
+	private restartAfterProbe = false;
 	/**
 	 * The pipelines that the thread that draws had started to build once the last pass of builds
 	 * ahead was built, or -1 before one. Frames of the preset that runs that build more after it
@@ -2136,6 +2140,7 @@ export class SketchRunner {
 			spentMs: readMs,
 			viewShown,
 			report: (done, total, preset) => this.sketch.calibrating?.(done, total, preset),
+			resumes: this.sketch.quality.calibrationResumes,
 		});
 	}
 
@@ -4225,7 +4230,7 @@ export class SketchRunner {
 			this.endPhase(Phase.Update);
 			this.updateTransforms(true);
 		}
-		if (this.followEffects()) restart = true;
+		const effects = this.followEffects();
 		if (
 			this.governor.stepChanges !== this.stepChanges ||
 			this.governor.tierChanges !== this.tierChanges
@@ -4363,9 +4368,20 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.FramePlan0 + parity, planEpoch);
 		// The first frame that records after a restart, whether the sketch asked for it between
 		// frames or in this frame's own code, has the new settings, so the thread that draws holds it
-		// until its pipelines are built.
-		if ((this.quality.takeRestart() || restart) && this.holdsPipelines)
+		// until its pipelines are built. A frame that builds ahead draws nothing, and the passes that
+		// it and the frame after it find new are another preset's, whose pipelines build in the
+		// background, so neither frame holds: a hold would keep the picture still until every build
+		// ahead had ended. A restart that the sketch's handlers heard in such a frame holds the next
+		// frame that draws.
+		const ahead = probe || this.probedLast;
+		this.probedLast = probe;
+		if (ahead) this.restartAfterProbe ||= restart;
+		else if (
+			(this.quality.takeRestart() || restart || effects || this.restartAfterProbe) &&
+			this.holdsPipelines
+		)
 			Atomics.store(slots, Slot.PipelineHold, frame);
+		if (!ahead) this.restartAfterProbe = false;
 		this.core.refresh();
 		this.endPhase(Phase.Record);
 		this.frameOpen = false;

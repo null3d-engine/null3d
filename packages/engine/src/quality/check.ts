@@ -248,8 +248,9 @@ export interface PresetCheck {
 	/**
 	 * True when the time of this start's calibration ended before it had measured the next preset to
 	 * try, for example when the first frames of the heavier preset take seconds. One such run is no
-	 * result yet, so the next start calibrates again. After the second one a result stays, which later
-	 * starts give without this mark.
+	 * result yet, so the next start calibrates again: where this run's preset held, from that preset,
+	 * with the next one up first. After the second one a result stays, which later starts give without
+	 * this mark.
 	 */
 	unfinished?: true;
 	/** For a calibration that measured: where its time limit went. */

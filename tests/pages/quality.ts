@@ -14,13 +14,22 @@
 // play, once the check at the start has ended. With ?calibrate=grown, the setup names work that
 // loads textures after the first frame, and the page reports what had happened when that work ended
 // and when the scene settled. With ?calibrate=never, that work never ends, and neither does the
-// calibration, so the page does not wait for it.
+// calibration, so the page does not wait for it. With ?stall=, the page reports the stalls of the
+// builds ahead that the engine's control block held when createEngine resolved, and those that the
+// stored note held at each calibration report that came before the calibration's end. The thread
+// that draws counts the stalls in that block, and ?stall=plant counts enough of them to stop the
+// builds ahead of later starts, once the sketch builds ahead. ?stall=fresh removes the stored note
+// before the start, and counts as many at once. The page also reports whether the sketch built
+// pipelines ahead, the stalls of the stored note as it ends, and the stalls that it counted.
 import {
 	createEngine,
 	type EngineOptions,
 	type QualityPreset,
 	type StartupProgress,
 } from '@null3d/engine';
+import { STALLS_TO_SKIP } from '../../packages/engine/src/page/pipeline-store';
+import { Slot } from '../../packages/engine/src/shared/control';
+import { engineSlots } from './lib/engine-watch';
 import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -28,6 +37,20 @@ const params = new URLSearchParams(location.search);
 const ANSWER_MS = 2_000;
 /** How long it waits for a calibration during play, whose limit is shorter. */
 const CALIBRATED_MS = 20_000;
+
+/** The prefix of the key of the engine's stored note of the stalls of builds ahead. */
+const STALL_NOTE = 'null3d.builds-ahead-stall:';
+
+/** The stalls that the stored note of the builds ahead holds, or 0 without a note. */
+function storedStalls(): number {
+	try {
+		for (const [key, value] of Object.entries(localStorage))
+			if (key.startsWith(STALL_NOTE)) return (JSON.parse(value) as { stalls: number }).stalls;
+	} catch {
+		// Storage that cannot be read holds no note.
+	}
+	return 0;
+}
 
 /** The keys of the engine's crash notes in localStorage, or null where storage throws. */
 function crashNotes(): string[] | null {
@@ -64,6 +87,12 @@ run('quality', async () => {
 	const calibration: StartupProgress[] = [];
 	const card = () => document.querySelector('[role=progressbar]') !== null;
 	let cardSeen = false;
+	const stall = params.get('stall');
+	if (stall === 'fresh')
+		for (const key of Object.keys(localStorage))
+			if (key.startsWith(STALL_NOTE)) localStorage.removeItem(key);
+	/** The stored stalls at each calibration report before the calibration's end. */
+	const stallsInReports: number[] = [];
 	const engine = await createEngine({
 		canvas,
 		sketch: spheres === null ? light : heavy,
@@ -75,6 +104,7 @@ run('quality', async () => {
 			if (stage !== 'calibration' || !progress) return;
 			calibration.push(progress);
 			cardSeen ||= card();
+			if (stall !== null && progress.done < progress.total) stallsInReports.push(storedStalls());
 		},
 		onSketchMessage: (name, data) => {
 			messages.set(name, data);
@@ -84,6 +114,17 @@ run('quality', async () => {
 	// What the calibration had measured when createEngine resolved: nothing yet, when the check
 	// measures during play.
 	const presetCheckAtStart = engine.mode.presetCheck;
+	const slots = stall === null ? undefined : engineSlots();
+	if (stall !== null && !slots) throw new Error('the engine handed no control block to a worker');
+	const stallsAtStart = slots && Atomics.load(slots, Slot.BuildsAheadStall);
+	if (slots && stall === 'plant') {
+		// The thread that draws counts a stall while the sketch builds pipelines ahead.
+		const until = performance.now() + CALIBRATED_MS;
+		while (Atomics.load(slots, Slot.BuildingAhead) === 0 && performance.now() < until)
+			await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+	const planted = stall === 'plant' || stall === 'fresh' ? STALLS_TO_SKIP : 0;
+	if (slots && planted > 0) Atomics.add(slots, Slot.BuildsAheadStall, planted);
 	await engine.firstFrame;
 	const notesAtFirstFrame = crashNotes();
 	let grown: unknown;
@@ -126,6 +167,13 @@ run('quality', async () => {
 	const wait = Number(params.get('wait') ?? 0);
 	if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
+	const stalls = slots && {
+		atStart: stallsAtStart,
+		inReports: stallsInReports,
+		builtAhead: Atomics.load(slots, Slot.BuildingAhead) !== 0,
+		atEnd: storedStalls(),
+		planted,
+	};
 	return {
 		mode: engine.mode,
 		quality: engine.quality,
@@ -146,5 +194,6 @@ run('quality', async () => {
 		cardLeft: card(),
 		notesAtFirstFrame,
 		notesAfterWait: wait > 0 ? crashNotes() : undefined,
+		stalls,
 	};
 });
