@@ -114,6 +114,9 @@ fn surface(input: SurfaceInput) -> Surface {
     let above = place.y - ground_height(shape, material.groundBase);
     let above_across = dpdx(above);
     let above_down = dpdy(above);
+    // The object's own light fades out before its first triangle that faces away, whose dark shape
+    // the shadow of both faces would show under a normal map. The foot takes the ground's shade.
+    s.faceShade = 1.0;
     if (known > 0.0) {
         let lie = ground_normal(shape);
         // The band sinks into the ground toward the picture's edge, so nothing cuts it there.
@@ -133,6 +136,7 @@ fn surface(input: SurfaceInput) -> Surface {
             s.shadowOffset = ground_beside(input.normal, above, reach, rise) * turn;
             // A lamp's shadow starts a little behind its object, so its light comes from farther out.
             s.lampOffset = ground_beside(input.normal, above, reach, 1.0) * turn;
+            s.faceShade = 1.0 - turn;
             var color = vec4f(0.0);
             var rough = 0.0;
             var open = 0.0;

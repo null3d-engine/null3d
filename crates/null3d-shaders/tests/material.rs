@@ -2264,6 +2264,37 @@ fn the_lamp_offset_reaches_only_the_builds_that_name_it() {
     }
 }
 
+/// A surface whose lights fade out before the mesh turns away from them.
+const SOFT_EDGE: &str = "fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.faceShade = 1.0;
+    return s;
+}
+";
+
+#[test]
+fn the_face_shade_reaches_only_the_builds_that_name_it() {
+    // A material that names the fade gets it in every shading build of both paths that receives
+    // shadows, and a material that never names it keeps the plain light.
+    let words = shading_words();
+    let named = compile_with(SOFT_EDGE, None, &words).expect("the surface with a soft edge builds");
+    let sources = shading_sources(&named);
+    assert!(!sources.is_empty());
+    for (name, source) in &sources {
+        assert_eq!(
+            source.contains("face_light"),
+            name.contains("receive_shadows"),
+            "{name}"
+        );
+    }
+    let plain = compile_with(STRIPES, None, &words).expect("the plain surface builds");
+    assert_eq!(build_words(&named), build_words(&plain));
+    for (name, source) in shading_sources(&plain) {
+        assert!(!source.contains("face_light"), "{name}");
+        assert!(!source.contains("face_shade"), "{name}");
+    }
+}
+
 /// A leaf that names both hooks, with a sway and a cut shape, as a plant material does.
 const SWAYING_LEAF: &str = "fn vertexOffset(input: VertexInput) -> vec3f {
     return input.normal * 0.01 * sin(input.uv.x * 6.0);
