@@ -9,8 +9,9 @@ import {
 	needleTexels,
 	scatterTexels,
 	sedgeGrows,
+	strayGravel,
 } from './cover';
-import { onTop, streamHalf, streamZ } from './land';
+import { gravelPlace, islandDistance, onTop, streamHalf, streamZ } from './land';
 import { bare, placeValley } from './valley';
 
 test('sedge grows in patches on both banks, never in the water or on bare ground', () => {
@@ -86,4 +87,14 @@ test('every pine lies in its own dry needles, and small stones lie where plants 
 	const stones = groundStones();
 	expect(stones.length).toBeGreaterThan(150);
 	for (const { x, z } of stones) expect(bare(x, z)).toBe(false);
+});
+
+test('the stray gravel lies close outside the raked garden', () => {
+	const stones = strayGravel();
+	expect(stones.length).toBeGreaterThan(1700);
+	for (const { x, z } of stones) {
+		const out = Math.max(gravelPlace(x, z).edge, -islandDistance(x, z));
+		expect(out).toBeGreaterThan(-0.03);
+		expect(out).toBeLessThan(1.5);
+	}
 });

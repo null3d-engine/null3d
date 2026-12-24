@@ -14,7 +14,7 @@ export const LEAFY_SHAPES = 3;
  * engine draws it.
  */
 export const LEAFY_ERRORS = [0.014, 0.028] as const;
-/** A plant's level of detail: the full plant, then two simpler ones. */
+/** A plant's level of detail: the full plant, then two simpler ones. The low shrub has one more. */
 export type LeafyLevel = 0 | 1 | 2;
 
 /** Linear colors of the leaves: in the plant's heart, in the light, and where a leaf has withered. */
@@ -204,11 +204,31 @@ export function grassTuft(shape: number, level: 0 | 1 = 0): MeshArrays {
  */
 const SHRUB = [
 	{ leaves: 360, long: 0.185, wide: 0.4, sides: 5 },
+	{ leaves: 360, long: 0.185, wide: 0.4, sides: 5 },
 	{ leaves: 160, long: 0.265, wide: 0.44, sides: 4 },
 	{ leaves: 60, long: 0.43, wide: 0.5, sides: 3 },
 ] as const;
+/**
+ * The errors of the low shrub's lower levels, in meters: the first draws each leaf as a diamond, and
+ * the others hold fewer leaves.
+ */
+export const SHRUB_ERRORS = [0.005, ...LEAFY_ERRORS] as const;
 /** How far a shrub reaches at a size of one, and how high it stands, in meters. */
 const SHRUB_ROOM = { reach: 0.62, height: 0.56 } as const;
+/**
+ * A shrub leaf's outline, seen close up, round from its root: how far along the leaf each point lies,
+ * how far across it, as a share of its half width, and its share of the leaf's light.
+ */
+const OUTLINE = [
+	[-0.05, 0, 0.4],
+	[0.12, -0.72, 0.8],
+	[0.42, -1, 1],
+	[0.76, -0.62, 1.1],
+	[1, 0, 1.2],
+	[0.72, 0.66, 0.95],
+	[0.38, 1, 0.85],
+	[0.1, 0.7, 0.7],
+] as const;
 /** The clumps that a shrub's leaves gather in. */
 const CLUMPS = 6;
 
@@ -217,7 +237,7 @@ const CLUMPS = 6;
  * shows only as shade between the leaves. Its colors are shades of gray, which each copy's own color
  * tints.
  */
-export function shrub(shape: number, level: LeafyLevel = 0): MeshArrays {
+export function shrub(shape: number, level: LeafyLevel | 3 = 0): MeshArrays {
 	const { leaves: count, long, wide, sides } = SHRUB[level];
 	const { reach, height } = SHRUB_ROOM;
 	const leaves = new Leaves();
@@ -280,12 +300,32 @@ export function shrub(shape: number, level: LeafyLevel = 0): MeshArrays {
 				root[1] + along[1] * t * length + side[1] * w * half + out[1] * lift,
 				root[2] + along[2] * t * length + side[2] * w * half + out[2] * lift,
 			];
-			const tip = leaves.add(point(1, 0, 0), out, gray(light * 1.2));
-			const left = leaves.add(point(0.42, -1, 0.1 * half), out, gray(light));
-			const right = leaves.add(point(0.36, 1, 0.1 * half), out, gray(light * 0.8));
-			leaves.face(left, right, tip);
-			if (level === 0)
-				leaves.face(right, left, leaves.add(point(-0.15, 0, 0), out, gray(light * 0.4)));
+			// Some leaves are yellower and some bluer than the rest.
+			const warm = 0.3 * (((k * 0.618034) % 1) - 0.5);
+			const shade = (value: number): Vec => [value * (1 + warm), value, value * (1 - warm)];
+			if (level > 0) {
+				const tip = leaves.add(point(1, 0, 0), out, shade(light * 1.2));
+				const left = leaves.add(point(0.42, -1, 0.1 * half), out, shade(light));
+				const right = leaves.add(point(0.36, 1, 0.1 * half), out, shade(light * 0.8));
+				leaves.face(left, right, tip);
+				if (level === 1)
+					leaves.face(right, left, leaves.add(point(-0.15, 0, 0), out, shade(light * 0.4)));
+				continue;
+			}
+			// Close up, a leaf has a round outline that ends in a point, and its halves fold up from the
+			// midrib, so each half takes the light its own way.
+			const curl = (0.05 + 0.12 * Math.abs(swing)) * half;
+			const middle = leaves.add(point(0.45, 0, -0.16 * half), out, shade(light * 0.72));
+			const edge = OUTLINE.map(([t, w, tone]) => {
+				const open = [0, 1, 2].map(
+					(a) => (out[a] as number) - 0.45 * Math.sign(w) * (side[a] as number),
+				) as unknown as Vec;
+				const lift = 0.3 * half * Math.abs(w) - curl * t * t;
+				return leaves.add(point(t, w, lift), open, shade(light * tone));
+			});
+			edge.forEach((from, e) => {
+				leaves.face(middle, edge[(e + 1) % edge.length] as number, from);
+			});
 		}
 	}
 	return leaves.arrays();

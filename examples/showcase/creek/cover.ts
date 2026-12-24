@@ -15,7 +15,16 @@ import type { Wind } from '@null3d/wind';
 import { markPlant } from '../../lib/layers';
 import { Noise, random, rock } from '../../lib/procedural';
 import { grassTuft } from './fronds';
-import { groundHeight, onTop, streamHalf, streamZ } from './land';
+import {
+	GRAVEL,
+	gravelLine,
+	gravelPlace,
+	groundHeight,
+	islandDistance,
+	onTop,
+	streamHalf,
+	streamZ,
+} from './land';
 import { ROCK_REACH, rockPlaces } from './stones';
 import { mossyRock, type Scans, whitened } from './surfaces';
 import {
@@ -505,15 +514,52 @@ export function createLowGrass(ctx: SketchContext, valley: Valley, material: Mat
 	}
 }
 
-/** Lays the small stones on the ground, each sunk a little into it. */
+/**
+ * The gravel that has rolled out of the raked garden: how many stones, their sizes and how far past
+ * the garden's edge half of them lie, in meters; and their tones: two of the raked gravel's own, and
+ * one of the ground's.
+ */
+const STRAYS = {
+	count: 1800,
+	size: [0.008, 0.028],
+	out: 0.09,
+	tones: ['#b8ab92', '#9a8d77', '#5f5444'],
+} as const;
+
+/** Places the stray gravel in a loose, thinning fringe outside the raked garden's edge. */
+export function strayGravel(): { x: number; z: number; size: number; turn: number }[] {
+	const next = random(SEED + 31);
+	const stones: { x: number; z: number; size: number; turn: number }[] = [];
+	const [least, most] = STRAYS.size;
+	for (let tries = 0; stones.length < STRAYS.count && tries < STRAYS.count * 200; tries++) {
+		const x = GRAVEL.from - 3 + (GRAVEL.to - GRAVEL.from + 6) * next();
+		const z = gravelLine.at(x) + (next() - 0.5) * 8;
+		// How far the point lies outside the raked gravel: past the band's edge or inside an island.
+		const out = Math.max(gravelPlace(x, z).edge, -islandDistance(x, z));
+		if (out < -0.02 || next() > 0.5 ** (out / STRAYS.out)) continue;
+		const size = least + (most - least) * next() ** 2;
+		stones.push({ x, z, size, turn: next() * Math.PI * 2 });
+	}
+	return stones;
+}
+
+/** Lays the small stones and the stray gravel on the ground, each sunk a little into it. */
 export function createGroundStones(
 	{ scene, geometry, materials }: SketchContext,
 	scans: Scans,
 ): void {
-	const stones = groundStones();
-	STONE_TONES.forEach((tone, shape) => {
-		const mine = stones.filter((_, k) => k % STONE_TONES.length === shape);
-		const mesh = geometry.fromArrays(whitened(rock(610 + shape, 1, [1, 0.6, 0.78])));
+	const kinds = [
+		{ stones: groundStones(), tones: STONE_TONES, detail: 1 },
+		{ stones: strayGravel(), tones: STRAYS.tones, detail: 0 },
+	].flatMap(({ stones, tones, detail }) =>
+		tones.map((tone, k) => ({
+			tone,
+			detail,
+			mine: stones.filter((_, stone) => stone % tones.length === k),
+		})),
+	);
+	kinds.forEach(({ tone, detail, mine }, shape) => {
+		const mesh = geometry.fromArrays(whitened(rock(610 + shape, detail, [1, 0.6, 0.78])));
 		const batch = scene.createInstances(mesh, mine.length, {
 			material: mossyRock(materials, scans, { rockTile: 0.6, tone, ledges: 0.5, foot: 0.05 }),
 			receiveShadows: true,
