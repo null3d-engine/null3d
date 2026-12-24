@@ -7,12 +7,13 @@ import { quat, vec3 } from '@null3d/engine';
 import { StandInCamera } from '../../tests/pages/lib/stand-in-cameras';
 import { SHOTS } from '../showcase/island/sketch';
 import { type Cinematic, createCinematic, routeShots, routeStart } from './cinematic';
+import { type CoveredData, OPENED_MESSAGE } from './progress';
 
 /** How far the camera may move at the switch, and over the frames after it, in meters. */
 const EPSILON = 1e-3;
 
 /** A context with no input, a still scene and a clock the test moves. */
-function stub() {
+function stub(data?: CoveredData) {
 	const time = { now: 0 };
 	const pointer = {
 		x: 0,
@@ -33,19 +34,32 @@ function stub() {
 		pointer,
 		touches: [] as unknown[],
 	};
+	const handlers: ((type: string, data: unknown) => void)[] = [];
 	return {
 		time,
 		pointer,
+		/** Sends the sketch a message, as the page does. */
+		send: (type: string) => {
+			for (const handler of handlers) handler(type, null);
+		},
 		context: {
+			data,
 			input,
 			time,
-			page: { post: () => {}, onMessage: () => () => {} },
+			page: {
+				post: () => {},
+				onMessage: (handler: (type: string, data: unknown) => void) => {
+					handlers.push(handler);
+					return () => {};
+				},
+			},
 			engine: { viewport: { width: 640, height: 360, pixelRatio: 1 } },
 			scene: { raycast: () => false },
 		},
 	} as never as {
 		time: { now: number };
 		pointer: { buttons: number; dragDx: number; dragDy: number };
+		send: (type: string) => void;
 		context: never;
 	};
 }
@@ -108,6 +122,81 @@ test('taking over halts the route at once, with no drift', () => {
 			3,
 		);
 	}
+});
+
+test('the route stands at its first view under the loading overlay, and starts as it opens', () => {
+	for (const start of [0, 9]) {
+		const make = (data?: CoveredData) => {
+			const { context, time, send } = stub(data);
+			const camera = new StandInCamera();
+			const cinematic = createCinematic(context, camera as never, {
+				shots: SHOTS,
+				target: [0, 1.4, 0],
+				start,
+			});
+			return { camera, cinematic, time, send };
+		};
+		const fresh = make();
+		const covered = make({ covered: true });
+		covered.cinematic.update(0);
+		const first = [...covered.camera.stored];
+		run(7, covered.cinematic, covered.time);
+		expect(moved([...covered.camera.stored], first)).toBeLessThan(EPSILON);
+		covered.send(OPENED_MESSAGE);
+		covered.cinematic.update(0);
+		expect(moved([...covered.camera.stored], first)).toBeLessThan(EPSILON);
+		run(2, fresh.cinematic, fresh.time);
+		run(2, covered.cinematic, covered.time);
+		expect(moved([...covered.camera.stored], [...fresh.camera.stored])).toBeLessThan(EPSILON);
+	}
+});
+
+test("the route's clock stands under the overlay and runs in both modes after it opens", () => {
+	const { context, time, send } = stub({ covered: true });
+	const cinematic = createCinematic(context, new StandInCamera() as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+	});
+	run(5, cinematic, time);
+	expect(cinematic.clock).toBe(0);
+	send(OPENED_MESSAGE);
+	run(2, cinematic, time);
+	expect(cinematic.clock).toBeCloseTo(2, 3);
+	cinematic.select('Manual');
+	run(2, cinematic, time);
+	expect(cinematic.clock).toBeCloseTo(4, 3);
+});
+
+test('a point of the route picked under the loading overlay is where the route starts', () => {
+	const { context, time, send } = stub({ covered: true });
+	const camera = new StandInCamera();
+	const cinematic = createCinematic(context, camera as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+	});
+	run(4, cinematic, time);
+	cinematic.select('12');
+	const picked = [...camera.stored];
+	run(3, cinematic, time);
+	send(OPENED_MESSAGE);
+	cinematic.update(0);
+	expect(moved([...camera.stored], picked)).toBeLessThan(EPSILON);
+});
+
+test('the overlay leaves a camera that the user took where it is', () => {
+	const { context, time, send } = stub({ covered: true });
+	const camera = new StandInCamera();
+	const cinematic = createCinematic(context, camera as never, {
+		shots: SHOTS,
+		target: [0, 1.4, 0],
+	});
+	run(7, cinematic, time);
+	cinematic.select('Manual');
+	run(1, cinematic, time);
+	const held = [...camera.stored];
+	send(OPENED_MESSAGE);
+	run(1, cinematic, time);
+	expect(moved([...camera.stored], held)).toBeLessThan(EPSILON);
 });
 
 test('a fling that damping still carries never resumes after a switch', () => {

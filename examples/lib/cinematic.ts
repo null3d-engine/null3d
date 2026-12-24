@@ -31,6 +31,7 @@ import {
 import { CAMERA_KEYS } from './cinematic-keys';
 import { createClearance } from './clearance';
 import { CAMERA_OPTIONS, type HudGroup, radioGroup } from './controls';
+import { type CoveredData, OPENED_MESSAGE } from './progress';
 
 /** One shot of a route: where the camera stands, what it looks at, and how long the shot lasts. */
 export interface Shot {
@@ -497,6 +498,11 @@ export function keepClear(bounds: CameraBounds, target: Vec3Like, position: Vec3
 export interface Cinematic {
 	/** The mode now: `'auto'` follows the route, `'manual'` answers the user. */
 	readonly mode: 'auto' | 'manual';
+	/**
+	 * The clock that the route runs on, in seconds. It stands at 0 under the page's loading overlay
+	 * and runs in both modes after that. Move an object that the route follows by this clock.
+	 */
+	readonly clock: number;
 	/** Reads the frame's keys and, in Auto, moves the camera along the route. Call once per frame. */
 	update(dt: number): void;
 	/** Sends the controls model again, for a button or key that the scene answered itself. */
@@ -735,9 +741,24 @@ export function createCinematic(
 		{ at: 0, label: routeClock(0) },
 		{ at: sliderEnd, label: routeClock(sliderEnd) },
 	];
+	/**
+	 * True while the page's loading overlay covers the scene. The route stands still under it, so
+	 * the scene settles at the view that the overlay opens on. A page without an overlay never says
+	 * that it covers the scene.
+	 */
+	let covered = (ctx.data as CoveredData | undefined)?.covered === true;
+	/** The scene's time at which the overlay opened, in seconds. */
+	let openedAt = 0;
+	/** The clock that the route runs on, in seconds. */
+	const clock = (): number => (covered ? 0 : time.now - openedAt);
+	page.onMessage((type) => {
+		if (type !== OPENED_MESSAGE || !covered) return;
+		covered = false;
+		openedAt = time.now;
+	});
 	/** Where the camera is in the route now, in seconds from its start, within one loop. */
 	const routeNow = (): number => {
-		const at = glide < 1 ? glideFrom + (time.now - glideStart) : time.now + phaseShift;
+		const at = glide < 1 ? glideFrom + (clock() - glideStart) : clock() + phaseShift;
 		return ((at % total) + total) % total || 0;
 	};
 	/**
@@ -746,11 +767,11 @@ export function createCinematic(
 	 * from the new place.
 	 */
 	const seek = (seconds: number): void => {
-		phaseShift = Math.min(Math.max(seconds, 0), total) - time.now;
+		phaseShift = Math.min(Math.max(seconds, 0), total) - clock();
 		glide = 1;
 		primed = false;
 		certifiedUntil = Number.NEGATIVE_INFINITY;
-		routePose(time.now + phaseShift, pose);
+		routePose(clock() + phaseShift, pose);
 		apply(pose);
 	};
 
@@ -1046,7 +1067,7 @@ export function createCinematic(
 				pose[4] = options.target[1];
 				pose[5] = options.target[2];
 			} else {
-				routePose(time.now + phaseShift, pose);
+				routePose(clock() + phaseShift, pose);
 				apply(pose);
 			}
 			// A fling that damping still carries is dropped, so the camera is still from the first
@@ -1090,7 +1111,7 @@ export function createCinematic(
 		glideSeconds = options.glideSpeed ? Math.max(GLIDE, away / options.glideSpeed) : GLIDE;
 		// The glide measures the route from the moment it starts, so it lands on the moving route
 		// and takes its speed, rather than setting off from a standstill.
-		glideStart = time.now;
+		glideStart = clock();
 		glide = 0;
 		certifiedUntil = Number.NEGATIVE_INFINITY;
 		postControls();
@@ -1102,6 +1123,9 @@ export function createCinematic(
 	return {
 		get mode() {
 			return mode;
+		},
+		get clock() {
+			return clock();
 		},
 		refresh() {
 			postControls();
@@ -1277,18 +1301,18 @@ export function createCinematic(
 				// blend reaches the route's own pose at the route's own speed.
 				glide = Math.min(1, glide + dt / glideSeconds);
 				const b = smooth(glide);
-				routePose(glideFrom + (time.now - glideStart), sample);
+				routePose(glideFrom + (clock() - glideStart), sample);
 				for (let c = 0; c < 6; c++)
 					pose[c] = (from[c] as number) + ((sample[c] as number) - (from[c] as number)) * b;
 				if (glide >= 1) phaseShift = glideFrom - glideStart;
 			} else {
-				routePose(time.now + phaseShift, pose);
+				routePose(clock() + phaseShift, pose);
 			}
 			apply(pose);
 			// The route never passes through an object, unless its shot asks to reveal an inside.
 			// A stretch that one query judged clear needs no cast of its own: the camera holds the
 			// route's pose, which the stretch was judged over, until the certificate runs out.
-			const at = glide < 1 ? glideFrom : time.now + phaseShift;
+			const at = glide < 1 ? glideFrom : clock() + phaseShift;
 			if (shotAt(at).through) return;
 			if (glide >= 1) {
 				if (at >= certifiedUntil) {

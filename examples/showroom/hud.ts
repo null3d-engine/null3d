@@ -38,6 +38,8 @@ export interface ShowroomHudOptions {
 export interface ShowroomHud {
 	/** Moves the route and the shadow range. Call each frame, before the scene moves the focus. */
 	update(dt: number): void;
+	/** The route's clock, in seconds, which the car drives by, so the two keep step. */
+	readonly clock: number;
 	/** Gives the lens's post settings to the frame, once the focus has moved to the car. */
 	lens(): void;
 }
@@ -61,6 +63,9 @@ export function createHud(ctx: SketchContext, options: ShowroomHudOptions): Show
 	}
 	shadows.fit();
 	return {
+		get clock() {
+			return film.clock;
+		},
 		update(dt) {
 			shadows.fit();
 			film.update(dt);
