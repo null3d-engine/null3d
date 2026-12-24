@@ -17,7 +17,9 @@
 //! fold's template, a build of the pass that runs the effects on each texel it reads, before the
 //! vignette, and binds the effects' uniform buffer and the scene's depth too. With automatic
 //! exposure (see [`crate::exposure`]), the pass multiplies the HDR color by the meter's texel,
-//! which every build binds: a blank texel while the flag is clear. Each frame builder
+//! which every build binds: a blank texel while the flag is clear. With local exposure (see
+//! [`crate::local_exposure`]), it then brings each pixel's surroundings toward middle gray, from
+//! the atlas, which every build binds in the same way. Each frame builder
 //! owns one, with GPU object ids from its own ranges, and its pipelines come from the builder's
 //! pipeline cache like every other.
 
@@ -29,6 +31,7 @@ use null3d_gpu::drawlist::{
 use crate::bloom::{BloomIds, FINAL_OFFSET};
 use crate::frame::{LINEAR_LEVEL, RecordError, UploadArena, clamp_sampler};
 use crate::grading::Grading;
+use crate::local_exposure::LocalExposure;
 use crate::outline::Outline;
 use crate::output::{Antialias, Output, OutputUniform, SceneColor, ToneMapping};
 use crate::pipelines::{DepthBias, PipelineCache, PipelineKey};
@@ -46,6 +49,8 @@ const EXPOSURE_BINDING: u32 = 12;
 /// The binding of the built-in grading table, a 3D texture, in the final pass's group. The table's
 /// sampler reads it.
 const GRADE_BINDING: u32 = 13;
+/// The binding of local exposure's atlas in the final pass's group. The table's sampler reads it.
+const LOCAL_EXPOSURE_BINDING: u32 = 14;
 /// The bindings of the effects' uniform buffer and of the scene's depth in the fold's group.
 const EFFECTS_BINDING: u32 = 4;
 const EFFECT_DEPTH_BINDING: u32 = 5;
@@ -64,7 +69,8 @@ struct FinalUniform {
     /// The outline's visible color and width, then its hidden color and whether it draws (see
     /// [`Outline::uniform`]).
     outline: [[f32; 4]; 2],
-    /// The sharpening's strength, then three spare values.
+    /// The sharpening's strength, then the shares that local exposure takes from dark and from
+    /// bright places, then a spare value.
     sharpen: [f32; 4],
 }
 
@@ -211,6 +217,7 @@ struct Bound {
     mask: u32,
     fold: Option<FoldInputs>,
     exposure: u32,
+    local: u32,
 }
 
 /// The second step of the two-step pass: its bind group, which reads the first step's display
@@ -226,7 +233,7 @@ struct Present {
 
 /// What a frame's final pass reads and applies: the tone mapping, the render size, the color it
 /// reads, bloom's inputs for the bloom build, the grading, the outline, the effects that fold into
-/// the pass, and the automatic exposure's texel.
+/// the pass, the automatic exposure's texel, and local exposure with its atlas.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FinalInputs {
     pub(crate) tone_mapping: ToneMapping,
@@ -240,6 +247,7 @@ pub(crate) struct FinalInputs {
     pub(crate) tone_mask: Option<u32>,
     pub(crate) fold: Option<FoldInputs>,
     pub(crate) exposure: Option<u32>,
+    pub(crate) local: Option<(LocalExposure, u32)>,
 }
 
 impl FinalPass {
@@ -521,6 +529,16 @@ impl FinalPass {
             }
             None => ids.blank_outline,
         };
+        let local = match inputs.local {
+            Some((local, atlas)) => {
+                settings.output.flags |= OutputUniform::LOCAL_EXPOSURE;
+                let [dark, bright] = local.taken();
+                settings.sharpen[1] = dark;
+                settings.sharpen[2] = bright;
+                atlas
+            }
+            None => ids.blank_outline,
+        };
         if let Some(strength) = inputs.grading.sharpen {
             settings.output.flags |= OutputUniform::SHARPEN;
             settings.sharpen[0] = strength;
@@ -533,6 +551,7 @@ impl FinalPass {
             mask,
             fold: inputs.fold,
             exposure,
+            local,
         };
         (settings, bound)
     }
@@ -662,7 +681,7 @@ fn bind(
     if !textures_made && *bound == Some(inputs) {
         return Ok(());
     }
-    let mut words = [0u32; 3 + 5 * 12];
+    let mut words = [0u32; 3 + 5 * 13];
     let mut len = 3;
     let mut entry = |binding: u32, kind: u32, id: u32, offset: u32, size: u32| {
         words[len..len + 5].copy_from_slice(&[binding, kind, id, offset, size]);
@@ -684,6 +703,13 @@ fn bind(
         EXPOSURE_BINDING,
         resource_kind::TEXTURE,
         inputs.exposure,
+        0,
+        0,
+    );
+    entry(
+        LOCAL_EXPOSURE_BINDING,
+        resource_kind::TEXTURE,
+        inputs.local,
         0,
         0,
     );
@@ -771,6 +797,7 @@ mod tests {
             tone_mask: None,
             fold: None,
             exposure: None,
+            local: None,
         }
     }
 

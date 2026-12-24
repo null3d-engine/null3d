@@ -101,6 +101,7 @@ pub mod graph;
 pub mod levels;
 pub mod light_grid;
 pub mod light_tables;
+pub mod local_exposure;
 pub mod materials;
 pub mod meshes;
 pub mod mirror;

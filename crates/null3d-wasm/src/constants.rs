@@ -297,8 +297,12 @@ pub mod post_value {
     pub const MOTION_BLUR_SHUTTER: u32 = 64;
     /// The longest streak of motion blur, as a share of the image's height.
     pub const MOTION_BLUR_MAX: u32 = 65;
+    /// The shares of their distance from middle gray that local exposure lets dark and bright
+    /// places keep, in this order.
+    pub const LOCAL_EXPOSURE_SHADOWS: u32 = 66;
+    pub const LOCAL_EXPOSURE_HIGHLIGHTS: u32 = 67;
     /// The values in the block.
-    pub const COUNT: u32 = 66;
+    pub const COUNT: u32 = 68;
 }
 
 /// The block of numbers that `callValues` gives: 64-bit floats that TypeScript writes before a
@@ -1545,6 +1549,11 @@ pub fn typescript() -> String {
                 ("SHARPEN", post_value::SHARPEN),
                 ("MOTION_BLUR_SHUTTER", post_value::MOTION_BLUR_SHUTTER),
                 ("MOTION_BLUR_MAX", post_value::MOTION_BLUR_MAX),
+                ("LOCAL_EXPOSURE_SHADOWS", post_value::LOCAL_EXPOSURE_SHADOWS),
+                (
+                    "LOCAL_EXPOSURE_HIGHLIGHTS",
+                    post_value::LOCAL_EXPOSURE_HIGHLIGHTS,
+                ),
                 ("COUNT", post_value::COUNT),
             ],
         ),
