@@ -1212,9 +1212,10 @@ export function checkStartFiles(
  * column.
  *
  * The Brotli figure is headroom: the work that closes the milestone's feature list does not stop
- * for a crossing while the trims run beside it. At the measured 196,291 bytes of WebGL2's
- * pipelined start, the largest, it leaves 65,853 bytes of room. The figure is not a target, and the
- * first trim that wins bytes back takes them.
+ * for a crossing while the trims run beside it. The calibration at a game's first run took WebGL2's
+ * pipelined start, the largest, to 263,165 bytes, so the figure rose under the standing permission
+ * and leaves 3,075 bytes of room (D-14). The figure is not a target, and the first trim that wins
+ * bytes back takes them.
  *
  * The frame figures behind `measure()` and the error-fix table load on their first use, which
  * keeps them out of the start. This trim still pays the line back:
@@ -1228,7 +1229,7 @@ export function checkStartFiles(
  * bytes, so 460 KB leaves about 1.6 KB of room for another machine's build. The owner's standing
  * ruling lets this figure rise without waiting (D-460).
  */
-export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 256 * 1024 };
+export const START_BUDGET: Budget = { raw: 3_328 * 1024, gzip: 460 * 1024, brotli: 260 * 1024 };
 
 /**
  * The budget for each part that loads after the start. The Brotli figure is the cap of every file
