@@ -74,8 +74,12 @@ export interface Renderer extends CanvasHolder {
 	 * drew, which is the count of the list that `listBuilds` hears. 0 before that frame.
 	 */
 	readonly firstFramePipelines: number;
-	/** Draws a frame to the canvas, adding its phase times and counters to the frame's record. */
-	drawFrame(input: FrameInput, record: FrameRecorder): void;
+	/**
+	 * Draws a frame to the canvas, adding its phase times and counters to the frame's record. With
+	 * `hidden`, a load-only frame also draws the objects whose pipelines are built, into an offscreen
+	 * stand-in for the canvas, so nothing reaches the screen.
+	 */
+	drawFrame(input: FrameInput, record: FrameRecorder, hidden?: boolean): void;
 	/**
 	 * Draws the frame taken last into an offscreen target and returns its pixels as RGBA8 rows, top
 	 * row first, with the frame that it drew. A renderer that first waits for its pipelines reads the

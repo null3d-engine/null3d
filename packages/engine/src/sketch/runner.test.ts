@@ -3299,7 +3299,7 @@ describe('SketchRunner and the settled signal', () => {
 		// The thread that draws reports the frames up to the last one recorded built.
 		const recorded = (scene.runner as unknown as { recorded: { frame: number } }).recorded;
 		const built = () => Atomics.store(slots, Slot.PipelinesBuilt, recorded.frame);
-		return { scene, state, hold, built, finish: () => finish() };
+		return { scene, state, hold, built, slots, finish: () => finish() };
 	};
 
 	it('holds back the first sight where builds stall until the named work ends and nothing builds', async () => {
@@ -3491,7 +3491,7 @@ describe('SketchRunner and the settled signal', () => {
 		}
 	});
 
-	it('starts the model loaders and the materials only while marked work holds the first sight where builds stall', async () => {
+	it('starts the model loaders, the materials and the hidden frame only while marked work holds the first sight where builds stall', async () => {
 		const list = 'http://localhost/assets/early-0a1b2c3d-materials.json';
 		const asked: string[] = [];
 		const { fetch } = globalThis;
@@ -3509,21 +3509,27 @@ describe('SketchRunner and the settled signal', () => {
 				[true, false, false],
 			] as const) {
 				asked.length = 0;
-				const { scene, built } = await heldStart(stalled, marked, list);
+				const { scene, built, slots } = await heldStart(stalled, marked, list);
 				scene.frames(50);
 				await flush();
+				// The first import of the asset loaders can take longer than a flush.
+				for (let k = 0; k < 40 && warms && !asked.includes(list); k++)
+					await new Promise((resolve) => setTimeout(resolve, 5));
 				const runner = scene.runner as unknown as {
 					loadersWarmed: boolean;
 					transcoderWarmed: boolean;
 				};
 				expect(runner.loadersWarmed).toBe(warms);
 				expect(asked.includes(list)).toBe(warms);
-				// The transcoder compiles only once the first frame's own pipelines are built.
+				// The transcoder compiles, and a frame draws hidden, only once the first frame's own
+				// pipelines are built.
 				expect(runner.transcoderWarmed).toBe(false);
+				expect(Atomics.load(slots, Slot.SightWarm)).toBe(0);
 				built();
 				scene.frames(50);
 				await flush();
 				expect(runner.transcoderWarmed).toBe(warms);
+				expect(Atomics.load(slots, Slot.SightWarm)).toBe(warms ? 1 : 0);
 			}
 		} finally {
 			globalThis.fetch = fetch;

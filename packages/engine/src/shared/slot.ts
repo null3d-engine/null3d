@@ -353,3 +353,11 @@ export const PipelinesCompiling = 93;
  * sketch named has ended and no load runs or pipeline builds.
  */
 export const FirstSightHold = 94;
+/**
+ * 1 once the first frame's own pipelines are built while the first sight is held where builds
+ * stall: the thread that draws then draws the objects that one load-only frame holds into an
+ * offscreen stand-in for the canvas, so the GPU's first use of them falls behind the page's loading
+ * screen and beside the marked work, and none of it reaches the screen. 2 once that frame drew. The
+ * sketch thread sets it once, and the thread that draws ends it.
+ */
+export const SightWarm = 95;
