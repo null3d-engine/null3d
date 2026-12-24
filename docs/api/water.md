@@ -543,9 +543,11 @@ near the eye and spends its vertices far away.
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
   colors and the surface reads that instead, for a bed that the scene states rather than draws.
-- **Tight bends.** A river may turn more tightly than its half width. The mesh then shares the turn
-  out over the rows beside the bend, so the surface never folds over its own back. The river's two
-  ends stay square to its middle line, where a waterfall takes the water over.
+- **Tight bends.** A river may turn more tightly than its half width. On the inside of such a bend,
+  each row of the mesh ends where the next one would cross it, so the surface does not fold over its
+  own back. The rows of the rest of the bend cover the water there. Give a sharp hairpin more than one
+  point. A single corner of more than 90 degrees can still fold where the rows lie about half the
+  river's width apart, or further.
 - **Which depth to use.** Keep `'scene'` where the shape does not know its bed, such as a lake on a
   terrain, or where piers, boats and fish stand in the water. Use `'shape'` where each shape
   describes its bed, such as a stream with a `bed` function. There, `'scene'` can draw a faint second
