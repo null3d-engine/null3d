@@ -1313,9 +1313,10 @@ export interface Engine {
 	 * that measures frames aligns them by this number. In hold mode, and while the engine is paused,
 	 * it returns the frame on the canvas. A hidden page draws no frames, so its pixels come once the
 	 * page shows again. When no new frame comes within a second or two, as after a
-	 * sketch error, it returns the frame drawn last. It fails when the thread that draws gives no
-	 * answer within the engine's wait, rather than waiting with no end. While every frame stops
-	 * before it draws, as with E1109 while engine memory stays full, it fails with that error.
+	 * sketch error, it returns the frame drawn last. It fails when the engine stops, also during the
+	 * wait, and when the thread that draws gives no answer within the engine's wait, rather than
+	 * waiting with no end. While every frame stops before it draws, as with E1109 while engine memory
+	 * stays full, it fails with that error.
 	 */
 	captureFrame(): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }>;
 	/**
@@ -1536,7 +1537,18 @@ export function noTierError(
 	return new EngineError('E1301', `no usable GPU path for ?gpu=${requested} in this browser.`);
 }
 
-type Pending = { resolve: (reply: WorkerReply) => void; reject: (error: Error) => void };
+type Pending = {
+	/** The id of a capture, which its answer repeats, or undefined for the start. */
+	id?: number;
+	resolve: (reply: WorkerReply) => void;
+	reject: (error: Error) => void;
+};
+
+/**
+ * The id of the page's newest capture. A worker that keeps its canvas serves one engine after
+ * another, so the ids go on over every engine of the page.
+ */
+let captureId = 0;
 
 /**
  * True while this page is hidden. A hidden page draws no frames, so a capture's answer comes once
@@ -1591,6 +1603,8 @@ interface WorkerEvents {
 	sketchMessage(name: string, data: unknown): void;
 	/** An error that the sketch's own code threw in a frame. The engine keeps drawing. */
 	sketchError(error: Error): void;
+	/** The error that stops the frames now, each time that it changes. */
+	frameStopped?(message: string): void;
 	/**
 	 * A failure of a thread. It ends a start that is still under way, unless `endsStart` is false:
 	 * the engine then runs on without the thread. It ends hold mode's read-back of its frame too,
@@ -1729,7 +1743,7 @@ function gpuError(
 }
 
 /**
- * A worker whose replies are routed: events to the page's handlers, answers to the oldest request.
+ * A worker whose replies are routed: events to the page's handlers, answers to their requests.
  * A failure that a started worker reports, or that ends it, reaches the page as E1404, or with its
  * own code when it is an engine error. A ready reply whose script or core is another build, or one
  * that reports no script version, fails the request that waits for it with E1438.
@@ -1857,6 +1871,9 @@ export class EngineWorker {
 						return;
 					case 'sketch-error':
 						events.sketchError(new Error(reply.message));
+						return;
+					case 'frame-stopped':
+						events.frameStopped?.(reply.message);
 						return;
 					case 'quality':
 						events.quality(reply.update);
@@ -2004,14 +2021,17 @@ export class EngineWorker {
 				}
 				if (reply.type === 'error') {
 					markStopped();
-					// A worker that started and then failed has no request waiting for the error.
-					if (this.started && this.waiting.length === 0) {
+					// A worker that started and then failed has no start waiting for the error.
+					if (this.started) {
 						failed(reply.message);
 						return;
 					}
 				}
-				const pending = this.waiting.shift();
+				const { id } = reply as { id?: number };
+				const at = this.waiting.findIndex((pending) => pending.id === id);
+				const pending = this.waiting[at];
 				if (!pending) return;
+				this.waiting.splice(at, 1);
 				if (reply.type === 'ready') {
 					try {
 						checkWorkerVersions(`the ${this.role} worker`, reply.scriptVersion, reply.version);
@@ -2102,10 +2122,12 @@ export class EngineWorker {
 
 	/**
 	 * Drops the handlers that reach this engine, so a worker that the page keeps, such as a drawing
-	 * worker parked with its canvas, holds none of the engine or its shared memory alive.
+	 * worker parked with its canvas, holds none of the engine or its shared memory alive. No answer
+	 * arrives after that, so each request that still waits fails.
 	 */
 	detach(): void {
 		this.heardReply();
+		this.failWaiting();
 		this.unwatch?.();
 		this.unwatch = undefined;
 		this.worker.onmessage = null;
@@ -2174,11 +2196,16 @@ export class EngineWorker {
 		return this.stoppedPromise;
 	}
 
+	/** Fails each request that still waits for its answer. */
+	private failWaiting(): void {
+		for (const pending of this.waiting.splice(0)) pending.reject(new Error('the engine stopped'));
+	}
+
 	/** Stops the worker, and fails each request that still waits for its answer. */
 	terminate(): void {
 		this.heardReply();
 		this.worker.terminate();
-		for (const pending of this.waiting.splice(0)) pending.reject(new Error('the engine stopped'));
+		this.failWaiting();
 		const waiters = this.inspectWaiters;
 		if (waiters !== undefined) {
 			for (const waiter of waiters.values()) {
@@ -2228,14 +2255,16 @@ export class EngineWorker {
 	}
 
 	/**
-	 * Sends a request and waits for the worker's answer, which ends with a failure once the answer
-	 * has taken longer than the wait's limit. The request keeps its place in the queue, so an answer
-	 * that arrives late is used up in order and reaches no other request.
+	 * Asks the worker for a capture, as pixels or as an image file, and waits for its answer. The wait
+	 * ends with a failure once the answer has taken longer than the wait's limit. An answer that
+	 * arrives late reaches no other request.
 	 */
-	request(message: RendererRequest): Promise<WorkerReply> {
+	capture(image: boolean): Promise<WorkerReply> {
 		return new Promise((resolve, reject) => {
 			let timer: ReturnType<typeof setTimeout> | undefined;
+			const id = ++captureId;
 			const pending: Pending = {
+				id,
 				resolve: (reply) => {
 					clearTimeout(timer);
 					resolve(reply);
@@ -2253,14 +2282,14 @@ export class EngineWorker {
 					else
 						pending.reject(
 							new Error(
-								`the ${this.role} worker did not answer the ${message.type} within ${WORKER_REPLY_LIMIT_MS / 1000} s`,
+								`the ${this.role} worker did not answer the capture within ${WORKER_REPLY_LIMIT_MS / 1000} s`,
 							),
 						);
 				}, WORKER_REPLY_LIMIT_MS);
 			};
 			this.waiting.push(pending);
 			arm();
-			this.send(message);
+			this.send({ type: 'capture', id, image } satisfies RendererRequest);
 		});
 	}
 }
@@ -3164,10 +3193,9 @@ async function startEngine(
 	 */
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
-	/** The newest error that stopped a frame, which names the cause that a capture's code cannot. */
-	let frameError: Error | undefined;
+	/** The message of the error that stopped a frame last, with the cause, which a capture names. */
+	let stopCause = '';
 	const onSketchError = (error: Error) => {
-		if (error.message.includes('the frame failed')) frameError = error;
 		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
@@ -3321,6 +3349,9 @@ async function startEngine(
 				? Promise.reject(new Error('the engine reads no frame yet'))
 				: probeFrame(x, y),
 		sketchError: onSketchError,
+		frameStopped(message) {
+			stopCause = message;
+		},
 		failure: onFailure,
 		gpuLost,
 		gpuChange: gpuChanged,
@@ -4586,6 +4617,7 @@ async function startEngine(
 					calibrating: (...report) => events.calibrating?.(...report),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
+					frameStopped: (message) => events.frameStopped?.(message),
 					listed: sketchModule ? listed : undefined,
 					// What the sketch's module loaded before the runner existed, then each later load.
 					...(DEV && {
@@ -4729,9 +4761,12 @@ async function startEngine(
 		 * code, so the error that the frame reported, with its cause, takes its place.
 		 */
 		const failCapture = (error: unknown): never => {
-			throw error instanceof EngineError && frameError?.message.startsWith(error.code)
-				? frameError
-				: error;
+			throw (
+				(error instanceof EngineError &&
+					stopCause.startsWith(error.code) &&
+					errorOfMessage(stopCause)) ||
+				error
+			);
 		};
 		/** Throws the error of a thread that draws when it could not capture a frame. */
 		const captureFailure = (reply: WorkerReply | undefined): never => {
@@ -4744,7 +4779,7 @@ async function startEngine(
 		/** Draws a frame offscreen on the thread that draws, and reads it back. */
 		const capture = async (): Promise<CapturedFrame> => {
 			if (localDrawing && draw) return draw.captureFrame(localDrawing, slots).catch(failCapture);
-			const reply = await rendererHost?.request({ type: 'capture' });
+			const reply = await rendererHost?.capture(false);
 			if (reply?.type === 'captured')
 				return {
 					width: reply.width,
@@ -4761,7 +4796,7 @@ async function startEngine(
 		const captureImage = async (): Promise<Blob> => {
 			if (held) return encodeFrame({ ...held, pixels: held.pixels.slice() }, device.transparent);
 			if (localDrawing && draw) return draw.captureImage(localDrawing, slots).catch(failCapture);
-			const reply = await rendererHost?.request({ type: 'capture', image: true });
+			const reply = await rendererHost?.capture(true);
 			if (reply?.type === 'captured-image') return reply.image;
 			return captureFailure(reply);
 		};
@@ -5082,7 +5117,9 @@ async function startEngine(
 				}
 			},
 			async captureFrame() {
-				return held ? { ...held, pixels: held.pixels.slice() } : capture();
+				if (held) return { ...held, pixels: held.pixels.slice() };
+				if (stopped()) throw new Error('the engine has stopped');
+				return capture();
 			},
 			async saveRecording() {
 				if (stopped()) return undefined;

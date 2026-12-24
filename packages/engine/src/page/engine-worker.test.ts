@@ -350,8 +350,8 @@ test('a request that the worker never answers fails once its wait has passed the
 	const { engineWorker, sent } = await started('render');
 	const timers = heldTimers();
 	try {
-		const answer = engineWorker.request({ type: 'capture' });
-		expect(sent).toEqual([{ type: 'capture' }]);
+		const answer = engineWorker.capture(false);
+		expect(sent).toMatchObject([{ type: 'capture', image: false }]);
 		expect(timers.armed()).toBe(1);
 		timers.fire();
 		await expect(answer).rejects.toThrow(
@@ -363,11 +363,12 @@ test('a request that the worker never answers fails once its wait has passed the
 });
 
 test('an answer resolves the request and takes the wait down with it', async () => {
-	const { engineWorker, reply } = await started('render');
+	const { engineWorker, reply, sent } = await started('render');
 	const timers = heldTimers();
 	try {
-		const answer = engineWorker.request({ type: 'capture' });
-		reply({ type: 'captured', width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 });
+		const answer = engineWorker.capture(false);
+		const { id } = sent[0] as { id: number };
+		reply({ type: 'captured', id, width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 });
 		await expect(answer).resolves.toMatchObject({ type: 'captured', width: 2 });
 		expect(timers.cleared).toHaveLength(1);
 		// The wait is gone, so nothing is left to fire.
@@ -379,13 +380,55 @@ test('an answer resolves the request and takes the wait down with it', async () 
 	}
 });
 
+test('two captures at once each get their own answer, whichever ends first', async () => {
+	const { engineWorker, reply, sent } = await started('render');
+	const image = engineWorker.capture(true);
+	const pixels = engineWorker.capture(false);
+	const [first, second] = sent as { id: number }[];
+	const frame = { width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 };
+	reply({ type: 'captured', id: second?.id as number, ...frame });
+	reply({ type: 'captured-image', id: first?.id as number, image: new Blob() });
+	await expect(pixels).resolves.toMatchObject({ type: 'captured' });
+	await expect(image).resolves.toMatchObject({ type: 'captured-image' });
+});
+
+test('a capture that waits fails once the page lets go of the worker', async () => {
+	const { engineWorker } = await started('render');
+	const timers = heldTimers();
+	try {
+		const answer = engineWorker.capture(false).then(
+			() => 'captured',
+			(error: Error) => error.message,
+		);
+		engineWorker.detach();
+		await Promise.resolve();
+		expect(await Promise.race([answer, Promise.resolve('waiting')])).toBe('the engine stopped');
+	} finally {
+		timers.restore();
+	}
+});
+
+test('an answer for the engine before reaches no capture of the engine that has the worker now', async () => {
+	const before = await started('render');
+	const gone = before.engineWorker.capture(false).catch(() => {});
+	before.engineWorker.detach();
+	await gone;
+	const now = await started('render');
+	const answer = now.engineWorker.capture(false);
+	const [old, mine] = [before.sent[0], now.sent[0]] as { id: number }[];
+	now.reply({ type: 'capture-failed', id: old?.id as number, message: 'the engine stopped' });
+	const frame = { width: 2, height: 2, pixels: new Uint8Array(16), frame: 1 };
+	now.reply({ type: 'captured', id: mine?.id as number, ...frame });
+	await expect(answer).resolves.toMatchObject({ type: 'captured' });
+});
+
 test('a wait on a hidden page starts over, since a hidden page draws no frames', async () => {
 	const { engineWorker } = await started('render');
 	const timers = heldTimers();
 	const was = page.document;
 	try {
 		page.document = { visibilityState: 'hidden' };
-		const answer = engineWorker.request({ type: 'capture' });
+		const answer = engineWorker.capture(false);
 		const settled = answer.then(
 			() => 'resolved',
 			(error: Error) => error.message,
