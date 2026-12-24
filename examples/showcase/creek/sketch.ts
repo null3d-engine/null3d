@@ -185,15 +185,18 @@ export const BOUNDS: Omit<CameraBounds, 'ground'> = {
 
 /**
  * The garden's bounce light: the box of its probes, from under the rim to the statue's head, their
- * spacing in meters, and the linear colors that a surface sends back, by how far it faces up.
+ * spacing in meters, and the linear colors that a surface sends back, by how far it faces up. The
+ * stream sends back the color of its pale bed. The bake's rays stop at the water, so one layer of
+ * the probes stands just over it, and the stones under the water take their light from there.
  */
 const BOUNCE = {
-	min: [-28, -8, -28],
-	max: [28, 8, 28],
+	min: [-28, -7.95, -28],
+	max: [28, 8.05, 28],
 	spacing: 2,
 	samples: 128,
 	ground: [0.1, 0.085, 0.045],
 	rock: [0.12, 0.11, 0.095],
+	stream: [0.18, 0.17, 0.125],
 } as const;
 /**
  * The open sky of the moods whose sun stands in the open: the share of it that clouds cover, its
@@ -738,10 +741,9 @@ export default defineSketch(async (ctx) => {
 		// The bed's own surface draws the light that the ripples gather, so real shadows cut it. The
 		// water's surface lays none of its own over it.
 		const { Dawn, Dusk } = SHADED_WATER;
-		land.setBed(
-			rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk,
-			open + Dawn.bedLight * dawn + Dusk.bedLight * dusk,
-		);
+		const ripples = rippleLight(caustics) * open + Dawn.ripples * dawn + Dusk.ripples * dusk;
+		stones.setRipples(ripples);
+		land.setBed(ripples, open + Dawn.bedLight * dawn + Dusk.bedLight * dusk);
 		for (let c = 0; c < 3; c++)
 			deepLight[c] =
 				(DEEP_LIGHT[c] as number) +
@@ -871,8 +873,11 @@ export default defineSketch(async (ctx) => {
 				spacing: BOUNCE.spacing,
 				samples: BOUNCE.samples,
 				layers: 1,
-				albedo: (_object, _instance, normal) =>
-					(normal[1] as number) > 0.55 ? BOUNCE.ground : BOUNCE.rock,
+				albedo: (object, _instance, normal) => {
+					const up = normal[1] as number;
+					if (up > 0.999 && object !== land.ground) return BOUNCE.stream;
+					return up > 0.55 ? BOUNCE.ground : BOUNCE.rock;
+				},
 			});
 	if (grownFirst) {
 		await bounce?.ready;
