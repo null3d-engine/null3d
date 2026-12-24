@@ -63,6 +63,10 @@ const RENDER_LIMITS: Record<number, string | ((value: string) => string)> = {
 	19: (bytes) =>
 		`a buffer that the frame fills needs more than the ${bytes} bytes that one GPU buffer may take on this device`,
 	20: (texels) => `a light's image of ${texels} texels a side is not a size that an image takes`,
+	21: (arrays) =>
+		`the engine made all ${arrays} texture arrays that it has room for; each size and format of texture takes an array of its own, so use fewer different sizes`,
+	22: (limit) =>
+		`the frame's passes use more than ${limit} textures, or draw into more than ${limit} layers of them`,
 };
 
 /** What the renderer ran out of, for the details `limit` and `value` of E1501. */

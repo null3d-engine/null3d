@@ -14,6 +14,9 @@ use crate::frame::{RecordError, address, floats_as_bytes};
 /// Frames that the rings of streamed and index list textures cover: the frame being recorded and
 /// the two the GPU may still be drawing.
 pub(super) const RING: u32 = 3;
+/// The bind groups of each view: a frame group per slot of the light textures' ring, the draw
+/// record group, then a group per pair of slots of the streamed and the listed textures.
+pub(super) const GROUPS_PER_VIEW: u32 = RING + 1 + RING * RING;
 /// Texels of one light record: one per vector of four 32-bit values.
 const LIGHT_TEXELS: u32 = sizes::LIGHT_RECORD_TEXELS;
 /// The first column of the light grid's words in the light data texture, after the records'.

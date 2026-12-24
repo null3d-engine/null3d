@@ -54,7 +54,9 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - Water: a thing that hangs over the water, such as a bridge or a branch, can leave a little of its color on the water just behind it. On rough water, it can also leave faint streaks far behind it, up to the far shore, and a thing in the water leaves faint dashes and a few dark pixels. A near bank can draw a faint line to both sides of a thing. docs/api/water.md. No workaround.
 - Wind: only the three newest pushes last, for three seconds each. docs/api/wind.md. No workaround.
 - Cloth: does not read the pushes that a page gives to the air, pieces do not touch each other, and cloth does not tear or drop from its pins. docs/api/cloth.md. For a body that passes, move a `cloth.collider` with it.
-- No local exposure, and automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Automatic exposure has no compensation curve and no metering mask. docs/api/post.md. Set narrow exposure limits.
+- Local exposure lifts a night as it lifts a dark lane by day, because both hold the same light. docs/api/post.md. Give a scene whose black should stay black `shadows: 1`.
+- Local exposure measures the whole canvas, so in a split screen a bright view changes a dark one near their shared edge. docs/api/post.md. No workaround.
 - Mip levels of cut-out textures do not keep their cover, so far leaves thin out. docs/api/textures.md. No workaround.
 - No false-color or histogram debug view for exposure. docs/api/debug.md. No workaround.
 - Objects moved by fixed steps are not blended between steps. docs/api/time.md. Raise `fixedRate`.

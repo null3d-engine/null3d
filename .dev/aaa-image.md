@@ -2,7 +2,7 @@
 
 This guide compares null3D with large games in the last steps of a picture. These are exposure, color, lens effects, clean edges, frame pacing, camera work and art direction. It also gives a checklist for judging a screenshot.
 
-null3D has most of the final-image effects. It lacks local exposure, wide color and HDR output, and the tools and habits that studios use to judge a picture. The two showcase demos, Creek and Island, also start with most of their finish off.
+null3D has most of the final-image effects. It lacks wide color and HDR output, and the tools and habits that studios use to judge a picture. The two showcase demos, Creek and Island, also start with most of their finish off.
 
 The [technique review](technique-review.md) and the [gaps guide](gaps.md) already cover some of this ground. This guide links to them for these topics:
 
@@ -26,7 +26,7 @@ The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three com
 | Rank | Gap | Why it matters | First step |
 | --- | --- | --- | --- |
 | 1 | The demos' finish starts off | Rule 47 in [AGENTS.md](../AGENTS.md#hard-rules) asks for these effects on. Neither demo sets grading, sharpening or a metering range at the start | Tune one finish for each time of day, and judge it on full-size pictures |
-| 2 | Local exposure | One exposure cannot hold a bright sky and a shaded garden or lane | A coarse brightness grid, read before the tone curve |
+| 2 | Local exposure in the demos | One exposure cannot hold a bright sky and a shaded garden or lane | Turn on `localExposure` in both demos, and tune it for each time of day |
 | 3 | Photo matching and a checklist | The present review asks whether a picture is worse than before, not whether it is good | The [checklist](#screenshot-checklist) below, and reference photos for named views |
 | 4 | A look-development scene and exposure views | Without them, bad light and bad materials look the same | A scene with a gray ball, a chrome ball and a color chart, then a false-color debug view |
 | 5 | A plan for light and composition | Many bright things of one size leave the eye with no place to rest | Named views, each with one subject, reviewed in gray |
@@ -46,7 +46,7 @@ The [AAA rendering guide](aaa-rendering.md) sums up this guide and its three com
 | A curve with a straight middle | Midtones stay as lit, and only the ends bend | [The Callisto Protocol](https://advances.realtimerendering.com/s2023/SIGGRAPH2023-Advances-The-Rendering-of-The-Callisto-Protocol-JimenezPetersen_SlidesOnly.pdf), which says that it "helps to portray photorealism" | Partly: a custom curve can do it | All paths | Low | Crisp daylight | Optional: a named curve is a small job |
 | Two mappings blended | Sunsets keep their hue, with a slight film shift | [Gran Turismo 7](https://blog.selfshadow.com/publications/s2025-shading-course/pdi/s2025_pbs_pdi_slides.pdf) | None found | All paths | Low | Sunset | Optional: only if AgX fails on a sunset view |
 | Tony McMapface | A plain, neutral curve | [Its author's table](https://github.com/h3r2tic/tony-mc-mapface); no game confirmed | Partly: as a custom curve | All paths | Low | General | Leave out: AgX fills this role |
-| Local exposure | Sky color and shaded detail in one picture | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf); [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) | None found | WebGPU and WebGL2. [Wronski](https://bartwronski.com/2022/02/28/exposure-fusion-local-tonemapping-for-real-time-rendering/) has a WebGL demo | [About 0.25 ms on a PS4 at 1080p](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | Very high: Creek's cloud sea, Island's lanes | Build in the engine: the largest picture gain in this guide |
+| Local exposure | Sky color and shaded detail in one picture | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf); [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) | Yes: `localExposure`, off by default ([D-511](decisions/D-511-local-exposure.md)) | WebGPU and WebGL2. [Wronski](https://bartwronski.com/2022/02/28/exposure-fusion-local-tonemapping-for-real-time-rendering/) has a WebGL demo | [About 0.25 ms on a PS4 at 1080p](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | Very high: Creek's cloud sea, Island's lanes | Turn on in both demos, with `shadows: 1` at night |
 | Automatic exposure | The view adapts from sun to shade | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) | Yes: a histogram on WebGPU and a 16 x 16 average on WebGL2, in [exposure.rs](../crates/null3d-render/src/exposure.rs) | All paths | Low | Both demos | Add to the look guide: narrow limits stop the picture from pumping |
 | Exposure compensation curve and metering mask | Night stays dark, and the sky does not set the exposure | [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-in-unreal-engine) | Partly: center weights and limits | All paths | Low | Island at night | Build in the engine: a small addition |
 | Metering from light, not surface color | Dark ground does not brighten the picture | [Ghost of Tsushima](https://advances.realtimerendering.com/s2021/jpatry_advances2021.pdf) | None found: it meters the picture | WebGPU; coarse on WebGL2 | Low | Creek: gravel beside moss | Optional: after the curve |
@@ -188,7 +188,7 @@ A reviewer, human or agent, writes the evidence and its place in the picture bes
 
 ## How sure the facts are
 
-- Costs from consoles and desktop cards do not predict browser costs. Local exposure is not measured in null3D.
+- Costs from consoles and desktop cards do not predict browser costs. Local exposure has no measured GPU time in null3D yet.
 - Apple's notes and MDN disagree on HDR in Safari. The [Safari 26 notes](https://developer.apple.com/documentation/safari-release-notes/safari-26-release-notes) list HDR in a WebGPU canvas. [MDN's data](https://github.com/mdn/browser-compat-data/blob/main/api/GPUCanvasContext.json) lists `toneMapping` as unsupported there. A test on an HDR screen settles it.
 - The Rockstar North and The Last of Us points come from a report and an attendee's notes, not from the talks.
 - No studio source was found for gray and chrome balls, texel density or scale cues. They are marked "Common".
