@@ -44,6 +44,7 @@ import {
 	harbourShare,
 	hypot,
 	inland,
+	MOLES,
 	QUAY_FROM,
 	QUAY_TO,
 	quayWallZ,
@@ -2477,12 +2478,6 @@ export const HARBOUR_STAIR: readonly { x: number; y: number; z: number }[] = (()
 	return [{ x: -216, y: top.y + ROAD_LIFT, z: top.z + quay.half }, foot];
 })();
 
-/** The stone causeway from the quay's west end to the breakwater's root. */
-export const BREAKWATER_CAUSEWAY = {
-	a: { x: -212, y: 2.1, z: 310.7 },
-	b: { x: -250, y: 1.9, z: 392 },
-} as const;
-
 /** The half beam and half length of the largest yacht's hull, in meters. */
 export const HULL_HALF = [2.3, 7] as const;
 /** The water that a hull keeps under it, in meters, and the steps of 2 m that a boat may stand off. */
@@ -2637,11 +2632,13 @@ function createHarbour(
 		wallStone.mapped = false;
 		coping(b, [p.x, p.y, p.z], [q.x, q.y, q.z], [p.nx, p.nz], edge);
 	}
-	// The stone moles stand out from the shore: one to the east, and one from the quay's head.
+	// The stone moles stand out from the shore: to the east, from the quay's head, and out to the breakwater.
 	const pierTop = 1.9;
-	const moles: { a: readonly [number, number]; b: readonly [number, number]; half: number }[] = [];
-	const mole = (ax: number, az: number, bx: number, bz: number, half: number) => {
-		moles.push({ a: [ax, az], b: [bx, bz], half });
+	for (const {
+		a: [ax, az],
+		b: [bx, bz],
+		half,
+	} of MOLES) {
 		const length = hypot(bx - ax, bz - az);
 		const [nx, nz] = [(-(bz - az) / length) * half, ((bx - ax) / length) * half];
 		for (const side of [1, -1])
@@ -2727,18 +2724,8 @@ function createHarbour(
 			[(bx - ax) / length, (bz - az) / length],
 		);
 		wallStone.mapped = false;
-	};
-	mole(52, 334, 8, 372, 3.4);
-	mole(-92, 281, -92, 322, 2.6);
-	// The causeway out to the breakwater's root, and the stone flight down from the street to the
-	// apron at the quay's west end.
-	mole(
-		BREAKWATER_CAUSEWAY.a.x,
-		BREAKWATER_CAUSEWAY.a.z,
-		BREAKWATER_CAUSEWAY.b.x,
-		BREAKWATER_CAUSEWAY.b.z,
-		2.5,
-	);
+	}
+	// The stone flight down from the street to the apron at the quay's west end.
 	const stair = HARBOUR_STAIR;
 	const [top, foot] = [
 		stair[0] as { x: number; y: number; z: number },
@@ -2870,7 +2857,7 @@ function createHarbour(
 	yachts.markDirty();
 	// The stone that a boat may tie to: the moles' tops, and the quay behind its wall.
 	const stoneAt = (x: number, z: number): number | undefined => {
-		for (const { a, b: to, half } of moles) {
+		for (const { a, b: to, half } of MOLES) {
 			const [dx, dz] = [to[0] - a[0], to[1] - a[1]];
 			const t = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
 			if (t < 0 || t > 1) continue;
@@ -4099,11 +4086,41 @@ const POOL_LUMEN = 45;
 const POOL_STEP = 4;
 
 /** The glass of a street lamp's lantern, as a mesh of its own so that it can glow. */
-function lanternGlass(): Build {
+function lanternGlass({ low, high, from, to }: LanternShape): Build {
 	const b = build();
-	box(b, -0.19, 3.6, -0.19, 0.19, 4.1, 0.19, [1, 1, 1]);
+	for (const [x, z] of [
+		[0, 1],
+		[1, 0],
+		[0, -1],
+		[-1, 0],
+	] as const) {
+		// The pane's own way across runs to the right for an eye outside it.
+		const corner = (half: number, side: number, y: number) =>
+			[(x + z * side) * half, y, (z - x * side) * half] as const;
+		quad(
+			b,
+			corner(low, -1, from),
+			corner(low, 1, from),
+			corner(high, 1, to),
+			corner(high, -1, to),
+			[1, 1, 1],
+		);
+		b.uvs.splice(-8, 8, 0, 0, 1, 0, 1, 1, 0, 1);
+	}
 	return b;
 }
+
+/** A lantern's glass: half its width at its foot and at its top, and the heights of both, in meters. */
+interface LanternShape {
+	readonly low: number;
+	readonly high: number;
+	readonly from: number;
+	readonly to: number;
+}
+
+/** The code-built lanterns' glass, and the scanned street lamp's, which widens toward its top. */
+const BOX_LANTERN: LanternShape = { low: 0.184, high: 0.184, from: 3.6, to: 4.1 };
+const SCANNED_LANTERN: LanternShape = { low: 0.107, high: 0.201, from: 3.61, to: 4.04 };
 
 /** The switches of the town's night, which each part of the town adds to as it builds. */
 interface Nightwork {
@@ -4113,6 +4130,8 @@ interface Nightwork {
 	lamp(x: number, y: number, z: number, share: number): void;
 	/** Takes a batch of glowing glass as one of the town's own. */
 	head(batch: InstanceBatch): void;
+	/** Destroys a batch of glowing glass, which another one stands in for. */
+	dropHead(batch: InstanceBatch): void;
 	/** Takes the windows' glass, whose rooms light up with the hour. */
 	windows(glass: WindowGlass): void;
 }
@@ -4190,6 +4209,10 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 		head(batch) {
 			heads.push(batch);
 		},
+		dropHead(batch) {
+			heads.splice(heads.indexOf(batch), 1);
+			batch.destroy();
+		},
 		windows(glass) {
 			panes = glass;
 		},
@@ -4225,26 +4248,43 @@ function createTownNight(ctx: SketchContext, count = POOL_COUNT): TownNight & Ni
 /** The share of a street lamp's light that a lantern on a wall casts. */
 const WALL_LAMP_SHARE = 0.55;
 
-/** Stands the lantern glass of each lamp, and gives them to the night. */
-function standHeads(
-	ctx: SketchContext,
+/** Stands the glowing glass of each lamp, and gives it to the night. */
+function standGlow(
+	{ scene, geometry }: SketchContext,
 	night: Nightwork,
-	places: readonly { x: number; y: number; z: number; out?: readonly [number, number] }[],
-): void {
-	const { scene, geometry } = ctx;
-	const heads = scene.createInstances(geometry.fromArrays(finish(lanternGlass())), places.length, {
-		material: night.headMaterial,
-	});
+	places: readonly { x: number; y: number; z: number; yaw?: number }[],
+	shape: LanternShape,
+): InstanceBatch {
+	const glass = geometry.fromArrays(finish(lanternGlass(shape)));
+	const heads = scene.createInstances(glass, places.length, { material: night.headMaterial });
 	places.forEach((p, k) => {
-		row(heads, k, p.x, p.y, p.z, 0);
-		// A lamp on a wall lights it more weakly and from farther out, so the light falls off softly
-		// over the whole front and no burnt spot shows behind the glass.
-		if (p.out) night.lamp(p.x + p.out[0], p.y, p.z + p.out[1], WALL_LAMP_SHARE);
-		else night.lamp(p.x, p.y, p.z, 1);
+		row(heads, k, p.x, p.y, p.z, p.yaw ?? 0);
 	});
 	heads.markDirty();
 	heads.setActiveCount(0);
 	night.head(heads);
+	return heads;
+}
+
+/** Stands the lantern glass of each code-built lamp, and gives its glow and its light to the night. */
+function standHeads(
+	ctx: SketchContext,
+	night: Nightwork,
+	places: readonly {
+		x: number;
+		y: number;
+		z: number;
+		yaw?: number;
+		out?: readonly [number, number];
+	}[],
+): InstanceBatch {
+	for (const p of places) {
+		// A lamp on a wall lights it more weakly and from farther out, so the light falls off softly
+		// over the whole front and no burnt spot shows behind the glass.
+		if (p.out) night.lamp(p.x + p.out[0], p.y, p.z + p.out[1], WALL_LAMP_SHARE);
+		else night.lamp(p.x, p.y, p.z, 1);
+	}
+	return standGlow(ctx, night, places, BOX_LANTERN);
 }
 
 /** How far a street lamp stands outside every road's edge, in meters: on its own road's shoulder. */
@@ -4324,7 +4364,10 @@ function houseLanterns() {
 	});
 }
 
-function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
+function createLamps(
+	ctx: SketchContext,
+	night: Nightwork,
+): { posts: InstanceBatch; glow: InstanceBatch } {
 	const { scene, geometry, materials } = ctx;
 	const places = streetLampPlaces();
 	const lamps = scene.createInstances(geometry.fromArrays(finish(streetLamp())), places.length, {
@@ -4332,7 +4375,7 @@ function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		castShadows: true,
 	});
 	places.forEach((p, k) => {
-		row(lamps, k, p.x, p.y, p.z, 0);
+		row(lamps, k, p.x, p.y, p.z, p.yaw);
 	});
 	lamps.markDirty();
 	// One lantern hangs beside the church's door and lights its steps.
@@ -4352,8 +4395,8 @@ function createLamps(ctx: SketchContext, night: Nightwork): InstanceBatch {
 		row(iron, k, p.x, p.y, p.z, p.yaw);
 	});
 	iron.markDirty();
-	standHeads(ctx, night, [...places, ...lanterns]);
-	return lamps;
+	standHeads(ctx, night, lanterns);
+	return { posts: lamps, glow: standHeads(ctx, night, places) };
 }
 
 /** The town that the plan places, drawn in its code-built kit until its model files land. */
@@ -4514,7 +4557,8 @@ export function createTown(ctx: SketchContext, options: TownOptions = {}): Town 
 	const kit: KitLandmarks = {
 		church: square.church,
 		churchY: square.churchY,
-		furniture: [...square.furniture, lamps],
+		furniture: [...square.furniture, lamps.posts],
+		lampGlow: lamps.glow,
 		lighthouse: harbour.lighthouse,
 		lighthouseAt: harbour.at,
 		keeps,
@@ -4545,6 +4589,8 @@ interface KitLandmarks {
 	readonly churchY: number;
 	/** The square's tables and pots, and the street lamps, which the scanned objects replace. */
 	readonly furniture: readonly InstanceBatch[];
+	/** The glow of the street lamps' code-built lanterns. */
+	readonly lampGlow: InstanceBatch;
 	readonly lighthouse: readonly Object3D[];
 	readonly lighthouseAt: readonly [number, number, number];
 	readonly keeps: readonly Object3D[];
@@ -4823,6 +4869,8 @@ async function settleLandmarks(
 			: ctx.materials.standard({ vertexColors: true, roughness: 0.4 });
 		standCafes(ctx, [...squareCafes(), ...quayCafes(underQuayLamp)], marble);
 		for (const batch of kit.furniture) batch.destroy();
+		standGlow(ctx, night, streetLampPlaces(), SCANNED_LANTERN);
+		night.dropHead(kit.lampGlow);
 	}
 	// Every prop model takes its code-built batch's own rows; a failed form keeps its kit.
 	if (props) {

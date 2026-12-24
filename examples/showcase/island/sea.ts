@@ -14,7 +14,7 @@ import { groundHeight } from './plan';
 /** How far the sea reaches past the camera, in meters: past the horizon's haze. */
 export const SEA_REACH = 40000;
 /** The light that the deep water scatters back, as a linear color. */
-const SEA_BODY = [0.012, 0.06, 0.105] as const;
+const SEA_BODY = [0.014, 0.06, 0.105] as const;
 /** How far out over the water the shore's foam reaches at most, and how far back on the sand it starts, in meters. */
 const FOAM_WIDTH = 9;
 const FOAM_ON_SAND = 9;
@@ -412,8 +412,7 @@ export function createSea(ctx: SketchContext, camera: Camera): { update(): void 
 		// takes the water's own blue.
 		body: { color: SEA_BODY, distance: 8 },
 		material: {
-			// Half-deep water scatters this color, and white would turn it gray.
-			color: '#dff6f8',
+			color: '#ffffff',
 			attenuationColor: '#38b9e4',
 			attenuationDistance: 12,
 		},
