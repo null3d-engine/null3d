@@ -403,12 +403,32 @@ const EYE = { day: 1 / 6, night: 1 / 3, close: 1 / 3 } as const;
 /** The least change of the lens that is worth a write. */
 const LENS_STEP = 0.004;
 
-/** The island's brightness at an hour, in stops from middle gray. */
-function brightnessAt(hours: number): number {
-	const after = BRIGHTNESS.findIndex(([hour]) => hour > hours);
-	if (after <= 0) return BRIGHTNESS[0][1];
-	const [from, low] = BRIGHTNESS[after - 1] as (typeof BRIGHTNESS)[number];
-	const [to, high] = BRIGHTNESS[after] as (typeof BRIGHTNESS)[number];
+/**
+ * How much farther the eye opens through the twilights, in stops, by hour. The moon stands low then
+ * and gives little, and the sun is still down. The morning opens more, so the land comes up evenly
+ * with the sky toward the sunrise.
+ */
+const TWILIGHT = [
+	[4.2, 0],
+	[4.6, 0.4],
+	[5, 1.1],
+	[5.3, 1.55],
+	[5.6, 1.55],
+	[5.8, 1.2],
+	[6, 0.6],
+	[6.2, 0],
+	[19, 0],
+	[19.4, 0.5],
+	[20, 0.45],
+	[22, 0],
+] as const;
+
+/** A table's value at an hour, on the straight line between the two rows that the hour lies between. */
+function valueAt(table: readonly (readonly [number, number])[], hours: number): number {
+	const after = table.findIndex(([hour]) => hour > hours);
+	if (after < 0) return (table[table.length - 1] as readonly [number, number])[1];
+	const [to, high] = table[after] as readonly [number, number];
+	const [from, low] = table[after - 1] ?? [to - 1, high];
 	return low + ((high - low) * (hours - from)) / (to - from);
 }
 
@@ -551,6 +571,8 @@ export default defineSketch(
 			ozone: 1.6,
 			cloudCoverage: 0.3,
 			clouds: SUMMER_CLOUDS,
+			// The eye sees little color by moonlight, and the lamps keep their own.
+			nightEye: 0.8,
 			exposureAt: {
 				Dawn: 2,
 				Golden: 2,
@@ -563,10 +585,10 @@ export default defineSketch(
 			sunAt: { Night: 0.5 },
 			// The low sun keeps the walls warm, and a little less red in it leaves blue in the shade and on
 			// the sea.
-			sunTintAt: { Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
-			environmentAt: { Night: 1.8 },
+			sunTintAt: { Dawn: [0.78, 1, 1.7], Golden: [0.85, 1, 1.35], Night: [1.55, 1.35, 1] },
+			environmentAt: { Dawn: 1.3, Dusk: 2.2, Night: 1.8 },
 			// The haze is gray at dusk, and would cover the last light over the sea.
-			haze: { Golden: 0.35, Dusk: 0.03 },
+			haze: { Dawn: 0.1, Golden: 0.35, Dusk: 0.03 },
 			fogTint: [0.62, 0.88, 1.3],
 			volumetric: SHAFTS,
 			backdrop: [0.02, 0.025, 0.04],
@@ -585,8 +607,8 @@ export default defineSketch(
 				shade = dark;
 				post.set({ vignette: { intensity: dark, size: VIGNETTE.size } });
 			}
-			const mean = brightnessAt(stage.hours);
-			const low = mean - byLamps(EYE);
+			const mean = valueAt(BRIGHTNESS, stage.hours);
+			const low = mean - byLamps(EYE) - valueAt(TWILIGHT, stage.hours);
 			if (lens.exposure && !(Math.abs(low - least) < LENS_STEP)) {
 				least = low;
 				post.set({
