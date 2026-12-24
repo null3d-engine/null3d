@@ -236,7 +236,7 @@ export default defineSketch(async (ctx) => {
 	const traffic = WITHOUT.has('traffic') ? undefined : createTraffic(ctx);
 	// The roaming cars turn, change height and stop at the kerb, among the lanes' straight flow.
 	const roamers = WITHOUT.has('roamers') ? undefined : createRoamers(ctx, CAR_LOOK);
-	// The rain fills the air, so it draws on the effect layer, which the clearance guard ignores.
+	// The rain fills the air, so it draws on the effect layer.
 	const rain = WITHOUT.has('rain') ? undefined : createRain(ctx, { layers: EFFECT_LAYER });
 	/** The camera's place, which the real lights follow. */
 	const eye = vec3.create();

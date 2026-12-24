@@ -18,7 +18,7 @@ The camera must show the scene at its best with no input, because a showcase exi
 The owner set the rule after reviewing the small night town in Chrome.
 
 1. Every showcase scene has the Auto and Manual toggle. The `c` key and a row of the on-screen help switch between them, and the help's camera row is a button, so a touch screen with no keyboard can switch too. Auto is the default, so a first visitor sees the tour with no input.
-2. Auto plays a route tailored to that scene. It opens on a brief hold of a wide establishing view that shows the whole scene, then moves through the scene's interesting parts as a smooth flythrough. It never passes through a building or other solid geometry, unless a shot intends to reveal what is inside. It may pass through plants, by the owner's rule: a guard that stopped the camera at a crown held it still for good while the view turned. It never stands still: consecutive shots differ and the loop closes without a pause.
+2. Auto plays a route tailored to that scene. It opens on a brief hold of a wide establishing view that shows the whole scene, then moves through the scene's interesting parts as a smooth flythrough. It never passes through a building or other solid geometry, unless a shot intends to reveal what is inside. It may pass through plants, by the owner's rule. It never stands still: consecutive shots differ and the loop closes without a pause.
 3. Manual hands the camera to the user at the pose the route left. It turns and pans around the point that the route was looking at, and the wheel or a pinch flies it forward and back along the way it faces, through the engine's orbit controls (`createOrbitControls` in `@null3d/controls`, the Orbit preset). It stays inside the scene's ring of mountains. The scene's help and the controls HUD name the controls.
 4. The shared player, `examples/lib/cinematic.ts`, is generic: it plays whatever route a scene gives it, keeps the pose when the user takes over, and glides back onto the nearest point of the route when the user returns to Auto. Each scene defines its own route.
 
@@ -46,7 +46,7 @@ Manual turns and pans around the point that the route was looking at, and the wh
 
 A double-click on a scene object hands the camera to Manual, or takes it over when Auto is running, and eases it to centre that object. A double tap does the same on a touch screen. The pick comes from the engine's `scene.pick`, which gives the object and a radius for its size; the camera stops about three radii away, between 3 m and 30 m, and a pick with no object or with something larger than 60 m in radius, such as the sky dome, the clouds or a far hillside, changes nothing. The flight takes 0.7 s and ends with the object at the centre of the view, where the orbit controls then turn around it, and the bounds still apply.
 
-The Manual camera has no clearance guard. A turn, a pan and a fly may pass through a building, which is what the owner wants when they fly the scene themselves.
+Nothing stops the Manual camera at a building. A turn, a pan and a fly may pass through a building, which is what the owner wants when they fly the scene themselves.
 
 ## A takeover halts the route at once
 
@@ -60,16 +60,23 @@ With damping on, the orbit controls keep the turn, tilt and pan that remain and 
 
 The Auto route never passes through a solid object, unless a shot intends to reveal what is inside it. Plants are not solid to it. The Manual camera moves freely and may pass through anything.
 
-- The guard: each frame, it raycasts the camera's last pose to the route's new pose against the scene's own geometry (the engine's raycast, D-30). It looks a whole move plus a margin (0.5 m) ahead, so a short step is guarded like any other. A route's frame moves far less than the margin, so a guard that skipped short moves would let the Auto camera walk into a building a little at a time. A blocked segment stops the camera the margin short of the surface, so it slides along it. A surface that is already within the margin holds the point where it is instead of letting it draw closer. A shot may set `through: true` to pass on purpose. A move that leaves a surface is never stopped.
-- What fills the air, such as falling snow, mist and fairy lights, is put on `EFFECT_LAYER` alone by `markEffect`, so the guard never treats a snowflake as a wall. Trees, shrubs, palms and their far cards are put on `PLANT_LAYER` alone by `markPlant`, so the route passes through a crown. The scene's camera, its sun and its mirrors draw that layer as they draw the default one. An object whose inside a visitor may see is put on `INTERIOR_LAYER` alone by `markInterior`, and Creek's cave mouth is marked so. The showcase camera's layers include both.
-- `examples/lib/clearance.ts` holds the guard and gives it to every showcase scene. It makes its ray and its one hit result once, so the frame path allocates nothing.
-- Tests: `examples/showcase/*/route.test.ts` sample each route and fail when a sample comes within the margin of a house, a tree, the tower or the cave. `examples/lib/clearance.test.ts` checks the guard's rules and the short step, and that the manual camera dollies out, keeps the distance, and turns without shrinking it.
+- The film flies the route's pose exactly. The pose is a function of the film's time alone, so every run shows the same film at any frame rate, and nothing in the scene can stop the camera.
+- A test of each scene proves the whole route clear, as the player flies it. `routePlaces` in `examples/lib/route-poses.ts` samples the loop in steps of at most 0.1 m, and leaves out a shot that `through: true` marks as a pass on purpose. A route that comes within the margin of a solid object fails the test, with the object, the place and the time.
+  - `examples/lib/showcase-routes.test.ts`: the Island's houses, church, keeps, lighthouse, ground and sea, and Creek's statue, gate, lanterns and rocks.
+  - `examples/showcase/*/route.test.ts` and `examples/water/route.test.ts`: the ground, the walls, the trees and the stones of Creek and the Water demo, and the Skyway's towers and lanes.
+  - `examples/showroom/shots.test.ts`: the studio's walls and floor, and the car, which drives by the film's own clock.
+- An object that moves on its own, such as a car on a road, can stand anywhere when the film passes. A route keeps above or beside the whole way that such an object takes.
+- A return from Manual glides straight to the route in a short, bounded time. The user may have flown the camera to any place, a building among them, so the glide may pass through an object.
+- The layers in `examples/lib/layers.ts` tell a scene's solid objects from the rest: what fills the air, such as falling snow and mist, is on `EFFECT_LAYER`, plants are on `PLANT_LAYER`, and an object whose inside a visitor may see is on `INTERIOR_LAYER`. The showcase camera draws them all.
+- `examples/lib/cinematic-film.test.ts` plays a film with a wall across the route, a wall that moves toward the camera and a wall that appears late, and checks the pose in each frame. It also checks that the pose at one time is the same at three frame rates.
+
+Rejected: a guard that casts a ray from the camera's last place to the route's next pose and stops the camera short of a hit. A camera that one step stops casts every later ray from the same place, so it stands still until the straight line to the moving pose is free. Behind a wall on the Island that took over 60 s. Which objects stand in the way also depends on when they load, so two runs showed two films.
 
 ## The route is a spline
 
 `routePosition` in `examples/lib/cinematic.ts` flies a centripetal Catmull-Rom spline through the shots' positions and the points they look at. So the camera never stops between shots. Each shot's own seconds warp onto its stretch of the spline's parameter, so a shot lasts what it says and the camera keeps its speed as it passes that shot. A shot marked `hold` stays on its own knot, so the pose of a held frame is the shot's own pose, which the image tests' references depend on. The mid-points between shots are the spline's own, so a route's shots are a rough guide rather than the path itself.
 
-The spline bends away from the straight lines between the shots, so a route tuned to clear geometry must be checked along the whole curve, not only at its shots. The two route tests sample 2,000 points of the loop for that reason. In the night town, a shot at (-13, 13, -11) lifts the bend clear of a house at about (-8.0, 6.8, -10.9). The clearance guard still clamps each frame, so a bulge that a scene's own test does not know about cannot pass through a building unnoticed: the camera slides along the surface instead.
+The spline bends away from the straight lines between the shots, so a route tuned to clear geometry must be checked along the whole curve, not only at its shots. The two route tests sample 2,000 points of the loop for that reason. In the night town, a shot at (-13, 13, -11) lifts the bend clear of a house at about (-8.0, 6.8, -10.9).
 
 A glide back onto the route follows the route while it eases onto it, so the route's own speed is what the camera has when the glide ends, rather than the route setting off again from a standstill.
 
