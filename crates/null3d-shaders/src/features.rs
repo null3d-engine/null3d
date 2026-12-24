@@ -272,8 +272,8 @@ fn is_assignment(operator: &str) -> bool {
 /// Scans one file. Each problem points at the token its message names: an attribute's `@`, the
 /// name of a function, type, extension or texel format, or the start of a swizzle. Of the 16-bit
 /// float types and values in a file, only the first gets a problem, and none does when an
-/// `enable f16;` line already has one. A library module may use 16-bit floats, because builds
-/// without `shader-f16` get it with 32-bit floats instead.
+/// `enable f16;` line already has one. A module of the engine's library may use 16-bit floats,
+/// because builds without `shader-f16` get it with 32-bit floats instead.
 fn scan_file(
     view: &View,
     members: &BTreeSet<&str>,
@@ -282,7 +282,6 @@ fn scan_file(
 ) {
     let tokens = &view.tokens;
     let path = view.path;
-    let library = !view.decoration.is_empty();
     let mut depth = 0usize;
     let mut enables_f16 = false;
     let mut first_half_float = None;
@@ -318,13 +317,13 @@ fn scan_file(
                 for name in directive_names(tokens, index) {
                     let extension = tokens[name].text;
                     enables_f16 |= extension == "f16";
-                    if extension != BUILD_EXTENSION && !(library && extension == "f16") {
+                    if extension != BUILD_EXTENSION && !(view.engine && extension == "f16") {
                         problems.push(extension_problem(path, view.position(name), extension));
                     }
                 }
             }
             name if first_half_float.is_none()
-                && !library
+                && !view.engine
                 && ((token.kind == Kind::Ident
                     && is_half_float_type(name)
                     && !declared.contains(name))

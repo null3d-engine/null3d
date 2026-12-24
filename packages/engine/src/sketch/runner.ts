@@ -26,7 +26,8 @@ import type { StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
-import { messageOf } from '../errors/message';
+import { ERROR_DETAIL, type WithDetail } from '../errors/engine-error-core';
+import { messageOf, reasonOf } from '../errors/message';
 import {
 	ANTIALIAS_MSAA,
 	CORE_NOT_COUNTED,
@@ -61,7 +62,7 @@ import {
 	materialTableWarning,
 	type SceneOutput,
 } from '../page/limits';
-import { FULL_SCALE, thousandths } from '../quality/budget';
+import { FULL_SCALE, pixelFloorScale, thousandths } from '../quality/budget';
 import { CALIBRATION_LIMIT_MS, type PresetCheck, type PresetCheckTiming } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
 import {
@@ -347,22 +348,38 @@ export interface SketchCore {
 	 * Tells the page that the scene is built after its first frame: no load runs, no texture waits
 	 * for its full chain, no pipeline builds and no work that the sketch named with
 	 * `ctx.engine.settleAfter` runs, for a short quiet time, without waiting for the preset check.
-	 * It reports once per engine.
+	 * It reports once per engine, and never after `workFailed`.
 	 */
 	built?(): void;
 	/**
 	 * Tells the page that the scene has settled after its first frame: no load runs, no texture
 	 * waits for its full chain, no pipeline builds, the preset check has ended and no work that the
 	 * sketch named with `ctx.engine.settleAfter` runs, for a short quiet time. It reports once per
-	 * engine.
+	 * engine, and never after `workFailed`.
 	 */
 	settled?(): void;
 	/**
-	 * Tells the page that a texture stayed waiting to upload while every frame failed for engine
-	 * memory. It reports once per stall, and the engine keeps running, so the uploads resume when
-	 * memory frees. The page reports the error and fails its textures-ready signal with it.
+	 * Tells the page at once that work which the sketch named with `ctx.engine.settleAfter` failed
+	 * before the scene settled, so the scene misses a part and neither `built` nor `settled` follows.
+	 * `detail` says what failed, for the error that the page rejects its built signal with, and its
+	 * settled signal at `settledFailed`. It reports once per engine, for the first such failure, and
+	 * the engine keeps drawing.
+	 */
+	workFailed?(detail: string): void;
+	/**
+	 * Tells the page at once that a texture stayed waiting to upload while every frame failed for
+	 * engine memory. It reports once per stall, and the engine keeps running, so the uploads resume
+	 * when memory frees. The page reports the error, and fails its textures-ready, residency group
+	 * and built signals with it, and its settled signal at `settledFailed`.
 	 */
 	textureStall?(error: EngineError): void;
+	/**
+	 * Tells the page that its settled signal fails, with the failure that `workFailed` or
+	 * `textureStall` reported first. It reports once per engine, once no preset check or
+	 * calibration measures: they hold the settled signal on a success too, so a loading screen that
+	 * leaves at the failure never shows a preset change.
+	 */
+	settledFailed?(): void;
 	/**
 	 * Tells the page of an error that the sketch's own code threw in a frame, once for each distinct
 	 * message. The engine keeps drawing; the page reports it through `onSketchError`, and counts the
@@ -482,6 +499,31 @@ const WARM_QUIET_FRAMES = 16;
  * between them.
  */
 const SETTLE_QUIET_MS = 300;
+
+/**
+ * `error` as the failure of named work quotes it: an engine error by its code and detail, without
+ * its fix and docs link, so the message holds one link. Any other value, and one that throws when
+ * it is read, stays as it is.
+ */
+function quoted(error: unknown): unknown {
+	try {
+		const detail = error instanceof EngineError ? (error as WithDetail)[ERROR_DETAIL] : undefined;
+		return typeof detail === 'string' ? `${(error as EngineError).code}: ${detail}` : error;
+	} catch {
+		return error;
+	}
+}
+
+/**
+ * The detail of the error that the page's signals fail with when named work fails with `error`.
+ * It never throws, whatever the value.
+ */
+function failedWork(error: unknown): string {
+	const reason = reasonOf(quoted(error));
+	const named = 'work that the sketch named with ctx.engine.settleAfter()';
+	return reason === '' ? `${named} failed with no message.` : `${named} failed: ${reason}.`;
+}
+
 /** How often a wait for a control slot checks it, where the control block is not shared memory. */
 const SLOT_POLL_MS = 4;
 /** Each meter of automatic exposure, by its code in the core. */
@@ -740,11 +782,28 @@ export class SketchRunner {
 	private allFullResident = false;
 	/** The work that the current scene named with `ctx.engine.settleAfter` and that still runs. */
 	private settleHolds = 0;
-	/** The first failure of work that the current scene named, which may leave it without a part. */
-	private namedWorkFailure: { readonly error: unknown; told: boolean } | undefined;
+	/**
+	 * What failed first of the work that the current scene named before its settling ended, which
+	 * leaves the scene without a part: the detail that the page's signals fail with.
+	 */
+	private missingPart: string | undefined;
+	/** The failures of the current scene's named work that the page has not heard of yet. */
+	private readonly untoldFailures: unknown[] = [];
+	/**
+	 * True once the current scene's settling failed before it settled, until it settles: a texture
+	 * stall, or named work that left the scene without a part. Such a scene never settles for the
+	 * page, so a preset check or a calibration that waits for it stops. A scene that settles after a
+	 * stall stands whole again, so a later calibration measures it.
+	 */
+	private settleFailed = false;
+	/** True once the page heard that its settled signal fails, which it hears once per engine. */
+	private settledFailedReported = false;
 	/** Counts the scene swaps, so work that an older scene named no longer releases a hold. */
 	private settleScene = 0;
-	/** True once the host heard that the scene settled, which it hears once per engine. */
+	/**
+	 * True once the host heard how the scene's settling ended, which it hears once per engine: that
+	 * the scene settled, or that work which the sketch named failed first.
+	 */
 	private settledReported = false;
 	/** True once the host heard that the scene was built, which it hears once per engine. */
 	private builtReported = false;
@@ -940,6 +999,11 @@ export class SketchRunner {
 	private tierRestore: Partial<QualitySettings> | undefined;
 	/** The `Slot.LossLevel` that a GPU loss put the level at, or 0 while no loss holds it down. */
 	private lossLevel = 0;
+	/**
+	 * True while the page's start in the lowest quality tier after crashes lasts, whose small picture
+	 * the settings' pixel floor does not raise.
+	 */
+	private crashTier = false;
 	/** The GPU epoch whose start level the sketch has taken. */
 	private levelEpoch = 0;
 	/** The budgets' count of changes when the governor last took the steps that they allow. */
@@ -995,6 +1059,8 @@ export class SketchRunner {
 	private fogSetting = 0;
 	/** The render scale in thousandths where the governor does not move it: the highest. */
 	private heldScale = FULL_SCALE;
+	/** Whether the core knows that the scale can drop below the whole canvas, once it was told. */
+	private scales: boolean | undefined;
 	/** The sketch's debug drawing, in development builds only, which is also its `ctx.debug`. */
 	private readonly debugDraw: DebugDraw | undefined;
 	/**
@@ -1139,6 +1205,7 @@ export class SketchRunner {
 		if (status !== 0) throw coreFailure(glue, 'createEngine');
 		if (glue.allowMotion(...device.motionTargets) !== 0) throw coreFailure(glue, 'createEngine');
 		this.core = new CoreMemory(glue, sketch.memory, glue.arraysMovedAddress());
+		this.core.leftOut = device.leaveOut;
 		if (device.occlusionBuffer > 0) glue.setOcclusionBuffer(device.occlusionBuffer);
 		if (device.gpuOcclusion) glue.setOcclusionReadSlot(Slot.OcclusionRead);
 		if (device.gpuOcclusion && !device.occlusionCheck) glue.holdOcclusionCheck(true);
@@ -1265,7 +1332,10 @@ export class SketchRunner {
 				thousandths(presetValue('minRenderScale', preset, path)),
 				thousandths(presetValue('maxRenderScale', preset, path)),
 			);
-			this.tierRestore = tierRestoreSettings(presetSettings(preset, {}, path));
+			this.crashTier = sketch.quality.afterCrashes === true;
+			this.tierRestore = tierRestoreSettings(
+				presetSettings(preset, sketch.quality.optionsAfterTier, path),
+			);
 			this.tierChanges = this.governor.tierChanges;
 		}
 		this.applyFrameSettings(this.quality.settings);
@@ -1531,7 +1601,10 @@ export class SketchRunner {
 				this.input.recorder = this.recorder;
 			}
 			this.setUp = true;
+			// A check that starts on a scene whose settling failed ends with no result, and the settled
+			// signal then fails.
 			if (check === 'during-play') void this.checkDuringPlay();
+			this.reportWorkFailure();
 			if (this.holdSeconds !== undefined) await this.hold(this.holdSeconds);
 			else if (this.replayProgram !== undefined) await this.replay(this.replayProgram);
 			// Hold mode and a replay record no frame after their last, so the sketch's `firstFrame`
@@ -1688,6 +1761,13 @@ export class SketchRunner {
 			this.stopAddonNotes = undefined;
 		}
 		this.watchesLoads = false;
+		// The work that the scene named may never end once the scene is gone, and the load that it
+		// waits for can fail as its objects go, so it neither holds the signals nor reports.
+		this.settleHolds = 0;
+		this.missingPart = undefined;
+		this.untoldFailures.length = 0;
+		this.settleFailed = false;
+		this.settleScene++;
 		this.residency.abandon();
 		this.dropResidentWaits();
 		this.ui.clear();
@@ -1730,13 +1810,9 @@ export class SketchRunner {
 		this.input.reset();
 		this.input.resetActions();
 		this.clock.reset();
-		// The old scene's quiet time was read on the clock that restarts, and the work that it named
-		// may never end once its scene is gone, so neither holds the new scene.
+		// The old scene's quiet time was read on the clock that restarts.
 		this.quietSince = -1;
 		this.builtQuietSince = -1;
-		this.settleHolds = 0;
-		this.namedWorkFailure = undefined;
-		this.settleScene++;
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
 		this.frameOutOfMemory = false;
@@ -1774,6 +1850,7 @@ export class SketchRunner {
 			this.record.markSetupDone(this.setupEndedAt - growing);
 			await this.setupFrames;
 			this.setUp = true;
+			this.reportWorkFailure();
 		} finally {
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
@@ -1810,20 +1887,33 @@ export class SketchRunner {
 			})
 			.finally(() => {
 				this.calibrating = false;
+				this.failSettled();
 			});
 		return this.calibration;
 	}
 
 	/**
-	 * The preset check or the calibration before play, with frames that it publishes itself. A
-	 * preset that the sketch asks for meanwhile ends it without a result, as during play.
+	 * The preset check or the calibration before play, with frames that it publishes itself. It ends
+	 * as `checkGoesOn` says, as during play.
 	 */
 	private checkBeforePlay(): Promise<boolean> {
+		const goesOn = this.checkGoesOn();
+		return this.checkPreset(async () => (await this.drawSetupFrame()) && goesOn());
+	}
+
+	/**
+	 * Makes the test that each frame of a check or a calibration passes, before play and during
+	 * play. A preset that the sketch asks for itself ends the check, which then reports no result:
+	 * the sketch chose its preset. Named work that leaves the scene without a part ends a
+	 * calibration in the same way while it has not switched the preset, since a scene without a
+	 * part would keep a preset too heavy for the whole one.
+	 */
+	private checkGoesOn(): () => boolean {
 		const { quality } = this;
-		const requests = quality.presetRequests;
-		return this.checkPreset(
-			async () => (await this.drawSetupFrame()) && quality.presetRequests === requests,
-		);
+		const { preset: from, presetRequests: requests } = quality;
+		return () =>
+			quality.presetRequests === requests &&
+			!(this.calibrating && quality.preset === from && this.lacksPart());
 	}
 
 	private async calibrateDuringPlay(): Promise<boolean> {
@@ -1839,29 +1929,23 @@ export class SketchRunner {
 
 	/**
 	 * The preset check during play: the frame loop draws the scene and runs the sketch, and the
-	 * check measures its frames. The governor waits until the check ends. A preset that the sketch
-	 * asks for itself ends the check, which then reports no result: the sketch chose its preset.
-	 * Named work that fails ends a calibration in the same way while it waits for the scene.
+	 * check measures its frames. The governor waits until the check ends. It ends as `checkGoesOn`
+	 * says. A failure of the scene's settling fails the page's settled signal at the end.
 	 */
 	private async checkDuringPlay(): Promise<boolean> {
 		const { slots } = this.sketch.control;
-		const { quality } = this;
-		const { preset: from, presetRequests: requests } = quality;
-		const dropped = () => this.calibrating && quality.preset === from && this.lacksPart();
+		const goesOn = this.checkGoesOn();
 		this.checking = true;
 		try {
 			return await this.checkPreset(async () => {
 				if (Atomics.load(slots, Slot.Running) === 0) return false;
 				// The frame that the sketch records next, which has every change made before this call.
 				await reached(slots, Slot.FramesTaken, nextFrame(this.recorded.frame));
-				return (
-					Atomics.load(slots, Slot.Running) !== 0 &&
-					quality.presetRequests === requests &&
-					!dropped()
-				);
+				return Atomics.load(slots, Slot.Running) !== 0 && goesOn();
 			});
 		} finally {
 			this.checking = false;
+			this.failSettled();
 		}
 	}
 
@@ -1874,8 +1958,9 @@ export class SketchRunner {
 	 * first frame, while the scene keeps drawing. A check that cannot load leaves the preset as it
 	 * is. It goes on from the rounds that an earlier start measured before its check ended, when the
 	 * page gives them. While the engine runs, the page hears of each lowering with the rounds so
-	 * far, and that the check ended, with its result when it measured one. Resolves
-	 * with true when it measured.
+	 * far, and that the check ended, with its result when it measured one. A scene whose settling
+	 * failed never settles for the page, so a check that has not measured yet ends then with no
+	 * result. Resolves with true when it measured.
 	 */
 	private async checkPreset(drawFrame: () => Promise<boolean>): Promise<boolean> {
 		let check: CalibrationCheck | undefined;
@@ -1884,8 +1969,7 @@ export class SketchRunner {
 		} catch (error) {
 			logWarn(`null3D could not check the quality preset: ${messageOf(error)}`);
 		}
-		if (this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0)
-			return false;
+		if (this.engineStopped) return false;
 		try {
 			this.quality.report(check);
 		} catch (error) {
@@ -1896,13 +1980,19 @@ export class SketchRunner {
 
 	/**
 	 * Runs the preset check with `drawFrame`, as `checkPreset` says, once the thread that draws has
-	 * built the pipelines that the scene needs; undefined when it stopped.
+	 * built the pipelines that the scene needs; undefined when it stopped, or when the scene's
+	 * settling failed before the check measured. Before play, the check's first frame puts the
+	 * scene on the screen before the start ends, so that frame draws also for such a scene.
 	 */
 	private async measurePreset(
 		drawFrame: () => Promise<boolean>,
 	): Promise<CalibrationCheck | undefined> {
+		// A frame before the check measures, which stops it once the scene can never settle.
+		const waits = async () => !this.settleFailed && (await drawFrame());
+		if (this.setUp && this.settleFailed) return undefined;
 		await this.warmUp();
-		if (!(await drawFrame())) return undefined;
+		const shown = this.setUp ? await waits() : (await drawFrame()) && !this.settleFailed;
+		if (!shown) return undefined;
 		const { glue, maxTargetFps } = this.sketch;
 		const { quality } = this;
 		const { calibrateTo, resume } = this.sketch.quality;
@@ -1926,7 +2016,7 @@ export class SketchRunner {
 		try {
 			while (!loaded || readsDisplay()) {
 				this.drawsNothing = readsDisplay();
-				if (!(await drawFrame())) return undefined;
+				if (!(await waits())) return undefined;
 				if (this.drawsNothing) readMs = hostNow() - readsFrom;
 			}
 		} finally {
@@ -1949,6 +2039,7 @@ export class SketchRunner {
 			},
 			now: () => hostNow(),
 			settled: () => this.sceneSettled(),
+			failed: () => this.settleFailed,
 			highest: quality.highest,
 			desktop: this.sketch.quality.desktop === true,
 			userChosen: this.sketch.quality.userChosen === true,
@@ -2024,40 +2115,89 @@ export class SketchRunner {
 		this.firstFrameResolve();
 	}
 
-	/**
-	 * Holds the settled signal until `work` ends, whether it fulfils or rejects, or until a swap
-	 * replaces the scene that named it. Work named after the scene settled does not reopen the
-	 * signal. Work that rejects leaves the scene without a part, and a calibration of such a scene
-	 * would keep a preset that is too heavy for the whole one, so it gives no result.
-	 */
-	private settleAfter(work: PromiseLike<unknown>): void {
-		if (this.settledReported) return;
-		this.settleHolds++;
-		const scene = this.settleScene;
-		const release = () => {
-			if (scene === this.settleScene) this.settleHolds--;
-		};
-		Promise.resolve(work).then(release, (error: unknown) => {
-			if (scene === this.settleScene) this.namedWorkFailure ??= { error, told: false };
-			release();
-		});
+	/** True once the engine stops, from the moment that the page asks for it. */
+	private get engineStopped(): boolean {
+		return this.core.stopped || Atomics.load(this.sketch.control.slots, Slot.Running) === 0;
 	}
 
 	/**
-	 * True when named work of the scene failed, so a calibration would measure a scene without a
-	 * part. Callers ask only where a calibration would run. A development build then says once why
-	 * this start has none.
+	 * Holds the settled signal until `work` ends, or until a swap replaces the scene that named it.
+	 * Work named after the scene settled holds nothing, and its failure reaches the page as a sketch
+	 * error alone. Work named before that which rejects also leaves the scene without a part: it
+	 * fails the page's signals and gives a first run's calibration no result, since a scene without
+	 * a part would keep a preset too heavy for the whole one.
 	 */
-	private lacksPart(): boolean {
-		const failure = this.namedWorkFailure;
-		if (!failure) return false;
-		if (DEV && !failure.told) {
-			failure.told = true;
-			logWarn(
-				`null3D does not calibrate at this start, because work that the sketch named with engine.settleAfter failed: ${messageOf(failure.error)}`,
-			);
+	private settleAfter(work: PromiseLike<unknown>): void {
+		const holds = !this.settledReported;
+		if (holds) this.settleHolds++;
+		const scene = this.settleScene;
+		Promise.resolve(work).then(
+			() => {
+				if (holds && scene === this.settleScene) this.settleHolds--;
+			},
+			(error: unknown) => {
+				if (scene !== this.settleScene) return;
+				// The text of a value never throws, and no frame runs between the release and the
+				// record, so the scene never settles as whole.
+				if (holds) {
+					this.settleHolds--;
+					this.missingPart ??= failedWork(error);
+					this.settleFailed = true;
+				}
+				this.untoldFailures.push(error);
+				this.reportWorkFailure();
+			},
+		);
+	}
+
+	/**
+	 * Tells the page of the scene's failed named work once the setup has ended without an error of
+	 * its own: a setup that awaits the work fails with it, and the start or the swap reports that.
+	 * The page hears at once that the scene misses a part, the settled signal fails as
+	 * `failSettled` says, and the page's error handlers hear of each failure at once. A stop fails
+	 * the loads that still run, which is no fault of the sketch, so nothing reports once the engine
+	 * stops.
+	 */
+	private reportWorkFailure(): void {
+		if (!this.setUp || this.engineStopped) return;
+		const part = this.missingPart;
+		if (part !== undefined && !this.settledReported) {
+			// The scene never settles now.
+			this.settledReported = true;
+			this.sketch.workFailed?.(part);
 		}
-		return true;
+		this.failSettled();
+		for (const error of this.untoldFailures.splice(0)) this.tellFailure(error);
+	}
+
+	/**
+	 * Fails the page's settled signal once the scene's settling failed after the setup, and no
+	 * preset check or calibration measures. Each holds the settled signal on a success too, so a
+	 * loading screen that leaves at the failure never shows the preset change. A check or a
+	 * calibration that still waits for the scene stops at the failure, so the signal then fails at
+	 * once, and so does a calibration that waits for the scene before it starts. Their ends call
+	 * this again. After a stop, nothing reports: the stop fails the signals that still wait.
+	 */
+	private failSettled(): void {
+		if (!this.settleFailed || this.settledFailedReported || !this.setUp || this.engineStopped)
+			return;
+		if (this.calibratesSettled) {
+			this.calibratesSettled = false;
+			this.quality.report(undefined);
+		}
+		if (this.checking || this.calibrating) return;
+		this.settledFailedReported = true;
+		this.sketch.settledFailed?.();
+	}
+
+	/** True when the scene misses a part, so a calibration would measure a scene without it. */
+	private lacksPart(): boolean {
+		return this.missingPart !== undefined;
+	}
+
+	/** Throws when the scene misses a part: a held frame would show the scene without it. */
+	private checkNamedWork(): void {
+		if (this.missingPart !== undefined) throw new Error(this.missingPart);
 	}
 
 	/**
@@ -2118,11 +2258,12 @@ export class SketchRunner {
 		// for the settled signal, which the calibration holds until it ends.
 		if (this.calibratesSettled) {
 			this.calibratesSettled = false;
-			if (this.quality.picked || this.lacksPart()) this.quality.report(undefined);
+			if (this.quality.picked) this.quality.report(undefined);
 			else void this.calibrate();
 			return;
 		}
 		this.settledReported = true;
+		this.settleFailed = false;
 		this.sketch.settled?.();
 	}
 
@@ -2576,6 +2717,7 @@ export class SketchRunner {
 		viewport.pixelRatio = slotFloats[Slot.PixelRatio] as number;
 		this.core.callValues()[0] = viewport.pixelRatio;
 		this.sketch.glue.setPixelRatio();
+		this.applyRenderRange(this.quality.settings);
 	}
 
 	/**
@@ -2595,19 +2737,26 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Reports a failure in the sketch or the core, logging each distinct message once so a repeating
-	 * one does not flood the console. A live engine carries on; hold mode stops at the first one.
+	 * Reports a failure in the sketch or the core during a frame. A live engine carries on; hold mode
+	 * stops at the first one.
 	 */
 	private report(error: unknown): void {
-		const message = messageOf(error);
 		if (this.frameOpen) this.updateFailed = true;
-		if (!this.reported.has(message)) {
-			this.reported.add(message);
-			this.channel?.recordError(message);
-			logError(error);
-			this.sketch.reportSketchError?.(message);
-		}
+		this.tellFailure(error);
 		if (this.holding) throw error;
+	}
+
+	/**
+	 * Sends a failure to the console and the page, each distinct message once so a repeating one does
+	 * not flood the console.
+	 */
+	private tellFailure(error: unknown): void {
+		const message = messageOf(error);
+		if (this.reported.has(message)) return;
+		this.reported.add(message);
+		this.channel?.recordError(message);
+		logError(error);
+		this.sketch.reportSketchError?.(message);
 	}
 
 	/** Reports the failure of a frame step, once until the frames recover. */
@@ -2623,7 +2772,9 @@ export class SketchRunner {
 	 * Reports a texture upload stall once: textures wait to upload while every frame fails for engine
 	 * memory for `UPLOAD_STALL_SECONDS` of the scene's time. A frame that records, a change in the
 	 * count of waiting textures, or no waiting texture ends the stall, and the next one reports
-	 * again. The engine keeps running, so the uploads resume when memory frees.
+	 * again. The engine keeps running, so the uploads resume when memory frees. The page hears of
+	 * the stall at once, and its settled signal fails as `failSettled` says. After a stop, nothing
+	 * reports: the stop fails the signals that still wait.
 	 */
 	private checkUploadStall(now: number, waiting: number, recorded: boolean): void {
 		if (recorded || !this.frameOutOfMemory || waiting === 0) {
@@ -2651,13 +2802,11 @@ export class SketchRunner {
 		);
 		// A later group's load that waits for this upload fails with the stall, not for ever.
 		this.residency.failTurns(error);
+		if (this.engineStopped) return;
 		this.sketch.textureStall?.(error);
-		// The settled signal fails with the stall, so the loading screen leaves. A calibration would
-		// then change the preset in front of the player.
-		if (this.calibratesSettled) {
-			this.calibratesSettled = false;
-			this.quality.report(undefined);
-		}
+		if (this.settledReported) return;
+		this.settleFailed = true;
+		this.failSettled();
 	}
 
 	/**
@@ -2805,13 +2954,15 @@ export class SketchRunner {
 	private applyFrameSettings(settings: QualitySettings): void {
 		this.followAntialias(settings);
 		this.applyPresetSizes(settings);
-		const low = thousandths(settings.minRenderScale);
-		const high = thousandths(settings.maxRenderScale);
-		this.heldScale = high;
 		const { governor } = this;
 		governor.setOn(settings.governor);
 		governor.setLevelSteps(settings.governorLevels);
-		governor.setRange(low, high, this.quality.owns('minRenderScale'));
+		governor.setRange(
+			thousandths(settings.minRenderScale),
+			thousandths(settings.maxRenderScale),
+			this.quality.owns('minRenderScale'),
+		);
+		this.applyRenderRange(settings);
 		this.followMovers = settings.followMovingCasters;
 		this.cascadeBlend = settings.shadowCascadeBlend;
 		this.lodThreshold = settings.lodThreshold;
@@ -2829,18 +2980,19 @@ export class SketchRunner {
 		governor.setSsr(this.ssrOn, this.ssrSetting);
 		this.fogSetting = settings.fogSlices;
 		governor.setFog(this.fogOn, this.fogSetting);
-		governor.setContact(settings.contactShadowSteps);
+		// Shaders without the code of the screen's light would never read what these passes draw.
+		const screenLight = !this.core.leftOut.includes('screen_light');
+		governor.setContact(screenLight ? settings.contactShadowSteps : 0);
 		governor.setAnimation(settings.farAnimationInterval);
 		this.stepChanges = governor.stepChanges;
 		const { glue } = this.sketch;
 		if (
-			glue.setRenderScaling((settings.governor ? low : high) < FULL_SCALE) !== 0 ||
 			glue.setDepthPrepass(settings.depthPrepass) !== 0 ||
 			this.setShadowQuality() !== 0 ||
 			glue.setBloomChain(this.bloomSetting, governor.bloomHalvings) !== 0 ||
 			glue.setAoScale(governor.aoScale) !== 0 ||
 			glue.setSsrQuality(governor.ssrScale, this.ssrStepSetting) !== 0 ||
-			glue.setBounceRays(settings.bounceRays) !== 0 ||
+			glue.setBounceRays(screenLight ? settings.bounceRays : 0) !== 0 ||
 			glue.setContactSteps(governor.contactSteps) !== 0 ||
 			glue.setDofTaps(settings.dofSamples) !== 0 ||
 			glue.setSubsurfaceTaps(settings.subsurfaceSamples) !== 0 ||
@@ -2860,6 +3012,35 @@ export class SketchRunner {
 			glue.setSoftParticles(settings.softParticles) !== 0
 		)
 			this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/**
+	 * Holds the render scale at the settings' fewest device pixels per CSS pixel, for the canvas's
+	 * pixel ratio now, and tells the core whether the scale can drop below the whole canvas. A start
+	 * after crashes and a lost GPU need the smaller picture, so there the floor does not raise the
+	 * lowest quality tier's scale.
+	 */
+	private applyRenderRange(settings: QualitySettings): void {
+		const { governor } = this;
+		const { glue } = this.sketch;
+		governor.setPixelFloor(
+			pixelFloorScale(settings.minPixelRatio, this.viewport.pixelRatio),
+			!this.crashTier && this.lossLevel === 0,
+		);
+		this.heldScale = governor.high;
+		this.publishQuality(this.renderScale());
+		const scales = (settings.governor ? governor.low : governor.high) < FULL_SCALE;
+		if (scales === this.scales) return;
+		this.scales = scales;
+		if (glue.setRenderScaling(scales) !== 0) this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/** Tells the page the render scale, the anti-aliasing mode and the tier that frames draw with. */
+	private publishQuality(scale: number): void {
+		const { slots } = this.sketch.control;
+		Atomics.store(slots, Slot.RenderScale, scale);
+		Atomics.store(slots, Slot.Antialias, this.canvasAntialias);
+		Atomics.store(slots, Slot.LowestTier, this.governor.lowest ? 1 : 0);
 	}
 
 	/**
@@ -3011,6 +3192,9 @@ export class SketchRunner {
 		} else if (this.tierRestore) {
 			const restore = { ...this.tierRestore };
 			this.tierRestore = undefined;
+			this.crashTier = false;
+			const { optionsAfterTier } = this.sketch.quality;
+			if (optionsAfterTier) quality.keepOptions(optionsAfterTier);
 			if (lossLevel !== 0) {
 				this.lossLevel = 0;
 				// The thread that draws judges a loss soon after this raise by it.
@@ -3029,6 +3213,7 @@ export class SketchRunner {
 			}
 			void quality.setGoverned(restore);
 		}
+		this.applyRenderRange(quality.settings);
 	}
 
 	/**
@@ -3254,6 +3439,7 @@ export class SketchRunner {
 					// does after a GPU loss.
 					this.gpuEpoch = -1;
 				}
+				this.checkNamedWork();
 				frame = this.frame();
 				if (first === 0 && this.time.drawn) first = frame;
 				for (const one of this.scriptDumps) this.dumpScriptStep(one, dumps, problems);
@@ -3280,6 +3466,7 @@ export class SketchRunner {
 				// does not run again and the held frame keeps its numbers.
 				frame = this.frame(false);
 			}
+			this.checkNamedWork();
 		} catch (error) {
 			// The message alone rarely says where the frame stopped, so name the phase that finished
 			// last: a failure during the phase after it belongs to that part of the frame.
@@ -3830,7 +4017,7 @@ export class SketchRunner {
 		else if (culled) this.frameRecorded();
 		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
-		Atomics.store(slots, Slot.RenderScale, scale);
+		this.publishQuality(scale);
 		// Input names frames in the engine's count, so each frame of the setup and of the preset
 		// check keeps its own camera: a click can come while any of them is on screen.
 		this.context.scene.keepFrameCamera(frame, width, height);

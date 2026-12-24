@@ -77,7 +77,7 @@ export default defineSketch(({ scene, post }) => {
 });
 ```
 
-Background and unlit colors take the exposure too. At EV100 15 they draw black unless their own values are in real units.
+Background, fog and unlit colors take the exposure too. At EV100 15 they draw black unless their own values are in real units, which go up to 65504. That reaches white up to about EV100 15.7, as [Lighting](../concepts/lighting.md#units-and-exposure) explains.
 
 <details>
 <summary>Technical details: where the engine applies the exposure</summary>

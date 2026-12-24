@@ -21,6 +21,8 @@ export interface HostOptions {
 	start?: QualityPreset;
 	/** The time, in ms on the host's clock, at which the scene has settled. */
 	settledAt?: number;
+	/** The time, in ms on the host's clock, at which the scene's settling fails. */
+	failedAt?: number;
 	/** The longest completed interval, in ms, of the first `slowFrames` frames. */
 	slowFrames?: number;
 	/** An interval, in ms, carried by one frame part way through the check, as a hidden page's. */
@@ -98,6 +100,7 @@ export function fakeCheckHost(options: HostOptions = {}) {
 		},
 		now: () => clock,
 		settled: () => clock >= settledAt,
+		failed: () => clock >= (options.failedAt ?? Number.POSITIVE_INFINITY),
 		highest: options.highest ?? 'ultra',
 		desktop: options.desktop ?? false,
 		userChosen: options.userChosen ?? false,

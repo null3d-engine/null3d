@@ -2,12 +2,16 @@
 //! place for messages. A page gives the browser's own functions. A native program gives callbacks,
 //! and each has a default, so the engine also runs in a program that gives none.
 
+#[cfg(all(target_arch = "wasm32", not(panic = "immediate-abort")))]
+pub(crate) use browser::console_error;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use browser::{console_error, performance_now, want_job_workers};
+pub(crate) use browser::{performance_now, want_job_workers};
+#[cfg(all(not(target_arch = "wasm32"), not(panic = "immediate-abort")))]
+pub(crate) use native::console_error;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{Host, set_host, stop_job_workers, wake_job_workers};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use native::{console_error, performance_now, want_job_workers};
+pub(crate) use native::{performance_now, want_job_workers};
 
 #[cfg(target_arch = "wasm32")]
 mod browser {
@@ -25,6 +29,7 @@ mod browser {
         #[wasm_bindgen(js_namespace = globalThis, js_name = __null3dWantJobWorkers)]
         pub fn want_job_workers();
         /// The browser's console, for the message of a panic, which a trap would otherwise lose.
+        #[cfg(not(panic = "immediate-abort"))]
         #[wasm_bindgen(js_namespace = console, js_name = error)]
         pub fn console_error(text: &str);
     }
@@ -78,6 +83,7 @@ mod native {
         }
     }
 
+    #[cfg(not(panic = "immediate-abort"))]
     pub fn console_error(text: &str) {
         if let Some(report) = HOST.get().and_then(|host| host.report) {
             return report(text.as_ptr(), text.len());

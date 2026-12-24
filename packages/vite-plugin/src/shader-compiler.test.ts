@@ -306,7 +306,8 @@ describe.skipIf(!ENABLED)('the shader compiler', () => {
 		'keeps the shader of fading leaves within what a phone has accepted',
 		() => {
 			const path = 'examples/lib/sway.ts';
-			const [plants, ...others] = findTaggedWgsl(readFileSync(path, 'utf8'), path);
+			const source = readFileSync(join(import.meta.dir, '../../../examples/lib/sway.ts'), 'utf8');
+			const [plants, ...others] = findTaggedWgsl(source, path);
 			if (!plants || others.length > 0)
 				throw new Error(`${path} must tag one WGSL text, the plants' material`);
 			const built = compileMaterial({ path, source: plants.source, words: [FADING_LEAVES] });

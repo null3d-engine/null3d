@@ -33,7 +33,7 @@ bunx vite preview
 | File | What it is for |
 | --- | --- |
 | `null3d-third-party-notices.txt` | The licenses of the code that the engine ships. Publish it with the build, or show its text in your credits ([Third-party notices](../getting-started/third-party-notices.md)). |
-| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](offline-play.md)). The plugin writes it in [offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts). |
+| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](offline-play.md)). It also names the files for the head of a page that Vite does not build ([Start the downloads from the page's head](existing-websites.md#start-the-downloads-from-the-pages-head)). The plugin writes it in [offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts). |
 
 `bunx vite preview` serves the build with the same headers and caching as a well-set host. Test a start there, never on the dev server ([A fast start](start-time.md#test-a-production-build)).
 
@@ -64,6 +64,8 @@ Vite names the files in `assets/` with a hash of their content, so a file under 
 
 Brotli shrinks the engine's files more than gzip does, because the engine's shader text repeats far apart. Compress every file of the build, `.wasm` included ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives each host's settings and the sizes that a start downloads.
 
+A host that compresses on the fly often uses a quicker level, and then the engine's core arrives about a quarter larger. Compare the core's size with Brotli's best level, with `bunx @null3d/cli bench start --url` and your page's address. The Vite plugin's `precompress` option writes copies at the best level, for hosts that can send them ([Compress the files in the build](../getting-started/hosting.md#compress-the-files-in-the-build)).
+
 ## Serve over HTTP/2
 
 Over HTTP/1.1, a browser opens at most six connections to a host. The page, every engine worker and every download share them, and one large model holds a connection while the rest wait. Over HTTP/2 or HTTP/3, one connection carries every request at once.
@@ -93,7 +95,7 @@ To shorten the start, begin the first view's downloads at the top of the setup. 
 
 1. Open the deployed page, and read `crossOriginIsolated` in the browser's console. It is `true` when the headers arrived.
 2. Read `engine.capabilities.threaded` and `engine.capabilities.tier` in your page, to see which build and GPU path the engine took.
-3. In the network panel, check that the `.wasm` files arrive compressed, with `Content-Type: application/wasm`.
+3. In the network panel, check that the `.wasm` files arrive compressed, with `Content-Type: application/wasm`. The engine's core is about 500 kB at Brotli's best level.
 4. Reload the page. The files in `assets/` should come from the cache, with no request to the host.
 5. Open the page on a phone, over the deployed HTTPS address. [Choose the devices that your game supports](choose-devices.md) shows how to test on more devices, and how to name them in a store.
 

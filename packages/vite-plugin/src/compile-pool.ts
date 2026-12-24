@@ -16,7 +16,10 @@ import {
 	type MaterialBuild,
 	type MaterialResult,
 	type MaterialSource,
+	type ModuleSource,
+	type ModulesResult,
 	materialResult,
+	modulesResult,
 	type Response,
 	type ShaderCompiler,
 	type ShaderSource,
@@ -80,6 +83,11 @@ export class CompilerPool implements ShaderCompiler {
 	/** Compiles a sky layer, whose few builds take one worker. */
 	async skyLayer(layer: MaterialSource): Promise<SkyLayerResult> {
 		return skyLayerResult(await this.run<SkyLayerBuild>('compile_sky_layer', layer));
+	}
+
+	/** Checks the project's shared modules, on one worker. */
+	async modules(modules: readonly ModuleSource[]): Promise<ModulesResult> {
+		return modulesResult(await this.run<readonly string[]>('check_modules', modules));
 	}
 
 	/** Stops every worker. A later compile starts them again. */

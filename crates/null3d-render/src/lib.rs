@@ -97,6 +97,7 @@ pub mod geometry;
 pub mod gpu_driven;
 pub mod grading;
 pub mod graph;
+mod id_table;
 pub mod levels;
 pub mod light_grid;
 pub mod light_tables;

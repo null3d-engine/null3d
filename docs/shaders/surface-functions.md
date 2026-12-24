@@ -154,7 +154,7 @@ banded.set({ count: 6, roughness: 0.3 });
 
 - The `uniforms` option gives each uniform its first value. A uniform without one starts at 0.
 - `set()` takes uniforms and standard values in one call. It changes only what you pass, and it checks every value before it changes any.
-- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. A `vec3f` also takes a color, as `color` takes it, and converts it from sRGB to linear. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
+- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. An `f32` and each number of an array take any value from about -3.4e38 to 3.4e38, the range that stays finite as a 32-bit float. A `vec3f` also takes a hex color, as `color` takes it, and converts it from sRGB to linear. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
 - The uniforms fit in 32 numbers, less one for each texture. Each `vec3f` and `vec4f` starts a group of four, and each `vec2f` starts at an even place, so order small fields after large ones to fit more.
 - A field cannot have the name of a standard value, such as `color` or `roughness`, because `set()` takes those too.
 - Each material made from the WGSL has its own values, so one WGSL serves many looks.
@@ -642,6 +642,8 @@ Your WGSL shares one file with the engine's standard material, so a few rules ap
 
 - Do not declare a name that the engine declares. The build stops at your line when a name clashes. The names `surface`, `vertexOffset`, `lobe`, `unlit` and `coverage` are yours to declare.
 - Import library items by name, as in `#import null3d::noise::{fbm3}`. An import of a whole module reserves the module's name. After `#import null3d::color`, no name in the file can be `color`.
+- The engine adds WGSL after yours: the loader of your uniforms and the bindings of your textures. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `custom_value`, `load_material_uniforms` or `custom_texture_layers`. The build stops at the import line, and at the line of your module that declares the item. Import the item under another name with `as`, or import its module and call the item by the module's name.
+- The names of the parameters of that WGSL, such as `id`, stay free for imports. A letter in one of its numbers does not, such as the `u` of `0u`, because an import also reads that letter as a name.
 - The WGSL cannot hold directives such as `enable`.
 - Do not declare a name that ends in `Sampler` after a texture's name, such as `detailSampler` beside `detail`. The engine declares it.
 - Call `dpdx`, `dpdy`, `fwidth` and `textureSample` in uniform control flow, outside branches that differ between pixels. Chrome rejects the shader otherwise.

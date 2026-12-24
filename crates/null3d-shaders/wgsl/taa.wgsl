@@ -27,6 +27,7 @@
 // The phone path reads one depth sample, samples the history with four taps, and skips the opaque
 // comparison and the brightness weighting, so a device whose speed picked the Low preset pays less
 // per pixel. It draws the same picture, a little softer.
+#import null3d::color::{limit_hdr}
 #import null3d::fullscreen::{triangle}
 #import null3d::temporal::{TemporalBox, temporal_rgb, temporal_weight, temporal_widen, temporal_ycocg}
 
@@ -112,11 +113,14 @@ fn corner_origin() -> vec2i {
 #endif
 }
 
-/// The texel's color, clamped inside the drawn corner.
+/// The texel's color, clamped inside the drawn corner. Its channels take the scene color's limit,
+/// because some GPUs store a sum past the largest 16-bit float as infinity, and the neighborhood's
+/// spread would turn infinity into NaN.
 fn color_at(texel: vec2i) -> vec4f {
     let origin = corner_origin();
     let corner = vec2i(block.size.xy);
-    return textureLoad(scene_color, clamp(texel, origin, origin + corner - 1), 0);
+    let color = textureLoad(scene_color, clamp(texel, origin, origin + corner - 1), 0);
+    return vec4f(limit_hdr(color.rgb), color.a);
 }
 
 /// The relative luminance of a linear color, in the weights that the engine lights with.
@@ -267,8 +271,8 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 reactive = saturate(current.a);
             }
             if ((signals & 2u) != 0u) {
-                let opaque = textureLoad(opaque_color, texel, 0);
-                let changed = abs(luma(current.rgb) - luma(opaque.rgb));
+                let opaque = limit_hdr(textureLoad(opaque_color, texel, 0).rgb);
+                let changed = abs(luma(current.rgb) - luma(opaque));
                 reactive = max(reactive, smoothstep(0.02, 0.1, changed));
             }
             // Less history where the brightness changed much, as Lottes weighs it, so a light
@@ -288,5 +292,8 @@ fn resolve(@builtin(position) at: vec4f) -> @location(0) vec4f {
     } else {
         history_weight = 0.0;
     }
-    return vec4f(mix(current.rgb, history.rgb, clamp(history_weight, 0.0, 1.0)), distance);
+    // The result is the next frame's history, so it takes the scene color's limit too: the box
+    // clamps each YCoCg channel apart, and a corner of that box can lie past every neighbor's RGB.
+    let resolved = mix(current.rgb, history.rgb, clamp(history_weight, 0.0, 1.0));
+    return vec4f(limit_hdr(resolved), distance);
 }

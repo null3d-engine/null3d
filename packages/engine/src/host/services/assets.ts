@@ -6,10 +6,16 @@
 export const coreFiles = {
 	threaded: {
 		glue: new URL('../../../dist/wasm/threaded/null3d.js', import.meta.url),
-		wasm: new URL('../../../dist/wasm/threaded/null3d_bg.wasm', import.meta.url),
+		wasm: {
+			webgpu: new URL('../../../dist/wasm/threaded/null3d_bg-webgpu.wasm', import.meta.url),
+			webgl2: new URL('../../../dist/wasm/threaded/null3d_bg-webgl2.wasm', import.meta.url),
+		},
 	},
 	single: {
 		glue: new URL('../../../dist/wasm/single/null3d.js', import.meta.url),
-		wasm: new URL('../../../dist/wasm/single/null3d_bg.wasm', import.meta.url),
+		wasm: {
+			webgpu: new URL('../../../dist/wasm/single/null3d_bg-webgpu.wasm', import.meta.url),
+			webgl2: new URL('../../../dist/wasm/single/null3d_bg-webgl2.wasm', import.meta.url),
+		},
 	},
 } as const;

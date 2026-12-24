@@ -1,4 +1,4 @@
-# D-491: A native app keeps its compiled shaders, behind a guard against bad drivers
+# D-501: A native app keeps its compiled shaders, behind a guard against bad drivers
 
 Status: decided by the owner; built for Android and accepted by reading. The counted phone results on
 final code head `34c4e1d92` are below; the earlier trial results are labelled trial only.

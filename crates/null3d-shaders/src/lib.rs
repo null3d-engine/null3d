@@ -48,14 +48,15 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
+use naga_oil::compose::NagaModuleDescriptor;
 use naga_oil::compose::preprocess::Preprocessor;
-use naga_oil::compose::{NagaModuleDescriptor, ShaderDefValue};
 use null3d_gpu::drawlist::permutation;
 use serde::{Deserialize, Serialize};
 
 pub use cache::{Cache, CacheStats};
 pub use effect::{EffectOutput, EffectPieces, EffectSource, PostTemplates};
 pub use features::ALLOWED_LANGUAGE_FEATURES;
+pub use library::ModuleSource;
 pub use literals::literals_safari_refuses;
 pub use manifest::{BUILD_BUDGET, BuildCounts, Manifest, Pipeline, Target, Variant};
 pub use material::{MaterialOutput, MaterialSource, MaterialTemplate, Share};
@@ -73,8 +74,9 @@ pub use textures::Texture;
 pub use typescript::ModuleSet;
 pub use uniforms::Uniform;
 
-use library::{Composers, Library, View};
+use library::{Composers, Library, View, composed_defs};
 use manifest::Build;
+use names::{HostNames, Naming};
 
 /// The manifest.
 pub const MANIFEST_PATH: &str = "crates/null3d-shaders/shaders.toml";
@@ -396,6 +398,9 @@ struct Job<'a> {
 struct Built {
     output: VariantOutput,
     warnings: Vec<Problem>,
+    /// For the build of a host of pieces without a piece, what it names, which its pieces' builds
+    /// take.
+    host: Option<HostNames>,
     /// The shader compiler that a page or a bundler loads keeps no cache, so its builds record no
     /// files.
     #[cfg(not(target_arch = "wasm32"))]
@@ -617,6 +622,7 @@ fn compile_jobs(
                 &shader.pipelines,
                 job.variant,
                 &job.build,
+                None,
             );
             if let Ok(built) = &mut result {
                 sources.share(&mut built.output);
@@ -773,6 +779,9 @@ pub struct ShaderSource {
     pub pipelines: BTreeMap<String, Pipeline>,
     /// Builds of the shader by name.
     pub variants: BTreeMap<String, Variant>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// Compiles shaders that import the library modules. Each variant is composed with the modules
@@ -782,8 +791,9 @@ pub struct Compiler {
     library: Library,
     preprocessor: Preprocessor,
     composers: Composers,
-    /// The builds of the hosts that effects' pieces join, without a piece, by host and variant.
-    hosts: HashMap<String, VariantOutput>,
+    /// The builds of the hosts that effects' pieces join, without a piece, and what each names, by
+    /// host and variant.
+    hosts: HashMap<String, (VariantOutput, HostNames)>,
     /// True for the engine's own shaders, which fail on what a target browser or phone cannot
     /// compile. Users' shaders build with a warning instead.
     engine: bool,
@@ -822,12 +832,31 @@ impl Compiler {
         self.only = words.into_iter().collect();
     }
 
+    /// Makes `modules` the modules of the project that shaders may import, in place of the last
+    /// ones. It checks their import paths and their imports of each other.
+    fn use_modules(&mut self, modules: &[ModuleSource]) -> Result<(), BuildError> {
+        if self.library.holds(modules) {
+            return Ok(());
+        }
+        self.composers
+            .set_project(&mut self.library, modules)
+            .map_err(BuildError::from_iter)
+    }
+
+    /// Checks the modules that a project shares between its shaders, and gives the import path of
+    /// each, in their order. A shader that uses a module finds the problems in its functions.
+    pub fn check_modules(&mut self, modules: &[ModuleSource]) -> Result<Vec<String>, BuildError> {
+        self.use_modules(modules)?;
+        Ok(self.library.project_names())
+    }
+
     /// Compiles every variant of a shader. The same problem in several variants is listed once,
     /// with the name of each variant.
     pub fn compile(
         &mut self,
         shader: &ShaderSource,
     ) -> Result<BTreeMap<String, VariantOutput>, BuildError> {
+        self.use_modules(&shader.modules)?;
         manifest::check_builds("", &shader.pipelines, &shader.variants)
             .into_iter()
             .map(Problem::general)
@@ -845,6 +874,7 @@ impl Compiler {
             &shader.variants,
             None,
             None,
+            None,
             &str::to_owned,
             &mut errors,
         );
@@ -853,8 +883,9 @@ impl Compiler {
 
     /// Builds the variants of one entry shader, each once for every combination of its
     /// permutation bits, by build name: all of them, or the builds that `share` holds. `words`
-    /// narrows them to a project's listed words, in place of the compiler's own list. Problems go
-    /// to `errors`, each named with the `label` of its build.
+    /// narrows them to a project's listed words, in place of the compiler's own list. `host` says
+    /// that the builds are a piece's builds of a host's variant, and what that variant's own build
+    /// names. Problems go to `errors`, each named with the `label` of its build.
     #[allow(clippy::too_many_arguments)]
     fn variants(
         &mut self,
@@ -864,6 +895,7 @@ impl Compiler {
         variants: &BTreeMap<String, Variant>,
         share: Option<Share>,
         words: Option<&BTreeSet<u32>>,
+        host: Option<&HostNames>,
         label: &dyn Fn(&str) -> String,
         errors: &mut BuildError,
     ) -> BTreeMap<String, VariantOutput> {
@@ -873,7 +905,7 @@ impl Compiler {
         };
         let planned = planned_builds(variants, words.unwrap_or(&self.only), held);
         for (variant, build) in planned {
-            match self.variant(path, source, pipelines, variant, &build) {
+            match self.variant(path, source, pipelines, variant, &build, host) {
                 Ok(Built {
                     output, warnings, ..
                 }) => {
@@ -887,14 +919,14 @@ impl Compiler {
     }
 
     /// The build of variant `name` of a host of pieces without a piece and without permutation
-    /// bits, which a piece's items are taken against. `key` names the host; the compiler keeps
-    /// each build it made.
+    /// bits, which a piece's items are taken against, and what it names, which the piece's builds
+    /// of that variant take. `key` names the host; the compiler keeps each build it made.
     fn host_build(
         &mut self,
         host: &MaterialTemplate,
         key: &str,
         name: &str,
-    ) -> Result<VariantOutput, BuildError> {
+    ) -> Result<(VariantOutput, HostNames), BuildError> {
         let id = format!("{key}/{name}");
         if let Some(found) = self.hosts.get(&id) {
             return Ok(found.clone());
@@ -916,14 +948,17 @@ impl Compiler {
         // A host is one of the engine's templates, whose build already fails on any call that a
         // target browser cannot compile, so it has no warnings.
         let built = self
-            .variant(key, host.source(), host.pipelines(), &base, &build)
+            .variant(key, host.source(), host.pipelines(), &base, &build, None)
             .map_err(BuildError::from_iter)?;
-        self.hosts.insert(id, built.output.clone());
-        Ok(built.output)
+        let found = (built.output, built.host.unwrap_or_default());
+        self.hosts.insert(id, found.clone());
+        Ok(found)
     }
 
     /// Builds one build of a variant of an entry shader: checks its source, composes and
-    /// validates it, and writes each target. It gives the build's warnings with its output.
+    /// validates it, and writes each target. It gives the build's warnings with its output. `host`
+    /// says that the build is a piece's build of a host's variant, and what that variant's own
+    /// build names.
     fn variant(
         &mut self,
         path: &str,
@@ -931,12 +966,9 @@ impl Compiler {
         pipelines: &BTreeMap<String, Pipeline>,
         variant: &Variant,
         build: &Build,
+        host: Option<&HostNames>,
     ) -> Result<Built, Vec<Problem>> {
-        let defs: HashMap<String, ShaderDefValue> = build
-            .defs
-            .iter()
-            .map(|def| (def.clone(), ShaderDefValue::Bool(true)))
-            .collect();
+        let defs = composed_defs(&build.defs, source);
         // WebGPU has no draw index, so only variants for WebGL2 alone may read `gl_DrawID`. The
         // WGSL builds of the half precision bit load only where the device has `shader-f16`, so
         // they alone compose library modules with their 16-bit floats.
@@ -974,6 +1006,9 @@ impl Compiler {
             .composers
             .get(&self.library, capabilities)
             .map_err(|p| vec![p])?;
+        // A host of pieces and its pieces' builds name their items from the defs.
+        let joined = build.defs.iter().any(|def| def == EFFECT_HOST);
+        let named_defs = joined.then(|| defs.clone());
         let mut module = composer
             .make_naga_module(NagaModuleDescriptor {
                 source,
@@ -1002,9 +1037,25 @@ impl Compiler {
         if self.engine {
             fail_on(std::mem::take(&mut warnings))?;
         }
-        names::undecorate(&mut module, &self.library);
-        if build.defs.iter().any(|def| def == EFFECT_HOST) {
-            names::tie_locals_to_functions(&mut module);
+        let built_host = match (host, named_defs) {
+            (Some(host), Some(defs)) => {
+                let declared = pieces::declared_names(&scan::tokenize(source));
+                let naming = Naming::Piece {
+                    host,
+                    defs: &defs,
+                    declared: &declared,
+                };
+                names::undecorate(&mut module, &self.library, &naming);
+                None
+            }
+            (_, defs) => {
+                let plain = names::undecorate(&mut module, &self.library, &Naming::Alone);
+                defs.map(|defs| HostNames { plain, defs })
+            }
+        };
+        if joined {
+            names::tie_locals_to_functions(&mut module)
+                .map_err(|message| vec![Problem::in_file(path, message)])?;
         }
         let mediump = half_items.names(&module);
         let info = validate(&module, capabilities)?;
@@ -1055,6 +1106,7 @@ impl Compiler {
         Ok(Built {
             output,
             warnings,
+            host: built_host,
             #[cfg(not(target_arch = "wasm32"))]
             files,
         })

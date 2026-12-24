@@ -89,7 +89,19 @@ export default defineSketch(({ scene, geometry, materials }) => {
 7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones do.
 8. Summarize what changed, how you verified it (images, numbers), and the engine and device limits.
 
-For a review, answer the eight questions in `references/performance.md` section 13 in order.
+### A first visit on a phone
+
+For each scene that phones open. Computers hide these faults.
+
+1. On a framework's site, start the engine from a script in the server's HTML. `useEffect` runs after hydration, seconds late. (`guides/existing-websites#start-before-hydration`)
+2. Put the build's `head` files in the page's head, and name the scene's features in `preload`. (`guides/existing-websites`, `guides/first-use-shaders`)
+3. Create the first view's materials, with a mesh and placeholder maps, before textures, terrain and placement. (`guides/loading-screens#pipelines-and-warm-up`)
+4. Keep custom materials few, and heed the console's build warnings. Name unused lighting in `leaveOut`. (`guides/custom-shaders`, `guides/start-time#leave-out-lighting-that-the-scene-never-uses`)
+5. Keep a loading stage after the setup for the wait on pipelines, moved by `onProgress`. Hide the loader at `engine.firstFrame`. (`guides/loading-screens`)
+6. After deploying, check the core's compression: `bunx @null3d/cli bench start --url <address>`. (`getting-started/hosting`)
+7. Time first and repeat visits on a real iPhone and Android phone, or say you did not. (`guides/start-time#pipelines-on-phones`)
+
+To optimize or review a scene, follow `references/performance.md` section 13: load, frames and content.
 
 Tests: push suites force no GPU path, read no pixels (`references/scene-testing.md`). Use builder and adversarial reviewer subagents, with a five-minute check-in (`references/agent-teams.md`).
 
@@ -194,7 +206,7 @@ Interaction:
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
 | A product or marketing page | Fallback page first, stills and no loader, the canvas at `engine.settled`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
-| A scene on an existing website | Engine and sketch as one static folder; load with `webpackIgnore` | `guides/existing-websites` |
+| A scene on an existing website | Engine and sketch as one static folder; start before hydration (section 3) | `guides/existing-websites` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:
@@ -225,7 +237,7 @@ Effects:
 | Fog or sky | `scene.setFog` with the fog's color in `scene.setBackground`; `scene.setBackground({ sky })`; a physical sky that also hazes distant objects: `scene.setBackground({ atmosphere })` | `api/environment` |
 | An aurora, a second layer of clouds, or a backdrop of space over the sky | `scene.setSkyLayer(description, { wgsl })` with a feature description at the `'background'` point and WGSL that declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`; it draws over the core sky on every path, reaches its map, and lights the scene | `api/environment` |
 | Light shafts, rays through trees, glowing cones under lamps and headlights | `scene.setFog({ color, density, heightFalloff, volumetric: { intensity, anisotropy, distance } })`; quality setting `fogSlices`, 0 on Low, where the fog keeps its `sunGlow` | `api/environment`, `concepts/environment` |
-| Light from the sky, or a time of day | `scene.setEnvironment(await assets.skyEnvironment())`; `timeOfDay(hours)` values for the sky, the sun, the fog and the exposure | `concepts/environment` |
+| Light from the sky, pixels you compute, or a time of day | `scene.setEnvironment(await assets.skyEnvironment())`; `assets.environmentFromData(image)`; `timeOfDay(hours)` values for the sky, the sun, the fog and the exposure | `concepts/environment` |
 | Reflections of a room or a street on floors and metal | `scene.createReflectionProbe({ box: { min, max }, position })`, one per room; `refresh: 'always'` for moving things | `api/environment` |
 
 ## 7. Custom shaders in brief

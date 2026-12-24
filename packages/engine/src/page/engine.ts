@@ -75,6 +75,7 @@ import {
 } from '../quality/check';
 import {
 	afterCrashes,
+	antialiasChoice,
 	calibrationCeiling,
 	choosePreset,
 	crashLowest,
@@ -116,6 +117,7 @@ import { encodeFrame } from '../shared/frame-image';
 import { type GpuLoss, type GpuState, GpuWatch, type LossFacts } from '../shared/gpu-state';
 import { drawingSenders, ImageTable } from '../shared/images';
 import { KEY_CODES } from '../shared/key-codes';
+import { LEFT_OUT_PARTS, type LeftOutPart } from '../shared/left-out';
 import { memoryBytes } from '../shared/memory-views';
 import { createMetricsBuffer, MetricsReader, threadRoles } from '../shared/metrics';
 import { addMeasurementRelease } from '../shared/page-measurement';
@@ -188,6 +190,7 @@ import {
 	readPresetChoice,
 	savePresetChoice,
 } from './check-store';
+import { expectedPath } from './core-path';
 import { watchDisplay } from './display';
 import {
 	FirstFrame,
@@ -209,6 +212,7 @@ import { captureInput } from './input';
 import { lostIsolationWarning, pageIsolation } from './isolation-check';
 import { type EngineLabels, labelCapacity, labelCapacity3d, PageLabels } from './labels';
 import {
+	antialiasMode,
 	coreDevice,
 	drawPath,
 	keepTextureCopiesOption,
@@ -216,7 +220,7 @@ import {
 	maxInstances,
 } from './limits';
 import { LiveLoading, writesLiveLoading } from './live-loading';
-import { expectedObjectCount, loadCore, memoryMaximumMiB } from './loader';
+import { expectedObjectCount, type LoadedCore, loadCore, memoryMaximumMiB } from './loader';
 import { MainThreadWatch } from './main-thread';
 import { keepMemory, type MemoryKey, releaseMemories } from './memory-pool';
 import {
@@ -228,7 +232,7 @@ import {
 	takeParkedWorker,
 	takeWhenFree,
 } from './ownership';
-import { PathStore, pathConditions } from './path-store';
+import { PathStore, pathConditions, refusedBefore, refusedInPage } from './path-store';
 import { PermutationRecording } from './permutation-recording';
 import { PipelineProgress } from './pipeline-progress';
 import { PipelineStore, pipelineConditions } from './pipeline-store';
@@ -242,7 +246,7 @@ import {
 import { watchPreferences } from './preferences';
 import { ReadinessMarks } from './readiness-marks';
 import { SketchMessageRouter } from './sketch-messages';
-import { type StartFileRole, startFilesFor } from './start-files';
+import { materialFilesFor, type StartFileRole, sketchKey, startFilesFor } from './start-files';
 import { NO_HISTORY, StartMarker } from './start-marker';
 import { StatsSwitch } from './stats-switch';
 import { DRAWING_STOP_LIMIT_MS, STOP_TIMEOUT_MS, settleWithin } from './stop-jobs';
@@ -340,6 +344,15 @@ export interface EngineOptions {
 	 * cap. `ctx.quality.set` changes it during play.
 	 */
 	maxPixelRatio?: number;
+	/**
+	 * The fewest device pixels per CSS pixel that the scene draws at, a number from 0 up. The render
+	 * scale stops there, in the lowest quality tier too, and the engine follows the canvas's pixel
+	 * ratio as it changes. 1 keeps thin lines whole, such as stair treads and railings. 0 sets no
+	 * floor. Without it, a page that caps `maxPixelRatio` below the preset's cap gets 1, or that cap
+	 * where the cap is below 1, and any other page gets no floor. `ctx.quality.set` changes it
+	 * during play. Another value fails with E1213.
+	 */
+	minPixelRatio?: number;
 	/** Forces a GPU tier, for testing only. */
 	gpu?: 'auto' | 'webgpu' | 'webgl2';
 	/**
@@ -356,8 +369,9 @@ export interface EngineOptions {
 	/**
 	 * How the engine smooths the edges of what it draws: `msaa` draws 4 samples per pixel, `fxaa`
 	 * smooths edges in the final pass, and `none` leaves them sharp. Without it, the quality preset
-	 * sets the mode: FXAA on Low, MSAA from Medium up. Each mode works on every GPU path, and the
-	 * mode stays fixed while the engine runs. Another value fails with E1213.
+	 * sets the mode: FXAA on Low, MSAA from Medium up. A phone or tablet with full WebGPU and
+	 * transient attachments takes MSAA on Low too, and one without them always takes FXAA on
+	 * WebGPU. The mode stays fixed while the engine runs. Another value fails with E1213.
 	 */
 	antialias?: 'msaa' | 'fxaa' | 'none';
 	/**
@@ -578,8 +592,10 @@ export interface EngineOptions {
 	 * keeps drawing and presenting frames, so the error alone does not stop it: a frame whose update
 	 * failed is counted in `measure().updateErrors` and left out of `measure().updatedFps`. A
 	 * frame's failure that comes back after 30 frames in a row recorded, such as E1109 after the
-	 * scene freed memory, arrives again. `engine.onSketchError` adds more handlers once the engine
-	 * has started. Without a handler, the error also reaches the console.
+	 * scene freed memory, arrives again. It also receives the failure of work that the sketch named
+	 * with `ctx.engine.settleAfter`. `engine.onSketchError` adds more handlers once the engine
+	 * has started. Without a handler, the error also reaches the console. A handler that throws
+	 * reaches the console, and the other handlers, the start and the engine go on.
 	 */
 	onSketchError?: (error: Error) => void;
 	/**
@@ -654,6 +670,18 @@ export interface EngineOptions {
 	 * draw. Throws E1421 for a name it does not know.
 	 */
 	preload?: readonly ShaderFeature[];
+	/**
+	 * The lighting that the scene never uses, whose code the materials' shaders then leave out, so
+	 * they compile sooner on a visitor's first visit: `'area_lights'` for rectangle and tube lights,
+	 * `'environment'` for environment lighting, reflection probes and the light probe grid,
+	 * `'screen_light'` for ambient occlusion, contact shadows, and screen-space bounce light and
+	 * reflections, and `'shadow_catcher'` for `materials.shadowCatcher`. It holds for the engine's
+	 * whole life, and the preset then draws no contact shadows and no bounce light of its own when
+	 * it lists `'screen_light'`. Development builds throw E1449 where the sketch uses lighting that
+	 * this list names, and other builds draw without it. It has no effect on WebGL2. The default
+	 * leaves nothing out.
+	 */
+	leaveOut?: readonly LeftOutPart[];
 	/**
 	 * True or options show the stats overlay over the canvas from the first frame, as
 	 * `engine.stats` does with the same value. The default is false. The `?stats` or `?stats=on`
@@ -956,6 +984,32 @@ export interface EngineMode {
 }
 
 /**
+ * How the engine draws now, as `engine.quality` reads it for the page: a plain object that does not
+ * change after the read. It holds what the newest frame drew with, so a page or a test can tell why
+ * a picture looks as it does. The sketch changes these through `ctx.quality`.
+ *
+ * @category api/engine
+ */
+export interface EngineQuality {
+	/** The quality preset that the engine runs, as `mode.preset`. */
+	readonly preset: QualityPreset;
+	/**
+	 * The anti-aliasing mode that the frames draw with. It can differ from the mode that the page
+	 * asked for: a phone or tablet that would keep MSAA's targets in memory draws FXAA.
+	 */
+	readonly antialias: 'none' | 'fxaa' | 'msaa';
+	/**
+	 * Device pixels per CSS pixel of the canvas, after the `maxPixelRatio` setting. Times
+	 * `renderScale`, it gives the device pixels per CSS pixel that the scene draws at.
+	 */
+	readonly pixelRatio: number;
+	/** The part of the canvas's width and height that the scene draws at, up to 1. */
+	readonly renderScale: number;
+	/** True while the lowest quality tier applies. */
+	readonly lowestTier: boolean;
+}
+
+/**
  * Why the engine draws on the page's thread when its options asked a worker to draw:
  * - `no-answer`: the probe worker, and a second one after it, gave no answer within their time
  *   limits. A stalled GPU call or a very busy machine causes this.
@@ -1050,6 +1104,12 @@ export interface Engine {
 	/** How the engine runs on this device. */
 	readonly mode: EngineMode;
 	/**
+	 * How the engine draws now: the preset, the anti-aliasing mode, the canvas's pixel ratio, the
+	 * render scale and whether the lowest quality tier applies. Each read gives a new snapshot, so a
+	 * page that shows the values reads them again.
+	 */
+	readonly quality: EngineQuality;
+	/**
 	 * Resolves once the GPU has finished the first frame after the setup, so it is on screen: the
 	 * moment to remove a loading screen. It rejects when the engine stops drawing first, with the
 	 * failure that ended its frames, such as E1404 when the thread that draws fails at its first
@@ -1088,9 +1148,10 @@ export interface Engine {
 	 * `data-null3d-scene-built` readiness mark. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. If the preset check later lowers the
 	 * preset, pipelines or the render scale can change after it resolves, so a page that waits for
-	 * final picture waits for `settled`. It rejects as `settled` does: when the engine stops drawing
-	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
-	 * memory.
+	 * final picture waits for `settled`. It rejects for the same failures as `settled`: when the
+	 * engine stops drawing first, with E1448 when work that the sketch named fails, and with E1109
+	 * when a texture waits to upload while every frame fails for engine memory. It does not wait for
+	 * the preset check to reject.
 	 */
 	readonly sceneBuilt: Promise<void>;
 	/**
@@ -1106,7 +1167,13 @@ export interface Engine {
 	 * as the camera comes close, which may never load, or for a still camera's frames to blend. It resolves once per start: a load after it, or a
 	 * scene that `swapScene` brings in, does not reopen it. It rejects as `texturesResident` does:
 	 * when the engine stops drawing first, and with E1109 when a texture waits to upload while
-	 * every frame fails for engine memory.
+	 * every frame fails for engine memory. It also rejects with E1448 when work that the sketch
+	 * named with `ctx.engine.settleAfter` before the scene settled fails, such as a file that does
+	 * not load. The scene then misses a part, and the engine keeps drawing. A page that awaits it
+	 * must catch the rejection. While the preset check or a calibration measures, those two failures
+	 * reject it when that ends. Thus, a loading screen that leaves at the rejection does not show a
+	 * preset change. A check or a calibration that still waits for the scene to settle stops at the
+	 * failure, with no result, and the rejection comes at once.
 	 */
 	readonly settled: Promise<void>;
 	/**
@@ -1137,7 +1204,11 @@ export interface Engine {
 	 * and with the `presetCheck` option's `before-play`. When the engine stops drawing first, it
 	 * resolves then, and `mode.presetCheck` stays null. With `first-run`, a setup that names later
 	 * work with `engine.settleAfter` has its calibration after that work, so this promise waits for
-	 * it, as `settled` does. It never resolves for a scene that never settles.
+	 * it, as `settled` does. When such work fails, no calibration runs, and it resolves then. A
+	 * texture stall, or named work that fails, also ends a check or a calibration that still waits
+	 * for the scene to settle: it resolves then, and `mode.presetCheck` stays null. With
+	 * `before-play`, named work that fails during the setup ends the check after its first frame,
+	 * with no result. It never resolves for a scene that never settles.
 	 */
 	readonly presetChecked: Promise<void>;
 	/** The HTML elements that follow the labels the sketch tracks with `ui.trackLabel`. */
@@ -1206,8 +1277,10 @@ export interface Engine {
 	 * while the engine runs. The engine keeps drawing, so this error alone does not stop it: a frame
 	 * whose update failed is counted in `measure().updateErrors` and left out of
 	 * `measure().updatedFps`. A frame's failure that comes back after 30 frames in a row recorded
-	 * arrives again. The handler receives the errors reported after it was added. Returns a function
-	 * that removes the handler. Without a handler, the error also reaches the console.
+	 * arrives again. It also receives the failure of work that the sketch named with
+	 * `ctx.engine.settleAfter`. The handler receives the errors reported after it was added. Returns
+	 * a function that removes the handler. Without a handler, the error also reaches the console. A
+	 * handler that throws reaches the console, and the other handlers and the engine go on.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
 	/**
@@ -1587,8 +1660,9 @@ interface WorkerEvents {
 	 */
 	gltfWorker?(): void;
 	/**
-	 * The sketch thread asked for a port to the panorama worker that reads its HDR files. The page
-	 * starts that worker and ends it, so it belongs to a thread that outlives the engine.
+	 * The sketch thread asked for a port to the panorama worker that reads its HDR files and images
+	 * of pixels. The page starts that worker and ends it, so it belongs to a thread that outlives
+	 * the engine.
 	 */
 	panoramaWorker?(): void;
 	/**
@@ -1626,13 +1700,21 @@ interface WorkerEvents {
 	/** The scene settled: its loads, uploads, pipelines and the sketch's named work have ended. */
 	settled?(): void;
 	/**
+	 * Work that the sketch named failed before the scene settled, so the scene misses a part. The
+	 * engine keeps running, and the page fails its built signal at once.
+	 */
+	workFailed?(detail: string): void;
+	/** The settled signal fails, with the first failure of the scene's settling that came before. */
+	settledFailed?(): void;
+	/**
 	 * How far the calibration of a first run is, in ms, and the preset that it tests. `waits` marks
 	 * one that waits for the scene to settle, and tests nothing yet.
 	 */
 	calibrating?(done: number, total: number, preset: QualityPreset, waits?: boolean): void;
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
-	 * running, so the page fails its textures-ready signal and reports the error without stopping.
+	 * running, so the page fails its textures-ready, residency group and built signals at once, and
+	 * reports the error without stopping.
 	 */
 	textureStall?(error: EngineError): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
@@ -1895,6 +1977,12 @@ export class EngineWorker {
 						return;
 					case 'settled':
 						events.settled?.();
+						return;
+					case 'work-failed':
+						events.workFailed?.(reply.detail);
+						return;
+					case 'settled-failed':
+						events.settledFailed?.();
 						return;
 					case 'calibrating':
 						events.calibrating?.(reply.done, reply.total, reply.preset, reply.waits);
@@ -2619,6 +2707,7 @@ export async function createEngine(options: EngineOptions): Promise<Engine> {
 	};
 	try {
 		checkPreload(options.preload);
+		checkLeaveOut(options.leaveOut);
 		const sketchData = sketchDataText(options.sketchData);
 		const hold = holdSeconds(options.hold, switches.hold);
 		// A test tool may set a timed script before the page loads. Only hold mode performs it, so a
@@ -2683,6 +2772,17 @@ function checkPreload(preload: readonly string[] | undefined): void {
 			throw new EngineError(
 				'E1421',
 				`createEngine() got '${feature}' in preload. The features are ${known.join(', ')}.`,
+			);
+}
+
+/** Throws E1213 for a name in `leaveOut` that names no lighting that a page can leave out. */
+function checkLeaveOut(leaveOut: readonly string[] | undefined): void {
+	const known: readonly string[] = LEFT_OUT_PARTS;
+	for (const part of leaveOut ?? [])
+		if (!known.includes(part))
+			throw new EngineError(
+				'E1213',
+				`createEngine() got '${part}' in leaveOut, which takes ${known.join(', ')}.`,
 			);
 }
 
@@ -2834,7 +2934,8 @@ async function startEngine(
 	const debugStart = DEV ? debugStartOf(switches, options.debug) : undefined;
 	const pageSettings = {
 		maxPixelRatio: options.maxPixelRatio,
-		antialias: options.antialias,
+		minPixelRatio: switches.minPixelRatio ?? options.minPixelRatio,
+		antialias: switches.antialias ?? options.antialias,
 		shadowCascades: options.shadowCascades,
 		shadowMapSize: options.shadowMapSize,
 		shadowTiles: options.shadowTiles,
@@ -2877,21 +2978,38 @@ async function startEngine(
 		: 'single';
 	const sketchOnPage = sketchThread === 'main';
 	let coreMs = 0;
-	const coreLoad = awaitLater(
+	const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
+	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
+	const loadCoreFor = (path: GpuPath, stopped?: AbortSignal) =>
 		loadCore(
 			build,
+			path,
 			maximumMiB,
 			() => onProgress('memory-wait'),
 			// The core's bytes are a stage of their own, so a page's bar measures them apart from
 			// the scene's files and names what it counts.
 			(done, total) => onProgress('core-download', { done, total, unit: 'bytes' }),
+			stopped,
 		).then((loaded) => {
 			const ready = hostNow();
 			coreMs = ready - startedAt;
 			marks.mark('core-ready', ready);
 			return loaded;
-		}),
-	);
+		});
+	// The core's download starts on the path that the page expects, long before the probe worker has
+	// answered. A start that then draws with the other path stops it and loads the other core.
+	const otherCore = new AbortController();
+	const firstPath = expectedPath({
+		wanted: requested,
+		webgl2First:
+			refusedInPage() ||
+			(requested === 'auto' &&
+				(crashTier(history.crashed, history.lastTier) === 'webgl2' ||
+					(!DEV && hold === undefined && replay === undefined && refusedBefore()))),
+		ships: shipsPath,
+		powerPreference,
+	});
+	let coreLoad = awaitLater(firstPath.then((path) => loadCoreFor(path, otherCore.signal)));
 	// A page that runs the sketch itself needs the core's loader, the sketch runner and the sketch
 	// module right after the core, so they download while the core does: each later start delays the
 	// first frame by a round trip on a slow network. A live sketch module's top-level code then runs
@@ -2919,7 +3037,6 @@ async function startEngine(
 			([sketch, runner]) => runner.startListedFiles(listed, sketch, pageUrl ?? sketchUrl),
 			() => {},
 		);
-	const powerPreference = options.powerPreference ?? DEFAULT_POWER_PREFERENCE;
 
 	const messages = new SketchMessageRouter(options.onSketchMessage);
 	// The add-on features' figures, which the stats overlay shows beside the engine's own. Each
@@ -2957,6 +3074,13 @@ async function startEngine(
 	const sceneBuilt = new SceneBuilt();
 	/** Resolves `engine.settled`, once the scene's loads and builds have ended after the first frame. */
 	const sceneSettled = new SceneSettled();
+	/**
+	 * True once work that the sketch named has failed. The frame that hold mode or a replay shows
+	 * then leaves the canvas without the marks of a whole scene.
+	 */
+	let workFailed = false;
+	/** The first failure of the scene's settling, which `engine.settled` rejects with once told. */
+	let settleFailure: EngineError | undefined;
 	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
 	// A development build tells the sketch thread of each group that the page waits for, so the
 	// thread warns when no load names it.
@@ -3005,10 +3129,13 @@ async function startEngine(
 	let nextSwap = 1;
 	/** The swaps that wait for the one before them, so two calls run in order. */
 	let swapChain: Promise<void> = Promise.resolve();
-	/** Runs a stop handler. One that throws is the page's error, which the console shows. */
-	const runStopHandler = (handler: () => void) => {
+	/**
+	 * Runs a handler of the page with `value`. One that throws is the page's error, which the
+	 * console shows, and the engine, its start and the other handlers go on.
+	 */
+	const runHandler = <T>(handler: (value: T) => void, value: T) => {
 		try {
-			handler();
+			handler(value);
 		} catch (error) {
 			logError(error);
 		}
@@ -3036,7 +3163,7 @@ async function startEngine(
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
-		for (const handler of handlers) runStopHandler(handler);
+		for (const handler of handlers) runHandler(handler, undefined);
 	};
 	const gpuWatch = new GpuWatch((error) => logError(error));
 	/** Tells the page's handlers of the GPU's change, and the thread that runs the sketch. */
@@ -3053,7 +3180,7 @@ async function startEngine(
 	const earlyFailures: EngineError[] = [];
 	const reported = new Set<string>();
 	const onSketchError = (error: Error) => {
-		for (const handler of sketchErrorHandlers) handler(error);
+		for (const handler of sketchErrorHandlers) runHandler(handler, error);
 	};
 	if (options.onSketchError) sketchErrorHandlers.add(options.onSketchError);
 	/** Where a start that checks its preset keeps the check's result for later starts. */
@@ -3234,6 +3361,7 @@ async function startEngine(
 			texturesResident.reached();
 		},
 		built: () => {
+			if (workFailed) return;
 			marks.mark('scene-built', hostNow());
 			sceneBuilt.reached();
 		},
@@ -3241,16 +3369,29 @@ async function startEngine(
 			if (Atomics.load(slots, Slot.Running) !== 0) calibration?.report(done, total, preset, waits);
 		},
 		settled: () => {
+			if (workFailed) return;
 			marks.mark('settled', hostNow());
 			pipelineProgress?.finish();
 			sceneSettled.reached();
 		},
+		workFailed: (detail) => {
+			workFailed = true;
+			// The scene never settles now, so no last report ends the count of pipeline builds. A
+			// texture stall leaves the scene free to settle once memory frees, and that ends it.
+			pipelineProgress?.stop();
+			const error = new EngineError('E1448', detail);
+			settleFailure ??= error;
+			sceneBuilt.failed(error);
+		},
 		textureStall: (error) => {
 			logError(error);
-			texturesResident.stalled(error);
-			sceneBuilt.stalled(error);
-			sceneSettled.stalled(error);
-			residentGroups.stalled(error);
+			settleFailure ??= error;
+			texturesResident.failed(error);
+			sceneBuilt.failed(error);
+			residentGroups.failed(error);
+		},
+		settledFailed: () => {
+			if (settleFailure) sceneSettled.failed(settleFailure);
 		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
@@ -3522,8 +3663,8 @@ async function startEngine(
 	 */
 	let gltfHelper: Worker | undefined;
 	/**
-	 * The panorama worker that reads the sketch thread's HDR files. The page starts it and ends it
-	 * for the same reason as the glTF worker.
+	 * The panorama worker that reads the sketch thread's HDR files and images of pixels. The page
+	 * starts it and ends it for the same reason as the glTF worker.
 	 */
 	let panoramaHelper: Worker | undefined;
 	/**
@@ -3738,13 +3879,17 @@ async function startEngine(
 			// and the browser can free the engine's memory once the page lets go of the core and of the
 			// loader's call into it.
 			clearJobTasks(jobTaskHost);
-			localCore?.releaseInstance?.();
+			if (threaded) localCore?.releaseInstance();
 			release();
 			keepCoreMemory();
 		})();
 		// The stop has begun, its slots written, before the stop handlers hear of it.
 		endDrawing();
 		return stopping;
+	};
+	/** Keeps the memory of a loaded core that no thread got. */
+	const keepLoadedMemory = ({ memory, memoryKey }: LoadedCore) => {
+		if (memory && memoryKey) keepMemory(memory, memoryKey);
 	};
 	/**
 	 * Keeps the threaded core's memory for the page's next engine once no thread of this engine can
@@ -3753,10 +3898,7 @@ async function startEngine(
 	 */
 	const keepCoreMemory = () => {
 		if (!coreMemory) {
-			void coreLoad.then(
-				(core) => core.memory && core.memoryKey && keepMemory(core.memory, core.memoryKey),
-				() => undefined,
-			);
+			void coreLoad.then(keepLoadedMemory, () => undefined);
 			return;
 		}
 		const left = [...jobsWithCore, ...withCore].every((worker) => worker.cleanStop);
@@ -3794,7 +3936,6 @@ async function startEngine(
 			signal,
 		);
 		const probeMs = hostNow() - startedAt;
-		const requested = switches.gpu !== 'auto' ? switches.gpu : (options.gpu ?? 'auto');
 		// A path that the engine chooses by itself gives way to WebGL2 after a start where the GPU
 		// refused a shader of the engine. A held frame and a replay keep to the engine's first choice. A
 		// development build keeps nothing beyond the page: a shader that its author is repairing gets
@@ -3848,6 +3989,12 @@ async function startEngine(
 		if (!choice) throw noTierError(report, requested, renderThread !== 'main');
 		tier = choice.tier;
 		announceGpuPath(tier);
+		const path = pathOfTier(tier);
+		if ((await firstPath) !== path) {
+			otherCore.abort();
+			void coreLoad.then(keepLoadedMemory, () => undefined);
+			coreLoad = awaitLater(loadCoreFor(path));
+		}
 		if (tier !== 'webgl2') {
 			if (chooseTier(report, 'webgl2', renderThread !== 'main')) chosenPath = pathStore;
 		} else if (refusal !== undefined)
@@ -3975,12 +4122,11 @@ async function startEngine(
 				`null3D: this page asked for the ${presetRequest.wanted} preset, and runs ${preset} on WebGL2. The browser reports WebGPU but offers no adapter: Chromium offers one only when it starts with --enable-unsafe-webgpu. Start the browser with that switch to draw the WebGPU presets.`,
 			);
 		}
+		const kind = deviceKind(presetRequest.hints);
 		// Occlusion culling on the GPU needs WebGPU's compute passes. Phones and tablets run it only
 		// when the page asks.
 		const gpuOcclusion =
-			tier === 'webgl2'
-				? false
-				: gpuOcclusionChoice(deviceKind(presetRequest.hints), pageSettings.gpuOcclusion);
+			tier === 'webgl2' ? false : gpuOcclusionChoice(kind, pageSettings.gpuOcclusion);
 		// A start that crashed the tab twice begins in the lowest tier, as a page's switch does: the
 		// engine has already lowered the preset, and the tier is the last step down (D-382).
 		// The `?tier=off` switch keeps the governor out of the tier, and a start keeps its values.
@@ -3989,13 +4135,21 @@ async function startEngine(
 			lowestAllowed &&
 			(switches.lowestTier === 'lowest' ||
 				(switches.preset === undefined && crashLowest(history.crashed)));
-		const tierSettings = {
+		const optionsAfterTier = {
 			...pageSettings,
+			antialias: antialiasChoice(
+				kind,
+				tier,
+				report.webgpu.transientAttachments,
+				pageSettings.antialias,
+			),
 			gpuOcclusion,
-			governor: governorRuns(deviceKind(presetRequest.hints), startLowest),
-			...(startLowest ? lowestTierSettings(tier) : {}),
+			governor: governorRuns(kind, startLowest),
 		};
-		const textureCapMiB = textureMemoryCap(deviceKind(presetRequest.hints));
+		const tierSettings = startLowest
+			? { ...optionsAfterTier, ...lowestTierSettings(tier) }
+			: optionsAfterTier;
+		const textureCapMiB = textureMemoryCap(kind);
 		const quality: QualityStart = {
 			preset,
 			settings: capTextureMemory(
@@ -4004,10 +4158,11 @@ async function startEngine(
 				textureCapMiB,
 			),
 			options: tierSettings,
+			optionsAfterTier,
 			textureCapMiB,
 			keepCopies: keepTextureCopies,
 			highest: withinTier('ultra', tier),
-			desktop: deviceKind(presetRequest.hints) === 'desktop',
+			desktop: kind === 'desktop',
 			userChosen: chosenByVisitor !== undefined,
 			// A replay steps through its recording, which leaves no frames of play to measure.
 			check:
@@ -4018,6 +4173,7 @@ async function startEngine(
 			calibrationLoadMs: calibrationStore?.loadsLong ? CALIBRATION_SHORT_LOAD_MS : undefined,
 			resume: storedCheck ? undefined : stored,
 			lowest: startLowest,
+			afterCrashes: startLowest && switches.lowestTier !== 'lowest',
 			lowestAllowed,
 			tier,
 		};
@@ -4107,10 +4263,11 @@ async function startEngine(
 			// The switch and the option can both only take the 8-bit path, and the switch wins.
 			hdr: switches.hdr && options.hdr !== false,
 			antialias: quality.settings.antialias,
-			mobile: deviceKind(presetRequest.hints) !== 'desktop',
+			mobile: kind !== 'desktop',
 			transparent: options.transparent === true,
 			depthPrepass: quality.settings.depthPrepass,
 			largeWorld: options.largeWorld === true,
+			leaveOut: options.leaveOut,
 			expectedObjects,
 			gpuOcclusion: quality.settings.gpuOcclusion,
 		});
@@ -4119,7 +4276,7 @@ async function startEngine(
 		// recording of permutation words draw what they hold, so they neither read nor keep one.
 		if (hold === undefined && replay === undefined && !rendererSetup.recordPermutations) {
 			pipelineStore = new PipelineStore(
-				sketchUrl,
+				sketchKey(sketchUrl),
 				pipelineConditions(
 					tier,
 					device.shaderBits,
@@ -4148,7 +4305,12 @@ async function startEngine(
 				: renderThread === 'sketch-worker'
 					? 'sketch'
 					: 'page') satisfies StartFileRole,
+			options.preload,
 		);
+		// The setup asks for its custom materials' shaders only once it runs, after the core.
+		const materialFiles = materialFilesFor(tier, device.shaderBits, sketchUrl);
+		if (sketchOnPage) prefetchStartFiles(materialFiles);
+		else for (const file of materialFiles) prefetch(file);
 		const shaderPreload: ShaderPreload = { type: 'load-shaders', ...drawingPreload, startFiles };
 		if (renderThread === 'render-worker') threads?.render?.send(shaderPreload);
 		else if (renderThread === 'sketch-worker') threads?.sketch?.send(shaderPreload);
@@ -4368,7 +4530,7 @@ async function startEngine(
 			// The page starts its core before the workers get theirs. The first core in a new shared
 			// memory fills it with the core's data, and a core that starts while another fills it
 			// waits, which the page's thread must never do.
-			const coreStart = startCore(build, core.module, core.memory);
+			const coreStart = startCore(build, core.module, core.memory, undefined, core.path);
 			pageCoreStarting = true;
 			void coreStart
 				.catch(() => undefined)
@@ -4379,7 +4541,7 @@ async function startEngine(
 				// A start that ends while the page's core starts lets go of that core once it has
 				// started, or the core would keep the engine's memory.
 				void coreStart.then(
-					({ glue }) => glue.releaseInstance?.(),
+					({ glue }) => threaded && glue.releaseInstance(),
 					() => undefined,
 				);
 				throw error;
@@ -4457,6 +4619,8 @@ async function startEngine(
 					texturesResident: () => events.texturesResident?.(),
 					built: () => events.built?.(),
 					settled: () => events.settled?.(),
+					workFailed: (detail) => events.workFailed?.(detail),
+					settledFailed: () => events.settledFailed?.(),
 					calibrating: (...report) => events.calibrating?.(...report),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -4787,6 +4951,15 @@ async function startEngine(
 			capabilities,
 			report,
 			mode,
+			get quality() {
+				return {
+					preset: mode.preset,
+					antialias: antialiasMode(Atomics.load(slots, Slot.Antialias)),
+					pixelRatio: views.slotFloats[Slot.PixelRatio] as number,
+					renderScale: Atomics.load(slots, Slot.RenderScale) / 1000,
+					lowestTier: Atomics.load(slots, Slot.LowestTier) !== 0,
+				};
+			},
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
 			sceneBuilt: sceneBuilt.promise,
@@ -4813,7 +4986,7 @@ async function startEngine(
 			},
 			onStop(handler) {
 				if (drawingEnded) {
-					runStopHandler(handler);
+					runHandler(handler, undefined);
 					return () => {};
 				}
 				stopHandlers.add(handler);

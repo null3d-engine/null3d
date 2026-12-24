@@ -6,6 +6,7 @@ import type { DeviceShaders } from '../../generated/shaders';
 import { WebGPUBackend } from '../../gpu/webgpu/backend';
 import { NativeWebGPUBackend } from '../../gpu/webgpu/native-backend';
 import type { ImageTable } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import { requireNativeHostHooks } from '../native-hooks';
 import type { NativeGpuReplayHooks } from '../types';
 
@@ -30,12 +31,22 @@ export function createWebGpuBackend(
 	canvasFormat: GPUTextureFormat,
 	shaders: DeviceShaders,
 	images: ImageTable | undefined,
+	leaveOut: readonly LeftOutPart[] | undefined,
 	control: ArrayBufferLike,
 ): WebGPUBackend {
 	const hooks = requireNativeHostHooks();
 	const replay = hooks.gpuReplay;
 	const flag = (globalThis as { __null3dGpuReplay?: unknown }).__null3dGpuReplay;
 	if (replay && useNativeReplay(replay, flag, hooks.deviceFacts().locationHref))
-		return new NativeWebGPUBackend(device, context, canvasFormat, shaders, images, control, replay);
-	return new WebGPUBackend(device, context, canvasFormat, shaders, undefined, images);
+		return new NativeWebGPUBackend(
+			device,
+			context,
+			canvasFormat,
+			shaders,
+			images,
+			leaveOut,
+			control,
+			replay,
+		);
+	return new WebGPUBackend(device, context, canvasFormat, shaders, undefined, images, leaveOut);
 }

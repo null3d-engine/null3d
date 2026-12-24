@@ -95,6 +95,17 @@ test('a scene that never settles is not measured, keeps its preset and shows no 
 	expect(host.clock).toBeLessThanOrEqual(CALIBRATION_LOAD_MS + FRAME_MS);
 });
 
+test('a scene whose settling fails while the calibration waits for it gives no result and no progress', async () => {
+	// Such a scene never settles, so the calibration stops at the failure, long before its limit.
+	const { host, result, reports } = await calibrate({
+		settledAt: Number.POSITIVE_INFINITY,
+		failedAt: 500,
+	});
+	expect(result).toBeUndefined();
+	expect(reports).toEqual([]);
+	expect(host.clock).toBeLessThan(500 + FRAME_MS);
+});
+
 test('a slow download takes none of the time: the clock and the reports start after it', async () => {
 	const settledAt = CALIBRATION_LOAD_MS * 0.8;
 	const quick = await calibrate();

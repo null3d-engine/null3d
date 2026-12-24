@@ -1,7 +1,7 @@
 ---
 id: guides/existing-websites
 title: Add null3D to an existing website
-summary: "Build the engine and sketch as static files, load them from a page your site builds, pass state, handle navigation, record the shader list and choose the isolation header."
+summary: "Build the engine and sketch as static files, load them from a page your site builds, start the downloads from its head, pass state, handle navigation, record the shader list and choose the isolation header."
 ---
 
 # Add null3D to an existing website
@@ -46,28 +46,177 @@ export default defineConfig({
 });
 ```
 
-The entry exports `createEngine` and `SKETCH`. The sketch is an address that the plugin compiles for its worker. `base: './'` makes every file in the folder load from where the folder sits.
+The entry exports `createEngine` and `SKETCH`. The sketch is an address that the plugin compiles for its worker. `base: './'` makes every file in the folder load from where the folder sits. The fixed name `entry.js` gives the page one address to import, and it is the entry's key in `null3d-files.json` too.
+
+A site that checks its TypeScript as it builds, as `next build` does, also checks this folder. Name the folder in the `exclude` list of the site's `tsconfig.json`, since it has a config of its own.
 
 Run `bunx vite build` in the folder. Build the folder before the site builds, so its static folder holds the files at publish time. `outDir` is relative to the folder's root. Gatsby serves `static/scene`, and Next.js serves `public/scene`. A webpack or other site copies the folder into its output, or into the folder that its server serves. A site with no bundler copies the folder to its web server.
 
-The plugin also writes `null3d-files.json`, which lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
+The plugin also writes `null3d-files.json` into the folder. It names the files for the page's head, which [Start the downloads from the page's head](#start-the-downloads-from-the-pages-head) uses. It also lists the files that the start loads and those of each feature, as [Offline play](offline-play.md) describes.
 
 ## Load the entry from the page
 
-The site's page creates the engine from the folder's entry. In a site that webpack builds, such as Gatsby or Next.js, the `webpackIgnore` comment stops the bundler from resolving the address, so the browser loads it:
+The site's page creates the engine from the folder's entry. In a site that webpack or Turbopack builds, such as Gatsby or Next.js, the `webpackIgnore` comment stops the bundler from resolving the address. The browser then loads it:
 
 ```ts
 // page.ts, in the page that shows the scene
-const entry = await import(/* webpackIgnore: true */ '/scene/entry.js');
+const ENTRY = '/scene/entry.js';
+const entry = await import(/* webpackIgnore: true */ ENTRY);
 const engine = await entry.createEngine({
   canvas: document.querySelector('canvas')!,
   sketch: entry.SKETCH,
 });
 ```
 
+The address is in a constant for TypeScript. TypeScript looks for a module at an address that is written in the `import()` itself. It cannot find one, so a type check fails with TS2307, and `next build` stops. From a constant, the entry's type is `any`.
+
 A site with no bundler uses the same `import()` without the comment. A site that another bundler builds uses its own syntax for an address it must leave alone, or imports from a variable. The folder can sit at a sub-path, such as `/app/scene/entry.js`.
 
-The build's early core script starts the core download as soon as the page's HTML arrives. The renderer and shader files for the chosen GPU path start when `createEngine` runs, after its GPU probe, while the core downloads. Call `createEngine` as soon as the page has its canvas, not after hydration, so those downloads overlap the core.
+`createEngine` starts the rest of the downloads: the workers, the sketch, and the renderer and shader files for the GPU path that its probe picks. With the tags of [the page's head](#start-the-downloads-from-the-pages-head), those downloads overlap the core's. So call it as soon as the page has its canvas.
+
+## Start before hydration
+
+On a site that React or another framework draws, do not start the engine from `useEffect`, `onMounted` or a similar hook alone. Those run after hydration: after the browser has downloaded the framework and the page's code, and run both. On a phone's first visit, that can take seconds, and the engine's shader builds wait behind them.
+
+Start it from a small script in the HTML that the server sends, right after the canvas. Give the folder's entry one function that starts each canvas once, so the script and the component share one engine:
+
+```ts
+// scene/engine-entry.ts
+import { createEngine, type Engine } from '@null3d/engine';
+
+const SKETCH = new URL('./sketch.ts', import.meta.url);
+const started = new WeakMap<HTMLCanvasElement, Promise<Engine>>();
+
+/** The engine of a canvas, which the first call starts. */
+export function startScene(canvas: HTMLCanvasElement): Promise<Engine> {
+  let engine = started.get(canvas);
+  if (!engine) {
+    engine = createEngine({ canvas, sketch: SKETCH });
+    started.set(canvas, engine);
+  }
+  return engine;
+}
+```
+
+The component renders the canvas and the script, and takes the same engine once it has hydrated:
+
+```jsx
+// scene.jsx
+import { useEffect, useRef } from 'react';
+
+const ENTRY = '/scene/entry.js';
+// The browser runs this as it reads the server's HTML, before the framework arrives. The component
+// reports a failed start, so the script leaves the error to it.
+const START = `import('${ENTRY}').then((entry) =>
+  entry.startScene(document.getElementById('scene'))).catch(() => {});`;
+
+export function Scene() {
+  const canvas = useRef(null);
+  useEffect(() => {
+    import(/* webpackIgnore: true */ ENTRY)
+      .then((entry) => entry.startScene(canvas.current))
+      .then((engine) => engine.postToSketch('page', 'ready')) // the page's state goes here
+      .catch((error) => console.error(error)); // show the fallback here
+  }, []);
+  return (
+    <>
+      <canvas id="scene" ref={canvas} suppressHydrationWarning />
+      <script dangerouslySetInnerHTML={{ __html: START }} />
+    </>
+  );
+}
+```
+
+- The engine writes attributes to its canvas, so the canvas has `suppressHydrationWarning`. React then keeps the canvas as it is.
+- After a client-side navigation, the browser does not run a script that the framework adds. The component's own call then starts the engine. It does the same where a Content-Security-Policy blocks inline scripts.
+- A loader that moves before hydration must be in the server's HTML too, as a constant string in `dangerouslySetInnerHTML`. React then leaves it to `startScene`, which moves it from `onProgress`. [Keep a stage for the wait after the setup](loading-screens.md#keep-a-stage-for-the-wait-after-the-setup) says which stages it needs.
+- A page that shows stills of the scene in place of a loader starts the engine after its first still, and checks the device first ([Start the engine after the first still](content-pages.md#start-the-engine-after-the-first-still)). There, call `startScene` from the page's own check, and leave out the script above and the tags in the page's head.
+- React's strict mode mounts a component twice in development. So do not stop the engine in the effect's cleanup at once: wait a moment, and keep it when the same canvas starts again.
+- When the visitor leaves the route, detach or destroy the engine ([Handle navigation in a single-page app](#handle-navigation-in-a-single-page-app)). A destroyed engine cannot start again, so `startScene` must then forget its canvas.
+- Listen for start progress inside `startScene`, with `onProgress`, because the start is under way before the component exists.
+- To check it, record a load in the browser's performance panel. The engine's workers must start before the framework hydrates the page.
+
+## Start the downloads from the page's head
+
+A page that Vite builds gets a small script in its head, the early core script. The script starts the engine core's download as soon as the HTML arrives. It also holds the list of the renderer and shader files that each GPU path needs. Here your site makes the page, so your site adds the script.
+
+Without it, the browser asks for the core only after your page's scripts, the entry and the entry's imports have arrived. With the tags of this section, the browser asks for the core as soon as the page's HTML arrives, while those scripts download.
+
+The build names the files for the head in `null3d-files.json`. Its `head` field has a list for each entry, by the entry's file:
+
+```json
+{
+  "head": {
+    "entry.js": ["assets/early-core-4c1f0e9a.js", "entry.js", "assets/src-tUb5QWNE.js"]
+  }
+}
+```
+
+1. Add the first file as `<script type="module" src="...">`, before the page's other scripts. This is the early core script, the only one that runs early. Do not add `async`: Safari can then run it after the page's own scripts, too late to help.
+2. Add each other file as `<link rel="modulepreload" href="...">`. The browser downloads the entry and its imports at once, and runs them when the page imports the entry.
+
+Put the folder's address in front of each path, because the paths are relative to the folder. The file names change with each build, so read the list when the site builds. This helper writes the tags for a site whose build runs JavaScript:
+
+```js
+// scene-head.js, which the site's build runs
+import { readFileSync } from 'node:fs';
+
+/** The tags for a page that loads the folder's entry from `address`, such as '/scene/'. */
+export function sceneHead(folder, address) {
+  const { head } = JSON.parse(readFileSync(`${folder}/null3d-files.json`, 'utf8'));
+  const list = head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
+  return [
+    `<script type="module" src="${address}${early}"></script>`,
+    ...modules.map((file) => `<link rel="modulepreload" href="${address}${file}">`),
+  ].join('\n');
+}
+```
+
+In Gatsby, `gatsby-ssr.js` adds the tags to the HTML of the page that shows the scene:
+
+```jsx
+// gatsby-ssr.js
+const React = require('react');
+const { head } = require('./static/scene/null3d-files.json');
+
+exports.onRenderBody = ({ pathname, setHeadComponents }) => {
+  if (pathname !== '/product/') return;
+  const list = head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
+  setHeadComponents([
+    <script key={early} type="module" src={`/scene/${early}`} />,
+    ...modules.map((file) => <link key={file} rel="modulepreload" href={`/scene/${file}`} />),
+  ]);
+};
+```
+
+In the App Router of Next.js, a server component calls React's `preinitModule` for the early core script and `preloadModule` for each other file. React writes the tags into the page's head: the script first, then the links in the order of the calls:
+
+```tsx
+// app/product/scene-head.tsx, which app/product/page.tsx renders
+import { preinitModule, preloadModule } from 'react-dom';
+import files from '../../public/scene/null3d-files.json';
+
+export function SceneHead() {
+  const list = files.head['entry.js'];
+  if (!list) throw new Error('No head list for entry.js: import @null3d/engine at its top.');
+  const [early, ...modules] = list;
+  preinitModule(`/scene/${early}`, { as: 'script' });
+  for (const file of modules) preloadModule(`/scene/${file}`);
+  return null;
+}
+```
+
+React writes the script's tag with `async`. So in Safari it can run after the page's own scripts, and it then downloads nothing.
+
+Use the calls, not `<script>` and `<link>` elements. React also moves such elements into the head, but in Next.js each `modulepreload` link then appears there twice.
+
+- Add the tags only to pages that start the engine as they load. On a page that starts it on a click, the early core script downloads the core for visitors who never click.
+- The folder can sit at another address than the page, such as `/app/scene/` or `https://cdn.example.com/scene/`. The early core script finds the core and the start's files from its own address, which `base: './'` makes relative. Files on another origin need the CORS header that [Files from other sites](../getting-started/hosting.md#files-from-other-sites) describes.
+- `head` has no list for an entry that loads the engine later, with `import()`, or never. The examples then stop with an error that says so.
 
 ## Pass the page's state
 
@@ -75,7 +224,8 @@ The page passes the state it knows before the start in `sketchData`, which the s
 
 ```ts
 // page.ts
-const entry = await import(/* webpackIgnore: true */ '/scene/entry.js');
+const ENTRY = '/scene/entry.js';
+const entry = await import(/* webpackIgnore: true */ ENTRY);
 const canvas = document.querySelector('canvas')!;
 const theme = () => document.documentElement.dataset.theme ?? 'light';
 const running = await entry.createEngine({

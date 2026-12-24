@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
 	copyFileSync,
 	existsSync,
@@ -18,6 +17,7 @@ import type {
 	Connect,
 	DevEnvironment,
 	EnvironmentModuleNode,
+	HotUpdateOptions,
 	HtmlTagDescriptor,
 	LibraryFormats,
 	Logger,
@@ -92,22 +92,29 @@ import {
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
+	engineModulesOf,
 	FILES_LIST,
 	featuresOf,
+	fileDigest,
+	headFiles,
 	listedFiles,
 	missingWorkerAssets,
+	type OfflineFiles,
 	offlineFiles,
+	offlineList,
 	type WorkerFile,
 	workerFilesPlugin,
 } from './offline.ts';
 import { narrowShaderPack, ShaderPack, TOO_MANY_PLACES, templateLiteral, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
+	contentHash,
 	emitParagraphTables,
 	rewriteCopyFile,
 	type TableModuleFile,
 	tableImportsOfFile,
 } from './paragraphs.ts';
+import { writePackedCopies } from './precompress.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
 import {
 	builtWords,
@@ -129,19 +136,25 @@ import {
 } from './shader-list.ts';
 import { SHARED_MODULE, SharedModules } from './shared-modules.ts';
 import {
+	editedWithInlineMaps,
+	PRELOAD_MARK,
 	replaceOnLines,
-	shiftedInlineMap,
-	shiftedMappings,
-	shiftedMapText,
+	rewriteWithMaps,
+	sourceText,
+	stableFileReferences,
+	syncMapFiles,
 } from './source-map-edits.ts';
-import { manifestRelativeTo, startFilesManifest } from './start-files.ts';
+import { manifestRelativeTo, quotedNames, startFilesManifest } from './start-files.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
 	compileWgslFile,
+	findTaggedWgsl,
+	type ShaderOrError,
 	WGSL_TAG,
 	type WgslError,
 } from './wgsl.ts';
+import { WgslModules } from './wgsl-modules.ts';
 import { directImports, workerPreloadPlugin } from './worker-preload.ts';
 
 export type { AssetOptions } from './assets.ts';
@@ -215,9 +228,18 @@ export interface Null3dPluginOptions {
 	 * Options for the engine's shader set. `list` names the file of the permutation words that the
 	 * project's pages draw with, as `bunx @null3d/cli shaders record` writes it, relative to Vite's
 	 * root. A production build then copies only the shader builds of those words. The dev server
-	 * warns about each word that a page draws with and the list lacks.
+	 * warns about each word that a page draws with and the list lacks. `modules` names the files of
+	 * WGSL that the project's own shaders share and import from.
 	 */
 	shaders?: ShaderOptions;
+	/**
+	 * Write a copy of each of the build's files, compressed at Brotli's best quality, beside the file
+	 * with `.br` after its name, for a host that sends such copies. Many hosts compress on the fly at
+	 * a quicker level, which makes the engine's core about a quarter larger to download. Give the
+	 * build a shader list too: without one, the copies leave out the engine's own shader files, whose
+	 * whole set would take very long to compress.
+	 */
+	precompress?: boolean;
 }
 
 /** Sets the isolation headers on every response, including `.wasm` files and worker scripts. */
@@ -315,20 +337,17 @@ function copiedFileUrl(name: string): string {
 	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
 }
 
-/** An asset's text in the bundle, as UTF-8. */
-function sourceText(source: string | Uint8Array): string {
-	return typeof source === 'string' ? source : new TextDecoder().decode(source);
-}
-
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
 const WORKER_BEFORE = /new\s+(?:Shared)?Worker\(\s*$/;
 
 /** The engine core's files, which every production build ships. */
 export const CORE_FILES = [
 	'threaded/null3d.js',
-	'threaded/null3d_bg.wasm',
+	'threaded/null3d_bg-webgpu.wasm',
+	'threaded/null3d_bg-webgl2.wasm',
 	'single/null3d.js',
-	'single/null3d_bg.wasm',
+	'single/null3d_bg-webgpu.wasm',
+	'single/null3d_bg-webgl2.wasm',
 ];
 
 /**
@@ -356,25 +375,11 @@ function reportShaderSource(message: string): void {
 	console.log(message);
 }
 
-/** The chunks that a page's entry chunk imports, directly or through others, with the entry. */
-function staticChunks(
-	entry: Rollup.OutputChunk,
-	bundle: Rollup.OutputBundle,
-): Rollup.OutputChunk[] {
-	const seen = new Map<string, Rollup.OutputChunk>([[entry.fileName, entry]]);
-	for (const chunk of seen.values())
-		for (const name of chunk.imports) {
-			const imported = bundle[name];
-			if (imported?.type === 'chunk' && !seen.has(name)) seen.set(name, imported);
-		}
-	return [...seen.values()];
-}
-
 /**
  * The script tag of the early script for a built page, or undefined when the page's scripts do not
- * load the engine core. The core files are the WebAssembly files that the early script names, and a
- * page loads the core when one of its chunks names one of them too. `htmlFile` is the page's path in
- * the build, and `base` the build's public base.
+ * load the engine core. `htmlFile` is the page's path in the build, and `base` the build's public
+ * base. The tag is not `async`: Safari can run an async module after the page's own scripts, while a
+ * module without it runs in its place in the page, before them.
  */
 export function earlyCoreTag(
 	early: Rollup.OutputChunk,
@@ -383,12 +388,7 @@ export function earlyCoreTag(
 	htmlFile: string,
 	base: string,
 ): HtmlTagDescriptor | undefined {
-	const cores = Object.values(bundle)
-		.filter((file) => file.type === 'asset' && file.fileName.endsWith('.wasm'))
-		.map((file) => posix.basename(file.fileName))
-		.filter((name) => early.code.includes(name));
-	if (!staticChunks(entry, bundle).some((chunk) => cores.some((name) => chunk.code.includes(name))))
-		return undefined;
+	if (headFiles(early, entry, bundle) === undefined) return undefined;
 	const relativeBase = base === '' || base.startsWith('.');
 	const path = posix.relative(posix.dirname(htmlFile), early.fileName);
 	const src = relativeBase
@@ -398,9 +398,52 @@ export function earlyCoreTag(
 		: `${base}${early.fileName}`;
 	return {
 		tag: 'script',
-		attrs: { type: 'module', async: true, src },
+		attrs: { type: 'module', src },
 		injectTo: 'head-prepend',
 	};
+}
+
+/** A hash's place in the name that the bundler gives a file before it knows the file's bytes. */
+const HASH_STAND_IN = /!~\{[\w$]+\}~/g;
+
+/** The files that can name a page's script, besides its source map: pages and manifests. */
+const NAMING_FILE = /\.(?:html|json)$/;
+
+/** The module of an HTML page, which Vite builds with its tags. */
+const HTML_FILE = /\.html$/;
+
+/**
+ * Names a chunk by the hash of its code as the build left it, in each place where the project's
+ * naming pattern puts a hash and at that hash's length. The chunk's source map comment and inline
+ * map then take the new name, so without a source map the name holds the hash of the file's bytes.
+ * With one, the final bytes follow from the hashed code and the name. A chunk that the build
+ * changes after the bundler named it then keeps the rule that a name identifies its bytes, so a
+ * host may keep the file for good. Its source map takes the matching name, and each page and
+ * manifest of the bundle names the new file. A pattern without a hash keeps the name.
+ */
+function nameByFinalCode(chunk: Rollup.OutputChunk, bundle: Rollup.OutputBundle): void {
+	const to = chunk.preliminaryFileName.replace(HASH_STAND_IN, (standIn) =>
+		contentHash(chunk.code, standIn.length),
+	);
+	const from = chunk.fileName;
+	if (to === from) return;
+	// The whole path first, for a pattern that puts the hash in a folder's name, then the file's own
+	// name, as a file in the same folder names it.
+	const rename = (text: string) =>
+		text.replaceAll(from, to).replaceAll(posix.basename(from), posix.basename(to));
+	const map = chunk.sourcemapFileName === null ? undefined : bundle[chunk.sourcemapFileName];
+	for (const file of Object.values(bundle)) {
+		if (file.type !== 'asset' || (file !== map && !NAMING_FILE.test(file.fileName))) continue;
+		const text = sourceText(file.source);
+		const renamed = rename(text);
+		if (renamed !== text) file.source = renamed;
+	}
+	if (map !== undefined) {
+		map.fileName = rename(map.fileName);
+		chunk.sourcemapFileName = map.fileName;
+	}
+	chunk.code = editedWithInlineMaps(chunk.code, rename);
+	chunk.fileName = to;
 }
 
 /** The file in which each null3D package lists the third-party code that it ships, with licences. */
@@ -480,24 +523,39 @@ function isImportedModule(path: string): boolean {
  * Empties the preload lists of the chunks that a worker imports. Vite's preload helper adds a link
  * to the page's head for each file that a dynamic import needs, and it reads `document`, which a
  * worker has not. A sketch module and a task module run in workers, with every chunk they import,
- * so their lists go: an import still fetches its own file, as any worker's import does.
+ * so their lists go: an import still fetches its own file, as any worker's import does. An empty
+ * list is shorter, so the chunk's source maps move by the same edits, and a position after a list
+ * still names its own source.
  */
 export function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void {
-	const seen = new Set<string>();
-	const stack = [...seeds];
-	while (stack.length > 0) {
-		const file = stack.pop() as string;
-		if (seen.has(file)) continue;
-		seen.add(file);
-		const chunk = bundle[file];
-		if (chunk?.type !== 'chunk') continue;
-		stack.push(...chunk.imports, ...chunk.dynamicImports);
-	}
-	for (const file of seen) {
+	for (const file of workerReach(seeds, bundle)) {
 		const chunk = bundle[file];
 		if (chunk?.type !== 'chunk' || !chunk.code.includes('__vite__mapDeps(')) continue;
-		chunk.code = chunk.code.replace(/__vite__mapDeps\(\s*\[[^\]]*\]\s*\)/g, '[]');
+		const { text, edits } = replaceOnLines(
+			chunk.code,
+			/__vite__mapDeps\(\[[\d,]*\]\)/g,
+			() => '[]',
+		);
+		rewriteWithMaps(bundle, chunk, text, edits);
 	}
+}
+
+/**
+ * The chunks that a worker runs from the chunks that it imports by address: those chunks and every
+ * chunk that they import, at once or on demand. The names are the bundle's, or the ones that the
+ * bundler gives the chunks before it hashes them.
+ */
+function workerReach(
+	seeds: Iterable<string>,
+	chunks: Readonly<Record<string, Rollup.RenderedChunk | Rollup.OutputChunk | Rollup.OutputAsset>>,
+): Set<string> {
+	const seen = new Set(seeds);
+	for (const file of seen) {
+		const chunk = chunks[file];
+		if (chunk === undefined || !('imports' in chunk)) continue;
+		for (const next of [...chunk.imports, ...chunk.dynamicImports]) seen.add(next);
+	}
+	return seen;
 }
 
 /**
@@ -667,6 +725,17 @@ function refuseCrowdedPackage(
 		);
 }
 
+/** The message and the frame of an error, which tell it from another error. */
+function errorText(error: WgslError): string {
+	return `${error.message}\n${error.frame}`;
+}
+
+/** The WGSL of one file that compiled again, by key. */
+interface Recompiled {
+	readonly file: string;
+	readonly results: readonly { readonly key: string; readonly result: ShaderOrError }[];
+}
+
 /** Prints the warnings of WGSL that a hot update compiled, in the dev server's log. */
 function showWarnings(environment: DevEnvironment, warnings: readonly string[]): void {
 	for (const warning of warnings) environment.logger.warn(warning, { timestamp: true });
@@ -705,6 +774,7 @@ export function missingCoreFiles(root: string): string[] | null {
  * from each page that loads it.
  */
 export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
+	const { precompress = false } = options;
 	let building = false;
 	/** True for a production build of pages, which gets the early script. */
 	let buildingPages = false;
@@ -734,10 +804,20 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		const target = targetOfModule(name);
 		return (target !== null && !shipped[target]) || (!shipsHalf && isHalfPrecisionModule(name));
 	};
+	/** True when compiled WGSL needs WebGL2 builds: on the dev server, or a build that ships them. */
+	const needsGlsl = () => !building || shipped.glsl;
 	/** The early script's module, once a build of pages that imports the engine has added it. */
 	let earlyCoreId: string | undefined;
 	/** True once the build has looked for the early script. */
 	let earlyCoreSought = false;
+	/** The early script's chunk in a build's bundle, when the build has one. */
+	const earlyCoreChunk = (bundle: Rollup.OutputBundle): Rollup.OutputChunk | undefined =>
+		earlyCoreId === undefined
+			? undefined
+			: Object.values(bundle).find(
+					(file): file is Rollup.OutputChunk =>
+						file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
+				);
 	let root = process.cwd();
 	let base = '/';
 	let assetsDir = 'assets';
@@ -754,8 +834,50 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const workerChunks = new Set<string>();
 	/** The modules of the scripts that a worker imports, which those chunks are built from. */
 	const workerModules = new Set<string>();
+	/** The chunks as the bundler renders them, by the names that it gives them before it hashes them. */
+	let renderedChunks: Readonly<Record<string, Rollup.RenderedChunk>> | undefined;
+	/** The chunks that a worker runs, by those names, once a build has rendered its chunks. */
+	let workerRun: ReadonlySet<string> | undefined;
+	/** The chunks, by those names, whose code Vite's preload step edits once the bundler is done. */
+	const preloadChunks = new Set<string>();
+	/** The hash of the bytes of each file that a build's list of files for offline play names. */
+	let listDigests = new Map<string, string>();
 	/** Gives the modules that those scripts use at once and also load later files of their own. */
 	const sharedModules = new SharedModules();
+	/** The code of each of the project's own modules, without its dependencies'. */
+	const projectScripts = (context: Rollup.PluginContext): string[] =>
+		[...context.getModuleIds()]
+			.filter(
+				(id) =>
+					!id.startsWith('\0') &&
+					!id.includes('/node_modules/') &&
+					!packageOf(id.split('?')[0] ?? id),
+			)
+			.map((id) => context.getModuleInfo(id)?.code ?? '');
+	/**
+	 * The files for the head of a page that Vite does not build, by entry script: each entry chunk
+	 * that loads the core. A page that Vite builds gets its tags from Vite, so its entry has no list.
+	 * The plugin's own chunks are entries to the bundler too, but no page names them as its entry:
+	 * the early script, and the scripts that a worker imports with the modules that they share.
+	 */
+	const headLists = (
+		early: Rollup.OutputChunk,
+		bundle: Rollup.OutputBundle,
+	): OfflineFiles['head'] => {
+		const head: OfflineFiles['head'] = {};
+		for (const file of Object.values(bundle)) {
+			if (file.type !== 'chunk' || !file.isEntry || file.fileName === early.fileName) continue;
+			const module = file.facadeModuleId;
+			if (
+				module !== null &&
+				(HTML_FILE.test(module) || workerModules.has(module) || sharedModules.separates(module))
+			)
+				continue;
+			const files = headFiles(early, file, bundle);
+			if (files !== undefined) head[file.fileName] = files;
+		}
+		return head;
+	};
 	/** Hashes the generated shader files on worker threads, so the build goes on meanwhile. */
 	const hasher = new HashPool();
 	/**
@@ -781,7 +903,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	/** Writes the text of a narrowed copy, named by its hash, into this build's folder of them. */
 	const narrowedCopy = (stem: string, text: string, source?: string): ShaderCopy => {
 		narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-		const name = `${stem}-${createHash('sha256').update(text).digest('hex').slice(0, 8)}.js`;
+		const name = `${stem}-${contentHash(text)}.js`;
 		const bytes = join(narrowedFolder, name);
 		if (!existsSync(bytes)) writeFileSync(bytes, text);
 		return { name, stem, bytes, source: source ?? bytes };
@@ -842,10 +964,23 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	 * an entry of the whole set never stands for a narrowed one. The dev server reads no list here
 	 * and keeps every build.
 	 */
-	const shaders = listedCompiler(
-		new ShaderCache(() => root, compiler, { disabled: () => noShaderCache }),
-		() => shaderList?.sorted,
-	);
+	const cache = new ShaderCache(() => root, compiler, { disabled: () => noShaderCache });
+	const listedWords = () => shaderList?.sorted;
+	let shaders = listedCompiler(cache, listedWords);
+	/** The modules of WGSL that the project's shaders share, in a project whose options list some. */
+	let shared: WgslModules | undefined;
+	/** The shared modules that the WGSL of each file reaches, by file. */
+	const sharedOf = new Map<string, readonly string[]>();
+	/**
+	 * The files that no page runs, because their module's last load failed. A file is `failed` until
+	 * its WGSL compiles: Vite's own update stops at such a module, so the plugin then reloads the
+	 * pages. The reload makes each page that asks for the file load it again, so the file is
+	 * `reloaded` until a load notes it again. No page runs a `reloaded` file's WGSL, so an edit
+	 * that reaches it goes neither to the pages nor to Vite, whose update would reload every page.
+	 */
+	const unloaded = new Map<string, 'failed' | 'reloaded'>();
+	/** The error that each file's WGSL gave when it last did not compile, as text. */
+	const lastErrors = new Map<string, string>();
 	/** Custom materials' builds on the dev server, which load on first use from virtual modules. */
 	const materialBuilds = new MaterialBuilds();
 	/**
@@ -881,10 +1016,221 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		building || PACKAGE_MODULE.test(id) ? undefined : hotKey(path, literal);
 	/** Sends hot updates to the dev server's pages. */
 	const sendUpdates = (environment: DevEnvironment, updates: WgslUpdate[]) => {
-		environment.logger.info(`null3D hot update ${updates.map((u) => u.key).join(', ')}`, {
-			timestamp: true,
-		});
+		if (updates.length > 0)
+			environment.logger.info(`null3D hot update ${updates.map((u) => u.key).join(', ')}`, {
+				timestamp: true,
+			});
 		environment.hot.send({ type: 'custom', event: WGSL_UPDATE_EVENT, data: { updates } });
+	};
+	/**
+	 * The error that the pages show, and the file that gave it. The pages show one error at a time,
+	 * and close it when an update comes.
+	 */
+	let shown: { readonly file: string; readonly error: WgslError } | undefined;
+	/**
+	 * Notes that the WGSL of `file` gave `error`, which an edit of any shared module may mend, and
+	 * tells whether the file last gave another error or none.
+	 */
+	const noteError = (file: string, error: WgslError): boolean => {
+		const text = errorText(error);
+		const fresh = lastErrors.get(file) !== text;
+		lastErrors.set(file, text);
+		noteFailure(file);
+		return fresh;
+	};
+	/**
+	 * Hands WGSL that compiled again to the dev server's pages, file by file. A file whose WGSL did
+	 * not compile keeps its shaders on the pages. Its error shows when `always` is true, or when the
+	 * file last gave another error or none, and the error that the pages show stays while its file
+	 * gives it. The other files still go out: the pages swap each shader that they can take as it
+	 * is. Vite's own update stops at a module whose load failed, so a file whose module failed to
+	 * load reloads the pages once it compiles. A file that no page has loaded since that reload goes
+	 * neither to the pages nor to Vite. Gives the files that went out, and the files whose
+	 * new WGSL a page takes only with a new load of their module, which Vite's own update gives.
+	 */
+	const deliver = (
+		environment: DevEnvironment,
+		recompiled: readonly Recompiled[],
+		always: boolean,
+	): { sent: string[]; again: string[] } => {
+		const updates: WgslUpdate[] = [];
+		const errors: { file: string; error: WgslError }[] = [];
+		const sent: string[] = [];
+		const again: string[] = [];
+		const reloads: string[] = [];
+		for (const { file, results } of recompiled) {
+			const changed: WgslUpdate[] = [];
+			let error: WgslError | undefined;
+			for (const { key, result } of results) {
+				if ('error' in result) {
+					error ??= result.error;
+					continue;
+				}
+				showWarnings(environment, result.warnings);
+				if (!hot.holds(key, result.shader)) changed.push({ key, shader: result.shader });
+			}
+			if (error) {
+				const fresh = noteError(file, error) || always;
+				// A fault in a shared module gives each file that reaches it the same error.
+				const text = errorText(error);
+				if (fresh && !errors.some((other) => errorText(other.error) === text))
+					errors.push({ file, error });
+				continue;
+			}
+			lastErrors.delete(file);
+			const state = unloaded.get(file);
+			if (state === 'failed') reloads.push(file);
+			else if (state === 'reloaded') continue;
+			else if (changed.every(({ key, shader }) => hot.swaps(key, shader))) {
+				updates.push(...changed);
+				sent.push(file);
+			} else again.push(file);
+		}
+		if (reloads.length > 0) {
+			const paths = reloads.map((file) => projectPath(root, file)).join(', ');
+			environment.logger.info(`null3D page reload ${paths}`, { timestamp: true });
+			environment.hot.send({ type: 'full-reload', path: '*' });
+			for (const file of reloads) unloaded.set(file, 'reloaded');
+			shown = undefined;
+			return { sent: [], again: [] };
+		}
+		for (const { key, shader } of updates) hot.remember(key, shader);
+		const stands =
+			shown && lastErrors.get(shown.file) === errorText(shown.error) ? shown : undefined;
+		if (updates.length > 0 || (shown && !stands)) sendUpdates(environment, updates);
+		if (errors.length === 0 && updates.length > 0 && stands) errors.push(stands);
+		for (const { error } of errors) showError(environment, error);
+		shown = errors.at(-1) ?? stands;
+		return { sent, again };
+	};
+	/**
+	 * Reads a file that changed, and starts an update of it. Vite's watcher drops a save that comes
+	 * soon after this one, so the file is read again once the watcher's window has passed.
+	 */
+	const readChanged = async ({ file, read, server }: HotUpdateOptions) => {
+		const update = fileUpdates.start(file);
+		const code = await read();
+		fileUpdates.check(
+			file,
+			update,
+			code,
+			() => readFile(file, 'utf8'),
+			() => server.watcher.emit('change', file),
+		);
+		return { code, update };
+	};
+	/** Notes the shared modules that the WGSL of `file`, whose text is `code`, reaches. */
+	const noteShared = async (file: string, code: string, watch?: (module: string) => void) => {
+		if (!shared) return;
+		const files = await shared.filesOf(code);
+		sharedOf.set(file, files);
+		if (watch) for (const module of files) watch(module);
+	};
+	/** Notes that the WGSL of `file` did not compile, which an edit of any shared module may mend. */
+	const noteFailure = (file: string, watch?: (module: string) => void) => {
+		if (!shared) return;
+		sharedOf.set(file, shared.files);
+		if (watch) for (const module of shared.files) watch(module);
+	};
+	/**
+	 * Notes that the module of `file`, at `path` in the project, failed to load with `error`. The
+	 * pages run none of its WGSL, so its hot state goes.
+	 */
+	const noteFailedLoad = (
+		path: string,
+		file: string,
+		error: WgslError,
+		watch: (module: string) => void,
+	) => {
+		hot.forget(path, file);
+		unloaded.set(file, 'failed');
+		lastErrors.set(file, errorText(error));
+		shown = { file, error };
+		noteFailure(file, watch);
+	};
+	/** Notes that the module of `file` loaded. */
+	const noteLoad = (file: string) => {
+		unloaded.delete(file);
+		lastErrors.delete(file);
+	};
+	/**
+	 * Compiles again all the WGSL of a file that a change of a shared module may have changed, or
+	 * gives null for a file that is gone. It takes the file as it is, so an edit that waited for the
+	 * module goes out too. A script whose other code also changed keeps the code that the pages run,
+	 * because its own update reloads them.
+	 */
+	const compileAgain = async (file: string) => {
+		const update = fileUpdates.start(file);
+		const now = await readFile(file, 'utf8').catch(() => null);
+		if (now === null) {
+			sharedOf.delete(file);
+			lastErrors.delete(file);
+			unloaded.delete(file);
+			return null;
+		}
+		const ran = hot.scripts.get(file);
+		const code = ran !== undefined && !changedLiterals(ran, now, file) ? ran : now;
+		await noteShared(file, code);
+		const path = projectPath(root, file);
+		const glsl = needsGlsl();
+		const results = WGSL_FILE.test(file)
+			? [{ key: hotKey(path), result: await compileWgslFile(path, file, code, shaders, glsl) }]
+			: await Promise.all(
+					findTaggedWgsl(code, file).map(async (literal, index) => ({
+						key: hotKey(path, index),
+						result: await compileLiteral(literal, code, file, path, shaders, glsl),
+					})),
+				);
+		return { file, update, code, results };
+	};
+	/** The shared modules that changed since the pages last had all their WGSL up to date. */
+	const staleShared = new Set<string>();
+	/** The number of the last update of a shared module, which overtakes the ones before it. */
+	let sharedUpdate = 0;
+	/**
+	 * Updates the pages after a change of a shared module: compiles each WGSL that reaches it,
+	 * directly or through another module. It gives the other modules of the file, which Vite
+	 * updates.
+	 */
+	const updateShared = async (
+		modules: WgslModules,
+		environment: DevEnvironment,
+		options: HotUpdateOptions,
+	): Promise<EnvironmentModuleNode[]> => {
+		const { type, file } = options;
+		const others = otherModules(options.modules, file);
+		if (type === 'update') await readChanged(options);
+		modules.changed();
+		staleShared.add(file);
+		sharedUpdate++;
+		const update = sharedUpdate;
+		const graph = environment.moduleGraph;
+		/** The modules of each file whose WGSL the pages run: a `.wgsl` file's own, or a script's. */
+		const nodesOf = (files: readonly string[]) =>
+			files.flatMap((user) =>
+				[...(graph.getModulesByFile(user) ?? [])].filter(
+					({ id }) => id === user || !WGSL_FILE.test(user),
+				),
+			);
+		const users = [...sharedOf].flatMap(([user, files]) =>
+			files.some((module) => staleShared.has(module)) ? [user] : [],
+		);
+		for (const node of nodesOf(users)) graph.invalidateModule(node);
+		const compiled = await Promise.all(users.map(compileAgain));
+		// A newer change of a shared module overtook this one, and its update covers both.
+		if (update !== sharedUpdate) return others;
+		// A file that was saved meanwhile has an update of its own, which compiles it with this module.
+		const current = compiled.flatMap((user) =>
+			user && fileUpdates.newest(user.file, user.update) ? [user] : [],
+		);
+		// A file whose WGSL did not compile reaches every module now, so a later edit of any of them
+		// compiles it again.
+		const { sent, again } = deliver(environment, current, false);
+		staleShared.clear();
+		for (const user of current)
+			if (sent.includes(user.file) && hot.scripts.has(user.file))
+				hot.scripts.set(user.file, user.code);
+		return [...others, ...nodesOf(again)];
 	};
 	/**
 	 * Resolves the engine's import of one of its generated shader modules into the set on this
@@ -1005,6 +1351,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						workerFilesPlugin(workerFiles),
 						workerPreloadPlugin(),
 						{
+							// Each worker build gives out references of its own.
+							name: 'null3d:stable-file-references',
+							generateBundle: {
+								order: 'post',
+								handler(options, bundle) {
+									stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+										sourcemap: options.sourcemap,
+										worker: true,
+									});
+								},
+							},
+						},
+						{
 							// A worker build keeps these plugins alone, so the engine's generated
 							// modules resolve here as they do on the page.
 							name: 'null3d:engine-generated',
@@ -1054,6 +1413,11 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			}
 			notices = building && !config.build.ssr ? thirdPartyNotices(root) : null;
 			logger = config.logger;
+			const modules = options.shaders?.modules ?? [];
+			if (modules.length > 0) {
+				shared = new WgslModules(root, modules, (file) => projectPath(root, file), cache);
+				shaders = listedCompiler(shared.compiler, listedWords);
+			}
 			// Vite's `--force` ignores its own caches; it ignores the shader cache too.
 			noShaderCache ||= config.optimizeDeps?.force === true;
 		},
@@ -1066,6 +1430,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			// from the last build would name old bytes, and a file that went away would be copied.
 			copiedShaders.clear();
 			shaderCopies.clear();
+			shared?.changed();
 			copiedTables.files = 0;
 			copiedTables.bytes = 0;
 			heldWords.clear();
@@ -1166,11 +1531,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							injectTo: 'head',
 						},
 					];
-				if (!earlyCoreId || !bundle || !chunk) return;
-				const early = Object.values(bundle).find(
-					(file): file is Rollup.OutputChunk =>
-						file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
-				);
+				if (!bundle || !chunk) return;
+				const early = earlyCoreChunk(bundle);
 				const tag = early && earlyCoreTag(early, chunk, bundle, path.replace(/^\//, ''), base);
 				return tag ? { html, tags: [tag] } : html;
 			},
@@ -1233,14 +1595,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					return `export default new URL(import.meta.ROLLUP_FILE_URL_${ref}, import.meta.url).href;\n`;
 				}
 				const path = projectPath(root, id);
-				const compiled = await compileWgslFile(
-					path,
-					id,
-					readFileSync(id, 'utf8'),
-					shaders,
-					!building || shipped.glsl,
-				);
-				if ('error' in compiled) return this.error(compiled.error);
+				if (shared?.holds(id))
+					return this.error(
+						`null3D: ${path} is a shared module, which draws nothing itself, so a script cannot import it. Import it in your WGSL with \`#import\` and its import path. To read its text in a script, add \`?raw\` to the import.`,
+					);
+				const text = readFileSync(id, 'utf8');
+				const watch = (file: string) => this.addWatchFile(file);
+				await noteShared(id, text, watch);
+				const compiled = await compileWgslFile(path, id, text, shaders, needsGlsl());
+				if ('error' in compiled) {
+					noteFailedLoad(path, id, compiled.error, watch);
+					return this.error(compiled.error);
+				}
+				noteLoad(id);
 				reportWarnings(this, compiled.warnings, nativeEnabled);
 				const key = keyOf(id, path);
 				if (key !== undefined) hot.remember(key, compiled.shader);
@@ -1255,7 +1622,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				}
 				const pack = new ShaderPack();
 				pack.carry(compiled.warnings);
-				const builds = new ModuleBuilds(!building || shipped.glsl);
+				const builds = new ModuleBuilds(needsGlsl());
 				const value = builds.value(pack, compiled.shader, key);
 				return {
 					code: `export default ${value};\n${pack.unpacker()}${finishBuilds(id, builds)}`,
@@ -1279,18 +1646,18 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				let out: MagicString | undefined;
 				if (!PACKAGE_MODULE.test(id) && SCRIPT_FILE.test(file) && WGSL_TAG.test(source)) {
 					const path = projectPath(root, file);
-					const tagged = await compileTaggedWgsl(
-						source,
-						file,
-						path,
-						shaders,
-						!building || shipped.glsl,
-					);
-					if ('error' in tagged) return this.error(tagged.error);
+					const watch = (module: string) => this.addWatchFile(module);
+					await noteShared(file, source, watch);
+					const tagged = await compileTaggedWgsl(source, file, path, shaders, needsGlsl());
+					if ('error' in tagged) {
+						noteFailedLoad(path, file, tagged.error, watch);
+						return this.error(tagged.error);
+					}
+					noteLoad(file);
 					reportWarnings(this, tagged.warnings, nativeEnabled);
 					const pack = new ShaderPack();
 					pack.carry(tagged.warnings);
-					const builds = new ModuleBuilds(!building || shipped.glsl);
+					const builds = new ModuleBuilds(needsGlsl());
 					for (const [literal, { start, end, shader }] of tagged.shaders.entries()) {
 						const key = keyOf(file, path, literal);
 						if (key !== undefined) hot.remember(key, shader);
@@ -1355,89 +1722,69 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		moduleParsed(module) {
 			if (building) sharedModules.addModule(this, module);
 		},
-		async hotUpdate({ type, file, modules, read, server }) {
+		async hotUpdate(options) {
+			const { type, file, modules } = options;
 			const environment = this.environment;
-			if (environment.name !== 'client' || type !== 'update' || PACKAGE_MODULE.test(file)) return;
+			if (environment.name !== 'client') return;
+			if (shared?.holds(file)) return updateShared(shared, environment, options);
+			if (type !== 'update' || PACKAGE_MODULE.test(file)) return;
 			if (!modules.some((module) => module.id === file)) return;
 			// Null for a `.wgsl` file, and for a script the code that the pages run, kept only for a
 			// script with tagged WGSL. Any other file takes Vite's own update.
 			const before = WGSL_FILE.test(file) ? null : hot.scripts.get(file);
 			if (before === undefined) return;
 			const path = projectPath(root, file);
-			const update = fileUpdates.start(file);
-			const code = await read();
-			// Vite's watcher drops a save that comes soon after this one, so the file is read again
-			// once the watcher's window has passed.
-			fileUpdates.check(
-				file,
-				update,
-				code,
-				() => readFile(file, 'utf8'),
-				() => server.watcher.emit('change', file),
-			);
+			const glsl = needsGlsl();
+			const { code, update } = await readChanged(options);
+			await noteShared(file, code);
 			if (before === null) {
-				const compiled = await compileWgslFile(
-					path,
-					file,
-					code,
-					shaders,
-					!building || shipped.glsl,
-				);
+				const result = await compileWgslFile(path, file, code, shaders, glsl);
 				// A newer save of the file overtook this one, and its update sends what the file holds.
 				if (!fileUpdates.newest(file, update)) return [];
-				if ('error' in compiled) {
-					showError(environment, compiled.error);
-					return otherModules(modules, file);
-				}
-				showWarnings(environment, compiled.warnings);
-				const key = hotKey(path);
-				// Without a hot update, Vite reloads the page as it does for any module.
-				if (!hot.swaps(key, compiled.shader)) return;
-				hot.remember(key, compiled.shader);
-				sendUpdates(environment, [{ key, shader: compiled.shader }]);
-				return otherModules(modules, file);
+				const { again } = deliver(
+					environment,
+					[{ file, results: [{ key: hotKey(path), result }] }],
+					true,
+				);
+				// Without a hot update, Vite updates or reloads the page as it does for any module.
+				return again.length > 0 ? undefined : otherModules(modules, file);
 			}
 			const changed = changedLiterals(before, code, file);
 			if (!changed) return;
 			const results = await Promise.all(
-				changed.map(({ literal }) =>
-					compileLiteral(literal, code, file, path, shaders, !building || shipped.glsl),
-				),
+				changed.map(async ({ index, literal }) => ({
+					key: hotKey(path, index),
+					result: await compileLiteral(literal, code, file, path, shaders, glsl),
+				})),
 			);
 			if (!fileUpdates.newest(file, update)) return [];
-			const updates: WgslUpdate[] = [];
-			for (const [k, result] of results.entries()) {
-				if ('error' in result) {
-					showError(environment, result.error);
-					return otherModules(modules, file);
-				}
-				showWarnings(environment, result.warnings);
-				const key = hotKey(path, changed[k]?.index);
-				if (!hot.swaps(key, result.shader)) return;
-				updates.push({ key, shader: result.shader });
-			}
+			const { sent, again } = deliver(environment, [{ file, results }], true);
 			// The script's code that pages run changes only once its updates go out, so an edit
 			// after an error sends every literal that changed since.
-			hot.scripts.set(file, code);
-			for (const { key, shader } of updates) hot.remember(key, shader);
-			if (updates.length > 0) sendUpdates(environment, updates);
-			return otherModules(modules, file);
+			if (sent.length > 0) hot.scripts.set(file, code);
+			return again.length > 0 ? undefined : otherModules(modules, file);
 		},
 		// A worker that imports a script by its address asks for the script's imports only once the
 		// script has arrived, so the script names them all. This runs before the build names the
 		// files, so each file's name follows its code.
+		renderStart() {
+			renderedChunks = undefined;
+			workerRun = undefined;
+			preloadChunks.clear();
+		},
 		renderChunk(code, chunk, _options, meta) {
+			const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
+			renderedChunks = chunks;
+			// The mark is gone once Vite's preload step has edited the chunk.
+			if (code.includes(PRELOAD_MARK)) preloadChunks.add(chunk.fileName);
 			const module = chunk.facadeModuleId;
 			let text = code;
 			let map: ReturnType<MagicString['generateMap']> | null = null;
-			if (chunk.isEntry && module !== null && workerModules.has(module)) {
-				const chunks = (meta as { chunks?: Record<string, Rollup.RenderedChunk> }).chunks;
-				if (chunks) {
-					const edited = new MagicString(code);
-					if (directImports(edited, chunk.fileName, chunks)) {
-						text = edited.toString();
-						map = edited.generateMap({ hires: true });
-					}
+			if (chunk.isEntry && module !== null && workerModules.has(module) && chunks) {
+				const edited = new MagicString(code);
+				if (directImports(edited, chunk.fileName, chunks)) {
+					text = edited.toString();
+					map = edited.generateMap({ hires: true });
 				}
 			}
 			if (nativeState) {
@@ -1447,16 +1794,36 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					edited.prepend(
 						`${nativeScriptHelpers(nativeState.assetBase, nativeState.sketchScript)}\n`,
 					);
-					return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
 				}
 				return { code: edited.toString(), map: edited.generateMap({ hires: true }) };
 			}
 			return map ? { code: text, map } : null;
 		},
+		// The preload lists of the chunks that a worker runs go once the bundler has named the
+		// chunks, so a chunk's name follows whether a worker runs it.
+		augmentChunkHash(chunk) {
+			const chunks = renderedChunks;
+			if (workerModules.size === 0 || chunks === undefined) return;
+			workerRun ??= workerReach(
+				Object.keys(chunks).filter((name) => {
+					const module = chunks[name]?.facadeModuleId;
+					return chunks[name]?.isEntry === true && module != null && workerModules.has(module);
+				}),
+				chunks,
+			);
+			return workerRun.has(chunk.fileName) ? 'worker' : undefined;
+		},
 		// After Vite's own plugins, which add the worker builds' files and the pages to the bundle.
 		generateBundle: {
 			order: 'post',
-			handler(_options, bundle) {
+			handler(options, bundle) {
+				// First, so that each map file follows Vite's preload lists before the edits below
+				// move it, and each script's name and hash below follow its final map.
+				syncMapFiles(bundle, preloadChunks);
+				stableFileReferences(bundle, (reference) => this.getFileName(reference), {
+					sourcemap: options.sourcemap,
+					worker: false,
+				});
 				// The scripts that a worker imports run there, where the page's preload helper has no
 				// document to read.
 				if (workerChunks.size > 0)
@@ -1467,30 +1834,20 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				/** True for a build with a list that reached the engine's shader set. */
 				const listing =
 					shaderList !== undefined && [...copiedShaders.values()].some((copy) => !copy.custom);
-				// Each table takes its final content and name first, from every module that imports
-				// one: the copies that the streamed shader step made, and the bundle's own assets.
-				// Its name hashes that content, so a changed paragraph always has a new address.
+				// Each table takes its final content and name first, from every copy that the
+				// streamed shader step made. Its name hashes that content, so a changed paragraph
+				// always has a new address.
 				const moduleCopies: TableModuleFile[] = [...copiedShaders.values()].map((copy) => ({
 					file: copy.bytes,
 					source: copy.source,
-					folder: assetsDir,
 					module: projectPath(root, copy.source),
 				}));
-				const paragraphs = emitParagraphTables.call(this, bundle, {
-					root,
-					narrow: shaderList !== undefined,
-					workerFiles,
+				const paragraphs = emitParagraphTables.call(this, {
 					copies: moduleCopies,
+					folder: assetsDir,
+					narrow: shaderList !== undefined,
 				});
 				if (nativeState) nativeState.tableFiles = [...paragraphs.tables.keys()];
-				// A worker's copied file reaches this bundle without its build's records, so a
-				// renamed entry takes the record that the worker build kept for it.
-				for (const [from, to] of paragraphs.renamed) {
-					const worker = workerFiles.get(from);
-					if (worker === undefined) continue;
-					workerFiles.delete(from);
-					workerFiles.set(to, worker);
-				}
 				// A copied module that imports a table takes the name of its final bytes, after the
 				// table's new address replaces the old one. The import head is read once and rewritten,
 				// and the rest of the source streams to a temp file. A module that imports no table
@@ -1553,17 +1910,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
-					// Every copy of the file's source map takes the same edits. The bundler wrote the
-					// map file beside the file and the map inside its last comment from the map it
-					// held before, and which of them a build holds follows its source map mode.
-					const moved = shiftedInlineMap(rewritten, edits);
-					if (file.type === 'chunk') {
-						file.code = moved;
-						if (file.map) file.map.mappings = shiftedMappings(file.map.mappings, edits);
-					} else file.source = moved;
-					const mapFile = bundle[`${file.fileName}.map`];
-					if (mapFile?.type === 'asset')
-						mapFile.source = shiftedMapText(sourceText(mapFile.source), edits);
+					rewriteWithMaps(bundle, file, rewritten, edits, workerFiles.get(file.fileName)?.maps);
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.
@@ -1573,9 +1920,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						`null3D: the shader list ${shaderList?.file} names ${missing.map(wordText).join(', ')}, which no shader build of this project holds: none of the engine's shader set and none of its own shaders. Record the list again against this version of the engine with bunx @null3d/cli shaders record, or remove the word. A set that ${ENGINE_SHADERS_ENV} names must hold every listed word.`,
 					);
 				if (buildingPages) {
-					const listed = listedFiles(bundle, workerFiles, packageOf, root, paragraphs.files);
+					const listed = listedFiles(bundle, workerFiles, packageOf, root);
 					// The copied shader files are not in the bundle, so the list of files for offline
-					// play takes them here, by the module each one holds.
+					// play takes them here, by the module each one holds. A copy's name holds the hash
+					// of its bytes, so the name stands for them in the list's version. A copy's loads
+					// name the tables that it imports, so the tables join its feature's files and never
+					// the start's, which keeps a page's first download free of them.
 					for (const [name, copy] of copiedShaders) {
 						const module = engineModule(copy.source, packageOf);
 						listed.push({
@@ -1584,26 +1934,53 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 							modules: module === undefined ? [] : [module],
 							imports: [],
 							loads: loads.get(name) ?? [],
+							digest: name,
 						});
 					}
-					const files = offlineFiles(listed);
+					// The tables that this step emits are not in the bundle yet, and each name holds the
+					// hash of the table's bytes too.
+					const held = new Set(listed.map((file) => file.fileName));
+					for (const [fileName, table] of paragraphs.tables)
+						if (!held.has(fileName))
+							listed.push({
+								fileName,
+								entry: false,
+								modules: [],
+								imports: [],
+								loads: [],
+								digest: table.name,
+							});
+					const early = earlyCoreChunk(bundle);
+					const manifest = startFilesManifest(
+						listed,
+						listedWords() && quotedNames(projectScripts(this)),
+					);
+					const sources = new Map<string, string>();
+					for (const file of Object.values(bundle)) {
+						if (file.type !== 'chunk' || !file.isEntry || !file.facadeModuleId) continue;
+						if (!workerModules.has(file.facadeModuleId)) continue;
+						const source = (file.facadeModuleId.split('?')[0] as string).replaceAll('\\', '/');
+						sources.set(file.fileName, posix.relative(root.replaceAll('\\', '/'), source));
+					}
+					if (early && Object.keys(manifest).length + sources.size > 0) {
+						const relativeManifest = manifestRelativeTo(manifest, early.fileName, sources);
+						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
+						// The list changes the script after the bundler named it, so the script takes the
+						// name of its code with the list before the list of files for offline play names it.
+						const named = listed.find((file) => file.fileName === early.fileName);
+						nameByFinalCode(early, bundle);
+						if (named) {
+							named.fileName = early.fileName;
+							named.digest = fileDigest(early.code);
+						}
+					}
+					const files = offlineFiles(listed, early && headLists(early, bundle));
+					listDigests = new Map(listed.map((file) => [file.fileName, file.digest]));
 					this.emitFile({
 						type: 'asset',
 						fileName: FILES_LIST,
 						source: `${JSON.stringify(files, null, '\t')}\n`,
 					});
-					const manifest = startFilesManifest(listed);
-					const early =
-						earlyCoreId === undefined
-							? undefined
-							: Object.values(bundle).find(
-									(file): file is Rollup.OutputChunk =>
-										file.type === 'chunk' && file.facadeModuleId === earlyCoreId,
-								);
-					if (early && Object.keys(manifest).length > 0) {
-						const relativeManifest = manifestRelativeTo(manifest, early.fileName);
-						early.code += `\nglobalThis[Symbol.for("null3d.start-files")]={base:import.meta.url,...${JSON.stringify(relativeManifest)}};\n`;
-					}
 				}
 				if (nativeState) {
 					for (const file of Object.values(bundle)) {
@@ -1620,7 +1997,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		// and its list of files for offline play take it as they take the others.
 		writeBundle: {
 			order: 'post',
-			handler(options, bundle) {
+			async handler(options, bundle) {
 				const outDir = options.dir;
 				if (!outDir) return;
 				if (nativeState) {
@@ -1656,27 +2033,42 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
 					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
-				const recovered = missingWorkerAssets(bundle, workerFiles).filter(
-					({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
-				);
-				if (recovered.length === 0) return;
+				// A worker build names each source from the project's root. A file that an earlier
+				// build left in a folder that this build did not empty is written again and listed too.
+				const recovered = missingWorkerAssets(bundle, workerFiles)
+					.map(({ fileName, source }) => ({ fileName, source: resolve(root, source) }))
+					.filter(({ source }) => existsSync(source));
+				const pack = async () => {
+					if (!precompress || !buildingPages) return;
+					const names = [...Object.keys(bundle), ...recovered.map(({ fileName }) => fileName)];
+					let left = 0;
+					for (const [name, copy] of copiedShaders)
+						if (listedWords() || copy.custom) names.push(posix.join(assetsDir, name));
+						else left++;
+					const { files, bytes, packed } = await writePackedCopies(outDir, names);
+					const mb = (size: number) => (size / 1e6).toFixed(2);
+					this.info(
+						`null3D: compressed ${files} files with Brotli, from ${mb(bytes)} MB to ${mb(packed)} MB`,
+					);
+					if (left > 0)
+						this.warn(
+							`null3D: ${left} engine shader files got no compressed copy, because this build holds the whole shader set. Name a shader list with the plugin's shaders.list option, which bunx @null3d/cli shaders record writes`,
+						);
+				};
+				if (recovered.length === 0) return pack();
 				for (const { fileName, source } of recovered) {
 					const path = join(outDir, fileName);
 					mkdirSync(dirname(path), { recursive: true });
-					writeFileSync(path, readFileSync(source));
+					const bytes = readFileSync(source);
+					writeFileSync(path, bytes);
+					listDigests.set(fileName, fileDigest(bytes));
 				}
 				const listPath = join(outDir, FILES_LIST);
-				if (!existsSync(listPath)) return;
-				const list = JSON.parse(readFileSync(listPath, 'utf8')) as {
-					start: string[];
-					features: Record<string, string[]>;
-				};
+				if (!buildingPages || !existsSync(listPath)) return pack();
+				const list = JSON.parse(readFileSync(listPath, 'utf8')) as OfflineFiles;
 				for (const { fileName } of recovered) {
 					const modules = workerFiles.get(fileName)?.moduleIds ?? [];
-					const feature = modules.flatMap((id) => {
-						const module = engineModule(id, packageOf);
-						return module === undefined ? [] : featuresOf(module);
-					})[0];
+					const feature = engineModulesOf(modules, root, packageOf).flatMap(featuresOf)[0];
 					if (feature === undefined) {
 						if (!list.start.includes(fileName)) list.start.push(fileName);
 						continue;
@@ -1687,14 +2079,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					files.sort();
 				}
 				list.start.sort();
-				const version = createHash('sha256')
-					.update(JSON.stringify({ start: list.start, features: list.features }))
-					.digest('hex')
-					.slice(0, 16);
-				writeFileSync(
-					listPath,
-					`${JSON.stringify({ version, start: list.start, features: list.features }, null, '\t')}\n`,
-				);
+				writeFileSync(listPath, `${JSON.stringify(offlineList(list, listDigests), null, '\t')}\n`);
+				return pack();
 			},
 		},
 		configureServer(server) {
@@ -1707,6 +2093,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			for (const shaders of [engineShadersRoot(), process.env[ENGINE_SHADERS_ENV]])
 				if (shaders && !allowed.includes(shaders)) allowed.push(shaders);
 			server.middlewares.use(isolationMiddleware);
+			// A shared module may sit outside the project, where Vite watches no file by itself.
+			if (shared) server.watcher.add(shared.files);
 			// The dev server draws with the whole shader set. It warns about each word that a page
 			// draws with and the project's list lacks, because a production build stops that page.
 			const list = options.shaders?.list;

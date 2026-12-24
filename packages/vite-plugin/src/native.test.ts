@@ -502,9 +502,13 @@ export { setTimeout as engineSetTimeout } from './host/services/timers';
 			),
 			'node_modules/@null3d/engine/src/host/types.ts': engineText('src/host/types.ts'),
 			'node_modules/@null3d/engine/dist/wasm/threaded/null3d.js': 'export const core = 1;\n',
-			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg.wasm': 'wasm-threaded',
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm':
+				'wasm-threaded-webgpu',
+			'node_modules/@null3d/engine/dist/wasm/threaded/null3d_bg-webgl2.wasm':
+				'wasm-threaded-webgl2',
 			'node_modules/@null3d/engine/dist/wasm/single/null3d.js': 'export const core = 1;\n',
-			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg.wasm': 'wasm-single',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg-webgpu.wasm': 'wasm-single-webgpu',
+			'node_modules/@null3d/engine/dist/wasm/single/null3d_bg-webgl2.wasm': 'wasm-single-webgl2',
 			'src/sketch.ts': `import { engineSetTimeout } from '@null3d/engine';
 export default {
   timer: engineSetTimeout,

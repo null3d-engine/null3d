@@ -207,7 +207,15 @@ describe('packedColor', () => {
 	});
 
 	test('throws E1204 for anything else, naming the call', () => {
-		for (const color of ['red', '#12345', 0x1000000, [1, 2, 0], [0, 0]]) {
+		for (const color of [
+			'red',
+			'#12345',
+			0x1000000,
+			[1, 2, 0],
+			[0, 0],
+			[null, 0, 0],
+			['0.5', 0, 0],
+		]) {
 			const error = thrown(() => packedColor(color as never, 'debug.box'));
 			expect(error.code).toBe('E1204');
 			expect(error.message).toContain('debug.box()');

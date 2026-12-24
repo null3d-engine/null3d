@@ -681,7 +681,7 @@ async function runSweep(
 }
 
 /** A file that only a built checkout holds: the threaded core. */
-const BUILT_CORE = 'packages/engine/dist/wasm/threaded/null3d_bg.wasm';
+const BUILT_CORE = 'packages/engine/dist/wasm/threaded/null3d_bg-webgpu.wasm';
 
 function git(dir: string, ...args: string[]): string {
 	return execFileSync('git', ['-C', dir, ...args], {

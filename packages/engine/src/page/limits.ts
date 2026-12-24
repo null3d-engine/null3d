@@ -21,6 +21,7 @@ import {
 import type { DrawPathProbe, DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { QualitySettings } from '../quality/presets';
 import type { Tier } from '../render/renderer';
+import type { LeftOutPart } from '../shared/left-out';
 import { softwareRenderer } from '../shared/software';
 import type {
 	CompressionFamily,
@@ -50,6 +51,12 @@ const ANTIALIAS_CODES: Record<AntialiasMode, number> = {
 	fxaa: C.ANTIALIAS_FXAA,
 	msaa: C.ANTIALIAS_MSAA,
 };
+
+/** The anti-aliasing mode of the core's `code`. */
+export function antialiasMode(code: number): AntialiasMode {
+	if (code === C.ANTIALIAS_MSAA) return 'msaa';
+	return code === C.ANTIALIAS_FXAA ? 'fxaa' : 'none';
+}
 
 /** The core's code of each way that a prepass starts its stand-in color, and the default. */
 const PREPASS_COLOR_CODES: Record<PrepassColor, number> = {
@@ -224,6 +231,8 @@ export interface CoreDevice extends SceneOutput {
 	 * their precision at any distance from the origin.
 	 */
 	largeWorld: boolean;
+	/** The lighting whose code the materials' shaders leave out, as `createEngine` lists it. */
+	leaveOut: readonly LeftOutPart[];
 	/** The objects that the scene starts with room for, or 0 for the core's default. */
 	expectedObjects: number;
 	/**
@@ -313,6 +322,8 @@ export type DeviceOptions = Pick<
 	depthPrepass: boolean;
 	/** True for positions that keep their precision at any distance from the origin. */
 	largeWorld: boolean;
+	/** The lighting whose code the materials' shaders leave out. */
+	leaveOut?: readonly LeftOutPart[];
 	/** The objects that the scene starts with room for, or 0 for the core's default. */
 	expectedObjects: number;
 	/** True to cull each camera view in two phases against a depth pyramid. */
@@ -568,6 +579,7 @@ export function coreDevice(tier: Tier, report: DeviceReport, options: DeviceOpti
 		skinning: SKINNING_CODES[options.skinning],
 		shadowDepthBits: options.shadowDepthBits,
 		largeWorld: options.largeWorld,
+		leaveOut: options.leaveOut ?? [],
 		expectedObjects: options.expectedObjects,
 		gpuOcclusion: options.gpuOcclusion,
 		derivedCache: options.derivedCache,

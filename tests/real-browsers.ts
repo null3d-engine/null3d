@@ -78,6 +78,8 @@
 //                       times each stage of a sky map's refresh and counts the frames from a sun
 //                       move to the new light on each GPU path, or reflection, which times S1 with
 //                       a reflection pass at a quarter and at half the render size against none,
+//                       or antialias, which times S1 and S4 at Low with FXAA and with MSAA in
+//                       turns on each GPU path,
 //                       or alpha-mask-cost, which times masked lit quads against opaque ones with
 //                       MSAA and without on each GPU path, or car-paint-cost, which times a
 //                       full-screen panel of the car paint against plain clear-coated metal at
@@ -1227,6 +1229,7 @@ export const TIMED_PLANS: ReadonlySet<string> = new Set([
 	'soak',
 	'texture-cache',
 	'reflection',
+	'antialias',
 	'alpha-mask-cost',
 	'car-paint-cost',
 	'car-paint-loop',

@@ -1,15 +1,15 @@
 // Environment maps made on WebGL2 (D-19), which the thread that draws loads with the first
 // generator that a sketch asks for: the built-in room, a map of the scene's sky, or a panorama from
-// an HDR file. Each step of environment-steps.ts draws a level's six faces, side by side, into an
-// RGBA8 texture, as shared-exponent texels packed into its bytes. A pixel
-// pack buffer then takes the bytes, and the same buffer unpacks each face's part into its face of
-// the level of an RGB9_E5 cube texture: WebGL2 renders into no shared-exponent format, and the copy
-// stays on the GPU. This path needs no float render target, so every device takes it (D-66). One
-// call runs every step, before the frame's passes, so the map is whole before any frame reads it.
-// Each step waits for the GPU between the pack and the unpack: Firefox on a Mac fills the pixel
-// pack buffer late, and an unpack that does not wait reads the bytes that the buffer held before.
-// The GL objects of a map go at the end of the call; the programs and the sampler stay for the
-// next map in the context.
+// an HDR file or from pixels that the sketch computes. Each step of environment-steps.ts draws a
+// level's six faces, side by side, into an RGBA8 texture, as shared-exponent texels packed into its
+// bytes. A pixel pack buffer then takes the bytes, and the same buffer unpacks each face's part
+// into its face of the level of an RGB9_E5 cube texture: WebGL2 renders into no shared-exponent
+// format, and the copy stays on the GPU. This path needs no float render target, so every device
+// takes it (D-66). One call runs every step, before the frame's passes, so the map is whole before
+// any frame reads it. Each step waits for the GPU between the pack and the unpack: Firefox on a Mac
+// fills the pixel pack buffer late, and an unpack that does not wait reads the bytes that the
+// buffer held before. The GL objects of a map go at the end of the call; the programs and the
+// sampler stay for the next map in the context.
 //
 // A sky map runs in stages, which the engine core spreads over frames (D-118), each a few faces of
 // its draws, as `skyStages` plans them. Its texels wait in two pixel pack buffers: the chain's

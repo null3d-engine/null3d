@@ -73,6 +73,28 @@ export function pathConditions(
 	return JSON.stringify([VERSION, browser, webgpu.adapterInfo, webgpu.coreFeaturesAndLimits]);
 }
 
+/** True for a note whose time is not over. */
+const stands = ({ noted, until }: StoredRefusal): boolean =>
+	noted === true && !(until !== undefined && until <= Date.now());
+
+/**
+ * True when the site's note, written by this engine in this browser, will likely turn the start to
+ * WebGL2. The page asks before WebGPU has reported the GPU, so `PathStore.read` still decides.
+ */
+export function refusedBefore(
+	storage: Storage | undefined = pageStorage(),
+	browser: string = globalThis.navigator?.userAgent ?? '',
+): boolean {
+	try {
+		const stored = JSON.parse(storage?.getItem(KEY) ?? 'null') as StoredRefusal | null;
+		if (!stored || !stands(stored)) return false;
+		const [version, name] = JSON.parse(stored.conditions) as unknown[];
+		return version === VERSION && name === browser;
+	} catch {
+		return false;
+	}
+}
+
 /** The refused WebGPU path, for one start of a scene. */
 export class PathStore {
 	/** The suspicion that an earlier page load left. */
@@ -110,8 +132,7 @@ export class PathStore {
 			if (!text) return undefined;
 			const stored = JSON.parse(text) as StoredRefusal | null;
 			if (stored?.conditions !== this.conditions) this.storage?.removeItem(KEY);
-			else if (stored.noted && !(stored.until !== undefined && stored.until <= Date.now()))
-				return String(stored.reason);
+			else if (stands(stored)) return String(stored.reason);
 			else this.before = stored;
 		} catch {
 			// Storage that fails, or a text that is no note, leaves the choice to the engine.

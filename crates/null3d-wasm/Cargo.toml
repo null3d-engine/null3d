@@ -1,6 +1,6 @@
 [package]
 name = "null3d-wasm"
-description = "The WebAssembly entry point, built twice: with threads and shared memory, and without."
+description = "The WebAssembly entry point, built with and without threads, for each GPU path."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,8 +13,15 @@ publish.workspace = true
 path = "src/exports.rs"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# The frame builders that the core holds. The WebAssembly build makes a core for each GPU path, with
+# the builder of that path alone; the tests run on the host with both.
+default = ["webgpu", "webgl2"]
+webgpu = ["null3d-engine/webgpu"]
+webgl2 = ["null3d-engine/webgl2"]
+
 [dependencies]
-null3d-engine = { path = "../null3d-engine" }
+null3d-engine = { path = "../null3d-engine", default-features = false }
 wasm-bindgen.workspace = true
 
 [build-dependencies]

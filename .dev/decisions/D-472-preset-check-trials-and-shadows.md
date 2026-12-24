@@ -74,7 +74,7 @@ Take the rules above.
 - `quality/check.ts`: the new times and shares, `holdsComfortably`, `improved` and `roundRate`; `CHECK_FAR_SHARE` and `farBelowTarget` are gone.
 - `sketch/preset-check.ts`: the settle and warm-up, the sustained window, the one-step lowering, the take-back, and the upward trial.
 - `quality/presets.ts`: `presetAfterMiss` lowers one step; the tier keeps the shadows.
-- `quality/governor.ts`: no tier entry at a whole-canvas floor.
+- `quality/governor.ts`: no tier entry at a whole-canvas floor, whether `minRenderScale` or `minPixelRatio` sets it ([D-496](D-496-pixel-ratio-floor.md)).
 - `page/check-store.ts`: `endedAt` and the stored visitor choice.
 - `page/engine.ts` and `sketch/quality.ts`: the visitor choice reaches the next start, and a sketch's `setPreset` marks it.
 - `sketch/runner.ts`: the settled state and the upward trial's device facts.

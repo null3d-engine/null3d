@@ -79,7 +79,7 @@ export async function startCorePage(
 	jobWorkers: number,
 	progress: (text: string) => void,
 ): Promise<CorePage> {
-	const { module, memory } = await loadCore('threaded');
+	const { module, memory } = await loadCore('threaded', 'webgl2');
 	if (!module) throw new Error('the page loaded no WebAssembly core module');
 	if (!memory)
 		throw new Error('the page is not cross-origin isolated, so it has no threaded build');

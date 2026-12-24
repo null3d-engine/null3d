@@ -57,10 +57,13 @@ time between steps, the pressure iterations of a cycle and the grid's size. Wher
 default on phones and tablets, the frame-budget governor lightens them when frames take too long. A
 wake therefore lasts after the body that made it has gone.
 
-A reader samples it with one texture read at each vertex. The shader build resolves only the
-engine's library, so a reader's WGSL holds copies of two blocks: the steady field and the sampling
-function. They are in `shaders/field.wgsl` and on the `api/wind` docs page. A test keeps every copy
-equal to the one in the package.
+A reader samples it with one texture read at each vertex. The shader build resolves the engine's
+library and the project's own modules, and no module of an add-on. So a reader's WGSL holds copies
+of two blocks: the steady field and the sampling function.
+
+The two blocks are in `shaders/field.wgsl` and on the `api/wind` docs page. A test keeps every copy
+equal to the one in the package. A project whose materials share the copies puts them in a module
+of its own, which the Vite plugin's `shaders.modules` option lists.
 
 `read(points, out)` gives the air at many places, three numbers a place, worked out by the add-on's
 WebAssembly in a job worker. Use it in a frame, which is what moves a sketch's own objects with the

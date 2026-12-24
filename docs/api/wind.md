@@ -74,7 +74,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 `setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way. `setSurges({ strength, every, hold, turn })` turns on [long gusts](#long-gusts). `setSurges(null)` turns them off.
 
-`sample(x, y, z, out)` gives the analytic air at a world place in TypeScript, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
+`sample(x, y, z, out)` gives the analytic air at a world place, from the add-on's WebAssembly module or the TypeScript form before the module loads, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 
@@ -172,7 +172,7 @@ A preset change that changes the grid makes the grid again at the new size. The 
 
 ## Reading the field in your own WGSL
 
-A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves only the engine's library. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from [the package's `shaders/field.wgsl`](https://github.com/null3d-engine/null3d/blob/main/packages/wind/shaders/field.wgsl), or open the two blocks below.
+A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves the engine's library and your project's own modules, and no module of an add-on. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from [the package's `shaders/field.wgsl`](https://github.com/null3d-engine/null3d/blob/main/packages/wind/shaders/field.wgsl), or open the two blocks below. When more than one of your materials reads the field, put the copies in [a shared module](../guides/custom-shaders.md#share-functions-between-shaders).
 
 <details>
 <summary>Technical details: the steady field block to copy (wind-steady)</summary>

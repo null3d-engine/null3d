@@ -4,6 +4,7 @@
 import type { DeviceShaders } from '../../generated/shaders';
 import { WebGPUBackend } from '../../gpu/webgpu/backend';
 import type { ImageTable } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 
 export function createWebGpuBackend(
 	device: GPUDevice,
@@ -11,7 +12,8 @@ export function createWebGpuBackend(
 	canvasFormat: GPUTextureFormat,
 	shaders: DeviceShaders,
 	images: ImageTable | undefined,
+	leaveOut: readonly LeftOutPart[] | undefined,
 	_control: ArrayBufferLike,
 ): WebGPUBackend {
-	return new WebGPUBackend(device, context, canvasFormat, shaders, undefined, images);
+	return new WebGPUBackend(device, context, canvasFormat, shaders, undefined, images, leaveOut);
 }

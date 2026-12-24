@@ -157,7 +157,14 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 		docs: false,
 		required: [],
 	},
-	particles: { compile: true, shaders: false, docs: false, required: [] },
+	// Its per-frame math runs in a WebAssembly module that its package ships beside `lib`.
+	particles: {
+		compile: true,
+		shaders: false,
+		docs: false,
+		required: ['dist/particles.wasm', 'THIRD-PARTY-NOTICES.txt'],
+		wasm: ['dist/particles.wasm'],
+	},
 	geometry: {
 		compile: true,
 		shaders: false,
@@ -195,12 +202,14 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 		docs: false,
 		required: [],
 	},
-	// Its surface and underwater WGSL compile into modules of their own.
+	// Its surface and underwater WGSL compile into modules of their own, and its per-frame math
+	// runs in a WebAssembly module that its package ships beside `lib`.
 	water: {
 		compile: true,
 		shaders: false,
 		docs: false,
-		required: [],
+		required: ['dist/water.wasm', 'THIRD-PARTY-NOTICES.txt'],
+		wasm: ['dist/water.wasm'],
 	},
 	// Its analytic field and grid WGSL compile into modules of their own, the sampling file ships
 	// as text, and its field's WebAssembly goes into the package's `dist` for its task to run.

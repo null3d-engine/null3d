@@ -7,6 +7,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The frame builders that the core holds. The WebAssembly build makes a core for each GPU path,
+# with the builder of that path alone; the native builds and the tests have both.
+default = ["webgpu", "webgl2"]
+webgpu = []
+webgl2 = []
+
 [dependencies]
 null3d-core = { path = "../null3d-core" }
 null3d-gpu = { path = "../null3d-gpu" }

@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.3.5 - 2026-12-22
+
+### Features
+
+#### @null3d/engine
+
+- Keep thin geometry whole on phones ([#905](https://github.com/null3d-engine/null3d/pull/905), [ccdb2cc5a](https://github.com/null3d-engine/null3d/commit/ccdb2cc5a1b9ea0fbeaff662045f46bdb686739f))
+
+### Performance
+
+#### Other parts
+
+- **addons:** Run wind, water and particles scene math in wasm modules ([#904](https://github.com/null3d-engine/null3d/pull/904), [bc88b5758](https://github.com/null3d-engine/null3d/commit/bc88b57581b0aa84bce71d204966144bce1d0185))
+
+### Documentation
+
+#### Repository and tooling
+
+- Say what to do when a squash message is too long ([#903](https://github.com/null3d-engine/null3d/pull/903), [19d4b69e7](https://github.com/null3d-engine/null3d/commit/19d4b69e798d4b65049133b587727fbc79934327))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.4...0.3.5
+
+## 0.3.4 - 2026-12-22
+
+### Features
+
+#### @null3d/engine
+
+- Report a lost GPU and a scene too heavy for the device ([5f6744189](https://github.com/null3d-engine/null3d/commit/5f6744189dc21a376df0d144b7f9b7aecd1044c4))
+- Calibrate quality at a game's first run, and start lighter after a page that vanished ([#888](https://github.com/null3d-engine/null3d/pull/888), [2b735fc6e](https://github.com/null3d-engine/null3d/commit/2b735fc6e89d70d8a587abfb66f4563467416868))
+
+#### @null3d/cli
+
+- Add the rules that judge a game's run on a device ([#879](https://github.com/null3d-engine/null3d/pull/879), [18593793c](https://github.com/null3d-engine/null3d/commit/18593793c1ce2e643fa2177e9f9dd4646c210d5c))
+
+#### Across the project
+
+- Bright colors, shared WGSL modules, environments from pixels, named work failures, head files ([#901](https://github.com/null3d-engine/null3d/pull/901), [abf2e0bc8](https://github.com/null3d-engine/null3d/commit/abf2e0bc86a1f997c8d12122c2d6425b777d8921))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Draw fading cut-out leaves on Adreno 619 and 642L phones ([be86166bf](https://github.com/null3d-engine/null3d/commit/be86166bf56d0875da91c26c7dd9a76292d1afb7))
+- Start again with WebGL2 after the GPU refused a WebGPU shader ([f96250abc](https://github.com/null3d-engine/null3d/commit/f96250abcd3f2adb510c13d272688b7eadc5b5a1))
+- Keep the surface behind a dashed line whole on a Pixel 7 ([#886](https://github.com/null3d-engine/null3d/pull/886), [a993f8dd6](https://github.com/null3d-engine/null3d/commit/a993f8dd6132e7dbd2c912b9d0102471b258f181))
+- Keep the render scale in the first picture after a lost GPU ([#883](https://github.com/null3d-engine/null3d/pull/883), [d808973d4](https://github.com/null3d-engine/null3d/commit/d808973d4f97fbcaf1f02fe71a80f38a2487c70c))
+- Keep see-through things whole on a Pixel 7 when a frame draws in two parts ([#881](https://github.com/null3d-engine/null3d/pull/881), [cc2ba3e66](https://github.com/null3d-engine/null3d/commit/cc2ba3e66108acf63788b2e789b4a0369248088f))
+
+#### Examples
+
+- Keep Creek's mist on GPUs that clamp to the middle value ([#882](https://github.com/null3d-engine/null3d/pull/882), [c94224610](https://github.com/null3d-engine/null3d/commit/c9422461046f76ebe756fdd5db70c987ead59b59))
+
+### Performance
+
+#### @null3d/engine
+
+- Cache the analytic sky stand-in's physical light ([87dc0c9be](https://github.com/null3d-engine/null3d/commit/87dc0c9be072d017ed11e8e7d146bf0e5e15d5ea))
+- Write near-equal shader functions beside each other ([#876](https://github.com/null3d-engine/null3d/pull/876), [bfc71ece3](https://github.com/null3d-engine/null3d/commit/bfc71ece3ab6447ed06f8135849fce8d5f86419e))
+
+### Documentation
+
+#### @null3d/engine
+
+- Correct the stand-in cache figures to match the runs ([4e6ec600d](https://github.com/null3d-engine/null3d/commit/4e6ec600df637310c0f92c8197f451b4e8795a79))
+
+#### Repository and tooling
+
+- Correct which cuts the lowest quality tier makes in Creek ([#885](https://github.com/null3d-engine/null3d/pull/885), [cc7032ace](https://github.com/null3d-engine/null3d/commit/cc7032ace9b699b252f830494da29e674c66318c))
+
+### Tests
+
+#### Repository and tooling
+
+- Capture the showroom floor after the loading card leaves ([d3e07ad5e](https://github.com/null3d-engine/null3d/commit/d3e07ad5e4248a64d57211c6d3e44bd387d588bf))
+- Aim the TAA settle captures at frames ahead of the sketch ([865d1fa04](https://github.com/null3d-engine/null3d/commit/865d1fa045476dcb86cb2c3a106ba4abf15dddd5))
+- Wait for the preset check and a new device's first picture in the GPU-loss test ([35b9fd952](https://github.com/null3d-engine/null3d/commit/35b9fd952fe2dd5b5652798c19f8597b3f7e9b92))
+
+### Build and tooling
+
+- Keep every browser shard under 22 minutes at twice the time ([e4b629604](https://github.com/null3d-engine/null3d/commit/e4b629604da6f5a1d53d25b7921e6fea40741f18))
+- Give the shader packing test's parts equal work, and print each module's time ([16008ef9b](https://github.com/null3d-engine/null3d/commit/16008ef9b11cf77868e8edefde33724a23eba092))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.3.3...0.3.4
+
 ## 0.3.3 - 2026-12-20
 
 ### Bug fixes

@@ -51,7 +51,7 @@ afterEach(() => {
 describe('the start of a core that the host installed', () => {
 	for (const build of ['threaded', 'single'] as const) {
 		it(`takes the host's memory for the ${build} build, and downloads nothing`, async () => {
-			expect(await loadCore(build)).toEqual({ build, memory });
+			expect(await loadCore(build, 'webgpu')).toEqual({ build, path: 'webgpu', memory });
 			expect(fetched).toBe(0);
 		});
 
@@ -66,7 +66,7 @@ describe('the start of a core that the host installed', () => {
 
 	it('fails with E1402 while the host has not installed the memory or the binding', async () => {
 		Reflect.deleteProperty(globals, 'memory');
-		await expect(loadCore('single')).rejects.toMatchObject({ code: 'E1402' });
+		await expect(loadCore('single', 'webgpu')).rejects.toMatchObject({ code: 'E1402' });
 		globals.memory = memory;
 		Reflect.deleteProperty(globals, 'glue');
 		await expect(startCore('single', undefined)).rejects.toMatchObject({ code: 'E1402' });

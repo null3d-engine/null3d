@@ -51,6 +51,8 @@ describe('parseSwitches', () => {
 			join: true,
 			memoryMiB: undefined,
 			preset: undefined,
+			antialias: undefined,
+			minPixelRatio: undefined,
 			lowestTier: undefined,
 			hold: undefined,
 			replay: undefined,
@@ -438,6 +440,23 @@ describe('parseSwitches', () => {
 			expect(parseSwitches(`?preset=${preset}`).preset).toBe(preset);
 		for (const value of ['auto', 'Low', 'epic', ''])
 			expect(parseSwitches(`?preset=${value}`).preset).toBeUndefined();
+	});
+});
+
+describe('the picture switches', () => {
+	it('reads the anti-aliasing mode, and leaves another name to the page', () => {
+		for (const mode of ['msaa', 'fxaa', 'none'] as const)
+			expect(parseSwitches(`?aa=${mode}`).antialias).toBe(mode);
+		for (const value of ['', 'smaa', 'MSAA'])
+			expect(parseSwitches(`?aa=${value}`).antialias).toBeUndefined();
+	});
+
+	it('reads the lowest pixel ratio, where 0 takes the floor off', () => {
+		expect(parseSwitches('?min-ratio=1').minPixelRatio).toBe(1);
+		expect(parseSwitches('?min-ratio=0.75').minPixelRatio).toBe(0.75);
+		expect(parseSwitches('?min-ratio=0').minPixelRatio).toBe(0);
+		for (const value of ['', '-1', 'low', 'Infinity'])
+			expect(parseSwitches(`?min-ratio=${value}`).minPixelRatio).toBeUndefined();
 	});
 });
 

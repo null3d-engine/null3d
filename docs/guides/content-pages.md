@@ -264,7 +264,7 @@ const answer = new Promise<string>((resolve) => {
 });
 const built = await running.settled.then(() => true, () => false);
 if (engine !== running) return; // the engine stopped, and the onStop handler gave up
-// The scene could not finish building, such as uploads stalled on full memory, while the engine runs on.
+// The scene could not finish building, such as a stage whose file did not load, while the engine runs on.
 if (!built) return giveUp('not-settled');
 running.postToSketch('check');
 const verdict = await answer;
@@ -275,6 +275,8 @@ if (verdict === 'fast') {
   stopStills();
 } else giveUp('too-slow');
 ```
+
+`engine.settled` rejects with [E1448](../errors/E1448.md) when a later stage rejects, and the stills stay. If the scene is good enough without a stage, catch that stage's rejection in the sketch, before `settleAfter` gets the promise.
 
 Only the first `onSketchMessage` handler gets the messages that the sketch sent during its setup. Register the handler that needs them, such as the reduced-motion one below, before this one.
 

@@ -214,8 +214,8 @@ describe('the Size-Growth trailer', () => {
 	const files = [
 		'js/page.js',
 		'js/page-renderer.js',
-		'threaded/null3d_bg.wasm',
-		'single/null3d_bg.wasm',
+		'threaded/null3d_bg-webgpu.wasm',
+		'single/null3d_bg-webgpu.wasm',
 	];
 
 	it('names a file only by its whole name', () => {
@@ -238,7 +238,7 @@ describe('the Size-Growth trailer', () => {
 		const ring = 'feat: x\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table';
 		expect(sizeGrowthProblems(ring, files)).toEqual([]);
 		const both =
-			'feat: x\n\nsize-growth: threaded/null3d_bg.wasm and single/null3d_bg.wasm +6%, meshes from arrays';
+			'feat: x\n\nsize-growth: threaded/null3d_bg-webgpu.wasm and single/null3d_bg-webgpu.wasm +6%, meshes from arrays';
 		expect(sizeGrowthProblems(both, files)).toEqual([]);
 		expect(sizeGrowthProblems('feat: x\n\nDocs-Checked: re-read docs/api/scene.md', files)).toEqual(
 			[],
@@ -285,7 +285,7 @@ describe('the Size-Growth trailer', () => {
 			{
 				sha: 'c2',
 				message:
-					'feat: b\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table\nSize-Growth: threaded/null3d_bg.wasm, meshes from arrays',
+					'feat: b\n\nSize-Growth: js/page.js +3.1%, the input ring and its key table\nSize-Growth: threaded/null3d_bg-webgpu.wasm, meshes from arrays',
 			},
 			{
 				sha: 'c3',
@@ -295,7 +295,7 @@ describe('the Size-Growth trailer', () => {
 		expect(explainedFiles(commits, files)).toEqual(
 			new Map([
 				['js/page.js', 'c2'],
-				['threaded/null3d_bg.wasm', 'c2'],
+				['threaded/null3d_bg-webgpu.wasm', 'c2'],
 				['js/page-renderer.js', 'c3'],
 			]),
 		);
@@ -318,6 +318,17 @@ describe('the two rules', () => {
 			'feat: add setScale\n\nDocs-Checked: updated docs/api/objects.md\nSkills-Checked: updated api-quickref.md';
 		expect(checkDocs(msg, code).ok).toBe(true);
 		expect(checkSkills(msg, code).ok).toBe(true);
+	});
+
+	it('ask a performance commit for the page of its advice', () => {
+		const message = (type: string, value: string) =>
+			`${type}: faster rays\n\nDocs-Checked: ${value}`;
+		const page = 're-read docs/guides/performance.md; it still holds';
+		expect(checkDocs(message('perf(core)', 'updated D-30 with the figures'), code).ok).toBe(false);
+		expect(checkDocs(message('perf(core)', page), code).ok).toBe(true);
+		expect(checkDocs(message('fix(core)', 'updated D-30 with the figures'), code).ok).toBe(true);
+		const old = '2026-12-01T00:00:00Z';
+		expect(checkAck(message('perf', 'updated D-30'), code, DOCS_ACK_RULE, old).ok).toBe(true);
 	});
 
 	it('pass docs-only commits and merges without trailers', () => {

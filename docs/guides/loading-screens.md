@@ -50,7 +50,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
-`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
+`onProgress` also reports `sketch` after the setup. From `core` until the scene settles, it reports `pipelines` as the GPU builds them: the built ones out of those that started. The count also moves between the setup's end and the first frame, with no `scene.warmUp()`, so a loader can show that wait. It reports `first-frame` when the GPU finishes the first frame, with the number of pipelines that the frame needed. The page uses the promises to hide the loader, so a handler for those stages is optional.
 
 The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)). A page can then show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
@@ -128,6 +128,29 @@ The handler gets the bytes downloaded so far and the bytes expected so far. The 
 A development build warns once when a load started its download only after another load's file had arrived ([serial-loads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/serial-loads.ts)). The warning names both files. Start both loads before you await either, or name both in `downloads`. When the second address comes from the first file's contents, pass `serialLoadWarning: false` to turn the warning off ([Loads one after another](../api/sketch.md#loads-one-after-another)).
 
 A start can also wait for memory. When the browser has refused the engine's memory for 10 seconds, `onProgress` reports `memory-wait`. The engine then tries for about 35 seconds more, so tell the user that the start takes longer than usual.
+
+### Keep a stage for the wait after the setup
+
+On a phone's first visit, the longest wait can come after the setup's last message, while the GPU builds the first frame's pipelines. A loader that says "ready" there looks broken. Measured on first visits, from the setup's end to the first frame:
+
+| Device | GPU path | Engine | Wait |
+| --- | --- | --- | --- |
+| iPhone 17 Pro Max, a production site | WebGPU | 0.3.5 | 12 s |
+| iPhone 13, the same site | WebGL2 | 0.3.5 | 23 to 24 s |
+| iPhone 13, a test scene with 10 custom materials | WebGL2 | 0.3.5 | 20 to 21 s |
+| iPhone 13, the same test scene | WebGL2 | after 0.3.5 | 8 to 9 s |
+
+So give the bar one stage more than the setup has, and never fill it before `engine.firstFrame`. When the setup's last message arrives, name that stage, such as "Preparing the graphics". Then move it from the `pipelines` reports, whose `done` and `total` count the pipelines:
+
+```ts
+// page.ts, in the options of createEngine
+onProgress: (stage, progress) => {
+  if (stage === 'pipelines' && setupDone && progress)
+    show('Preparing the graphics', progress.total ? progress.done / progress.total : undefined);
+},
+```
+
+`setupDone` is a flag of the page, which it sets at the setup's last message. The total can grow while the count runs, so do not let the bar move back.
 
 ### Draw the bar on the page
 
@@ -453,7 +476,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 
 The GPU draws each object with a pipeline: compiled shaders and the drawing state that goes with them. One pipeline serves every object with the same shading model, vertex format and set of material features, so a scene needs few. [Materials](../concepts/materials.md) explains what a pipeline is and what sets them apart.
 
-Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once it shows, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
+Pipelines take time to build. A custom material's pipelines are among the slowest, because its shader holds the whole lit shading code around its own function. On a phone, a large scene's first frame spends seconds on its pipelines. The first frame waits until every pipeline that it needs is built. The engine's other passes build theirs in the background once the GPU has finished that frame, and a `scene.warmUp()` after the first frame waits for them too ([A fast start](start-time.md#pipelines-on-phones)).
 
 ### Repeat visits
 
@@ -532,11 +555,27 @@ engine.settleAfter(terrain.ready);
 
 ```ts
 // main.ts
-await engine.settled;
-loader.hide();
+import { EngineError } from '@null3d/engine';
+
+try {
+  await engine.settled;
+  loader.hide();
+} catch (error) {
+  const code = error instanceof EngineError ? error.code : undefined;
+  // A texture stall, or named work that failed: the engine draws the rest of the scene.
+  if (code === 'E1109' || code === 'E1448') loader.hide();
+  // E1420: the page destroyed the engine itself.
+  else if (code !== 'E1420') loader.fail(String(error));
+}
 ```
 
-When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
+Always catch the rejection, or the loader stays up for good. `engine.settled` rejects with [E1448](../errors/E1448.md) when work that the sketch named rejects, and the message says what failed. It rejects with [E1109](../errors/E1109.md) when a texture stalls for engine memory. In both cases the engine keeps drawing, so the page can show the scene without that part, or show the error.
+
+The page's `onSketchError` receives the work's own error once: at the failure, or when the setup ends for work that fails during the setup. While the preset check or a calibration measures, the rejection of `engine.settled` waits until it ends. Thus, the presets do not change after the loader has left. A check or a calibration that still waits for the scene to settle stops at the failure, so the rejection then comes at once.
+
+For work that the scene can do without, add a `.catch()` to the promise in the sketch, and the scene settles without it ([Sketch](../api/sketch.md#the-engine-field)).
+
+When the preset check runs during play and the loader should not wait for it, await `engine.sceneBuilt` instead. It resolves at the same point without waiting for the check, and rejects for the same failures, at once. The check can lower the preset after it resolves, so await `engine.settled` when the loader must cover every change to the picture.
 
 Keep counting on the bar after the first frame. Give the start a fixed share of it, such as seven tenths, and fill that share at the first frame. The later stages fill the rest: each group's `fraction`, the `pipelines` counts and the sketch's own counted messages. A group's fraction includes its full chains and its loads that wait their turn, and its part of the bar stays short of full until the group has settled. Hold the bar just below full until `engine.settled` resolves, so it never sits at 100% while work goes on.
 
@@ -561,7 +600,7 @@ const engine = await createEngine({
 
 The engine then draws the scene that the setup built, and measures it before the sketch's `onUpdate` runs. The promise of `createEngine` resolves after the check, and the loading screen hides its frames. The viewer waits for them: the check takes most of the start on a tablet. During play, the first frame shows as soon as the GPU has drawn it. A phone starts at Low, which has no lighter preset, so the engine skips the check. [Quality presets](../concepts/quality-presets.md#the-preset-check) gives the rules.
 
-A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
+A game can find its preset once instead, at its first run on the device: `presetCheck: 'first-run'` ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)). It also tries heavier presets, so it runs on phones too, for 10 seconds at most. It waits until the scene has loaded, behind your loader, and those seconds start then. A setup that names later work with `engine.settleAfter` is measured after that work, just before `engine.settled` resolves. So hide the loader at `engine.settled`, with no time limit of your own. When that work fails, no calibration runs, and `engine.settled` rejects with E1448. A game that hides it earlier starts the calibration itself, with `calibrateOnCall` and `quality.calibrate()`, or the player sees the presets change during play. `onProgress` reports it as the `calibration` stage, in milliseconds. Take a loader that covers the canvas away at that stage, or show the stage in it. The engine's own card tells the player what runs, unless `calibrationScreen` is `false`.
 
 <details>
 <summary>Technical details: what the check costs on each device</summary>
@@ -673,7 +712,7 @@ The listed files download beside the engine's own shaders, so the start waits on
 <details>
 <summary>Technical details: what a preload list builds before the first frame</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU only the shaders of passes, such as bloom's, compile ahead. A new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
+Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. Full-screen passes, such as bloom's, compile ahead on both GPU paths. On WebGL2, sprites and lines compile ahead too, so the first ones draw at once. Other objects wait for their pipelines, and can take a few frames to appear. A feature such as `row_values`, `bump` or `skinning` has a shader for each mix of a material's features. The engine cannot tell which ones the scene needs until its objects exist, and compiling them all would hold up the first frame.
 
 </details>
 

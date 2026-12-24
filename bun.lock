@@ -64,11 +64,11 @@
     },
     "packages/baked-light": {
       "name": "@null3d/baked-light",
-      "version": "0.3.3",
+      "version": "0.3.5",
     },
     "packages/cli": {
       "name": "@null3d/cli",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "bin": {
         "null3d": "bin/null3d.js",
       },
@@ -93,7 +93,7 @@
     },
     "packages/controls": {
       "name": "@null3d/controls",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@types/three": "0.187.0",
@@ -106,7 +106,7 @@
     },
     "packages/engine": {
       "name": "@null3d/engine",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "dependencies": {
         "@null3d/baked-light": "workspace:*",
       },
@@ -119,7 +119,7 @@
     },
     "packages/geometry": {
       "name": "@null3d/geometry",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@types/three": "0.187.0",
@@ -132,7 +132,7 @@
     },
     "packages/grass": {
       "name": "@null3d/grass",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -146,7 +146,7 @@
     },
     "packages/impostors": {
       "name": "@null3d/impostors",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -158,7 +158,7 @@
     },
     "packages/particles": {
       "name": "@null3d/particles",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@webgpu/types": "0.1.74",
@@ -169,7 +169,7 @@
     },
     "packages/sound": {
       "name": "@null3d/sound",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -181,7 +181,7 @@
     },
     "packages/splats": {
       "name": "@null3d/splats",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -193,7 +193,7 @@
     },
     "packages/terrain": {
       "name": "@null3d/terrain",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -205,7 +205,7 @@
     },
     "packages/three-compat": {
       "name": "@null3d/three-compat",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -217,7 +217,7 @@
     },
     "packages/vite-plugin": {
       "name": "@null3d/vite-plugin",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "dependencies": {
         "magic-string": "^1.4.2",
       },
@@ -235,7 +235,7 @@
     },
     "packages/water": {
       "name": "@null3d/water",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/controls": "workspace:*",
         "@null3d/engine": "workspace:*",
@@ -250,7 +250,7 @@
     },
     "packages/wind": {
       "name": "@null3d/wind",
-      "version": "0.3.3",
+      "version": "0.3.5",
       "devDependencies": {
         "@null3d/engine": "workspace:*",
         "@null3d/vite-plugin": "workspace:*",
@@ -544,7 +544,7 @@
 
     "es-object-atoms": ["es-object-atoms@1.1.2", "", { "dependencies": { "es-errors": "^1.3.0" } }, "sha512-HWcBoN6NileqtSydK2FqHbS/LoDd2pqrnQHLyJzBj4kOp/ky2MWMN694xOfkK8/SnUsW2DH7EfyVlydKCsm1Zw=="],
 
-    "es-toolkit": ["es-toolkit@1.52.0", "", {}, "sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA=="],
+    "es-toolkit": ["es-toolkit@1.53.1", "", {}, "sha512-VhMc6IXmexu8iYFfL2aaAww6IvJTdHlqBLruLoEUs33YD4IcP5DdZcLOybMsMmmLsiy1c8PsiLsrM0DdIuuRUA=="],
 
     "escalade": ["escalade@3.2.0", "", {}, "sha512-WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA=="],
 
@@ -600,7 +600,7 @@
 
     "hasown": ["hasown@2.0.4", "", { "dependencies": { "function-bind": "^1.1.2" } }, "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A=="],
 
-    "hono": ["hono@4.13.22", "", {}, "sha512-wncKd5/40Pj8grx0RZ2fgNIicFEmVFwIHT5UFLTnphR8I6AQWFf9c2JoM6ZJ9g8y4pMzg3sNlCVNe0m2Yclg0Q=="],
+    "hono": ["hono@4.13.26", "", {}, "sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ=="],
 
     "http-errors": ["http-errors@2.0.1", "", { "dependencies": { "depd": "~2.0.0", "inherits": "~2.0.4", "setprototypeof": "~1.2.0", "statuses": "~2.0.2", "toidentifier": "~1.0.1" } }, "sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ=="],
 

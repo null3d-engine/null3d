@@ -55,7 +55,7 @@ Every Vite build of a null3D project needs the plugin, for the dev server and fo
 - Compiles the WGSL in your code, in `.wgsl` files and in strings tagged `/* wgsl */`, for WebGPU and WebGL2. A shader error stops Vite with its file, line and column. [Custom shaders](../guides/custom-shaders.md) explains both forms.
 - Removes the engine's development checks from production builds. Without the plugin, nothing tells the engine's code which build it is in, so it runs as a development build, with every check on. Such a build also reads the page's address switches, so a link can change how it runs.
 - Writes the notices of the third-party code that the engine and the add-ons ship beside the page in each production build. [Hosting](hosting.md#publish-the-third-party-notices) says what to do with them.
-- Writes the list of the build's files, `null3d-files.json`, beside the page in each production build. A game's service worker caches the files of that list for offline play, as [Offline play](../guides/offline-play.md) shows.
+- Writes the list of the build's files, `null3d-files.json`, beside the page in each production build. A game's service worker caches the files of that list for offline play, as [Offline play](../guides/offline-play.md) shows. A site that makes its own pages takes the files for a page's head from the same list ([Add null3D to an existing website](../guides/existing-websites.md#start-the-downloads-from-the-pages-head)).
 - Copies the engine's compiled shader files into a production build, each as a file of its own ([engine-shaders.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/engine-shaders.ts)). Its [`shaders.list`](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-list.ts) option names a list of the permutation words that your pages draw with. The build then copies only their builds ([Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with)). It compiles your own custom materials, effects and tone curves for those words alone. Its `shaders.gpuPaths` option ships a subset of the GPU paths, such as WebGPU alone, for an app whose browser always offers them ([Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths)).
 - Keeps each of the engine's files a file of its own, so a strict Content-Security-Policy does not block them. Vite still turns your own small files into `data:` addresses, which such a policy blocks.
 
@@ -68,9 +68,11 @@ The plugin warns if another setting builds workers in another format.
 | `certDir` | `target/dev-cert` | [During development](hosting.md#during-development) |
 | `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
 | `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
+| `precompress` | Off | [Compress the files in the build](hosting.md#compress-the-files-in-the-build) |
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/shader-builds.md#ship-a-subset-of-the-gpu-paths) |
+| `shaders.modules` | No modules | [Share functions between shaders](../guides/custom-shaders.md#share-functions-between-shaders) |
 
 <details>
 <summary>Technical details: how the plugin builds workers and files</summary>
@@ -101,12 +103,14 @@ The plugin compiles the WGSL in your project on each build and each start of the
 - Every template literal that a `/* wgsl */` comment tags, in a script.
 - Every custom material, post effect and tone curve, built into the engine's own templates.
 
+A file that the `shaders.modules` option lists compiles with each shader that imports it.
+
 A compile can take most of a second, and a project has many. So the plugin keeps each compiled shader in `node_modules/.cache/null3d-shaders` ([shader-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-cache.ts)). A later build of the same shader takes the cached result and starts no compiler. A changed shader, a changed variant or a newer compiler misses and compiles again, so the cache never serves a wrong shader.
 
 <details>
 <summary>Technical details: what the cache keys on</summary>
 
-An entry's key is a hash of the WGSL, the path it came from, the variant spec given to the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
+An entry's key is a hash of the WGSL, the path it came from, the project's shared modules that it reaches, the variant spec given to the compiler, and the compiler's version. That version is the engine's version plus the shader build's own stamp, so any engine or compiler upgrade misses every entry.
 
 </details>
 

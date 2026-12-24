@@ -24,6 +24,9 @@ import type { CompiledWgsl, WgslPipeline } from './shader-types.ts';
 /** The block comment that tags a template literal as WGSL, with any spacing inside it. */
 export const WGSL_TAG = /\/\*\s*wgsl\s*\*\//;
 
+/** The line that makes WGSL a module for other WGSL to import, with its import path. */
+const IMPORT_PATH = /^[ \t]*#\s*define_import_path\b/m;
+
 /** How to keep WGSL away from the plugin, for messages about WGSL that it cannot compile. */
 const TAG_HINT =
 	'The plugin compiles every template literal that a `/* wgsl */` comment tags, so remove the tag from WGSL that null3D does not draw.';
@@ -244,6 +247,13 @@ function pipelinesOf(
 	const problem = (at: number, message: string) => ({
 		problem: problemAt(path, source, at, message),
 	});
+	const importPath = IMPORT_PATH.exec(source);
+	if (entries.length === 0 && importPath) {
+		return problem(
+			importPath.index + importPath[0].search(/#/),
+			"the WGSL is a module for other WGSL to import, and it draws nothing itself. List its file in the null3D plugin's `shaders.modules` option, and import it in your WGSL with `#import` and its import path. To read its text in a script, add `?raw` to the import.",
+		);
+	}
 	if (entries.length === 0) {
 		return problem(
 			0,
@@ -453,12 +463,14 @@ function utf16Column(line: string, column: number): number {
 
 /**
  * A problem at its place in the file that holds the WGSL. The compiler counts from the start of
- * the WGSL, and a template literal starts part way into a module.
+ * the WGSL, and a template literal starts part way into a script. A shared module is a file of its
+ * own.
  */
 function inFile(problem: ShaderProblem, source: string, origin: WgslOrigin): ShaderProblem {
-	if (problem.file !== origin.path || problem.line === null) return problem;
-	const text = source.split('\n')[problem.line - 1] ?? '';
+	if ((problem.file !== origin.path && !problem.module) || problem.line === null) return problem;
+	const text = (problem.module?.text ?? source).split('\n')[problem.line - 1] ?? '';
 	const column = problem.column === null ? null : utf16Column(text, problem.column);
+	if (problem.module) return { ...problem, column };
 	const first = problem.line === 1;
 	return {
 		...problem,
@@ -500,8 +512,9 @@ export interface WgslError {
 }
 
 /**
- * The error for WGSL that did not compile. It lists every problem, and shows the first one in the
- * WGSL's own file, or else the WGSL's start. `id` is the file's module id, and `text` its text.
+ * The error for WGSL that did not compile. It lists every problem, and shows the first one that has
+ * a place in the WGSL's own file or in a shared module, or else the WGSL's start. `id` is the WGSL
+ * file's module id, and `text` its text.
  */
 export function wgslError(
 	failed: Extract<WgslCompile, { ok: false }>,
@@ -511,15 +524,17 @@ export function wgslError(
 	text: string,
 ): WgslError {
 	const problems = failed.problems.map((problem) => inFile(problem, source, origin));
-	const shown = problems.find((problem) => problem.file === origin.path && problem.line !== null);
+	const shown = problems.find(
+		({ file, module, line }) => (module || file === origin.path) && line !== null,
+	);
 	const line = shown?.line ?? origin.line;
 	const column = shown ? (shown.column ?? 1) : origin.column;
 	const lines = problems.map((problem) => describe(problem, failed.builds));
 	return {
 		message: `null3D could not compile the WGSL:\n${lines.join('\n')}`,
 		id,
-		loc: { file: id, line, column },
-		frame: codeFrame(text, line, column),
+		loc: { file: shown?.module?.file ?? id, line, column },
+		frame: codeFrame(shown?.module?.text ?? text, line, column),
 	};
 }
 

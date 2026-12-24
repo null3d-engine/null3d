@@ -46,6 +46,11 @@ export class SharedModules {
 		this.#separate.clear();
 	}
 
+	/** True for a module that the plugin gave a file of its own. */
+	separates(id: string): boolean {
+		return this.#separate.has(id);
+	}
+
 	addScript(context: Emitter, id: string): void {
 		this.#scripts.add(id);
 		this.#reach(context, id, this.#atOnce);

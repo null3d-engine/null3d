@@ -238,6 +238,7 @@ class WebGPUSceneRenderer implements Renderer {
 			this.format,
 			shaders.shaders,
 			images,
+			lists.device?.leaveOut,
 			control,
 		);
 		this.backend.moreShaders = shaders;
@@ -249,7 +250,7 @@ class WebGPUSceneRenderer implements Renderer {
 		shaders.onPreloaded((features, module) => this.backend.precompile(features, module));
 		this.backend.timer = this.backend.createTimer(metrics);
 		this.completions = metrics && new QueueCompletion(device.queue, metrics);
-		this.frames = new FrameReplay(this.backend, memory, control, lists);
+		this.frames = new FrameReplay(this.backend, memory, control, lists, () => this.finished());
 	}
 
 	/** The frame's draw list resizes the canvas, in the frame built for the new size. */

@@ -1217,7 +1217,7 @@ of `bun tools/native/build-host.ts`.
 
 A phone's driver needs most of a first start to compile the scene's shaders. `ShaderStore`
 (`native/host/webgpu/shader_store.h`) keeps what it compiled, so the next start reads it.
-[D-491](decisions/D-491-keep-compiled-shaders.md) holds the figures and the reasons.
+[D-501](decisions/D-501-keep-compiled-shaders.md) holds the figures and the reasons.
 
 Dawn asks for a piece by key and hands over each new one. Its key holds the shader, the state, Dawn's
 version, the driver's name and version, and the driver's own cache number. It puts a check sum in front

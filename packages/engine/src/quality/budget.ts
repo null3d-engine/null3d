@@ -14,6 +14,16 @@ export function thousandths(scale: number): number {
 	return Math.min(FULL_SCALE, Math.max(1, Math.round(scale * FULL_SCALE)));
 }
 
+/**
+ * The render scale in thousandths at which a canvas of `pixelRatio` device pixels per CSS pixel
+ * draws the scene at `minPixelRatio` of them: rounded up, at most the whole canvas, and 0 for no
+ * floor. The tolerance keeps a quotient's rounding error from adding a thousandth.
+ */
+export function pixelFloorScale(minPixelRatio: number, pixelRatio: number): number {
+	if (!(minPixelRatio > 0)) return 0;
+	return Math.min(FULL_SCALE, Math.ceil((minPixelRatio / pixelRatio) * FULL_SCALE - 1e-6));
+}
+
 /** How far one step moves the budgets' scale, in thousandths. */
 export const BUDGET_STEP = 250;
 /** The budgets' steps from the full scale down to none. */

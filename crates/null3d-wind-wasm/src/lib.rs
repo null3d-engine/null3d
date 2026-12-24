@@ -18,8 +18,15 @@
 //! - `response()` and `response_length()` give the last answer: three 32-bit floats for each place,
 //!   the air's velocity across the ground in the first and third and its rise, which is zero, in the
 //!   second.
+//! - `wind_state()` gives the 33 64-bit floats of the synchronous field: seventeen settings in the
+//!   request's order, then four ring slots. The add-on writes them when its settings change.
+//! - `wind_sample(x, y, z, time)` works out one place from that state and returns a pointer to its
+//!   three 64-bit velocity values.
+//! - `wind_update(...)` builds the solver's 32 uniform values from that state and the frame's step,
+//!   camera and box, writes the time the air has run to, and returns the number of runs the frame
+//!   owes. Its pointers are `wind_values()` and `wind_solved()`.
 //!
-//! The module keeps both buffers made once, so a call in every frame allocates nothing.
+//! The module keeps its buffers made once, so a call in every frame allocates nothing.
 
 use std::cell::{Cell, RefCell};
 
@@ -428,6 +435,172 @@ pub extern "C" fn probe() -> i32 {
     })
 }
 
+/// The floats of the synchronous field: the settings, then the ring.
+const STATE_FLOATS: usize = SETTINGS_FLOATS + RING_SLOTS * SLOT_FLOATS;
+
+/// The floats of a capture pass's values.
+const VALUES_FLOATS: usize = 32;
+
+/// A fixed buffer of 64-bit numbers, aligned for the add-on's views.
+#[repr(C, align(8))]
+struct Floats<const N: usize>([f64; N]);
+
+thread_local! {
+    static STATE: RefCell<Floats<STATE_FLOATS>> = const { RefCell::new(Floats([0.0; STATE_FLOATS])) };
+    static VALUES: RefCell<Floats<VALUES_FLOATS>> = const { RefCell::new(Floats([0.0; VALUES_FLOATS])) };
+    static SAMPLE: RefCell<Floats<4>> = const { RefCell::new(Floats([0.0; 4])) };
+    static SOLVED: RefCell<Floats<1>> = const { RefCell::new(Floats([0.0; 1])) };
+}
+
+/// The address of the synchronous field's settings and ring, for the add-on to write.
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_state() -> *mut f64 {
+    STATE.with_borrow_mut(|state| state.0.as_mut_ptr())
+}
+
+/// The address of the solver's 32 uniform values.
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_values() -> *const f64 {
+    VALUES.with_borrow(|values| values.0.as_ptr())
+}
+
+/// The address of the time the air has run to.
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_solved() -> *const f64 {
+    SOLVED.with_borrow(|out| out.0.as_ptr())
+}
+
+/// Reads the settings and ring that the add-on wrote.
+fn read_state() -> (Settings, [Slot; RING_SLOTS]) {
+    STATE.with_borrow(|state| {
+        let f = &state.0;
+        let settings = Settings {
+            speed: f[0],
+            heading: f[1],
+            ground: f[2],
+            seed: f[3],
+            gust_strength: f[4],
+            gust_radius: f[5],
+            gust_wave: f[6],
+            gust_speed: f[7],
+            swirl: f[8],
+            swirl_scale: f[9],
+            swirl_drift: f[10],
+            push_radius: f[11],
+            time: f[12],
+            surge_strength: f[13],
+            surge_every: f[14],
+            surge_hold: f[15],
+            surge_turn: f[16],
+        };
+        let mut ring = [Slot::default(); RING_SLOTS];
+        for (i, slot) in ring.iter_mut().enumerate() {
+            let at = SETTINGS_FLOATS + i * SLOT_FLOATS;
+            slot.x = f[at];
+            slot.z = f[at + 1];
+            slot.strength = f[at + 2];
+            slot.born = f[at + 3];
+        }
+        (settings, ring)
+    })
+}
+
+/// Works out the air at one place from the synchronous state and returns the address of its three
+/// values: the velocity across the ground in the first and third, and zero in the second.
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_sample(x: f64, y: f64, z: f64, time: f64) -> *const f64 {
+    let (mut settings, ring) = read_state();
+    settings.time = time;
+    let mut out = [0.0f64; 3];
+    velocity(&settings, &ring, [x, y, z], &mut out);
+    SAMPLE.with_borrow_mut(|buffer| {
+        buffer.0[0] = out[0];
+        buffer.0[1] = out[1];
+        buffer.0[2] = out[2];
+        buffer.0.as_ptr()
+    })
+}
+
+/// Builds the solver's 32 uniform values from the synchronous state, updates the time the air has
+/// run to, and answers the number of solver runs that this frame owes. Twelve arguments carry the
+/// frame's step, camera and state; the last two are 1 when the frame draws and when the engine
+/// steps the sketch itself.
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub extern "C" fn wind_update(
+    step_seconds: f64,
+    pressure_steps: f64,
+    camera_x: f64,
+    camera_z: f64,
+    box_size: f64,
+    push_radius: f64,
+    now: f64,
+    solved: f64,
+    drawn: i32,
+    held: i32,
+) -> f64 {
+    let (settings, ring) = read_state();
+    VALUES.with_borrow_mut(|buffer| {
+        let v = &mut buffer.0;
+        v[0] = step_seconds;
+        v[1] = settings.speed;
+        v[2] = settings.heading;
+        v[3] = pressure_steps + settings.ground / GROUND_PACK;
+        v[4] = settings.gust_strength;
+        v[5] = settings.gust_radius;
+        v[6] = settings.gust_wave;
+        v[7] = settings.gust_speed;
+        v[8] = settings.swirl;
+        v[9] = settings.swirl_scale;
+        v[10] = settings.swirl_drift;
+        v[11] = settings.seed;
+        for (i, slot) in ring.iter().enumerate() {
+            let at = 12 + i * SLOT_FLOATS;
+            v[at] = slot.x;
+            v[at + 1] = slot.z;
+            v[at + 2] = slot.strength;
+            v[at + 3] = slot.born;
+        }
+        v[28] = camera_x - box_size / 2.0;
+        v[29] = camera_z - box_size / 2.0;
+        v[30] = box_size;
+        v[31] = push_radius;
+    });
+    // The time the air has run to stays as it was when the frame owes no runs.
+    SOLVED.with_borrow_mut(|out| out.0[0] = solved);
+    if drawn == 0 {
+        return 0.0;
+    }
+    // The sketch time is a sum of frame times, so a frame that owes exactly one step can read a
+    // hair under it. A held frame runs at most ten seconds of air, and a live frame at most the
+    // cycles of one live frame's span.
+    let owed = ((now - solved) / step_seconds + 1e-6).floor();
+    if owed <= 0.0 {
+        return 0.0;
+    }
+    let most = if held != 0 {
+        (MAX_AIR_SECONDS / step_seconds + 1e-6).floor().max(1.0)
+    } else {
+        (LIVE_FRAME_SECONDS / step_seconds + 1e-6).floor() + 1.0
+    };
+    let cycles = owed.min(most);
+    let next = if owed > most {
+        now
+    } else {
+        solved + cycles * step_seconds
+    };
+    SOLVED.with_borrow_mut(|out| out.0[0] = next);
+    cycles * (pressure_steps + 2.0)
+}
+
+/// The ground setting's pack divisor: its whole part is the pressure count and its fraction is
+/// the ground's share.
+const GROUND_PACK: f64 = 100.0;
+/// The most air that a held frame runs, in seconds.
+const MAX_AIR_SECONDS: f64 = 10.0;
+/// The longest frame whose air a live frame always runs in full, in seconds.
+const LIVE_FRAME_SECONDS: f64 = 1.0 / 15.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,5 +775,36 @@ mod tests {
         write_f32(&mut bytes, 0, CAPACITY as f64);
         REQUEST.with_borrow_mut(|request| request.0[..4].copy_from_slice(&bytes));
         assert_eq!(probe(), 2);
+    }
+
+    #[test]
+    fn sampling_leaves_the_solved_time_in_place() {
+        let s = settings();
+        STATE.with_borrow_mut(|state| {
+            let f = &mut state.0;
+            f[0] = s.speed;
+            f[1] = s.heading;
+            f[2] = s.ground;
+            f[3] = s.seed;
+            f[4] = s.gust_strength;
+            f[5] = s.gust_radius;
+            f[6] = s.gust_wave;
+            f[7] = s.gust_speed;
+            f[8] = s.swirl;
+            f[9] = s.swirl_scale;
+            f[10] = s.swirl_drift;
+            f[11] = s.push_radius;
+            f[12] = s.time;
+            f[13] = s.surge_strength;
+            f[14] = s.surge_every;
+            f[15] = s.surge_hold;
+            f[16] = s.surge_turn;
+        });
+        let steps = wind_update(0.033, 16.0, 0.0, 0.0, 128.0, 6.0, 1.0, 0.0, 1, 0);
+        assert!(steps > 0.0);
+        let solved = SOLVED.with_borrow(|out| out.0[0]);
+        assert!(solved > 0.0);
+        let _ = wind_sample(1.0, 2.0, 3.0, 1.0);
+        assert_eq!(SOLVED.with_borrow(|out| out.0[0]), solved);
     }
 }

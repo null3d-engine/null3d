@@ -16,6 +16,9 @@
 //! - `compile_sky_layer()` builds a sky layer's WGSL, a [`SkyLayerSource`], into every variant of
 //!   the engine's sky-layer template. The output is a
 //!   [`SkyLayerOutput`](null3d_shaders::SkyLayerOutput).
+//! - `check_modules()` checks the modules that a project shares between its own shaders, a list of
+//!   [`ModuleSource`], and gives the import path of each, in their order. A request of the four
+//!   calls above lists the modules that its WGSL may import as `modules`.
 //! - `build()` builds a whole manifest, as the native `shader-build` command does. The request is
 //!   the manifest and every file, the library modules too, as [`Inputs`], and the output is an
 //!   [`Output`](null3d_shaders::Output). It writes the first piece of that answer.
@@ -60,8 +63,8 @@ use std::sync::Once;
 
 use null3d_shaders::{
     BuildError, Compiler, EffectSource, Inputs, MaterialSource, MaterialTemplate, ModuleSet,
-    Output, PostTemplates, Problem, Response, ShaderSource, SkyLayerSource, SkyLayerTemplates,
-    VariantOutput,
+    ModuleSource, Output, PostTemplates, Problem, Response, ShaderSource, SkyLayerSource,
+    SkyLayerTemplates, VariantOutput,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -173,6 +176,16 @@ pub extern "C" fn compile_sky_layer() {
             *slot = Some(templates);
             result
         })
+    });
+}
+
+/// Checks the modules in the request, which a project shares between its shaders, and gives their
+/// import paths.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_modules() {
+    respond(|request| {
+        let modules: Vec<ModuleSource> = parse(request)?;
+        with_compiler(|compiler| compiler.check_modules(&modules))
     });
 }
 

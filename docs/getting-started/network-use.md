@@ -14,7 +14,7 @@ The engine downloads its own files from the address where the page serves them. 
 
 | File | When it loads |
 | --- | --- |
-| The core module | When a built page's HTML arrives, from the early script that the Vite plugin adds ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)), or at `createEngine` on the dev server and for a page that imports the engine with `import()` |
+| The core module | When a built page's HTML arrives, from the early script that the Vite plugin adds ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)). At `createEngine` on the dev server, for a page that imports the engine with `import()`, and for a page that another build makes [without the early script](../guides/existing-websites.md#start-the-downloads-from-the-pages-head) |
 | The worker scripts | At `createEngine` |
 | The chosen GPU path's renderer and start shader files | After the GPU probe, while the core downloads. The list comes from the early core script |
 | The sketch module that the page passes | At `createEngine` |
@@ -47,7 +47,7 @@ The engine downloads only the addresses that you give it ([downloads.ts](https:/
 - The `downloads` option of `defineSketch` downloads the files that it names, as soon as the sketch's module has loaded. In [hold mode](../guides/testing.md#hold-mode), and while the engine records or replays a session, each file downloads only when the setup loads it. So every run stays the same.
 - `@null3d/sound` downloads the sound files that the sketch names, each once, when the sound starts. It downloads its own mixer module, about 17 KB, from beside its code at the same time. So the files do not wait for the mixer. In a native app, the mixer is part of the app, so the add-on reads only the sound files.
 - `@null3d/splats` downloads the SPZ file that you pass. A streamed cloud is fetched as its index and then only the chunk files that the view asks for, so a large cloud appears without the whole file. It contacts no other address for the cloud.
-- The terrain, wind and splats add-ons each load a task module and a WebAssembly file from beside their own code on first use. The files come from the same origin as the add-on.
+- The terrain, wind and splats add-ons each load a task module and a WebAssembly file from beside their own code on first use. The wind, water and particles add-ons also load their scene-math WebAssembly modules from beside their own code on first use; the wind task and scene math share one module. The files come from the same origin as the add-on.
 
 A demo that loads a model makes these same calls. The file's address is the demo's choice.
 
@@ -93,6 +93,8 @@ The tool keeps the checked build in a cache folder that every project on the com
 heap profile. That browser listens on a loopback address on this machine, and the tool talks to it
 over that address and its debugging socket. Nothing leaves the machine, and no address is a server
 the tool chooses.
+
+With `--url`, the `bench start` command downloads the engine core of the page that it measures a second time, from the address on your site that the page took it from ([core-size.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench/core-size.js)). It compresses that copy on your computer to compare the sizes.
 
 The `mcp` command talks to the agent over its standard input and output. By default it serves the page and drives the browser on this machine, as `shot` does.
 

@@ -13,6 +13,7 @@ import type {
 } from '../../host/types';
 import { GpuLostError } from '../../render/loss';
 import type { ImageTable } from '../../shared/images';
+import type { LeftOutPart } from '../../shared/left-out';
 import {
 	CLOUD_FIELD_WORD,
 	CLOUD_STEPS_WORD,
@@ -84,10 +85,11 @@ export class NativeWebGPUBackend extends WebGPUBackend {
 		canvasFormat: GPUTextureFormat,
 		shaders: DeviceShaders,
 		images: ImageTable | undefined,
+		leaveOut: readonly LeftOutPart[] | undefined,
 		control: ArrayBufferLike,
 		replay: NativeGpuReplayHooks,
 	) {
-		super(device, context, canvasFormat, shaders, undefined, images);
+		super(device, context, canvasFormat, shaders, undefined, images, leaveOut);
 		this.control = control;
 		this.session = replay.create(device, replayCanvasContext(context), canvasFormat);
 		this.session.setCallbacks({

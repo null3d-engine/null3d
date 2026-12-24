@@ -171,10 +171,12 @@ describe('the size memo', () => {
 
 describe('REPORTED_FILES', () => {
 	it("names each core build's module and glue, then each part of the engine's JavaScript", () => {
-		expect(REPORTED_FILES.slice(0, 4)).toEqual([
-			'threaded/null3d_bg.wasm',
+		expect(REPORTED_FILES.slice(0, 6)).toEqual([
+			'threaded/null3d_bg-webgpu.wasm',
+			'threaded/null3d_bg-webgl2.wasm',
 			'threaded/null3d.js',
-			'single/null3d_bg.wasm',
+			'single/null3d_bg-webgpu.wasm',
+			'single/null3d_bg-webgl2.wasm',
 			'single/null3d.js',
 		]);
 		expect(REPORTED_FILES).toContain('js/page.js');
@@ -203,7 +205,7 @@ describe('findFirstUseFiles', () => {
 		'meshopt_simplifier-Hn2pQ7aZ.wasm',
 		'meshopt_encoder-Mv5tY1bK.wasm',
 		'meshopt_clusterizer-Ue7wR2pL.wasm',
-		'null3d_bg-58dKJVnh.wasm',
+		'null3d_bg-webgpu-58dKJVnh.wasm',
 		'basis_transcoder-DBaCnI5p.wasm',
 		'draco_decoder_gltf-Qw3eRt5Y.wasm',
 		'area-light-tables-Zx8c_Vb1.bin',

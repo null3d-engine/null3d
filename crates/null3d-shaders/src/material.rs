@@ -22,14 +22,15 @@ use serde::{Deserialize, Serialize};
 
 use null3d_gpu::drawlist::vertex;
 
+use crate::library::Added;
 use crate::manifest::{Manifest, Pipeline, Shader, Target, Variant};
 use crate::position::locate;
 use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
-    BuildError, Compiler, Inputs, MANIFEST_PATH, Position, Problem, VariantOutput, every_bit,
-    features, listed_words,
+    BuildError, Compiler, Inputs, MANIFEST_PATH, ModuleSource, Position, Problem, VariantOutput,
+    every_bit, features, listed_words,
 };
 
 /// The shader def that makes the template load a custom material's uniforms.
@@ -608,6 +609,9 @@ pub struct MaterialSource {
     /// word without the bits that a device fixes, is listed are made. `None` makes every build.
     #[serde(default)]
     pub words: Option<BTreeSet<u32>>,
+    /// The modules of the project that the WGSL may import.
+    #[serde(default)]
+    pub modules: Vec<ModuleSource>,
 }
 
 /// One share of a custom material's builds, so that several threads build one material at once
@@ -810,6 +814,7 @@ impl Compiler {
         if let Some(problem) = material.share.and_then(Share::problem) {
             return Err(BuildError::from_iter([problem]));
         }
+        self.use_modules(&material.modules)?;
         let path = material.path.as_str();
         let tokens = tokenize(&material.source);
         let (vertex_entries, fragment_entries) = entry_points(&tokens);
@@ -850,11 +855,21 @@ impl Compiler {
         }
         problems.extend(directive_problems(material));
         let found = textures::read(&tokens, &material.source, path, TextureOwner::Material);
-        let (texture_fields, own_source, bindings) = match found {
-            Ok(found) => (found.fields, found.source, found.declarations),
+        let (texture_fields, own_source, inserted, bindings) = match found {
+            Ok(found) => (
+                found.fields,
+                found.source,
+                found.inserted,
+                found.declarations,
+            ),
             Err(found) => {
                 problems.extend(found);
-                (Vec::new(), material.source.clone(), String::new())
+                (
+                    Vec::new(),
+                    material.source.clone(),
+                    String::new(),
+                    String::new(),
+                )
             }
         };
         let room = texture_fields.len() as u32;
@@ -870,6 +885,14 @@ impl Compiler {
                 "the WGSL declares no function of a custom material. Declare `fn surface(input: SurfaceInput) -> Surface`, which starts from `defaultSurface(input)`, `fn vertexOffset(input: VertexInput) -> vec3f`, `fn lobe(input: LobeInput) -> vec3f`, `fn coverage(input: SurfaceInput) -> f32`, or some of them. For a surface that shows its own color with no light, declare `fn unlit(input: SurfaceInput) -> vec4f` in place of `surface`. For a shader of your own, give the WGSL a `@vertex` and a `@fragment` entry point instead.",
             ));
         }
+        let loader = uniforms.as_ref().map_or("", |found| found.loader.as_str());
+        let added = Added {
+            shared: format!("{inserted}{loader}{bindings}"),
+            apart: "",
+            host_items: &[uniforms::MATERIAL_VALUE],
+            what: "a custom material",
+        };
+        problems.extend(added.clashes(path, &material.source, &own_source, self.library.modules()));
         if !problems.is_empty() {
             return Err(problems.into_iter().collect());
         }
@@ -1001,7 +1024,6 @@ impl Compiler {
                 .collect();
             variants.extend(more);
         }
-        let loader = uniforms.as_ref().map_or("", |found| found.loader.as_str());
         let source = format!("{}{own_source}{loader}{bindings}", template.source);
         let mut errors = BuildError::default();
         let words = listed_words(material.words.as_ref());
@@ -1012,6 +1034,7 @@ impl Compiler {
             &variants,
             material.share,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );
@@ -1105,6 +1128,7 @@ impl Compiler {
             &variants,
             material.share,
             words.as_ref(),
+            None,
             &str::to_owned,
             &mut errors,
         );

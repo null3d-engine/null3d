@@ -111,6 +111,8 @@ Device hints only suggest a preset. A laptop with a weak GPU and a desktop with 
 1. The sketch's setup runs at the chosen preset and builds its scene. `createEngine` resolves.
 2. The engine draws the first frame, with every pipeline built, and play starts: the sketch's `onUpdate`, its input and its animations run as usual.
 3. The engine waits for the scene to settle: nothing loads, uploads or builds for a short quiet time. It then warms the settled scene up for about 3 seconds, so the setup's own slow frames and the first frames after it never fall inside a measurement. Then it measures a sustained window of two rates: the frames that it presented, and the frames that the GPU finished. It reads the lower one, so frames that wait in a queue on the GPU cannot pass for a healthy rate.
+
+   Named work that fails, or a texture stall, ends the check in that wait, with no result. Such a scene never settles for the page, and `engine.settled` rejects.
 4. When that rate misses the target, the engine lowers the preset by one step, waits for the new preset's first frame, and measures the same sustained window again. A check lowers at most one step from the preset that it started with, so one check never falls from High to Low. When the lighter preset does not gain at least 10% more frames per second, the step cost picture quality for no gain: the engine takes it back, and stops lowering for this start. A step that gains that much is kept.
 
    The sketch's `quality.onChange` handlers hear of each lighter preset in the next frame. A setting that the sketch changed with `quality.set` keeps its value on the lighter preset. Every other setting takes the lighter preset's value, the anti-aliasing mode and the shadow sizes too, so the check measures what a start at that preset draws. Only `gpuOcclusion` keeps the value that the engine started with.
@@ -219,7 +221,9 @@ The calibration runs once the scene stands whole, for 10 seconds at most, and en
 - A scene that the setup loads itself is measured before the sketch's first `onUpdate`, and `createEngine` resolves after it.
 - A scene whose setup names later work with [`engine.settleAfter`](../api/sketch.md#the-engine-field) is measured when that work has ended, with the sketch updating. `engine.settled` and `engine.presetChecked` resolve after the calibration, so keep the loading screen up until then. A game that hides its loading screen earlier, at `engine.sceneBuilt`, at the first frame or after a time limit, would show the card and the changes of preset over play. Such a game starts the calibration itself, at a moment that it chooses: [The view to calibrate with](#the-view-to-calibrate-with).
 
-The card of the calibration shows only while it measures. Before that, the game's own loading screen is up. A scene that never settles plays at the device's preset, and then neither `engine.settled` nor `engine.presetChecked` resolves. A [texture stall](../errors/E1109.md) ends the wait, and the next start tries again. While the calibration measures, `engine.swapScene` throws [E1427](../errors/E1427.md), as during a preset check.
+The card of the calibration shows only while it measures. Before that, the game's own loading screen is up. A scene that never settles plays at the device's preset, and then neither `engine.settled` nor `engine.presetChecked` resolves.
+
+A [texture stall](../errors/E1109.md), or named work that fails ([E1448](../errors/E1448.md)), ends the wait, and the next start tries again. After a stall, the engine can find the scene settled once memory frees, and a calibration that the game starts then measures it. `engine.settled` stays rejected. While the calibration measures, `engine.swapScene` throws [E1427](../errors/E1427.md), as during a preset check.
 
 1. It starts at the preset that the device's hints give: Low on a phone, Medium on a tablet, High on a desktop.
 2. It warms the settled scene up for 1 second, and measures the frame rate for 1 second, with the [target](#the-target-frame-rate) and the passing share of the preset check.
@@ -278,10 +282,12 @@ Some starts give no result. The next start then calibrates again, but for the la
 - The player leaves during the calibration. A page that is hidden when it ends, as after a visit to the app switcher, never counts as a crash.
 - The display refreshes at half the target or less, as a phone that saves power at 30 Hz does. Every preset holds that rate, so the engine keeps the device's preset for this start and stores nothing.
 - The scene does not settle within 10 seconds after the setup, as one that loads parts of its world without end. It plays at the device's preset. After two such starts, a start waits 2 seconds and calibrates only when the scene has settled by then. Name loads that take longer with `engine.settleAfter`, and the calibration waits for them.
-- Work that the setup named with `engine.settleAfter` failed, such as the load of a model file. A scene without that part would give a preset that is too heavy for the whole one. So the engine keeps the device's preset for this start. A sketch that catches the error to log it must throw it again, or the engine takes the work as done.
+- Work that the sketch named with `engine.settleAfter` before the scene settled failed, such as the load of a model file. A scene without that part would give a preset that is too heavy for the whole one. So the engine keeps the device's preset for this start, and `engine.settled` rejects with [E1448](../errors/E1448.md) once no calibration runs. A sketch that catches the error to log it must throw it again, or the engine takes the work as done.
 - The small file with the calibration's code does not arrive. The engine then reads no stored result either, so this start plays at the device's preset, which can be heavier than the calibrated one. No other check measures it. A stored result stays. The next start with the file runs that result, or calibrates when there is none.
 - The start before crashed the tab. When that happened while a heavier preset was on trial, the next start runs the last preset that held, and a later one calibrates again. A picture that freezes on trial, and a GPU that does not come back, make the last preset that held the result.
 - The GPU was lost while its device read shader code kept from an earlier start, or the start came after a crash that the shader store's guard saw with old pieces. The calibration ends without a result and stores no level. It leaves a note beside its result to measure without the store, which the engine reads before the first GPU device. Each start that finds it asks the store to read nothing and write nothing, and the note stays until a result is stored, also when the player leaves in the middle of the second try. A loss or a crash without old pieces remains a miss. The same rule covers a calibration that a game starts later in the process, such as from a menu; such a loss ends it without a result and leaves the note.
+
+A calibration that has already switched the preset when named work fails goes on to its end, and keeps its result. Work named after the scene settled does not stop a later calibration.
 
 A device that reports less than 4 GB of memory never goes above the preset that its hints give. A preset that the page names and the `?preset=` switch skip the calibration. `?check=fresh` runs it again.
 
@@ -327,6 +333,8 @@ The presets do not cap the count of point and spot lights. The camera lists up t
 ### Pixel ratio cap
 
 The pixel ratio cap is the cheapest large saving on phones. The GPU fills each device pixel, and a screen's device pixels grow with the square of its ratio. So a ratio of 3 fills 2.25 times the pixels of a ratio of 2. The `maxPixelRatio` option of `createEngine` replaces the preset's cap, and `quality.set({ maxPixelRatio })` changes it during play.
+
+A cap below the preset's own also [stops the render scale](#a-floor-in-css-pixels) at 1 device pixel for each CSS pixel.
 
 ### Shadow memory
 
@@ -377,7 +385,17 @@ The sketch reads the memory and the dropped levels in `quality.textureMemory`: [
 
 ### Anti-aliasing
 
-Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel, which costs a phone's GPU memory and bandwidth. FXAA draws one sample and smooths edges in the final pass, at a small cost in sharpness.
+Low smooths edges with FXAA, and the other presets with MSAA. MSAA draws 4 samples per pixel. FXAA draws one sample and smooths edges in the final pass, but it breaks lines thinner than a pixel.
+
+A phone or tablet with full WebGPU and transient attachments draws with MSAA on Low too. The engine lets such a device keep the samples in its GPU's tile memory. On three phones, MSAA at Low cost between 0.3 ms less and 1.8 ms more GPU time per frame than FXAA:
+
+| Phone, Chrome 152 | S4, the town, at a pixel ratio of 1: FXAA, MSAA | S4 at Low's cap of 1.5: FXAA, MSAA | S1, 1,280 x 720 pixels full of small boxes: FXAA, MSAA |
+| --- | --- | --- | --- |
+| Galaxy S25 (Adreno 830) | 9.8 ms, 9.5 ms | 15.1 ms, 15.6 ms | 20.8 ms, 22.2 ms |
+| Pixel 9 (Mali-G715) | 5.7 ms, 5.8 ms | 8.5 ms, 8.6 ms | 13.9 ms, 15.7 ms |
+| Pixel 10 (PowerVR D-Series) | 9.6 ms, 9.6 ms | 16.0 ms, 16.5 ms | 27.0 ms, 27.7 ms |
+
+A phone on WebGL2 or in compatibility mode keeps FXAA on Low. Pass `antialias: 'msaa'` there when the scene has thin lines, and measure the frame rate on the phone. MSAA's samples can take memory on those paths. Pass `antialias: 'fxaa'` when a scene full of edges needs the last milliseconds on a phone.
 
 [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) compares the modes, and gives the `antialias` option and the cases that move the mode.
 
@@ -535,7 +553,9 @@ export default defineSketch(({ quality, page }) => {
 });
 ```
 
-A `minRenderScale` of 1 keeps the whole canvas. Hold mode draws at `maxRenderScale`, so tests draw the same image on every run. Below a scale of 1, the final pass runs in two steps. [The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale) gives both steps, the effect of `sharpen` and the two costs that a lowest scale of 1 avoids.
+A `minRenderScale` of 1 keeps the whole canvas. [A floor in CSS pixels](#a-floor-in-css-pixels) follows the pixel ratio of each device instead.
+
+Hold mode draws at `maxRenderScale`, so tests draw the same image on every run. Below a scale of 1, the final pass runs in two steps. [The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale) gives both steps, the effect of `sharpen` and the two costs that a lowest scale of 1 avoids.
 
 <details>
 <summary>Technical details: the 8-bit GPU paths</summary>
@@ -543,6 +563,48 @@ A `minRenderScale` of 1 keeps the whole canvas. Hold mode draws at `maxRenderSca
 Some GPU paths draw the scene's color in 8 bits: WebGPU's compatibility mode, and WebGL2 devices that cannot draw multisampled float targets. There, with MSAA, a lowest scale below 1 adds the final pass, which copies the image to the canvas. At a lowest scale of 1, the scene's render pass writes straight to the canvas.
 
 </details>
+
+### A floor in CSS pixels
+
+The render scale is a part of the canvas, and the canvas already has fewer pixels where the pixel ratio is capped. The two multiply. A phone at a cap of 1 and a scale of 0.5 draws one device pixel for each two CSS pixels in each direction.
+
+The `minPixelRatio` setting is a floor for the product of the two: the fewest device pixels per CSS pixel that the scene draws at. The engine works out the render scale for it from the canvas's pixel ratio. It does so again when a resize, a zoom or another display changes that ratio:
+
+| Pixel ratio of the canvas | Lowest scale with `minPixelRatio: 1` |
+| --- | --- |
+| 1 | 1, the whole canvas |
+| 1.5 | 0.667 |
+| 2 | 0.5 |
+| 3 | 0.334 |
+
+```ts
+const engine = await createEngine({ canvas, sketch, minPixelRatio: 1 });
+```
+
+`quality.set({ minPixelRatio })` changes the floor during play. The higher of this floor and `minRenderScale` holds, up to `maxRenderScale`. The floor also holds in the [lowest quality tier](#the-lowest-quality-tier), whose own floor is lower.
+
+A page that sets no floor gets one only where it caps the pixel ratio below the preset's cap. That page chose fewer pixels already, so its floor is 1, or the cap where the cap is below 1. Every other page gets no floor. `minPixelRatio: 0` takes the default away, and so does a `minRenderScale` that the sketch sets itself.
+
+A floor costs frame rate on a phone that cannot hold the target. There the governor still lowers the sketch's budgets, the shadows and the effects, but it takes no more pixels away. Where the floor is the whole canvas, the governor does not enter the lowest quality tier at all.
+
+Two starts ignore the floor, because the next step down is a game that ends. They are a start after two crashes of the tab, and a start after a [lost GPU](../guides/loading-screens.md#when-the-gpu-goes-away). The floor holds again once the governor leaves the tier.
+
+### Thin geometry at a low render scale
+
+Stair treads, roof edges, railings, fence pickets and wires are often about a pixel wide on a phone. At a low render scale they become thinner than a pixel of the scene. A pixel then takes a line's color or misses it, so the line breaks into dashes and stripes. The breaks crawl along the line while the camera moves.
+
+![The same fences and power wires three times. At a third of the scale, the wires are dots and the wire fence is broken bars. At the whole canvas with FXAA, the wires are dashes. With MSAA they are whole.](../images/concepts/quality-presets/thin-geometry.webp)
+
+One view at one device pixel per CSS pixel: a third of the render scale with FXAA, the whole canvas with FXAA, and the whole canvas with MSAA.
+
+Two settings prevent it:
+
+- **`minPixelRatio: 1`** keeps enough pixels for a line that is one CSS pixel wide. Without it, no anti-aliasing brings the line back.
+- **`antialias: 'msaa'`** takes 4 samples for each pixel, so a line thinner than a pixel still covers some of them. FXAA has one sample. It smooths an edge that the picture holds, and it cannot find a line that the sample missed. Phones with full WebGPU and transient attachments use MSAA [at every preset](#anti-aliasing).
+
+A line can also be a part of a texture, such as the boards of a far fence. Its mipmaps then blend it away smoothly at every scale. A [level of detail](lod.md) that leaves out the thinnest parts at a distance does the same for meshes.
+
+`?min-ratio=1`, `?aa=msaa` and `?tier=lowest` try these settings on a phone without a code change ([Common switches](../guides/testing.md#common-switches)). On the page, [`engine.quality`](../api/engine.md#what-the-engine-reports) says what the frames draw with.
 
 ## The frame-budget governor
 
@@ -610,9 +672,11 @@ Hold mode has no governor.
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for tablets and other devices that cannot hold the target at Low's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for the phones, tablets and other devices that cannot hold the target at their preset's floor. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target, and only where that floor is below the whole render size. So a desktop reaches the tier during play only when the sketch turns the governor on. A preset whose floor is the whole canvas, such as Ultra, never enters the tier: its drop to a third would be a cliff that a transient miss can trigger, and the picture would change while the preset name stayed the same.
 
-The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
+The tier cuts the render scale's floor to one third of the canvas's width and height, on phones too. At a pixel ratio of 1.5, the scene then has half a device pixel per CSS pixel, and [thin geometry breaks up](#thin-geometry-at-a-low-render-scale). A [`minPixelRatio`](#a-floor-in-css-pixels) stops the scale earlier.
+
+The tier also turns bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier. The sun's cast shadows stay on: switching them off and on with the tier read as a flash in the picture, so the tier takes its savings from the render scale, bloom and reflections instead.
 
 The engine applies the bloom cut to its own drawing. Bloom stays off even when `post.set` turns it on, and the sketch's `quality.onChange` handler hears of it.
 
@@ -636,7 +700,7 @@ The entry goes on trial as a step down does. Frames that come clearly slower aft
 
 A lost GPU can start the tier too, on every device. The engine then begins again in the tier when the pictures before the loss had held for less than a minute, or when the losses repeat. It goes below a fixed preset and below `lowestTier: false`, because the other way is the end of the game. It leaves the tier as described above, and stores nothing. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) has the rules.
 
-`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
+`?tier=lowest` starts a page in the tier, for tests, devices and a known weak class. A page that starts in the tier also caps the render scale at one third, or at the scale of its `minPixelRatio`, so it draws at that scale from the first frame. The governor then runs on every device, because only the governor can leave the tier. The governor stays the default path to the tier.
 
 A sketch whose own thread limits its frames keeps the tier out. Its smaller render cannot make the sketch work cheaper, so the picture only loses detail. `defineSketch(setup, { lowestTier: false })` sets that. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) opts out this way.
 
@@ -654,5 +718,5 @@ A setting that names a `governor` follows that share: a count shrinks with it, a
 - [Loading screens and warm-up](../guides/loading-screens.md): the preset check during loading, and a preset change behind a loading screen.
 - [Phones and tablets](../guides/phones.md): pixel ratios, memory and testing on real devices.
 - [GPU tiers and backends](backends.md): how the engine picks the GPU path.
-- [Page API: createEngine](../api/engine.md): the `preset`, `maxPixelRatio` and `memory` options, and `engine.mode`.
+- [Page API: createEngine](../api/engine.md): the `preset`, `maxPixelRatio`, `minPixelRatio` and `memory` options, `engine.mode` and `engine.quality`.
 - [The Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway): a demo that runs each preset on a real scene.

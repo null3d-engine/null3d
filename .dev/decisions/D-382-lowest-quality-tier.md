@@ -10,7 +10,8 @@ at Low ([D-392](D-392-check-fast-exit-and-governor-target.md)). The tier keeps t
 shadows on, and it does not enter where the render-scale floor is the whole canvas
 ([D-472](D-472-preset-check-trials-and-shadows.md)). Desktops leave the governor off by
 default, so the tier is for phones and tablets, and for a start in the tier
-([D-474](D-474-governor-on-phones-and-tablets.md)).
+([D-474](D-474-governor-on-phones-and-tablets.md)). A page's `minPixelRatio` stops the tier's scale
+above a third ([D-496](D-496-pixel-ratio-floor.md)).
 
 Summary: A live lowest tier below the quality presets. The tier is entered when the render scale has
 sat at the preset's floor, the judged frames still miss, and that floor is below the whole render

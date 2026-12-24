@@ -11,7 +11,7 @@
 //! The items are the shader's own text as naga writes it, for WebGPU and for WebGL2, so a piece
 //! joins a build of the same host and the same target as text, with no compiler.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -31,8 +31,19 @@ const HOOKS: [&str; 4] = [
 /// The function of an effect's piece that the chain calls with the input and the effect's slot.
 pub(crate) const EFFECT_RUN: &str = "effect_piece_main";
 
+/// The function of an effect's piece that sets its private variables to the values that they
+/// start from, which the run calls first. It takes no parameters: the run's parameters would hide
+/// an effect's constant or private variable of the same name, and here each name is the effect's.
+const EFFECT_START: &str = "effect_piece_start";
+
 /// The private global that holds an effect's uniforms in its piece.
 const UNIFORMS_GLOBAL: &str = "uniforms";
+
+/// The host's items that the glue of an effect's piece names: the run's input type, and the
+/// function that reads the uniform block at a slot. The build gives the prefix to each name that
+/// the effect declares, in the glue too, so an item of the effect with such a name would take the
+/// place of the host's item.
+pub(crate) const HOST_ITEMS: [&str; 2] = ["EffectInput", uniforms::EFFECT_PIECE_VALUE];
 
 /// One build of a piece: the items it adds to the host's build of the same target, by target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -69,19 +80,28 @@ pub struct GlslPiece {
 /// The prefix that sets a piece's names apart: `fx` and eight hexadecimal digits of a hash of its
 /// source. Pieces of the same source share it, so the engine joins their items once.
 pub(crate) fn prefix_of(source: &str) -> String {
-    // FNV-1a, which needs no crate and is stable across builds.
+    format!("fx{:08x}_", fnv1a(source))
+}
+
+/// The FNV-1a hash of `text`, which needs no crate and is stable across builds.
+pub(crate) fn fnv1a(text: &str) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
-    for byte in source.bytes() {
+    for byte in text.bytes() {
         hash ^= u32::from(byte);
         hash = hash.wrapping_mul(0x0100_0193);
     }
-    format!("fx{hash:08x}_")
+    hash
 }
 
 /// The names that the WGSL declares at module scope: functions, structs, constants, globals,
 /// aliases and overrides.
-fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
-    let mut names = HashSet::new();
+pub(crate) fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
+    declarations(tokens).map(|name| name.text).collect()
+}
+
+/// The tokens that name what the WGSL declares at module scope, in the order of the text.
+pub(crate) fn declarations<'t, 'a>(tokens: &'t [Token<'a>]) -> impl Iterator<Item = &'t Token<'a>> {
+    let mut names = Vec::new();
     let mut depth = 0usize;
     let mut index = 0;
     while index < tokens.len() {
@@ -99,19 +119,19 @@ fn declared_names<'a>(tokens: &[Token<'a>]) -> HashSet<&'a str> {
                     next += 1;
                 }
                 if let Some(name) = tokens.get(next).filter(|t| t.kind == Kind::Ident) {
-                    names.insert(name.text);
+                    names.push(name);
                 }
             }
             _ => {}
         }
         index += 1;
     }
-    names
+    names.into_iter()
 }
 
 /// The WGSL with each name that it declares at module scope given `prefix`, in every place that
-/// names it: not a field after `.`, a library path's part after `::`, or a field that a struct
-/// declares.
+/// names it: not a field after `.`, a part of a module's path beside `::`, or a field that a
+/// struct declares.
 pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
     let tokens = crate::scan::tokenize(source);
     let names = declared_names(&tokens);
@@ -143,7 +163,8 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
         if matches!(before, Some("." | "::")) {
             continue;
         }
-        if struct_depth > 0 && tokens.get(index + 1).is_some_and(|t| t.text == ":") {
+        let after = tokens.get(index + 1).map(|t| t.text);
+        if after == Some("::") || (struct_depth > 0 && after == Some(":")) {
             continue;
         }
         text.push_str(&source[copied..token.start]);
@@ -155,20 +176,203 @@ pub(crate) fn prefixed(source: &str, prefix: &str) -> String {
     text
 }
 
-/// The WGSL that a piece's build adds after an effect's own: its loader, which reads the block at
-/// a slot, the private global that holds its uniforms, and the run function that fills them and
-/// calls the effect. The build gives all of it the effect's prefix.
-pub(crate) fn effect_glue(piece_loader: Option<&str>) -> String {
-    match piece_loader {
-        Some(loader) => format!(
-            "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
-            struct_name = uniforms::STRUCT,
-            load = uniforms::EFFECT_PIECE_LOADER,
-        ),
-        None => format!(
-            "\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n    return effect(input);\n}}\n"
-        ),
+/// The WGSL that a piece's build adds after an effect's own WGSL.
+#[derive(Default)]
+pub(crate) struct Glue {
+    /// The glue as the build adds it.
+    pub text: String,
+    /// The glue without the lines that it copies from the effect's WGSL, the values that the
+    /// private variables start from: the function that starts them has no body here. So it holds
+    /// only the names that the glue declares and uses as its own.
+    pub own: String,
+}
+
+/// The WGSL that a piece's build adds after an effect's own `source`: its loader, which reads the
+/// block at a slot, the private global that holds its uniforms, the function that starts the
+/// effect's private variables, and the run function. The run calls that function, fills the
+/// uniforms and calls the effect. An effect without private variables gets no such function. The
+/// build gives all of it the effect's prefix.
+pub(crate) fn effect_glue(source: &str, piece_loader: Option<&str>) -> Glue {
+    let tokens = crate::scan::tokenize(source);
+    let variables = private_variables(source, &tokens);
+    let glue = |resets: &str| {
+        let (start, call) = if variables.is_empty() {
+            (String::new(), String::new())
+        } else {
+            (
+                format!("\nfn {EFFECT_START}() {{\n{resets}}}\n"),
+                format!("    {EFFECT_START}();\n"),
+            )
+        };
+        match piece_loader {
+            Some(loader) => format!(
+                "{loader}\nvar<private> {UNIFORMS_GLOBAL}: {struct_name};\n{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    {UNIFORMS_GLOBAL} = {load}(slot);\n    return effect(input);\n}}\n",
+                struct_name = uniforms::STRUCT,
+                load = uniforms::EFFECT_PIECE_LOADER,
+            ),
+            None => format!(
+                "{start}\nfn {EFFECT_RUN}(input: EffectInput, slot: u32) -> vec4f {{\n{call}    return effect(input);\n}}\n"
+            ),
+        }
+    };
+    Glue {
+        text: glue(&private_resets(source, &tokens, &variables)),
+        own: glue(""),
     }
+}
+
+/// The private variables that `tokens` of `source` declare at module scope, each with the place of
+/// its `var`, its name, and the WGSL of the value that it starts from.
+fn private_variables<'a>(source: &'a str, tokens: &[Token<'a>]) -> Vec<(usize, &'a str, String)> {
+    let mut variables = Vec::new();
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.text {
+            "{" | "(" | "[" => depth += 1,
+            "}" | ")" | "]" => depth = depth.saturating_sub(1),
+            "var" if depth == 0 => variables.extend(
+                private_start(source, &tokens[index..])
+                    .map(|(name, value)| (token.start, name, value)),
+            ),
+            _ => {}
+        }
+    }
+    variables
+}
+
+/// WGSL lines that set each of an effect's private `variables` to the value that it starts from:
+/// its first value, or else its type's zero value. The copies of one effect in a join share its
+/// items, its private variables among them, so each copy's run first runs these lines, and each
+/// copy then starts where a pass of its own starts. The preprocessor's lines of `source` that
+/// select a declaration select its line too.
+fn private_resets<'a>(
+    source: &'a str,
+    tokens: &[Token<'a>],
+    variables: &[(usize, &str, String)],
+) -> String {
+    let mut conditions = conditional_lines(source, tokens).into_iter().peekable();
+    // The preprocessor's open blocks, each with its lines so far: the line that opens it, and the
+    // line that starts each other branch.
+    let mut blocks: Vec<Vec<&str>> = Vec::new();
+    let mut resets = String::new();
+    for (start, name, value) in variables {
+        while let Some((_, line, directive)) = conditions.next_if(|(at, _, _)| at < start) {
+            match directive {
+                Conditional::End => {
+                    blocks.pop();
+                }
+                Conditional::Branch => {
+                    if let Some(block) = blocks.last_mut() {
+                        block.push(line);
+                    }
+                }
+                Conditional::Open => blocks.push(vec![line]),
+            }
+        }
+        for line in blocks.iter().flatten() {
+            resets.push_str(line);
+            resets.push('\n');
+        }
+        resets.push_str(&format!("    {name} = {value};\n"));
+        for _ in &blocks {
+            resets.push_str("#endif\n");
+        }
+    }
+    resets
+}
+
+/// What a line of the preprocessor does to its conditional blocks.
+enum Conditional {
+    /// `#if`, `#ifdef` or `#ifndef` opens a block.
+    Open,
+    /// `#else`, alone or before another condition, starts another branch of the open block.
+    Branch,
+    /// `#endif` closes the open block.
+    End,
+}
+
+/// What `line`, from its `#`, does to the preprocessor's conditional blocks. The preprocessor
+/// reads spaces between `#` and the word, so this does too.
+fn conditional(line: &str) -> Option<Conditional> {
+    let word = line.strip_prefix('#')?.trim_start();
+    let opens = ["ifdef", "ifndef", "if"].iter().any(|open| {
+        word.strip_prefix(open)
+            .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    });
+    if opens {
+        Some(Conditional::Open)
+    } else if word.starts_with("else") {
+        Some(Conditional::Branch)
+    } else if word.starts_with("endif") {
+        Some(Conditional::End)
+    } else {
+        None
+    }
+}
+
+/// The preprocessor's lines of `source` that open a conditional block, start another branch of
+/// one or close one, each with the place of its `#`, its text and what it does. The preprocessor
+/// reads its lines with the comments taken out, and skips all Unicode white space before a line's
+/// `#`, as `char::is_whitespace` reads it. The scanner skips only ASCII white space and keeps
+/// other white space, such as a no-break space or a vertical tab, as tokens. So a line counts when
+/// each of its `tokens` before a `#` holds only white space, and its text ends at its last token,
+/// before a comment.
+fn conditional_lines<'a>(
+    source: &'a str,
+    tokens: &[Token<'a>],
+) -> Vec<(usize, &'a str, Conditional)> {
+    let end = |token: &Token| token.start + token.text.len();
+    // No token holds a line break, so a token starts a line where one comes before it.
+    let starts_line = |index: usize| {
+        index == 0 || source[end(&tokens[index - 1])..tokens[index].start].contains('\n')
+    };
+    let mut found = Vec::new();
+    // Whether each token before the current one on its line holds only white space.
+    let mut blank_before = false;
+    for (index, token) in tokens.iter().enumerate() {
+        let leads = starts_line(index) || blank_before;
+        blank_before = leads && token.text.chars().all(char::is_whitespace);
+        if token.text != "#" || !leads {
+            continue;
+        }
+        let last = (index + 1..tokens.len())
+            .take_while(|&next| !starts_line(next))
+            .last()
+            .unwrap_or(index);
+        let line = &source[token.start..end(&tokens[last])];
+        if let Some(directive) = conditional(line) {
+            found.push((token.start, line, directive));
+        }
+    }
+    found
+}
+
+/// The name of the private variable that `tokens` declare from their first, `var`, and the WGSL
+/// of the value that it starts from. `None` for a declaration of another address space, and for
+/// one that gives neither a type nor a first value.
+fn private_start<'a>(source: &'a str, tokens: &[Token<'a>]) -> Option<(&'a str, String)> {
+    let [_, open, space, close, name, ..] = tokens else {
+        return None;
+    };
+    if open.text != "<" || space.text != "private" || close.text != ">" || name.kind != Kind::Ident
+    {
+        return None;
+    }
+    let end = tokens.iter().position(|t| t.text == ";")?;
+    let rest = &tokens[5..end];
+    let semicolon = tokens[end].start;
+    // The `=` before the first value, which ends a token such as `>=` after a type's `>`.
+    let equals = rest
+        .iter()
+        .find(|t| matches!(t.text, "=" | ">=" | ">>="))
+        .map(|t| t.start + t.text.len() - 1);
+    let typed = rest.first().is_some_and(|t| t.text == ":");
+    let value = match equals {
+        Some(at) => source[at + 1..semicolon].trim().to_owned(),
+        None if typed => format!("{}()", source[rest[0].start + 1..semicolon].trim()),
+        None => return None,
+    };
+    Some((name.text, value))
 }
 
 /// The WGSL that calls a piece from its host's hook, which a piece's build adds last, without the
@@ -261,23 +465,129 @@ fn function_name(item: &str) -> Option<&str> {
 /// Each host function stays once, where the host's build puts it. A piece that held one again
 /// would define it twice, and the joined GLSL would call the functions after the chain before it
 /// defines them.
-fn added_items(host: &str, piece: &str) -> Vec<String> {
+fn added_items(host: &str, piece: &[String]) -> Vec<String> {
     let own_items = top_level_items(host);
     let own: HashSet<&str> = own_items.iter().map(String::as_str).collect();
     let own_functions: HashSet<&str> = own_items.iter().filter_map(|i| function_name(i)).collect();
-    top_level_items(piece)
-        .into_iter()
+    piece
+        .iter()
         .filter(|item| !own.contains(item.as_str()))
         .filter(|item| {
             !function_name(item)
                 .is_some_and(|name| HOOKS.contains(&name) || own_functions.contains(name))
         })
+        .cloned()
         .collect()
+}
+
+/// The names that naga's GLSL writer makes for what has no name of its own: a parameter or a local
+/// that the WebGL2 build splits out of a struct (`flatten.rs`), the flag of a loop with a
+/// `continuing` block, and the flag of a `continue` inside a switch. The writer numbers each of
+/// them across the whole shader, so a function's text would change with the functions before it.
+const GLSL_MADE_NAMES: [&str; 4] = ["param", "local", "loop_init", "should_continue"];
+
+/// The base of `name` when the GLSL writer made it: a base of `GLSL_MADE_NAMES` alone, or that
+/// base, `_` and a number.
+fn made_base(name: &str) -> Option<&'static str> {
+    GLSL_MADE_NAMES.into_iter().find(|base| {
+        name.strip_prefix(base).is_some_and(|rest| {
+            rest.is_empty()
+                || rest.strip_prefix('_').is_some_and(|number| {
+                    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+                })
+        })
+    })
+}
+
+/// The identifiers of GLSL text, each with its byte range and whether a `.` comes right before it,
+/// as before a member. A run of letters, digits and `_` that starts with a digit is a number.
+fn glsl_identifiers(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    let bytes = text.as_bytes();
+    let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !word(bytes[at]) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && word(bytes[at]) {
+            at += 1;
+        }
+        if !bytes[start].is_ascii_digit() {
+            found.push((start..at, start > 0 && bytes[start - 1] == b'.'));
+        }
+    }
+    found
+}
+
+/// The names of a GLSL shader's items outside its function bodies: each function's name, each
+/// struct's name, and every identifier of the other items. A struct's members stay out, because a
+/// function names a member only after a `.`. A uniform block's members are names of the whole
+/// shader, so they count.
+fn glsl_outside_names(items: &[String]) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    for item in items {
+        if let Some(name) = function_name(item) {
+            names.insert(name);
+        } else if let Some(rest) = item.strip_prefix("struct ") {
+            let first = glsl_identifiers(rest).into_iter().next();
+            names.extend(first.map(|(range, _)| &rest[range]));
+        } else {
+            names.extend(
+                glsl_identifiers(item)
+                    .into_iter()
+                    .map(|(range, _)| &item[range]),
+            );
+        }
+    }
+    names
+}
+
+/// `function`, a GLSL function, with the names that the GLSL writer made numbered from the start of
+/// the function, for each base in the order of their first place: `param`, `param_1` and so on.
+/// The function's text then follows from the function alone, as the join of pieces needs. A name
+/// in `outside` belongs to the whole shader: it keeps its place, and no made name takes it.
+fn renumber_made_names(function: &str, outside: &HashSet<&str>) -> String {
+    let mut given: HashMap<&str, String> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    let mut text = String::with_capacity(function.len());
+    let mut copied = 0;
+    for (range, member) in glsl_identifiers(function) {
+        let name = &function[range.clone()];
+        if member || outside.contains(name) {
+            continue;
+        }
+        let Some(base) = made_base(name) else {
+            continue;
+        };
+        let renamed = given.entry(name).or_insert_with(|| {
+            let count = counts.entry(base).or_default();
+            loop {
+                let candidate = match *count {
+                    0 => base.to_owned(),
+                    n => format!("{base}_{n}"),
+                };
+                *count += 1;
+                if !outside.contains(candidate.as_str()) {
+                    break candidate;
+                }
+            }
+        });
+        text.push_str(&function[copied..range.start]);
+        text.push_str(renamed);
+        copied = range.end;
+    }
+    text.push_str(&function[copied..]);
+    text
 }
 
 /// The piece that a build of the host with an effect or a curve adds to the host's own build of
 /// the same target, for the render pipeline `pipeline`. `run` is the name of the piece's function
-/// that the chain or the hook calls, which must be among its items.
+/// that the chain or the hook calls, which must be among its items. Each GLSL function of the
+/// piece numbers the names that the GLSL writer made from its own start, so a function reads the
+/// same in every piece that holds it.
 pub(crate) fn extract(
     host: &VariantOutput,
     piece: &VariantOutput,
@@ -287,7 +597,7 @@ pub(crate) fn extract(
     let has_run = |items: &[String]| items.iter().any(|item| item_name(item) == Some(run));
     let wgsl = match (&host.wgsl, &piece.wgsl) {
         (Some(host), Some(piece)) => {
-            let items = added_items(&host.source, &piece.source);
+            let items = added_items(&host.source, &top_level_items(&piece.source));
             if !has_run(&items) {
                 return Err(format!(
                     "the piece's WGSL lost its function `{run}`, which is a bug in the shader build"
@@ -306,7 +616,15 @@ pub(crate) fn extract(
                 return Err(format!("a host build has no GLSL program `{pipeline}`"));
             };
             let (host, piece) = (&host.fragment, &piece.fragment);
-            let items = added_items(&host.source, &piece.source);
+            let all = top_level_items(&piece.source);
+            let outside = glsl_outside_names(&all);
+            let items: Vec<String> = added_items(&host.source, &all)
+                .into_iter()
+                .map(|item| match function_name(&item) {
+                    Some(_) => renumber_made_names(&item, &outside),
+                    None => item,
+                })
+                .collect();
             if !has_run(&items) {
                 return Err(format!(
                     "the piece's GLSL lost its function `{run}`, which is a bug in the shader build"
@@ -342,6 +660,12 @@ pub(crate) fn extract(
 mod tests {
     use super::*;
 
+    /// The lines that set the private variables of `source` to their start values.
+    fn resets(source: &str) -> String {
+        let tokens = crate::scan::tokenize(source);
+        private_resets(source, &tokens, &private_variables(source, &tokens))
+    }
+
     #[test]
     fn module_scope_names_take_the_prefix_and_fields_and_paths_do_not() {
         let source = "struct Uniforms { gain: f32, tint: vec3f }
@@ -367,9 +691,13 @@ fn effect(input: EffectInput) -> vec4f {
 
     #[test]
     fn the_glue_and_the_effect_share_one_prefix() {
-        let glue = effect_glue(Some(
-            "fn load_effect_piece_uniforms(slot: u32) -> Uniforms {\n    var u: Uniforms;\n    return u;\n}\n",
-        ));
+        let glue = effect_glue(
+            "",
+            Some(
+                "fn load_effect_piece_uniforms(slot: u32) -> Uniforms {\n    var u: Uniforms;\n    return u;\n}\n",
+            ),
+        )
+        .text;
         let source = format!(
             "struct Uniforms {{ gain: f32 }}\nfn effect(input: EffectInput) -> vec4f {{ return input.color * uniforms.gain; }}\n{glue}"
         );
@@ -379,6 +707,131 @@ fn effect(input: EffectInput) -> vec4f {
         assert!(renamed.contains("return fx2_effect(input);"));
         assert!(renamed.contains("input.color * fx2_uniforms.gain"));
         assert!(renamed.contains("fn fx2_effect_piece_main(input: EffectInput, slot: u32)"));
+    }
+
+    #[test]
+    fn the_glue_names_only_the_listed_items_of_the_hosts() {
+        let source = "struct Uniforms { gain: f32 }\nvar<private> n: f32 = 1.0;\nfn effect(input: EffectInput) -> vec4f {\n    n += uniforms.gain;\n    return input.color * n;\n}\n";
+        let found = uniforms::read(
+            &crate::scan::tokenize(source),
+            source,
+            "e.wgsl",
+            0,
+            uniforms::Owner::Effect,
+        )
+        .expect("the uniforms are valid")
+        .expect("the effect has uniforms");
+        let glue = effect_glue(source, Some(&found.piece_loader)).text;
+        let tokens = crate::scan::tokenize(&glue);
+        let own = declared_names(&tokens);
+        let hosts: HashSet<&str> = [
+            include_str!("../wgsl/effect_group.wgsl"),
+            include_str!("../wgsl/final.wgsl"),
+        ]
+        .into_iter()
+        .flat_map(|host| declared_names(&crate::scan::tokenize(host)))
+        .collect();
+        // Each name of the glue but a field after `.` that a host declares and the glue does not.
+        let mut named: Vec<&str> = tokens
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index == 0 || tokens[index - 1].text != ".")
+            .map(|(_, token)| token.text)
+            .filter(|name| hosts.contains(name) && !own.contains(name))
+            .collect();
+        named.sort_unstable();
+        named.dedup();
+        let mut listed = HOST_ITEMS.to_vec();
+        listed.sort_unstable();
+        assert_eq!(named, listed, "{glue}");
+    }
+
+    #[test]
+    fn the_run_starts_each_private_variable_where_a_pass_of_its_own_starts() {
+        let source = "/* The preprocessor reads no line inside a comment:
+/* a nested comment */
+#ifdef NEVER_SET
+*/
+// #ifdef NEVER_SET
+var<private> calls: f32;
+var<private> tint = vec3f(0.5, 0.25, 1.0);
+var<private> m: mat2x2<f32>= mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
+@group(1) @binding(0) var<uniform> shared_block: vec4f;
+#ifdef A // a comment after a line stays out of the copy
+#ifndef B
+var<private> a: i32 = 2;
+#else
+var<private> b: array<f32, 2>;
+#endif
+#endif
+# ifdef C
+var<private> c = 0.5;
+  #  else ifdef D
+var<private> d = 0.25;
+# endif
+fn effect(input: EffectInput) -> vec4f {
+    var local = 1.0;
+    return input.color * local;
+}
+";
+        assert_eq!(
+            resets(source),
+            "    calls = f32();
+    tint = vec3f(0.5, 0.25, 1.0);
+    m = mat2x2<f32>(1.0, 0.0, 0.0, 1.0);
+#ifdef A
+#ifndef B
+    a = 2;
+#endif
+#endif
+#ifdef A
+#ifndef B
+#else
+    b = array<f32, 2>();
+#endif
+#endif
+# ifdef C
+    c = 0.5;
+#endif
+# ifdef C
+#  else ifdef D
+    d = 0.25;
+#endif
+"
+        );
+        // The run's parameters hide no name of the effect in the function that sets the values.
+        let glue = effect_glue(source, None).text;
+        assert!(
+            glue.starts_with("\nfn effect_piece_start() {\n    calls = f32();\n"),
+            "{glue}"
+        );
+        assert!(
+            glue.ends_with("#endif\n}\n\nfn effect_piece_main(input: EffectInput, slot: u32) -> vec4f {\n    effect_piece_start();\n    return effect(input);\n}\n"),
+            "{glue}"
+        );
+        let plain = "fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n";
+        assert!(!effect_glue(plain, None).text.contains(EFFECT_START));
+    }
+
+    #[test]
+    fn a_preprocessor_line_counts_after_each_white_space_that_the_preprocessor_skips() {
+        let source = |lead: char| {
+            format!(
+                "#define SOFT\n{lead}#ifdef SOFT\nvar<private> n: f32 = 1.0;\n{lead}#else\nvar<private> n: f32 = 3.0;\n{lead}#endif\n"
+            )
+        };
+        let selected =
+            "#ifdef SOFT\n    n = 1.0;\n#endif\n#ifdef SOFT\n#else\n    n = 3.0;\n#endif\n";
+        let leads: Vec<char> = (char::MIN..=char::MAX)
+            .filter(|c| c.is_whitespace())
+            .collect();
+        assert!(leads.contains(&'\u{a0}') && leads.contains(&'\u{b}'));
+        for lead in leads {
+            assert_eq!(resets(&source(lead)), selected, "{lead:?}");
+        }
+        // The preprocessor does not skip a left-to-right mark, which WGSL reads as blank space,
+        // so such a line is not one of the preprocessor's lines.
+        assert_eq!(resets(&source('\u{200e}')), "    n = 1.0;\n    n = 3.0;\n");
     }
 
     #[test]
@@ -394,6 +847,144 @@ fn effect(input: EffectInput) -> vec4f {
         assert_eq!(items.len(), 6, "{items:#?}");
         assert_eq!(item_name(&items[4]), Some("f"));
         assert_eq!(item_name(&items[5]), Some("main"));
+    }
+
+    #[test]
+    fn made_glsl_names_count_from_the_start_of_each_function() {
+        let items: Vec<String> = [
+            "struct S {\n    float local;\n};\n",
+            "layout(std140) uniform S_block_0Fragment { S param; };\n",
+            "float loop_init_10 = 0.0;\n",
+            "vec4 f(float param_2, float param_3) {\n    float local_4 = param_2;\n    bool loop_init_1 = true;\n    while(true) {\n        if (!loop_init_1) {\n        }\n        loop_init_1 = false;\n        local_4 = param.local + param_3 + loop_init_10;\n    }\n    return vec4(local_4);\n}\n",
+        ]
+        .map(str::to_owned)
+        .into();
+        let outside = glsl_outside_names(&items);
+        for name in ["S", "S_block_0Fragment", "param", "loop_init_10", "f"] {
+            assert!(outside.contains(name), "{name}: {outside:?}");
+        }
+        assert!(!outside.contains("local"), "a struct's member: {outside:?}");
+        // The block's member and the global keep their names, and no made name takes them. A
+        // member after `.` keeps its name too.
+        assert_eq!(
+            renumber_made_names(&items[3], &outside),
+            "vec4 f(float param_1, float param_2) {\n    float local = param_1;\n    bool loop_init = true;\n    while(true) {\n        if (!loop_init) {\n        }\n        loop_init = false;\n        local = param.local + param_2 + loop_init_10;\n    }\n    return vec4(local);\n}\n"
+        );
+    }
+
+    /// The folder of the naga crate that this crate builds with, as Cargo resolves it.
+    fn naga_folder() -> std::path::PathBuf {
+        let cargo = |args: &[&str]| -> Vec<u8> {
+            let output = std::process::Command::new(env!("CARGO"))
+                .args(args)
+                .current_dir(env!("CARGO_MANIFEST_DIR"))
+                .output()
+                .expect("Cargo runs");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "cargo {args:?}:\n{errors}");
+            output.stdout
+        };
+        let version = String::from_utf8(cargo(&["-vV"])).expect("Cargo's version as text");
+        let host = version
+            .lines()
+            .find_map(|line| line.strip_prefix("host: "))
+            .expect("Cargo names its host");
+        let metadata = cargo(&[
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--filter-platform",
+            host,
+        ]);
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&metadata).expect("Cargo's metadata as JSON");
+        let manifests: Vec<&str> = metadata["packages"]
+            .as_array()
+            .expect("the packages")
+            .iter()
+            .filter(|package| package["name"] == "naga")
+            .filter_map(|package| package["manifest_path"].as_str())
+            .collect();
+        assert_eq!(manifests.len(), 1, "one naga: {manifests:?}");
+        std::path::Path::new(manifests[0])
+            .parent()
+            .expect("the crate's folder")
+            .to_path_buf()
+    }
+
+    /// The names that `source` gives naga's namer as text of their own: `call("name")`, or
+    /// `call_or(label, "name")`, whose name serves where the label is `None`. Its tests stay out.
+    fn literal_namer_names(source: &str) -> Vec<String> {
+        let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let code = code.split("#[test]").next().unwrap_or(code);
+        let mut names = Vec::new();
+        for call in [".call(", ".call_or("] {
+            for (at, _) in code.match_indices(call) {
+                let start = at + call.len();
+                let mut depth = 1usize;
+                let Some(end) = code[start..].find(|c: char| {
+                    match c {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                }) else {
+                    continue;
+                };
+                let last = code[start..start + end]
+                    .rsplit(',')
+                    .next()
+                    .unwrap_or_default()
+                    .trim();
+                if let Some(name) = last.strip_prefix('"').and_then(|l| l.strip_suffix('"'))
+                    && !name.contains(['"', '{'])
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        names
+    }
+
+    /// naga's GLSL writer gives its namer some names as fixed text: the names of things without a
+    /// name of their own, and the flags that it adds. The namer counts each across the shader, so
+    /// each that a function can hold must be in `GLSL_MADE_NAMES`, which numbers them again in each
+    /// function of a piece. The others name a struct's member, which has its own count in each
+    /// struct, or items of the whole shader, which keep their place. A naga update that adds such a
+    /// name fails here until the name joins one list or the other.
+    #[test]
+    fn the_glsl_writer_makes_no_counted_name_that_the_renumbering_lacks() {
+        const OUTSIDE_FUNCTIONS: [&str; 3] = ["member", "function", "global"];
+        let naga = naga_folder();
+        let mut files = vec![naga.join("src/proc/namer.rs")];
+        for (folder, deep) in [("src/back", false), ("src/back/glsl", true)] {
+            let mut pending = vec![naga.join(folder)];
+            while let Some(folder) = pending.pop() {
+                let entries = std::fs::read_dir(&folder).expect("naga's source folder");
+                for entry in entries.map(|entry| entry.expect("a folder entry").path()) {
+                    if entry.is_dir() {
+                        if deep {
+                            pending.push(entry);
+                        }
+                    } else if entry.extension().is_some_and(|e| e == "rs") {
+                        files.push(entry);
+                    }
+                }
+            }
+        }
+        let mut found = std::collections::BTreeSet::new();
+        for file in &files {
+            let source = std::fs::read_to_string(file).expect("naga's source");
+            found.extend(literal_namer_names(&source));
+        }
+        let known: std::collections::BTreeSet<String> = GLSL_MADE_NAMES
+            .iter()
+            .chain(&OUTSIDE_FUNCTIONS)
+            .map(|name| (*name).to_owned())
+            .collect();
+        assert_eq!(found, known, "in {}", naga.display());
     }
 
     #[test]

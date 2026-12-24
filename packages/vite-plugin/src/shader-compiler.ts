@@ -42,6 +42,14 @@ export interface ShaderVariantSpec {
 	readonly targets: readonly ShaderTarget[];
 }
 
+/** A module of WGSL that a project shares between its own shaders. */
+export interface ModuleSource {
+	/** The file that the module comes from, as problems name it. */
+	readonly path: string;
+	/** The WGSL, which starts with `#define_import_path`. */
+	readonly source: string;
+}
+
 /** A shader to compile. */
 export interface ShaderSource {
 	/** The file that the WGSL comes from, as problems name it. */
@@ -55,6 +63,8 @@ export interface ShaderSource {
 	readonly pipelines?: Readonly<Record<string, WgslPipeline>>;
 	/** Builds of the shader by name. */
 	readonly variants: Readonly<Record<string, ShaderVariantSpec>>;
+	/** The project's modules that the WGSL may import. */
+	readonly modules?: readonly ModuleSource[];
 }
 
 /** A problem that stopped a compile. */
@@ -71,6 +81,8 @@ export interface ShaderProblem {
 	readonly message: string;
 	/** The variants that have the problem. */
 	readonly variants: readonly string[];
+	/** The file and the text of the project's shared module that the problem is in, if it is in one. */
+	readonly module?: { readonly file: string; readonly text: string };
 }
 
 /**
@@ -118,6 +130,8 @@ export interface MaterialSource {
 	 * without any bit. Every build without it.
 	 */
 	readonly words?: readonly number[];
+	/** The project's modules that the WGSL may import. */
+	readonly modules?: readonly ModuleSource[];
 }
 
 /** A custom material, built into every variant of the engine's standard material. */
@@ -249,6 +263,24 @@ export function skyLayerResult(response: Response<SkyLayerBuild>): SkyLayerResul
 		: response;
 }
 
+/** The import path of each of a project's shared modules, or the problems of those that break a rule. */
+export type ModulesResult =
+	| { readonly ok: true; readonly names: readonly string[] }
+	| { readonly ok: false; readonly problems: readonly ShaderProblem[] };
+
+/**
+ * Checks the modules that a project shares between its shaders, and gives the import path of each,
+ * in their order. A shader that uses a module finds the problems in its functions.
+ */
+export function checkModules(modules: readonly ModuleSource[]): ModulesResult {
+	return modulesResult(call<readonly string[]>('check_modules', modules));
+}
+
+/** A check of shared modules from the compiler's response. */
+export function modulesResult(response: Response<readonly string[]>): ModulesResult {
+	return response.ok ? { ok: true, names: response.output } : response;
+}
+
 /**
  * The result of a custom material from the results of its shares: every build, by name in the
  * order that the compiler gives them, with every warning, or every problem of every share. Each
@@ -296,6 +328,7 @@ export interface ShaderCompiler {
 	material(material: MaterialSource): Promise<MaterialResult>;
 	effect(effect: MaterialSource): Promise<EffectResult>;
 	skyLayer(layer: MaterialSource): Promise<SkyLayerResult>;
+	modules(modules: readonly ModuleSource[]): Promise<ModulesResult>;
 }
 
 /** Compiles on this thread. */
@@ -304,6 +337,7 @@ export const compileHere: ShaderCompiler = {
 	material: async (material) => compileMaterial(material),
 	effect: async (effect) => compileEffect(effect),
 	skyLayer: async (layer) => compileSkyLayer(layer),
+	modules: async (modules) => checkModules(modules),
 };
 
 /** A shader manifest and every WGSL file beside it, as `bun run shaders` reads them. */
@@ -379,6 +413,7 @@ export type CallName =
 	| 'compile_material'
 	| 'compile_effect'
 	| 'compile_sky_layer'
+	| 'check_modules'
 	| 'build'
 	| 'prepare_modules'
 	| 'module';

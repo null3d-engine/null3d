@@ -110,7 +110,8 @@ impl Fog {
 
     /// The fog's part of the uniform block of a camera at height `camera_height` in the world, in
     /// a frame whose exposure is `exposure`. The shaders mix exposed color, so the fog color takes
-    /// the exposure too. The sun's color in the frame's values already has it.
+    /// the exposure too, and the scene color's limit, as the background does. The sun's color in
+    /// the frame's values already has the exposure, and the shaders limit the color they write.
     ///
     /// Linear fog's far distance stays above its near one, also where both round to the same number:
     /// the shader's smooth step has no defined value between two equal distances.
@@ -124,7 +125,7 @@ impl Fog {
             }
         };
         FogUniform {
-            color: self.color.map(|c| c * exposure),
+            color: crate::output::exposed(self.color, exposure),
             density,
             shape: [
                 near,
@@ -274,6 +275,12 @@ mod tests {
             assert!(far - near <= at.abs().max(8.0) * 3e-7, "distance {at}");
         }
         assert_eq!(shape(10.0, 80.0), (10.0, 80.0));
+    }
+
+    #[test]
+    fn the_exposed_color_stops_at_the_scene_colors_limit_and_keeps_a_color_below_it() {
+        let bright = Fog::from_code(curve::EXPONENTIAL, [1.6, 65_504.0, 0.25], VALUES).unwrap();
+        assert_eq!(bright.uniform(0.0, 4.0).color, [6.4, 65_472.0, 1.0]);
     }
 
     #[test]

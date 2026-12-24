@@ -32,7 +32,7 @@ export const ERROR_FIXES = {
 	E1203:
 		'Check the value computed before this call: NaN often comes from dividing zero by zero, or from normalizing a zero-length vector. Most calls check their numbers only in development builds, and a release build leaves the check out. The bad value then reaches the scene, and the frame draws wrong, or not at all, with no error. Scene queries such as raycasts check in every build.',
 	E1204:
-		"Pass a hex string such as '#4a8cff', a number such as 0x4a8cff, or three linear components from 0 to 1, such as [0.07, 0.26, 1].",
+		"Pass a hex string such as '#4a8cff', a number such as 0x4a8cff, or three linear components such as [0.07, 0.26, 1], within the range that the message gives. To make a light brighter, raise its intensity. To make a lit surface brighter, light it more.",
 	E1205:
 		"Use a KeyboardEvent.code name such as 'KeyW' or 'ArrowLeft', or a mouse button from 'Mouse0' to 'Mouse4'. Gamepad names start with 'Gamepad', such as 'GamepadA' or 'GamepadLeftStickUp'. Define an action with input.actions.define() before you use it, and give it a name that no key or button has. Objects take the pointer events 'click', 'pointerdown', 'pointerup', 'pointermove', 'pointerenter' and 'pointerleave'.",
 	E1206:
@@ -40,7 +40,7 @@ export const ERROR_FIXES = {
 	E1207:
 		'Pass a whole number whose bits name the layers: 1 << n is layer n. The operator | joins layers, so (1 << 0) | (1 << 3) is layers 0 and 3. Layers run from 0 to 31.',
 	E1208:
-		"Give options from the texture's docs page, such as wrap: 'repeat', filter: 'nearest' or anisotropy: 8. Give fromData four numbers per texel: a Uint8Array for rgba8unorm, and a Uint16Array of half floats or a Float32Array for rgba16float. Resize images larger than textures.maxSize, and decode a closed image again. Encode a KTX2 file flipped instead of passing flipY: true, and load it again instead of updating its texture. For loadGltf, give decodedMemoryMiB a whole number of MiB from 64 to 16,384, and anisotropy a whole number from 1 to 16.",
+		"Give options from the texture's docs page, such as wrap: 'repeat', filter: 'nearest' or anisotropy: 8. Give fromData four numbers per texel: a Uint8Array for rgba8unorm, and a Uint16Array of half floats or a Float32Array for rgba16float. Give environmentFromData whole numbers for its width and height, and a Float32Array of three or four numbers per pixel. Resize images larger than textures.maxSize, and decode a closed image again. Encode a KTX2 file flipped instead of passing flipY: true, and load it again instead of updating its texture. For loadGltf, give decodedMemoryMiB a whole number of MiB from 64 to 16,384, and anisotropy a whole number from 1 to 16.",
 	E1209:
 		"Give the material fewer textures. WebGL2 gives each shader stage at least 16 texture units, as many as the device reports, and the engine's lit shader reads most of them, so a custom material's own textures must fit in what is left. Use the standard material's own maps where they draw the effect.",
 	E1213:
@@ -163,6 +163,10 @@ export const ERROR_FIXES = {
 		'Install every @null3d package at one version, with bunx @null3d/cli upgrade and bun install. Delete node_modules/.vite and node_modules/.cache/null3d-shaders, and restart the dev server. A production deploy needs a new build, and any host or service-worker cache of the old files needs a purge too.',
 	E1439:
 		"Give the mesh a light path: an environment from scene.setEnvironment() and an envIntensity above 0, a probe grid or a reflection probe, a scene light whose layers share a camera with the mesh, a light map on a material with a diffuse color, or an emissive or unlit material. A metal takes nothing from a light map, and a dielectric with environmentDiffuse: false takes nothing from the environment or the probe grid. For W1443, give the mesh the set of texture coordinates that the bake used, or load the light map with uvSet: 0 when its bake used the first set. For W1447, raise the light's bias and normalBias, or move the light further from the surface; ?view=shadows-local shows the surface's shadow. await scene.lightingReport() lists the paths of every mesh. Light the scene in the setup, or await the loads that light it. Use lightingCheck: 'warn' to warn and keep drawing.",
+	E1448:
+		"Fix the cause that the message names, such as a file's address. If the scene can do without the work, catch its rejection in the sketch: ctx.engine.settleAfter(work.catch(() => {})). On the page, catch the rejection of engine.settled and engine.sceneBuilt, then show the scene as it is or a message, and hide the loading screen.",
+	E1449:
+		"Take the name out of createEngine()'s leaveOut list, or remove the call that the message names.",
 	E1501:
 		'Share meshes, materials and textures between objects instead of creating them per object. Draw many copies of one mesh with an instance batch, and size each batch for the rows it uses. For a large crowd of skinned characters on WebGPU, use models with fewer vertices or fewer copies. The crowd draws again once it fits.',
 	E1502:

@@ -132,7 +132,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 ```
 
 - `script-src 'self' 'wasm-unsafe-eval'`: the engine core, the meshopt and Draco decoders and the KTX2 transcoder are WebAssembly, and a policy blocks WebAssembly unless it holds `'wasm-unsafe-eval'`. This keyword allows WebAssembly and no JavaScript `eval`. Without it, `createEngine` rejects with [E1418](../errors/E1418.md). The engine needs no `'unsafe-eval'`.
-- `worker-src 'self'`: the engine's sketch, render, job and probe workers, and its helper workers. These are the glTF loader's worker, the panorama worker for HDR and EXR files and the task worker.
+- `worker-src 'self'`: the engine's sketch, render, job and probe workers, and its helper workers. These are the glTF loader's worker, the panorama worker for HDR and EXR files and for environments from pixels and the task worker.
 - `connect-src`: the engine downloads its `.wasm` files and your sketch module from the page's origin, which `default-src 'self'` allows. Add the origin of each CDN that your sketch loads models or textures from.
 
 The engine needs no inline script and no inline style. It sets styles from code, which a policy does not block. A page's own inline `<style>` element needs `style-src 'self' 'unsafe-inline'`.
@@ -209,11 +209,77 @@ The figures are for a pipelined page on WebGL2, the largest start. They come fro
 
 </details>
 
-The core's WebAssembly file is the start's largest file. Many servers compress only text, and send `.wasm` files as they are. To check a host, open the browser's network panel and compare the core's transferred size with its size.
+The core's WebAssembly file is the start's largest file. A build holds four cores: one for WebGPU and one for WebGL2, each with threads and without. Each visitor downloads the one that their browser needs. Many servers compress only text, and send `.wasm` files as they are. Hosts that send Brotli often compress at a quicker level, so a core that arrives with `br` can still be too large. Compare the size that arrives with the size that Brotli's best level gives:
 
-Netlify, Cloudflare Pages and Vercel send Brotli to browsers that accept it. GitHub Pages sends gzip only. nginx sends gzip with its own module, and Brotli with the `ngx_brotli` module.
+```sh
+bunx @null3d/cli bench start --url https://example.com/ --profile desktop
+```
 
-With nginx, compress the files once when you deploy them, with `brotli -q 11` on each file in `dist/assets/`, the `.wasm` files included. Then send the compressed files with `brotli_static on;`. nginx's own gzip compresses only the types that `gzip_types` lists, so add `application/wasm` there.
+The command downloads the core from the page's host, and prints both sizes ([bench start](../cli/null3d.md#bench-start)). In the browser's network panel, a core at Brotli's best level shows about 500 kB transferred. A live Cloudflare Pages site sent the core of version 0.3.5 as 816 kB, where Brotli's best level gives 640 kB. On a link of 1.44 Mbit/s, those 176 kB take about 1 second.
+
+Netlify, Cloudflare Pages and Vercel send Brotli to browsers that accept it, at a level that they choose. GitHub Pages sends gzip only. nginx sends gzip with its own module, and Brotli with the `ngx_brotli` module.
+
+### Compress the files in the build
+
+Set the plugin's `precompress` option, and a production build writes a copy of each file at Brotli's best level beside it, with `.br` after its name ([precompress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/precompress.ts)):
+
+```ts
+// vite.config.ts
+import null3d from '@null3d/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+	plugins: [null3d({ precompress: true, shaders: { list: 'shader-permutations.txt' } })],
+});
+```
+
+- The copies cover scripts, styles, WebAssembly, JSON, SVG, glTF and text files of 1 KB or more that Brotli shrinks by at least 5%. Pages have no copy, since a host may change them.
+- Give the build a [shader list](../guides/shader-builds.md) too. Without one, a build holds every shader file of the engine, which takes very long to compress. The copies then leave the engine's shader files out, and the build says so.
+- The build of a scene with 10 custom materials wrote 630 copies in about a minute, 6.2 MB in place of 66 MB.
+
+The copies change nothing until the host sends them. A host must send a copy with the type of the original file and `Content-Encoding: br`, and only to a browser whose `Accept-Encoding` holds `br`.
+
+#### Cloudflare Pages
+
+Rules in a `_headers` file cannot do this: they send the same file to every browser, and Cloudflare would compress the copy once more. A Pages Function can. Put this file at `functions/assets/[[path]].js`, beside the folder that you deploy:
+
+```js
+export async function onRequestGet({ request, env, next }) {
+	// Cloudflare rewrites the request's own header, and keeps what the browser sent in `cf`.
+	const accepted = request.cf?.clientAcceptEncoding ?? request.headers.get('Accept-Encoding') ?? '';
+	const plain = await next();
+	if (plain.status !== 200 || !/\bbr\b/.test(accepted) || request.headers.has('Range')) return plain;
+	const address = new URL(request.url);
+	address.pathname += '.br';
+	const packed = await env.ASSETS.fetch(new Request(address));
+	// A site with no 404 page answers a missing file with its home page.
+	const type = packed.headers.get('Content-Type') ?? '';
+	if (packed.status !== 200 || type.startsWith('text/html')) return plain;
+	await plain.body?.cancel();
+	// The first answer has the file's type and the headers of the `_headers` file.
+	const headers = new Headers(plain.headers);
+	headers.delete('Content-Length');
+	headers.set('Content-Encoding', 'br');
+	headers.append('Vary', 'Accept-Encoding');
+	return new Response(packed.body, { headers, encodeBody: 'manual' });
+}
+```
+
+An engine folder that a site of another build serves, such as `/scene/`, needs the function at that path: `functions/scene/[[path]].js`, with `/scene/*` below.
+
+Then limit the function to the build's files, with a `_routes.json` at the root of the folder that you deploy:
+
+```json
+{ "version": 1, "include": ["/assets/*"], "exclude": [] }
+```
+
+- `encodeBody: 'manual'` tells Cloudflare that the bytes are compressed already.
+- Each request for a file under `/assets/` counts as one call of a function, against your plan's limit. A browser that keeps the files asks for each one once.
+- In Cloudflare's local emulator, `wrangler pages dev`, a browser that accepts Brotli got the build's own copy of the core, 640,621 bytes on 0.3.5, as `application/wasm`, with the headers of `_headers` kept. A client that accepts gzip alone got gzip, and one that accepts neither got the file as it is. A missing file still gave status 404. Check your own site with `bench start --url` after you deploy.
+
+#### nginx
+
+Send the copies with `brotli_static on;`. Without the plugin's option, compress the files once when you deploy them, with `brotli -q 11` on each file in `dist/assets/`, the `.wasm` files included. nginx's own gzip compresses only the types that `gzip_types` lists, so add `application/wasm` there.
 
 The null3D Vite plugin's own servers compress with Brotli too ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)), as [During development](#during-development) says. [A fast start](../guides/start-time.md) gives the other steps that shorten a start.
 
@@ -277,7 +343,7 @@ Send no `Vary: Origin` header with the build's files when they come from the pag
 
 ### Let Chrome keep the compiled core
 
-The engine core is about 2 MB of WebAssembly, and the browser compiles it as it downloads. Chrome then keeps the machine code that it compiled, beside the file in the HTTP cache. A repeat visit that takes the core from the HTTP cache reads that code and skips most of the compile. The engine loads its other `.wasm` files, such as the KTX2 transcoder, the same way. Chrome keeps the code only when the host does both of these:
+The engine core is about 1.6 MB of WebAssembly, and the browser compiles it as it downloads. Chrome then keeps the machine code that it compiled, beside the file in the HTTP cache. A repeat visit that takes the core from the HTTP cache reads that code and skips most of the compile. The engine loads its other `.wasm` files, such as the KTX2 transcoder, the same way. Chrome keeps the code only when the host does both of these:
 
 - Send each `.wasm` file with `Content-Type: application/wasm`, with nothing after it. Chrome refuses a parameter such as `; charset=utf-8`. Most hosts send this type already. To check, read the headers with `curl -I` and the address of a `.wasm` file in your build's `assets/` folder.
 - Let the HTTP cache keep the file, as the headers above do. A file served with `no-cache` keeps its code too, when the server answers the browser's check with `304 Not Modified`. A file served with `no-store` keeps nothing.

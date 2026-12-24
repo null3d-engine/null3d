@@ -68,6 +68,7 @@ const WEBGL2: CoreDevice = {
 	indexInstances: false,
 	shadowDepthBits: 16,
 	largeWorld: false,
+	leaveOut: [],
 	expectedObjects: 0,
 	gpuOcclusion: false,
 	directDraws: false,

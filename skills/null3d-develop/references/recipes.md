@@ -66,7 +66,11 @@ A game starts in either build. Do not gate Play on `crossOriginIsolated`. The en
 
 Where the page embeds frames from another site that you cannot change, send `Document-Isolation-Policy: isolate-and-credentialless` in place of the two headers. Chrome desktop 137+ and Android 146+ isolate the page; Firefox and Safari run single-threaded (`getting-started/hosting`).
 
-For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder in the site's static files and load it with `import(/* webpackIgnore: true */ '/scene/entry.js')`. Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
+For a site that has its own build, such as Gatsby, Next.js or webpack, build the engine and sketch as one Vite folder. Put it in the site's static files. Load it with `import(/* webpackIgnore: true */ ENTRY)`, where `const ENTRY = '/scene/entry.js'`. An address written in the `import()` itself fails TypeScript's check with TS2307, which stops `next build`.
+
+Vite adds no tags to such a page, so add them at the site's build from `head['entry.js']` in the folder's `null3d-files.json`. The first file becomes `<script type="module" src>` before the page's other scripts, without `async`, which makes Safari run it too late, and each other file `<link rel="modulepreload" href>`, all with the folder's address in front. In Next.js's App Router, a server component calls `preinitModule(early, { as: 'script' })` and `preloadModule(file)` from `react-dom`, not elements, which repeat each link. Without the tags, the core's download waits for every script.
+
+Pass state with `sketchData` and `postToSketch`, receive progress with `onSketchMessage`, and use `setPaused`, `detach`, `attach` and `destroy` across routes. Record the shader list against the site and choose the isolation header (`guides/existing-websites`).
 
 ## 2. Orbit camera around a model
 
@@ -335,10 +339,23 @@ A loader that should stay until nothing on the screen changes any more, such as 
 ```ts
 // sketch.ts, in the setup
 engine.settleAfter(engine.firstFrame.then(() => loadProps(assets)));
-// main.ts
-await engine.settled;
-loader.hide();
+// main.ts: always catch, or the loader stays up for good
+// import { EngineError } from '@null3d/engine';
+try {
+  await engine.settled;
+  loader.hide();
+} catch (error) {
+  const code = error instanceof EngineError ? error.code : undefined;
+  if (code === 'E1109' || code === 'E1448') loader.hide(); // the engine draws the rest
+  else if (code !== 'E1420') loader.fail(String(error)); // E1420: the page destroyed it
+}
 ```
+
+Work that rejects before the scene settled makes `engine.sceneBuilt` reject with E1448 at once, and `onSketchError` hears the work's own error once. For work that fails during the setup, both come when the setup ends.
+
+The signal `engine.settled` rejects with E1448 too, but while the preset check or a calibration measures, that rejection waits until it ends. So the presets never change after the loader left. A check that still waits for the scene stops at the failure, and `engine.settled` then rejects at once.
+
+Add `.catch()` in the sketch to work that the scene can do without, and the scene settles without it. Hold mode stops at a failure that no `.catch()` takes.
 
 ### Sketch: name the phases
 

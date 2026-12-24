@@ -5,18 +5,22 @@
 // first prepared. Each path's renderers are in a file of their own, which a thread downloads only
 // for the path that it draws with.
 
+import { longWaitWarning } from '../gpu/build-times';
 import type { ListedPipelines } from '../gpu/early-builds';
 import type { JoinedBuilds } from '../gpu/effect-join';
 import type { GpuMemory } from '../gpu/memory';
 import { ReadSink } from '../gpu/readback';
 import { now as hostNow, setTimeout } from '../host/services/timers';
 import { controlViews, frameAfter, frameReached, Slot } from '../shared/control';
+import { DEV } from '../shared/dev';
 import { MemoryViews } from '../shared/memory-views';
 import { Counter, type FrameRecorder } from '../shared/metrics';
 import type { PipelineLists } from './renderer';
 
 /** How often a capture checks whether the pipelines it waits for are built. */
 const BUILD_POLL_MS = 4;
+
+const NO_WARNINGS: readonly string[] = [];
 /**
  * The longest that a capture waits for pipelines to build. A software rasteriser builds a
  * showcase's pipelines slower than a GPU: the island needed more than thirty seconds at every
@@ -34,6 +38,8 @@ interface SceneBackend {
 	readonly building: boolean;
 	/** The pipelines that build now, parked ones included. Read it after `building`. */
 	readonly pendingBuilds: number;
+	/** While true, a pipeline that a list asks for in the background waits to start its build. */
+	holdBuilds: boolean;
 	replay(
 		words: Uint32Array,
 		floats: Float32Array,
@@ -65,6 +71,10 @@ interface SceneBackend {
 	readSink: ReadSink | undefined;
 	/** Starts to build the pipelines of a pipeline list ahead of their commands. */
 	buildEarly(list: Uint32Array): void;
+	/** In development builds, the shaders whose pipelines took longest to build, with their times. */
+	slowestBuilds?(): string[] | undefined;
+	/** In development builds, a warning for each of the sketch's shaders that is built many times. */
+	versionWarnings?(): string[] | undefined;
 	/** Ends the list of the pipelines that the frames up to the first drawn one created, once. */
 	takeListing(): ListedPipelines | undefined;
 }
@@ -159,18 +169,27 @@ export class FrameReplay {
 	private builtFirst = 0;
 	/** The pipelines that this replay saw start to build since it was made. */
 	private builds = 0;
+	/** In development builds, when a frame first waited for its pipelines. */
+	private waitingSince: number | undefined;
+	/**
+	 * In development builds, true to warn when the first frame waited long for its pipelines. A
+	 * software renderer's times say nothing about a device, so it gives no warning.
+	 */
+	private readonly warnsOfWaits: boolean;
 	/** The joined shaders that failed to build and that the sketch thread has not heard of yet. */
 	private readonly failedJoins: number[] = [];
 
 	/**
 	 * `lists` gives the pipeline list of the sketch's last start, whose pipelines the backend starts
-	 * to build at once, and the listener of this start's list.
+	 * to build at once, and the listener of this start's list. `finished` resolves once the GPU has
+	 * finished the work that it holds: the builds of later frames wait for the first frame's.
 	 */
 	constructor(
 		private readonly backend: SceneBackend,
 		memory: WebAssembly.Memory,
 		control: ArrayBufferLike,
 		lists: PipelineLists = {},
+		private readonly finished?: () => Promise<boolean>,
 	) {
 		this.views = new MemoryViews(memory);
 		this.slots = controlViews(control).slots;
@@ -181,6 +200,7 @@ export class FrameReplay {
 		};
 		if (lists.earlyBuilds) backend.buildEarly(lists.earlyBuilds);
 		this.listBuilds = lists.listBuilds;
+		this.warnsOfWaits = DEV && lists.device?.softwareRenderer !== true;
 	}
 
 	/**
@@ -211,14 +231,24 @@ export class FrameReplay {
 	 */
 	publishBuilds(started: number): void {
 		this.builds += started;
-		const building = this.backend.building;
-		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
-		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
-		Atomics.store(this.slots, Slot.PipelinesStarted, this.builds);
+		const { building } = this.backend;
+		this.publishState(building, this.builds);
 		this.reportFailedJoins();
+		// Once the builds end, so that a warning counts them all.
+		if (DEV && !building)
+			for (const warning of this.backend.versionWarnings?.() ?? NO_WARNINGS) console.warn(warning);
 	}
 
-	/** Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. */
+	private publishState(building: boolean, started: number): void {
+		Atomics.store(this.slots, Slot.PipelinesBuilding, building ? 1 : 0);
+		Atomics.store(this.slots, Slot.PipelinesPending, building ? this.backend.pendingBuilds : 0);
+		Atomics.store(this.slots, Slot.PipelinesStarted, started);
+	}
+
+	/**
+	 * Starts the builds of a frame's pipelines, once, and returns true when the frame may draw. While
+	 * the frame waits, each call publishes how many builds are left, so a loading screen can move.
+	 */
 	prepare(frame: number): boolean {
 		this.restOf(frame);
 		const hold = Atomics.load(this.slots, Slot.PipelineHold);
@@ -226,7 +256,11 @@ export class FrameReplay {
 			this.held = hold;
 			this.complete = false;
 		}
-		return this.complete || !this.backend.building;
+		if (this.complete) return true;
+		const building = this.backend.building;
+		if (DEV && building) this.waitingSince ??= performance.now();
+		this.publishState(building, this.builds + this.backend.counts.pipelines);
+		return !building;
 	}
 
 	/**
@@ -250,14 +284,31 @@ export class FrameReplay {
 
 	/**
 	 * Ends the backend's list of the pipelines built up to the first frame that draws, once that
-	 * frame has drawn, counts them, and gives the list to its listener.
+	 * frame has drawn, counts them, and gives the list to its listener. The builds of later frames
+	 * wait until the GPU has finished that frame, so that they do not hold it off the screen.
 	 */
 	private endListing(): void {
 		this.listing = false;
 		const listed = this.backend.takeListing();
 		this.builtFirst = listed?.pipelines ?? 0;
+		// Hold mode, a replay and a recording ask for no list, and nobody waits for their frames.
+		if (DEV && this.warnsOfWaits && this.listBuilds && this.waitingSince !== undefined) {
+			const slowest = this.backend.slowestBuilds?.() ?? [];
+			const warning = longWaitWarning(
+				performance.now() - this.waitingSince,
+				this.builtFirst,
+				slowest,
+			);
+			if (warning) console.warn(warning);
+		}
 		if (this.listBuilds && listed?.list) this.listBuilds(listed.list);
 		this.listBuilds = undefined;
+		if (!this.finished) return;
+		this.backend.holdBuilds = true;
+		const release = () => {
+			this.backend.holdBuilds = false;
+		};
+		this.finished().then(release, release);
 	}
 
 	/** Replays the list that a capture draws. */

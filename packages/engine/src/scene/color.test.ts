@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { fromHex, fromHsl } from '../math/color';
+import { F32_LIMIT } from '../math/hex';
 import { create } from '../math/vec3';
-import { linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, isComponent, linearColor, writeHexColor, writeLinearColor } from './color';
 
 describe('linearColor', () => {
 	it('reads hex strings, short hex strings and numbers alike, as sRGB', () => {
@@ -49,5 +50,61 @@ describe('linearColor', () => {
 			expect(() => linearColor(bad as never, 'setBackground')).toThrow(
 				`E1204: setBackground() got the color ${JSON.stringify(bad)}.`,
 			);
+	});
+
+	it('takes components up to the most that the caller gives, and states that range', () => {
+		expect(linearColor([0.5, 1, 1.6], 'setFog', BRIGHTEST)).toEqual([0.5, 1, 1.6]);
+		expect(linearColor([0, 0, BRIGHTEST], 'setFog', BRIGHTEST)).toEqual([0, 0, BRIGHTEST]);
+		for (const bad of [BRIGHTEST + 1, -0.1, Number.NaN, Number.POSITIVE_INFINITY])
+			expect(() => linearColor([0, bad, 0], 'setFog', BRIGHTEST)).toThrow(
+				`Its linear components run from 0 to ${BRIGHTEST}.`,
+			);
+		expect(() => linearColor([0, 1.6, 0], 'setColor')).toThrow(
+			'E1204: setColor() got the color [0,1.6,0]. Its linear components run from 0 to 1.',
+		);
+	});
+
+	it('takes any component from 0 to the largest 32-bit float, and says so', () => {
+		const largest = Math.fround(3.4e38);
+		expect(linearColor([0.5, 1e30, largest], 'set', F32_LIMIT)).toEqual([0.5, 1e30, largest]);
+		// A larger number is finite here but infinite in the 32-bit rows that carry it to the GPU.
+		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, 1e39])
+			expect(() => linearColor([0, bad, 0], 'set', F32_LIMIT)).toThrow(
+				'Its linear components run from 0 to the largest 32-bit float.',
+			);
+	});
+
+	it('refuses a component that is not a number, which a comparison would convert', () => {
+		for (const most of [1, BRIGHTEST, F32_LIMIT])
+			for (const bad of [null, '0.5', true, [0.5]])
+				expect(() => linearColor([0, bad, 0] as never, 'setFog', most)).toThrow('E1204');
+	});
+});
+
+describe('isComponent', () => {
+	it('is true for a number from 0 to 1 alone', () => {
+		for (const c of [0, 0.5, 1]) expect(isComponent(c)).toBe(true);
+		for (const c of [-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY, null, '0.5', true, [0.5]])
+			expect(isComponent(c)).toBe(false);
+	});
+});
+
+describe('writeHexColor', () => {
+	it('reads a hex color as writeLinearColor does, and names no range for anything else', () => {
+		const out = new Float64Array(4);
+		expect([...writeHexColor(out, '#4a8cff', 'test', 1).subarray(1)]).toEqual([
+			...fromHex(create(), 0x4a8cff),
+		]);
+		for (const bad of ['glow', -1, [0.5, 1, 2], null] as const) {
+			let message = '';
+			try {
+				writeHexColor(out, bad as never, 'setUniform');
+			} catch (error) {
+				message = (error as Error).message;
+			}
+			expect(message).toStartWith(`E1204: setUniform() got the color ${JSON.stringify(bad)}.`);
+			expect(message).not.toContain('Its linear components');
+		}
 	});
 });

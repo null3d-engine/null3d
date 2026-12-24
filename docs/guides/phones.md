@@ -28,7 +28,7 @@ Low, the phone's preset, leaves out the costliest work:
 
 - Ambient occlusion draws nothing on Low and Medium, even when the sketch turns it on.
 - Bloom's chain starts from a base of 64 pixels, an eighth of the base on the other presets.
-- FXAA smooths edges in place of MSAA, whose samples cost a phone's GPU more memory traffic. On a phone or tablet whose device reports no transient attachments, FXAA smooths edges at every preset, because the multisampled targets stay in memory and Safari's GPU process has a small budget.
+- FXAA smooths edges in place of MSAA on WebGL2 and in compatibility mode. With full WebGPU, a phone or tablet with transient attachments uses MSAA at every preset, which keeps thin lines ([Anti-aliasing](../concepts/quality-presets.md#anti-aliasing)). One without them uses FXAA at every preset, because the multisampled targets stay in memory and Safari's GPU process has a small budget.
 - On WebGL2, each object keeps only its 8 largest morph target weights.
 - On WebGL2, the depth prepass draws on every preset. In the S4 benchmark on an iPad, it took Low from 38 to 60 frames per second ([Performance guide](performance.md#the-depth-prepass)).
 
@@ -48,9 +48,15 @@ The engine caps the ratio at the preset's value, which is lowest on the Low pres
 
 ## Render scale
 
-When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels.
 
-Text and fine lines in the scene get softer at a lower scale. On Low, the final pass still smooths edges with FXAA at the render size. It then scales the image up to the canvas with an edge-aware upscaler.
+If frames still miss the target there, the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes it to a third. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+
+Text and fine lines in the scene get softer at a lower scale. The anti-aliasing works at the render size. The final pass then scales the image up to the canvas with an edge-aware upscaler.
+
+Thin geometry suffers most. Stair treads, roof edges and railings break into stripes when the scene has less than one device pixel per CSS pixel. Pass `minPixelRatio: 1` to `createEngine` to stop the scale there.
+
+A page that caps `maxPixelRatio` below the preset's cap gets that floor by default. [Thin geometry at a low render scale](../concepts/quality-presets.md#thin-geometry-at-a-low-render-scale) shows the fault and the settings that prevent it.
 
 Draw your interface in HTML over the canvas, where it stays sharp. To keep the whole canvas on a device, set `quality.set({ minRenderScale: 1 })`. The savings of the pixel ratio cap and the render scale multiply. At a ratio of 1.5 and a scale of 0.5, the phone above fills 0.19 million pixels.
 
@@ -157,6 +163,10 @@ A canvas that takes touch gestures needs `touch-action: none` in its CSS. Withou
 canvas { touch-action: none; }
 ```
 
+## Custom materials
+
+A phone compiles each custom material's shaders on its own, at about 0.3 s for each lit one on an iPhone 13. A computer hides this cost. Keep the first view's custom materials few, and merge those that differ only in values ([What a custom material costs on a phone](custom-shaders.md#what-a-custom-material-costs-on-a-phone)).
+
 ## Networks and repeat visits
 
 On a phone, a start is mostly downloads, the round trips between them, and the GPU's pipeline builds. A host that compresses every file, `.wasm` included, and lets the browser keep the build's files saves seconds. So does a sketch that starts its downloads together and draws before its large models arrive. The [Island showcase sketch](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) does both. [A fast start](start-time.md) gives each step, with measured times on real phones.
@@ -184,6 +194,7 @@ Desktop browsers that emulate a phone show neither its GPU nor its heat, so test
 - Install the root of the page's certificate on the device. Chrome keeps no file in its cache from a site whose certificate it accepted after a warning. Every load is then as slow as a first visit.
 - Check the preset that the engine chose in `engine.mode.preset`. The capability report in `engine.report` holds the facts that it chose from: `coarsePointer`, `screenMinEdge` and `deviceMemoryGB`.
 - Add `?preset=low`, `?preset=medium`, `?preset=high` or `?preset=ultra` to the page's address to test each preset on one device. The GPU path still caps the preset.
+- Add `?aa=msaa` or `?min-ratio=1` to compare the picture and the frame rate with another anti-aliasing mode or pixel floor. `engine.quality` says what the frames draw with.
 - Add `?gpu=webgl2` to test the WebGL2 path, which many phones use.
 - Start with a cool, charged device, with its battery saver off and its display at a fixed refresh rate.
 - Debug the page on the device from your computer. For Chrome on Android, turn on USB debugging on the phone, and open `chrome://inspect` in Chrome on the computer. For Safari on an iPhone or iPad, turn on Web Inspector in Safari's advanced settings on the device. Then open the device from the Develop menu of Safari on a Mac. [Debugging](debugging.md) covers the console and the engine's errors.

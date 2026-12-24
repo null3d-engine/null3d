@@ -21,12 +21,12 @@ Some null3D packages ship code from other projects, as the original file or as a
 | `@null3d/three-compat` | three.js 0.186.1, its tone curves and its outline pass | MIT | `lib/index.js` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/grass` | None, its own code | None | `lib/index.js` | None |
 | `@null3d/impostors` | None, its own code | None | `lib/index.js` | None |
-| `@null3d/particles` | None, its own code | None | `lib/index.js` | None |
+| `@null3d/particles` | The Rust standard library in its module, beside its own code | MIT | `dist/particles.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/sound` | The Rust core library and libm 0.2.16 in its mixer, beside its own code | MIT | `dist/sound.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/splats` | The Rust core library and libm 0.2.16 in its selection, beside its own code, which reads Niantic's published SPZ format | MIT | `dist/splats.wasm` | `THIRD-PARTY-NOTICES.txt` |
 | `@null3d/terrain` | The Rust core library and libm 0.2.16 in its builder, beside its own code | MIT | `dist/terrain.wasm` | `THIRD-PARTY-NOTICES.txt` |
-| `@null3d/water` | None, its own code | None | `lib/index.js` | None |
-| `@null3d/wind` | The Rust standard library in its field module, beside its own code | MIT | `dist/wind.wasm` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/water` | The Rust standard library in its module, beside its own code | MIT | `dist/water.wasm` | `THIRD-PARTY-NOTICES.txt` |
+| `@null3d/wind` | The Rust standard library in its module, beside its own code | MIT | `dist/wind.wasm` | `THIRD-PARTY-NOTICES.txt` |
 
 The null3D packages themselves are offered under the MIT License or the Apache License 2.0. A production build writes the notices of every package that a page ships into `null3d-third-party-notices.txt`.
 

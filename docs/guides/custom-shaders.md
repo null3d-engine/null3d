@@ -1,7 +1,7 @@
 ---
 id: guides/custom-shaders
 title: Custom shaders
-summary: "WGSL in sketch code; shader errors; surface functions; full shaders; uniforms, textures and typed materials; hot reload."
+summary: "WGSL in sketch code; shader errors; surface functions; full shaders; functions that shaders share; uniforms, textures and typed materials; hot reload."
 ---
 
 # Custom shaders
@@ -152,7 +152,7 @@ The plugin puts the compiled shader where the literal was. Your code therefore r
 
 - The comment comes directly before the literal. Spaces and line breaks may come between them.
 - The literal cannot hold `${...}`. The plugin compiles the WGSL before any of your code runs, so write each value in the WGSL itself.
-- Each literal compiles on its own. It cannot call a function from another literal, and code that joins strings cannot add one. `#import` reaches only the engine's [shader library](../shaders/library.md). So two shaders that share a function, such as a water surface and an effect that finds the same waterline, each hold a copy. Add a test that reads both copies from your source files and fails when they differ.
+- Each literal compiles on its own. It cannot call a function from another literal, and code that joins strings cannot add one. Two shaders that need the same function, such as a water surface and an effect that finds its waterline, import it from [a shared module](#share-functions-between-shaders).
 - A backquote ends the literal, in a WGSL comment too. Write names in WGSL comments without backquotes.
 - The plugin compiles every tagged literal in your own files, and leaves the packages in `node_modules` alone. Remove the tag from WGSL that null3D does not draw, such as WGSL for another library.
 
@@ -175,7 +175,7 @@ A sketch uses a whole shader only as a compute pass's shader ([Compute passes](c
 
 The plugin compiles each shader once and caches the result, so a later build compiles only what changed. [Install null3D](../getting-started/install.md#shader-compiles-and-the-cache) says where the cache lives and how to ignore it.
 
-A shader can import the engine's library modules, such as `#import null3d::math`. The plugin resolves each import. [Shader library and imports](../shaders/library.md) lists the modules.
+A shader can import the engine's library modules, such as `#import null3d::math`. The plugin resolves each import. [Shader library and imports](../shaders/library.md) lists the modules. It can also import [your project's own modules](#share-functions-between-shaders).
 
 Each shader builds twice. The WebGPU build is WGSL. The WebGL2 build holds one GLSL ES 3.00 program for each render pipeline, and it sets the shader def `WEBGL2`. The WebGL2 build is in [glsl.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/glsl.rs):
 
@@ -219,6 +219,88 @@ With every build in it, the battle comparison's module would take 1,504 KB, or 4
 
 </details>
 
+### What a custom material costs on a phone
+
+The shader of a custom material holds the engine's whole lighting code around your function. So each custom material adds shaders of its own, where standard materials with the same features share theirs. On WebGL2, each one adds a program for the lit picture, and more for a depth prepass or for shadows.
+
+An iPhone 13 with iOS 18 compiled 6 new programs at a time on WebGL2, with the engine after 0.3.5:
+
+| Program | Time for each |
+| --- | --- |
+| A custom material's lit program | About 260 to 360 ms |
+| A custom material's depth program | About 70 to 100 ms |
+| A program of a few lines | About 4 ms |
+
+The length of your WGSL matters little. The same lit programs with twice the text, in functions that nothing called, took no longer. The count of materials matters:
+
+- Use one material for surfaces that differ only in values. Give it a uniform, vertex colors or a value per instance ([Instances](../concepts/instances.md)).
+- Put small textures in one atlas or a texture array, so that one material serves them all.
+- Leave materials out of the first view when they show later, and warm them up behind the first frame ([A later loading stage](loading-screens.md#a-later-loading-stage)).
+
+A test scene with 10 custom materials and several standard ones draws its first frame on that iPhone with 36 programs and 1.9 MB of GLSL. To count your own page's programs, run `bunx @null3d/cli bench start` with `--page '/?gpu=webgl2'` on a build with the plugin's `urlSwitches` option ([bench start](../cli/null3d.md#bench-start)).
+
+## Share functions between shaders
+
+Your shaders can share WGSL functions, structs and constants through modules of your own. A shared module is a `.wgsl` file that starts with `#define_import_path` and an import path of your choice:
+
+```wgsl
+// shaders/bump.wgsl
+#define_import_path site::bump
+#import null3d::noise::{fbm2}
+
+/// Bends a normal with the slope of a noise field.
+fn bump_normal(normal: vec3f, uv: vec2f, strength: f32) -> vec3f {
+    let step = 0.01;
+    let height = fbm2(uv, 4u);
+    let slope_u = (fbm2(uv + vec2f(step, 0.0), 4u) - height) / step;
+    let slope_v = (fbm2(uv + vec2f(0.0, step), 4u) - height) / step;
+    return normalize(normal - strength * vec3f(slope_u, 0.0, slope_v));
+}
+```
+
+List the file in the plugin's `shaders.modules` option. Paths are relative to Vite's root:
+
+```ts
+// vite.config.ts
+import null3d from '@null3d/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  plugins: [null3d({ shaders: { modules: ['shaders/bump.wgsl'] } })],
+});
+```
+
+Any WGSL that the plugin compiles then imports from the module, as it imports from the engine's library. That covers custom materials, effects, tone curves, sky layers and shaders with entry points, in `.wgsl` files and in tagged literals:
+
+```ts
+// sketch.ts
+const wall = /* wgsl */ `
+#import site::bump::{bump_normal}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.normal = bump_normal(s.normal, input.uv * 8.0, 0.2);
+    return s;
+}
+`;
+```
+
+These rules apply to a shared module:
+
+- The `#define_import_path` line comes before the module's imports and code. Only blank lines, comments and WGSL directives, such as `requires`, can come before it, and each directive must. The path has one or more names joined by `::`, and each listed file has a path of its own. Paths that start with `null3d::` are reserved for the engine's library.
+- A module can import the engine's modules and your other listed modules. Modules cannot import each other in a circle.
+- A module declares functions, structs and constants. It declares no uniforms, storage buffers, textures or samplers. The shader that draws declares those, because the engine sets their bindings for each kind of shader. Read a uniform or sample a texture in that shader, and pass the value to the module's function.
+- A module declares no private variables (`var<private>`). Custom effects and tone curves that import one module join into one shader, which holds the module's items once, so they would share the variable. Declare the variable in the shader that uses it, and pass a pointer to it to the module's function. The variable can start from a constant of the module, or have a struct of the module as its type.
+- The engine adds WGSL after the WGSL of a custom material, an effect or a tone curve, such as the loader of its uniforms. An `#import` line of such a shader cannot bind the name of an item that the added WGSL declares or uses, such as `custom_value` or `effect_value`. The build stops at the import line, and at the module's line that declares the item. Import the item under another name with `as`, or import the module and call the item by the module's name.
+- The names of the parameters of the added WGSL, such as `slot`, `color` or `id`, stay free for imports. A letter in one of its numbers does not, such as the `u` of `0u`, because an import also reads that letter as a name.
+- A sky layer and a full shader get no WGSL after their own, so their imports have no such limit.
+- A module follows the [WGSL rules for portable shaders](../shaders/wgsl-rules.md). It cannot use `alias`, a name with a double underscore, or a struct field whose name ends in a digit or an underscore.
+- A script cannot import a listed module, because the module draws nothing. To read its text, add `?raw` to the path.
+
+An error in a module names the module's own file, line and column, whichever shader imports it. A build compiles a shader again only when its own WGSL or a module that it reaches changed. On the dev server, an edit to a module updates the shaders that reach it, directly or through another module. [Hot reload](#hot-reload) gives the rules.
+
+The modules are read in [wgsl-modules.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/wgsl-modules.ts), and the compiler's rules are in [library.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/library.rs).
+
 ## Shader errors
 
 When WGSL does not compile, the plugin stops with the file, line and column of each problem. It shows the code around the first problem, and a fix where the rules give one. For a tagged literal, the place is its line and column in your script file:
@@ -248,8 +330,8 @@ The engine raises these errors for a custom material:
 
 On the dev server, the plugin sends a shader that you change to the running page, as [hot.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/hot.ts) does. The page does not reload, so the sketch keeps its state, its camera and its time:
 
-1. You save a `.wgsl` file, or a script file in which only the WGSL of tagged literals changed.
-2. The plugin compiles the new WGSL and sends it to each page of the dev server, with its builds.
+1. You save a `.wgsl` file, a shared module, or a script file whose only change is the WGSL of its tagged literals.
+2. The plugin compiles the new WGSL, or each shader that reaches the shared module. It sends the result to each page of the dev server, with its builds.
 3. The engine builds the new shader's pipelines in the background. The old shader draws until they are ready, so no frame loses an object.
 
 On a desktop computer, an edit shows within about a second. Most of that time is the compile, which builds every variant of a custom material for both GPU paths.
@@ -258,8 +340,12 @@ These rules apply:
 
 - A change to other code in the script file runs the module again, so Vite reloads the page as it does for any module.
 - WGSL that does not compile shows in Vite's overlay and in the terminal. The page keeps drawing with the last shader that compiled. The overlay closes when your fix compiles.
-- A change to the uniforms, the textures or the vertex attributes of a custom material reloads the page. So does a change between a surface function and a full shader, a vertex offset that you add or remove, and the scene inputs that the WGSL reads. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
+- A file that does not compile stops only its own update. After an edit to a shared module, each shader that compiles goes to the page. The overlay shows the error of a shader that does not.
+- When a `.wgsl` file or a shared module does not compile as the page loads, the page reloads once your fix compiles.
+- A change to the uniforms, the textures or the vertex attributes of a custom material needs a new load of the module. So does a change between a surface function and a full shader, or of the scene inputs that the WGSL reads. A vertex offset that you add or remove needs one too. The materials keep their values in a layout that these set, and a vertex offset gives a material the shaders of its shadows.
+- The plugin gives a change that needs a new load to Vite, which reloads the page, as it does for any module. A module of yours that accepts the update with `import.meta.hot.accept` gets the new module in place of the reload.
 - A `.wgsl` file is one place, however many modules import it, so an edit of it reaches every material made from it without a reload.
+- An edit to [a shared module](#share-functions-between-shaders) counts as an edit of each shader that reaches it. The page reloads when one of those shaders needs a reload, such as an effect.
 - Two places whose WGSL compiles to the same shader, such as a `.wgsl` file and a tagged literal with the same text, draw with one shader. The compiled shader decides this, not the text, so texts that differ only in what the compile removes count as the same. An edit of either place reloads the page, so the other place's materials keep their shader.
 - A compute pass's shader reloads the page.
 - A change to the WGSL of a custom post effect or a custom tone curve reloads the page.
@@ -328,7 +414,7 @@ TypeScript finds the uniforms in each form of WGSL in its own way:
 
 The `textures` option takes the names of the WGSL's texture declarations in the same way. A name that the WGSL does not declare fails the type check.
 
-The engine also checks each name and value when the call runs, so JavaScript gets the same checks. It throws [E1216](../errors/E1216.md) for a name that is not a uniform or a texture of the WGSL, and for a value of the wrong kind.
+The engine also checks each name and value when the call runs, so JavaScript gets the same checks. It throws [E1216](../errors/E1216.md) for a name that is not a uniform or a texture of the WGSL, and for a value of the wrong kind. A float uniform's numbers run from about -3.4e38 to 3.4e38, the range that stays finite as a 32-bit float.
 
 A list of values for several materials needs a type. In a plain array, TypeScript makes `[0, 1]` a list of any length. `UniformValues<typeof rings>` types the `uniforms` option, and `ShaderValues<typeof rings>` types what `set()` takes:
 

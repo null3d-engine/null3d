@@ -66,9 +66,21 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		fetch: 1,
 		why: "reads the sound files that the sketch names through the native host's network service, once the sound starts",
 	},
+	'packages/particles/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the particles add-on's own WebAssembly module, beside its code, on first use",
+	},
 	'packages/sound/src/page.ts': {
 		fetch: 2,
 		why: "downloads the add-on's own mixer module, beside its code, and the sound files that the sketch names, once the sound starts",
+	},
+	'packages/water/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the water add-on's own WebAssembly module, beside its code, on first use",
+	},
+	'packages/wind/src/math-wasm.ts': {
+		fetch: 1,
+		why: "downloads the wind add-on's own WebAssembly module, beside its code, on first use; the wind task shares the module",
 	},
 	'packages/vite-plugin/src/native.ts': {
 		fetch: 1,
@@ -77,6 +89,10 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 	'packages/vite-plugin/src/engine-shaders.ts': {
 		fetch: 2,
 		why: "the build fetches the engine's shader release, and declares the fetch it offers",
+	},
+	'packages/cli/src/bench/core-size.js': {
+		fetch: 1,
+		why: "`bench start` downloads the engine core of the page that it measures once more, from the address that the page took it from, to compare its size with Brotli's best level",
 	},
 	'packages/cli/src/browser.js': {
 		fetch: 1,

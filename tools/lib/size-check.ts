@@ -118,11 +118,15 @@ export function growthText(change: SizeChange): string {
 	return `${tenths > 0 ? '+' : ''}${(tenths / 10).toFixed(1)}%`;
 }
 
-/** The verdict on a file: blank within the limit, else the commit whose trailer explains its growth. */
+/**
+ * The verdict on a file: blank within the limit, else the commit whose trailer explains its growth,
+ * or that a file that loads on a feature's first use needs no trailer.
+ */
 function verdict(change: SizeChange, explainedBy: ReadonlyMap<string, string>): string {
 	if (!overLimit(change)) return '';
 	const commit = explainedBy.get(change.file);
-	return commit ? `explained in ${commit.slice(0, 8)}` : 'not explained';
+	if (commit) return `explained in ${commit.slice(0, 8)}`;
+	return firstUseShaderFile(change.file) ? 'loads on first use, needs no trailer' : 'not explained';
 }
 
 /** The growth of each file against the base, as lines for the log. */

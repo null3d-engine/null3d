@@ -1476,6 +1476,51 @@ describe('the lowest quality tier', () => {
 		expect(controller.low).toBe(FULL_SCALE);
 	});
 
+	it('stops at the pixel floor, and gives the range back when the floor goes', () => {
+		const { controller, judge } = controlled(500, FULL_SCALE, FULL_SCALE);
+		controller.setPixelFloor(800, true);
+		for (let window = 0; window < 2 * SUSTAINED; window++) judge(SLOW);
+		expect([controller.low, controller.scale]).toEqual([800, 800]);
+		controller.setPixelFloor(0, true);
+		expect(controller.low).toBe(500);
+		// The floor never draws above the highest scale that the settings allow.
+		controller.setRange(300, 700);
+		controller.setPixelFloor(800, true);
+		expect([controller.low, controller.high, controller.scale]).toEqual([700, 700, 700]);
+	});
+
+	it('keeps the pixel floor in the tier, and gives the range below it back on the exit', () => {
+		const { controller, judge } = tiered();
+		controller.setPixelFloor(400, true);
+		for (let window = 0; window < SUSTAINED; window++) judge(SLOW);
+		expect([controller.lowest, controller.low]).toEqual([true, 400]);
+		for (let window = 0; controller.lowest && window < 400; window++) judge(EASY);
+		expect([controller.lowest, controller.low]).toEqual([false, 500]);
+	});
+
+	it('never draws more pixels in the tier than the highest scale that the settings chose', () => {
+		const { controller, judge } = controlled(500, 600, 600);
+		controller.setLowestTier(true);
+		controller.setPixelFloor(FULL_SCALE, true);
+		for (let window = 0; window < SUSTAINED; window++) judge(SLOW);
+		expect([controller.lowest, controller.low, controller.high]).toEqual([true, 600, 600]);
+	});
+
+	it('ignores a pixel floor in the tier where a rescue needs the smaller picture', () => {
+		const { controller } = tiered();
+		controller.startLowest(500, FULL_SCALE);
+		controller.setPixelFloor(FULL_SCALE, false);
+		controller.setRange(LOWEST_FLOOR, FULL_SCALE);
+		expect(controller.low).toBe(LOWEST_FLOOR);
+	});
+
+	it('does not enter where the pixel floor is the whole canvas', () => {
+		const { controller, judge } = tiered();
+		controller.setPixelFloor(FULL_SCALE, true);
+		for (let window = 0; window < 2 * SUSTAINED; window++) judge(SLOW);
+		expect([controller.lowest, controller.scale]).toEqual([false, FULL_SCALE]);
+	});
+
 	it('does not enter without a frame loop that applies its settings', () => {
 		const { controller, judge } = controlled(500, FULL_SCALE, 500);
 		for (let window = 0; window < 2 * SUSTAINED; window++) judge(SLOW);

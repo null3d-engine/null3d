@@ -92,11 +92,25 @@ interface TextureStallResult {
 	total?: number;
 	framesAtReject?: number;
 	framesAtEnd?: number;
+	/** True when the preset check still ran at the stall. */
+	checking?: boolean;
+	/** How long after the stall the scene-built and settled signals and the check ended. */
+	after?: Record<'built' | 'settled' | 'checked', { ms: number; resolved: boolean }>;
+	/** True when the check found a result. */
+	measured?: boolean;
 }
+
+/**
+ * How long after a failure the page's signals may end: a few frames on a loaded machine, and far
+ * less than the preset check waits for a scene to settle.
+ */
+const SIGNAL_MS = 5000;
 
 // A texture that waits to upload while every frame fails for memory never reaches the GPU, so a
 // page that waits for its textures would wait for ever. After the stall the engine keeps running,
-// and a page that frees memory sees the uploads finish.
+// and a page that frees memory sees the uploads finish. The stall comes while the preset check
+// waits for the scene to settle, which it never does now: the check ends with no result, and no
+// signal waits for it.
 test('a texture upload stall rejects the textures-ready signal and the frames keep running', async ({
 	page,
 }) => {
@@ -109,6 +123,13 @@ test('a texture upload stall rejects the textures-ready signal and the frames ke
 	expect(result.resident).toBe('rejected');
 	expect(result.stallError).toContain('E1109');
 	expect(result.stallError).toContain('texture upload stalled');
+	expect(result.checking).toBe(true);
+	expect(result.measured).toBe(false);
+	for (const signal of ['built', 'settled'] as const) {
+		expect(result.after?.[signal].resolved, signal).toBe(false);
+		expect(result.after?.[signal].ms, signal).toBeLessThan(SIGNAL_MS);
+	}
+	expect(result.after?.checked.ms).toBeLessThan(SIGNAL_MS);
 	// The page freed the heap after the stall, and the frames it ran uploaded the textures.
 	expect(result.total as number).toBeGreaterThan(0);
 	expect(result.pending).toBe(0);

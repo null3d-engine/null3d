@@ -94,12 +94,17 @@ An effect that calls one of the depth functions reads the scene's depth on every
 
 Effects import from the shader library as materials do, such as `#import null3d::noise::{random2}`. Do not declare `uniforms`, or a name that starts with `effect`: the engine's effect template uses them.
 
+The engine adds WGSL after an effect or a tone curve: the uniforms' loader, the textures' bindings and the code that joins effects. An `#import` line cannot bind the name of an item that this WGSL declares or uses, such as `effect_value`, `effect_value_at`, `custom_texture_layers` or `EffectInput`. The build gives an error at the import line, and at the line of your module that declares the item. Import the item under another name with `as`, or import its module and call the item by the module's name, such as `reader::effect_value`.
+
+The names of the parameters of the added WGSL, such as `slot` or `color`, stay free for your imports. A letter in one of its numbers does not, such as the `u` of `0u`, because an import also reads that letter as a name.
+
 ### Uniforms
 
 Declare uniforms as `struct Uniforms`, and read them as `uniforms.name`. A custom material reads its own as `material.name`, but the other rules are the same:
 
 - The types are `f32`, `i32`, `u32`, `vec2f`, `vec3f` and `vec4f`, in at most 32 numbers. Each `vec3f` and `vec4f` starts a group of four.
-- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear.
+- An `f32` and each number of a `vec2f`, `vec3f` or `vec4f` take any value from about -3.4e38 to 3.4e38, the range that stays finite as a 32-bit float.
+- A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear. The shader reads its array as it is.
 - The `uniforms` option gives the first values, and a uniform without one starts at 0.
 - TypeScript types the `uniforms` option and `setEffectUniform` from the struct, so a wrong name fails the type check. At run time a wrong name or value throws [E1216](../errors/E1216.md).
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place, rather than a new array each frame.
@@ -194,7 +199,7 @@ Three points make the effect look right:
 
 - Decide for each pixel, from where its line of sight leaves the near plane, not from the camera's height. A camera half under the water then splits the picture at the waterline. A test of the camera's height leaves a strip along the waterline without the effect.
 - Add the effect while the camera is still a little above the water, such as 0.6 m. Remove it only once the camera is higher, such as 1 m. A new effect starts to draw a few frames after `addEffect`, so the first pixel under the water already has it. The gap between the two heights keeps the effect from coming and going at one height.
-- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Each WGSL literal compiles on its own, so the effect holds a copy of the surface's wave function ([Custom shaders](custom-shaders.md#wgsl-in-sketch-code)).
+- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Put the wave function in a module that both import ([Share functions between shaders](custom-shaders.md#share-functions-between-shaders)).
 
 For caustics on the bed, find each pixel's point in the world as `eye + line.xyz * reach`, and brighten the points under the surface with a moving pattern. A wobble of `input.uv`, read through `effectColor`, bends the view as a current does. The water's surface needs its own look from below too: [Water seen from below](../shaders/surface-functions.md#water-seen-from-below).
 
@@ -348,7 +353,9 @@ A pass that sees a point or spot light keeps its own list of lights, as the came
 
 </details>
 
-The texture holds linear color after the exposure, so a material that shows it gives the camera the light that the pass saw. On devices that draw 8-bit color, each material tone maps its own color. In compatibility mode with MSAA, the texture holds that color turned back to linear, so the tone curve applies twice and the image looks a little lighter in the middle tones. On WebGL2 devices without float targets, the texture holds display color, which looks brighter and flatter.
+The texture holds linear color after the exposure, and a material that shows it multiplies it by the exposure again. So at an exposure of 1 the camera gets the light that the pass saw. At another exposure, an unlit material with a `color` of 1 divided by the exposure gives that light. That `color` stops at 65504, so this works up to an EV100 of about 15.7 with `exposure` at 1 ([Lighting](../concepts/lighting.md#units-and-exposure)).
+
+On devices that draw 8-bit color, each material tone maps its own color. In compatibility mode with MSAA, the texture holds that color turned back to linear, so the tone curve applies twice and the image looks a little lighter in the middle tones. On WebGL2 devices without float targets, the texture holds display color, which looks brighter and flatter.
 
 ## Reflections
 

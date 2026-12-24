@@ -9,6 +9,7 @@ import { EngineError } from '../errors/engine-error';
 import { coreFiles } from '../host/services/assets';
 import { importCoreGlue, installedCoreMemory } from '../host/services/engine-core';
 import { CORE_SOURCES } from './core-sources';
+import type { GpuPath } from './tier';
 
 export type Build = 'threaded' | 'single';
 
@@ -85,16 +86,14 @@ export interface CoreGlue extends CoreErrors {
 	/** Drops the engine, so this instance can create another; the page's own instance needs it. */
 	destroyEngine(): void;
 	/**
-	 * Drops the instance that the threaded build's glue keeps for this thread, so the browser can
-	 * free its memory, and the next start makes a new instance. The single-threaded build lacks it:
-	 * the page keeps that instance for the next engine.
+	 * Drops the instance that the glue keeps for this thread, so the browser can free its memory,
+	 * and the next start makes a new instance.
 	 */
-	releaseInstance?(): void;
+	releaseInstance(): void;
 	/**
-	 * Forgets the views of the shared memory that the threaded build's glue keeps for passing
-	 * strings and arrays, which it makes again at its next use. Without it, a view made before the
-	 * memory grew keeps the old buffer object. The single-threaded build lacks it: its memory is
-	 * not shared, and a growth empties the old views.
+	 * Forgets the views of the memory that the glue keeps for passing strings and arrays, which it
+	 * makes again at its next use. Without it, a view made before a shared memory grew keeps the
+	 * old buffer object.
 	 */
 	dropMemoryViews?(): void;
 	sceneCapacity(): number;
@@ -1867,12 +1866,12 @@ export const JOB_LOOP_YIELDED = 2;
 export interface CoreFiles {
 	/** The generated JavaScript that binds the core. */
 	glue: URL;
-	/** The compiled core. */
-	wasm: URL;
+	/** The compiled core of each GPU path, which holds the frame builder of that path alone. */
+	wasm: Readonly<Record<GpuPath, URL>>;
 }
 
 /**
- * Each build's files. Every path is written out in full in the standard form, `new URL('<file>',
+ * Each build's files. The cores of both GPU paths share the build's glue. Every path is written out in full in the standard form, `new URL('<file>',
  * import.meta.url)`, so a bundler finds the files, ships them with the app and rewrites the
  * addresses to the shipped copies. The null3D Vite plugin keeps Vite from turning an engine file
  * into a data: address: a Content-Security-Policy that allows only the page's origin blocks the
@@ -1937,15 +1936,21 @@ export interface StartedCore {
 	memory: WebAssembly.Memory | undefined;
 }
 
+/** The GPU path of the single-threaded instance that the glue keeps in this thread. */
+let keptPath: GpuPath | undefined;
+
 /**
  * Instantiates the core in this thread with an already compiled module. `step` hears each step as
- * it finishes: the glue loaded, then the core started.
+ * it finishes: the glue loaded, then the core started. `path` is the GPU path of a single-threaded
+ * core. The glue gives such an instance to each later engine of the page, so its memory serves
+ * them all. An engine on the other path needs the other core, so the kept instance goes first.
  */
 export async function startCore(
 	build: Build,
 	module: WebAssembly.Module | undefined,
 	memory?: WebAssembly.Memory,
 	step?: (name: string) => void,
+	path?: GpuPath,
 ): Promise<StartedCore> {
 	const glue = await loadGlue(build);
 	step?.('glue loaded');
@@ -1953,6 +1958,10 @@ export async function startCore(
 	if (installed) {
 		step?.('core started');
 		return { glue, memory: installed };
+	}
+	if (build === 'single') {
+		if (keptPath !== path) glue.releaseInstance();
+		keptPath = path;
 	}
 	const initSync = glue.initSync;
 	if (typeof initSync !== 'function')

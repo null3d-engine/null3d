@@ -41,6 +41,7 @@ import {
 	cacheDir,
 	cacheOff,
 	cacheRoot,
+	cargoTargetBase,
 	copyFolderAtomic,
 	filesIn,
 	hashFiles,
@@ -967,18 +968,20 @@ function compilerCache(root: string): CompilerCache {
 function shaderProgram(root: string, entries?: string): string {
 	const kept = entries === undefined ? undefined : keptProgram(entries);
 	if (kept !== undefined && existsSync(kept)) return kept;
-	// runCargo names the checkout's own target folder, so this build never writes another's.
+	// The build folder is the checkout's own unless the override names another, so this build never
+	// writes another checkout's, and the program is read from the folder that cargo wrote.
+	const targetDir = cargoTargetBase(root, process.env.NULL3D_CARGO_TARGET);
 	const { status, error } = runCargo(
 		root,
 		['build', '--quiet', '--profile', 'shader', '-p', 'null3d-shaders', '--bin', 'shader-build'],
-		{ stdio: ['ignore', 2, 2] },
+		{ stdio: ['ignore', 2, 2], targetDir },
 	);
 	if (error)
 		throw new Error(
 			`could not run cargo (${error.message}). The shader modules are not in git, and building them needs the Rust toolchain that rust-toolchain.toml names.`,
 		);
 	if (status !== 0) throw new Error('the shader build did not compile; its output is above');
-	const built = join(root, 'target', 'shader', PROGRAM);
+	const built = join(targetDir, 'shader', PROGRAM);
 	if (kept !== undefined) copyInPlace(built, kept);
 	return built;
 }

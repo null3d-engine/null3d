@@ -43,7 +43,7 @@ flowchart LR
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
 2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Sky, fog and environment light](environment.md#volumetric-fog)), custom effects, depth of field, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at golden hour, with sun rays between the trunks.
-4. In the FXAA mode, which Low uses, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+4. In the FXAA mode, which Low uses on most devices, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. It can drop while the governor runs, as on phones and tablets by default, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -93,7 +93,7 @@ The first step tone maps the image at the render size into an 8-bit target. The 
 
 The two steps also draw at the whole canvas's scale while the sketch sets `sharpen`, since the sharpening reads display color. Without it, one pass does the work there, as the sections below describe.
 
-Two costs come with the split. Both go away while the render scale cannot drop, as on desktops by default. `quality.set({ minRenderScale: 1 })` keeps it there on phones and tablets:
+Two costs come with the split. Both go away while the render scale cannot drop, as on desktops by default. `quality.set({ minRenderScale: 1 })` keeps it there on phones and tablets, and so does a [`minPixelRatio`](quality-presets.md#a-floor-in-css-pixels) as high as the canvas's pixel ratio:
 
 - While the scale can drop, the frame holds an extra 8-bit target the size of the canvas: 4 bytes for each canvas pixel, about 33 MB at 3840 x 2160. A frame at the whole canvas's scale does not draw into it.
 - While the scale can drop, the last pass of custom effects does not fold into the final pass. The engine still joins effects into fewer passes at every scale.

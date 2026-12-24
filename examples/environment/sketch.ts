@@ -1,16 +1,18 @@
 // Environment light: rows of spheres, from rough to smooth, in plastic and in metal, lit only by an
 // environment map, over a polished floor that reflects them. Every 4 seconds the scene takes the
-// next of three environments: a sunset from a Radiance .hdr file and a studio from an OpenEXR file,
-// both filtered on the GPU as they load, and the light of the generated sky, which the GPU makes
-// with no file. The background shows each one: the files' environments blurred, and the sky itself.
-// The files' environments turn slowly. setEnvironment and setBackground allocate nothing, so they
-// can change every frame. A reflection pass draws the spheres and the background mirrored across
-// the floor, and the floor's custom material lights that picture as its reflection.
+// next of four environments: a sunset from a Radiance .hdr file and a studio from an OpenEXR file,
+// both filtered on the GPU as they load, the light of the generated sky, which the GPU makes with
+// no file, and a dusk sky from pixels that the sketch computes (dusk.ts). The background shows
+// each one: the two files blurred, the dusk with no blur, and the generated sky itself. All but the
+// generated sky turn slowly. setEnvironment and setBackground allocate nothing, so they can change
+// every frame. A reflection pass draws the spheres and the background mirrored across the floor,
+// and the floor's custom material lights that picture as its reflection.
 import { defineSketch, type Environment } from '@null3d/engine';
 import { log } from '@null3d/engine/host/services/log';
 import { interact } from '../lib/interact';
 import { reportLoading } from '../lib/progress';
 import { sampleUrl } from '../lib/samples';
+import { duskSky } from './dusk';
 
 /** Seconds that each environment shows. */
 const STEP = 4;
@@ -35,33 +37,38 @@ fn surface(input: SurfaceInput) -> Surface {
 export default defineSketch(async (ctx) => {
 	const { scene, assets, geometry, materials, textures, render, post, time } = ctx;
 	reportLoading(ctx);
-	// The sunset is the first view. The studio's map shows at the second step of the cycle, so it
-	// loads after the first frame in a later residency group: the first frame does not wait for its
-	// bytes, decode or filter. Until it arrives, the studio's step shows the sunset.
+	// The sunset is the first view. The studio and the dusk show at later steps of the cycle, so
+	// they load after the first frame, behind the loading card: the first frame does not wait for the
+	// studio's bytes, decode or filter, or for the dusk's pixels. The studio loads in a later
+	// residency group. Until each map arrives, its step shows the sunset.
 	const [sunset, sky] = await Promise.all([
 		assets.loadEnvironment(sampleUrl('sources/hdri/polyhaven/venice_sunset/venice_sunset_2k.hdr')),
 		assets.skyEnvironment(),
 	]);
-	let studio: Environment | undefined;
-	void ctx.engine.firstFrame
-		.then(() =>
-			assets.loadEnvironment(
-				sampleUrl('sources/hdri/polyhaven/studio_small_09/studio_small_09_1k.exr'),
-				{ group: 'studio' },
-			),
-		)
-		.then(
-			(loaded) => {
-				studio = loaded;
+	const later: { studio?: Environment; dusk?: Environment } = {};
+	const afterFirstFrame = (step: keyof typeof later, make: () => Promise<Environment>) =>
+		void ctx.engine.firstFrame.then(make).then(
+			(made) => {
+				later[step] = made;
 			},
 			(error: unknown) => {
 				log(
 					'warn',
-					'environment: the studio map is unavailable, so its step shows the sunset',
+					`environment: the ${step} map is unavailable, so its step shows the sunset`,
 					error,
 				);
 			},
 		);
+	afterFirstFrame('studio', () =>
+		assets.loadEnvironment(
+			sampleUrl('sources/hdri/polyhaven/studio_small_09/studio_small_09_1k.exr'),
+			{ group: 'studio' },
+		),
+	);
+	// A held frame shows the finished scene, so in hold mode the setup waits for the dusk.
+	const makeDusk = () => assets.environmentFromData(duskSky());
+	if (ctx.engine.held) later.dusk = await makeDusk();
+	else afterFirstFrame('dusk', makeDusk);
 	// The generated sky: a sun low over the far side of the floor, and a few clouds.
 	const daylight = {
 		sky: { sunPosition: [0.5, 0.25, -0.8] as const, turbidity: 3, cloudCoverage: 0.3 },
@@ -110,22 +117,25 @@ export default defineSketch(async (ctx) => {
 		rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 	});
 
-	// One options object for the files' environments, changed in place each frame. The sky's light
-	// follows the sky background, which takes no turn.
+	// Options objects for the turning environments, changed in place each frame: the files show
+	// blurred, and the computed dusk with no blur. The sky's light follows the sky background, which
+	// takes no turn.
 	const rotation: [number, number, number] = [0, 0, 0];
 	const display = { blur: 0.1, rotation };
+	const unblurred = { blur: 0, rotation };
 	const still = { intensity: 0.3 };
 	return {
 		onUpdate(dt) {
 			rotation[1] = time.now * 0.15;
-			const shown = Math.floor(time.now / STEP) % 3;
+			const shown = Math.floor(time.now / STEP) % 4;
 			if (shown === 2) {
 				scene.setEnvironment(sky, still);
 				scene.setBackground(daylight, still);
 			} else {
-				const environment = shown === 0 ? sunset : (studio ?? sunset);
+				const environment =
+					(shown === 0 ? sunset : shown === 1 ? later.studio : later.dusk) ?? sunset;
 				scene.setEnvironment(environment, display);
-				scene.setBackground(environment, display);
+				scene.setBackground(environment, environment === later.dusk ? unblurred : display);
 			}
 			view.update(dt);
 		},

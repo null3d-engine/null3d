@@ -142,17 +142,24 @@ checksum = "2222222222222222222222222222222222222222222222222222222222222222"
 const PROGRAM_TEXT = '#!/bin/sh\nexit 0\n';
 
 /**
- * The stub cargo notes each build in the checkout's target folder, and copies the checkout's
- * `program-shape` as the shader build. A test gives that shape the program that it needs: the
- * program stores one new entry in the folder it is given, and writes that folder to `ENTRY_LOG`
- * when the test sets it. A test that only reads the program's bytes gives the shape no use.
+ * The stub cargo notes each build in the target folder that cargo itself would use, `--target-dir`
+ * else `CARGO_TARGET_DIR`, and copies the checkout's `program-shape` there as the shader build. A
+ * test gives that shape the program that it needs: the program stores one new entry in the folder
+ * it is given, and writes that folder to `ENTRY_LOG` when the test sets it. A test that only reads
+ * the program's bytes gives the shape no use.
  */
 const buildsProgram = `
 if [ "$1" = build ]; then
-	mkdir -p "$CARGO_TARGET_DIR/shader"
-	echo build >> "$CARGO_TARGET_DIR/cargo-builds"
-	cp "$PWD/program-shape" "$CARGO_TARGET_DIR/shader/shader-build"
-	chmod 755 "$CARGO_TARGET_DIR/shader/shader-build"
+	dir="$CARGO_TARGET_DIR"
+	previous=""
+	for argument in "$@"; do
+		if [ "$previous" = --target-dir ]; then dir="$argument"; fi
+		previous="$argument"
+	done
+	mkdir -p "$dir/shader"
+	echo build >> "$dir/cargo-builds"
+	cp "$PWD/program-shape" "$dir/shader/shader-build"
+	chmod 755 "$dir/shader/shader-build"
 fi`;
 
 const shape = `#!/bin/sh
@@ -772,6 +779,29 @@ describe('a shard of the shader entries', () => {
 			0,
 			buildsProgram,
 		);
+	});
+
+	it('builds the program in the folder that the override names, and runs it from there', () => {
+		const other = mkdtempSync(join(tmpdir(), 'null3d-shaders-target-'));
+		const before = process.env.NULL3D_CARGO_TARGET;
+		process.env.NULL3D_CARGO_TARGET = other;
+		try {
+			withScratchCaches(
+				() => {
+					const { root } = shardRepository();
+					expect(buildEntriesShard(root, '0/1').stored).toEqual(['lit.new.json']);
+					expect(readFileSync(join(other, 'cargo-builds'), 'utf8')).toBe('build\n');
+					expect(existsSync(join(other, 'shader', 'shader-build'))).toBe(true);
+					expect(existsSync(join(root, 'target', 'cargo-builds'))).toBe(false);
+				},
+				0,
+				buildsProgram,
+			);
+		} finally {
+			if (before === undefined) delete process.env.NULL3D_CARGO_TARGET;
+			else process.env.NULL3D_CARGO_TARGET = before;
+			rmSync(other, { recursive: true, force: true });
+		}
 	});
 
 	it('keeps every entry when a compiler source changes but its program does not', () => {

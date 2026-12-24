@@ -126,9 +126,11 @@ run('quality', async () => {
 	const { coarsePointer, screenMinEdge, deviceMemoryGB } = engine.report;
 	return {
 		mode: engine.mode,
+		quality: engine.quality,
 		presetCheckAtStart,
 		tier: engine.capabilities.tier,
 		hints: { coarsePointer, screenMinEdge, deviceMemoryGB },
+		transientAttachments: engine.report.webgpu.transientAttachments,
 		sketch,
 		played,
 		changed,

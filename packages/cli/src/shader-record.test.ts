@@ -7,6 +7,7 @@ import {
 	RECORD_PRESETS,
 	readExtraWords,
 	recordingUrl,
+	recordSwitches,
 	recordTargets,
 	scrollToEnd,
 	waitForStableWords,
@@ -14,10 +15,18 @@ import {
 import { listText, WRITER } from './shader-words.js';
 import { parseRecordArgs } from './shaders/record.js';
 
+describe('recordSwitches', () => {
+	it('runs each preset on each GPU path, and Low with MSAA too on WebGPU, as phones draw it', () => {
+		const runs = recordSwitches(['low', 'high']);
+		expect(runs.length).toBe(RECORD_GPUS.length * 2 + 1);
+		expect(runs.filter((run) => run.aa)).toEqual([{ gpu: 'webgpu', preset: 'low', aa: 'msaa' }]);
+	});
+});
+
 describe('recordTargets', () => {
 	it('holds each page at each preset on each GPU path', () => {
 		const targets = recordTargets({ held: ['/'] });
-		expect(targets.length).toBe(RECORD_GPUS.length * RECORD_PRESETS.length);
+		expect(targets.length).toBe(recordSwitches(RECORD_PRESETS).length);
 		expect(targets.map((target) => target.path)).toContain('/?hold=&gpu=webgl2&preset=low');
 		expect(targets.every((target) => !target.live)).toBe(true);
 	});
@@ -29,7 +38,7 @@ describe('recordTargets', () => {
 
 	it('records each live page at each preset on each GPU path, scrolled when asked', () => {
 		const targets = recordTargets({ live: ['/'], scroll: true });
-		expect(targets.length).toBe(RECORD_GPUS.length * LIVE_PRESETS.length);
+		expect(targets.length).toBe(recordSwitches(LIVE_PRESETS).length);
 		expect(targets.every((target) => target.live && target.scroll)).toBe(true);
 		for (const gpu of RECORD_GPUS)
 			for (const preset of LIVE_PRESETS)

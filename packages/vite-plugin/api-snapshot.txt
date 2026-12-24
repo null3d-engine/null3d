@@ -184,6 +184,7 @@ export interface Null3dPluginOptions {
 	http2?: boolean;
 	https?: boolean;
 	native?: NativeOptions;
+	precompress?: boolean;
 	shaders?: ShaderOptions;
 	urlSwitches?: boolean;
 	wgslDeclarations?: boolean;
@@ -191,6 +192,7 @@ export interface Null3dPluginOptions {
 
 export interface OfflineFiles {
 	features: Record<string, string[]>;
+	head: Record<string, string[]>;
 	start: string[];
 	version: string;
 }
@@ -205,6 +207,7 @@ export interface ShaderBinding {
 export interface ShaderOptions {
 	gpuPaths?: readonly GpuPath[];
 	list?: string;
+	modules?: readonly string[];
 }
 
 export interface ShaderPiece {

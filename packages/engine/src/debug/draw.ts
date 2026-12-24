@@ -115,7 +115,7 @@ const packLinear = (r: number, g: number, b: number): number =>
 export function packedColor(color: ColorInput, call: string): number {
 	if (typeof color === 'string' || typeof color === 'number') {
 		const value = hexValue(color);
-		if (value < 0) throw invalidColor(color, call);
+		if (value < 0) throw invalidColor(color, call, 1);
 		return ((value >> 16) & 255) + (value & 0xff00) + (value & 255) * 0x10000 + 0xff000000;
 	}
 	if (
@@ -125,7 +125,7 @@ export function packedColor(color: ColorInput, call: string): number {
 		isComponent(color[2])
 	)
 		return packLinear(color[0], color[1], color[2]);
-	throw invalidColor(color, call);
+	throw invalidColor(color, call, 1);
 }
 
 /** The core's code of one of the engine's own debug views, or undefined for another name. */

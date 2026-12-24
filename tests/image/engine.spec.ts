@@ -243,40 +243,69 @@ const BUILT_SCRIPT = /\/assets\/[^/]+\.js(\?|$)/;
 // every other script back until the core's request goes out. A core that waits for the page's
 // scripts would wait for the hold's limit, and see its request after theirs. An early script that
 // picked the other build than the engine does would make the engine download a second core.
+for (const gpu of ['webgpu', 'webgl2'] as const)
+	for (const mode of ENGINE_MODES)
+		test(`the early script starts the core's download before the page's scripts arrive, ${mode.name} on ${gpu}`, async ({
+			page,
+		}, testInfo) => {
+			test.skip(
+				testInfo.project.name !== 'production build',
+				'only a production build has the early script',
+			);
+			const order: string[] = [];
+			const cores: string[] = [];
+			let coreAsked: () => void = () => undefined;
+			const asked = new Promise<void>((resolve) => {
+				coreAsked = resolve;
+			});
+			page.context().on('request', (request) => {
+				if (!CORE_FILE.test(request.url())) return;
+				cores.push(new URL(request.url()).pathname);
+				if (!order.includes('core')) order.push('core');
+				coreAsked();
+			});
+			await routeUntilEnded(page.context(), BUILT_SCRIPT, async (route) => {
+				if (!EARLY_SCRIPT.test(route.request().url())) {
+					await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
+					if (!order.includes('scripts')) order.push('scripts');
+				}
+				await route.continue();
+			});
+			await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
+			endRoutes(page);
+			expect(result.error).toBeUndefined();
+			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
+			expect(order).toEqual(['core', 'scripts']);
+			expect(cores).toEqual([expect.stringContaining(`null3d_bg-${gpu}`)]);
+		});
+
+// The core downloads before the probe has answered, on the GPU path that the browser's adapter
+// promises. Here the browser gives no adapter until the probe asks, so the page expects WebGL2 and
+// then draws with WebGPU. The start must stop the first download and run the WebGPU core.
 for (const mode of ENGINE_MODES)
-	test(`the early script starts the core's download before the page's scripts arrive, ${mode.name}`, async ({
+	test(`a start that turns to the other GPU path loads that path's core, ${mode.name}`, async ({
 		page,
 	}, testInfo) => {
-		test.skip(
-			testInfo.project.name !== 'production build',
-			'only a production build has the early script',
-		);
-		const order: string[] = [];
+		// The early script of a production build asks for an adapter before the page's scripts do.
+		const refusals = testInfo.project.name === 'production build' ? 2 : 1;
+		await page.addInitScript((refused) => {
+			type Gpu = { requestAdapter(options?: unknown): Promise<unknown> };
+			const { gpu } = navigator as unknown as { gpu: Gpu };
+			const ask = gpu.requestAdapter.bind(gpu);
+			let asked = 0;
+			gpu.requestAdapter = async (options) => (asked++ < refused ? null : ask(options));
+		}, refusals);
 		const cores: string[] = [];
-		let coreAsked: () => void = () => undefined;
-		const asked = new Promise<void>((resolve) => {
-			coreAsked = resolve;
-		});
 		page.context().on('request', (request) => {
-			if (!CORE_FILE.test(request.url())) return;
-			cores.push(new URL(request.url()).pathname);
-			if (!order.includes('core')) order.push('core');
-			coreAsked();
+			const core = /null3d_bg-(webgpu|webgl2)/.exec(request.url())?.[1];
+			if (core) cores.push(core);
 		});
-		await routeUntilEnded(page.context(), BUILT_SCRIPT, async (route) => {
-			if (!EARLY_SCRIPT.test(route.request().url())) {
-				await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, CORE_HOLD_MS))]);
-				if (!order.includes('scripts')) order.push('scripts');
-			}
-			await route.continue();
-		});
-		await page.goto(`engine.html?gpu=webgl2&seconds=1&${mode.query}`);
+		await page.goto(`engine.html?gpu=auto&seconds=1&${mode.query}`);
 		const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
-		endRoutes(page);
 		expect(result.error).toBeUndefined();
-		expect(engineProblems(result, mode, 'webgl2', notPacing)).toEqual([]);
-		expect(order).toEqual(['core', 'scripts']);
-		expect(cores).toHaveLength(1);
+		expect(engineProblems(result, mode, 'webgpu', notPacing)).toEqual([]);
+		expect(cores).toEqual(['webgl2', 'webgpu']);
 	});
 
 /** The text as a regular expression that matches it alone. */

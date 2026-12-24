@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -122,11 +122,20 @@ import {
 	VERTEX_UV0,
 } from '../generated/gpu';
 import { fromHex } from '../math/color';
+import { F32_LIMIT, fitsF32 } from '../math/hex';
 import type { CoreGlue } from '../shared/core';
 import type { CustomShader } from '../shared/images';
+import { BRIGHTEST, type ColorInput } from './color';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
-import { type InternalShaderOptions, type MapChanges, Materials, slotOwners } from './resources';
+import {
+	type InternalShaderOptions,
+	type MapChanges,
+	type Material,
+	Materials,
+	type StandardValues,
+	slotOwners,
+} from './resources';
 import { ShaderPreloads } from './shader-preloads';
 import { ShaderTemplates } from './shader-templates';
 import { Texture, type Textures } from './textures';
@@ -357,6 +366,148 @@ function thrown(call: () => void): EngineError {
 	throw new Error('the call did not throw');
 }
 
+describe('colors of light', () => {
+	/** A color past 1 that a light, but no reflectance, may have. */
+	const BRIGHT = [0.5, 1, 1.6] as const;
+	/** Colors with a component outside the range of every color. */
+	const OUTSIDE = [BRIGHTEST + 1, -0.1, Number.NaN].map((bad) => [0, bad, 0] as const);
+
+	/** Three values of the row of the last material made, from place `at` on. */
+	const last = (table: number[][], at: number) => table.at(-1)?.slice(at, at + 3);
+
+	test('an emissive color and an unlit color run up to the largest half float, through every call', () => {
+		const { table, materials } = fakeCore();
+		const map = texture(3);
+		const kinds = [
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.standard({ emissive }),
+			],
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.decal({ emissive }),
+			],
+			[
+				'emissive',
+				MATERIAL_PARAM_EMISSIVE,
+				(emissive?: ColorInput) => materials.shader({ wgsl: compiledMaterial(), emissive }),
+			],
+			['color', MATERIAL_PARAM_COLOR, (color?: ColorInput) => materials.unlit({ color })],
+			['color', MATERIAL_PARAM_COLOR, (color?: ColorInput) => materials.unlit({ color, map })],
+		] as const;
+		for (const [name, at, make] of kinds) {
+			for (const color of [BRIGHT, [0, 0, BRIGHTEST]] as const) {
+				make(color);
+				expect(last(table, at)).toEqual([...color]);
+				const set = make() as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+				set.set({ [name]: color });
+				expect(last(table, at)).toEqual([...color]);
+				// The inspector's record of the values takes the color too, as its nearest hex.
+				expect(set.values()[name]).toBe(color === BRIGHT ? '#bcffff' : '#0000ff');
+				const one = make() as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+				one.setUniform(name, color);
+				expect(last(table, at)).toEqual([...color]);
+			}
+			const kept = make(BRIGHT) as Material<{ color?: ColorInput; emissive?: ColorInput }>;
+			for (const color of OUTSIDE)
+				for (const call of [
+					() => make(color),
+					() => kept.set({ [name]: color }),
+					() => kept.setUniform(name, color),
+				]) {
+					const error = thrown(call);
+					expect(error.code).toBe('E1204');
+					expect(error.message).toContain(`Its linear components run from 0 to ${BRIGHTEST}.`);
+				}
+			expect(last(table, at)).toEqual([...BRIGHT]);
+		}
+	});
+
+	test('a color that reflects light still stops at 1, through every call', () => {
+		const { materials } = fakeCore();
+		const plain = materials.standard();
+		const custom = materials.shader({ wgsl: compiledMaterial() });
+		// The flag of object ids is the shading code's highest bit, which makes the code negative.
+		const ids = { ...compiledMaterial(), objectIds: true };
+		const withIds = materials.shader({ wgsl: ids });
+		const calls = [
+			() => materials.standard({ color: BRIGHT }),
+			() => plain.set({ color: BRIGHT }),
+			() => plain.setUniform('color', BRIGHT),
+			() => materials.decal({ color: BRIGHT }),
+			() => materials.shader({ wgsl: compiledMaterial(), color: BRIGHT }),
+			() => custom.set({ color: BRIGHT }),
+			() => custom.setUniform('color', BRIGHT),
+			() => materials.shader({ wgsl: ids, color: BRIGHT }),
+			() => withIds.set({ color: BRIGHT }),
+			() => withIds.setUniform('color', BRIGHT),
+			() => materials.standard({ sheenColor: BRIGHT }),
+			() => materials.standard({ attenuationColor: BRIGHT }),
+			() => materials.standard({ diffuseTransmissionColor: BRIGHT }),
+		];
+		for (const call of calls) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1204');
+			expect(error.message).toContain('Its linear components run from 0 to 1.');
+		}
+	});
+
+	test("a custom material's vec3f uniform takes any three finite numbers through every call", () => {
+		const { custom, materials } = fakeCore();
+		const wgsl = compiledMaterial(UNIFORMS);
+		const tint = () => last(custom, 4);
+		for (const color of [BRIGHT, [0, 0, BRIGHTEST], [70_000, -1, 0.5]] as const) {
+			materials.shader({ wgsl, uniforms: { tint: color } });
+			expect(tint()).toEqual([...color]);
+			materials.shader({ wgsl }).set({ tint: color });
+			expect(tint()).toEqual([...color]);
+			materials.shader({ wgsl }).setUniform('tint', color);
+			expect(tint()).toEqual([...color]);
+		}
+		// Three numbers take no range, so the error for a color that is no hex color names none.
+		const kept = materials.shader({ wgsl });
+		for (const call of [
+			() => materials.shader({ wgsl, uniforms: { tint: 'glow' } }),
+			() => kept.set({ tint: 'glow' }),
+			() => kept.setUniform('tint', 'glow'),
+		]) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1204');
+			expect(error.message).toContain('got the color "glow".');
+			expect(error.message).not.toContain('Its linear components');
+		}
+	});
+
+	test('a specular color takes any number from 0 to the largest 32-bit float, through every call', () => {
+		const { table, materials } = fakeCore();
+		const at = MATERIAL_PARAM_SPECULAR_COLOR;
+		const strong = [0.5, 1, 30] as const;
+		materials.standard({ specularColor: strong });
+		expect(last(table, at)).toEqual([...strong]);
+		const plain = materials.standard();
+		plain.set({ specularColor: strong });
+		expect(last(table, at)).toEqual([...strong]);
+		const one = materials.standard();
+		one.setUniform('specularColor', strong);
+		expect(last(table, at)).toEqual([...strong]);
+		for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, 1e39])
+			for (const call of [
+				() => materials.standard({ specularColor: [0, bad, 0] }),
+				() => plain.set({ specularColor: [0, bad, 0] }),
+				() => one.setUniform('specularColor', [0, bad, 0]),
+			]) {
+				const error = thrown(call);
+				expect(error.code).toBe('E1204');
+				expect(error.message).toContain(
+					'Its linear components run from 0 to the largest 32-bit float.',
+				);
+			}
+		expect(last(table, at)).toEqual([...strong]);
+	});
+});
+
 describe('Material.set', () => {
 	test('changes the opacity alone and keeps the color', () => {
 		const { table, materials } = fakeCore();
@@ -393,7 +544,7 @@ describe('Material.set', () => {
 		expect(opacity.message).toStartWith(
 			'E1108: materials.standard.set() got the opacity 2, outside 0 to 1.',
 		);
-		expect(thrown(() => paint.set({ opacity: Number.NaN })).code).toBe('E1108');
+		expect(thrown(() => paint.set({ opacity: Number.NaN })).code).toBe('E1203');
 		expect(table[0]).toEqual(before);
 	});
 
@@ -417,7 +568,10 @@ describe('Material.set', () => {
 		for (const [options, message] of [
 			[{ metalness: 1.5 }, 'got the metalness 1.5, outside 0 to 1.'],
 			[{ roughness: -0.1 }, 'got the roughness -0.1, outside 0 to 1.'],
-			[{ emissiveIntensity: -1 }, 'got the emissive intensity -1; it takes 0 or more.'],
+			[
+				{ emissiveIntensity: -1 },
+				'got the emissive intensity -1, outside 0 to the largest 32-bit float, about 3.4e38.',
+			],
 		] as const) {
 			const error = thrown(() => materials.standard(options));
 			expect(error.code).toBe('E1108');
@@ -429,6 +583,181 @@ describe('Material.set', () => {
 		expect(thrown(() => paint.set({ metalness: 0.5, roughness: 2 })).code).toBe('E1108');
 		expect(thrown(() => paint.set({ color: 0x4a8cff, emissive: 'glow' })).code).toBe('E1204');
 		expect(table[0]).toEqual(before);
+	});
+
+	test('refuses a number that is not finite with E1203, and a finite one outside its range with E1108, through every call', () => {
+		// The material rows are 32-bit, so a number past the largest 32-bit float would reach the
+		// GPU as infinity.
+		expect(Math.fround(1e39)).toBe(Number.POSITIVE_INFINITY);
+		const { table, materials } = fakeCore();
+		const largest = Math.fround(3.4e38);
+		const paint = materials.standard({
+			emissiveIntensity: largest,
+			ior: largest,
+			iridescenceIor: largest,
+		});
+		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(largest);
+		const before = [...(table[0] as number[])];
+		for (const [bad, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.POSITIVE_INFINITY, 'E1203'],
+			[Number.NEGATIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+		] as const)
+			for (const name of [
+				'emissiveIntensity',
+				'envIntensity',
+				'thickness',
+				'metalness',
+				'ior',
+				'iridescenceIor',
+				'anisotropyRotation',
+			] as const) {
+				expect(thrown(() => materials.standard({ [name]: bad })).code).toBe(code);
+				expect(thrown(() => paint.set({ [name]: bad })).code).toBe(code);
+				if (name !== 'ior') expect(thrown(() => paint.setUniform(name, bad)).code).toBe(code);
+			}
+		for (const [call, message] of [
+			[
+				() => materials.standard({ emissiveIntensity: Number.POSITIVE_INFINITY }),
+				'E1203: materials.standard() got Infinity for the emissive intensity, which takes a finite number.',
+			],
+			[
+				() => paint.setUniform('emissiveIntensity', 1e39),
+				'E1108: materials.standard.setUniform() got the emissive intensity 1e+39, outside 0 to the largest 32-bit float, about 3.4e38.',
+			],
+			[
+				() => paint.setUniform('iridescenceIor', 0.5),
+				'E1108: materials.standard.setUniform() got the iridescenceIor 0.5, outside 1 to the largest 32-bit float, about 3.4e38.',
+			],
+			[
+				() => paint.set({ ior: 0.5 }),
+				'E1108: materials.standard.set() got the ior 0.5, outside 1 to the largest 32-bit float, about 3.4e38.',
+			],
+		] as const)
+			expect(thrown(call).message).toStartWith(message);
+		for (const values of [
+			{ normalScale: [Number.NaN, 1] as const },
+			{ lightMapRepeat: [1, Number.POSITIVE_INFINITY] as const },
+			{ iridescenceThicknessRange: [100, Number.NaN] as const },
+			{ attenuationDistance: Number.NaN },
+		])
+			expect(thrown(() => paint.set(values)).code).toBe('E1203');
+		expect(thrown(() => paint.set({ attenuationDistance: -1 })).code).toBe('E1108');
+		expect(table).toHaveLength(1);
+		expect(table[0]).toEqual(before);
+		// A track holds each number to the range that its value takes, since a cubic key can
+		// overshoot.
+		paint.writeUniform('iridescenceIor', 0.5);
+		paint.writeUniform('anisotropyRotation', -0.5);
+		paint.writeUniform('emissiveIntensity', 1e39);
+		expect(table[0]?.[MATERIAL_PARAM_IRIDESCENCE_IOR]).toBe(1);
+		expect(table[0]?.[MATERIAL_PARAM_ANISOTROPY_ROTATION]).toBe(-0.5);
+		expect(table[0]?.[MATERIAL_PARAM_EMISSIVE_INTENSITY]).toBe(F32_LIMIT);
+	});
+
+	test('refuses each number of a pair, a transform, a scale or a depth bias past the largest 32-bit float with E1108, and one that is not finite with E1203', () => {
+		const { table, materials } = fakeCore();
+		const largest = Math.fround(3.4e38);
+		const paint = materials.standard({
+			normalScale: [largest, -largest],
+			uvTransform: { offset: [-largest, largest], repeat: [largest, 1], rotation: -largest },
+			bumpScale: -largest,
+			lightMapRepeat: [largest, 1],
+			iridescenceThicknessRange: [0, largest],
+			attenuationDistance: largest,
+			depthBias: { constant: -largest, slopeScale: largest },
+		});
+		const sticker = materials.decal();
+		const before = table.map((row) => [...row]);
+		for (const [bad, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.NEGATIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+			[-1e39, 'E1108'],
+		] as const) {
+			for (const values of [
+				{ normalScale: [1, bad] },
+				{ clearcoatNormalScale: [bad, 1] },
+				{ uvTransform: { offset: [bad, 0] } },
+				{ uvTransform: { repeat: [1, bad] } },
+				{ uvTransform: { rotation: bad } },
+				{ mapUvTransforms: { normalMap: { repeat: [bad, 1] } } },
+				{ bumpScale: bad },
+				{ displacementScale: bad },
+				{ displacementBias: bad },
+				{ lightMapOffset: [bad, 0] },
+				{ lightMapRepeat: [1, bad] },
+				{ iridescenceThicknessRange: [100, bad] },
+				{ attenuationDistance: bad },
+			] as StandardValues[]) {
+				expect(thrown(() => materials.standard(values)).code).toBe(code);
+				expect(thrown(() => paint.set(values)).code).toBe(code);
+			}
+			expect(thrown(() => sticker.set({ angleFade: [bad, 1] })).code).toBe(code);
+			expect(thrown(() => materials.unlit({ depthBias: { constant: bad } })).code).toBe(code);
+			expect(thrown(() => materials.standard({ depthBias: { slopeScale: bad } })).code).toBe(code);
+		}
+		expect(thrown(() => paint.set({ iridescenceThicknessRange: [0, 1e39] })).message).toStartWith(
+			'E1108: materials.standard.set() got the iridescenceThicknessRange 1e+39, outside 0 to the largest 32-bit float, about 3.4e38.',
+		);
+		expect(thrown(() => paint.set({ uvTransform: { repeat: [1e39, 1] } })).message).toStartWith(
+			'E1108: materials.standard.set() got the uvTransform repeat 1e+39, outside minus the largest 32-bit float to the largest 32-bit float, about 3.4e38.',
+		);
+		expect(table.map((row) => [...row])).toEqual(before);
+	});
+
+	test('takes a number that rounds to the largest 32-bit float, and refuses one that becomes infinity, through every call', () => {
+		// Rust and numpy print the largest 32-bit float as the first, and C's FLT_MAX is the second.
+		const printed = [3.4028235e38, 3.40282347e38];
+		// The next number after the limit, the least one past it.
+		const bits = new Float64Array([F32_LIMIT]);
+		const words = new BigInt64Array(bits.buffer);
+		words[0] = (words[0] as bigint) + 1n;
+		const past = bits[0] as number;
+		for (const value of [...printed, F32_LIMIT, past, 1e39, Number.NaN, Number.POSITIVE_INFINITY])
+			for (const signed of [value, -value])
+				expect(fitsF32(signed)).toBe(Number.isFinite(Math.fround(signed)));
+		expect(Math.fround(F32_LIMIT)).toBe(Math.fround(printed[0] as number));
+		const { table, materials } = fakeCore();
+		for (const most of printed) {
+			const paint = materials.standard({
+				emissiveIntensity: most,
+				anisotropyRotation: -most,
+				iridescenceThicknessRange: [0, most],
+				attenuationDistance: most,
+				uvTransform: { repeat: [most, 1] },
+				specularColor: [0, most, 0],
+			});
+			paint.set({ ior: most, specularColor: [most, 0, 0] });
+			paint.setUniform('emissiveIntensity', most);
+			paint.setUniform('specularColor', [0, 0, most]);
+			const at = MATERIAL_PARAM_SPECULAR_COLOR;
+			expect(table.at(-1)?.slice(at, at + 3)).toEqual([0, 0, most]);
+		}
+		const paint = materials.standard();
+		for (const call of [
+			() => materials.standard({ emissiveIntensity: past }),
+			() => paint.set({ uvTransform: { repeat: [past, 1] } }),
+			() => paint.set({ attenuationDistance: past }),
+			() => paint.setUniform('anisotropyRotation', -past),
+		])
+			expect(thrown(call).code).toBe('E1108');
+		expect(thrown(() => paint.set({ specularColor: [0, past, 0] })).code).toBe('E1204');
+	});
+
+	test("refuses a decal's angle outside 0 to π, and says so", () => {
+		const { materials } = fakeCore();
+		const sticker = materials.decal({ angleFade: [0, Math.PI] });
+		sticker.set({ angleFade: [Math.PI, Math.PI] });
+		for (const [fade, bad] of [
+			[[0, 4], 4],
+			[[-1, 1], -1],
+			[[0, 1e39], 1e39],
+		] as const)
+			expect(thrown(() => sticker.set({ angleFade: fade })).message).toStartWith(
+				`E1108: materials.decal.set() got the angleFade ${bad}, outside 0 to π.`,
+			);
 	});
 
 	test('passes the features that the material fixes when it is created', () => {
@@ -554,7 +883,19 @@ describe('Material.set', () => {
 		expect(sways).toEqual([0, 120]);
 		const bad = thrown(() => materials.shader({ wgsl: compiledMaterial(), swayDistance: -1 }));
 		expect(bad.code).toBe('E1108');
-		expect(bad.message).toStartWith('E1108: materials.shader() got the swayDistance -1;');
+		expect(bad.message).toStartWith(
+			'E1108: materials.shader() got the swayDistance -1, outside 0 to the largest 32-bit float, about 3.4e38.',
+		);
+		// The sway distance follows the rule of every material number.
+		for (const [distance, code] of [
+			[Number.NaN, 'E1203'],
+			[Number.POSITIVE_INFINITY, 'E1203'],
+			[1e39, 'E1108'],
+		] as const)
+			expect(
+				thrown(() => materials.shader({ wgsl: compiledMaterial(), swayDistance: distance })).code,
+			).toBe(code);
+		expect(sways).toEqual([0, 120]);
 	});
 
 	test('only the internal option sends a custom material to the one-sample layer', () => {
@@ -699,39 +1040,6 @@ describe('Material.set', () => {
 		expect(intensity()).toBe(0.125);
 	});
 
-	test('warns once per material of a light map strength that half precision cannot keep', () => {
-		const warnings: string[] = [];
-		const warn = spyOn(console, 'warn').mockImplementation((text: string) => {
-			warnings.push(text);
-		});
-		try {
-			const { materials } = fakeCore();
-			const scaled = { handle: 5, uvSet: 0, bakeScale: 0.0001 } as unknown as Texture;
-			// 0.0001 times 1 keeps its value at half precision, and 0 turns the light map off.
-			const material = materials.standard({ lightMap: scaled });
-			material.setUniform('lightMapIntensity', 0);
-			expect(warnings).toEqual([]);
-			material.setUniform('lightMapIntensity', 0.5);
-			material.setUniform('lightMapIntensity', 0.25);
-			expect(warnings).toEqual([
-				"materials.standard.setUniform() gave a light map a strength of 0.00005: its lightMapIntensity times the bake's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.",
-			]);
-			materials.standard({ lightMap: scaled, lightMapIntensity: 0.1 });
-			expect(warnings).toHaveLength(2);
-			expect(warnings[1]).toStartWith('materials.standard() gave a light map a strength of ');
-			// A strength above half precision's largest value reads as that value.
-			const bright = { handle: 6, uvSet: 0, bakeScale: 4 } as unknown as Texture;
-			materials.standard({ lightMap: bright, lightMapIntensity: 16000 });
-			expect(warnings).toHaveLength(2);
-			materials.standard({ lightMap: bright, lightMapIntensity: 20000 });
-			expect(warnings[2]).toBe(
-				"materials.standard() gave a light map a strength of 80000: its lightMapIntensity times the bake's scale. Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.",
-			);
-		} finally {
-			warn.mockRestore();
-		}
-	});
-
 	test('a light map direction needs the light map, and its placement and decode wait for one', () => {
 		const { materials, maps, table, flags } = fakeCore();
 		const error = thrown(() => materials.standard({ lightMapDirection: texture(5) }));
@@ -858,7 +1166,7 @@ describe('Material.set', () => {
 			'E1217: materials.standard() got parallax with diffuseTransmission;',
 		);
 		const bump = thrown(() => materials.standard({ bumpScale: Number.POSITIVE_INFINITY }));
-		expect(bump.code).toBe('E1108');
+		expect(bump.code).toBe('E1203');
 		expect(table).toHaveLength(0);
 	});
 
@@ -1298,12 +1606,9 @@ describe('Material.set', () => {
 		const { table, materials } = fakeCore();
 		const glass = materials.standard();
 		const before = [...(table[0] as number[])];
-		for (const values of [
-			{ ior: 0.5 },
-			{ ior: Number.POSITIVE_INFINITY },
-			{ specularIntensity: 2 },
-		])
+		for (const values of [{ ior: 0.5 }, { specularIntensity: 2 }])
 			expect(thrown(() => glass.set(values)).code).toBe('E1108');
+		expect(thrown(() => glass.set({ ior: Number.POSITIVE_INFINITY })).code).toBe('E1203');
 		expect(thrown(() => glass.set({ specularColor: [-1, 0, 0] })).code).toBe('E1204');
 		expect(table[0]).toEqual(before);
 	});
@@ -1338,7 +1643,7 @@ describe('Material.set', () => {
 		expect(row(1).slice(sheen, sheen + 3)).toEqual([1, 1, 1]);
 		for (const values of [{ clearcoat: 1.5 }, { clearcoatRoughness: -1 }, { sheenRoughness: 2 }])
 			expect(thrown(() => paint.set(values)).code).toBe('E1108');
-		expect(thrown(() => paint.set({ clearcoatNormalScale: [Number.NaN, 1] })).code).toBe('E1108');
+		expect(thrown(() => paint.set({ clearcoatNormalScale: [Number.NaN, 1] })).code).toBe('E1203');
 	});
 
 	test('puts the layer maps in their places, and refuses the maps whose slots they take', () => {
@@ -1426,9 +1731,9 @@ describe('Material.set', () => {
 			{ iridescenceIor: 0.5 },
 			{ anisotropy: -1 },
 			{ iridescenceThicknessRange: [500, 300] as const },
-			{ anisotropyRotation: Number.NaN },
 		])
 			expect(thrown(() => film.set(values)).code).toBe('E1108');
+		expect(thrown(() => film.set({ anisotropyRotation: Number.NaN })).code).toBe('E1203');
 		// The stretch needs no map: a material without one takes a frame square to the surface.
 		materials.standard({ anisotropy: 0.5 });
 		expect((features[3] ?? 0) & MATERIAL_FEATURE_ANISOTROPY).toBe(MATERIAL_FEATURE_ANISOTROPY);
@@ -1467,9 +1772,9 @@ describe('Material.set', () => {
 		expect(thrown(() => stone.set({ aoMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ lightMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ envIntensity: -0.5 })).code).toBe('E1108');
-		expect(thrown(() => stone.set({ normalScale: [Number.NaN, 1] })).code).toBe('E1108');
+		expect(thrown(() => stone.set({ normalScale: [Number.NaN, 1] })).code).toBe('E1203');
 		const turned = thrown(() => stone.set({ roughness: 0.5, uvTransform: { rotation: Infinity } }));
-		expect(turned.code).toBe('E1108');
+		expect(turned.code).toBe('E1203');
 		expect(table[0]).toEqual(before);
 	});
 
@@ -1569,7 +1874,9 @@ describe('Material.set', () => {
 		);
 		const bias = thrown(() => materials.unlit({ depthBias: { slopeScale: Number.NaN } }));
 		expect(bias.code).toBe('E1203');
-		expect(bias.message).toStartWith('E1203: materials.unlit() got NaN for depthBias.slopeScale.');
+		expect(bias.message).toStartWith(
+			'E1203: materials.unlit() got NaN for the depthBias.slopeScale, which takes a finite number.',
+		);
 		expect(table).toHaveLength(0);
 	});
 
@@ -1842,7 +2149,7 @@ describe('values that set takes after creation', () => {
 		material.set({ lightMapOffset: [0.25, 0.75] });
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_SCALE)).toEqual([0.5, 0.5]);
 		expect(pair(MATERIAL_PARAM_LIGHT_MAP_OFFSET)).toEqual([0.25, 0.75]);
-		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1108');
+		expect(thrown(() => material.set({ lightMapRepeat: [1, Number.NaN] })).code).toBe('E1203');
 	});
 });
 
@@ -2270,35 +2577,56 @@ describe('uniforms of materials.shader', () => {
 		const before = [...(custom[0] as number[])];
 		for (const [name, value, message] of [
 			['count', 2.5, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
-			['speed', Number.NaN, 'got null for the f32 uniform speed; it takes a number.'],
-			['scale', 1, 'got 1 for the vec2f uniform scale; it takes an array of 2 numbers.'],
+			[
+				'speed',
+				Number.NaN,
+				'got null for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
+			[
+				'scale',
+				1,
+				'got 1 for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
+			],
 			[
 				'scale',
 				[1, 2, 3],
-				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				[1, Number.NaN],
-				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				['0.5', 1],
-				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				'scale',
 				[null, 1],
-				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			['speeed', 2, 'got speeed, which it does not take'],
+			[
+				'speed',
+				1e39,
+				'got 1e+39 for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
+			[
+				'scale',
+				[1, -1e39],
+				'got [1,-1e+39] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
+			],
 		] as const) {
 			const error = thrown(() => water.setUniform(name as never, value as never));
 			expect(error.code).toBe('E1216');
 			expect(error.message).toStartWith(`E1216: materials.shader.setUniform() ${message}`);
 		}
 		expect(custom[0]).toEqual(before);
+		// A number that rounds to the largest 32-bit float stays finite on the GPU.
+		water.setUniform('speed', -3.4028235e38);
+		water.setUniform('scale', [3.4028235e38, 1]);
 	});
 
 	test('checks every value before it changes any', () => {
@@ -2310,15 +2638,22 @@ describe('uniforms of materials.shader', () => {
 				{ speeed: 2 },
 				"got speeed, which is not a uniform of the material's WGSL. Its uniforms: speed, tint, scale, count.",
 			],
-			[{ speed: 'fast' }, 'got "fast" for the f32 uniform speed; it takes a number.'],
+			[
+				{ speed: 'fast' },
+				'got "fast" for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
 			[{ count: 2.5 }, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
 			[
+				{ speed: -1e39 },
+				'got -1e+39 for the f32 uniform speed; it takes a number that stays finite as a 32-bit float, from about -3.4e38 to 3.4e38.',
+			],
+			[
 				{ scale: [1, 2, 3] },
-				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',
+				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 			[
 				{ roughness: 0.5, tint: [1, 2] },
-				'got [1,2] for the vec3f uniform tint; it takes an array of 3 numbers, or a color.',
+				'got [1,2] for the vec3f uniform tint; it takes a color, or an array of 3 numbers that stay finite as 32-bit floats, from about -3.4e38 to 3.4e38.',
 			],
 		] as const) {
 			const error = thrown(() => water.set(values));

@@ -50,6 +50,7 @@ const workflow = Bun.YAML.parse(readFileSync(join(ROOT, '.github/workflows/ci.ym
 		workflow_dispatch?: { inputs?: Record<string, DispatchInput> };
 	};
 	concurrency: { group: string; 'cancel-in-progress': string };
+	env?: Record<string, string>;
 	jobs: Record<string, Job>;
 };
 const jobs = workflow.jobs;
@@ -112,6 +113,143 @@ function commandsOf(job: Job): Command[] {
 	);
 }
 
+/** True when `step` is a step of the cache action that does `kind`, at any version. */
+const isCacheStep = (step: Step, kind: 'save' | 'restore') =>
+	step.uses?.startsWith(`actions/cache/${kind}@`) === true;
+
+/** The parts of an expression between each `separator` outside parentheses and quoted text. */
+function topLevel(text: string, separator: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let quoted = false;
+	let start = 0;
+	for (let at = 0; at < text.length; at++) {
+		const char = text[at];
+		if (char === "'") quoted = !quoted;
+		else if (quoted) continue;
+		else if (char === '(') depth++;
+		else if (char === ')') depth--;
+		else if (depth === 0 && text.startsWith(separator, at)) {
+			parts.push(text.slice(start, at));
+			start = at + separator.length;
+			at += separator.length - 1;
+		}
+	}
+	parts.push(text.slice(start));
+	return parts.map((part) => part.trim());
+}
+
+/** True when the parentheses at the start and the end of `text` hold all of it. */
+function enclosed(text: string): boolean {
+	if (!text.startsWith('(') || !text.endsWith(')')) return false;
+	let depth = 0;
+	let quoted = false;
+	for (const char of text.slice(0, -1)) {
+		if (char === "'") quoted = !quoted;
+		else if (quoted) continue;
+		else if (char === '(') depth++;
+		else if (char === ')' && --depth === 0) return false;
+	}
+	return true;
+}
+
+/**
+ * True when a step's `condition` holds only where the restore step `id` found no cache under its
+ * key: the rule is a term of the `&&` of each branch of an `||`.
+ */
+function skipsOnHit(condition: string, id: string): boolean {
+	let text = condition
+		.trim()
+		.replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
+		.trim();
+	while (enclosed(text)) text = text.slice(1, -1).trim();
+	const branches = topLevel(text, '||');
+	if (branches.length > 1) return branches.every((branch) => skipsOnHit(branch, id));
+	const terms = topLevel(text, '&&');
+	if (terms.length > 1) return terms.some((term) => skipsOnHit(term, id));
+	return new RegExp(`^steps\\.${id}\\.outputs\\.cache-hit\\s*!=\\s*'true'$`).test(text);
+}
+
+/**
+ * The key of a cache step of `job`, in one form for each way that the workflow can write it: an
+ * expression with or without spaces, a `format()` call, a variable of the step, the job or the
+ * workflow's `env`, and the key that a restore step of the job gives as its `cache-primary-key`
+ * output.
+ */
+function keyOf(
+	step: Step,
+	job: Job,
+	env: Record<string, string>,
+	seen: ReadonlySet<Step> = new Set(),
+): string {
+	const variables: Record<string, string> = { ...env, ...job.env, ...step.env };
+	const resolve = (text: string, expanding: ReadonlySet<string>): string =>
+		text.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, inner: string) => {
+			const name = /^env\.(\w+)$/.exec(inner)?.[1];
+			if (name !== undefined && name in variables && !expanding.has(name))
+				return resolve(String(variables[name]), new Set([...expanding, name]));
+			const id = /^steps\.([\w-]+)\.outputs\.cache-primary-key$/.exec(inner)?.[1];
+			const restore = (job.steps ?? []).find(
+				(other) => id !== undefined && other.id === id && isCacheStep(other, 'restore'),
+			);
+			if (restore && !seen.has(restore)) return keyOf(restore, job, env, new Set([...seen, step]));
+			const call = /^format\(\s*'((?:[^']|'')*)'\s*(?:,([\s\S]*))?\)$/.exec(inner);
+			if (!call) return expression(inner);
+			const values = (call[2] === undefined ? [] : topLevel(call[2], ',')).map((value) => {
+				const text = /^'((?:[^']|'')*)'$/.exec(value)?.[1];
+				return text?.replaceAll("''", "'") ?? resolve(expression(value), expanding);
+			});
+			return (call[1] ?? '')
+				.replaceAll("''", "'")
+				.replace(/\{\{|\}\}|\{(\d+)\}/g, (part, index?: string) =>
+					index === undefined ? (part[0] ?? '') : (values[Number(index)] ?? part),
+				);
+		});
+	return resolve(String(step.with?.key ?? ''), new Set());
+}
+
+/**
+ * Each save of a cache under a key that a restore of its job may have found, without the rule that
+ * skips the save when the restore found the key. A key keeps its first save. A second save of the
+ * same key packs the files and then finds the key taken, which costs the time of the pack and saves
+ * nothing. A key of the run's own attempt is new in each run, so no restore finds it. An expression
+ * that gives no text on one branch of its `||` may leave its part out of the key.
+ */
+function unguardedSaves(
+	workflowJobs: Record<string, Job>,
+	env: Record<string, string> = {},
+): string[] {
+	const optional = /\$\{\{(?:(?!\}\}).)*\|\|\s*''\s*\}\}/g;
+	return Object.entries(workflowJobs).flatMap(([name, job]) => {
+		const steps = job.steps ?? [];
+		return steps
+			.filter((save) => isCacheStep(save, 'save'))
+			.flatMap((save) => {
+				const key = keyOf(save, job, env);
+				const forms = [key, key.replace(optional, '')];
+				if (forms.every((form) => form.includes('github.run_attempt'))) return [];
+				return steps
+					.filter(
+						(restore) =>
+							isCacheStep(restore, 'restore') &&
+							forms.includes(keyOf(restore, job, env)) &&
+							!skipsOnHit(save.if ?? '', restore.id ?? ''),
+					)
+					.map((restore) => `${name}: ${save.name ?? key} after ${restore.id}`);
+			});
+	});
+}
+
+/** The shared actions that run steps of their own, each as a job of its steps, by file. */
+function sharedActions(files: Record<string, string>): Record<string, Job> {
+	return Object.fromEntries(
+		Object.entries(files).flatMap(([file, text]) => {
+			const { runs } = Bun.YAML.parse(text) as { runs?: { using?: string; steps?: Step[] } };
+			return runs?.using === 'composite' ? [[file, { steps: runs.steps }]] : [];
+		}),
+	);
+}
+
 /** The browser jobs whose shards split their tests by time, and the job that checks their split. */
 const TIME_SPLIT_JOBS = ['browser', 'browser-heavy'];
 const SHARD_CHECK = 'browser-shards';
@@ -166,6 +304,36 @@ const GENERATED = 'packages/engine/src/generated/';
 /** The scripts and every repository file that they import, directly or through other files. */
 const scriptsWithImports = (start: readonly string[]) =>
 	withImports(ROOT, start, (file) => file.startsWith(GENERATED));
+
+/**
+ * The files and folders of the repository, by their paths from the root, that `file` names by a
+ * path from its own folder, as `join(import.meta.dir, '../x')` or `import.meta.dirname` does. A
+ * script that names the root that way reads files by their paths from the root too: each string in
+ * it that is the path of a file of the repository counts, with each file beside it whose name
+ * starts with that name and a dot, such as the declaration `x.wgsl.d.ts` that the plugin writes for
+ * `x.wgsl`. A folder that such a script names is one that it walks, which its part keys on in its
+ * own way. The root itself is no such path.
+ */
+function filesReadBeside(file: string): string[] {
+	const text = readFileSync(join(ROOT, file), 'utf8');
+	const beside = [...text.matchAll(/import\.meta\.dir(?:name)?\s*,\s*'([^']+)'/g)].map(
+		([, path = '']) => relative(ROOT, resolve(ROOT, dirname(file), path)),
+	);
+	const fromRoot = beside.includes('')
+		? [...text.matchAll(/'(\w[\w.-]*(?:\/[\w.-]+)+)'/g)].flatMap(([, path = '']) => {
+				const folder = join(ROOT, dirname(path));
+				if (!existsSync(join(ROOT, path)) || !statSync(join(ROOT, path)).isFile()) return [];
+				const name = `${path.split('/').at(-1)}.`;
+				const derived = readdirSync(folder)
+					.filter((entry) => entry.startsWith(name))
+					.map((entry) => join(dirname(path), entry));
+				return [path, ...derived];
+			})
+		: [];
+	return [...beside, ...fromRoot].filter(
+		(path) => path !== '' && !path.startsWith('..') && existsSync(join(ROOT, path)),
+	);
+}
 
 /** The globs of each hash that the passes job's step works out, by the hash's name. */
 function passHashGlobs(): Map<string, string[]> {
@@ -981,6 +1149,7 @@ describe("CI's workflow", () => {
 
 	it('names in each pass key every script that its part starts, with their imports', () => {
 		const hashes = passHashGlobs();
+		let reads = 0;
 		for (const [name, { hashes: names }] of Object.entries(PASS_KEYED)) {
 			const job = jobNamed(name);
 			const globs = names.flatMap((hash) => hashes.get(hash) ?? []);
@@ -999,13 +1168,26 @@ describe("CI's workflow", () => {
 				(file) => !file.startsWith(GENERATED) && !patterns.some((pattern) => pattern.test(file)),
 			);
 			expect(missing, name).toEqual([]);
+			// A file or a folder that a script reads by its path from the script's own folder.
+			const read = [...files].flatMap((file) =>
+				file.startsWith(GENERATED) ? [] : filesReadBeside(file),
+			);
+			const unkeyed = read.filter(
+				(path) =>
+					!path.startsWith(GENERATED) &&
+					!patterns.some((pattern) => pattern.test(path) || pattern.test(`${path}/x`)),
+			);
+			expect(unkeyed, name).toEqual([]);
+			reads += read.length;
 			// A part that reads the build job's shader modules names the files they are built from.
 			if ([...files].some((file) => file.startsWith(GENERATED)))
 				expect(globs, name).toEqual(
 					expect.arrayContaining(['crates/null3d-shaders/**', 'tools/shaders.ts']),
 				);
 		}
+		expect(reads).toBeGreaterThan(0);
 	});
+
 	it("names in the Rust tests' key every file outside the crates that the crates' code names", () => {
 		// A path such as "../../packages/engine/src/errors/codes.ts" counts from the file that names
 		// it, as include_str! reads it, or from its crate, as a path joined to the crate's folder does.
@@ -1086,6 +1268,124 @@ describe("CI's workflow", () => {
 			if (name === 'native-jsc-bootstrap') continue;
 			expect(String(job.if), name).toContain("!inputs['jsc-bootstrap']");
 		}
+	});
+
+	it("keys the Rust tests' built binaries on the files of their key that the build reads", () => {
+		// The join tests read the engine's effect joiner when they run, and no crate compiles it in,
+		// so a change to it alone runs the tests again on the binaries that the cache holds. Only the
+		// join tests name the joiner, which also keeps out a build script that reads it, and they
+		// include no text of it. An include can span lines, as rustfmt writes a long one.
+		const joiner = 'packages/engine/src/gpu/effect-joiner.ts';
+		const hashes = passHashGlobs();
+		const workspace = hashes.get('rust-workspace') ?? [];
+		expect(workspace).toContain(joiner);
+		expect(hashes.get('rust-test-build')).toEqual(workspace.filter((glob) => glob !== joiner));
+		const naming = filesBelow('crates')
+			.filter((path) => path.endsWith('.rs'))
+			.map((path) => ({ path, text: readFileSync(join(ROOT, path), 'utf8') }))
+			.filter(({ text }) => text.includes('effect-joiner'));
+		expect(naming.map(({ path }) => path)).toEqual(['crates/null3d-shaders/tests/pieces.rs']);
+		const included = naming.filter(({ text }) =>
+			/include_(?:str|bytes)!\s*\([^;]*effect-joiner/.test(text),
+		);
+		expect(included.map(({ path }) => path)).toEqual([]);
+	});
+
+	it('saves no cache under a key that a restore of its job or its shared action found', () => {
+		const files = filesBelow('.github/actions').filter((file) => /\/action\.ya?ml$/.test(file));
+		const actions = sharedActions(
+			Object.fromEntries(files.map((file) => [file, readFileSync(join(ROOT, file), 'utf8')])),
+		);
+		const saving = files.filter((file) =>
+			readFileSync(join(ROOT, file), 'utf8').includes('actions/cache/save@'),
+		);
+		expect(Object.keys(actions)).toEqual(expect.arrayContaining(saving));
+		expect(unguardedSaves({ ...jobs, ...actions }, workflow.env)).toEqual([]);
+	});
+
+	it("reads the saves of a shared action's own steps", () => {
+		const action = `runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@v4
+      with:
+        key: samples-\${{ hashFiles('lock.json') }}
+    - uses: actions/cache/save@v4
+      if: env.SAVE_CACHES == 'true'
+      with:
+        key: samples-\${{ hashFiles('lock.json') }}
+`;
+		const saves = unguardedSaves(sharedActions({ 'samples/action.yml': action }));
+		expect(saves).toEqual([
+			`samples/action.yml: samples-\${{ hashFiles('lock.json') }} after restore`,
+		]);
+		const guarded = action.replace(
+			"== 'true'\n",
+			"== 'true' && steps.restore.outputs.cache-hit != 'true'\n",
+		);
+		expect(unguardedSaves(sharedActions({ 'samples/action.yml': guarded }))).toEqual([]);
+	});
+
+	it('counts the rule that skips a save only where each branch of its condition holds it', () => {
+		const key = 'rust-test-target-1';
+		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
+		const listed = (condition: string) =>
+			unguardedSaves({
+				tests: {
+					steps: [
+						restore,
+						{ name: 'Save', uses: 'actions/cache/save@v4', if: condition, with: { key } },
+					],
+				},
+			}).length > 0;
+		const rule = "steps.target.outputs.cache-hit != 'true'";
+		for (const condition of [
+			`env.SAVE_CACHES == 'true' && ${rule} || github.event_name == 'push'`,
+			`${rule} || always()`,
+			`env.SAVE_CACHES == 'true' || ${rule}`,
+			`(${rule} || always()) && env.SAVE_CACHES == 'true'`,
+			`format('{0}', ${rule})`,
+		])
+			expect(listed(condition), condition).toBe(true);
+		for (const condition of [
+			rule,
+			expression(`always() && ${rule}`),
+			`(github.event_name == 'push' || env.SAVE_CACHES == 'true') && ${rule}`,
+			`(env.A == 'true' && ${rule}) || (${rule} && env.B == 'true')`,
+			`((${rule}))`,
+		])
+			expect(listed(condition), condition).toBe(false);
+	});
+
+	it('pairs a save with the restore of its key in each form that the workflow writes a key', () => {
+		const key = `rust-test-target-${expression('needs.passes.outputs.rust-test-build')}-${expression('matrix.id')}`;
+		const forms = {
+			'the same text': key,
+			'the restore step output': expression('steps.target.outputs.cache-primary-key'),
+			'an expression without spaces': key.replaceAll('${{ ', '${{').replaceAll(' }}', '}}'),
+			'a variable of the job': expression('env.TARGET_KEY'),
+			'a variable of the workflow': expression('env.WORKFLOW_KEY'),
+			'a key that format() builds': expression(
+				"format('rust-test-target-{0}-{1}', needs.passes.outputs.rust-test-build, matrix.id)",
+			),
+			'a part that one branch leaves out': `${key}${expression("failure() && format('-partial-{0}', github.run_attempt) || ''")}`,
+		};
+		const restore: Step = { id: 'target', uses: 'actions/cache/restore@v4', with: { key } };
+		const run = (save: Step) =>
+			unguardedSaves(
+				{ tests: { env: { TARGET_KEY: key }, steps: [restore, save] } },
+				{ WORKFLOW_KEY: key },
+			);
+		for (const [form, written] of Object.entries(forms)) {
+			const save: Step = { name: 'Save', uses: 'actions/cache/save@v4', with: { key: written } };
+			expect(run(save), form).toEqual(['tests: Save after target']);
+			expect(run({ ...save, if: "steps.target.outputs.cache-hit != 'true'" }), form).toEqual([]);
+		}
+		const attempt = `${key}-${expression('github.run_attempt')}`;
+		expect(run({ name: 'Save', uses: 'actions/cache/save@v4', with: { key: attempt } })).toEqual(
+			[],
+		);
 	});
 
 	it('leaves the image references that a job does not read out of its checkout', () => {

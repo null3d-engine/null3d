@@ -44,9 +44,11 @@ A progressive texture's full chain follows its reduced first map, so the promise
 
 Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
-It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running. The uploads finish when memory frees.
+It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running, and the uploads finish when memory frees. The rejection comes at once, also while the preset check runs.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
+
+When work that the sketch named fails during the setup, the check before play draws the first frame and ends with no result.
 
 ### Wait for the whole scene
 
@@ -54,7 +56,7 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 
 `engine.sceneBuilt` resolves at the same point without waiting for the preset check. It takes the `data-null3d-scene-built` readiness mark.
 
-Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects as `engine.settled` does.
+Use it when the check runs during play and the loader should not wait for it. If the check later lowers the preset, pipelines or the render scale can change after `sceneBuilt` resolves. Await `engine.settled` when the picture must stay final. It rejects for the same failures as `engine.settled`, at once, also while the check runs.
 
 With `presetCheck: 'first-run'`, the calibration of a scene that names later work begins at this point. A game that hides its loader here starts the [calibration](../concepts/quality-presets.md#the-view-to-calibrate-with) itself.
 
@@ -63,11 +65,24 @@ Await `engine.settled` to hold a loading screen until nothing on the screen chan
 ```ts
 // main.ts: the loading screen covers the whole load
 const engine = await createEngine(canvas, { sketch: './sketch.ts' });
-await engine.settled;
+try {
+  await engine.settled;
+} catch (error) {
+  // The scene misses a part, or the engine stopped
+  showMessage(error instanceof Error ? error.message : String(error));
+}
 loader.remove();
 ```
 
 It does not wait for a model's levels that load as the camera comes close, which may never load, or for a still camera's frames to blend. A held frame settles with the first frame, and a replay with its last frame. It resolves once per start: a load after it, or a scene that `swapScene` brings in, does not reopen it. It rejects as `engine.texturesResident` does.
+
+It also rejects with [E1448](../errors/E1448.md) when work that the sketch named with `ctx.engine.settleAfter` before the scene settled rejects. The scene then misses a part, and the engine keeps drawing. Catch the rejection, because a page that awaits `engine.settled` with no catch keeps its loading screen for good. The canvas takes neither of the two readiness marks after such a failure.
+
+`onSketchError` receives the work's own error once, at the failure, and `engine.sceneBuilt` rejects then too. For work that fails during the setup, both come when the setup ends. The preset check during play, or a [calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run), that measures holds the rejection of `engine.settled` until it ends. Thus, a loading screen that leaves at the rejection does not show a preset change.
+
+A check or a calibration that still waits for the scene to settle stops at the failure, with no result, and `engine.settled` rejects at once. A texture stall follows the same rule.
+
+After a stall, the engine can still find the scene settled once memory frees. The canvas then takes the two readiness marks, though `engine.sceneBuilt` and `engine.settled` stay rejected. A calibration that the game starts after that measures the scene.
 
 The quiet time counts the sketch's own clock, so a paused engine, or a page in a hidden tab, does not settle until it runs again. A promise given to `settleAfter` that never ends holds the signal for good. A page that must show its scene in the end can stop waiting after a limit of its own, and show what is drawn then.
 
@@ -220,7 +235,8 @@ reduced chain's bytes. The done bytes reach the total once the group has settled
 
 `current` names the item that the stage waits for: its `address`, its `reason`, the `seconds` that it
 has waited, and `stalled`. The address is a file's address, or a label such as `<gltf> image 3` for
-an image that a model embeds. A load that names no texture yet gives its own file's address. The
+an image that a model embeds. A load that names no texture yet gives its own file's address, and an
+environment made from pixels gives the call's name, `assets.environmentFromData`. The
 reason is one of these:
 
 | Reason | The item waits for |
@@ -258,7 +274,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1407](../errors/E1407.md) | The `hold` option or the `?hold=` switch gives a time that is not a number of seconds from 0 to 600. |
 | [E1415](../errors/E1415.md) | The sketch would run on the page's main thread, where another engine still runs its sketch. |
 | [E1419](../errors/E1419.md) | The canvas belongs to another engine that has not stopped, or its worker drew for an engine with other thread options. |
-| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
+| [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `minPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it, and so does a `debug` field of the wrong kind. |
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
@@ -303,7 +319,8 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `storageKey` | The sketch's address, or the page's address with `presetCheck: 'first-run'` | The name under which the browser keeps the player's preset and the result of the first run's calibration. A new build can change the sketch's address. Give a fixed name, such as `'my-game'`, to keep both at every address |
 | `targetFps` | The display's rate, at most 60 | The frame rate that the engine defends. `'display'` defends the display's full rate, such as 120 or 144 for a game. A whole number caps the target at that rate: [Quality presets](../concepts/quality-presets.md#the-target-frame-rate). The `?target-fps=` switch wins over it. |
 | `maxPixelRatio` | The preset's cap | Caps the screen's pixel ratio that the engine draws at, in place of the preset's cap |
-| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier) |
+| `minPixelRatio` | 1 where `maxPixelRatio` is below the preset's cap, and no floor otherwise | The fewest device pixels per CSS pixel that the scene draws at, from 0 up. The render scale stops there: [A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels). The `?min-ratio=` switch wins over it. |
+| `antialias` | The preset's mode | `'msaa'`, `'fxaa'` or `'none'`, in place of the preset's anti-aliasing mode: [GPU tiers and backends](../concepts/backends.md#color-and-anti-aliasing-on-each-tier). The `?aa=` switch wins over it. |
 | `hdr` | The device's path | `false` draws the scene into 8-bit color, where each material's shader applies the output transform, instead of HDR color, which the final pass tone maps. Both paths honor a material's `toneMapped: false`, and the 8-bit path also honors it on a blended surface: [Materials that keep their display color](../concepts/color-management.md#materials-that-keep-their-display-color). The `?hdr=off` switch takes that path too. |
 | `shadowTiles`, `shadowTileSize`, `pointLightShadows` | The preset's values | The shadows of spot and point lights, in place of the preset's settings: [Shadows](../concepts/shadows.md#settings). Each is fixed while the engine runs. |
 | `cloudSteps` | The preset's value | The steps of each ray of the sky's volumetric cloud tier, in place of the preset's value: 0 draws the flat layer, and a number above 0 the volumetric clouds, at that many steps. WebGL2 and compatibility mode stop at Medium, so a page there reaches the tier with this option or with `quality.set`. The tier's noise and shaders load at its first use: [Quality API](quality.md#settings). |
@@ -324,13 +341,14 @@ The canvas takes its size from CSS. The engine sizes the canvas's drawing buffer
 | `onProgress` | None | Reports each stage of the start, and a download stage's bytes |
 | `sketchData` | None | Start data that the sketch's setup reads as `ctx.data`, before the first frame and in hold mode. It takes plain JSON data, up to 64 KiB as JSON, and another value fails with [E1213](../errors/E1213.md). A recording keeps it: [Start data](page.md#start-data) |
 | `onSketchMessage` | None | Receives the sketch's messages from the start of its setup: [Messages](page.md) |
-| `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs: [The running engine](#the-running-engine) |
+| `onSketchError` | None | Receives each distinct error that the sketch's frame code throws while the engine runs, and the failure of work that the sketch named with `ctx.engine.settleAfter`: [The running engine](#the-running-engine) |
 | `debug` | None | The debug view and light-map switches that a development build starts with, before the sketch's setup: `{ view, lightMaps, lightMapDirections, metalEnvironment }`. The `?view=`, `?lightmaps=`, `?lightmap-direction=` and `?metal-env=` switches win over the fields that they set, and a release build ignores the option: [The debug start option](debug.md#the-debug-start-option) |
 | `onWorkerRetry` | None | Called when the engine starts a second copy of a worker whose script did not load: [The start](#the-start) |
 | `signal` | None | Cancels the start |
 | `hold` | None | Holds the sketch at a time for image tests: [Testing your sketch](../guides/testing.md). The `?hold=` switch wins over it. |
 | `input` | true | `false` keeps the engine from listening for input, for a page whose input another library records. The sketch's `ctx.input` then stays at rest, and `requestPointerLock()` fails with [E1426](../errors/E1426.md): [Input off](input.md#input-off) |
 | `preload` | None | Features whose shaders load before the first frame, such as `['skinning', 'bloom']`, for a game that must fetch nothing while it plays. Each feature's shaders otherwise download the first time the sketch uses it: [Loading screens](../guides/loading-screens.md). A name that the engine does not know throws [E1421](../errors/E1421.md). |
+| `leaveOut` | None | Kinds of lighting that the scene never uses, whose code the WebGPU material shaders then leave out, so a phone compiles them sooner: `'area_lights'`, `'environment'`, `'screen_light'` and `'shadow_catcher'`. A development build throws [E1449](../errors/E1449.md) when the sketch uses one of them: [Leave out lighting that the scene never uses](../guides/start-time.md#leave-out-lighting-that-the-scene-never-uses) |
 | `still` | true | `false` draws every frame of a view that holds still, which otherwise blends its frames into a sharper picture and then stops drawing until something changes: [Still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation). The `?still-camera=off` switch turns it off too. |
 | `stats` | false | `true` shows the stats overlay from the first frame, `{ collapsed: true }` shows it with its card closed, and `{ corner: 'bottom-right' }` puts it over the canvas's bottom-right corner: [Stats overlay and frame figures](stats.md#stats-overlay-and-frame-figures). The `?stats` switch shows it too, and `?stats=off` hides it. A held engine shows no overlay. |
 
@@ -391,8 +409,20 @@ The engine holds up to 1,024 materials at once, on both GPU paths and on every d
 
 - `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, the most objects it draws and the most materials it holds. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
 - `engine.mode` gives how the engine runs on this device: its build, its threads, its quality preset and its memory maximum. [EngineMode](reference/engine.md#enginemode) lists every field. `presetCheck` is null while a check runs during play, and `engine.presetChecked` resolves when the check is done. The job workers start as the work grows ([Architecture](../concepts/architecture.md#when-the-job-workers-start)).
+- `engine.quality` gives how the engine draws now: the preset, the anti-aliasing mode, the canvas's pixel ratio, the render scale, and whether the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) applies. Each read gives a new snapshot of the newest frame. [EngineQuality](reference/engine.md#enginequality) lists every field.
 - `engine.report` holds every result of the start's tests, as plain JSON.
 - `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset. [device-hints.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/device-hints.ts) reads them.
+
+A page or a device test reads `engine.quality` to say why a picture looks as it does:
+
+```ts
+const { preset, antialias, pixelRatio, renderScale, lowestTier } = engine.quality;
+// Device pixels per CSS pixel that the scene draws at, before the final pass scales it up.
+const scenePixelRatio = pixelRatio * renderScale;
+console.log(preset, antialias, scenePixelRatio, lowestTier); // 'low', 'fxaa', 0.75, false
+```
+
+The mode in `antialias` is the one that draws. It can differ from the option, as on a phone that [would keep MSAA's targets in memory](../concepts/backends.md#color-and-anti-aliasing-on-each-tier).
 
 These values are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 
@@ -412,7 +442,8 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 - `onStop(handler)` calls the handler once, when the engine stops drawing for good. That happens as `destroy()` begins, or at a failure after which it draws no new frames. At such a failure, the `onFailure` handlers hear it first.
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
 - `onGpuChange(handler)` calls the handler with `'lost'` when the GPU went away, and with `'ready'` once the GPU has finished the first frame after it. `'ready'` never comes when the GPU is gone for good, which `onFailure` and `onStop` report. A handler that is added while the GPU is away hears `'lost'` soon after the call. A handler that throws reaches the console, and the engine goes on. It returns a function that removes the handler. [When the GPU goes away](../guides/loading-screens.md#when-the-gpu-goes-away) shows what to do at each.
-- `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start.
+- `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. It also receives the failure of work that the sketch named with [`ctx.engine.settleAfter`](sketch.md#the-engine-field). The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`.
+- Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start. A handler that throws reaches the console, and the other handlers and the engine go on.
 - `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again, and the `onGpuChange` handlers hear both steps.
 
 ### Failures after the start

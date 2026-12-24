@@ -29,10 +29,10 @@ import {
 } from '../generated/core';
 import type { ShaderVariants } from '../generated/shaders';
 import type { EffectPieces, PieceBuilds } from '../gpu/effect-join';
-import { hexValue, invalidColor } from '../math/hex';
-import { type ColorInput, writeLinearColor } from './color';
+import { fitsF32, hexValue, invalidColor } from '../math/hex';
+import { writeHexColor } from './color';
 import type { CoreMemory } from './memory';
-import { type CompiledWgsl, textureSlots } from './resources';
+import { type CompiledWgsl, textureSlots, UNIFORM_FLOATS, uniformTakes } from './resources';
 import type { BuildsLoader, ShaderTemplates } from './shader-templates';
 import type { Texture } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
@@ -229,40 +229,24 @@ function checkBloom(compiled: CompiledEffect, level: number | undefined, call: s
 	return -1;
 }
 
-/** The numbers each type of uniform takes. */
-const UNIFORM_FLOATS: Readonly<Record<UniformType, number>> = {
-	f32: 1,
-	i32: 1,
-	u32: 1,
-	vec2f: 2,
-	vec3f: 3,
-	vec4f: 4,
-};
-
-/** What a uniform of `type` takes, for an error. */
-function takes(type: UniformType): string {
-	const count = UNIFORM_FLOATS[type];
-	if (count === 1) return type === 'f32' ? 'a number' : 'a whole number';
-	return `an array of ${count} numbers${count === 3 ? ', or a color' : ''}`;
-}
-
 /** E1216 for a value that a uniform does not take. */
 function wrongValue(uniform: EffectUniform, value: UniformValue, call: string): EngineError {
 	return new EngineError(
 		'E1216',
-		`${call}() got ${JSON.stringify(value)} for the ${uniform.type} uniform ${uniform.name}; it takes ${takes(uniform.type)}.`,
+		`${call}() got ${JSON.stringify(value)} for the ${uniform.type} uniform ${uniform.name}; it takes ${uniformTakes(uniform.type)}.`,
 	);
 }
 
 /**
- * Throws E1216 for a value that a uniform does not take: a number of another kind, an array of
- * another length or with an element that is not a finite number, or a color it cannot read.
+ * Throws E1216 for a value that a uniform does not take: a number of another kind or one that does
+ * not stay finite as a 32-bit float, an array of another length or with such an element, or a
+ * color it cannot read.
  */
 function checkUniform(uniform: EffectUniform, value: UniformValue, call: string): void {
 	const count = UNIFORM_FLOATS[uniform.type];
 	if (count === 1) {
 		const whole = uniform.type !== 'f32';
-		if (typeof value !== 'number' || !Number.isFinite(value) || (whole && !Number.isInteger(value)))
+		if (typeof value !== 'number' || !fitsF32(value) || (whole && !Number.isInteger(value)))
 			throw wrongValue(uniform, value, call);
 		if (uniform.type === 'u32' && value < 0) throw wrongValue(uniform, value, call);
 		return;
@@ -273,7 +257,7 @@ function checkUniform(uniform: EffectUniform, value: UniformValue, call: string)
 	}
 	if (!Array.isArray(value) || value.length !== count) throw wrongValue(uniform, value, call);
 	for (const n of value)
-		if (typeof n !== 'number' || !Number.isFinite(n)) throw wrongValue(uniform, value, call);
+		if (typeof n !== 'number' || !fitsF32(n)) throw wrongValue(uniform, value, call);
 }
 
 /**
@@ -297,7 +281,7 @@ export function writeUniform(
 		out.set(value, at);
 		return;
 	}
-	writeLinearColor(out, value as ColorInput, call, at);
+	writeHexColor(out, value as string, call, at);
 }
 
 /**

@@ -328,6 +328,7 @@ function createBackend(session: FakeSession, device = fakeDevice(), images?: Ima
 		'rgba8unorm',
 		SHADERS,
 		images,
+		undefined,
 		control,
 		hooks,
 	);
@@ -567,6 +568,7 @@ describe('NativeWebGPUBackend', () => {
 			'rgba8unorm',
 			SHADERS,
 			undefined,
+			undefined,
 			new ArrayBuffer(8),
 			hooks,
 		);
@@ -576,6 +578,7 @@ describe('NativeWebGPUBackend', () => {
 			undefined,
 			'rgba8unorm',
 			SHADERS,
+			undefined,
 			undefined,
 			new ArrayBuffer(8),
 			hooks,

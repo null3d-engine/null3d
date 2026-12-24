@@ -377,7 +377,9 @@ interface SceneLight {
  */
 function materialLight(material: Material): number {
 	const { shading } = material;
-	if (shading >= SHADING_CUSTOM_FIRST) return CUSTOM;
+	// A custom material whose WGSL reads object ids sets the code's highest bit, which makes the
+	// code negative, so the test reads it unsigned.
+	if (shading >>> 0 >= SHADING_CUSTOM_FIRST) return CUSTOM;
 	if (shading !== SHADING_LIT && shading !== SHADING_LINE_LIT) return UNLIT;
 	const { core } = material;
 	const { glue } = core;

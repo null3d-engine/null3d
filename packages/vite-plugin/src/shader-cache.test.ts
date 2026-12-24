@@ -17,6 +17,8 @@ import type {
 	EffectResult,
 	MaterialResult,
 	MaterialSource,
+	ModuleSource,
+	ModulesResult,
 	ShaderCompiler,
 	ShaderSource,
 	SkyLayerResult,
@@ -112,6 +114,11 @@ class CountingCompiler implements ShaderCompiler {
 			},
 			warnings: [],
 		};
+	}
+
+	async modules(modules: readonly ModuleSource[]): Promise<ModulesResult> {
+		this.calls++;
+		return { ok: true, names: modules.map(({ path }) => path) };
 	}
 }
 

@@ -26,6 +26,7 @@ import { ASK_NUMBERS, ASK_PUSH_RADIUS, ASK_TIME, SLOT_FLOATS } from './field-lay
 import fallbackShader from './grid.fallback.wgsl';
 import gridShader from './grid.wgsl';
 import { roundToHalf } from './half';
+import { startWindMath, windMath } from './math-wasm';
 import { NAMESPACE } from './namespace';
 
 /**
@@ -136,9 +137,11 @@ export interface Wind {
 	 * the solver pulls the air toward and the pushes and the gust it injects. The solved air itself
 	 * is on the GPU, so a page's own motion follows the forces rather than the wakes.
 	 *
-	 * This call works in TypeScript. A frame can use it for a level, such as a sound bed, and a test
-	 * or a read outside a frame can use it too. A page that moves its own objects with the solved
-	 * air asks `read` instead, whose work runs in a job worker.
+	 * A page whose add-on module has loaded answers from its Rust form. Before that module loads, and
+	 * in a test that reads the source from a file address, the TypeScript form answers the same
+	 * numbers. A frame can use it for a level, such as a sound bed, and a test or a read outside a
+	 * frame can use it too. A page that moves its own objects with the solved air asks `read`
+	 * instead, whose work runs in a job worker.
 	 */
 	sample(x: number, y: number, z: number, out: [number, number, number]): [number, number, number];
 	/**
@@ -260,6 +263,7 @@ function surgeSetting(value: number): number {
  * @category api/wind
  */
 export function createWind(ctx: SketchContext, options: WindOptions): Wind {
+	startWindMath();
 	const { camera } = options;
 	const box = options.box ?? 128;
 	const air: FieldState = { ...defaultFieldState(), ...options.air };
@@ -273,6 +277,8 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	/** The long gusts' timing as the page made the field, which a setting left out of a call takes. */
 	const made = { every: air.surgeEvery, hold: air.surgeHold, turn: air.surgeTurn };
 	const pushes = createPushRing();
+	/** True until the WebAssembly field has the current settings and ring. */
+	let wasmDirty = true;
 
 	// The preset gives the field's step interval, its pressure count and its grid. A page's own
 	// grid wins over the preset's.
@@ -356,6 +362,41 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		values[29] = (place[2] as number) - box / 2;
 		values[30] = box;
 		values[31] = air.pushRadius;
+	};
+
+	// Writes the settings and ring into the module's state, once after a change.
+	const syncWasm = (math: NonNullable<ReturnType<typeof windMath>>): void => {
+		const s = math.state;
+		s[0] = air.speed;
+		s[1] = air.heading;
+		s[2] = air.ground;
+		s[3] = air.seed;
+		s[4] = air.gustStrength;
+		s[5] = air.gustRadius;
+		s[6] = air.gustWave;
+		s[7] = air.gustSpeed;
+		s[8] = air.swirl;
+		s[9] = air.swirlScale;
+		s[10] = air.swirlDrift;
+		s[11] = air.pushRadius;
+		s[12] = 0;
+		s[13] = air.surgeStrength;
+		s[14] = air.surgeEvery;
+		s[15] = air.surgeHold;
+		s[16] = air.surgeTurn;
+		for (let k = 0; k < RING_SLOTS; k++) {
+			const slot = pushes.slots[k] as Push;
+			const at = 17 + k * SLOT_FLOATS;
+			s[at] = slot.x;
+			s[at + 1] = slot.z;
+			s[at + 2] = slot.strength;
+			s[at + 3] = slot.born;
+		}
+		wasmDirty = false;
+	};
+	// Copies the solver's values from the module before a pass takes them.
+	const copyValues = (source: Float64Array): void => {
+		for (let k = 0; k < 32; k++) values[k] = source[k] as number;
 	};
 
 	// A device without float targets keeps no grid, so it costs no pass. A reader still samples a
@@ -473,6 +514,32 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// The box follows the camera and the pushes fade, so the values go up in every frame.
 	const apply = (): void => {
 		if (gridDirty) rebuild();
+		const math = windMath();
+		if (math) {
+			if (wasmDirty) syncWasm(math);
+			camera.getPosition(place);
+			const steps = math.update(
+				stepSeconds,
+				pressureSteps,
+				place[0] as number,
+				place[2] as number,
+				box,
+				air.pushRadius,
+				ctx.time.now,
+				solved[0] as number,
+				ctx.time.drawn ? 1 : 0,
+				ctx.engine.held ? 1 : 0,
+			);
+			copyValues(math.values);
+			solved[0] = math.solved();
+			if (pass) {
+				ctx.render.setPassSteps(pass, steps);
+				ctx.render.setPassUniforms(pass, values);
+			}
+			field.origin[0] = values[28] as number;
+			field.origin[1] = values[29] as number;
+			return;
+		}
 		write();
 		if (pass) {
 			ctx.render.setPassSteps(pass, owedSteps());
@@ -488,7 +555,15 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		y: number,
 		z: number,
 		out: [number, number, number],
-	): [number, number, number] => analyticVelocity(air, pushes.slots, x, y, z, ctx.time.now, out);
+	): [number, number, number] => {
+		const math = windMath();
+		if (math) {
+			if (wasmDirty) syncWasm(math);
+			math.sample(x, y, z, ctx.time.now, out);
+			return out;
+		}
+		return analyticVelocity(air, pushes.slots, x, y, z, ctx.time.now, out);
+	};
 
 	const probes = new WindProbes();
 
@@ -515,6 +590,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		// The ring follows the pass's first twelve numbers, which are the step and the air's
 		// settings.
 		const into = 12 + slot;
+		wasmDirty = true;
 		values[into] = x;
 		values[into + 1] = z;
 		values[into + 2] = strength;
@@ -553,6 +629,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		setBase(speed, heading) {
 			air.speed = speed;
 			air.heading = heading;
+			wasmDirty = true;
 			writeReading(air, field.air);
 		},
 		setSurges(surges) {
@@ -560,6 +637,7 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 			air.surgeEvery = surgeSetting(surges?.every ?? made.every);
 			air.surgeHold = surgeSetting(surges?.hold ?? made.hold);
 			air.surgeTurn = surgeSetting(surges?.turn ?? made.turn);
+			wasmDirty = true;
 			writeReading(air, field.air);
 		},
 		gust(at, strength = GUST) {

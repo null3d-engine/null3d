@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { floatExr } from '../../../../tests/pages/lib/float-exr';
 import {
 	PanoramaBuilder,
 	type PanoramaFile,
+	panoramaFromPixels,
 	readPanorama,
 	rgb9e5,
 	SHARED_EXPONENT_MAX,
@@ -165,6 +167,56 @@ describe('OpenEXR files', () => {
 		const scrambled = Uint8Array.from(file);
 		scrambled.fill(0x5a, scrambled.length - 300, scrambled.length - 200);
 		expect(await read(scrambled)).not.toBe('read');
+	});
+});
+
+describe('pixels', () => {
+	const [width, height] = [21, 9];
+
+	/** Light that differs at each pixel, with a sun past the largest shared-exponent value. */
+	const light3 = Float32Array.from({ length: 3 * width * height }, (_, k) =>
+		k === 100 ? 1e7 : fixtureLight(((k / 3) % width) | 0, (k / 3 / width) | 0, k % 3),
+	);
+
+	/** The same light with a fourth number per pixel. */
+	const light4 = Float32Array.from({ length: 4 * width * height }, (_, k) =>
+		k % 4 === 3 ? Number.NaN : (light3[3 * (k >> 2) + (k % 4)] as number),
+	);
+
+	test('make the panorama and the diffuse light of an OpenEXR file that holds them', async () => {
+		for (const maxSide of [64, 8]) {
+			const file = await readPanorama(floatExr(width, height, light3).buffer, maxSide);
+			expect(file.panorama.gain).toBeGreaterThan(1);
+			for (const data of [light3, light4])
+				expect(panoramaFromPixels({ width, height, data }, maxSide)).toEqual(file);
+		}
+	});
+
+	test('count no light for a number that is negative or not finite, as a file does', async () => {
+		const data = light3.slice();
+		data.set([-1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY], 30);
+		const none = light3.slice().fill(0, 30, 34);
+		const made = panoramaFromPixels({ width, height, data }, 64);
+		expect(made).toEqual(panoramaFromPixels({ width, height, data: none }, 64));
+		expect(made).toEqual(await readPanorama(floatExr(width, height, data).buffer, 64));
+	});
+
+	test('refuse a size and a count that make no image', () => {
+		const data = new Float32Array(24);
+		const sides = 'give whole numbers from 1 to 16,384 for its width and height';
+		for (const [w, h] of [
+			[0, 2],
+			[2.5, 2],
+			[Number.NaN, 2],
+			[16385, 1],
+			[4, -2],
+		] as const)
+			expect(() => panoramaFromPixels({ width: w, height: h, data }, 64)).toThrow(
+				`an image of ${w} x ${h} pixels; ${sides}`,
+			);
+		expect(() => panoramaFromPixels({ width: 4, height: 3, data }, 64)).toThrow(
+			'24 numbers for an image of 4 x 3 pixels: give 36, three per pixel, or 48, four per pixel',
+		);
 	});
 });
 

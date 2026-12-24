@@ -24,6 +24,7 @@ import { type LabelRegion, labelSequence, presentLabels } from '../shared/labels
 import { Ui } from '../sketch/ui';
 import { PropertyPlayer } from './animation';
 import { Cubemap } from './background';
+import { BRIGHTEST } from './color';
 import { Environment } from './environment';
 import { withCallValues } from './fake-call-values';
 import { defineFeature } from './features';
@@ -32,6 +33,7 @@ import { propertyAnimation } from './gltf';
 import { parseGltf, readContainer } from './gltf-parse';
 import { CoreMemory } from './memory';
 import {
+	PROPERTY_LIGHT_COLOR,
 	PROPERTY_MATERIAL,
 	PropertyAnimation,
 	type PropertyBinding,
@@ -572,6 +574,54 @@ describe('hold script property paths', () => {
 		]);
 	});
 
+	test('a property track keeps a color of light above 1, and holds a reflectance or light color at 1', () => {
+		const { core, scene, paint, materialValues } = fakeCore();
+		const system = scene.propertySystem();
+		const glow = new Material(2, core, 'materials.unlit.set', C.SHADING_UNLIT);
+		// What a light gets from its track, as the light itself reads it.
+		const lit: number[][] = [];
+		const lamp = { destroyedFrame: -1, setColor: (color: number[]) => lit.push([...color]) };
+		const track = (target: Material | Object3D, what: PropertyBinding['what'], name: string) => {
+			const values = [0.5, 1, 1.5, 0.5, 1, 1.5];
+			const binding: PropertyBinding = {
+				what,
+				name,
+				components: 3,
+				base: new Float32Array(3),
+				slot: -1,
+			};
+			system.add(
+				new PropertyAnimation(
+					system,
+					target,
+					binding,
+					{
+						binding: 0,
+						interpolation: 'linear',
+						times: new Float32Array([0, 1]),
+						values: new Float64Array(values) as unknown as Float32Array,
+					},
+					{ times: [0, 1], values, time: 0.5, loop: false },
+				),
+			);
+		};
+		track(paint, PROPERTY_MATERIAL, 'emissive');
+		track(paint, PROPERTY_MATERIAL, 'color');
+		track(paint, PROPERTY_MATERIAL, 'specularColor');
+		track(glow, PROPERTY_MATERIAL, 'color');
+		track(lamp as unknown as Object3D, PROPERTY_LIGHT_COLOR, 'color');
+		const start = materialValues.length;
+		system.step(0);
+		expect(lit).toEqual([[0.5, 1, 1]]);
+		// A specular color has no upper limit, as in creation, set and setUniform.
+		expect(materialValues.slice(start)).toEqual([
+			[1, C.MATERIAL_PARAM_EMISSIVE, 0.5, 1, 1.5],
+			[1, C.MATERIAL_PARAM_COLOR, 0.5, 1, 1],
+			[1, C.MATERIAL_PARAM_SPECULAR_COLOR, 0.5, 1, 1.5],
+			[2, C.MATERIAL_PARAM_COLOR, 0.5, 1, 1.5],
+		]);
+	});
+
 	test('a property track moves only its own map of a material', () => {
 		const { scene, paint, materialValues } = fakeCore();
 		const system = scene.propertySystem();
@@ -939,6 +989,23 @@ describe('scene.setBackground', () => {
 		expect(backgrounds).toEqual([[1, 0, 0], none, [C.BACKGROUND_KIND_TEXTURE, 9]]);
 		scene.setBackground([0, 0, 1]);
 		expect(backgrounds.slice(3)).toEqual([[0, 0, 1], none]);
+	});
+
+	test('a color is light up to the largest half float, and one outside it throws E1204', () => {
+		const { scene, backgrounds } = fakeCore();
+		scene.setBackground([0.5, 1, 1.6]);
+		scene.setBackground([0, 0, BRIGHTEST]);
+		const colors = () =>
+			backgrounds.filter((values) => Array.isArray(values) && values.length === 3);
+		expect(colors()).toEqual([
+			[0.5, 1, 1.6],
+			[0, 0, BRIGHTEST],
+		]);
+		for (const bad of [BRIGHTEST + 1, -0.1, Number.NaN])
+			expect(thrown(() => scene.setBackground([0, bad, 0])).message).toContain(
+				`Its linear components run from 0 to ${BRIGHTEST}.`,
+			);
+		expect(colors()).toHaveLength(2);
 	});
 
 	test('an environment and a cube map take their options, and a call without them the defaults', () => {

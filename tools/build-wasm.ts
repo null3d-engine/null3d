@@ -106,6 +106,7 @@ import {
 	type CargoRun,
 	cacheDir,
 	cacheOff,
+	cargoTargetBase,
 	hashFiles,
 	hashOf,
 	type LineSink,
@@ -151,8 +152,10 @@ import {
 	COMBOS_BUDGET,
 	type CORE_BUILDS,
 	CORE_FILES,
+	CORE_PATHS,
 	type Column,
 	checkStartFiles,
+	coreFile,
 	downloadSizes,
 	ENGINE_SOURCE,
 	FIRST_USE_SHADER_BUDGET,
@@ -197,8 +200,9 @@ const BASE_TREE = `${BASE_DIR}/tree`;
  * base's build script rewrites the record with `--update-size`.
  */
 const COMMITTED_RECORD = 'tools/size-baseline.json';
-/** Brotli budget for each core WebAssembly file. */
-const WASM_BUDGET_BYTES = 640 * 1024;
+/** Brotli budget for each core WebAssembly file, in KB. */
+const WASM_BUDGET_KB = 500;
+const WASM_BUDGET_BYTES = WASM_BUDGET_KB * 1024;
 /** Where the size report builds the engine test page, apart from the build the browser tests serve. */
 const JS_BUILD_DIR = 'target/js-size';
 /**
@@ -255,13 +259,27 @@ interface ToolModule {
 const toolRustflags = (module: ToolModule): string =>
 	module.rustflags ? `-Cstrip=symbols ${module.rustflags}` : '-Cstrip=symbols';
 
+/**
+ * Compiler options of a core that ships: a panic stops the core at once, and the core holds no
+ * message. A build that keeps the function names leaves them out, so it also prints each panic.
+ */
+const QUIET_PANIC = '-Zunstable-options -Cpanic=immediate-abort';
+
+/**
+ * Cargo's options of a core build. The standard library builds again with the core's own compiler
+ * options. Level 2 keeps the frame's speed within a few per cent of level 3 in a smaller file.
+ */
+const CORE_CARGO_ARGS = [
+	'-Z',
+	'build-std=panic_abort,std',
+	'--config',
+	'profile.release.opt-level=2',
+];
+
 interface Variant {
 	name: (typeof CORE_BUILDS)[number];
 	rustflags: string;
-	cargoArgs: string[];
 	wasmOptFeatures: string[];
-	/** True when the glue needs `releaseInstance` (`addReleaseInstance`). */
-	releasesInstance: boolean;
 	/**
 	 * True when the core's heap takes back the pages of a reused memory, from one page past the
 	 * linker's memory (`crates/null3d-engine/src/heap.rs`), which `checkHeapStart` checks.
@@ -300,17 +318,13 @@ export const VARIANTS: Variant[] = [
 			// maximum is only a ceiling: the loader creates the memory with a smaller maximum.
 			...SHARED_MEMORY_LINK_ARGS.map((arg) => `-Clink-arg=${arg}`),
 		].join(' '),
-		cargoArgs: ['-Z', 'build-std=panic_abort,std'],
 		wasmOptFeatures: [...COMMON_WASM_FEATURES, '--enable-threads'],
-		releasesInstance: true,
 		reclaimsHeap: true,
 	},
 	{
 		name: 'single',
 		rustflags: '-Ctarget-feature=+simd128',
-		cargoArgs: [],
 		wasmOptFeatures: COMMON_WASM_FEATURES,
-		releasesInstance: false,
 		reclaimsHeap: false,
 	},
 ];
@@ -323,7 +337,9 @@ const INSTANCE_VARIABLES = 'let wasmModule, wasmInstance, wasm;';
  * that its thread started, with views of the instance's memory, and initSync returns that instance
  * on each later call. Each threaded engine has a shared memory of its own, so a page that runs the
  * sketch calls `releaseInstance` once the engine has stopped. The browser can then free the
- * engine's memory, and the next initSync starts a new instance in the memory of the next engine.
+ * engine's memory, and the next initSync starts a new instance in the memory of the next engine. The
+ * single-threaded build keeps its instance for the next engine, and lets it go only for the core of
+ * another GPU path.
  * The glue makes its views again only when it next passes a string or an array, so a view made
  * before the shared memory grew would keep the old buffer object. `dropMemoryViews` forgets them,
  * and the thread's memory views call it at each growth.
@@ -337,6 +353,28 @@ export function addReleaseInstance(glue: string): string {
 	const clears = views.map((view) => `    ${view} = null;\n`).join('');
 	return `${glue}\nexport function dropMemoryViews() {\n${clears}}\n\nexport function releaseInstance() {\n    wasmModule = wasmInstance = wasm = undefined;\n    dropMemoryViews();\n}\n`;
 }
+/** The glue's address of a core of its own, which the engine never lets it load. */
+const OWN_CORE = /module_or_path = new URL\('null3d_bg\.wasm', import\.meta\.url\);/;
+/** The first size of the memory that the glue would make, which the engine's own memory replaces. */
+const OWN_MEMORY = /initial:\d+/;
+
+/**
+ * The one glue that the cores of every GPU path share. Throws when the paths' glues differ in more
+ * than the memory that each would make by itself. The engine always passes a compiled core, so the
+ * glue's address of a core loses its file name, which no build ships and a bundler would look for.
+ */
+export function sharedGlue(glues: readonly string[]): string {
+	const [first = '', ...others] = glues;
+	const same = (glue: string) => glue.replace(OWN_MEMORY, '');
+	if (others.some((glue) => same(glue) !== same(first)))
+		throw new Error("the GPU paths' cores need different glue, so they cannot share one file");
+	if (!OWN_CORE.test(first))
+		throw new Error(
+			'the glue no longer names its core as this build expects: update sharedGlue for this wasm-bindgen version',
+		);
+	return first.replace(OWN_CORE, "throw new Error('pass the compiled core');");
+}
+
 /**
  * Checks that wasm-bindgen added exactly one page to the memory that the linker laid out, for its
  * thread counter and the stack of a starting thread. The core's heap starts after that page when it
@@ -642,18 +680,6 @@ export function parseOptions(args: readonly string[]): BuildOptions {
 	return options;
 }
 
-/**
- * Where cargo builds: this checkout's own `target` unless `override` names another folder. Two
- * checkouts never share one Rust build folder. Cargo finds the engine's crates at the same
- * workspace paths in both and judges them fresh by file times, so a shared folder lets one
- * checkout's build link the other's crates, and the content-keyed caches would then store that
- * output under this checkout's key. sccache, when installed, still compiles the dependency crates
- * once for every checkout (see cargoEnv). The value `local` names this checkout's folder too.
- */
-export function cargoTargetBase(checkout: string, override?: string): string {
-	return override && override !== 'local' ? override : join(checkout, 'target');
-}
-
 const CARGO_TARGET_BASE = cargoTargetBase(root, process.env.NULL3D_CARGO_TARGET);
 
 /** The Rust build folder of a variant. */
@@ -716,20 +742,16 @@ const ARTIFACT_CACHE_BASE =
 		? join(root, 'target', 'wasm-artifacts')
 		: cacheDir('wasm-artifacts', process.env.NULL3D_WASM_ARTIFACTS);
 /** Bumped when the key or the layout changes, which refuses every entry an earlier version wrote. */
-const ARTIFACT_FORMAT = 2;
+const ARTIFACT_FORMAT = 3;
 /** The file that holds each entry's file names and their hashes. */
 const ARTIFACT_RECORD = 'artifacts.json';
 /**
  * Every file a core build writes into a variant's folder: wasm-bindgen's glue and its type
- * declarations, and the optimized WebAssembly file. The cache holds and restores them all, so a hit
- * leaves the folder as a full build does. The size report measures only the two in `CORE_FILES`.
+ * declarations, and the optimized WebAssembly file of each GPU path. The cache holds and restores
+ * them all, so a hit leaves the folder as a full build does. The size report measures only those in
+ * `CORE_FILES`.
  */
-const CORE_ARTIFACTS = [
-	'null3d.js',
-	'null3d_bg.wasm',
-	'null3d.d.ts',
-	'null3d_bg.wasm.d.ts',
-] as const;
+const CORE_ARTIFACTS = [...CORE_FILES, 'null3d.d.ts'] as const;
 
 /**
  * What identifies the exact tool binaries of a build, part of every cache key: the Rust toolchain,
@@ -791,7 +813,9 @@ export function variantKey(
 			`code=${buildCodeHash(root)}`,
 			`stamp=${stamp}`,
 			`rustflags=${variant.rustflags}`,
-			`cargoArgs=${variant.cargoArgs.join(' ')}`,
+			`cargoArgs=${CORE_CARGO_ARGS.join(' ')}`,
+			`paths=${CORE_PATHS.join(' ')}`,
+			`quietPanic=${QUIET_PANIC}`,
 			`wasmOptFeatures=${variant.wasmOptFeatures.join(' ')}`,
 			`keepNames=${keepNames ? '1' : '0'}`,
 			'target=wasm32-unknown-unknown',
@@ -975,44 +999,82 @@ async function buildVariant(
 		return;
 	}
 	log.say(`building the ${variant.name} WebAssembly file`);
-	await log.cargo(
-		['build', '-p', CRATE, '--release', '--target', 'wasm32-unknown-unknown', ...variant.cargoArgs],
-		compilerOptions(variant.rustflags),
-		targetDir,
-	);
 	// The files take shape in this build's own staging folder, and go in place whole once every step
 	// and check passed (see variantStagingFolder).
 	const staged = variantStagingFolder(variant);
 	rmSync(staged, { recursive: true, force: true });
-	const linked = `${targetDir}/wasm32-unknown-unknown/release/${CRATE.replace(/-/g, '_')}.wasm`;
-	await log.run(await bindgen(), [
-		'--target',
-		'web',
-		'--out-dir',
-		staged,
-		'--out-name',
-		'null3d',
-		linked,
-	]);
-	const glue = join(staged, 'null3d.js');
-	const text = readFileSync(glue, 'utf8');
-	writeFileSync(glue, stampGlue(variant.releasesInstance ? addReleaseInstance(text) : text, stamp));
-	const wasm = `${staged}/null3d_bg.wasm`;
-	await log.run(join(root, 'node_modules/.bin/wasm-opt'), [
-		'-O3',
-		// wasm-opt drops the name section unless it keeps debug information.
-		...(keepNames ? ['--debuginfo'] : []),
-		...variant.wasmOptFeatures,
-		wasm,
-		'-o',
-		wasm,
-	]);
-	if (variant.reclaimsHeap) checkHeapStart(readFileSync(linked), readFileSync(wasm));
-	checkNoMachineFolders(
-		readFileSync(wasm),
-		buildMachine().folders,
-		`the ${variant.name} WebAssembly file`,
+	mkdirSync(staged, { recursive: true });
+	const flags = keepNames ? variant.rustflags : `${variant.rustflags} ${QUIET_PANIC}`;
+	const glues: string[] = [];
+	const optimized: Promise<void>[] = [];
+	// Both paths share one Rust build folder, so the second reuses every crate but the entry point.
+	// Cargo writes both cores to one name, so each moves to the staging folder before the next build.
+	for (const path of CORE_PATHS) {
+		await log.cargo(
+			[
+				'build',
+				'-p',
+				CRATE,
+				'--release',
+				'--target',
+				'wasm32-unknown-unknown',
+				'--no-default-features',
+				'--features',
+				path,
+				...CORE_CARGO_ARGS,
+			],
+			compilerOptions(flags),
+			targetDir,
+		);
+		const own = join(staged, `${path}.partial`);
+		mkdirSync(own);
+		const linked = join(own, 'linked.wasm');
+		copyFileSync(
+			`${targetDir}/wasm32-unknown-unknown/release/${CRATE.replace(/-/g, '_')}.wasm`,
+			linked,
+		);
+		await log.run(await bindgen(), [
+			'--target',
+			'web',
+			'--out-dir',
+			own,
+			'--out-name',
+			'null3d',
+			linked,
+		]);
+		glues.push(readFileSync(join(own, 'null3d.js'), 'utf8'));
+		const wasm = join(staged, coreFile(path));
+		const work = log
+			.run(join(root, 'node_modules/.bin/wasm-opt'), [
+				'-O3',
+				// wasm-opt drops the name section unless it keeps debug information.
+				...(keepNames ? ['--debuginfo'] : []),
+				...variant.wasmOptFeatures,
+				join(own, 'null3d_bg.wasm'),
+				'-o',
+				wasm,
+			])
+			.then(() => {
+				if (variant.reclaimsHeap) checkHeapStart(readFileSync(linked), readFileSync(wasm));
+				checkNoMachineFolders(
+					readFileSync(wasm),
+					buildMachine().folders,
+					`the ${variant.name} WebAssembly file for ${path}`,
+				);
+			});
+		// The next path compiles meanwhile. A failure waits for the wait below.
+		work.catch(() => {});
+		optimized.push(work);
+	}
+	await Promise.all(optimized);
+	const text = sharedGlue(glues);
+	writeFileSync(join(staged, 'null3d.js'), stampGlue(addReleaseInstance(text), stamp));
+	copyFileSync(
+		join(staged, `${CORE_PATHS[0]}.partial`, 'null3d.d.ts'),
+		join(staged, 'null3d.d.ts'),
 	);
+	for (const path of CORE_PATHS)
+		rmSync(join(staged, `${path}.partial`), { recursive: true, force: true });
 	// Every file the build staged, which replaceFolder then puts in place: the same set a read restores.
 	const stagedFiles = readdirSync(staged)
 		.filter((name) => !name.endsWith('.partial'))
@@ -1547,13 +1609,13 @@ async function main(): Promise<void> {
 		}));
 		if (!options.sizesOnly)
 			builds.push({ name: 'tools', work: (log) => buildToolModules(log, tools, noCache) });
-		// The wind add-on's own WebAssembly, which its task runs in the job workers, goes into the
-		// add-on's package beside the code that loads it. A size check reads files that exist, so it
-		// does not build this one.
+		// The add-ons' WebAssembly modules, which their task and per-frame math run, go into each
+		// add-on's package beside the code that loads them. A size check reads files that exist, so
+		// it does not build these.
 		if (!options.sizesOnly)
 			builds.push({
-				name: 'wind',
-				work: (log) => log.run(process.execPath, [join(root, 'tools/build-wind-wasm.ts')]),
+				name: 'addons',
+				work: (log) => log.run(process.execPath, [join(root, 'tools/build-addon-wasm.ts')]),
 			});
 		// No Rust build reads a shader module, so the modules build beside them, in a process of their
 		// own, whose memory and cores the builds share.
@@ -1609,7 +1671,9 @@ async function main(): Promise<void> {
 			.filter(([name]) => isCombosPart(name))
 			.map(([name, size]) => [name, size] as const),
 	]);
-	console.log('\nsize report (budget for each .wasm file of the core: 640 KB after Brotli)');
+	console.log(
+		`\nsize report (budget for each .wasm file of the core: ${WASM_BUDGET_KB} KB after Brotli)`,
+	);
 	for (const [file, size] of Object.entries(sizes))
 		printSize(file, size, file.endsWith('.wasm') ? { brotli: WASM_BUDGET_BYTES } : undefined);
 	printSize('js total', totalSize(parts.values()));
@@ -1647,7 +1711,7 @@ async function main(): Promise<void> {
 			([file, size]) =>
 				file.endsWith('.wasm') && !firstUseFiles.has(file) && size.brotli > WASM_BUDGET_BYTES,
 		)
-		.map(([file]) => `${file} is over its 640 KB Brotli budget`);
+		.map(([file]) => `${file} is over its ${WASM_BUDGET_KB} KB Brotli budget`);
 	problems.push(...budgetProblems(parts));
 	const growth = options.checkSize ? checkGrowth(sizes, options.base) : [];
 	for (const warning of budgetWarnings(parts)) console.warn(warningLine(warning));

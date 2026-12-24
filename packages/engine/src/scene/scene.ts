@@ -53,7 +53,7 @@ import {
 	type SkyLayerOptions,
 } from './background';
 import type { ChunkRowWriter } from './chunk-rows';
-import { type ColorInput, linearColor, writeLinearColor } from './color';
+import { BRIGHTEST, type ColorInput, linearColor, writeLinearColor } from './color';
 import { Environment, type EnvironmentOptions, SceneEnvironment } from './environment';
 import type {
 	FeatureDraw,
@@ -160,6 +160,7 @@ import {
 	Material,
 	type MeshGeometry,
 	materialValueComponents,
+	mostOf,
 	type ShaderOptions,
 } from './resources';
 import { quaternionLookAt } from './rotation';
@@ -3773,11 +3774,11 @@ function writeProperty(
 		const value = (values[at + c] as number) * weight + (base[c] as number) * rest;
 		return Number.isFinite(value) ? value : (base[c] as number);
 	};
-	/** The color of components 0 to 2, each between 0 and 1. */
-	const color = () => {
-		PROPERTY_COLOR[0] = between(mixed(0), 0, 1);
-		PROPERTY_COLOR[1] = between(mixed(1), 0, 1);
-		PROPERTY_COLOR[2] = between(mixed(2), 0, 1);
+	/** The color of components 0 to 2, each between 0 and `most`. */
+	const color = (most: number) => {
+		PROPERTY_COLOR[0] = between(mixed(0), 0, most);
+		PROPERTY_COLOR[1] = between(mixed(1), 0, most);
+		PROPERTY_COLOR[2] = between(mixed(2), 0, most);
 		return PROPERTY_COLOR;
 	};
 	if (what === PROPERTY_MATERIAL) {
@@ -3790,7 +3791,7 @@ function writeProperty(
 			return;
 		}
 		if (binding.components === 1) material.writeUniform(binding.name, mixed(0));
-		else material.writeUniform(binding.name, color());
+		else material.writeUniform(binding.name, color(mostOf(binding.name, material.shading)));
 		return;
 	}
 	const object = target as Object3D;
@@ -3800,7 +3801,7 @@ function writeProperty(
 			(target as Light).setIntensity(between(mixed(0), 0));
 			return;
 		case PROPERTY_LIGHT_COLOR:
-			(target as Light).setColor(color());
+			(target as Light).setColor(color(1));
 			return;
 		case PROPERTY_LIGHT_RANGE:
 			(target as PointLight).setRange(between(mixed(0), SMALLEST));
@@ -6050,6 +6051,8 @@ export class Scene implements ViewHolder {
 				'E1213',
 				`${call}() got the intensity unit ${JSON.stringify(intensityUnit)}, and this light takes only '${LIGHT_UNITS[type]}'.`,
 			);
+		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
+		if (DEV && area) this.core.checkLeftOut('area_lights', call);
 		const directional = type === C.LIGHT_KIND_DIRECTIONAL;
 		const castShadows = options.castShadows === true;
 		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
@@ -6068,7 +6071,6 @@ export class Scene implements ViewHolder {
 		// The creation intensity in the light's own unit, which `setIntensity` keeps current.
 		light.intensityIn[0] = options.intensity ?? 1;
 		if (options.color !== undefined) light.paint(call, C.LIGHT_COLOR_MAIN, options.color);
-		const area = type === C.LIGHT_KIND_RECT || type === C.LIGHT_KIND_TUBE;
 		const ranged = type === C.LIGHT_KIND_POINT || type === C.LIGHT_KIND_SPOT || area;
 		if (ranged) light.rangeIn[0] = options.range ?? 0;
 		if (area) this.loadAreaTables();
@@ -6153,19 +6155,20 @@ export class Scene implements ViewHolder {
 
 	/**
 	 * What the camera shows behind every object: a color, a texture, an environment from
-	 * `assets.loadEnvironment` or `assets.builtinEnvironment`, a cube map from `assets.loadCubemap`,
-	 * the analytic sky with `{ sky: { sunPosition } }`, or the physical sky with
-	 * `{ atmosphere: { sunPosition } }`, whose air also hazes distant objects. A texture fills the
-	 * view and stretches to its shape. An environment or a cube map surrounds the scene, and
-	 * `options` give its intensity, rotation and, for an environment, its blur. The color set before
-	 * shows until a texture's texels are on the GPU, and again if the texture is destroyed. A color
-	 * takes the place of any other background. Exposure and tone mapping change the background with
-	 * the rest of the scene. Without a background, the canvas shows black, or the page behind it on
-	 * a transparent canvas. Settings are values, not shader builds, and the call allocates nothing,
-	 * so a sketch can move the sky's sun or turn a cube map every frame. Throws E1204 for a color
-	 * it cannot read, E1203 for a number that is not finite, E1108 for a number out of its range,
-	 * E1213 for an option that the background does not take, and E1101 for a texture, an
-	 * environment or a cube map that was destroyed.
+	 * `assets.loadEnvironment`, `assets.environmentFromData`, `assets.builtinEnvironment` or
+	 * `assets.skyEnvironment`, a cube map from `assets.loadCubemap`, the analytic sky with
+	 * `{ sky: { sunPosition } }`, or the physical sky with `{ atmosphere: { sunPosition } }`, whose
+	 * air also hazes distant objects. A texture fills the view and stretches to its shape. An
+	 * environment or a cube map surrounds the scene, and `options` give its intensity, rotation
+	 * and, for an environment, its blur. The color set before shows until a texture's texels are on
+	 * the GPU, and again if the texture is destroyed. A color takes the place of any other
+	 * background. Exposure and tone mapping change the background with the rest of the scene.
+	 * Without a background, the canvas shows black, or the page behind it on a transparent canvas.
+	 * A color's linear components run from 0 to 65504. Settings are values, not shader builds, and
+	 * the call allocates nothing, so a sketch can move the sky's sun or turn a cube map every frame.
+	 * Throws E1204 for a color it cannot read, E1203 for a number that is not finite, E1108 for a
+	 * number out of its range, E1213 for an option that the background does not take, and E1101 for
+	 * a texture, an environment or a cube map that was destroyed.
 	 */
 	setBackground(background: ColorInput | BackgroundSource, options?: BackgroundOptions): void {
 		// No closure here: one that reads `this` would make every call allocate a context.
@@ -6180,7 +6183,7 @@ export class Scene implements ViewHolder {
 			this.sceneBackground.set(background, options);
 			return;
 		}
-		writeLinearColor(this.core.callValues(), background, 'setBackground');
+		writeLinearColor(this.core.callValues(), background, 'setBackground', 0, BRIGHTEST);
 		this.core.glue.setBackground();
 		this.sceneBackground.clear();
 	}
@@ -6274,16 +6277,18 @@ export class Scene implements ViewHolder {
 	}
 
 	/**
-	 * Lights the scene with an environment from `assets.loadEnvironment` or
-	 * `assets.builtinEnvironment`, or with none for null. Standard materials reflect it, sharply
-	 * when smooth and blurred when rough, and take its diffuse light, each times its `envIntensity`.
-	 * The scene draws without a file's environment until its map is on the GPU. The built-in room's
-	 * map is whole in the first frame that uses it. It allocates nothing, so a sketch can turn the
-	 * environment every frame. Throws E1203 for a number that is not finite, E1108 for a negative
-	 * intensity, E1213 for a value that is not an environment, and E1101 for an environment that
-	 * was destroyed.
+	 * Lights the scene with an environment from `assets.loadEnvironment`,
+	 * `assets.environmentFromData`, `assets.builtinEnvironment` or `assets.skyEnvironment`, or with
+	 * none for null. Standard materials reflect it, sharply when smooth and blurred when rough, and
+	 * take its diffuse light, each times its `envIntensity`. The scene draws without a KTX2 file's
+	 * environment until its map is on the GPU. Every other map is whole in the first frame that uses
+	 * it: an HDR file's, one from pixels, the built-in room's and the sky's. It allocates nothing, so
+	 * a sketch can turn the environment every frame. Throws E1203 for a number that is not finite,
+	 * E1108 for a negative intensity, E1213 for a value that is not an environment, and E1101 for an
+	 * environment that was destroyed.
 	 */
 	setEnvironment(environment: Environment | null, options?: EnvironmentOptions): void {
+		if (DEV && environment) this.core.checkLeftOut('environment', 'scene.setEnvironment');
 		this.sceneEnvironment ??= new SceneEnvironment(this.core);
 		const lit = this.sceneEnvironment.lights;
 		this.sceneEnvironment.set(environment, options);
@@ -6307,6 +6312,7 @@ export class Scene implements ViewHolder {
 	 * lie below its max, and E1213 for an option that probes do not take.
 	 */
 	createReflectionProbe(options: ReflectionProbeOptions): ReflectionProbe {
+		if (DEV) this.core.checkLeftOut('environment', 'scene.createReflectionProbe');
 		this.reflectionProbes ??= new ReflectionProbes(
 			this.core,
 			this.probeHost ?? { sendGenerator: () => {}, floatTargets: true, time: this.time },
@@ -6344,6 +6350,7 @@ export class Scene implements ViewHolder {
 	 * something that is not a texture, and E1101 for a texture that was destroyed.
 	 */
 	setLightProbeGrid(grid: LightProbeGridOptions | null): void {
+		if (DEV && grid) this.core.checkLeftOut('environment', 'scene.setLightProbeGrid');
 		this.sceneProbeGrid ??= new SceneLightProbeGrid(this.core);
 		this.sceneProbeGrid.set(grid);
 		this.lightingEdits++;

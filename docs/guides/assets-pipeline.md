@@ -194,11 +194,11 @@ Raycasts walk a tree over each mesh's triangles. The `--bvh` option stores the t
 <details>
 <summary>Technical details: what a stored tree costs</summary>
 
-The engine builds a mesh's tree on the job workers on the first query, in about 0.2 to 0.3 µs per triangle. A stored tree takes about 20 bytes per triangle, as much as the mesh's positions and indices together. meshopt compresses it to about 12.
+The engine builds a mesh's tree on the job workers when a query first meets the mesh, in about 0.2 to 0.3 µs per triangle. A stored tree takes about 20 bytes per triangle, as much as the mesh's positions and indices together. meshopt compresses it to about 12.
 
 </details>
 
-So a stored tree pays only for large meshes, whose build would hold up the first raycast. The engine checks each stored tree against the mesh in about a tenth of the time of a build. It builds its own tree where a stored one does not fit.
+So a stored tree pays only for large meshes, whose build would hold up the first ray that meets them. The engine checks each stored tree against the mesh in about a tenth of the time of a build. It builds its own tree where a stored one does not fit.
 
 ## Textures
 
@@ -676,7 +676,7 @@ The output is one KTX2 file:
 - A cube map. Level 0 holds the image. Each smaller level holds the light that a rougher surface reflects, filtered with the GGX distribution of the engine's materials. The smallest level has faces of 8 x 8 texels. More levels go to low roughness, where reflections change fastest.
 - Nine spherical harmonics coefficients of the light, for diffuse surfaces, in the file's key-value data.
 
-The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file and the built-in room.
+The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file, the generated sky and a computed dusk sky.
 
 The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
@@ -690,7 +690,7 @@ Both formats filter on every GPU the engine supports. `rgb9e5ufloat` stores thre
 
 The command filters the image once, before you publish. Your page then downloads the filtered file and does no work before it draws. The same file gives the same bytes on every computer.
 
-`assets.loadEnvironment` also takes the HDR file itself, for maps that change, such as files that users upload. A worker reads the file, and the GPU filters it at load with this command's steps, so the two maps match. [Assets](../api/assets.md#environments) gives what it reads and costs.
+`assets.loadEnvironment` also takes the HDR file itself, for maps that change, such as files that users upload. A worker reads the file, and the GPU filters it at load with this command's steps, so the two maps match. `assets.environmentFromData` does the same with pixels that your code computes, so a generated sky needs no file. [Assets](../api/assets.md#environments) gives what each reads and costs.
 
 `--builtin room` writes the engine's built-in room: a white room with six boxes, six glowing panels and one point light. It blurs the room by 0.04 radians first, which softens the edges of the panels' reflections. The engine makes the same room on the GPU when `assets.builtinEnvironment('room')` asks for it, so its package ships no file. The engine's tests compare its map with this command's.
 

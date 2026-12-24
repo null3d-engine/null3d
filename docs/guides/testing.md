@@ -142,6 +142,7 @@ Hold mode stops at the first error and publishes it with `ok: false`:
 | The sketch's setup threw, or a thread did not start | The same error that a live start gives, such as [E1405](../errors/E1405.md) |
 | The browser took the GPU away | [E1302](../errors/E1302.md). Hold mode draws on one device, so it does not start a new one. |
 | A level-of-detail plan did not answer after five minutes | [E1408](../errors/E1408.md), naming the meshes that still plan |
+| Work that the sketch named with `ctx.engine.settleAfter` rejected | [E1408](../errors/E1408.md), with the work's message, because the held frame would miss that part. The steps run with no wait, so the hold hears of the rejection only at the held frame, or before the first step, and E1408 gives that time. With the motion debug view, it hears at the step before the held frame |
 | The recording cannot be downloaded or read, or it is of another sketch | [E1435](../errors/E1435.md) |
 
 A live engine logs an error in `onUpdate` and carries on. Hold mode stops instead, so a test fails at once. The console shows the sketch's error with its stack.
@@ -240,6 +241,8 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-pipelines-count` | How many distinct pipelines the GPU built up to and including the first frame: the figure that `engine.measure()` gives as `load.firstFramePipelines`, and the pipelines of the start's [stored list](start-time.md#pipelines-on-phones). It is a whole number, not a time, and has no performance mark |
 
 A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark. `bunx @null3d/cli bench start` reads the marks of cold starts of your production build under phone and desktop profiles ([The `null3d` command](../cli/null3d.md#bench-start)).
+
+The canvas takes neither `data-null3d-scene-built` nor `data-null3d-settled` after work that the sketch named has failed ([E1448](../errors/E1448.md)). So give a wait for them a time limit. After a texture stall ([E1109](../errors/E1109.md)), the canvas still takes both marks once memory frees and the scene settles, but `engine.sceneBuilt` and `engine.settled` stay rejected. So a timing tool must also read the two signals, because a mark does not tell that the scene loaded whole.
 
 ```ts
 // tests/start.spec.ts
@@ -445,6 +448,8 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?gpu=webgpu`, `?gpu=compat`, `?gpu=webgl2` | Force a GPU tier, where the device has it |
 | `?direct=on`, `?direct=off` | On WebGPU, force the direct or the indirect draw path on any device, in place of the start-up probe's choice, to compare GPU time. The probe runs only on an Apple GPU in WebKit. `engine.capabilities.directDraws` says which path the engine took, and `engine.capabilities.drawPath` says why ([Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames)) |
 | `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest, and it wins over the crash marker: a crashed start does not lower it |
+| `?aa=msaa`, `?aa=fxaa`, `?aa=none` | Set the anti-aliasing mode, in place of the `antialias` option. A phone or tablet without transient attachments still draws FXAA for `msaa` on WebGPU ([Anti-aliasing](../concepts/backends.md#color-and-anti-aliasing-on-each-tier)) |
+| `?min-ratio=1`, `?min-ratio=0` | Set the fewest device pixels per CSS pixel that the scene draws at, in place of the `minPixelRatio` option, or take that floor away ([A floor in CSS pixels](../concepts/quality-presets.md#a-floor-in-css-pixels)) |
 | `?target-fps=display`, `?target-fps=90` | Set the frame rate that the preset check and the governor defend, in place of the `targetFps` option: the display's full rate, or at most that many frames per second ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
 | `?preset-check=during-play`, `?preset-check=before-play`, `?preset-check=first-run` | Set when the preset check measures, in place of the `presetCheck` option: in the first frames of play, before play, with `createEngine` waiting for it ([The preset check](../concepts/quality-presets.md#the-preset-check)), or once at the game's first run ([The calibration of a first run](../concepts/quality-presets.md#the-calibration-of-a-first-run)) |
 | `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the stored result of an earlier [preset check](../concepts/quality-presets.md#repeat-visits) |

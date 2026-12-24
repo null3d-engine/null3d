@@ -1,9 +1,10 @@
-// Environments from Radiance (.hdr) and OpenEXR (.exr) files: the loader that
-// `assets.loadEnvironment` imports with the first such file, so a page without one downloads none
-// of it, nor its worker.
+// Environments from Radiance (.hdr) and OpenEXR (.exr) files, and from pixels that a sketch
+// computes: the loader that `assets.loadEnvironment` imports with the first such file and
+// `assets.environmentFromData` with its first call, so a page without either downloads none of it,
+// nor its worker.
 //
-// The panorama worker (workers/panorama-worker.ts) reads each file off the sketch's frames, into a
-// panorama of shared-exponent texels and its diffuse light. The thread that draws then maps the
+// The panorama worker (workers/panorama-worker.ts) reads each source off the sketch's frames, into
+// a panorama of shared-exponent texels and its diffuse light. The thread that draws then maps the
 // panorama onto the cube and filters it for each roughness, with the built-in room's generator, in
 // one submit before the first frame that uses it (D-19, D-66).
 //
@@ -18,10 +19,11 @@ import { helpersAreHosted, onEngineStop } from '../shared/helper-workers';
 import { spawnWorker, watchWorkerError } from '../shared/worker-start';
 import type { PanoramaAnswer, PanoramaRequest } from '../workers/panorama-worker';
 import type { WorkerReply } from '../workers/protocol';
+import type { EnvironmentData } from './environment';
 import type { PanoramaFile } from './panorama-files';
 
 /**
- * The environment map of every HDR file: faces of 256 texels down to 8, as the asset tool's
+ * The environment map of every panorama: faces of 256 texels down to 8, as the asset tool's
  * default makes them (D-19).
  */
 export const PANORAMA_MAP = { size: 256, levels: 6 } as const;
@@ -35,7 +37,7 @@ const MAX_SIDE = 8 * PANORAMA_MAP.size;
 
 /** Makes one of the engine's coded errors: the caller's `EngineError`. */
 export type PanoramaError = (
-	code: 'E1405' | 'E1406' | 'E1412' | 'E1418' | 'E1420' | 'E1422' | 'E1423',
+	code: 'E1208' | 'E1405' | 'E1406' | 'E1412' | 'E1418' | 'E1420' | 'E1422' | 'E1423',
 	message: string,
 ) => EngineError;
 
@@ -43,14 +45,15 @@ export type PanoramaError = (
 interface Waiting {
 	resolve(read: PanoramaFile): void;
 	reject(error: EngineError): void;
-	address: URL;
+	/** Makes the error of a source that the worker's readers refuse, from their reason. */
+	refused(reason: string): EngineError;
 	call: string;
 }
 
 /**
  * The page's panorama worker, seen from a worker thread: the page starts it and ends it, and the
- * thread reads files through a port. A worker that a worker starts is a child of that worker, and
- * Chrome can leave the parent attached when both stop together, so the page keeps this worker.
+ * thread sends its sources through a port. A worker that a worker starts is a child of that worker,
+ * and Chrome can leave the parent attached when both stop together, so the page keeps this worker.
  */
 export interface PanoramaWorkerHost {
 	/** Delivers the port to the worker that the page started for this thread. */
@@ -105,18 +108,45 @@ class Reader {
 		this.port = port;
 		port.onmessage = (event: MessageEvent<PanoramaAnswer>) => this.answer(event.data);
 		port.onmessageerror = () => this.fail('a panorama answer could not be read');
-		for (const { request, transfer } of this.queued.splice(0)) port.postMessage(request, transfer);
+		for (const { request, transfer } of this.queued.splice(0)) this.send(port, request, transfer);
 	}
 
-	/** Reads a file, which moves to the worker, into a panorama at most `maxSide` on each side. */
-	read(file: ArrayBuffer, maxSide: number, address: URL, call: string): Promise<PanoramaFile> {
+	/** Reads a file or an image's pixels, whose bytes move to the worker, into a panorama. */
+	read(
+		source: PanoramaRequest['source'],
+		call: string,
+		refused: Waiting['refused'],
+	): Promise<PanoramaFile> {
 		const id = ++this.next;
-		const request = { id, file, maxSide } satisfies PanoramaRequest;
+		const request = { id, source, maxSide: MAX_SIDE } satisfies PanoramaRequest;
+		const transfer = [source instanceof ArrayBuffer ? source : (source.data.buffer as ArrayBuffer)];
 		return new Promise((resolve, reject) => {
-			this.waiting.set(id, { resolve, reject, address, call });
-			if (this.port) this.port.postMessage(request, [file]);
-			else this.queued.push({ request, transfer: [file] });
+			this.waiting.set(id, { resolve, reject, refused, call });
+			if (this.port) this.send(this.port, request, transfer);
+			else this.queued.push({ request, transfer });
 		});
+	}
+
+	/**
+	 * Sends a request through `port`. A request that the browser cannot copy to the worker fails
+	 * alone, so the requests after it still go.
+	 */
+	private send(port: MessagePort, request: PanoramaRequest, transfer: Transferable[]): void {
+		try {
+			port.postMessage(request, transfer);
+		} catch (thrown) {
+			const waiting = this.waiting.get(request.id);
+			if (!waiting) return;
+			this.waiting.delete(request.id);
+			const reason = String(thrown).replace(/\.$/, '');
+			waiting.reject(
+				waiting.refused(
+					request.source instanceof ArrayBuffer
+						? `the browser could not send its bytes to the panorama worker (${reason}); load the file again`
+						: `pixels that the browser could not send to the panorama worker (${reason}); give numbers for the sides and a Float32Array of the pixels`,
+				),
+			);
+		}
 	}
 
 	private answer(answer: PanoramaAnswer): void {
@@ -124,13 +154,7 @@ class Reader {
 		if (!waiting) return;
 		this.waiting.delete(answer.id);
 		if ('read' in answer) waiting.resolve(answer.read);
-		else
-			waiting.reject(
-				this.error(
-					'E1412',
-					`${waiting.call}() could not read ${waiting.address} as an environment map: ${answer.error}.`,
-				),
-			);
+		else waiting.reject(waiting.refused(answer.error));
 	}
 
 	/** Fails every waiting request with E1406, or with `reason`'s error, and stops the worker, once. */
@@ -147,7 +171,7 @@ class Reader {
 				typeof reason === 'string'
 					? this.error(
 							'E1406',
-							`the HDR file reader did not load for ${call}(): ${reason.replace(/\.$/, '')}.`,
+							`the panorama reader did not load for ${call}(): ${reason.replace(/\.$/, '')}.`,
 						)
 					: reason,
 			);
@@ -155,7 +179,7 @@ class Reader {
 	}
 }
 
-/** This thread's reader, which starts with the first panorama file. */
+/** This thread's reader, which starts with the first panorama. */
 let reader: Reader | undefined;
 
 threadGlobals[HOST] = {
@@ -170,7 +194,7 @@ threadGlobals[HOST] = {
 
 /**
  * Starts this thread's reader, and the worker where the page does not start it, so that the
- * worker's script loads while an HDR file downloads.
+ * worker's script loads while an HDR file downloads or the thread that draws gets ready.
  */
 export function startPanoramaReader(error: PanoramaError): void {
 	readerOfThisThread(error);
@@ -184,7 +208,7 @@ function readerOfThisThread(error: PanoramaError): Reader {
 			if (reader === made) reader = undefined;
 		});
 		const forget = onEngineStop(() =>
-			made.fail(error('E1420', 'an HDR file was still loading when the engine stopped.')),
+			made.fail(error('E1420', 'an environment map was still loading when the engine stopped.')),
 		);
 		reader = made;
 	}
@@ -202,5 +226,22 @@ export function readPanoramaFile(
 	call: string,
 	error: PanoramaError,
 ): Promise<PanoramaFile> {
-	return readerOfThisThread(error).read(file, MAX_SIDE, address, call);
+	return readerOfThisThread(error).read(file, call, (reason) =>
+		error('E1412', `${call}() could not read ${address} as an environment map: ${reason}.`),
+	);
+}
+
+/**
+ * Builds a panorama and its diffuse light from an image's pixels in the panorama worker. The
+ * image's array moves to the worker, so the caller gives a copy that it does not use again. Throws
+ * E1208 for pixels that make no panorama, and E1406 and E1420 as `readPanoramaFile` does.
+ */
+export function readPanoramaPixels(
+	image: EnvironmentData,
+	call: string,
+	error: PanoramaError,
+): Promise<PanoramaFile> {
+	return readerOfThisThread(error).read(image, call, (reason) =>
+		error('E1208', `${call}() got ${reason}.`),
+	);
 }

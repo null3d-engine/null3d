@@ -5241,6 +5241,104 @@
 	"pinned": [
 		{
 			"project": "chromium-swiftshader",
+			"file": "demo-interaction.spec.ts",
+			"title": "a demo starts at the choice that the address names, in its sketch and on its buttons",
+			"seconds": 360,
+			"reason": "Opening the gizmos demo took 5.7 min on the slow software GPU of main run 50872400555 against 19 s normally. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-interaction.spec.ts",
+			"title": "the instances demo draws with WebGL2 after the GPU refused its shaders, and shows no failure",
+			"seconds": 780,
+			"reason": "The WebGL2 fallback waits for the next context after the GPU refuses its shaders, bounded by the test's 780 s limit. It took 9.9 min in shard 54 of run 50918386775 against about 1 to 2 min recorded before the wait. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-interaction.spec.ts",
+			"title": "the replay demo draws with WebGL2 after the GPU refused its shaders, and shows no failure",
+			"seconds": 780,
+			"reason": "The WebGL2 fallback waits for the next context after the GPU refuses its shaders, bounded by the test's 780 s limit. It took 10.4 min in shard 55 of run 50918386775 against about 1 to 2 min recorded before the wait. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the ocean demo draws its sky live, on webgl2",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the ocean demo draws its sky live, on webgpu",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the terrain demo draws its sky live, on webgl2",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the terrain demo draws its sky live, on webgpu",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the time-of-day demo draws its sky live, on webgl2",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the time-of-day demo draws its sky live, on webgpu",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the water demo draws its sky live, on webgl2",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "demo-sky.spec.ts",
+			"title": "the water demo draws its sky live, on webgpu",
+			"seconds": 600,
+			"reason": "The software GPU allows 570 s for a sky frame. These tests take 9 to 126 s normally, 1.6 min in #898, and 9.5 min (571 s) at worst in main run 50872400555, where shard 49 hit its limit. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on compat",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on webgl2",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
+			"file": "images.spec.ts",
+			"title": "clouds-layers on webgpu",
+			"seconds": 300,
+			"reason": "The software GPU compiles the layered clouds on first draw: 9 to 18 s normally and 2.5 to 4.3 min in main run 50872400555, with 600 s allowed. The split counts the slow time."
+		},
+		{
+			"project": "chromium-swiftshader",
 			"file": "local-shadow-near-front-a-webgpu-compat.spec.ts",
 			"title": "a local light close to a curved surface shadows only itself, the first front cases, on webgpu-compat",
 			"seconds": 440,

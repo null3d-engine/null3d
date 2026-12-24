@@ -11,11 +11,11 @@ The demos' card closed at the first frame, and the scene filled in behind it: ma
 ## Rule
 
 - A demo's first frame still waits only for what it draws ([D-445](D-445-demos-loading.md)). The card covers the work after it too, and closes at `engine.settled`.
-- `engine.settled` waits for the first frame, every residency group's full chains, no running load, no pipeline that builds, the end of the preset check, and every promise that the sketch gives `ctx.engine.settleAfter`. All of these must hold for 300 ms of the sketch's clock. A held frame settles with the first frame. The canvas takes `data-null3d-settled`, and the page the `null3d-settled` mark.
+- `engine.settled` waits for the first frame, every residency group's full chains, no running load, no pipeline that builds, the end of the preset check, and every promise that the sketch gives `ctx.engine.settleAfter`. A promise that rejects rejects the signal ([D-494](D-494-named-work-failure-reaches-the-page.md)). All of these must hold for 300 ms of the sketch's clock. A held frame settles with the first frame. The canvas takes `data-null3d-settled`, and the page the `null3d-settled` mark.
 - It does not wait for a model's levels that load as the camera comes close, or for a still camera's frames to blend. Those may never end.
 - A sketch names its own work after the first frame: Island's and Creek's growth and later loads, the splats' streaming, the terrain's first ground (`terrain.ready`).
 - The card's bar gives the start seven tenths and the work after the first frame the rest. It stays below 100% until the close. The stage takes `data-scene-ready` as the card closes, for tools that record a demo.
-- The card stops waiting 30 s after the first frame. It shows the scene as it is then and logs a warning, so a scene that never settles cannot keep the visitor out, and the stage does not take `data-scene-ready`. A texture that stalls for engine memory shows the drawn scene at once. A failure after the first frame brings the card back with its error.
+- The card stops waiting 30 s after the first frame. It shows the scene as it is then and logs a warning, so a scene that never settles cannot keep the visitor out, and the stage does not take `data-scene-ready`. A texture that stalls for engine memory, or named work that fails, shows the drawn scene at once. A failure after the first frame brings the card back with its error.
 - The render core takes a `draws` flag with each frame. A frame builder that records work once and marks it done keeps it pending on a frame that does not draw ([D-425](D-425-software-upload-frames.md)).
 
 ## Data

@@ -14,7 +14,7 @@
 // may not load the fixes, such as a simulation's math, throws its errors from.
 
 import type { GpuLoss } from '../shared/gpu-state';
-import { DOCS_BASE, ENGINE_ERROR, messageFor } from './engine-error-core';
+import { DOCS_BASE, ENGINE_ERROR, keepDetail, messageFor } from './engine-error-core';
 import type { ErrorCode, ErrorFixes } from './fixes';
 
 /** The key of the thread's table of fixes on its global object. */
@@ -33,7 +33,7 @@ const thread = globalThis as { [FIXES]?: ErrorFixes; [LOAD]?: Promise<ErrorFixes
  * equal to the keys of the table.
  */
 const CODES =
-	'E1101E1102E1103E1104E1105E1106E1107E1108E1109E1110E1111E1112E1203E1204E1205E1206E1207E1208E1209E1213E1214E1215E1216E1217E1218E1219E1220E1221E1222E1223E1224E1225E1226E1301E1302E1303E1304E1305E1306E1307E1308E1309E1401E1402E1403E1404E1405E1406E1407E1408E1409E1410E1411E1412E1413E1414E1415E1416E1417E1418E1419E1420E1421E1422E1423E1424E1425E1426E1427E1430E1431E1432E1433E1434E1435E1436E1437E1438E1439E1501E1502E1503E1504E1505E1506E1601E1602E1603E1604E1605';
+	'E1101E1102E1103E1104E1105E1106E1107E1108E1109E1110E1111E1112E1203E1204E1205E1206E1207E1208E1209E1213E1214E1215E1216E1217E1218E1219E1220E1221E1222E1223E1224E1225E1226E1301E1302E1303E1304E1305E1306E1307E1308E1309E1401E1402E1403E1404E1405E1406E1407E1408E1409E1410E1411E1412E1413E1414E1415E1416E1417E1418E1419E1420E1421E1422E1423E1424E1425E1426E1427E1430E1431E1432E1433E1434E1435E1436E1437E1438E1439E1448E1449E1501E1502E1503E1504E1505E1506E1601E1602E1603E1604E1605';
 
 /** An error whose message waits for the file of fixes, and the detail that the message holds. */
 interface Waiting {
@@ -118,6 +118,7 @@ export class EngineError extends Error {
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
+		keepDetail(this, detail);
 		if (gpu) this.gpu = gpu;
 		// A message without the text of the fixes waits for the file, which loads now. A signal
 		// that a page never reports, such as a promise that a stop settles, passes false so that a
