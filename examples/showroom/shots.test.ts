@@ -7,6 +7,7 @@ import { routePosition, routeTimeline } from '../lib/cinematic';
 import { placeText, routePlaces } from '../lib/route-poses';
 import { CAR_PERIOD, carPose, TOWARD_STREET } from './route';
 import { SHOTS } from './shots';
+import { STREET_ROOM } from './street';
 
 /** The tablet's panel, and the car's middle, in the world. */
 const TABLET = [3.6, 1.18, 10.2] as const;
@@ -86,7 +87,7 @@ const STUDIO = { half: 11, depth: 22, open: 6 } as const;
 /** How far the camera keeps from a wall and from the floor, in meters. */
 const CLEARANCE = 0.5;
 
-test('the camera keeps off the car, the floor and the studio’s walls all the way round', () => {
+test('the camera keeps off the car, the floor, the studio’s walls and the street’s lamps and buildings all the way round', () => {
 	for (const place of routePlaces(SHOTS)) {
 		const { at, x, y, z } = place;
 		const where = placeText(place);
@@ -102,6 +103,13 @@ test('the camera keeps off the car, the floor and the studio’s walls all the w
 			expect(Math.abs(x), `the camera meets a wall at ${where}`).toBeLessThan(half - CLEARANCE);
 			expect(z, `the camera meets the back wall at ${where}`).toBeLessThan(
 				STUDIO.depth - CLEARANCE,
+			);
+		} else {
+			expect(Math.abs(x), `the camera meets a lamp or a building at ${where}`).toBeLessThan(
+				STREET_ROOM.half - CLEARANCE,
+			);
+			expect(z, `the camera meets the street's far wall at ${where}`).toBeGreaterThan(
+				STREET_ROOM.end + CLEARANCE,
 			);
 		}
 	}

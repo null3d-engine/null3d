@@ -14,6 +14,7 @@ import {
 	type QualityPreset,
 	quat,
 	type SketchContext,
+	type Vec3Like,
 } from '@null3d/engine';
 import {
 	FLYING_CAR_BODY,
@@ -53,6 +54,9 @@ export const ROAMING = {
 	wait: [3, 8] as const,
 	/** How far past a junction a roamer that stops sets down, in meters: about mid-block. */
 	stopAfter: 75,
+	/** How near the camera a roamer starts to make room for it, and the room above or below. */
+	sight: 110,
+	room: 7,
 } as const;
 
 /** What a roamer does now. */
@@ -168,11 +172,25 @@ export function makeRoamer(random: () => number): Roamer {
 	return r;
 }
 
-/** Flies one roamer one step of `dt` seconds. `random` makes its choices. */
-export function stepRoamer(r: Roamer, dt: number, random: () => number): void {
+/**
+ * The height that a roamer flies at for a camera at `eye`: the one it wants, or as much above or
+ * below the camera as keeps clear of it while the two are near. It stays on the side where it is.
+ */
+function clearHeight(r: Roamer, wanted: number, eye: Vec3Like): number {
+	if (Math.hypot(r.x - (eye[0] as number), r.z - (eye[2] as number)) > ROAMING.sight) return wanted;
+	const y = eye[1] as number;
+	return r.y >= y ? Math.max(wanted, y + ROAMING.room) : Math.min(wanted, y - ROAMING.room);
+}
+
+/**
+ * Flies one roamer one step of `dt` seconds, out of the way of a camera at `eye`. `random` makes its
+ * choices.
+ */
+export function stepRoamer(r: Roamer, dt: number, random: () => number, eye?: Vec3Like): void {
+	const wanted = r.mode === 'landing' || r.mode === 'parked' ? ROAMING.ground : r.height;
 	r.y = toward(
 		r.y,
-		r.mode === 'landing' || r.mode === 'parked' ? ROAMING.ground : r.height,
+		eye && r.mode !== 'parked' ? clearHeight(r, wanted, eye) : wanted,
 		ROAMING.climb * dt,
 	);
 	if (r.mode === 'turn') {
@@ -276,8 +294,11 @@ export function stepRoamer(r: Roamer, dt: number, random: () => number): void {
 
 /** The roamers of the scene, drawn as one batch. */
 export interface Roamers {
-	/** Flies every roamer one step and writes the batch's rows. Call once per frame. */
-	update(dt: number): void;
+	/**
+	 * Flies every roamer one step, out of the way of the camera at `eye`, and writes the batch's
+	 * rows. Call once per frame.
+	 */
+	update(dt: number, eye: Vec3Like): void;
 	/** Flies the preset's count of roamers. */
 	fit(preset: QualityPreset): void;
 	/**
@@ -400,8 +421,8 @@ export function createRoamers(ctx: SketchContext, look: RoamerLook): Roamers {
 	};
 	write();
 	return {
-		update(dt) {
-			for (let k = 0; k < active; k++) stepRoamer(roamers[k] as Roamer, dt, random);
+		update(dt, eye) {
+			for (let k = 0; k < active; k++) stepRoamer(roamers[k] as Roamer, dt, random, eye);
 			write();
 		},
 		fit(preset) {

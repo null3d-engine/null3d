@@ -17,6 +17,13 @@ const SHOTS: readonly Shot[] = [
 ];
 const ROUTE = routeTimeline(SHOTS);
 
+/** How far along x the route's camera stands at a time. */
+const routeX = (now: number): number => {
+	const own = new Float32Array(6);
+	routePosition(ROUTE, now, own);
+	return own[0] as number;
+};
+
 /** Where a wall that faces the camera stands along x at a time, or nothing while there is none. */
 type Wall = (now: number) => number | undefined;
 
@@ -60,8 +67,8 @@ function film(wall: Wall) {
 
 const WALLS: readonly (readonly [string, Wall])[] = [
 	['a wall across the route', () => 50],
-	['a wall that comes toward the camera', (now) => 150 - 8 * now],
-	['a wall that appears just ahead of the camera', (now) => (now > 6 ? 62 : undefined)],
+	['a wall that comes toward the camera', (now) => 90 - 2 * now],
+	['a wall that appears just ahead of the camera', (now) => (now > 6 ? routeX(6) + 5 : undefined)],
 ];
 for (const [name, wall] of WALLS)
 	test(`${name} never moves the camera off its route`, () => {
@@ -77,9 +84,29 @@ test('the pose at a time of the film is the same at any frame rate', () => {
 		step(at - time.now);
 		return [...camera.stored];
 	});
+	expect(Math.abs((places[0]?.[0] as number) - routeX(at))).toBeLessThan(EPSILON);
 	for (const place of places)
 		for (let c = 0; c < 3; c++)
 			expect(Math.abs((place[c] as number) - (places[0]?.[c] as number))).toBeLessThan(EPSILON);
+});
+
+test('a return from Manual goes to the nearest place of the route, far from where it began', () => {
+	const { camera, cinematic, time } = film(() => undefined);
+	const frame = () => {
+		time.now += 1 / 60;
+		cinematic.update(1 / 60);
+	};
+	while (time.now < 30) frame();
+	const taken = camera.stored[0] as number;
+	expect(taken).toBeGreaterThan(200);
+	cinematic.select('Manual');
+	cinematic.select('Auto');
+	const back = time.now + 1.6;
+	while (time.now < back) {
+		frame();
+		expect(camera.stored[0] as number).toBeGreaterThan(taken - 5);
+	}
+	expect(Math.abs((camera.stored[0] as number) - taken)).toBeLessThan(40);
 });
 
 test('a return from Manual ends on the route in the glide’s time, with a wall in between', () => {
@@ -95,12 +122,10 @@ test('a return from Manual ends on the route in the glide’s time, with a wall 
 	const back = time.now + 1.6;
 	while (time.now < back) frame();
 	const before = [...camera.stored];
-	const own = new Float32Array(6);
 	// The route's nearest place to the camera: its height and side are the route's again.
 	expect(Math.abs((before[1] as number) - 5)).toBeLessThan(EPSILON);
 	expect(Math.abs(before[2] as number)).toBeLessThan(EPSILON);
 	// It flies on along the route from there.
 	for (let k = 0; k < 60; k++) frame();
-	routePosition(ROUTE, 0, own);
 	expect(camera.stored[0] as number).toBeGreaterThan((before[0] as number) + 1);
 });
